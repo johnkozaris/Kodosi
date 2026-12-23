@@ -72,7 +72,7 @@ internal fun ShareSheet(model: AppModel, share: IncomingShare, visible: String?,
     val scope = rememberCoroutineScope()
     val files = share.attachments.items
 
-    KodosiSheet({ model.dismissShare(share) }, busy = share.sending) { close ->
+    KodosiSheet({ model.shares.dismiss(share) }, busy = share.sending) { close ->
         val focus = LocalFocusManager.current
         fun choose(target: ShareDestination?) {
             focus.clearFocus()
@@ -199,7 +199,7 @@ internal fun ShareSheet(model: AppModel, share: IncomingShare, visible: String?,
 @Composable
 private fun SessionAction(model: AppModel, share: IncomingShare, session: RuntimeSession) {
     if (session.shownFace == SessionFace.TERMINAL) {
-        val terminal = model.visibleTerminal
+        val terminal = model.visits.visible
         if (terminal?.sessionId != session.id ||
             terminal.state.collectAsStateWithLifecycle().value != TerminalConnection.State.Rendered ||
             terminal.showsKeptScreen.collectAsStateWithLifecycle().value ||
@@ -237,7 +237,7 @@ private fun Submit(model: AppModel, share: IncomingShare, action: ShareAction) {
     var confirming by remember { mutableStateOf<ShareAction?>(null) }
     KodosiButton(
         label,
-        { if (share.unconfirmed) confirming = action else model.sendShare(share, action) },
+        { if (share.unconfirmed) confirming = action else model.shares.send(share, action) },
         Modifier.fillMaxWidth(),
         enabled = share.words.text.isNotBlank() || share.attachments.items.isNotEmpty()
     )
@@ -247,7 +247,7 @@ private fun Submit(model: AppModel, share: IncomingShare, action: ShareAction) {
             model.words.outcomeUnknown,
             label,
             { confirming = null }
-        ) { model.sendShare(share, requested) }
+        ) { model.shares.send(share, requested) }
     }
 }
 

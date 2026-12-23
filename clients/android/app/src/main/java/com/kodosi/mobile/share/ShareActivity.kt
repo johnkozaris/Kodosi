@@ -40,7 +40,7 @@ class ShareActivity : ComponentActivity() {
             val source = intent
             // The caller's grants end with this task. Android can trim it as soon as the main task opens.
             capture.result = capture.viewModelScope.async {
-                model.receiveShare(source) { uri ->
+                model.shares.receive(source) { uri ->
                     caller.checkContentUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) ==
                         PackageManager.PERMISSION_GRANTED
                 }

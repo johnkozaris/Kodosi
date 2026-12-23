@@ -15,8 +15,17 @@ import androidx.core.net.toUri
 import com.kodosi.mobile.AppPreferences
 import com.kodosi.mobile.MainActivity
 import com.kodosi.mobile.R
+import com.kodosi.mobile.account.AccountState
+import com.kodosi.mobile.chat.plain
 import com.kodosi.mobile.notifications.PushedSession
 import com.kodosi.mobile.runtime.RuntimeJson
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 
 class SessionNotifications(private val application: Context, private val preferences: AppPreferences) {
@@ -84,6 +93,14 @@ class SessionNotifications(private val application: Context, private val prefere
         if (cache.user == user) return
         reset()
         remember(Cache(user))
+    }
+
+    /** Follows the sessions, to take back what no longer needs an answer. Call it on the thread that changes both. */
+    suspend fun follow(sessions: Flow<SessionsState>, account: StateFlow<AccountState>) {
+        sessions.filter { it.loaded }.map { it.sessions }.distinctUntilChanged().collect { list ->
+            val user = account.value.userId.takeIf { account.value.isReady }
+            withContext(Dispatchers.IO) { observe(list, user) }
+        }
     }
 
     @Synchronized

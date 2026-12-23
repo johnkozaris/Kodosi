@@ -133,7 +133,7 @@ fun SessionScreen(
         return
     }
     val wakeGate = rememberWakeGate(model.preferences)
-    val connection = remember(sessionId, model.commands.accountEpoch) { model.connection(sessionId) } ?: return
+    val connection = remember(sessionId, model.commands.accountEpoch) { model.visits.visit(sessionId) } ?: return
     val state by connection.state.collectAsStateWithLifecycle()
     val keptScreen by connection.showsKeptScreen.collectAsStateWithLifecycle()
     val held = connection.interrupted.collectAsStateWithLifecycle().value
@@ -163,15 +163,15 @@ fun SessionScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
     val composerFocus = remember { FocusRequester() }
-    DisposableEffect(connection) { onDispose { model.keep(connection) } }
+    DisposableEffect(connection) { onDispose { model.visits.leave(connection) } }
     SideEffect(session) { connection.refresh() }
     // Only the committed destination takes keys, without waiting for the navigation animation.
     if (foreground != null) {
         LifecycleResumeEffect(connection, lifecycleOwner = foreground) {
-            model.showing(connection, true)
+            model.visits.show(connection, true)
             onPauseOrDispose {
                 clipboardAnswer = null
-                model.showing(connection, false)
+                model.visits.show(connection, false)
             }
         }
         // Keying this to the view would clear and reclaim focus when the factory publishes it.

@@ -36,6 +36,7 @@ import kotlinx.serialization.json.JsonObject
 
 private const val TAG = "Kodosi"
 
+private const val WISH_MILLIS = 20_000L
 private const val READY_MILLIS = 120_000L
 private const val ENDING_MILLIS = 3_000L
 
@@ -68,6 +69,25 @@ internal class DosiTalk(
         private set
 
     var note by mutableStateOf<TalkNote?>(null)
+
+    /** A wish from outside the page, such as from the tile. It waits until a talk can start, but not for long. */
+    var wanted by mutableStateOf(false)
+        private set
+    private var wish: Job? = null
+
+    fun want() {
+        wish?.cancel()
+        wanted = true
+        wish = scope.launch {
+            delay(WISH_MILLIS)
+            wanted = false
+        }
+    }
+
+    fun forgetWish() {
+        wish?.cancel()
+        wanted = false
+    }
 
     val level: Float get() = sound?.level ?: 0f
 

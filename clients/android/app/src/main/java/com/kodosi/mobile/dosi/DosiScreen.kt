@@ -185,10 +185,9 @@ fun DosiScreen(
             if (model.dosi.draft === draft && computer != null) model.startDosiTalk(computer.device)
         }
     }
-    val talkWanted by model.talkWanted.collectAsStateWithLifecycle()
-    LaunchedEffect(talkWanted, canTalk, visible) {
-        if (talkWanted && canTalk && visible) {
-            model.cancelTalkWish()
+    LaunchedEffect(talk.wanted, canTalk, visible) {
+        if (talk.wanted && canTalk && visible) {
+            talk.forgetWish()
             if (!talking) startTalk()
         }
     }
@@ -201,7 +200,7 @@ fun DosiScreen(
     val activity = LocalActivity.current
     DisposableEffect(talk) {
         onDispose {
-            val leaves = activity?.isChangingConfigurations != true && model.isInFront && !model.lock.locked.value
+            val leaves = activity?.isChangingConfigurations != true && model.inFront && !model.lock.locked.value
             if (leaves) talk.end()
         }
     }

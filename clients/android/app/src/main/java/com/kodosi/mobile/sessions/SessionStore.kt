@@ -19,6 +19,9 @@ data class SessionsState(
     val loaded: Boolean = false,
     val listed: Boolean = false
 ) {
+    /** How many sessions wait for this person. */
+    val waiting: Int get() = sessions.count { !it.hidden && it.needsUser && (it.isOwner || it.canControl) }
+
     fun replacementOf(id: String, owner: String?, host: String?): RuntimeSession? {
         if (owner == null || host == null || sessions.any { it.id == id }) return null
         return sessions.singleOrNull {
@@ -59,7 +62,7 @@ class SessionStore(private val commands: CommandSink) {
     fun receive(event: RuntimeEvent) {
         when (event.type) {
             "sessions.snapshot" -> receiveSnapshot(event)
-            "session.result" -> settleList(event)
+            "session.result", "session.error" -> settleList(event)
         }
     }
 
@@ -68,8 +71,6 @@ class SessionStore(private val commands: CommandSink) {
         listing = request
         commands.perform("session.list", fields("requestId" to request))
     }
-
-    fun absorb(event: RuntimeEvent) = settleList(event)
 
     fun watch(sessionId: String, shown: Boolean) {
         val next = if (shown) sessionId else watching.takeIf { it != sessionId }

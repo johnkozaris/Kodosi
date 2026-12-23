@@ -56,7 +56,6 @@ class RuntimeHandle(private val video: VideoPipes) : TerminalRuntime {
     @Volatile
     internal var talkSpeaker: DosiTalkSound? = null
     private val links = ConcurrentHashMap<String, TerminalLink>()
-    private val faults = RuntimeEventFaults()
 
     fun start(context: Context, language: String): Start {
         if (NativeRuntime.abiVersion() != Ffi.ABI_VERSION || NativeRuntime.protocolVersion() != Ffi.PROTOCOL_VERSION) {
@@ -115,7 +114,7 @@ class RuntimeHandle(private val video: VideoPipes) : TerminalRuntime {
     private fun video(pipe: String, act: String, call: (Long, String) -> Int) {
         val current = handle.takeIf { it != 0L } ?: return
         val result = call(current, pipe)
-        if (result != Ffi.OK && result != Ffi.SESSION_NOT_FOUND) faults.video(act, result)
+        if (result != Ffi.OK && result != Ffi.SESSION_NOT_FOUND) RuntimeEventFaults.video(act, result)
     }
 
     private fun link(sessionId: String, subscriptionId: String, generation: Long): TerminalLink? =

@@ -67,7 +67,7 @@ internal class ChatTalk(private val context: Context, private val keep: (String)
     private var patience = START_MILLIS
     private var finishBy: Long? = null
     private val clock = Handler(Looper.getMainLooper())
-    private val silent = Runnable { finish(if (listening) null else TalkNote.FAILED) }
+    private val silent = Runnable { finish(if (listening || finishBy != null) null else TalkNote.FAILED) }
     private val hearing = SpeechHearing(context, Heard())
     private var cloud: SonioxHearing? = null
     val usingSoniox: Boolean get() = cloud != null

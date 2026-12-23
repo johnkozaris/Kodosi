@@ -46,7 +46,7 @@ internal suspend fun deliverShare(model: AppModel, context: Context, share: Inco
             throw RuntimeFailure(model.words.accountChanged)
         }
         val offline = context.getString(R.string.not_connected)
-        if (!model.isInFront || model.lock.locked.value || !account.online) throw RuntimeFailure(offline)
+        if (!model.inFront || model.lock.locked.value || !account.online) throw RuntimeFailure(offline)
         when (action) {
             is ShareAction.Dosi -> {
                 val current = model.dosi.state.value
@@ -79,7 +79,7 @@ internal suspend fun deliverShare(model: AppModel, context: Context, share: Inco
                     share.unconfirmed = true
                     chat.sendShared(action.chat, text, pictures, files)
                 } else {
-                    val terminal = model.visibleTerminal
+                    val terminal = model.visits.visible
                     if (terminal?.sessionId != session.id || !terminal.canPaste) throw RuntimeFailure(offline)
                     share.unconfirmed = true
                     model.sessions.act(
@@ -94,7 +94,7 @@ internal suspend fun deliverShare(model: AppModel, context: Context, share: Inco
                 }
             }
         }
-        model.dismissShare(share)
+        model.shares.dismiss(share)
     } catch (_: IncomingShare.TextTooLong) {
         share.failure = context.getString(R.string.share_text_too_long)
     } catch (failure: RuntimeFailure) {
@@ -102,6 +102,6 @@ internal suspend fun deliverShare(model: AppModel, context: Context, share: Inco
         share.failure = failure.message?.takeIf { it.isNotBlank() } ?: model.words.didNotWork
     } finally {
         share.sending = false
-        if (model.incomingShare !== share) share.attachments.discard(staged)
+        if (model.shares.current !== share) share.attachments.discard(staged)
     }
 }

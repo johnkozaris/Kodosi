@@ -1,115 +1,48 @@
 package com.kodosi.mobile
 
-import android.Manifest
 import android.content.Context
-import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.SharedTransitionLayout
-import androidx.compose.animation.core.FiniteAnimationSpec
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.add
-import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
-import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
-import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldLayout
-import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.LifecycleResumeEffect
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.navigation3.runtime.NavKey
-import androidx.navigation3.runtime.entryProvider
-import androidx.navigation3.runtime.rememberNavBackStack
-import androidx.navigation3.scene.Scene
-import androidx.navigation3.ui.NavDisplay
-import androidx.window.core.layout.WindowSizeClass
-import com.kodosi.mobile.canvas.CanvasScreen
 import com.kodosi.mobile.chat.LocalChatProse
-import com.kodosi.mobile.dosi.DosiScreen
-import com.kodosi.mobile.dosi.DosiTarget
-import com.kodosi.mobile.dosi.canvas
-import com.kodosi.mobile.dosi.matchProject
-import com.kodosi.mobile.dosi.matchSession
-import com.kodosi.mobile.machines.ComputerScreen
-import com.kodosi.mobile.machines.MachinesScreen
 import com.kodosi.mobile.notes.NotesKey
 import com.kodosi.mobile.notes.NotesScreen
-import com.kodosi.mobile.notifications.FirebaseConfiguration
 import com.kodosi.mobile.onboarding.OnboardingScreen
-import com.kodosi.mobile.people.FriendScreen
-import com.kodosi.mobile.people.PeopleScreen
-import com.kodosi.mobile.projects.ProjectScreen
-import com.kodosi.mobile.projects.ProjectsScreen
-import com.kodosi.mobile.sessions.NewSessionRequest
-import com.kodosi.mobile.sessions.NewSessionSheet
-import com.kodosi.mobile.sessions.SessionScreen
-import com.kodosi.mobile.sessions.SessionsScreen
-import com.kodosi.mobile.settings.LicensesScreen
-import com.kodosi.mobile.settings.SettingsScreen
-import com.kodosi.mobile.share.ShareSheet
-import com.kodosi.mobile.sharing.SharingQuestion
 import com.kodosi.mobile.ui.KodosiButton
 import com.kodosi.mobile.ui.KodosiNotice
 import com.kodosi.mobile.ui.KodosiTextButton
@@ -117,21 +50,11 @@ import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.LinkActions
 import com.kodosi.mobile.ui.LocalLinkOpener
-import com.kodosi.mobile.ui.NavigationItem
-import com.kodosi.mobile.ui.PlacesBar
-import com.kodosi.mobile.ui.PlacesRail
-import com.kodosi.mobile.ui.ShrunkBar
 import com.kodosi.mobile.ui.Wordmark
 import com.kodosi.mobile.ui.fade
 import com.kodosi.mobile.ui.groundBackdrop
-import com.kodosi.mobile.ui.raised
-import com.kodosi.mobile.ui.rememberLocalNetworkGate
-import com.kodosi.mobile.ui.rememberWakeGate
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
-import kotlinx.serialization.Serializable
 
 @Composable
 fun App(model: AppModel, openSignIn: (String) -> Unit) {
@@ -149,7 +72,7 @@ fun App(model: AppModel, openSignIn: (String) -> Unit) {
     val notebook by model.notes.notebook.collectAsStateWithLifecycle()
     var notesShown by rememberSaveable { mutableStateOf(false) }
     val target by model.sessionTarget.collectAsStateWithLifecycle()
-    val share = model.incomingShare
+    val share = model.shares.current
     LaunchedEffect(target, share) { if (target != null || share != null) notesShown = false }
     val openNotes = { notesShown = true }.takeIf { notebook != null }
     val home = rememberSaveableStateHolder()
@@ -261,478 +184,10 @@ private sealed class Stage(val key: String) {
     data object Onboarding : Stage("onboarding")
 }
 
-@Serializable
-private data class Destination(
-    val kind: String,
-    val id: String = "",
-    val part: String? = null,
-    val owner: String? = null,
-    val host: String? = null
-) : NavKey
-
-@Composable
-private fun Home(model: AppModel) {
-    val colors = KodosiTheme.colors
-    val adaptive = currentWindowAdaptiveInfoV2()
-    val compact = !adaptive.windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
-    var chosen by rememberSaveable { mutableIntStateOf(Place.SESSIONS.ordinal) }
-    val place = Place.entries[chosen].takeUnless { !compact && it == Place.MORE }
-        ?: Place.SESSIONS
-    val tab = place.ordinal
-    fun show(next: Place) {
-        chosen = next.ordinal
-    }
-    val stacks = Place.entries.map { rememberNavBackStack(Destination(it.kind)) }
-    val stack = stacks[tab]
-    val catalog = model.sessions.state.collectAsStateWithLifecycle()
-    val accountState = model.account.state.collectAsStateWithLifecycle()
-    val account = accountState.value
-    val dosi = model.dosi.state.collectAsStateWithLifecycle()
-    val shown = stack.lastOrNull() as? Destination
-    val foreground = LocalLifecycleOwner.current
-    val visibleSessionId = remember(shown) {
-        derivedStateOf {
-            when (shown?.kind) {
-                "session", "canvas" -> shown.id
-                "dosi" -> dosi.value.canvas(accountState.value, model.dosiTalk.computer)?.id
-                else -> null
-            }
-        }
-    }.value
-    val visibleOpens by remember(visibleSessionId) {
-        derivedStateOf {
-            val visible = catalog.value.sessions.firstOrNull { it.id == visibleSessionId }
-                ?: dosi.value.canvases.firstOrNull { it.id == visibleSessionId }
-            visible?.canOpen == true
-        }
-    }
-    LaunchedEffect(visibleSessionId, visibleOpens) {
-        if (visibleOpens) visibleSessionId?.let { model.sessions.open(it) }
-    }
-    LaunchedEffect(tab, shown) {
-        if (shown == null || (shown.kind != "session" && shown.kind != "canvas")) return@LaunchedEffect
-        val sessions = model.sessions.state
-        val next = sessions.mapNotNull { it.replacementOf(shown.id, shown.owner, shown.host) }.first()
-        for (index in stack.indices) {
-            val page = stack[index] as? Destination ?: continue
-            if (page.id == shown.id && (page.kind == "session" || page.kind == "canvas")) {
-                stack[index] = page.copy(id = next.id)
-            }
-        }
-    }
-    LifecycleResumeEffect(visibleSessionId) {
-        visibleSessionId?.let { model.sessions.watch(it, true) }
-        onPauseOrDispose { visibleSessionId?.let(model::stopWatching) }
-    }
-    DisposableEffect(visibleSessionId) {
-        onDispose { visibleSessionId?.let(model.sessions::disconnect) }
-    }
-    val links = LocalLinkOpener.current
-    val projects by model.projects.state.collectAsStateWithLifecycle()
-    val people by model.people.state.collectAsStateWithLifecycle()
-    val preferences by model.preferences.state.collectAsStateWithLifecycle()
-    val target by model.sessionTarget.collectAsStateWithLifecycle()
-    val context = LocalContext.current
-    val notificationPermission =
-        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
-            if (allowed) model.preferences.setPermissionBlocked(Manifest.permission.POST_NOTIFICATIONS, false)
-            model.updatePush(force = true)
-        }
-    val inSession = shown?.kind == "session" || shown?.kind == "canvas"
-    var wasInSession by rememberSaveable { mutableStateOf(false) }
-    SideEffect(inSession, account.isReady) {
-        if (inSession) {
-            wasInSession = true
-        } else if (wasInSession) {
-            wasInSession = false
-            if (account.isReady &&
-                FirebaseConfiguration.available &&
-                model.preferences.state.value.notifications &&
-                !model.preferences.notificationPermissionAsked &&
-                context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-            ) {
-                model.preferences.notificationPermissionAsked()
-                notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
-        }
-    }
-    fun showSession(id: String, at: Int) {
-        val session = model.sessions.session(id)
-        val destination = Destination("session", id, owner = session?.ownerUserId, host = session?.hostDeviceId)
-        val entries = stacks[at]
-        val previous = entries.indexOf(destination)
-        if (previous >= 0) {
-            while (entries.lastIndex > previous) entries.removeAt(entries.lastIndex)
-        } else {
-            entries.add(destination)
-        }
-    }
-    val localNetwork = rememberLocalNetworkGate(
-        model.preferences,
-        R.string.local_network_title,
-        R.string.local_network_reason
-    )
-    val wakeGate = rememberWakeGate(model.preferences)
-    fun openSession(id: String, at: Int) {
-        val own = model.sessions.state.value.sessions.any { it.id == id && it.isOwner }
-        if (own) {
-            localNetwork {
-                if (model.sessions.state.value.sessions.any { it.id == id }) {
-                    showSession(id, at)
-                }
-            }
-        } else {
-            showSession(id, at)
-        }
-    }
-    var starting by remember { mutableStateOf<NewSessionRequest?>(null) }
-    fun openDraft(session: String?) {
-        starting = null
-        val destination = if (session == null) Place.DOSI else Place.SESSIONS
-        show(destination)
-        val entries = stacks[destination.ordinal]
-        while (entries.size > 1) entries.removeAt(entries.lastIndex)
-        if (session != null) openSession(session, destination.ordinal)
-    }
-    val waiting by remember {
-        derivedStateOf {
-            catalog.value.sessions.count { !it.hidden && it.needsUser && (it.isOwner || it.canControl) }
-        }
-    }
-    val dosiBadge by remember { derivedStateOf { dosi.value.badge } }
-    val count: (Place) -> Int = {
-        when (it) {
-            Place.SESSIONS -> waiting
-
-            Place.PROJECTS -> projects.badge
-
-            Place.DOSI -> dosiBadge
-
-            Place.SETTINGS ->
-                people.incoming.size + account.requests.size + if (account.reset?.thisDevice == false) 1 else 0
-
-            Place.MACHINES, Place.NOTES, Place.MORE -> 0
-        }
-    }
-    LaunchedEffect(target) {
-        val requested = target ?: return@LaunchedEffect
-        val shown = model.resolve(requested)
-        if (!model.sessionTarget.compareAndSet(requested, null) || shown == null) return@LaunchedEffect
-        starting = null
-        show(Place.SESSIONS)
-        val entries = stacks[Place.SESSIONS.ordinal]
-        while (entries.size > 1) entries.removeAt(entries.lastIndex)
-        openSession(shown.id, Place.SESSIONS.ordinal)
-    }
-    val talkWanted by model.talkWanted.collectAsStateWithLifecycle()
-    LaunchedEffect(talkWanted) {
-        if (talkWanted) openDraft(null)
-    }
-    LaunchedEffect(preferences.lock) { model.refreshShareShortcuts() }
-    fun showFriends() {
-        show(Place.SETTINGS)
-        val settings = stacks[Place.SETTINGS.ordinal]
-        if ((settings.lastOrNull() as? Destination)?.kind != "friends") {
-            while (settings.size > 1) settings.removeAt(settings.lastIndex)
-            settings.add(Destination("friends"))
-        }
-    }
-    val invite by model.friendInvite.collectAsStateWithLifecycle()
-    SideEffect(invite != null) {
-        if (invite != null) showFriends()
-    }
-    var addingFriend by rememberSaveable { mutableStateOf(false) }
-    val layout = remember(preferences.barLayout) { BarLayout.of(preferences.barLayout) }
-    val keys = if (compact) {
-        listOf(Place.SESSIONS) + layout.keyed + layout.last
-    } else {
-        listOf(Place.SESSIONS, Place.PROJECTS, Place.DOSI, Place.NOTES, Place.MACHINES, Place.SETTINGS)
-    }
-    val rest = if (compact) layout.rest else emptyList()
-    val toList = { show(layout.last) }.takeIf { place !in keys }
-    val pages = if (toList != null) stacks[layout.last.ordinal] + stack else stack
-    val back = {
-        if (stack.size > 1) stack.removeAt(stack.lastIndex) else toList?.invoke()
-        Unit
-    }
-    val openRest: (Place) -> Unit = {
-        if (it == Place.NOTES) stack.add(Destination("notes")) else show(it)
-    }
-    val openHere: (String) -> Unit = { openSession(it, tab) }
-    val openCanvas: (String, String?) -> Unit = { id, at ->
-        val session = model.canvasSession(id)
-        session?.let { model.canvas.open(it, at) }
-        stack.add(Destination("canvas", id, at, session?.ownerUserId, session?.hostDeviceId))
-    }
-    val fading = fade<Float>()
-    val sliding = fade<IntOffset>()
-    val forward = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
-    val shift = with(LocalDensity.current) { PushShift.roundToPx() } * forward
-    val content: @Composable () -> Unit = {
-        NavDisplay(
-            backStack = pages,
-            onBack = back,
-            transitionSpec = {
-                if (initialState.root() == targetState.root()) {
-                    push(shift, fading, sliding)
-                } else {
-                    fadeIn(fading) togetherWith fadeOut(fading)
-                }
-            },
-            popTransitionSpec = { push(-shift, fading, sliding) },
-            predictivePopTransitionSpec = { _ -> push(-shift, fading, sliding) },
-            entryProvider = entryProvider {
-                entry<Destination> { destination ->
-                    // An action can end after the person has gone on. It leaves its own page, not the one in view.
-                    val leave: () -> Unit = { if (stack.size > 1) stack.remove(destination) else toList?.invoke() }
-                    when (destination.kind) {
-                        "sessions" -> SessionsScreen(
-                            model.sessions,
-                            account.computers.map {
-                                it.deviceId
-                            }.toSet(),
-                            account.power,
-                            { deviceId -> wakeGate { model.account.wakeComputer(deviceId) } },
-                            account.online,
-                            summaryFirst = preferences.summaryFirst,
-                            open = openHere,
-                            computer = { stack.add(Destination("computer", it)) },
-                            start = {
-                                starting = it
-                            }
-                        )
-
-                        "more" -> MoreScreen(rest, count, openRest)
-
-                        "machines" -> MachinesScreen(model, toList, openHere) { stack.add(Destination("computer", it)) }
-
-                        "projects" -> ProjectsScreen(model, toList) { stack.add(Destination("project", it)) }
-
-                        "project" -> ProjectScreen(model, destination.id, leave, openHere) {
-                            starting =
-                                NewSessionRequest(project = it)
-                        }
-
-                        "friends" -> PeopleScreen(
-                            model,
-                            leave,
-                            addFriend = addingFriend,
-                            addFriendOpened = { addingFriend = false }
-                        ) { stack.add(Destination("friend", it)) }
-
-                        "friend" -> FriendScreen(model, destination.id, leave, openHere)
-
-                        "dosi" -> DosiScreen(
-                            model,
-                            toList,
-                            canvas = { canvas, at -> openCanvas(canvas.id, at) }
-                        ) { target ->
-                            when (target.kind) {
-                                DosiTarget.Kind.TERMINAL ->
-                                    model.sessions.state.value.sessions.matchSession(target.value)
-                                        ?.let { openHere(it.id) }
-
-                                DosiTarget.Kind.PROJECT -> projects.projects.matchProject(target.value)
-                                    ?.let { stack.add(Destination("project", it.id)) }
-
-                                DosiTarget.Kind.TERMINALS -> show(Place.SESSIONS)
-
-                                DosiTarget.Kind.PROJECTS -> show(Place.PROJECTS)
-
-                                DosiTarget.Kind.URL -> links.open(target.value)
-
-                                else -> Unit
-                            }
-                        }
-
-                        "settings" -> SettingsScreen(
-                            model,
-                            back = toList.takeIf { place == Place.SETTINGS },
-                            narrow = compact,
-                            rest = rest.takeIf { layout.endsWithSettings }.orEmpty(),
-                            count = count,
-                            open = openRest,
-                            friends = { stack.add(Destination("friends")) },
-                            licenses = { stack.add(Destination("licenses")) },
-                            computer = { stack.add(Destination("computer", it)) }
-                        )
-
-                        "computer" -> ComputerScreen(model, destination.id, leave, openHere)
-
-                        "licenses" -> LicensesScreen(leave)
-
-                        "notes" -> NotesScreen(model, ::openDraft) {
-                            if (stack.size > 1) leave() else show(Place.SESSIONS)
-                        }
-
-                        "session" -> SessionScreen(
-                            model,
-                            destination.id,
-                            account.online,
-                            foreground.takeIf { shown == destination },
-                            leave,
-                            addFriend = {
-                                addingFriend = true
-                                showFriends()
-                            },
-                            canvas = { at -> openCanvas(destination.id, at) },
-                            terminal = openHere
-                        )
-
-                        "canvas" -> CanvasScreen(
-                            model,
-                            destination.id,
-                            leave,
-                            ask = leave,
-                            initialKey = destination.part
-                        )
-                    }
-                }
-            }
-        )
-    }
-    val destination = (stack.lastOrNull() as? Destination)?.kind
-    val fullScreen = destination in setOf("session", "canvas") || (destination == "notes" && stack.size > 1) ||
-        (destination == "project" && compact)
-    val layoutType = if (fullScreen) {
-        NavigationSuiteType.None
-    } else if (compact) {
-        NavigationSuiteType.NavigationBar
-    } else {
-        NavigationSuiteType.NavigationRail
-    }
-    val items = keys.map {
-        val listed = if (compact && it == layout.last) rest + Place.SETTINGS else listOf(it)
-        NavigationItem(stringResource(it.title), it.key, listed.distinct().sumOf(count))
-    }
-    val selection = keys.indexOf(place).takeIf { it >= 0 } ?: keys.lastIndex
-    val keyed = place in keys
-    val inView = if (keyed) items[selection] else NavigationItem(stringResource(place.title), place.key, count(place))
-    val epaper = KodosiTheme.colors.paper
-    var shrunk by remember { mutableStateOf(false) }
-    var heldAtEnd by remember { mutableStateOf(false) }
-    var run by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(place, stack.size, compact) {
-        shrunk = false
-        heldAtEnd = false
-        run = 0f
-    }
-    val reach = with(LocalDensity.current) { ShrinkReach.toPx() }
-    val shrinking = remember(reach) {
-        object : NestedScrollConnection {
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (source != NestedScrollSource.UserInput) return Offset.Zero
-                if (available.y < 0f) {
-                    run = 0f
-                    heldAtEnd = true
-                    shrunk = false
-                    return Offset.Zero
-                }
-                if (consumed.y == 0f) return Offset.Zero
-                if (consumed.y > 0f) heldAtEnd = false
-                run = if (run * consumed.y < 0) consumed.y else run + consumed.y
-                if (run < -reach && !heldAtEnd) {
-                    shrunk = true
-                } else if (run > reach) {
-                    shrunk = false
-                }
-                return Offset.Zero
-            }
-
-            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                if (available.y < 0f) {
-                    heldAtEnd = true
-                    shrunk = false
-                }
-                return Velocity.Zero
-            }
-        }
-    }
-    val resizing = fade<IntSize>()
-    var barHeight by remember { mutableIntStateOf(0) }
-    SharedTransitionLayout {
-        Box(Modifier.fillMaxSize()) {
-            NavigationSuiteScaffoldLayout(
-                navigationSuiteType = layoutType,
-                navigationSuite = {
-                    if (!fullScreen) {
-                        if (compact) {
-                            Column(Modifier.navigationBarsPadding().onSizeChanged { barHeight = it.height }) {
-                                AnimatedVisibility(
-                                    !shrunk,
-                                    enter = expandVertically(resizing) + fadeIn(fading),
-                                    exit = shrinkVertically(resizing) + fadeOut(fading),
-                                    label = "bar"
-                                ) {
-                                    PlacesBar(items, selection, keyed, this) { show(keys[it]) }
-                                }
-                            }
-                        } else {
-                            PlacesRail(items, selection) { show(keys[it]) }
-                        }
-                    }
-                }
-            ) {
-                val pane = if (layoutType == NavigationSuiteType.NavigationRail) {
-                    val shape = RoundedCornerShape(18.dp)
-                    Modifier.statusBarsPadding().padding(top = 8.dp, end = 8.dp, bottom = 8.dp)
-                        .raised(colors, shape, fill = colors.surface).clip(shape)
-                } else {
-                    Modifier.background(colors.surface)
-                }
-                Box(
-                    Modifier.fillMaxSize().then(pane).then(
-                        if (layoutType == NavigationSuiteType.NavigationBar) {
-                            Modifier.consumeWindowInsets(
-                                WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)
-                                    .add(WindowInsets(bottom = barHeight))
-                            ).then(if (epaper) Modifier else Modifier.nestedScroll(shrinking))
-                        } else if (fullScreen && destination == "notes") {
-                            Modifier
-                        } else {
-                            Modifier.navigationBarsPadding().imePadding()
-                        }
-                    )
-                ) { content() }
-            }
-            AnimatedVisibility(
-                shrunk && layoutType == NavigationSuiteType.NavigationBar,
-                Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(start = 16.dp, bottom = 8.dp),
-                enter = fadeIn(fading),
-                exit = fadeOut(fading),
-                label = "shrunk bar"
-            ) {
-                ShrunkBar(inView, this) { shrunk = false }
-            }
-        }
-    }
-    starting?.let { request ->
-        NewSessionSheet(model, request, dismiss = { starting = null }, started = openHere)
-    }
-    val incomingShare = model.incomingShare?.takeIf { it.ready && it.account == account.userId }
-    if (incomingShare != null) {
-        ShareSheet(model, incomingShare, visibleSessionId, ::openDraft)
-    }
-    val approvals by model.sharing.waiting.collectAsStateWithLifecycle()
-    approvals.firstOrNull()?.let { approval ->
-        SharingQuestion(approval) { allow -> model.sharing.answer(approval, allow) }
-    }
-}
-
-private val PushShift = 32.dp
-
-private val ShrinkReach = 24.dp
-
-private fun Scene<*>.root(): Any? = (previousEntries.firstOrNull() ?: entries.firstOrNull())?.contentKey
-
-private fun push(shift: Int, fading: FiniteAnimationSpec<Float>, sliding: FiniteAnimationSpec<IntOffset>) =
-    (fadeIn(fading) + slideInHorizontally(sliding) { shift }) togetherWith
-        (fadeOut(fading) + slideOutHorizontally(sliding) { -shift })
-
 @Composable
 private fun Locked(model: AppModel) {
     val activity = LocalActivity.current ?: return
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val scope = rememberCoroutineScope()
     Column(
         Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterVertically),

@@ -73,7 +73,7 @@ class DosiLifecycleTest {
         deliver("devices.hosts", """"deviceIds":["mac"]""")
         val problem = "Can't load this chat. Trying again…"
         deliver("dosi.snapshot", """"dosi":{"state":"connecting","shared":true,"syncProblem":"$problem"}""")
-        assertTrue(app.talkWanted.value)
+        assertTrue(app.dosiTalk.wanted)
         assertEquals(problem, app.dosi.state.value.snapshot?.syncProblem)
         app.dosi.draft.words.edit { append("hi") }
         app.dosi.submit(app.account.state.value)
@@ -92,12 +92,12 @@ class DosiLifecycleTest {
         app.receive(
             event("""{"type":"auth.ready","accountUserId":"next","accountEpoch":2,"userId":"next","enrolled":true}""")
         )
-        assertFalse(app.talkWanted.value)
+        assertFalse(app.dosiTalk.wanted)
         assertNull(app.dosi.state.value.snapshot)
         assertTrue(app.dosi.draft.words.text.isEmpty())
         app.wantTalk()
         app.receive(event("""{"type":"auth.required","accountUserId":null,"accountEpoch":3}"""))
-        assertFalse(app.talkWanted.value)
+        assertFalse(app.dosiTalk.wanted)
     }
 
     @Test
