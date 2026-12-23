@@ -73,25 +73,9 @@ KSheet {
     contentItem: ColumnLayout {
         spacing: 0
 
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 60
-            Layout.leftMargin: 22
-            Layout.rightMargin: 14
-            spacing: 10
-
-            PlainLabel {
-                Layout.fillWidth: true
-                font.pixelSize: KodosiTheme.fontTitle
-                font.weight: Font.DemiBold
-                text: qsTr("Machines")
-            }
-            KIconButton {
-                Accessible.name: qsTr("Close")
-                glyph: "close"
-
-                onClicked: root.close()
-            }
+        SheetHead {
+            title: qsTr("Machines")
+            onCloseRequested: root.close()
         }
         RowLayout {
             Layout.fillWidth: true
