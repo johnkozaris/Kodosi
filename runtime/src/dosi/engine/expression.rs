@@ -1,7 +1,9 @@
 //! How Dosi sounds. The agent can start a spoken reply with a cue for the voice, which nobody reads.
 
-use super::conversation::{MAX_TEXT_BYTES, append_clipped};
-use crate::speech::Emotion;
+use crate::{
+    dosi::conversation::{MAX_TEXT_BYTES, append_clipped},
+    speech::Emotion,
+};
 
 const SUGGESTIONS: [(Emotion, &str); 6] = [
     (Emotion::Warm, "a greeting or encouragement"),
@@ -12,7 +14,7 @@ const SUGGESTIONS: [(Emotion, &str); 6] = [
     (Emotion::Chuckles, "an occasional joke"),
 ];
 
-pub(super) fn suggestions() -> String {
+pub(in crate::dosi) fn suggestions() -> String {
     let choices = SUGGESTIONS
         .iter()
         .map(|(emotion, when)| format!("{} for {when}", emotion.tag()))
@@ -28,7 +30,7 @@ pub(super) fn suggestions() -> String {
 
 /// Takes the cues out of words that come in pieces.
 #[derive(Default)]
-pub(super) struct Cues {
+pub(in crate::dosi) struct Cues {
     /// The start of what may become a cue.
     pending: String,
     ticks: usize,
@@ -37,7 +39,7 @@ pub(super) struct Cues {
 
 impl Cues {
     /// Says whether the text is full. More can follow as long as it is `live`.
-    pub(super) fn append(
+    pub(in crate::dosi) fn append(
         &mut self,
         text: &mut String,
         emotion: &mut Option<Emotion>,

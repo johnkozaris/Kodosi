@@ -1,5 +1,8 @@
+//! Speech through Soniox: what a person says as words, and Dosi's words as sound.
+
 mod listen;
 mod speak;
+mod words;
 
 use std::{fmt, sync::Arc, time::Duration};
 

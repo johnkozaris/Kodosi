@@ -1,11 +1,11 @@
 //! A talk with Dosi: the person speaks to a phone, and Dosi's voice answers. Inputs change it, and
 //! `next` says what the runtime does for it.
 
+mod aloud;
 mod answers;
 mod clock;
 mod cloud;
 mod cue;
-mod ear;
 mod ears;
 mod fillers;
 mod floor;
@@ -454,7 +454,7 @@ impl Talk {
                     self.voice.say(sentence, text, language, emotion);
                 }
                 Action::Fill { text } => {
-                    let words = ear::say(&[ear::Piece {
+                    let words = aloud::say(&[aloud::Piece {
                         text: &text,
                         code: false,
                     }]);

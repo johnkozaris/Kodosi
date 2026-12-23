@@ -12,7 +12,7 @@ mod codex;
 mod copilot;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum Event {
+pub(in crate::dosi) enum Event {
     /// The agent's own name of its conversation.
     Conversation(String),
     /// It does not have the conversation that it should continue.
@@ -44,14 +44,14 @@ pub(super) enum Event {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Launch {
+pub(in crate::dosi) struct Launch {
     pub arguments: Vec<String>,
     pub framing: Framing,
     pub variables: Vec<(String, String)>,
     pub input: Input,
 }
 
-pub(super) struct Choice<'a> {
+pub(in crate::dosi) struct Choice<'a> {
     pub conversation: Option<&'a str>,
     pub resume: bool,
     pub model: Option<&'a str>,
@@ -60,7 +60,7 @@ pub(super) struct Choice<'a> {
     pub directory: &'a Path,
 }
 
-pub(super) trait Adapter: Send + Sync {
+pub(in crate::dosi) trait Adapter: Send + Sync {
     /// Starts the agent, with the message of a turn if one waits.
     fn launch(&mut self, choice: &Choice<'_>, message: Option<&str>) -> Launch;
 
@@ -87,7 +87,7 @@ pub(super) trait Adapter: Send + Sync {
     }
 }
 
-pub(super) fn adapter(agent: Agent) -> Option<Box<dyn Adapter>> {
+pub(in crate::dosi) fn adapter(agent: Agent) -> Option<Box<dyn Adapter>> {
     match agent {
         Agent::Claude => Some(Box::new(claude::Claude::default())),
         Agent::Codex => Some(Box::new(codex::Codex::default())),
@@ -97,7 +97,7 @@ pub(super) fn adapter(agent: Agent) -> Option<Box<dyn Adapter>> {
 }
 
 /// Whether the agent takes one message, and the next one needs a new process.
-pub(super) const fn per_turn(agent: Agent) -> bool {
+pub(in crate::dosi) const fn per_turn(agent: Agent) -> bool {
     matches!(agent, Agent::Codex)
 }
 
