@@ -15,10 +15,6 @@ struct AgentLauncher: View {
     var close: (() -> Void)?
     @State private var showsAll = false
     @State private var menu: Menu?
-    @State private var adding = false
-    /// The account that is being added, while its form is open.
-    @State private var saving: UUID?
-    @State private var addError: String?
     @State private var pickingFolder: Task<Void, Never>?
     @State private var focusRequest = 1
 
@@ -41,12 +37,8 @@ struct AgentLauncher: View {
         new.available
     }
 
-    private var asleep: [MyDeviceEntry] {
-        deps.power.asleep(among: deps.account.devices)
-    }
-
     private var hasOtherComputers: Bool {
-        computer != nil || !deps.account.computers.isEmpty || !asleep.isEmpty
+        computer != nil || !deps.account.computers.isEmpty || !deps.power.asleep(among: deps.account.devices).isEmpty
     }
 
     private var computerName: String {
@@ -136,7 +128,6 @@ struct AgentLauncher: View {
         .onChange(of: focus, initial: true) { new.settle() }
         .onDisappear {
             new.leave()
-            saving = nil
             pickingFolder?.cancel()
         }
         .task(id: new.project) {
@@ -192,7 +183,10 @@ struct AgentLauncher: View {
             .background(ink.terminal)
             .contentShape(Rectangle())
             .onTapGesture { focusRequest += 1 }
-            bottomStrip
+            LauncherNotes(
+                project: projectName, members: sharedMembers, separate: plan.offersBothViews,
+                reconnect: !available || (!deps.account.online && deps.account.hasOtherDevices) ? { deps.account.retryConnection() } : nil,
+            )
         }
         .terminalScope(deps.terminalLook)
     }
@@ -353,63 +347,6 @@ struct AgentLauncher: View {
         }
     }
 
-    private var bottomStrip: some View {
-        let offline = !available || (!deps.account.online && deps.account.hasOtherDevices)
-        let sharedMembers = sharedMembers
-        let shared = projectName != nil && !sharedMembers.isEmpty
-        let separate = plan.offersBothViews
-        return VStack(spacing: 0) {
-            if offline {
-                HStack(spacing: 7) {
-                    Image(icon: .warning).font(scaled: 12, weight: .semibold).foregroundStyle(ink.caution)
-                    Text("Offline").appTextStyle(.footnote).foregroundStyle(ink.caution)
-                        .accessibilityIdentifier("launcher.offline")
-                    Spacer(minLength: 8)
-                    Button("Try again") { deps.account.retryConnection() }
-                        .buttonStyle(.kodosi(.ghost, size: .small))
-                        .accessibilityIdentifier("launcher.offline.retry")
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 6)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(ink.band)
-                .overlay(alignment: .top) { Rectangle().fill(ink.hairline.opacity(0.6)).frame(height: 0.5) }
-                .transition(.opacity)
-            }
-            if let projectName, !sharedMembers.isEmpty {
-                let names = sharedMembers.map(\.personName).formatted(.list(type: .and))
-                HStack(spacing: 7) {
-                    Image(icon: .shared.fill).font(scaled: 12, weight: .semibold).foregroundStyle(ink.accentStrong)
-                    Text("Shared in \(projectName) — \(names) can view and type in this session.")
-                        .appTextStyle(.footnote)
-                        .foregroundStyle(ink.accentStrong)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 7)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(ink.accentSoft)
-                .overlay(alignment: .top) { Rectangle().fill(ink.hairline.opacity(0.6)).frame(height: 0.5) }
-                .accessibilityIdentifier("launcher.project.shared")
-                .transition(.opacity)
-            }
-            if separate {
-                Text("Terminal and chat use separate conversations.")
-                    .appTextStyle(.footnote)
-                    .foregroundStyle(ink.inkMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 7)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(ink.band)
-                    .overlay(alignment: .top) { Rectangle().fill(ink.hairline.opacity(0.6)).frame(height: 0.5) }
-                    .accessibilityIdentifier("launcher.start.note")
-                    .transition(.opacity)
-            }
-        }
-        .animation(theme.motion.fade, value: "\(offline)|\(shared)|\(separate)")
-    }
-
     private var resumeKey: some View {
         Button {
             deps.workbench.overlay = .history
@@ -451,31 +388,9 @@ struct AgentLauncher: View {
         }
         .disabled(new.starting)
         .kodosiPopover(isPresented: presented(.project), alignment: .trailing) {
-            PickerList(rows: projects, identifier: "launcher.list.project", width: 268, close: closeMenu)
+            PickerList(rows: PickerRow.projects(deps, current: new.project) { new.project = $0; closeMenu() },
+                       identifier: "launcher.list.project", width: 268, close: closeMenu)
         }
-    }
-
-    private var projects: [PickerRow] {
-        func choose(_ project: String?) {
-            new.project = project
-            closeMenu()
-        }
-        let userId = deps.projects.userId
-        return deps.projects.entries.map { entry in
-            let others = (deps.projects.details[entry.id]?.members ?? []).filter { $0.userId != userId }
-            let subtitle: String? = if !others.isEmpty {
-                String(localized: "Shared with \(others.map(\.personName).formatted(.list(type: .and)))")
-            } else if let userId, entry.ownerUserId != userId {
-                String(localized: "Shared")
-            } else {
-                nil
-            }
-            return PickerRow(id: entry.id, title: entry.name, subtitle: subtitle, icon: .project(entry.id), current: entry.id == new.project) {
-                choose(entry.id)
-            }
-        } + (new.project == nil ? [] : [
-            PickerRow(id: "menu.project.remove", title: String(localized: "Remove from project"), icon: .slot(.close), adds: true) { choose(nil) },
-        ])
     }
 
     private var computerKey: some View {
@@ -489,30 +404,10 @@ struct AgentLauncher: View {
             toggle(.computer)
         }
         .kodosiPopover(isPresented: presented(.computer), alignment: .leading) {
-            PickerList(rows: computers, identifier: "launcher.list.computer", width: 250, close: closeMenu)
+            PickerList(rows: PickerRow.computers(deps, current: new.place) { new.choose($0); closeMenu() },
+                       identifier: "launcher.list.computer", width: 250, close: closeMenu)
                 .truncationMode(.middle)
         }
-    }
-
-    private var computers: [PickerRow] {
-        func row(_ place: NewSession.Place, _ title: String, _ system: ComputerPower.System?) -> PickerRow {
-            PickerRow(id: place.computer ?? "menu.here", title: title, icon: .device(system), current: new.place == place) {
-                new.choose(place)
-                closeMenu()
-            }
-        }
-        let labels = deps.deviceLabels
-        return [row(.here, String(localized: "This Mac"), .mac)]
-            + deps.account.computers.map { row(.computer($0.deviceId), labels.device($0), deps.power.computers[$0.deviceId]?.system) }
-            + asleep.map { device in
-                let power = deps.power.computers[device.deviceId]
-                let waking = power?.busy == .waking
-                let name = labels.device(device)
-                return PickerRow(
-                    id: "menu.wake.\(device.deviceId)", title: waking ? String(localized: "Waking \(name)…") : String(localized: "Wake \(name)"),
-                    icon: .device(power?.system), adds: true, pick: waking ? nil : { deps.power.wake(device.deviceId) },
-                )
-            }
     }
 
     private var folderKey: some View {
@@ -582,41 +477,13 @@ struct AgentLauncher: View {
         } else if kind == .project {
             Task { await deps.projects.prefetchDetails() }
         }
-        withAnimation(theme.motion.snappy) {
-            menu = kind
-            adding = false
-            addError = nil
-        }
+        withAnimation(theme.motion.snappy) { menu = kind }
     }
 
     private func closeMenu() {
         guard menu != nil else { return }
-        withAnimation(theme.motion.snappy) {
-            menu = nil
-            adding = false
-            saving = nil
-            addError = nil
-        }
+        withAnimation(theme.motion.snappy) { menu = nil }
         focusRequest += 1
-    }
-
-    private func add(_ name: String, to info: AgentInfo) {
-        guard saving == nil, available else { return }
-        let attempt = UUID()
-        saving = attempt
-        addError = nil
-        Task { [launcher] in
-            let added = await Result { try await launcher.addAccount(info.agent, name: name) }
-            // Whatever else the person chose meanwhile closed the form.
-            guard saving == attempt else { return }
-            saving = nil
-            switch added {
-            case let .success(account):
-                change { $0.account = account.name }
-            case let .failure(error):
-                withAnimation(theme.motion.fade) { addError = error.localizedDescription }
-            }
-        }
     }
 
     private var startTitle: LocalizedStringKey {
@@ -669,21 +536,9 @@ private extension AgentLauncher {
             toggle(.account)
         }
         .kodosiPopover(isPresented: presented(.account), alignment: .leading) {
-            if adding {
-                NewAccountForm(
-                    agent: info.kind.label, folder: info.accounts.first?.folder ?? "~/.\(info.program)", error: addError, saving: saving != nil,
-                ) { add($0, to: info) }
-            } else {
-                PickerList(
-                    rows: PickerRow.accounts(of: info, plan: plan) { name in change { $0.account = name } }
-                        + (info.addsAccounts ? [PickerRow(
-                            id: "menu.add", title: String(localized: "Add an account"),
-                            subtitle: String(localized: "Another subscription with its own sign-in"), icon: .slot(.add), adds: true,
-                        ) {
-                            withAnimation(theme.motion.snappy) { adding = true }
-                        }] : []),
-                    identifier: "launcher.list.account", width: 330, close: closeMenu,
-                )
+            AccountMenu(info: info, plan: plan, launcher: launcher, close: closeMenu) { name in
+                // Whatever else the person chose while an account was added closed the menu.
+                if menu == .account { change { $0.account = name } }
             }
         }
     }
@@ -757,32 +612,4 @@ private extension AgentLauncher {
                 .task { await launcher.loadModels(info.agent, ask: true) }
         }
     }
-}
-
-extension PickerRow {
-    static func accounts(of info: AgentInfo, plan: LaunchPlan? = nil, current: String? = nil, pick: @escaping (String) -> Void) -> [PickerRow] {
-        info.accounts.enumerated().map { place, account in
-            let title = account.title(program: info.program)
-            return PickerRow(
-                id: account.name, title: title, subtitle: account.identity ?? String(localized: "Signs in when it starts"),
-                icon: .account(initial: String(title.prefix(1)), key: account.signIn, signedIn: account.identity != nil, tint: info.kind.tint(account: place)),
-                usage: plan?.usage(of: account), loadsUsage: plan?.loadsUsage(of: account) == true,
-                current: account.name == plan?.account?.name ?? current,
-            ) { pick(account.name) }
-        }
-    }
-
-    static func folders(_ folders: [String], places: FolderList?, current: String?, pick: @escaping (String) -> Void) -> [PickerRow] {
-        folders.map { path in
-            PickerRow(
-                id: path, title: places?.name(of: path) ?? HostPath.folderName(path),
-                subtitle: places?.shown(path) ?? tilde(path), icon: .folder, current: path == current,
-            ) { pick(path) }
-        }
-    }
-}
-
-func tilde(_ path: String) -> String {
-    let home = ProcessInfo.processInfo.environment["HOME"] ?? FileManager.default.homeDirectoryForCurrentUser.path
-    return path == home ? "~" : path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
 }
