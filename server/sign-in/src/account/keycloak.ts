@@ -156,8 +156,9 @@ export function openAccount(kcContext: KcContext): Account {
         ...(body !== undefined && { body: JSON.stringify(body) }),
       });
       if (response.status === 401) return signIn();
+      // A change that went well has no answer.
+      if (response.ok) return method ? undefined : response.json();
       const data = await response.json().catch(() => undefined);
-      if (response.ok) return data;
       const problems = data?.errors ?? (data?.errorMessage ? [data] : []);
       throw problems.length ? new Refused(problems) : new Error(`${response.status}`);
     },

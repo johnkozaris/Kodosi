@@ -164,10 +164,6 @@ impl Schema {
         self.nodes[id].inline
     }
 
-    pub fn is_textblock(&self, id: NodeId) -> bool {
-        !self.nodes[id].inline && self.nodes[id].holds_inline
-    }
-
     pub(crate) fn node_has_attrs(&self, id: NodeId) -> bool {
         !self.nodes[id].attrs.is_empty()
     }
