@@ -243,21 +243,14 @@ ColumnLayout {
             }
         }
     }
-    KDialog {
+    Question {
         id: clearConfirmation
 
         destructive: true
-        standardButtons: Dialog.Ok | Dialog.Cancel
         title: qsTr("Remove all browsing data?")
-        onOpened: standardButton(Dialog.Ok).text = qsTr("Remove all")
+        message: qsTr("Sites forget you in your private sessions on this computer, and open pages reload.")
+        action: qsTr("Remove all")
 
         onAccepted: Models.BrowserSettings.removeBrowsingData()
-
-        PlainLabel {
-            color: KodosiTheme.inkMuted
-            text: qsTr("Sites forget you in your private sessions on this computer, and open pages reload.")
-            width: 380
-            wraps: true
-        }
     }
 }

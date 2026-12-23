@@ -217,19 +217,12 @@ RowLayout {
         }
     }
 
-    KDialog {
+    Question {
         id: remove
         destructive: true
         title: root.owner ? qsTr("Delete %1?").arg(root.project.name || "") : qsTr("Leave %1?").arg(root.project.name || "")
-        standardButtons: Dialog.Ok | Dialog.Cancel
-        onOpened: standardButton(Dialog.Ok).text = root.owner ? qsTr("Delete") : qsTr("Leave")
+        message: root.owner ? qsTr("Kodosi deletes the chat and tasks for everyone. The sessions keep running.") : qsTr("You lose its sessions, chat and tasks.")
+        action: root.owner ? qsTr("Delete") : qsTr("Leave")
         onAccepted: root.owner ? Models.Projects.remove() : Models.Projects.leave()
-
-        PlainLabel {
-            width: 340
-            color: KodosiTheme.inkMuted
-            wraps: true
-            text: root.owner ? qsTr("Kodosi deletes the chat and tasks for everyone. The sessions keep running.") : qsTr("You lose its sessions, chat and tasks.")
-        }
     }
 }

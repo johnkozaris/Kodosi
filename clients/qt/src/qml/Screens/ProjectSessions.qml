@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 pragma Translator: "ProjectContent"
 
 import QtQuick
-import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import QtQuick.Templates as T
 import Kodosi 1.0

@@ -3,7 +3,6 @@ pragma Translator: "AgentLauncher"
 
 import Kodosi 1.0
 import QtQuick
-import QtQuick.Controls.Basic
 import QtQuick.Layouts
 
 /// The account that the agent works with, and a way to another one.

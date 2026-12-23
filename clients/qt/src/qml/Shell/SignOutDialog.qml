@@ -1,19 +1,11 @@
 import Kodosi 1.0
 import QtQuick
-import QtQuick.Controls.Basic
 import Kodosi.Models 1.0 as Models
 
-KDialog {
-    standardButtons: Dialog.Ok | Dialog.Cancel
+Question {
     title: qsTr("Sign out?")
+    message: qsTr("Sharing stops. The sessions on this computer keep running.")
 
     onAccepted: Models.Account.logout()
-    onOpened: standardButton(Dialog.Ok).text = qsTr("Sign out")
-
-    PlainLabel {
-        color: KodosiTheme.inkMuted
-        text: qsTr("Sharing stops. The sessions on this computer keep running.")
-        width: 340
-        wraps: true
-    }
+    action: qsTr("Sign out")
 }

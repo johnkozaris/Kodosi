@@ -484,7 +484,7 @@ KSheet {
             }
         }
     }
-    component MachineQuestion: KDialog {
+    component MachineQuestion: Question {
         property string deviceId: ""
         property string label: ""
 
@@ -505,38 +505,24 @@ KSheet {
             if (!valid && visible)
                 reject();
         }
-
-        standardButtons: Dialog.Ok | Dialog.Cancel
     }
     MachineQuestion {
         id: sleep
 
         title: qsTr("Put %1 to sleep?").arg(label)
-        onOpened: standardButton(Dialog.Ok).text = qsTr("Sleep")
+        message: [qsTr("Its sessions pause until it wakes."), sleep.warning].filter(part => part.length > 0).join("\n\n")
+        action: qsTr("Sleep")
 
         onAccepted: if (valid) Models.Devices.sleep(deviceId)
-
-        PlainLabel {
-            width: 340
-            color: KodosiTheme.inkMuted
-            text: [qsTr("Its sessions pause until it wakes."), sleep.warning].filter(part => part.length > 0).join("\n\n")
-            wraps: true
-        }
     }
     MachineQuestion {
         id: testWake
         checking: true
 
         title: qsTr("Check that %1 wakes from sleep?").arg(label)
-        onOpened: standardButton(Dialog.Ok).text = qsTr("Check")
+        message: qsTr("Kodosi puts it to sleep, then wakes it.")
+        action: qsTr("Check")
 
         onAccepted: if (valid) Models.Devices.testWake(deviceId)
-
-        PlainLabel {
-            width: 340
-            color: KodosiTheme.inkMuted
-            text: qsTr("Kodosi puts it to sleep, then wakes it.")
-            wraps: true
-        }
     }
 }
