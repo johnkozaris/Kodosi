@@ -168,7 +168,8 @@ double contrast(double first, double second)
 bool isGraphics(const QString& grapheme)
 {
     const auto first = grapheme.front();
-    const char32_t character = first.isHighSurrogate() && grapheme.size() > 1 ? QChar::surrogateToUcs4(first, grapheme.at(1)) : first.unicode();
+    const auto character = first.isHighSurrogate() && grapheme.size() > 1 ? QChar::surrogateToUcs4(first, grapheme.at(1))
+                                                                          : static_cast<char32_t>(first.unicode());
     return (character >= 0x2500 && character <= 0x259F) || (character >= 0xE0B0 && character <= 0xE0D7)
         || (character >= 0x1FB00 && character <= 0x1FBFF) || (character >= 0x1CC00 && character <= 0x1CEBF);
 }
