@@ -648,7 +648,8 @@ fn nothing_beside_the_pages_repeats_what_a_redaction_took() {
         }),
         ("names of places", 3, |document, secret, _| {
             let place = whole(document.get_pages()[&1]);
-            let link = dictionary! { "Subtype" => "Link", "Dest" => secret.clone() };
+            let apart = document.add_object(secret.clone());
+            let link = dictionary! { "Subtype" => "Link", "Dest" => apart };
             on_page(document, 2).set("Annots", vec![link.into()]);
             let names = dictionary! { "Names" => vec![secret, place.clone().into()] };
             in_catalog(document, "Names", dictionary! { "Dests" => names });

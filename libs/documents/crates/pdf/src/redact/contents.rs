@@ -52,6 +52,14 @@ fn places(document: &Document) -> HashMap<Vec<u8>, Object> {
 /// Puts each place itself where its name stands, because a name can repeat a heading.
 pub(super) fn forget_names(document: &mut Document) {
     let places = places(document);
+    let apart: HashMap<_, _> = document
+        .objects
+        .iter()
+        .filter_map(|(id, object)| match object {
+            Object::Name(name) | Object::String(name, _) => Some((*id, name.clone())),
+            _ => None,
+        })
+        .collect();
     document.traverse_objects(|object| {
         let Object::Dictionary(holder) = object else {
             return;
@@ -61,7 +69,13 @@ pub(super) fn forget_names(document: &mut Document) {
             Ok(b"GoTo") => b"D",
             _ => b"Dest",
         };
-        if let Ok(Object::Name(name) | Object::String(name, _)) = holder.get(place) {
+        let name = match holder.get(place) {
+            Ok(Object::Name(name) | Object::String(name, _)) => Some(name),
+            // A name can also stand in an object of its own.
+            Ok(Object::Reference(id)) => apart.get(id),
+            _ => None,
+        };
+        if let Some(name) = name {
             match places.get(name).cloned() {
                 Some(known) => holder.set(place, known),
                 None => drop(holder.remove(place)),
