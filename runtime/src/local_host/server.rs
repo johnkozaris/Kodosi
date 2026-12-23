@@ -459,9 +459,8 @@ async fn serve_terminal(
                 Some(terminal::Frame::Data(frame))=>{
                     write_data(&mut writer, frame.sequence, &frame.bytes).await?;
                 }
-                Some(terminal::Frame::Control(terminal::ControlFrame::Resize{rows,cols,cell,at_sequence}))=>{
-                    let resize=Control::Resize{rows,cols,cell_width_pixels:cell.width,cell_height_pixels:cell.height,at_sequence};
-                    write_frame(&mut writer,&control_frame(&resize)?).await?;
+                Some(terminal::Frame::Control(terminal::ControlFrame::Resize(resize)))=>{
+                    write_frame(&mut writer,&control_frame(&Control::Resize(resize))?).await?;
                 }
                 Some(terminal::Frame::Control(terminal::ControlFrame::Snapshot{checkpoint,next_sequence}))=>{
                     write_checkpoint(&mut writer, &checkpoint, next_sequence).await?;

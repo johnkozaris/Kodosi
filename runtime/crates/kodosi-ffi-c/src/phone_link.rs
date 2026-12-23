@@ -227,9 +227,8 @@ async fn stream_terminal(
                         state.data(token, frame.sequence, &frame.bytes);
                         continue;
                     }
-                    Ok(Some(terminal::Frame::Control(terminal::ControlFrame::Resize { rows, cols, cell, at_sequence }))) => {
-                        state.control(token, json!({"type":"term.resize","rows":rows,"cols":cols,
-                            "cellWidthPixels":cell.width,"cellHeightPixels":cell.height,"atSequence":at_sequence}));
+                    Ok(Some(terminal::Frame::Control(terminal::ControlFrame::Resize(resize)))) => {
+                        state.resized(token, resize);
                         continue;
                     }
                     Ok(Some(terminal::Frame::Control(terminal::ControlFrame::Snapshot { checkpoint, next_sequence }))) => {
@@ -244,10 +243,7 @@ async fn stream_terminal(
                     Ok(None) => (text!("The connection to the session ended."), subscriber.next_sequence),
                     Err(error) => (error.text(), subscriber.next_sequence),
                 };
-                state.control(
-                    token,
-                    json!({"type":"term.closed","reason":reason,"finalSequence":final_sequence}),
-                );
+                state.closed(token, &reason, final_sequence);
                 break;
             }
         }

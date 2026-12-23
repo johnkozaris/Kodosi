@@ -24,16 +24,16 @@ use super::title::titles_look_same;
 use super::views::Views;
 use super::{
     AgentRuns, BlockedKind, CellPixels, ChatAgent, Checkpoint, ControlFrame, DataFrame, NO_AGENT,
-    ProgramState, Said, SessionChange, SessionView, Subscription, TERMINAL_TITLE_MAX_BYTES, TYPING,
-    Terminal, TerminalFace, TerminalLook, TerminalMetadata, TerminalSize, ViewSize, agent_asks,
-    someone_typing,
+    ProgramState, Resize, Said, SessionChange, SessionView, Subscription, TERMINAL_TITLE_MAX_BYTES,
+    TYPING, Terminal, TerminalFace, TerminalLook, TerminalMetadata, TerminalSize, ViewSize,
+    agent_asks, someone_typing,
 };
 use crate::{
     Error, Result,
     agents::Agent,
     canvas::{Canvas, CanvasHandle, screen::ScreenState},
     chat::{ChatHandle, SessionChat},
-    network::{FileUse, HostFile, HostRequest, PublishedFrame, Resize, TerminalControl},
+    network::{FileUse, HostFile, HostRequest, PublishedFrame, TerminalControl},
     text::Text,
 };
 

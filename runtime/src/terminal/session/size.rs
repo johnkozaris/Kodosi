@@ -65,18 +65,14 @@ impl LocalActor {
     }
 
     fn publish_size(&mut self, size: TerminalSize, cell: CellPixels) {
-        self.subscribers.control(&ControlFrame::Resize {
+        let resize = Resize {
             rows: size.rows(),
             cols: size.cols(),
             cell,
             at_sequence: self.sequence,
-        });
-        drop(self.output.send(PublishedFrame::Resize(Resize {
-            rows: size.rows(),
-            cols: size.cols(),
-            cell,
-            at_sequence: self.sequence,
-        })));
+        };
+        self.subscribers.control(&ControlFrame::Resize(resize));
+        drop(self.output.send(PublishedFrame::Resize(resize)));
     }
 
     async fn report_focus(

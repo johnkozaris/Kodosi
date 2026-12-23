@@ -31,10 +31,23 @@ pub const TERMINAL_INPUT_MAX_BYTES: usize = 1024 * 1024;
 
 pub(crate) const TERMINAL_TITLE_MAX_BYTES: usize = 4096;
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CellPixels {
+    #[serde(rename = "cellWidthPixels")]
     pub width: u32,
+    #[serde(rename = "cellHeightPixels")]
     pub height: u32,
+}
+
+/// A new size of a terminal, and its place between the parts of the output.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Resize {
+    pub rows: u16,
+    pub cols: u16,
+    #[serde(flatten)]
+    pub cell: CellPixels,
+    pub at_sequence: u64,
 }
 
 impl CellPixels {

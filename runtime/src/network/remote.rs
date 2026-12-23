@@ -9,12 +9,12 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{
-    CONTROL_TIMEOUT, Error, FileUse, RemoteSession, Resize, Result, TerminalControl, TerminalEnd,
+    CONTROL_TIMEOUT, Error, FileUse, RemoteSession, Result, TerminalControl, TerminalEnd,
     error::unconfirmed,
     invalid,
     terminal_connections::{self, RemoteRequest},
 };
-use crate::text::Text;
+use crate::{terminal::Resize, text::Text};
 
 pub(crate) struct RemoteLoss {
     pub reason: Text,

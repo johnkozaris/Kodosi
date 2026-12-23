@@ -12,7 +12,7 @@ use tokio::sync::{Notify, mpsc};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{CellPixels, Checkpoint};
+use super::{Checkpoint, Resize};
 use crate::{Error, Result};
 
 pub(super) const DATA_CAPACITY: usize = 512;
@@ -30,12 +30,7 @@ pub struct DataFrame {
 
 #[derive(Debug, Clone)]
 pub enum ControlFrame {
-    Resize {
-        rows: u16,
-        cols: u16,
-        cell: CellPixels,
-        at_sequence: u64,
-    },
+    Resize(Resize),
     Snapshot {
         checkpoint: Checkpoint,
         next_sequence: u64,
@@ -71,7 +66,7 @@ pub struct Subscription {
     pub data: mpsc::Receiver<DataFrame>,
     pub control: mpsc::Receiver<ControlFrame>,
     seat: Seat,
-    resizes: VecDeque<(u16, u16, CellPixels, u64)>,
+    resizes: VecDeque<Resize>,
     closing: Option<(crate::text::Text, u64)>,
 }
 
@@ -84,13 +79,12 @@ impl Subscription {
             tokio::select! {
                 biased;
                 control = self.control.recv(), if self.closing.is_none() => match control {
-                    Some(ControlFrame::Resize { rows, cols, cell, at_sequence }) => {
-                        if self.resizes.len() >= MAX_PENDING_RESIZES
-                            || self.resizes.back().is_some_and(|&(_, _, _, last)| last > at_sequence)
-                        {
+                    Some(ControlFrame::Resize(resize)) => {
+                        let last = self.resizes.back().map_or(0, |last| last.at_sequence);
+                        if self.resizes.len() >= MAX_PENDING_RESIZES || last > resize.at_sequence {
                             return Err(invalid("terminal resize queue exceeded its ordering bound"));
                         }
-                        self.resizes.push_back((rows, cols, cell, at_sequence));
+                        self.resizes.push_back(resize);
                     }
                     Some(ControlFrame::Snapshot { checkpoint, next_sequence }) => {
                         if next_sequence < self.next_sequence {
@@ -133,18 +127,14 @@ impl Subscription {
 
     fn ready(&mut self) -> Result<Option<Frame>> {
         let next = self.next_sequence;
-        if let Some((rows, cols, cell, at_sequence)) =
-            self.resizes.pop_front_if(|(_, _, _, at)| *at <= next)
+        if let Some(resize) = self
+            .resizes
+            .pop_front_if(|resize| resize.at_sequence <= next)
         {
-            if at_sequence != next {
+            if resize.at_sequence != next {
                 return Err(invalid("terminal resize arrived out of order"));
             }
-            return Ok(Some(Frame::Control(ControlFrame::Resize {
-                rows,
-                cols,
-                cell,
-                at_sequence,
-            })));
+            return Ok(Some(Frame::Control(ControlFrame::Resize(resize))));
         }
         match self.closing.take_if(|(_, last)| *last <= next) {
             Some((_, last)) if last < next => Err(invalid("terminal close boundary regressed")),
@@ -358,7 +348,7 @@ impl Subscribers {
 
     pub(crate) fn control(&mut self, frame: &ControlFrame) {
         self.entries.retain(|_, entry| {
-            if entry.behind() && matches!(frame, ControlFrame::Resize { .. }) {
+            if entry.behind() && matches!(frame, ControlFrame::Resize(_)) {
                 return entry.is_active();
             }
             entry.is_active() && entry.deliver(frame.clone())

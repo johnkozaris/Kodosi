@@ -362,10 +362,7 @@ async fn stream_terminal(root: &Path, state: &State, session: Uuid, token: &Subs
         closed = read_frames(&mut reader, state, token, &next, &unacknowledged) => closed,
         () = write_frames(&mut writer, session, token, &mut outgoing) => (text!("The connection to the session ended."), next.load(Ordering::Acquire)),
     };
-    state.control(
-        token,
-        json!({"type":"term.closed","reason":reason,"finalSequence":final_sequence}),
-    );
+    state.closed(token, &reason, final_sequence);
 }
 
 async fn read_frames<R: tokio::io::AsyncRead + Unpin>(
@@ -385,16 +382,7 @@ async fn read_frames<R: tokio::io::AsyncRead + Unpin>(
                 next.store(sequence.saturating_add(1), Ordering::Release);
                 state.data(token, sequence, &bytes);
             }
-            TerminalFrame::Resize {
-                rows,
-                cols,
-                cell,
-                at_sequence,
-            } => state.control(
-                token,
-                json!({"type":"term.resize","rows":rows,"cols":cols,
-                    "cellWidthPixels":cell.width,"cellHeightPixels":cell.height,"atSequence":at_sequence}),
-            ),
+            TerminalFrame::Resize(resize) => state.resized(token, resize),
             TerminalFrame::Checkpoint {
                 bytes,
                 console,

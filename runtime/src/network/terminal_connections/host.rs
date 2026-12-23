@@ -17,7 +17,7 @@ use super::{
 use crate::{
     canvas::PIPE_QUEUE,
     network::{CheckpointCut, HostFile},
-    terminal::{SessionView, TerminalMetadata},
+    terminal::{Resize, SessionView, TerminalMetadata},
     text::Text,
 };
 

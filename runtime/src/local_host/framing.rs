@@ -34,17 +34,8 @@ pub struct InputAck {
     rename_all_fields = "camelCase"
 )]
 pub(super) enum Control {
-    Resize {
-        rows: u16,
-        cols: u16,
-        cell_width_pixels: u32,
-        cell_height_pixels: u32,
-        at_sequence: u64,
-    },
-    Closed {
-        reason: Text,
-        final_sequence: u64,
-    },
+    Resize(terminal::Resize),
+    Closed { reason: Text, final_sequence: u64 },
 }
 
 #[derive(Debug)]
@@ -59,12 +50,7 @@ pub enum TerminalFrame {
         bytes: Bytes,
         sequence: u64,
     },
-    Resize {
-        rows: u16,
-        cols: u16,
-        cell: terminal::CellPixels,
-        at_sequence: u64,
-    },
+    Resize(terminal::Resize),
     Closed {
         reason: Text,
         final_sequence: u64,
@@ -146,18 +132,7 @@ pub async fn read_terminal<R: AsyncRead + Unpin>(
                 return Ok(TerminalFrame::Answer(value));
             }
             Ok(match serde_json::from_value(value)? {
-                Control::Resize {
-                    rows,
-                    cols,
-                    cell_width_pixels: width,
-                    cell_height_pixels: height,
-                    at_sequence,
-                } => TerminalFrame::Resize {
-                    rows,
-                    cols,
-                    cell: terminal::CellPixels { width, height },
-                    at_sequence,
-                },
+                Control::Resize(resize) => TerminalFrame::Resize(resize),
                 Control::Closed {
                     reason,
                     final_sequence,

@@ -10,8 +10,8 @@ use super::{
     decode_metadata, encode_control, encode_metadata, invalid, packing,
 };
 use crate::{
-    network::{Error, Resize},
-    terminal::{CellPixels, TerminalMetadata},
+    network::Error,
+    terminal::{CellPixels, Resize, TerminalMetadata},
     text::Text,
 };
 

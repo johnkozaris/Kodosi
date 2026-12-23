@@ -24,8 +24,8 @@ use super::subscribers::{DATA_BYTES, DATA_CAPACITY, MAX_RAW_BYTES, Subscribers};
 use super::validation::validate_terminal_checkpoint;
 use super::views::Views;
 use super::{
-    Board, CellPixels, Checkpoint, ControlFrame, DataFrame, SentFile, SessionChange, Subscription,
-    TYPING, Terminal, TerminalSize, Told, ViewSize, someone_typing,
+    Board, CellPixels, Checkpoint, ControlFrame, DataFrame, Resize, SentFile, SessionChange,
+    Subscription, TYPING, Terminal, TerminalSize, Told, ViewSize, someone_typing,
 };
 use crate::protocol::check::Checked as _;
 use crate::{
@@ -514,10 +514,7 @@ impl RemoteActor {
             Some(RemoteUpdate::Ended(end)) => return Turn::Ended(end),
             Some(RemoteUpdate::Closed(loss)) => return Turn::Failed(loss),
             Some(RemoteUpdate::Raw { sequence, bytes }) => self.screen.output(sequence, bytes),
-            Some(RemoteUpdate::Resize(to)) => {
-                self.screen
-                    .resized(to.rows, to.cols, to.cell, to.at_sequence)
-            }
+            Some(RemoteUpdate::Resize(to)) => self.screen.resized(to),
             Some(RemoteUpdate::Checkpoint {
                 checkpoint,
                 next_sequence,

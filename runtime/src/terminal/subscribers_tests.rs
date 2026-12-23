@@ -1,4 +1,5 @@
 use super::*;
+use crate::terminal::CellPixels;
 
 fn checkpoint() -> Checkpoint {
     let snapshot = ghostty_vt::Terminal::new(10, 4, ghostty_vt::TerminalPolicy::default())
@@ -45,12 +46,12 @@ async fn a_view_that_falls_behind_stays_open_and_gets_a_snapshot_after_it_reads_
             sequence
         );
     }
-    subscribers.control(&ControlFrame::Resize {
+    subscribers.control(&ControlFrame::Resize(Resize {
         rows: 6,
         cols: 30,
         cell: CellPixels::default(),
         at_sequence: total,
-    });
+    }));
     assert!(subscribers.contains(slow.connection_id));
     assert!(!subscribers.caught_up());
     subscribers.refresh(&checkpoint(), total);
@@ -75,7 +76,7 @@ async fn a_view_that_falls_behind_stays_open_and_gets_a_snapshot_after_it_reads_
     assert_eq!(slow.data.recv().await.expect("resumed").sequence, total);
     assert!(matches!(
         fast.control.recv().await,
-        Some(ControlFrame::Resize { .. })
+        Some(ControlFrame::Resize(_))
     ));
     assert!(fast.control.try_recv().is_err());
 }
@@ -158,12 +159,12 @@ async fn a_view_with_a_full_control_queue_stays_open_and_gets_a_snapshot_when_it
         .authorization(subscriber.connection_id)
         .expect("authorization");
     for at_sequence in 0..=CONTROL_CAPACITY as u64 {
-        subscribers.control(&ControlFrame::Resize {
+        subscribers.control(&ControlFrame::Resize(Resize {
             rows: 4,
             cols: 10,
             cell: CellPixels::default(),
             at_sequence,
-        });
+        }));
     }
     assert!(!authorization.is_cancelled());
     assert!(subscribers.contains(subscriber.connection_id));
@@ -174,7 +175,7 @@ async fn a_view_with_a_full_control_queue_stays_open_and_gets_a_snapshot_when_it
     assert!(!subscribers.caught_up());
     assert!(matches!(
         subscriber.control.recv().await,
-        Some(ControlFrame::Resize { at_sequence: 0, .. })
+        Some(ControlFrame::Resize(Resize { at_sequence: 0, .. }))
     ));
     assert!(subscribers.caught_up());
     subscribers.refresh(&checkpoint(), 20);
@@ -200,18 +201,18 @@ fn output(subscribers: &mut Subscribers, sequence: u64) {
 }
 
 fn resize(subscribers: &mut Subscribers, at_sequence: u64) {
-    subscribers.control(&ControlFrame::Resize {
+    subscribers.control(&ControlFrame::Resize(Resize {
         rows: 6,
         cols: 30,
         cell: CellPixels::default(),
         at_sequence,
-    });
+    }));
 }
 
 async fn next(subscription: &mut Subscription) -> String {
     match subscription.recv().await {
         Ok(Some(Frame::Data(frame))) => format!("data {}", frame.sequence),
-        Ok(Some(Frame::Control(ControlFrame::Resize { at_sequence, .. }))) => {
+        Ok(Some(Frame::Control(ControlFrame::Resize(Resize { at_sequence, .. })))) => {
             format!("resize {at_sequence}")
         }
         Ok(Some(Frame::Control(ControlFrame::Snapshot { next_sequence, .. }))) => {

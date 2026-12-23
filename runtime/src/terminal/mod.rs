@@ -57,10 +57,11 @@ pub(crate) use status::{display_text, is_display_text};
 pub use subscribers::{ControlFrame, DataFrame, Frame, Subscription};
 pub(crate) use title::{title_spins, title_words};
 pub use types::{
-    CellPixels, Checkpoint, TERMINAL_CHECKPOINT_SCHEMA_VERSION, TERMINAL_IMAGE_STORAGE_MAX_BYTES,
-    TERMINAL_INPUT_MAX_BYTES, TERMINAL_REMOTE_IMAGE_DATA_MAX_BYTES,
-    TERMINAL_REMOTE_IMAGE_DATA_MIN_BYTES, TERMINAL_SNAPSHOT_MAX_BYTES,
-    TERMINAL_SNAPSHOT_TEXT_MAX_BYTES, TerminalFace, TerminalLook, TerminalMetadata, TerminalSize,
+    CellPixels, Checkpoint, Resize, TERMINAL_CHECKPOINT_SCHEMA_VERSION,
+    TERMINAL_IMAGE_STORAGE_MAX_BYTES, TERMINAL_INPUT_MAX_BYTES,
+    TERMINAL_REMOTE_IMAGE_DATA_MAX_BYTES, TERMINAL_REMOTE_IMAGE_DATA_MIN_BYTES,
+    TERMINAL_SNAPSHOT_MAX_BYTES, TERMINAL_SNAPSHOT_TEXT_MAX_BYTES, TerminalFace, TerminalLook,
+    TerminalMetadata, TerminalSize,
 };
 
 #[cfg(test)]

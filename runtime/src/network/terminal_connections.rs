@@ -25,9 +25,7 @@ use super::{
     wire::{self, SessionDto},
 };
 #[cfg(feature = "host")]
-use super::{
-    HostRequest, LocalPublication, PublicationOutput, PublishedFrame, PublishedStatus, Resize,
-};
+use super::{HostRequest, LocalPublication, PublicationOutput, PublishedFrame, PublishedStatus};
 
 mod calls;
 mod channel;

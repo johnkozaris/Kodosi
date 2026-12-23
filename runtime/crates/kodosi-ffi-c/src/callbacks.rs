@@ -176,6 +176,18 @@ impl State {
         text::render(&mut payload, text::language());
         self.send_control(subscription, &payload);
     }
+
+    pub(super) fn resized(&self, subscription: &SubscriptionState, resize: terminal::Resize) {
+        let mut payload = json!(resize);
+        payload["type"] = "term.resize".into();
+        self.send_control(subscription, &payload);
+    }
+
+    pub(super) fn closed(&self, subscription: &SubscriptionState, reason: &text::Text, last: u64) {
+        let payload = json!({"type":"term.closed","reason":reason,"finalSequence":last});
+        self.control(subscription, payload);
+    }
+
     fn send_control(&self, subscription: &SubscriptionState, payload: &Value) {
         let Ok(bytes) = serde_json::to_vec(payload) else {
             return;

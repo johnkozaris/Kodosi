@@ -1,5 +1,5 @@
 use super::*;
-use crate::network::{RemoteSession, Resize, TestRemoteRequest, test_remote_connection};
+use crate::network::{RemoteSession, TestRemoteRequest, test_remote_connection};
 
 fn session() -> RemoteSession {
     RemoteSession {

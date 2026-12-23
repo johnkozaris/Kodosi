@@ -10,9 +10,9 @@ use serde_json::Value;
 use tokio::sync::oneshot;
 use uuid::Uuid;
 
-#[cfg(feature = "host")]
-use crate::text::Text;
 use crate::{EventBody, protocol::Reply};
+#[cfg(feature = "host")]
+use crate::{terminal::Resize, text::Text};
 
 mod backend_client;
 pub(crate) mod crypto;
@@ -327,15 +327,6 @@ pub(crate) enum HostFile {
         digest: [u8; 32],
     },
     Whole(crate::terminal::SentFile),
-}
-
-/// A new size of a terminal, and its place between the parts of the output.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Resize {
-    pub rows: u16,
-    pub cols: u16,
-    pub cell: crate::terminal::CellPixels,
-    pub at_sequence: u64,
 }
 
 #[cfg(feature = "host")]

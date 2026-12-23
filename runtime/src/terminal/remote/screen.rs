@@ -214,33 +214,27 @@ impl Screen {
         }
     }
 
-    pub(super) fn resized(
-        &mut self,
-        rows: u16,
-        cols: u16,
-        cell: CellPixels,
-        at: u64,
-    ) -> Result<()> {
-        if self.next != Some(at) {
+    pub(super) fn resized(&mut self, resize: Resize) -> Result<()> {
+        if self.next != Some(resize.at_sequence) {
             return Err(Error::Other(
                 "Remote resize arrived out of order.".to_owned(),
             ));
         }
-        let size =
-            TerminalSize::new(rows, cols).map_err(|error| Error::Invalid(error.to_string()))?;
-        self.fit(size, cell, at);
+        let size = TerminalSize::new(resize.rows, resize.cols)
+            .map_err(|error| Error::Invalid(error.to_string()))?;
+        self.fit(size, resize.cell, resize.at_sequence);
         Ok(())
     }
 
     fn fit(&mut self, size: TerminalSize, cell: CellPixels, at: u64) {
         let before = self.size.replace((size, cell));
         if before.is_some_and(|before| before != (size, cell)) {
-            self.views.control(&ControlFrame::Resize {
+            self.views.control(&ControlFrame::Resize(Resize {
                 rows: size.rows(),
                 cols: size.cols(),
                 cell,
                 at_sequence: at,
-            });
+            }));
             self.resized = Some(at);
             self.kept = None;
         }

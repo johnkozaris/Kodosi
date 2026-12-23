@@ -2,6 +2,7 @@ use crate::{
     Error, Result,
     local_host::{self, TerminalFrame},
     protocol::ClientKind,
+    terminal::Resize,
 };
 use ghostty_vt::{Terminal, TerminalPolicy};
 use std::{
@@ -86,7 +87,7 @@ pub(super) async fn attach(root: &Path, session: Uuid) -> Result<()> {
                     drop(mirror.write(&bytes).map_err(|e|Error::Other(e.to_string()))?);
                     next=next.checked_add(1).ok_or_else(||Error::Invalid("terminal sequence exhausted".into()))?;dirty=true;
                 }
-                TerminalFrame::Resize{rows,cols,cell,at_sequence}=>{
+                TerminalFrame::Resize(Resize{rows,cols,cell,at_sequence})=>{
                     if at_sequence!=next{return Err(Error::Invalid("terminal resize crossed its output boundary".into()));}
                     drop(mirror.resize(cols,rows,cell.width,cell.height).map_err(|e|Error::Other(e.to_string()))?);dirty=true;
                 }
