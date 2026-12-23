@@ -34,10 +34,10 @@ const REQUEST_CONTEXT_VERSION: u32 = 0;
 const MONITOR_OFF: isize = 2;
 const MESSAGE_WAIT_MS: u32 = 2000;
 
-pub(super) struct Awake(OwnedHandle);
+pub struct Awake(OwnedHandle);
 
 impl Awake {
-    pub(super) fn hold(reason: &str) -> io::Result<Self> {
+    pub fn hold(reason: &str) -> io::Result<Self> {
         let mut reason = win::wide(reason);
         let context = REASON_CONTEXT {
             Version: REQUEST_CONTEXT_VERSION,
@@ -64,18 +64,18 @@ impl Drop for Awake {
     }
 }
 
-pub(super) fn sleeps_with_its_screen() -> bool {
+pub fn sleeps_with_its_screen() -> bool {
     let mut capabilities = SYSTEM_POWER_CAPABILITIES::default();
     unsafe { GetPwrCapabilities(&raw mut capabilities) != 0 && capabilities.AoAc != 0 }
 }
 
-pub(super) fn on_battery() -> bool {
+pub fn on_battery() -> bool {
     const AC_OFFLINE: u8 = 0;
     let mut status = SYSTEM_POWER_STATUS::default();
     unsafe { GetSystemPowerStatus(&raw mut status) != 0 && status.ACLineStatus == AC_OFFLINE }
 }
 
-pub(super) fn can_sleep() -> io::Result<()> {
+pub fn can_sleep() -> io::Result<()> {
     if unsafe { IsPwrSuspendAllowed() } != 0 || sleeps_with_its_screen() {
         Ok(())
     } else {
@@ -86,7 +86,7 @@ pub(super) fn can_sleep() -> io::Result<()> {
     }
 }
 
-pub(super) fn sleep() -> io::Result<super::Sleep> {
+pub fn sleep() -> io::Result<super::Sleep> {
     if unsafe { IsPwrSuspendAllowed() } != 0 {
         allow_shutdown()?;
         if unsafe { SetSuspendState(0, 0, 0) } != 0 {

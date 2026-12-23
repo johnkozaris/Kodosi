@@ -1,16 +1,12 @@
-use std::ffi::c_void;
-
 use jni::{EnvUnowned, Outcome, objects::JObject};
 
-use super::{
-    KODOSI_FFI_NULL_HANDLE, KODOSI_FFI_OK, KODOSI_FFI_PANIC, KODOSI_FFI_PLATFORM_FAILED, caught,
-};
+use super::*;
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kodosi_android_init(env: *mut c_void, context: *mut c_void) -> i32 {
-    caught(|| {
+    done(|| {
         if env.is_null() || context.is_null() {
-            return KODOSI_FFI_NULL_HANDLE;
+            return Err(KODOSI_FFI_NULL_HANDLE);
         }
         let mut env = unsafe { EnvUnowned::from_raw(env.cast()) };
         let outcome = env
@@ -26,9 +22,9 @@ pub unsafe extern "C" fn kodosi_android_init(env: *mut c_void, context: *mut c_v
             })
             .into_outcome();
         match outcome {
-            Outcome::Ok(()) => KODOSI_FFI_OK,
-            Outcome::Err(_) => KODOSI_FFI_PLATFORM_FAILED,
-            Outcome::Panic(_) => KODOSI_FFI_PANIC,
+            Outcome::Ok(()) => Ok(()),
+            Outcome::Err(_) => Err(KODOSI_FFI_PLATFORM_FAILED),
+            Outcome::Panic(_) => Err(KODOSI_FFI_PANIC),
         }
     })
 }

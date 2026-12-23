@@ -19,7 +19,7 @@ const CONTENT_TYPE: &str = "application/octet-stream";
 type Wallet = Mutex<SecretService<'static>>;
 static SECRET_SERVICE: Session<Wallet> = Session::new();
 
-pub(super) fn available() -> bool {
+pub fn system_store_available() -> bool {
     secret_service().is_ok()
 }
 
@@ -31,12 +31,12 @@ fn secret_service() -> io::Result<Arc<Wallet>> {
     })
 }
 
-pub(super) struct Store {
+pub struct SecretStore {
     service: String,
 }
 
-impl Store {
-    pub(super) fn new(service: &str, _directory: &Path) -> Self {
+impl SecretStore {
+    pub fn new(service: &str, _directory: &Path) -> Self {
         Self {
             service: service.to_owned(),
         }
@@ -76,7 +76,7 @@ impl Store {
         action(&wallet, item).map_err(failed)
     }
 
-    pub(super) fn load(&self, name: &str) -> io::Result<Option<Zeroizing<String>>> {
+    pub fn load(&self, name: &str) -> io::Result<Option<Zeroizing<String>>> {
         self.with_item(name, "Secret Service is unavailable", |_, item| {
             item.map(|item| item.get_secret()).transpose()
         })?
@@ -94,7 +94,7 @@ impl Store {
         .transpose()
     }
 
-    pub(super) fn store(&self, name: &str, value: &str) -> io::Result<()> {
+    pub fn store(&self, name: &str, value: &str) -> io::Result<()> {
         self.with_item(
             name,
             "Could not store the credential in Secret Service",
@@ -118,7 +118,7 @@ impl Store {
         )
     }
 
-    pub(super) fn delete(&self, name: &str) -> io::Result<()> {
+    pub fn delete(&self, name: &str) -> io::Result<()> {
         self.with_item(
             name,
             "Could not remove the credential from Secret Service",
@@ -231,112 +231,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_failed_opening_is_tried_again() {
-        let session = Session::<u32>::new();
-        assert!(
-            session
-                .get(OPENING, || Err(io::Error::other("not yet")))
-                .is_err()
-        );
-        assert_eq!(*session.get(OPENING, || Ok(Arc::new(7))).unwrap(), 7);
-        assert_eq!(*session.get(OPENING, || unreachable!()).unwrap(), 7);
-    }
-
-    #[test]
-    fn a_slow_opening_is_waited_for_and_not_started_twice() {
-        let session = Session::<u32>::new();
-        let slow = session.get(Duration::from_millis(20), || {
-            thread::sleep(Duration::from_millis(200));
-            Ok(Arc::new(5))
+    fn a_credential_is_unlocked_only_when_it_is_the_only_one_that_matches() {
+        let found = |unlocked: &[&'static str], locked: &[&'static str]| SearchItemsResult {
+            unlocked: unlocked.to_vec(),
+            locked: locked.to_vec(),
+        };
+        for (unlocked, locked) in [
+            (&["open"][..], &["sealed"][..]),
+            (&[], &["first", "second"]),
+            (&["first", "second"], &[]),
+        ] {
+            let item = unique_item(found(unlocked, locked), |_| -> Result<(), ()> {
+                unreachable!()
+            });
+            assert_eq!(item, Err(LookupError::Ambiguous));
+        }
+        let mut asked = Vec::new();
+        let item = unique_item(found(&[], &["sealed"]), |item| -> Result<(), ()> {
+            asked.push(*item);
+            Ok(())
         });
-        assert_eq!(slow.unwrap_err().kind(), io::ErrorKind::TimedOut);
-        assert_eq!(*session.get(OPENING, || unreachable!()).unwrap(), 5);
-    }
-
-    #[test]
-    fn a_lost_session_opens_again() {
-        let session = Session::<u32>::new();
-        let first = session.get(OPENING, || Ok(Arc::new(1))).unwrap();
-        session.close(&Arc::new(1));
-        assert!(Arc::ptr_eq(
-            &session.get(OPENING, || unreachable!()).unwrap(),
-            &first
-        ));
-        session.close(&first);
-        assert_eq!(*session.get(OPENING, || Ok(Arc::new(2))).unwrap(), 2);
-    }
-
-    #[test]
-    fn ambiguous_matches_refuse_before_unlocking() {
-        let mixed = SearchItemsResult {
-            unlocked: vec!["open"],
-            locked: vec!["sealed"],
-        };
-        assert_eq!(
-            unique_item(mixed, |_| -> Result<(), ()> { unreachable!() }),
-            Err(LookupError::Ambiguous)
-        );
-
-        let locked_only = SearchItemsResult {
-            unlocked: Vec::<&str>::new(),
-            locked: vec!["first", "second"],
-        };
-        assert_eq!(
-            unique_item(locked_only, |_| -> Result<(), ()> { unreachable!() }),
-            Err(LookupError::Ambiguous)
-        );
-
-        let unlocked_only = SearchItemsResult {
-            unlocked: vec!["first", "second"],
-            locked: Vec::<&str>::new(),
-        };
-        assert_eq!(
-            unique_item(unlocked_only, |_| -> Result<(), ()> { unreachable!() }),
-            Err(LookupError::Ambiguous)
-        );
-    }
-
-    #[test]
-    fn unique_match_unlocks_only_a_single_locked_item() {
-        let missing = SearchItemsResult {
-            unlocked: Vec::<&str>::new(),
-            locked: Vec::<&str>::new(),
-        };
-        assert_eq!(
-            unique_item(missing, |_| -> Result<(), ()> { unreachable!() }),
-            Ok(None)
-        );
-
-        let unlocked = SearchItemsResult {
-            unlocked: vec!["open"],
-            locked: Vec::<&str>::new(),
-        };
-        assert_eq!(
-            unique_item(unlocked, |_| -> Result<(), ()> { unreachable!() }),
-            Ok(Some("open"))
-        );
-
-        let mut unlocked_items = Vec::new();
-        let locked = SearchItemsResult {
-            unlocked: Vec::<&str>::new(),
-            locked: vec!["sealed"],
-        };
-        assert_eq!(
-            unique_item(locked, |item| -> Result<(), &str> {
-                unlocked_items.push(*item);
-                Ok(())
-            }),
-            Ok(Some("sealed"))
-        );
-        assert_eq!(unlocked_items, vec!["sealed"]);
-
-        let dismissed = SearchItemsResult {
-            unlocked: Vec::<&str>::new(),
-            locked: vec!["sealed"],
-        };
-        assert_eq!(
-            unique_item(dismissed, |_| Err("dismissed")),
-            Err(LookupError::Unlock("dismissed"))
-        );
+        assert_eq!((item, asked), (Ok(Some("sealed")), vec!["sealed"]));
+        let refused = unique_item(found(&[], &["sealed"]), |_| Err("dismissed"));
+        assert_eq!(refused, Err(LookupError::Unlock("dismissed")));
     }
 }

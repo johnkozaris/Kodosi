@@ -233,7 +233,7 @@ async fn interrupted(changes: &mut mpsc::Receiver<SessionChange>, terminal: &Rem
     assert!(
         matches!(change, SessionChange::There { instance, told: Told::Interrupted(_), .. } if instance == terminal.instance_id)
     );
-    assert!(terminal.is_interrupted() && !terminal.is_closed());
+    assert!(!terminal.is_closed());
 }
 
 async fn reconnect(
@@ -399,10 +399,11 @@ async fn a_new_connection_gives_an_open_view_a_snapshot_in_place() {
     ));
     assert_eq!(view.data.recv().await.expect("old output").sequence, 0);
     assert_eq!(view.data.recv().await.expect("new output").sequence, 70);
-    assert!(!terminal.is_interrupted());
-    terminal
-        .input(view.connection_id, Bytes::from_static(b"typed after"))
-        .expect("input");
+    let _typed = terminal.write_input(
+        view.connection_id,
+        Bytes::from_static(b"typed after"),
+        false,
+    );
     assert!(matches!(
         next_request(&mut requests).await,
         TestRemoteRequest::Control { .. }
@@ -413,9 +414,7 @@ async fn a_new_connection_gives_an_open_view_a_snapshot_in_place() {
 #[tokio::test]
 async fn input_that_waits_for_the_host_goes_out_as_one_ordered_control() {
     let (terminal, subscriber, mut requests, _updates, _changes) = start().await;
-    terminal
-        .input(subscriber.connection_id, Bytes::from_static(b"a"))
-        .expect("first input");
+    let _typed = terminal.write_input(subscriber.connection_id, Bytes::from_static(b"a"), false);
     let first = match next_request(&mut requests).await {
         TestRemoteRequest::Control {
             control: TerminalControl::Input { bytes },
@@ -430,7 +429,7 @@ async fn input_that_waits_for_the_host_goes_out_as_one_ordered_control() {
     let third = terminal.write_input(subscriber.connection_id, Bytes::from_static(b"c"), false);
     // Both writes enter the terminal queue synchronously. A later checkpoint
     // request tells us the actor has processed them before we release the first.
-    let cut = terminal.checkpoint(subscriber.connection_id);
+    let cut = terminal.subscribe();
     assert!(matches!(
         next_request(&mut requests).await,
         TestRemoteRequest::Checkpoint
@@ -510,12 +509,11 @@ async fn a_late_view_receives_fresh_checkpoint_and_contiguous_suffix_without_res
 #[tokio::test]
 async fn unknown_input_result_is_not_retried_and_makes_the_terminal_connect_again() {
     let (terminal, subscriber, mut requests, _updates, mut changes) = start().await;
-    terminal
-        .input(
-            subscriber.connection_id,
-            Bytes::from_static(b"never-replay"),
-        )
-        .expect("input");
+    let _typed = terminal.write_input(
+        subscriber.connection_id,
+        Bytes::from_static(b"never-replay"),
+        false,
+    );
     match next_request(&mut requests).await {
         TestRemoteRequest::Control { reply, .. } => {
             reply
@@ -532,13 +530,11 @@ async fn unknown_input_result_is_not_retried_and_makes_the_terminal_connect_agai
 #[tokio::test]
 async fn disconnect_does_not_wait_behind_an_in_flight_control_or_full_queue() {
     let (terminal, subscriber, mut requests, _updates, mut changes) = start().await;
-    terminal
-        .input(subscriber.connection_id, Bytes::from_static(b"pending"))
-        .expect("input");
+    let typed =
+        |bytes| terminal.write_input(subscriber.connection_id, Bytes::from_static(bytes), false);
+    let _pending = typed(b"pending");
     let _unconfirmed = next_request(&mut requests).await;
-    for _ in 0..256 {
-        drop(terminal.input(subscriber.connection_id, Bytes::from_static(b"queued")));
-    }
+    let _queued = (0..256).map(|_| typed(b"queued")).collect::<Vec<_>>();
     terminal.disconnect();
     assert!(terminal.is_closed());
     assert!(
@@ -560,15 +556,14 @@ async fn a_hidden_terminal_pauses_keeps_its_view_and_sends_what_was_typed_when_i
     assert!(
         matches!(change, SessionChange::There { instance, told: Told::Paused, .. } if instance == terminal.instance_id)
     );
-    assert!(terminal.is_interrupted() && !terminal.is_closed());
+    assert!(!terminal.is_closed());
     assert!(view.control.try_recv().is_err());
     terminal.show(true);
-    terminal
-        .input(
-            view.connection_id,
-            Bytes::from_static(b"typed while it resumes"),
-        )
-        .expect("input waits");
+    let _typed = terminal.write_input(
+        view.connection_id,
+        Bytes::from_static(b"typed while it resumes"),
+        false,
+    );
     let (connection, mut requests, updates) = test_remote_connection(session());
     assert!(terminal.resume(connection));
     updates

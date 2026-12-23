@@ -3,7 +3,6 @@ use std::{
     time::Duration,
 };
 
-use serde_json::json;
 use tokio::time::Instant;
 use uuid::Uuid;
 
@@ -11,6 +10,7 @@ use super::Runtime;
 use crate::{
     Command, Error, Result,
     chat::{ChatRequest, PicturePart},
+    protocol::Reply,
     terminal::{MOST_FILE_BYTES, PictureFormat},
 };
 
@@ -211,9 +211,14 @@ impl Runtime {
         self.ask_for_pictures();
     }
 
-    fn picture_answered(&self, command: &Command, file: &Result<PathBuf>) {
+    fn picture_answered(&mut self, command: &Command, file: &Result<PathBuf>) {
         match file {
-            Ok(file) => self.result_with(command, json!({ "file": file })),
+            Ok(file) => self.reply(
+                command,
+                Reply::Picture {
+                    file: file.to_string_lossy().into_owned(),
+                },
+            ),
             Err(error) => self.error(command, error),
         }
     }

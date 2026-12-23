@@ -178,32 +178,27 @@ impl Text {
         fill(words, &self.args, language)
     }
 
-    fn from_value(value: Value) -> Option<Self> {
-        match value {
-            Value::String(words) => Some(Self::plain(words)),
-            Value::Object(mut object) => {
-                if let Some(Value::String(words)) = object.remove("$fault") {
-                    return Some(Self::plain(words));
-                }
-                let Some(Value::String(words)) = object.remove("$text") else {
-                    return None;
-                };
-                let args = match object.remove("args") {
-                    None => Vec::new(),
-                    Some(Value::Object(args)) => args
-                        .into_iter()
-                        .map(|(name, value)| Some((Cow::Owned(name), Arg::from_value(value)?)))
-                        .collect::<Option<_>>()?,
-                    Some(_) => return None,
-                };
-                Some(Self {
-                    words: Cow::Owned(words),
-                    args,
-                    translated: true,
-                })
-            }
-            _ => None,
+    /// Reads what `serialize` writes, and nothing that only looks like it.
+    fn from_object(object: &Map<String, Value>) -> Option<Self> {
+        let words = |key: &str| object.get(key)?.as_str().map(str::to_owned);
+        if object.len() == 1
+            && let Some(fault) = words("$fault")
+        {
+            return Some(Self::plain(fault));
         }
+        let args = match object.get("args") {
+            None if object.len() == 1 => Vec::new(),
+            Some(Value::Object(args)) if object.len() == 2 => args
+                .iter()
+                .map(|(name, value)| Some((Cow::Owned(name.clone()), Arg::from_value(value)?)))
+                .collect::<Option<_>>()?,
+            _ => return None,
+        };
+        Some(Self {
+            words: Cow::Owned(words("$text")?),
+            args,
+            translated: true,
+        })
     }
 }
 
@@ -294,12 +289,10 @@ pub(crate) fn escape_html(words: &str) -> String {
 
 pub fn render(value: &mut Value, language: Language) {
     match value {
-        Value::Object(object) if is_text(object) => {
-            if let Some(text) = Text::from_value(value.clone()) {
-                *value = Value::String(text.in_language(language));
-            }
-        }
-        Value::Object(object) => object.values_mut().for_each(|item| render(item, language)),
+        Value::Object(object) => match Text::from_object(object) {
+            Some(text) => *value = Value::String(text.in_language(language)),
+            None => object.values_mut().for_each(|item| render(item, language)),
+        },
         Value::Array(items) => items.iter_mut().for_each(|item| render(item, language)),
         _ => {}
     }
@@ -312,27 +305,22 @@ pub fn rendered(frame: &str, language: Language) -> String {
     let mut shown = String::with_capacity(frame.len());
     let mut rest = frame;
     while let Some(key) = rest.find(KEY) {
-        let Some(start) = rest[..key].rfind('{') else {
-            break;
-        };
-        let mut texts = serde_json::Deserializer::from_str(&rest[start..]).into_iter::<Text>();
-        let Some(Ok(text)) = texts.next() else {
-            break;
-        };
-        shown.push_str(&rest[..start]);
-        shown.push_str(&Value::String(text.in_language(language)).to_string());
-        rest = &rest[start + texts.byte_offset()..];
+        let text = rest[..key].rfind('{').and_then(|start| {
+            let mut texts = serde_json::Deserializer::from_str(&rest[start..]).into_iter::<Text>();
+            let words = texts.next()?.ok()?.in_language(language);
+            Some((start, words, start + texts.byte_offset()))
+        });
+        if let Some((start, words, end)) = text {
+            shown.push_str(&rest[..start]);
+            shown.push_str(&Value::String(words).to_string());
+            rest = &rest[end..];
+        } else {
+            let (look_alike, after) = rest.split_at(key + KEY.len());
+            shown.push_str(look_alike);
+            rest = after;
+        }
     }
     shown + rest
-}
-
-fn is_text(object: &Map<String, Value>) -> bool {
-    let words = |key| object.get(key).is_some_and(Value::is_string);
-    match object.len() {
-        1 => words("$fault") || words("$text"),
-        2 => words("$text") && object.get("args").is_some_and(Value::is_object),
-        _ => false,
-    }
 }
 
 impl fmt::Display for Text {
@@ -342,10 +330,11 @@ impl fmt::Display for Text {
 }
 
 impl Arg {
-    fn from_value(value: Value) -> Option<Self> {
+    fn from_value(value: &Value) -> Option<Self> {
         match value {
-            Value::String(words) => Some(Self::Words(words)),
-            value => Text::from_value(value).map(Self::Text),
+            Value::String(words) => Some(Self::Words(words.clone())),
+            Value::Object(object) => Text::from_object(object).map(Self::Text),
+            _ => None,
         }
     }
 }
@@ -424,8 +413,12 @@ impl Serialize for Text {
 
 impl<'de> Deserialize<'de> for Text {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        Self::from_value(Value::deserialize(deserializer)?)
-            .ok_or_else(|| D::Error::custom("words must be text"))
+        let text = match Value::deserialize(deserializer)? {
+            Value::String(words) => Some(Self::plain(words)),
+            Value::Object(object) => Self::from_object(&object),
+            _ => None,
+        };
+        text.ok_or_else(|| D::Error::custom("words must be text"))
     }
 }
 
@@ -456,7 +449,10 @@ mod tests {
     fn a_chat_says_its_steps_in_the_language_of_the_device_and_keeps_every_other_word() {
         let said = r#"{"$text":"ran {what}","args":{"what":"ls"}} "$text" Größe"#;
         let command = text!("ran {what}", what = "echo \"{$text}\"");
-        let frame = serde_json::json!({"items":[{"text":said},{"words":command,"output":said},{"words":text!("ran")}]});
+        let frame = serde_json::json!({
+            "cell":{"$text":"A1","style":"bold"},
+            "items":[{"text":said},{"words":command,"output":said},{"words":text!("ran")}],
+        });
         for json in [
             frame.to_string(),
             serde_json::to_string_pretty(&frame).unwrap(),

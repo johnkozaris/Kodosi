@@ -73,8 +73,11 @@ impl Runtime {
     }
 
     pub(super) fn check_incarnation(&self, id: Uuid, incarnation: Uuid) -> Result<()> {
-        let entry = self.local_entry(id).or_else(|| self.remotes.get(&id));
-        let expected = entry.and_then(|entry| Uuid::parse_str(&entry.incarnation_id).ok());
+        let here = self
+            .local_entry(id)
+            .and_then(|entry| Uuid::parse_str(&entry.incarnation_id).ok());
+        let there = || Some(self.remotes.get(&id)?.listed.incarnation_id);
+        let expected = here.or_else(there);
         (expected.ok_or(Error::NotFound)? == incarnation).ok_or(Error::Stale)
     }
 
@@ -90,7 +93,7 @@ impl Runtime {
         let host = self
             .remotes
             .get(&id)
-            .and_then(|entry| entry.host_name.as_deref());
+            .map(|remote| remote.listed.host_name.as_str());
         match (host, online) {
             (Some(host), true) => text!("{computer} is online.", computer = host),
             (Some(host), false) => text!("{computer} is offline.", computer = host),

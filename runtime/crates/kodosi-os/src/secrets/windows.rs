@@ -13,22 +13,22 @@ use zeroize::Zeroizing;
 
 use crate::win::Local;
 
-pub(super) const fn available() -> bool {
+pub const fn system_store_available() -> bool {
     true
 }
 
-pub(super) struct Store {
+pub struct SecretStore {
     directory: PathBuf,
 }
 
-impl Store {
-    pub(super) fn new(_service: &str, directory: &Path) -> Self {
+impl SecretStore {
+    pub fn new(_service: &str, directory: &Path) -> Self {
         Self {
             directory: directory.to_owned(),
         }
     }
 
-    pub(super) fn load(&self, name: &str) -> io::Result<Option<Zeroizing<String>>> {
+    pub fn load(&self, name: &str) -> io::Result<Option<Zeroizing<String>>> {
         let sealed = match fs::read(self.directory.join(name)) {
             Ok(sealed) => sealed,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -44,12 +44,12 @@ impl Store {
         Ok(Some(Zeroizing::new(text.to_owned())))
     }
 
-    pub(super) fn store(&self, name: &str, value: &str) -> io::Result<()> {
+    pub fn store(&self, name: &str, value: &str) -> io::Result<()> {
         let sealed = protect(value.as_bytes(), name.as_bytes())?;
         crate::fs::write_private(&self.directory.join(name), &sealed)
     }
 
-    pub(super) fn delete(&self, name: &str) -> io::Result<()> {
+    pub fn delete(&self, name: &str) -> io::Result<()> {
         match fs::remove_file(self.directory.join(name)) {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
@@ -136,7 +136,7 @@ mod tests {
     #[test]
     fn sealed_credentials_round_trip_and_bind_to_their_name() {
         let root = tempfile::tempdir().unwrap();
-        let store = Store::new("test", root.path());
+        let store = SecretStore::new("test", root.path());
         assert!(store.load("device").unwrap().is_none());
         store.store("device", "secret").unwrap();
         assert_ne!(fs::read(root.path().join("device")).unwrap(), b"secret");

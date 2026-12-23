@@ -331,8 +331,15 @@ impl BackendClient {
         terminal_connections::connect_remote(self.clone(), self.credentials()?, id).await
     }
 
-    pub(crate) async fn ask_computer(&self, device: &str, request: Value) -> Result<Value> {
-        terminal_connections::ask_computer(self, device, request).await
+    /// Has another computer of this person do something. Gives its answer.
+    pub(crate) async fn ask_computer(
+        &self,
+        device: &str,
+        command: &crate::Command,
+    ) -> Result<crate::EventBody> {
+        let request = serde_json::to_value(command)?;
+        let answer = terminal_connections::ask_computer(self, device, request).await?;
+        serde_json::from_value(answer).map_err(|_| Error::Text(crate::protocol::other_version()))
     }
 
     pub(crate) async fn public_ipv4(&self) -> Option<std::net::Ipv4Addr> {

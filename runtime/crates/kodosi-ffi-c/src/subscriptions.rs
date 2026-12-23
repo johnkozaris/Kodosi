@@ -1,7 +1,8 @@
-use super::{
-    Arc, CString, CancellationToken, HashMap, HashSet, Mutex, Uuid, callbacks::Gate,
-    link::Connected,
-};
+//! The views of terminals that the app has open: one for each session, and only the newest.
+
+use super::{link::Connected, *};
+
+const MAX_SUBSCRIPTIONS: usize = 4_096;
 
 pub(super) struct SubscriptionState {
     pub(super) session: CString,
@@ -13,21 +14,54 @@ pub(super) struct SubscriptionState {
     pub(super) serial: Mutex<()>,
     pub(super) connected: Mutex<Option<Connected>>,
 }
+
 impl SubscriptionState {
+    pub(super) fn new(
+        session: &str,
+        id: &str,
+        generation: u64,
+        cancel: CancellationToken,
+    ) -> Result<Self, i32> {
+        let name = |name| CString::new(name).map_err(|_| KODOSI_FFI_DESER_FAILED);
+        Ok(Self {
+            session: name(session)?,
+            id: name(id)?,
+            generation,
+            cancel,
+            refresh: tokio::sync::Notify::new(),
+            gate: Gate::default(),
+            serial: Mutex::default(),
+            connected: Mutex::default(),
+        })
+    }
+
     pub(super) fn matches(&self, id: &str, generation: u64) -> bool {
         self.id.as_bytes() == id.as_bytes() && self.generation == generation
     }
+
+    /// Runs `call` as long as this view shows that run of its session.
+    pub(super) fn showing(&self, incarnation: Uuid, call: impl FnOnce(&Connected) -> Done) -> Done {
+        let connected = lock(&self.connected);
+        let connected = connected.as_ref().ok_or(KODOSI_FFI_SESSION_NOT_FOUND)?;
+        if connected.incarnation != incarnation {
+            return Err(KODOSI_FFI_STALE_SUBSCRIPTION);
+        }
+        call(connected)
+    }
+
     pub(super) fn retire(&self) {
         self.gate.close();
         self.cancel.cancel();
     }
 }
+
 #[derive(Default)]
 pub(super) struct Subscriptions {
     pub(super) entries: HashMap<Uuid, Arc<SubscriptionState>>,
-    pub(super) generations: HashMap<Uuid, u64>,
-    pub(super) sessions: HashSet<Uuid>,
+    generations: HashMap<Uuid, u64>,
+    sessions: HashSet<Uuid>,
 }
+
 impl Subscriptions {
     pub(super) fn catalog(&mut self, sessions: HashSet<Uuid>) {
         self.sessions = sessions;
@@ -35,20 +69,35 @@ impl Subscriptions {
             .retain(|id, _| self.sessions.contains(id) || self.entries.contains_key(id));
     }
 
+    /// Makes this the view of its session and gives back the one that it replaces.
+    pub(super) fn open(
+        &mut self,
+        session: Uuid,
+        view: &Arc<SubscriptionState>,
+    ) -> Result<Option<Arc<SubscriptionState>>, i32> {
+        if !self.sessions.contains(&session) {
+            return Err(KODOSI_FFI_SESSION_NOT_FOUND);
+        }
+        match self.generations.get(&session) {
+            Some(last) if view.generation <= *last => return Err(KODOSI_FFI_STALE_SUBSCRIPTION),
+            None if self.generations.len() >= MAX_SUBSCRIPTIONS => return Err(KODOSI_FFI_BUSY),
+            _ => {}
+        }
+        self.generations.insert(session, view.generation);
+        Ok(self.entries.insert(session, Arc::clone(view)))
+    }
+
     pub(super) fn remove_if(
         &mut self,
         session: Uuid,
         matches: impl FnOnce(&Arc<SubscriptionState>) -> bool,
     ) -> Option<Arc<SubscriptionState>> {
-        let std::collections::hash_map::Entry::Occupied(entry) = self.entries.entry(session) else {
-            return None;
-        };
-        if !matches(entry.get()) {
+        if !matches(self.entries.get(&session)?) {
             return None;
         }
         if !self.sessions.contains(&session) {
             self.generations.remove(&session);
         }
-        Some(entry.remove())
+        self.entries.remove(&session)
     }
 }

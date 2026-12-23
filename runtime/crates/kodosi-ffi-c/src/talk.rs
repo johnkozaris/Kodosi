@@ -1,9 +1,6 @@
 use kodosi_runtime::{TalkInput, talk::Sound};
 
-use super::{
-    Arc, CallbackScope, KODOSI_FFI_DESER_FAILED, KODOSI_FFI_OK, KODOSI_FFI_PAYLOAD_TOO_LARGE,
-    UserData, c_void, code, payload, with_instance,
-};
+use super::{links::words, *};
 
 pub const KODOSI_TALK_MICROPHONE_RATE: u32 = 16_000;
 pub const KODOSI_TALK_VOICE_RATE: u32 = 24_000;
@@ -24,9 +21,7 @@ pub unsafe extern "C" fn kodosi_talk_play(
     userdata: *mut c_void,
 ) -> i32 {
     with_instance(handle, |instance| {
-        let Some(callback) = callback else {
-            return KODOSI_FFI_DESER_FAILED;
-        };
+        let callback = callback.ok_or(KODOSI_FFI_DESER_FAILED)?;
         let state = Arc::clone(&instance.state);
         let userdata = UserData(userdata);
         instance
@@ -53,7 +48,7 @@ pub unsafe extern "C" fn kodosi_talk_play(
                     );
                 }
             }));
-        KODOSI_FFI_OK
+        Ok(())
     })
 }
 
@@ -65,18 +60,17 @@ pub unsafe extern "C" fn kodosi_talk_hear(
 ) -> i32 {
     with_instance(handle, |instance| {
         if count > KODOSI_TALK_HEAR_MAX_SAMPLES {
-            return KODOSI_FFI_PAYLOAD_TOO_LARGE;
+            return Err(KODOSI_FFI_PAYLOAD_TOO_LARGE);
+        }
+        if count == 0 {
+            return Ok(());
         }
         if samples.is_null() {
-            return if count == 0 {
-                KODOSI_FFI_OK
-            } else {
-                KODOSI_FFI_DESER_FAILED
-            };
+            return Err(KODOSI_FFI_DESER_FAILED);
         }
         let samples = unsafe { std::slice::from_raw_parts(samples, count) };
         instance.link.talk_line().hear(samples);
-        KODOSI_FFI_OK
+        Ok(())
     })
 }
 
@@ -92,27 +86,15 @@ pub unsafe extern "C" fn kodosi_talk_words(
     settled: i32,
 ) -> i32 {
     with_instance(handle, |instance| {
-        let words = |bytes, length| {
-            let bytes = unsafe { payload(bytes, length) }?;
-            std::str::from_utf8(bytes)
-                .map(str::to_owned)
-                .map_err(|_| KODOSI_FFI_DESER_FAILED)
-        };
-        let (done, pending) = match (words(done, done_length), words(pending, pending_length)) {
-            (Ok(done), Ok(pending)) => (done, pending),
-            (Err(code), _) | (_, Err(code)) => return code,
-        };
-        let input = TalkInput::Words {
-            done,
-            pending,
+        let (done, pending) =
+            unsafe { (words(done, done_length)?, words(pending, pending_length)?) };
+        instance.link.talk(TalkInput::Words {
+            done: done.to_owned(),
+            pending: pending.to_owned(),
             from,
             to,
             settled: settled != 0,
-        };
-        instance
-            .link
-            .talk(input)
-            .map_or_else(|error| code(&error), |()| KODOSI_FFI_OK)
+        })
     })
 }
 
@@ -123,13 +105,9 @@ pub unsafe extern "C" fn kodosi_talk_sounded(
     ended: i32,
 ) -> i32 {
     with_instance(handle, |instance| {
-        let input = TalkInput::Sounded {
+        instance.link.talk(TalkInput::Sounded {
             sentence,
             ended: ended != 0,
-        };
-        instance
-            .link
-            .talk(input)
-            .map_or_else(|error| code(&error), |()| KODOSI_FFI_OK)
+        })
     })
 }

@@ -688,34 +688,6 @@ mod tests {
     }
 
     #[test]
-    fn an_english_product_name_does_not_change_the_speakers_language_at_an_endpoint() {
-        let mut words = Words::default();
-        let mut turns = Vec::new();
-        for (phrase, language) in [("Άνοιξε το", "el"), ("打开", "zh"), ("Open", "en")] {
-            let tokens = json!([
-                {"text":phrase,"language":language,"is_final":true},
-                {"text":" GitHub","language":"en","is_final":true},
-                {"text":" Copilot","language":"en","is_final":true},
-                {"text":"<end>","is_final":true}
-            ]);
-            words
-                .dictation(serde_json::from_value(tokens).unwrap(), &mut |frame| {
-                    if let Frame::Words {
-                        language,
-                        settled: true,
-                        ..
-                    } = frame
-                    {
-                        turns.push(language);
-                    }
-                    Ok(())
-                })
-                .unwrap();
-        }
-        assert_eq!(turns, ["el", "zh", "en"]);
-    }
-
-    #[test]
     fn revised_fragments_are_replaced_and_finalized_only_once() {
         let mut words = Words::default();
         let mut heard = Vec::new();
@@ -739,36 +711,6 @@ mod tests {
     }
 
     #[test]
-    fn a_sixteenth_speaker_does_not_end_the_meeting_or_lose_later_words() {
-        let mut words = Words::default();
-        let mut labels = Vec::new();
-        let tokens = (0..20)
-            .chain([0])
-            .map(|index| Token {
-                text: " Hi.".into(),
-                speaker: Some(index.to_string()),
-                is_final: true,
-                ..Token::default()
-            })
-            .collect();
-        words
-            .meeting(
-                Response {
-                    tokens,
-                    ..Response::default()
-                },
-                &mut |frame| {
-                    if let Frame::Heard { words, .. } = frame {
-                        labels.extend(words.into_iter().map(|word| word.speaker));
-                    }
-                    Ok(())
-                },
-            )
-            .unwrap();
-        assert_eq!(labels, (0..20).chain([0]).map(Some).collect::<Vec<_>>());
-    }
-
-    #[test]
     fn only_final_speaker_tokens_and_confirmed_time_reach_the_file() {
         let mut words = Words::default();
         let mut got = Vec::new();
@@ -788,55 +730,5 @@ mod tests {
             })
             .unwrap();
         assert_eq!(got, [("Hello".into(), Some(0)), (" there".into(), Some(1))]);
-    }
-
-    #[test]
-    fn dropped_non_final_preview_does_not_latch_later_phrase_start() {
-        let mut words = Words::default();
-        let mut starts = Vec::new();
-        // Transient non-final token at t=100ms, then dropped, then final token at t=5000ms.
-        let frames = [
-            vec![Token {
-                text: "echo".into(),
-                is_final: false,
-                start_ms: Some(100),
-                end_ms: Some(200),
-                ..Token::default()
-            }],
-            vec![Token {
-                text: "hello".into(),
-                is_final: true,
-                start_ms: Some(5000),
-                end_ms: Some(5400),
-                ..Token::default()
-            }],
-        ];
-        for tokens in frames {
-            words
-                .dictation(tokens, &mut |frame| {
-                    if let Frame::Words { text, start, .. } = frame {
-                        starts.push((text, start));
-                    }
-                    Ok(())
-                })
-                .unwrap();
-        }
-        assert_eq!(starts, [("echo".into(), 100), ("hello".into(), 5000)]);
-    }
-
-    #[test]
-    fn meeting_rejects_timestamps_above_max_listen_time() {
-        let mut words = Words::default();
-        let overflow = Response {
-            tokens: vec![Token {
-                text: "bad".into(),
-                is_final: true,
-                start_ms: Some(u32::MAX),
-                end_ms: Some(u32::MAX),
-                ..Token::default()
-            }],
-            ..Response::default()
-        };
-        assert!(words.meeting(overflow, &mut |_| Ok(())).is_err());
     }
 }

@@ -5,14 +5,13 @@ use std::{
     sync::Arc,
 };
 
-use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{Runtime, creation::shell};
 use crate::{
     Command, Error, Result,
-    agents::{Agent, AgentSettings, Launcher},
-    protocol::{SessionEntry, SessionStatus},
+    agents::{Agent, AgentSettings, AgentTaskKind, Launcher},
+    protocol::{Reply, SessionEntry, SessionStatus},
     provider,
     text::Text,
 };
@@ -161,38 +160,42 @@ async fn provider_reply(
     launcher: &Arc<Launcher>,
     command: &Command,
     shown: &[crate::agents::PlanReading],
-) -> Result<Value> {
+) -> Result<Reply> {
     let root = |provider| provider::state_root(home, provider).map_err(Error::Invalid);
-    let result = match command {
-        Command::InspectAgents { .. } => {
-            serde_json::to_value(launcher.catalog().await.map_err(Error::Invalid)?)?
-        }
+    Ok(match command {
+        Command::InspectAgents { .. } => Reply::Agents {
+            result: launcher.catalog().await,
+        },
         Command::ChooseAgent { .. } => {
             launcher.saved().await;
-            serde_json::to_value(launcher.choice())?
+            Reply::AgentChoice {
+                result: launcher.choice(),
+            }
         }
-        Command::InspectUsage { .. } => {
-            serde_json::to_value(launcher.usage(shown).await.map_err(Error::Invalid)?)?
+        Command::InspectUsage { .. } => Reply::AgentUsage {
+            result: launcher.usage(shown).await,
+        },
+        Command::InspectAgentModels { agent, ask, .. } => Reply::AgentModels {
+            result: launcher.models(*agent, *ask).await,
+        },
+        Command::InspectAgentUpdates { force, .. } => Reply::AgentUpdates {
+            result: launcher.agent_updates(*force).await,
+        },
+        Command::InstallAgent { agent, .. } => Reply::AgentInstalls {
+            result: launcher.change_agent(*agent, AgentTaskKind::Install),
+        },
+        Command::UpdateAgent { agent, .. } => Reply::AgentUpdating {
+            result: launcher.change_agent(*agent, AgentTaskKind::Update),
+        },
+        Command::InspectAgentTasks { after, .. } => Reply::AgentTasks {
+            result: launcher.agent_tasks(*after).await,
+        },
+        Command::AddAgentAccount { agent, name, .. } => {
+            let account = launcher.add_account(*agent, name).await;
+            Reply::AgentAccount {
+                result: account.map_err(Error::Text)?,
+            }
         }
-        Command::InspectAgentModels { agent, ask, .. } => {
-            serde_json::to_value(launcher.models(*agent, *ask).await)?
-        }
-        Command::InspectAgentUpdates { force, .. } => {
-            serde_json::to_value(launcher.agent_updates(*force).await)?
-        }
-        Command::InstallAgent { agent, .. } => {
-            serde_json::to_value(launcher.install_agent(*agent))?
-        }
-        Command::UpdateAgent { agent, .. } => serde_json::to_value(launcher.update_agent(*agent))?,
-        Command::InspectAgentTasks { after, .. } => {
-            serde_json::to_value(launcher.agent_tasks(*after).await)?
-        }
-        Command::AddAgentAccount { agent, name, .. } => serde_json::to_value(
-            launcher
-                .add_account(*agent, name)
-                .await
-                .map_err(Error::Text)?,
-        )?,
         Command::DiscoverConversations {
             provider,
             working_directory,
@@ -200,18 +203,20 @@ async fn provider_reply(
             limit,
             max_bytes,
             ..
-        } => serde_json::to_value(
-            provider::discover_history(
-                &root(*provider)?,
+        } => {
+            let root = root(*provider)?;
+            let page = provider::discover_history(
+                &root,
                 *provider,
                 working_directory.as_deref(),
                 cursor.as_deref(),
                 *limit,
                 *max_bytes,
-            )
-            .await
-            .map_err(Error::Invalid)?,
-        )?,
+            );
+            Reply::Conversations {
+                result: page.await.map_err(Error::Invalid)?,
+            }
+        }
         Command::ReadConversation {
             provider,
             working_directory,
@@ -220,36 +225,35 @@ async fn provider_reply(
             limit,
             max_bytes,
             ..
-        } => serde_json::to_value(
-            provider::read(
-                &root(*provider)?,
+        } => {
+            let root = root(*provider)?;
+            let page = provider::read(
+                &root,
                 *provider,
                 working_directory,
                 native_conversation_id,
                 *before_byte,
                 *limit,
                 *max_bytes,
-            )
-            .await
-            .map_err(Error::Invalid)?,
-        )?,
+            );
+            Reply::Conversation {
+                result: page.await.map_err(Error::Invalid)?,
+            }
+        }
         Command::InspectProvider {
             provider,
             working_directory,
             ..
-        } => serde_json::to_value(
-            provider::inspect(
-                &root(*provider)?,
-                *provider,
-                working_directory.as_deref(),
-                crate::agents::executable(shell, provider.executable()).await,
-            )
-            .await
-            .map_err(Error::Invalid)?,
-        )?,
+        } => {
+            let program = crate::agents::executable(shell, provider.executable()).await;
+            let root = root(*provider)?;
+            let info = provider::inspect(&root, *provider, working_directory.as_deref(), program);
+            Reply::Provider {
+                result: info.await.map_err(Error::Invalid)?,
+            }
+        }
         _ => return Err(Error::Invalid("expected provider request".to_owned())),
-    };
-    Ok(result)
+    })
 }
 
 impl Runtime {
@@ -306,15 +310,17 @@ impl Runtime {
         let (home, shell) = (self.here.config.home.clone(), shell(&self.here.config));
         let shown = self.plans_shown();
         let reply = async move { provider_reply(&home, &shell, &launcher, &asked, &shown).await };
-        self.spawn_for(command, reply, |runtime, command, value| {
+        self.spawn_for(command, reply, |runtime, command, reply| {
             if matches!(
                 command,
                 Command::InstallAgent { .. } | Command::UpdateAgent { .. }
             ) {
                 runtime.follow_installs();
             }
-            runtime.learn_agents(command, &value);
-            runtime.result_with(command, json!({ "result": value }));
+            if let Reply::Agents { result } = &reply {
+                runtime.dosi.learn(result);
+            }
+            runtime.reply(command, reply);
             Ok(())
         });
         Ok(())

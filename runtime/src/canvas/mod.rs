@@ -4,10 +4,9 @@ use base64::{
     DecodeSliceError, Engine as _,
     engine::{Simd, general_purpose::PAD},
 };
+use kodosi_protocol_derive::Checked;
 use serde::{Deserialize, Serialize};
 
-#[cfg(feature = "host")]
-mod actor;
 #[cfg(feature = "host")]
 mod attach;
 #[cfg(feature = "host")]
@@ -15,9 +14,15 @@ mod browser;
 #[cfg(feature = "host")]
 mod browser_agent;
 #[cfg(feature = "host")]
+mod driving;
+#[cfg(feature = "host")]
 mod engine;
 #[cfg(feature = "host")]
 mod files;
+#[cfg(feature = "host")]
+mod handle;
+#[cfg(feature = "host")]
+mod measure;
 #[cfg(feature = "host")]
 mod page;
 #[cfg(feature = "host")]
@@ -28,6 +33,10 @@ mod place;
 mod render;
 #[cfg(feature = "host")]
 pub(crate) mod screen;
+#[cfg(feature = "host")]
+mod show;
+#[cfg(feature = "host")]
+mod task;
 #[cfg(all(test, feature = "host"))]
 mod tests;
 pub mod view;
@@ -35,15 +44,17 @@ pub mod view;
 mod viewers;
 
 #[cfg(feature = "host")]
-pub(crate) use actor::{
-    CanvasHandle, CanvasServices, SavedCanvas, Show, close_left, keep_profiles,
-};
-#[cfg(feature = "host")]
 pub(crate) use browser_agent::BrowserCommand;
 #[cfg(feature = "host")]
 pub(crate) use files::MOST_PAGE_SOURCE;
 #[cfg(feature = "host")]
+pub(crate) use handle::{CanvasHandle, CanvasServices, SavedCanvas};
+#[cfg(feature = "host")]
 pub(crate) use place::Place;
+#[cfg(feature = "host")]
+pub(crate) use show::Show;
+#[cfg(feature = "host")]
+pub(crate) use task::{close_left, keep_profiles};
 #[cfg(feature = "host")]
 pub(crate) use viewers::Viewers;
 
@@ -64,6 +75,7 @@ pub(crate) const MOST_PIPE_FRAME: usize = 64 * 1024 * 1024;
 pub const MOST_PATHS: usize = MOST_ITEMS;
 pub const MOST_ARGUMENTS: usize = 512;
 const MOST_TABS: usize = 10;
+const MOST_ID: usize = 64;
 const MOST_TITLE: usize = 512;
 const MOST_URL: usize = 512;
 pub(crate) const MOST_KEY: usize = 1024;
@@ -90,22 +102,27 @@ pub(crate) fn append_part(
     decoded.map(|_| ())
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type, Checked)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Canvas {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub desktop_revision: Option<u64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[check(at_most(MOST_ITEMS), each_one)]
     pub items: Vec<CanvasItem>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[check]
     pub browser: Option<CanvasBrowser>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub screen: Option<CanvasScreen>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[check]
     pub open: Option<CanvasOpen>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[check]
     pub change: Option<CanvasOpen>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[check(bounded(MOST_KEY))]
     pub home: String,
 }
 
@@ -116,19 +133,23 @@ pub(crate) struct CanvasView {
     screen: Option<CanvasScreen>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type, Checked)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CanvasOpen {
+    #[check(bounded(MOST_KEY))]
     pub key: String,
     pub at: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type, Checked)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CanvasItem {
+    #[check(bounded(MOST_KEY))]
     pub key: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[check(bounded(MOST_KEY))]
     pub recovered_path: Option<String>,
+    #[check(bounded(MOST_NAME), given)]
     pub name: String,
     pub kind: CanvasKind,
     /// The display needs a rendered page distinct from the original file.
@@ -182,58 +203,71 @@ pub struct PipeEnds {
     pub receiver: tokio::sync::mpsc::Receiver<Vec<u8>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type, Checked)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CanvasBrowser {
     pub state: BrowserState,
     pub changed: u64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[check(at_most(MOST_TABS), each_one)]
     pub tabs: Vec<BrowserTab>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub getting: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[check]
     pub doing: Option<BrowserDoing>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[check]
     pub highlight: Option<BrowserHighlight>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[check]
     pub last: Option<BrowserAction>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[check(words_for_people(MOST_PROBLEM))]
     pub problem: Option<crate::text::Text>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub own_sign_ins: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum BrowserState {
     Starting,
     Awake,
+    #[default]
     Asleep,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type, Checked)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BrowserTab {
+    #[check(bounded(MOST_ID))]
     pub id: String,
+    #[check(bounded(MOST_TITLE))]
     pub title: String,
+    #[check(bounded(MOST_URL))]
     pub url: String,
     pub active: bool,
 }
 
 /// What an agent did last in the browser.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type, Checked)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BrowserAction {
+    #[check(bounded(MOST_ID))]
     pub agent: String,
+    #[check(bounded(256))]
     pub words: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type, Checked)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BrowserDoing {
+    #[check(bounded(MOST_ID))]
     pub agent: String,
     pub kind: BrowserDoingKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[check]
     pub point: Option<BrowserPoint>,
 }
 
@@ -249,25 +283,32 @@ pub enum BrowserDoingKind {
     Other,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type, Checked)]
 #[serde(deny_unknown_fields)]
 pub struct BrowserPoint {
+    #[check(up_to(MOST_SIDE))]
     pub x: u32,
+    #[check(up_to(MOST_SIDE))]
     pub y: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type, Checked)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BrowserHighlight {
+    #[check(bounded(MOST_ID), given)]
     pub agent: String,
+    #[check(up_to(MOST_SIDE))]
     pub x: u32,
+    #[check(up_to(MOST_SIDE))]
     pub y: u32,
+    #[check(up_to(MOST_SIDE), not_zero)]
     pub width: u32,
+    #[check(up_to(MOST_SIDE), not_zero)]
     pub height: u32,
     pub at: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type, Checked)]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -276,18 +317,22 @@ pub struct BrowserHighlight {
 )]
 pub enum CanvasRequest {
     Desktop {
+        #[check]
         intent: crate::desktop::DesktopIntent,
     },
     Read {
+        #[check(bounded(MOST_KEY))]
         key: String,
         preview: bool,
         revision: u64,
         offset: u64,
     },
     Remove {
+        #[check(at_most(MOST_ITEMS), bounded(MOST_KEY))]
         keys: Vec<String>,
     },
     Trash {
+        #[check(bounded(MOST_KEY))]
         key: String,
     },
     Act {
@@ -345,7 +390,7 @@ pub enum BrowserAct {
     Wake,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type, Checked)]
 #[serde(
     tag = "answer",
     rename_all = "camelCase",
@@ -354,30 +399,41 @@ pub enum BrowserAct {
 )]
 pub enum CanvasAnswer {
     Desktop {
+        #[check]
         state: crate::desktop::DesktopState,
     },
+    /// Goes only to the command that asked, never to another computer.
     DesktopTool {
+        #[check(that(|_| false, "this answer stays on its computer"))]
         result: crate::desktop::DesktopReply,
     },
     Done,
     Text {
+        #[check(that(|text| text.len() <= MOST_TEXT, "the answer is too long"))]
         text: String,
         code: i32,
     },
     Part {
+        #[check(bounded(MOST_KEY))]
         key: String,
+        #[check(bounded(MOST_NAME))]
         name: String,
         kind: CanvasKind,
         revision: u64,
+        #[check(that(|offset| offset <= total, "this part begins after the end"))]
         offset: u64,
+        #[check(that(|total| *total <= MOST_FILE_BYTES * 4, "the file is too long"))]
         total: u64,
+        #[check(that(|data| data.len() <= ENCODED_PART_BYTES, "this part is too long"))]
         data: String,
     },
     Stale {
+        #[check(bounded(MOST_KEY))]
         key: String,
         revision: u64,
     },
     Attached {
+        #[check(bounded(MOST_KEY))]
         key: String,
     },
 }
@@ -391,17 +447,6 @@ impl Canvas {
             && self.desktop_revision.is_none()
     }
 
-    pub(crate) fn is_valid(&self) -> bool {
-        self.items.len() <= MOST_ITEMS
-            && bounded(&self.home, MOST_KEY)
-            && self.items.iter().all(CanvasItem::is_valid)
-            && self.browser.as_ref().is_none_or(CanvasBrowser::is_valid)
-            && [&self.open, &self.change]
-                .into_iter()
-                .flatten()
-                .all(|mark| bounded(&mark.key, MOST_KEY))
-    }
-
     pub(crate) fn view(&self) -> CanvasView {
         CanvasView {
             opened_at: self.open.as_ref().map(|open| open.at),
@@ -411,105 +456,12 @@ impl Canvas {
     }
 }
 
-impl CanvasItem {
-    fn is_valid(&self) -> bool {
-        bounded(&self.key, MOST_KEY)
-            && self
-                .recovered_path
-                .as_ref()
-                .is_none_or(|path| bounded(path, MOST_KEY))
-            && bounded(&self.name, MOST_NAME)
-            && !self.name.is_empty()
-    }
-}
-
-impl CanvasBrowser {
-    fn is_valid(&self) -> bool {
-        self.tabs.len() <= MOST_TABS
-            && self.tabs.iter().all(|tab| {
-                bounded(&tab.id, 64)
-                    && bounded(&tab.title, MOST_TITLE)
-                    && bounded(&tab.url, MOST_URL)
-            })
-            && self.doing.as_ref().is_none_or(|doing| {
-                bounded(&doing.agent, 64)
-                    && doing
-                        .point
-                        .is_none_or(|point| point.x <= MOST_SIDE && point.y <= MOST_SIDE)
-            })
-            && self.highlight.as_ref().is_none_or(|highlight| {
-                !highlight.agent.is_empty()
-                    && bounded(&highlight.agent, 64)
-                    && highlight.x <= MOST_SIDE
-                    && highlight.y <= MOST_SIDE
-                    && highlight.width > 0
-                    && highlight.height > 0
-                    && highlight.width <= MOST_SIDE
-                    && highlight.height <= MOST_SIDE
-            })
-            && self
-                .last
-                .as_ref()
-                .is_none_or(|last| bounded(&last.agent, 64) && bounded(&last.words, 256))
-            && self
-                .problem
-                .as_ref()
-                .is_none_or(|problem| bounded(&problem.to_string(), MOST_PROBLEM))
-    }
-}
-
-impl CanvasRequest {
-    pub(crate) fn is_valid(&self) -> bool {
-        match self {
-            Self::Desktop { intent } => intent.valid(),
-            Self::Read { key, .. } | Self::Trash { key } => bounded(key, MOST_KEY),
-            Self::Remove { keys } => {
-                keys.len() <= MOST_ITEMS && keys.iter().all(|key| bounded(key, MOST_KEY))
-            }
-            Self::Act {
-                action: BrowserAct::Wake,
-            }
-            | Self::ShowScreen => true,
-        }
-    }
-}
-
-impl CanvasAnswer {
-    pub(crate) fn is_valid(&self) -> bool {
-        match self {
-            Self::Desktop { state } => state.valid(),
-            Self::DesktopTool { .. } => false,
-            Self::Done => true,
-            Self::Text { text, .. } => text.len() <= MOST_TEXT,
-            Self::Part {
-                key,
-                name,
-                offset,
-                total,
-                data,
-                ..
-            } => {
-                bounded(key, MOST_KEY)
-                    && bounded(name, MOST_NAME)
-                    && *total <= MOST_FILE_BYTES * 4
-                    && offset <= total
-                    && data.len() <= ENCODED_PART_BYTES
-            }
-            Self::Stale { key, .. } | Self::Attached { key } => bounded(key, MOST_KEY),
-        }
-    }
-}
-
-fn bounded(text: &str, most: usize) -> bool {
-    text.len() <= most && !text.contains('\0')
-}
-
 pub fn is_address(word: &str) -> bool {
     let lower = word.get(..8).unwrap_or(word).to_ascii_lowercase();
     ["http://", "https://", "file://"]
         .iter()
         .any(|scheme| lower.starts_with(scheme))
-        && bounded(word, MOST_URL)
+        && word.len() <= MOST_URL
         && !word.chars().any(char::is_control)
 }
 

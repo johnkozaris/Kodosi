@@ -8,42 +8,47 @@ use std::{
 use rustix::{io::Errno, process::geteuid};
 use tokio::net::{UnixListener, UnixStream};
 
-pub(super) type Stream = UnixStream;
+use super::checked;
 
-pub(super) struct Endpoint {
+pub type Stream = UnixStream;
+
+pub struct Endpoint {
     directory: PathBuf,
     path: PathBuf,
 }
 
 impl Endpoint {
-    pub(super) fn new(namespace: &str, role: &str) -> io::Result<Self> {
+    pub fn new(namespace: &str, role: &str) -> io::Result<Self> {
         let directory = private_dir(namespace)?;
-        let path = directory.join(format!("{role}.sock"));
+        let path = directory.join(format!("{}.sock", checked(role)?));
         Ok(Self { directory, path })
     }
 
-    pub(super) fn socket_file(namespace: &str, role: &str) -> io::Result<Self> {
+    pub fn socket_file(namespace: &str, role: &str) -> io::Result<Self> {
         Self::new(namespace, role)
     }
 
-    pub(super) fn address(&self) -> &Path {
+    pub fn address(&self) -> &Path {
         &self.path
     }
 }
 
-pub(super) fn private_dir(namespace: &str) -> io::Result<PathBuf> {
-    Ok(crate::fs::canonicalize(Path::new("/tmp"))?
-        .join(format!("kodosi-{}-{namespace}", geteuid().as_raw())))
+pub fn private_dir(namespace: &str) -> io::Result<PathBuf> {
+    Ok(crate::fs::canonicalize(Path::new("/tmp"))?.join(format!(
+        "kodosi-{}-{}",
+        geteuid().as_raw(),
+        checked(namespace)?
+    )))
 }
 
-pub(super) struct Listener {
+pub struct Listener {
     inner: UnixListener,
     directory: PathBuf,
     path: PathBuf,
 }
 
 impl Listener {
-    pub(super) async fn bind(endpoint: &Endpoint) -> io::Result<Self> {
+    pub async fn bind(endpoint: &Endpoint) -> io::Result<Self> {
         match Self::bind_once(endpoint).await {
             Err(error) if directory_removed(&error) => Self::bind_once(endpoint).await,
             result => result,
@@ -71,8 +76,12 @@ impl Listener {
                 Err(error) => return Err(error),
             }
         }
-        let inner = UnixListener::bind(&endpoint.path)?;
-        fs::set_permissions(&endpoint.path, Permissions::from_mode(0o600))?;
+        // It gets its name once it is private. Who looks for it before that must not find it unsafe.
+        let unnamed = endpoint.path.with_extension("new");
+        drop(fs::remove_file(&unnamed));
+        let inner = UnixListener::bind(&unnamed)?;
+        fs::set_permissions(&unnamed, Permissions::from_mode(0o600))?;
+        fs::rename(&unnamed, &endpoint.path)?;
         Ok(Self {
             inner,
             directory: endpoint.directory.clone(),
@@ -80,7 +89,7 @@ impl Listener {
         })
     }
 
-    pub(super) async fn accept(&mut self) -> io::Result<Stream> {
+    pub async fn accept(&mut self) -> io::Result<Stream> {
         loop {
             let (stream, _) = self.inner.accept().await?;
             if stream
@@ -102,7 +111,7 @@ impl Drop for Listener {
     }
 }
 
-pub(super) async fn connect(endpoint: &Endpoint) -> io::Result<Stream> {
+pub async fn connect(endpoint: &Endpoint) -> io::Result<Stream> {
     if !existing_socket(&endpoint.path)? {
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
@@ -119,11 +128,11 @@ pub(super) async fn connect(endpoint: &Endpoint) -> io::Result<Stream> {
     Ok(stream)
 }
 
-pub(super) async fn connect_file(path: &Path) -> io::Result<Stream> {
+pub async fn connect_file(path: &Path) -> io::Result<Stream> {
     UnixStream::connect(path).await
 }
 
-pub(super) fn peer_pid(stream: &Stream) -> Option<u32> {
+pub fn peer_pid(stream: &Stream) -> Option<u32> {
     let pid = stream.peer_cred().ok()?.pid()?;
     u32::try_from(pid).ok()
 }

@@ -1,11 +1,13 @@
 use std::collections::{BTreeSet, HashMap};
 
-use serde_json::Value;
 use tokio::time::{Duration, Instant};
 use uuid::Uuid;
 
 use super::{MAX_SESSIONS, Runtime, asking::Question};
-use crate::{Command, Error, EventBody, Result, protocol::SessionDetail};
+use crate::{
+    Command, Error, Result,
+    protocol::{Reply, SessionDetail},
+};
 
 const GAP: Duration = Duration::from_secs(2);
 const FIRST_RETRY: Duration = Duration::from_secs(30);
@@ -84,10 +86,10 @@ impl Runtime {
         Some(
             self.remotes
                 .iter()
-                .filter(|(id, entry)| {
-                    entry.is_owner && self.host_online(**id) && !self.streams(**id)
+                .filter(|(id, remote)| {
+                    self.owns(&remote.listed) && remote.listed.online && !self.streams(**id)
                 })
-                .filter_map(|(_, entry)| entry.host_device_id.clone())
+                .map(|(_, remote)| remote.listed.host_device_id.clone())
                 .filter(|host| *host != identity.device_id)
                 .collect(),
         )
@@ -110,7 +112,7 @@ impl Runtime {
         }
     }
 
-    pub(super) fn details_answered(&mut self, device: &str, answer: Result<Value>) {
+    pub(super) fn details_answered(&mut self, device: &str, answer: Result<Option<Reply>>) {
         let Some(watch) = self.details.watches.get_mut(device) else {
             return;
         };
@@ -137,71 +139,46 @@ impl Runtime {
         let ids = self
             .remotes
             .iter()
-            .filter(|(id, entry)| {
-                entry.is_owner
-                    && entry.host_device_id.as_deref() == Some(device)
+            .filter(|(id, remote)| {
+                self.owns(&remote.listed)
+                    && remote.listed.host_device_id == device
                     && !self.streams(**id)
             })
             .map(|(id, _)| *id)
             .collect::<Vec<_>>();
-        let mut changed = false;
         for id in ids {
-            let detail = told.remove(&id);
             let viewed = self.remote(id).is_some();
-            let shared = self
-                .listed
-                .get(&id)
-                .filter(|listed| listed.online)
-                .map(|listed| (listed.incarnation_id.to_string(), listed.status.clone()));
-            let Some(entry) = self.remotes.get_mut(&id) else {
+            let detail = told.remove(&id);
+            let Some(remote) = self.remotes.get_mut(&id) else {
                 continue;
             };
-            if let Some(detail) = detail.as_ref() {
-                if let Some(folder) = detail.working_dir.clone()
-                    && entry.working_dir.as_ref() != Some(&folder)
-                {
-                    entry.working_dir = Some(folder);
-                    changed = true;
+            let record = &mut remote.record;
+            if let Some(detail) = &detail {
+                if detail.working_dir.is_some() {
+                    record.directory.clone_from(&detail.working_dir);
                 }
-                if entry.repository_dir != detail.repository_dir {
-                    entry.repository_dir.clone_from(&detail.repository_dir);
-                    changed = true;
-                }
+                record.repository_dir.clone_from(&detail.repository_dir);
             }
-            if viewed {
-                continue;
-            }
-            let (title, program) =
-                detail.map_or((None, None), |detail| (detail.summary, detail.program));
-            if entry.title != title || entry.title_program != program {
-                entry.title = title;
-                entry.title_program = program;
-                let status = shared
-                    .filter(|(incarnation, _)| *incarnation == entry.incarnation_id)
-                    .and_then(|(_, status)| status);
-                super::entry::forget_stale_title(entry, status.as_ref());
-                changed = true;
+            if !viewed {
+                (record.title, record.program) =
+                    detail.map_or((None, None), |detail| (detail.summary, detail.program));
             }
         }
-        if changed {
-            self.publish_catalog();
-        }
+        self.publish_catalog();
     }
 }
 
-fn details_of(answer: Value) -> Result<(u64, Option<Vec<SessionDetail>>)> {
-    match EventBody::new(answer) {
-        Ok(EventBody::SessionResult {
-            details_version: Some(version),
+fn details_of(reply: Option<Reply>) -> Result<(u64, Option<Vec<SessionDetail>>)> {
+    match reply {
+        Some(Reply::Details {
+            details_version,
             details,
-            ..
         }) if details.as_ref().is_none_or(|details| {
             details.len() <= MAX_SESSIONS && details.iter().all(SessionDetail::is_valid)
         }) =>
         {
-            Ok((version, details))
+            Ok((details_version, details))
         }
-        Ok(EventBody::SessionError { message, .. }) => Err(Error::Text(message)),
         _ => Err(Error::Text(crate::protocol::other_version())),
     }
 }

@@ -1,11 +1,10 @@
 //! What this device asks the person's other computers again and again.
 
-use serde_json::Value;
 use tokio::time::{Duration, Instant};
 use uuid::Uuid;
 
 use super::{MAX_JOBS, Runtime};
-use crate::{Command, Error, Result};
+use crate::{Command, Error, EventBody, Result, protocol::Reply};
 
 /// A question that a computer gets again when its answer is old. One of it is out at a time.
 #[derive(Default)]
@@ -42,25 +41,26 @@ impl Runtime {
         find: for<'a> fn(&'a mut Self, &str) -> Option<&'a mut Question>,
         computer: &str,
         command: &Command,
-        after: impl FnOnce(&mut Self, &str, Result<Value>) + Send + 'static,
+        after: impl FnOnce(&mut Self, &str, Result<Option<Reply>>) + Send + 'static,
     ) {
         let (now, room) = (Instant::now(), self.jobs.len() < MAX_JOBS);
         let due = find(self, computer).filter(|question| {
             room && question.out.is_none() && question.next.is_none_or(|next| next <= now)
         });
-        let (Some(question), Ok(request)) = (due, serde_json::to_value(command)) else {
+        let Some(question) = due else {
             return;
         };
         let out = Uuid::now_v7();
         question.out = Some(out);
         let (network, computer) = (self.network.clone(), computer.to_owned());
-        let asked = computer.clone();
-        let asking = async move { network.ask_computer(&asked, request).await };
+        let (asked, command) = (computer.clone(), command.clone());
+        let asking = async move { network.ask_computer(&asked, &command).await };
         self.spawn_for_person(asking, move |runtime, answer| {
             let question = find(runtime, &computer);
             if let Some(question) = question.filter(|question| question.out == Some(out)) {
                 question.out = None;
-                after(runtime, &computer, answer.map_err(Error::from));
+                let ended = answer.map_err(Error::from).and_then(EventBody::ended);
+                after(runtime, &computer, ended);
             }
         });
     }

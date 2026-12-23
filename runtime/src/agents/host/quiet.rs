@@ -1,10 +1,13 @@
+//! Copilot CLI has no words that make it quiet, only its settings. Kodosi changes them while one of
+//! its terminals holds them, and puts back what it changed when the last one lets go.
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt,
     fs::{File, OpenOptions, TryLockError},
     io::{self, Read as _},
     path::{Path, PathBuf},
-    sync::{Mutex, MutexGuard, PoisonError},
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
@@ -13,9 +16,10 @@ use serde::{
     de::{DeserializeOwned, MapAccess, Visitor},
 };
 use serde_json::{Value, value::RawValue};
+use tokio::task::spawn_blocking;
 use uuid::Uuid;
 
-use super::{Agent, Output};
+use super::kept::lock;
 
 const FILE: &str = "quiet-settings.json";
 const SETTINGS: &str = "settings.json";
@@ -33,13 +37,14 @@ fn quiet_values() -> [(&'static str, Value); 4] {
     ]
 }
 
-pub(super) fn settings_file(agent: Agent, output: Output, folder: &Path) -> Option<PathBuf> {
-    (agent == Agent::Copilot && output == Output::Quiet && folder.is_absolute())
-        .then(|| folder.join(SETTINGS))
+/// The settings of the account in this folder.
+pub(super) fn settings_file(folder: &Path) -> Option<PathBuf> {
+    folder.is_absolute().then(|| folder.join(SETTINGS))
 }
 
 pub(crate) struct QuietSettings {
     file: PathBuf,
+    /// Who holds what changes here at once. The settings follow, one change after the other.
     records: Mutex<BTreeMap<PathBuf, Record>>,
     writing: Mutex<()>,
 }
@@ -48,129 +53,117 @@ pub(crate) struct QuietSettings {
 #[serde(rename_all = "camelCase")]
 struct Record {
     terminals: BTreeSet<Uuid>,
-    keys: BTreeMap<String, Kept>,
+    keys: BTreeMap<String, Replaced>,
     #[serde(default)]
     created: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct Kept {
+struct Replaced {
     original: Option<Value>,
     written: Value,
 }
 
 impl QuietSettings {
-    pub(super) fn load(data_root: &Path) -> Self {
+    pub(super) fn load(data_root: &Path) -> Arc<Self> {
         let file = data_root.join(FILE);
-        let records = std::fs::read(&file)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default();
-        let quiet = Self {
+        let records = std::fs::read(&file).ok();
+        let records = records.and_then(|bytes| serde_json::from_slice(&bytes).ok());
+        let quiet = Arc::new(Self {
             file,
-            records: Mutex::new(records),
+            records: Mutex::new(records.unwrap_or_default()),
             writing: Mutex::new(()),
-        };
-        quiet.release_all();
+        });
+        for settings in quiet.leave(everyone) {
+            quiet.follow(&settings);
+        }
         quiet
     }
 
     pub(crate) fn held_by(&self, terminal: Uuid) -> Option<PathBuf> {
-        self.records()
+        let records = lock(&self.records);
+        let held = records
             .iter()
-            .find(|(_, record)| record.terminals.contains(&terminal))
-            .map(|(settings, _)| settings.clone())
+            .find(|(_, record)| record.terminals.contains(&terminal));
+        held.map(|(settings, _)| settings.clone())
     }
 
-    pub(super) fn hold(&self, terminal: Uuid, settings: &Path) -> bool {
-        let _writing = lock(&self.writing);
-        let joined = self
-            .records()
-            .entry(settings.to_owned())
-            .or_default()
-            .terminals
-            .insert(terminal);
-        if !joined {
-            return false;
+    /// Makes the settings quiet for this terminal. Says no when it holds them already.
+    pub(crate) async fn hold(self: &Arc<Self>, terminal: Uuid, settings: PathBuf) -> bool {
+        let joined = {
+            let mut records = lock(&self.records);
+            let record = records.entry(settings.clone()).or_default();
+            record.terminals.insert(terminal)
+        };
+        if joined {
+            let quiet = Arc::clone(self);
+            drop(spawn_blocking(move || quiet.follow(&settings)).await);
         }
-        if let Err(error) = self.apply(settings) {
-            tracing::warn!(%error, settings = %settings.display(), "Copilot CLI starts without its quiet settings");
-        }
-        true
+        joined
     }
 
-    /// The backup record is written before `settings.json`, so a crash mid-write stays recoverable.
-    fn apply(&self, settings: &Path) -> io::Result<()> {
-        let _lock = lock_settings(settings)?;
-        let (mut members, created) =
-            read(settings)?.map_or_else(|| (Members::default(), true), |members| (members, false));
-        let mut kept = BTreeMap::new();
-        for (key, quiet) in quiet_values() {
-            let current = members.get(key);
-            if current.as_ref() != Some(&quiet) {
-                members.set(key, &quiet)?;
-                kept.insert(
-                    key.to_owned(),
-                    Kept {
-                        original: current,
-                        written: quiet,
-                    },
-                );
+    pub(crate) fn release(self: &Arc<Self>, terminal: Uuid) {
+        drop(self.let_go(|_, terminals| terminals.remove(&terminal)));
+    }
+
+    pub(crate) fn release_hold(self: &Arc<Self>, terminal: Uuid, settings: &Path) {
+        drop(self.let_go(|held, terminals| held == settings && terminals.remove(&terminal)));
+    }
+
+    pub(crate) async fn release_all(self: &Arc<Self>) {
+        self.let_go(everyone).await;
+    }
+
+    /// The settings follow beside the caller, who may wait for it.
+    fn let_go<F: Fn(&Path, &mut BTreeSet<Uuid>) -> bool>(
+        self: &Arc<Self>,
+        leaves: F,
+    ) -> impl Future<Output = ()> + use<F> {
+        let free = self.leave(leaves);
+        let following = (!free.is_empty()).then(|| {
+            let quiet = Arc::clone(self);
+            spawn_blocking(move || free.iter().for_each(|settings| quiet.follow(settings)))
+        });
+        async move {
+            if let Some(following) = following {
+                drop(following.await);
             }
         }
-        if kept.is_empty() {
-            return Ok(());
-        }
-        let bytes = encoded(&members)?;
-        if bytes.len() > MOST_BYTES {
-            return Err(io::ErrorKind::FileTooLarge.into());
-        }
-        if let Some(record) = self.records().get_mut(settings) {
-            record.keys.extend(kept);
-            record.created |= created;
-        }
-        self.save()?;
-        kodosi_os::fs::replace_keeping_permissions(settings, &bytes)
     }
 
-    pub(super) fn release(&self, terminal: Uuid) {
-        self.release_where(|_, terminals| terminals.remove(&terminal));
-    }
-
-    pub(super) fn release_hold(&self, terminal: Uuid, settings: &Path) {
-        self.release_where(|held, terminals| held == settings && terminals.remove(&terminal));
-    }
-
-    pub(super) fn release_all(&self) {
-        self.release_where(|_, terminals| {
-            terminals.clear();
-            true
+    /// The settings that nobody holds after this.
+    fn leave(&self, leaves: impl Fn(&Path, &mut BTreeSet<Uuid>) -> bool) -> Vec<PathBuf> {
+        let mut records = lock(&self.records);
+        let free = records.iter_mut().filter_map(|(settings, record)| {
+            let left = leaves(settings, &mut record.terminals);
+            (left && record.terminals.is_empty()).then(|| settings.clone())
         });
+        free.collect()
     }
 
-    fn release_where(&self, mut leaves: impl FnMut(&Path, &mut BTreeSet<Uuid>) -> bool) {
+    /// Makes the settings what their record asks for now, whoever joined or left meanwhile.
+    fn follow(&self, settings: &Path) {
         let _writing = lock(&self.writing);
-        let mut changed = false;
-        let emptied = self
-            .records()
-            .iter_mut()
-            .filter_map(|(settings, record)| {
-                let left = leaves(settings, &mut record.terminals);
-                changed |= left;
-                (left && record.terminals.is_empty()).then(|| (settings.clone(), record.clone()))
-            })
-            .collect::<Vec<_>>();
-        if !changed {
+        let Some(record) = lock(&self.records).get(settings).cloned() else {
+            return;
+        };
+        if !record.terminals.is_empty() {
+            if let Err(error) = self.apply(settings) {
+                tracing::warn!(%error, settings = %settings.display(), "Copilot CLI starts without its quiet settings");
+            }
             return;
         }
-        for (settings, record) in emptied {
-            match restore(&settings, &record) {
-                Ok(()) => {
-                    self.records().remove(&settings);
-                }
-                Err(error) => {
-                    tracing::warn!(%error, settings = %settings.display(), "the settings of Copilot CLI stay quiet until Kodosi starts again");
-                }
+        if let Err(error) = restore(settings, &record) {
+            tracing::warn!(%error, settings = %settings.display(), "the settings of Copilot CLI stay quiet until Kodosi starts again");
+        } else {
+            let mut records = lock(&self.records);
+            let record = records.remove(settings).unwrap_or_default();
+            if !record.terminals.is_empty() {
+                let joined = Record {
+                    terminals: record.terminals,
+                    ..Record::default()
+                };
+                records.insert(settings.to_owned(), joined);
             }
         }
         if let Err(error) = self.save() {
@@ -178,18 +171,47 @@ impl QuietSettings {
         }
     }
 
-    fn records(&self) -> MutexGuard<'_, BTreeMap<PathBuf, Record>> {
-        lock(&self.records)
+    /// The backup record is written before `settings.json`, so a crash mid-write stays recoverable.
+    fn apply(&self, settings: &Path) -> io::Result<()> {
+        let _lock = lock_settings(settings)?;
+        let (mut members, created) =
+            read(settings)?.map_or_else(|| (Members::default(), true), |members| (members, false));
+        let mut replaced = BTreeMap::new();
+        for (key, quiet) in quiet_values() {
+            let current = members.get(key);
+            if current.as_ref() != Some(&quiet) {
+                members.set(key, &quiet)?;
+                let value = Replaced {
+                    original: current,
+                    written: quiet,
+                };
+                replaced.insert(key.to_owned(), value);
+            }
+        }
+        if replaced.is_empty() {
+            return Ok(());
+        }
+        let bytes = encoded(&members)?;
+        if bytes.len() > MOST_BYTES {
+            return Err(io::ErrorKind::FileTooLarge.into());
+        }
+        if let Some(record) = lock(&self.records).get_mut(settings) {
+            record.keys.extend(replaced);
+            record.created |= created;
+        }
+        self.save()?;
+        kodosi_os::fs::replace_keeping_permissions(settings, &bytes)
     }
 
     fn save(&self) -> io::Result<()> {
-        let bytes = serde_json::to_vec(&*self.records())?;
+        let bytes = serde_json::to_vec(&*lock(&self.records))?;
         kodosi_os::fs::write_private(&self.file, &bytes)
     }
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+fn everyone(_: &Path, terminals: &mut BTreeSet<Uuid>) -> bool {
+    terminals.clear();
+    true
 }
 
 fn restore(settings: &Path, record: &Record) -> io::Result<()> {

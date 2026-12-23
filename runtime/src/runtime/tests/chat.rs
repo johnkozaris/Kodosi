@@ -98,8 +98,9 @@ async fn a_saved_prompt_is_bound_to_the_chosen_session_incarnation() {
         .values()
         .next()
         .unwrap()
+        .listed
         .incarnation_id
-        .clone();
+        .to_string();
     let destination = Uuid::now_v7().to_string();
     let send = |incarnation_id| Command::ChatSend {
         destination: destination.clone(),
@@ -157,7 +158,7 @@ async fn a_message_leaves_without_where_its_photo_was_taken_and_its_app_hears_wh
     runtime.change(changes.recv().await.unwrap());
     assert_eq!(
         chat_answer(&mut events, &request).await["type"],
-        "chat.result"
+        "command.done"
     );
 
     let (request, refused, destination, _) =
@@ -169,7 +170,7 @@ async fn a_message_leaves_without_where_its_photo_was_taken_and_its_app_hears_wh
         .unwrap();
     runtime.change(changes.recv().await.unwrap());
     let refusal = chat_answer(&mut events, &request).await;
-    assert_eq!(refusal["type"], "chat.error");
+    assert_eq!(refusal["type"], "command.error");
     assert_eq!(refusal["cause"], "notSent");
     assert_eq!(refusal["message"], away.to_string());
     assert!(
@@ -281,16 +282,13 @@ async fn a_dosi_upload_only_uses_the_chosen_owners_canvas_and_wont_join_a_replac
     .await
     .unwrap();
     assert_eq!(&file.bytes[..], b"selected file");
-    runtime
-        .dosi
-        .renew(&mut crate::dosi::Output::default())
-        .unwrap();
+    runtime.dosi.renew().unwrap();
     reply.send(Ok(Some(file.sha256()))).unwrap();
     complete_next_job(&mut runtime).await;
     let error = timeout(Duration::from_secs(5), async {
         loop {
             let event = events.recv().await.unwrap();
-            if let crate::EventBody::DosiError {
+            if let crate::EventBody::CommandError {
                 request_id,
                 message,
                 cause,
@@ -421,7 +419,7 @@ async fn a_message_sent_again_while_it_waits_goes_once_and_its_last_request_hear
     runtime.change(changes.recv().await.unwrap());
     assert_eq!(
         chat_answer(&mut events, &again).await["type"],
-        "chat.result"
+        "command.done"
     );
 }
 
@@ -481,7 +479,7 @@ async fn an_unsent_message_comes_before_its_conversation_and_only_to_the_app() {
                 runtime.command(&as_client(&runtime, command), consumer, lifetime, origin);
             }
             while let Ok(event) = chat.events.try_recv() {
-                assert_eq!(event.event.kind(), "chat.error");
+                assert_eq!(event.event.kind(), "command.error");
             }
         }
 

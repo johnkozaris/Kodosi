@@ -1,6 +1,7 @@
-use std::time::Duration;
+use std::{borrow::Cow, time::Duration};
 
 use tokio::time::Instant;
+use uuid::Uuid;
 
 use super::{
     Runtime,
@@ -103,19 +104,23 @@ impl Listing {
 }
 
 impl Runtime {
-    pub(super) fn catalog(&self) -> std::sync::MutexGuard<'_, Catalog> {
-        self.catalog
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    pub(super) fn session_entries(&self) -> impl Iterator<Item = Cow<'_, SessionEntry>> {
+        let remotes = self.remotes.values().filter(|remote| !remote.listed.dosi);
+        remotes
+            .map(|remote| Cow::Owned(self.remote_entry(remote)))
+            .chain(self.local_entries().map(Cow::Borrowed))
     }
 
-    pub(super) fn session_entries(&self) -> impl Iterator<Item = &SessionEntry> {
-        let remotes = self.remotes.values().filter(|entry| !entry.dosi);
-        remotes.chain(self.local_entries())
+    pub(super) fn entry(&self, id: Uuid) -> Option<Cow<'_, SessionEntry>> {
+        let remote = || {
+            let remote = self.remotes.get(&id)?;
+            Some(Cow::Owned(self.remote_entry(remote)))
+        };
+        self.local_entry(id).map(Cow::Borrowed).or_else(remote)
     }
 
     pub(super) fn entries(&self) -> Vec<SessionEntry> {
-        let mut entries: Vec<_> = self.session_entries().cloned().collect();
+        let mut entries: Vec<_> = self.session_entries().map(Cow::into_owned).collect();
         entries.sort_by(|left, right| left.id.cmp(&right.id));
         self.order.sort(self.scope.user.as_deref(), &mut entries);
         for entry in &mut entries {
@@ -163,7 +168,7 @@ impl Runtime {
     }
 
     pub(super) fn publish_asked_catalog(&mut self) {
-        self.catalog().ask();
+        self.catalog.ask();
         self.dosi_canvases_told = None;
         self.publish_catalog();
     }

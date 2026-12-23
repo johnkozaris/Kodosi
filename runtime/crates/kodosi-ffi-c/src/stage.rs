@@ -1,4 +1,4 @@
-use crate::instance::{answered, payload};
+use super::{instance::answered, *};
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kodosi_stage_step(
@@ -11,29 +11,10 @@ pub unsafe extern "C" fn kodosi_stage_step(
 ) -> i64 {
     unsafe {
         answered(out, capacity, || {
-            step(
+            here::step_stage(
                 payload(stage, stage_length)?,
                 payload(action, action_length)?,
             )
         })
     }
-}
-
-#[cfg(feature = "host")]
-fn step(stage: &[u8], action: &[u8]) -> Result<Vec<u8>, i32> {
-    use kodosi_runtime::stage::{Stage, step};
-    let stage = if stage.is_empty() {
-        Ok(Stage::default())
-    } else {
-        serde_json::from_slice(stage)
-    };
-    let (Ok(stage), Ok(action)) = (stage, serde_json::from_slice(action)) else {
-        return Err(crate::KODOSI_FFI_DESER_FAILED);
-    };
-    serde_json::to_vec(&step(stage, action)).map_err(|_| crate::KODOSI_FFI_DESER_FAILED)
-}
-
-#[cfg(feature = "phone")]
-fn step(_stage: &[u8], _action: &[u8]) -> Result<Vec<u8>, i32> {
-    Err(crate::KODOSI_FFI_PLATFORM_FAILED)
 }

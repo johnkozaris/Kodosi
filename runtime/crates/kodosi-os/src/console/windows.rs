@@ -26,13 +26,13 @@ fn set_mode(handle: STD_HANDLE, mode: u32) -> io::Result<()> {
     Ok(())
 }
 
-pub(super) struct RawMode {
+pub struct RawMode {
     input: u32,
     output: u32,
 }
 
 impl RawMode {
-    pub(super) fn enter() -> io::Result<Self> {
+    pub fn enter() -> io::Result<Self> {
         let saved = Self {
             input: mode(STD_INPUT_HANDLE)?,
             output: mode(STD_OUTPUT_HANDLE)?,
@@ -56,7 +56,7 @@ impl Drop for RawMode {
     }
 }
 
-pub(super) fn size() -> io::Result<(u16, u16)> {
+pub fn size() -> io::Result<(u16, u16)> {
     let mut info = CONSOLE_SCREEN_BUFFER_INFO::default();
     if unsafe { GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &raw mut info) } == 0 {
         return Err(io::Error::last_os_error());
@@ -70,13 +70,13 @@ pub(super) fn size() -> io::Result<(u16, u16)> {
         .ok_or_else(|| io::Error::other("the console reported an invalid size"))
 }
 
-pub(super) struct Resizes {
+pub struct Resizes {
     last: (u16, u16),
     ticks: tokio::time::Interval,
 }
 
 impl Resizes {
-    pub(super) fn new() -> io::Result<Self> {
+    pub fn new() -> io::Result<Self> {
         let mut ticks = tokio::time::interval(POLL);
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         Ok(Self {
@@ -85,7 +85,7 @@ impl Resizes {
         })
     }
 
-    pub(super) async fn changed(&mut self) -> io::Result<(u16, u16)> {
+    pub async fn changed(&mut self) -> io::Result<(u16, u16)> {
         loop {
             self.ticks.tick().await;
             let current = size()?;

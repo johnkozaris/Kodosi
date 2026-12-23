@@ -1,9 +1,13 @@
+//! One page of a saved conversation, from the end of its file towards the start.
+
 use std::{
     fs::File,
-    io::{Read, Seek, SeekFrom},
+    io::{Read as _, Seek as _, SeekFrom},
 };
 
 use super::{ConversationPage, Provider, decode, storage};
+
+const TOO_LONG: &str = "A transcript record exceeds this page's byte limit; load an earlier page";
 
 pub(super) fn page(
     mut file: File,
@@ -22,85 +26,52 @@ pub(super) fn page(
     if before_byte > source_file_bytes {
         return Err("Transcript changed while paging; refresh from the newest page".to_owned());
     }
-    let read_bytes = before_byte.min(max_bytes as u64);
-    let mut page = ConversationPage {
-        entries: Vec::new(),
-        next_before_byte: None,
+    let page = |entries, start: u64, degraded: Option<&str>| ConversationPage {
+        entries,
+        next_before_byte: (start > 0).then_some(start),
         source_file_bytes,
-        degraded_reason: None,
+        degraded_reason: degraded.map(str::to_owned),
     };
     if before_byte == 0 {
-        return Ok(page);
+        return Ok(page(Vec::new(), 0, None));
     }
-    let window_start = before_byte - read_bytes;
-    let starts_at_boundary = if window_start == 0 {
-        true
-    } else {
-        file.seek(SeekFrom::Start(window_start - 1))
-            .map_err(|error| error.to_string())?;
-        let mut previous = [0];
-        file.read_exact(&mut previous)
-            .map_err(|error| error.to_string())?;
-        previous[0] == b'\n'
-    };
-    file.seek(SeekFrom::Start(window_start))
+
+    let window_start = before_byte.saturating_sub(max_bytes as u64);
+    // The byte before the window tells whether it starts with a whole record.
+    let from = window_start.saturating_sub(1);
+    let mut window = Vec::new();
+    file.seek(SeekFrom::Start(from))
         .map_err(|error| error.to_string())?;
-    let mut window = vec![
-        0;
-        usize::try_from(read_bytes)
-            .map_err(|_| "Transcript page size unsupported".to_owned())?
-    ];
-    file.read_exact(&mut window)
-        .map_err(|error| format!("Could not read transcript page: {error}"))?;
-    let aligned_start = if starts_at_boundary {
-        0
-    } else if let Some(newline) = window.iter().position(|byte| *byte == b'\n') {
-        newline + 1
-    } else {
-        page.next_before_byte = Some(window_start);
-        page.degraded_reason = Some(
-            "A transcript record exceeds this page's byte limit; load an earlier page".to_owned(),
-        );
-        return Ok(page);
-    };
-    let aligned = &window[aligned_start..];
-    let last_newline = aligned.iter().rposition(|byte| *byte == b'\n');
-    let valid_unterminated_eof = before_byte == source_file_bytes
-        && last_newline.is_none_or(|newline| newline + 1 < aligned.len())
-        && serde_json::from_slice::<serde_json::Value>(
-            last_newline.map_or(aligned, |newline| &aligned[newline + 1..]),
-        )
-        .is_ok();
-    let complete = if valid_unterminated_eof {
-        aligned
-    } else if let Some(newline) = last_newline {
-        &aligned[..=newline]
-    } else {
-        page.next_before_byte = (window_start > 0).then_some(window_start);
-        if window_start > 0 {
-            page.degraded_reason = Some(
-                "A transcript record exceeds this page's byte limit; load an earlier page"
-                    .to_owned(),
-            );
-        }
-        return Ok(page);
-    };
-    if complete.is_empty() {
-        page.next_before_byte = (window_start > 0).then_some(window_start);
-        return Ok(page);
+    let read = file.take(before_byte - from).read_to_end(&mut window);
+    if read.map_err(|error| format!("Could not read transcript page: {error}"))? as u64
+        != before_byte - from
+    {
+        return Err("Could not read transcript page: failed to fill whole buffer".to_owned());
     }
-    let mut record_starts = vec![0];
-    for (index, byte) in complete.iter().enumerate() {
-        if *byte == b'\n' && index + 1 < complete.len() {
-            record_starts.push(index + 1);
-        }
-    }
-    let selected = record_starts.len().saturating_sub(limit);
-    let start = record_starts[selected];
-    let absolute_start = window_start + (aligned_start + start) as u64;
-    let raw = std::str::from_utf8(&complete[start..])
+    let newline = |byte: &u8| *byte == b'\n';
+    let first = match window.iter().position(newline) {
+        _ if window_start == 0 => 0,
+        Some(end) => end + 1,
+        None => return Ok(page(Vec::new(), window_start, Some(TOO_LONG))),
+    };
+    let records = &window[first..];
+    let end = records.iter().rposition(newline).map_or(0, |end| end + 1);
+    // The newest record may stand there whole without its line break.
+    let is_whole = before_byte == source_file_bytes
+        && serde_json::from_slice::<serde_json::Value>(&records[end..]).is_ok();
+    let records = if is_whole { records } else { &records[..end] };
+    let Some((_, before_last)) = records.split_last() else {
+        let reason = (window_start > 0).then_some(TOO_LONG);
+        return Ok(page(Vec::new(), window_start, reason));
+    };
+    let mut ends = before_last.iter().enumerate().rev();
+    let start = ends
+        .by_ref()
+        .filter(|(_, byte)| newline(byte))
+        .nth(limit - 1)
+        .map_or(0, |(end, _)| end + 1);
+    let raw = std::str::from_utf8(&records[start..])
         .map_err(|error| format!("Transcript page is not UTF-8: {error}"))?;
-    page.entries = decode::conversation(provider, raw)?;
-    page.next_before_byte = (absolute_start > 0).then_some(absolute_start);
-    Ok(page)
+    let entries = decode::conversation(provider, raw)?;
+    Ok(page(entries, from + (first + start) as u64, None))
 }

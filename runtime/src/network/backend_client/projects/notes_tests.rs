@@ -529,7 +529,7 @@ async fn the_notes_project_is_made_once_and_no_app_lists_it() {
 
     let credentials = first.credentials().unwrap();
     let listed = first.project_list().await.unwrap();
-    let Ok(crate::EventBody::ProjectsSnapshot { projects, .. }) = crate::EventBody::new(listed)
+    let Ok(crate::EventBody::ProjectsSnapshot { projects, .. }) = serde_json::from_value(listed)
     else {
         panic!("the list of projects is not one that an app reads");
     };

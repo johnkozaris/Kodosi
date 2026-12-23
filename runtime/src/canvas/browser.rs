@@ -1,877 +1,579 @@
+//! The shared browser of a canvas, as the canvas's task holds it.
+
 use std::{
     collections::HashSet,
     path::{Path, PathBuf},
-    sync::{Arc, Weak},
+    sync::Arc,
     time::Duration,
 };
 
-use serde_json::Value;
-use shared_browser::{Driver, Place, State, Viewer, Window, WindowEnd};
-use tokio::sync::{mpsc, oneshot, watch};
-use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
+use shared_browser::{Place, State, Window, WindowEnd};
+use tokio::{
+    sync::{Mutex, watch},
+    time::Instant,
+};
+use tokio_util::sync::{CancellationToken, DropGuard};
 use uuid::Uuid;
 
 use super::{
-    BrowserAct, BrowserAction, BrowserDoing, BrowserHighlight, BrowserPoint, BrowserState,
-    BrowserTab, CanvasAnswer, CanvasBrowser, PipeEnds,
-    browser_agent::{
-        AgentBrowser, BrowserCommand, History, QUICK_LIMIT, Run, blocked, box_arguments,
-        refused_error,
-    },
-    cut,
-    engine::BrowserHost,
-    files::Stamp,
-    pipe::{self, Viewed},
+    BROWSER_PIPE, BrowserAction, BrowserHighlight, BrowserState, BrowserTab, CanvasBrowser,
+    MOST_ID, MOST_TABS, MOST_TITLE, MOST_URL,
+    browser_agent::{self, History},
+    cut, files,
+    handle::Reply,
+    measure::Page,
+    pipe::Viewed,
+    task::Task,
 };
 use crate::text::Text;
 
-const COMMAND_LIMIT: Duration = Duration::from_mins(2);
 const HIGHLIGHT_WATCHED_LIMIT: Duration = Duration::from_secs(30);
-const HIGHLIGHT_MAX_LIMIT: Duration = Duration::from_secs(60);
+const HIGHLIGHT_MAX_LIMIT: Duration = Duration::from_mins(1);
 const RESIZE_DEBOUNCE: Duration = Duration::from_millis(150);
-const POINTER_LEAD: Duration = Duration::from_millis(280);
-const FRAME_OFFSET_JS: &str = "(()=>{let x=0,y=0,w=window;try{while(w&&w!==w.top){const f=w.frameElement;if(!f)return{x:0,y:0,crossOrigin:true};const r=f.getBoundingClientRect(),s=w.parent.getComputedStyle(f);x+=r.left+(parseFloat(s.borderLeftWidth)||0)+(parseFloat(s.paddingLeft)||0);y+=r.top+(parseFloat(s.borderTopWidth)||0)+(parseFloat(s.paddingTop)||0);w=w.parent}return{x,y,crossOrigin:false,page:w.location.href}}catch{return{x:0,y:0,crossOrigin:true}}})()";
-const FIRST_SIZE: (u32, u32) = (1280, 720);
 const MOST_KEPT_ADDRESS: usize = 4096;
+const MOST_PROBLEM_SHOWN: usize = 300;
 const FIRST_PAGE: &str = "about:blank";
 /// Renaming this orphans existing browser profiles and their sign-ins.
 pub(super) const KEPT_PROFILE: &str = "person";
 
-pub(super) fn own_profile(data_root: &Path, id: Uuid) -> PathBuf {
-    data_root
-        .join("browser")
-        .join("profiles")
-        .join(id.to_string())
-}
-
-struct Highlighted {
-    folder: PathBuf,
-    target: String,
-    page: Option<String>,
-    _expiry: AbortOnDropHandle<()>,
-}
-
-struct Display {
-    size: (u32, u32),
-    canvas: CanvasBrowser,
-    address: Option<String>,
-    tracked: Option<Highlighted>,
-}
-
-impl Display {
-    fn clear(&mut self) -> bool {
-        self.tracked = None;
-        self.canvas.highlight.take().is_some()
-    }
-}
-
-pub(super) struct Session {
-    pub(super) id: Uuid,
-    pub(super) retiring: Option<CancellationToken>,
-    pub(super) folder: watch::Receiver<PathBuf>,
-    pub(super) shared: watch::Receiver<bool>,
-}
-
-// State coalesces. Actions are ordered and retire with the browser that sent them.
-pub(super) enum Event {
-    Changed,
-    Downloaded(PathBuf),
-    LastTabClosed,
-    Restart,
-    Focus {
-        at: u64,
-        applied: oneshot::Sender<()>,
-    },
-}
-
-pub(super) struct Updates {
-    state: watch::Receiver<Display>,
-    events: mpsc::Receiver<Event>,
-}
-
-impl Updates {
-    pub(super) fn snapshot(&self) -> CanvasBrowser {
-        self.state.borrow().canvas.clone()
-    }
-
-    pub(super) fn highlights(&self, at: u64) -> bool {
-        self.state
-            .borrow()
-            .canvas
-            .highlight
-            .as_ref()
-            .is_some_and(|shown| shown.at == at)
-    }
-
-    pub(super) async fn next(&mut self) -> Event {
-        tokio::select! {
-            _ = self.state.changed() => Event::Changed,
-            Some(event) = self.events.recv() => event,
-        }
-    }
-}
-
-#[derive(PartialEq, Eq)]
-enum Open {
-    Watch,
-    Requested,
-}
-
-fn closed() -> Text {
-    text!("The shared browser is closed.")
-}
-
-fn stopped() -> Text {
-    text!("The browser stopped. Try again.")
-}
-
+#[derive(Default)]
 pub(super) struct Browser {
-    session: Session,
-    agent: AgentBrowser,
-    host: Arc<BrowserHost>,
-    stamp: Stamp,
-    state: watch::Sender<Display>,
-    events: mpsc::Sender<Event>,
-    commands: tokio::sync::Mutex<History>,
-    window: tokio::sync::Mutex<Option<Window>>,
+    id: Uuid,
+    /// The address that the browser opens again.
+    pub(super) address: Option<String>,
+    pub(super) listed: CanvasBrowser,
+    /// Agents use the browser one after the other.
+    turns: Arc<Mutex<History>>,
+    window: Option<Shown>,
+    /// Who waits for the window that opens now.
+    opening: Option<Vec<Reply<Opened>>>,
+    size: (u32, u32),
+    marked: Option<Marked>,
+    delivered: HashSet<String>,
     closed: CancellationToken,
 }
 
+struct Shown {
+    window: Window,
+    /// Whether it was opened for a shared session, which has no kept sign-ins.
+    shared: bool,
+    state: watch::Receiver<State>,
+    used: watch::Receiver<Option<std::time::Instant>>,
+}
+
+/// The element that a highlight marks.
+pub(super) struct Marked {
+    pub(super) folder: PathBuf,
+    pub(super) target: String,
+    pub(super) page: Option<String>,
+    pub(super) measuring: Option<DropGuard>,
+}
+
+/// An open window, and what says that its browser went off the canvas.
+pub(super) struct Opened {
+    pub(super) window: Window,
+    pub(super) closed: CancellationToken,
+}
+
+pub(super) enum News {
+    Changed,
+    Used,
+    Ended(WindowEnd),
+}
+
+/// What of a browser goes when its window closes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Forget {
+    Nothing,
+    Pages,
+    Everything,
+}
+
+pub(super) fn closed() -> Text {
+    text!("The shared browser is closed.")
+}
+
+pub(super) fn stopped() -> Text {
+    text!("The browser stopped. Try again.")
+}
+
+pub(super) async fn news(browser: &mut Option<Browser>) -> News {
+    let Some(shown) = browser.as_mut().and_then(|browser| browser.window.as_mut()) else {
+        return std::future::pending().await;
+    };
+    tokio::select! {
+        biased;
+        end = shown.window.closed() => News::Ended(end),
+        Ok(()) = shown.state.changed() => News::Changed,
+        Ok(()) = shown.used.changed() => News::Used,
+    }
+}
+
 impl Browser {
-    pub(super) fn start(
-        session: Session,
-        agent: AgentBrowser,
-        host: Arc<BrowserHost>,
-        stamp: Stamp,
-    ) -> (Arc<Self>, Updates) {
-        let own_sign_ins = *session.shared.borrow();
-        let (events, receiver) = mpsc::channel(super::PIPE_QUEUE);
-        let (state, watch) = watch::channel(Display {
-            size: FIRST_SIZE,
-            address: None,
-            tracked: None,
-            canvas: CanvasBrowser {
-                state: BrowserState::Asleep,
-                changed: stamp.next(),
-                tabs: Vec::new(),
-                getting: None,
-                doing: None,
-                highlight: None,
-                last: None,
-                problem: None,
-                own_sign_ins,
-            },
-        });
-        let browser = Arc::new(Self {
-            session,
-            agent,
-            host,
-            state,
-            events,
-            stamp,
-            commands: tokio::sync::Mutex::default(),
-            window: tokio::sync::Mutex::new(None),
-            closed: CancellationToken::new(),
-        });
-        (
-            browser,
-            Updates {
-                state: watch,
-                events: receiver,
-            },
-        )
+    pub(super) const fn is_opening(&self) -> bool {
+        self.opening.is_some()
     }
 
-    fn change(&self, change: impl FnOnce(&mut CanvasBrowser)) {
-        self.state
-            .send_modify(|display| change(&mut display.canvas));
-    }
-
-    pub(super) fn reopen_at(&self, address: Option<String>) {
-        self.state.send_modify(|display| display.address = address);
-    }
-
-    pub(super) fn page(&self) -> Option<String> {
-        self.state.borrow().address.clone()
-    }
-
-    pub(super) async fn page_file(&self, path: PathBuf) -> Option<String> {
-        let window = self.window.lock().await.clone()?;
-        window.page_file(path).await
-    }
-
-    async fn window(self: &Arc<Self>, intent: Open) -> Result<Window, Text> {
-        let mut open = self.window.lock().await;
-        if self.closed.is_cancelled() {
-            return Err(text!("The session of this canvas closed."));
+    pub(super) fn listed(&self, getting: Option<u8>) -> CanvasBrowser {
+        CanvasBrowser {
+            getting: getting.filter(|_| self.is_opening()),
+            ..self.listed.clone()
         }
-        let problem = self.state.borrow().canvas.problem.clone();
-        if intent == Open::Watch
-            && let Some(problem) = problem.as_ref()
-        {
-            return Err(problem.clone());
-        }
-        if let Some(window) = open.as_ref() {
-            match window.end_reason() {
-                None => {
-                    if problem.is_some() {
-                        self.show(&window.state().borrow());
-                    }
-                    return Ok(window.clone());
-                }
-                Some(WindowEnd::LastTab) => return Err(closed()),
-                // The pipe can reconnect before follow() publishes the failure.
-                Some(WindowEnd::Disconnected) if intent == Open::Watch => return Err(stopped()),
-                Some(_) => {}
-            }
-        }
-        self.change(|state| {
-            state.state = BrowserState::Starting;
-            state.problem = None;
-        });
-        let window = self
-            .closed
-            .run_until_cancelled(self.open_window())
-            .await
-            .ok_or_else(|| text!("The session of this canvas closed."))?
-            .map_err(|problem| self.problem(problem))?;
-        *open = Some(window.clone());
-        tokio::spawn(follow(
-            Arc::downgrade(self),
-            window.clone(),
-            self.closed.clone(),
-        ));
-        Ok(window)
     }
 
-    async fn open_window(&self) -> Result<Window, Text> {
-        // A replacement uses the same window, profile and agent-browser socket names.
-        self.wait_for_previous().await;
-        let browsers = self
-            .host
-            .browsers(|part| self.change(|state| state.getting = Some(part)))
-            .await?;
-        self.change(|state| state.getting = None);
-        let shared = *self.session.shared.borrow();
-        let window = self.session.id.to_string();
-        let place = Place {
-            profile: if shared {
-                window.clone()
-            } else {
-                KEPT_PROFILE.to_owned()
-            },
-            window,
-            address: self.page().unwrap_or_else(|| FIRST_PAGE.to_owned()),
-            folder: self.session.folder.borrow().clone(),
-            shared,
+    /// Takes over what the window shows. Says whether its mark has to be measured again.
+    fn follow(&mut self) -> bool {
+        let Some(shown) = &mut self.window else {
+            return false;
         };
-        browsers
-            .open(place)
-            .await
-            .map_err(|problem| Text::plain(problem.to_string()))
-    }
-
-    fn show(&self, window: &State) -> bool {
-        let tabs: Vec<_> = window
+        let state = shown.state.borrow_and_update();
+        let tabs: Vec<_> = state
             .tabs
             .iter()
-            .take(super::MOST_TABS)
+            .take(MOST_TABS)
             .map(|tab| BrowserTab {
-                id: cut(&tab.id, 64),
-                title: cut(&tab.title, super::MOST_TITLE),
-                url: cut(&tab.address, super::MOST_URL),
+                id: cut(&tab.id, MOST_ID),
+                title: cut(&tab.title, MOST_TITLE),
+                url: cut(&tab.address, MOST_URL),
                 active: tab.active,
             })
             .collect();
-        let mut remeasure = false;
-        self.state.send_if_modified(|display| {
-            let address =
-                kept_address(&window.tabs).filter(|url| Some(*url) != display.address.as_deref());
-            let state = &display.canvas;
-            let size = (window.width, window.height);
-            let resized = display.size != size;
-            if !resized
-                && state.tabs == tabs
-                && address.is_none()
-                && state.state == BrowserState::Awake
-                && state.problem.is_none()
-            {
-                return false;
-            }
-            if let Some(address) = address {
-                display.address = Some(address.to_owned());
-            }
-            let page = page_url(&tabs);
-            if page_url(&state.tabs) != page
-                && !display
-                    .tracked
-                    .as_ref()
-                    .and_then(|item| item.page.as_deref())
-                    .is_some_and(|measured| Some(measured) == page)
-            {
-                display.clear();
-            }
-            display.size = size;
-            let state = &mut display.canvas;
-            remeasure = resized && state.highlight.is_some();
-            state.state = BrowserState::Awake;
-            state.tabs = tabs;
-            state.problem = None;
-            true
-        });
-        remeasure
-    }
-
-    fn clear_highlight(&self) {
-        self.state.send_if_modified(Display::clear);
-    }
-
-    fn clear_highlight_if(&self, at: u64) {
-        self.state.send_if_modified(|display| {
-            display
-                .canvas
-                .highlight
-                .as_ref()
-                .is_some_and(|shown| shown.at == at)
-                && display.clear()
-        });
-    }
-
-    /// Finds an element in the page of the window, also when a frame holds it.
-    async fn measure(
-        &self,
-        folder: &Path,
-        driver: &Driver,
-        target: &str,
-    ) -> Result<Measured<RawBox>, Text> {
-        let boxed = self
-            .agent_browser(folder, &box_arguments(target), driver, QUICK_LIMIT)
-            .await?;
-        if boxed.code != 0 {
-            return Ok(Measured::Refused(boxed.output));
+        if let Some(address) = kept_address(&state.tabs) {
+            self.address = Some(address.to_owned());
         }
-        let frame = self.frame_offset(folder, driver).await;
-        Ok(in_window(&boxed.output, frame, target))
-    }
-
-    async fn point(&self, folder: &Path, window: &Window, target: &str) -> Option<BrowserPoint> {
-        let Ok(Measured::Box(area, _)) = self.measure(folder, window.driver(), target).await else {
-            return None;
-        };
-        middle(area, size_of(window))
-    }
-
-    pub(super) async fn run(
-        self: &Arc<Self>,
-        folder: PathBuf,
-        arguments: Vec<String>,
-        session: &str,
-        agent: Option<String>,
-    ) -> Result<CanvasAnswer, Text> {
-        let command = BrowserCommand::parse(&arguments);
-        if let Some(refused) = command.refused() {
-            return Err(refused_error(refused));
-        }
-        let mut history = self.commands.lock().await;
-        let window = self.window(Open::Requested).await?;
-        tokio::select! {
-            biased;
-            () = self.closed.cancelled() => Err(text!("The session of this canvas closed.")),
-            end = window.closed() => Err(match end {
-                WindowEnd::LastTab => closed(),
-                _ => stopped(),
-            }),
-            result = self.run_in(&window, &mut history, folder, command, session, agent) => result,
-        }
-    }
-
-    async fn run_in(
-        self: &Arc<Self>,
-        window: &Window,
-        history: &mut History,
-        folder: PathBuf,
-        command: BrowserCommand<'_>,
-        session: &str,
-        agent: Option<String>,
-    ) -> Result<CanvasAnswer, Text> {
-        let used = history.since_use(window.used_at());
-        let asked = window.state().borrow().dialog.clone();
-        if let Some(dialog) = asked.as_ref().filter(|_| command.needs_page()) {
-            return Ok(blocked(dialog, command.name, used.is_some()));
-        }
-        history.begin();
-        let acting = command.acting();
-        window.driven(acting).await;
-        let driver = window.driver();
-        let agent = agent.unwrap_or_else(|| "The agent".to_owned());
-        if command.name == "highlight" {
-            let json = command.json();
-            let run = self
-                .run_highlight(folder, window, command, session, agent, json)
-                .await?;
-            return Ok(if json {
-                CanvasAnswer::Text {
-                    text: run.output,
-                    code: run.code,
-                }
-            } else {
-                history.format_answer(run, session, used)
-            });
-        }
-        if acting {
+        let size = (state.width, state.height);
+        drop(state);
+        let page = active_page(&tabs);
+        let marked = self.marked.as_ref().and_then(|mark| mark.page.as_deref());
+        if active_page(&self.listed.tabs) != page && (marked.is_none() || marked != page) {
             self.clear_highlight();
         }
-        if let Some((kind, target)) = command.doing {
-            let point = match target.filter(|_| window.is_watched()) {
-                Some(target) => self.point(&folder, window, target).await,
-                None => None,
-            };
-            let doer = agent.clone();
-            self.change(|state| {
-                state.doing = Some(BrowserDoing {
-                    agent: doer,
-                    kind,
-                    point,
-                });
-            });
-            if point.is_some() {
-                tokio::time::sleep(POINTER_LEAD).await;
-            }
-        }
-        let run = match asked.filter(|_| command.name == "dialog" && !driver.is_attached()) {
-            Some(dialog) => Ok(command.answer(window, dialog).await),
-            None => {
-                self.agent_browser(&folder, command.arguments, driver, COMMAND_LIMIT)
-                    .await
-            }
-        };
-        let action = acting.then(|| BrowserAction {
-            agent,
-            words: command.words(),
-        });
-        self.finish(action);
-        let run = run.map_err(|problem| self.problem(problem))?;
-        Ok(history.format_answer(run, session, used))
+        self.listed.state = BrowserState::Awake;
+        self.listed.tabs = tabs;
+        self.listed.problem = None;
+        std::mem::replace(&mut self.size, size) != size && self.listed.highlight.is_some()
     }
 
-    async fn run_highlight(
-        self: &Arc<Self>,
-        folder: PathBuf,
-        window: &Window,
-        command: BrowserCommand<'_>,
-        session: &str,
-        agent: String,
-        json: bool,
-    ) -> Result<Run, Text> {
-        let refused = |message: String| Run {
-            code: 1,
-            output: if json {
-                serde_json::json!({"success": false, "error":message}).to_string()
-            } else {
-                message
-            },
+    /// The files that came down since the last look.
+    fn downloads(&mut self) -> Vec<PathBuf> {
+        let Some(shown) = &self.window else {
+            return Vec::new();
         };
-        let Some(target) = command.operand else {
-            return Ok(refused("Missing element to highlight.".into()));
-        };
-        let ((x, y, width, height), page) = match self
-            .measure_highlight(&folder, window, target)
-            .await
-            .map_err(|problem| self.problem(problem))?
-        {
-            Measured::Box(area, page) => (area, page),
-            Measured::Refused(message) => return Ok(refused(message)),
-        };
-        let at = self.stamp.next();
-        let expiry = self.clear_highlight_later(at, window.watched());
-        self.state.send_modify(|display| {
-            display.tracked = Some(Highlighted {
-                folder,
-                target: target.to_owned(),
-                page,
-                _expiry: expiry,
-            });
-            let state = &mut display.canvas;
-            state.highlight = Some(BrowserHighlight {
-                agent: cut(&agent, 64),
-                x,
-                y,
-                width,
-                height,
-                at,
-            });
-            state.doing = None;
-            state.last = Some(BrowserAction {
-                agent,
-                words: command.words(),
-            });
-            state.changed = at;
-        });
-        // A subsequent show command must not overtake this focus change.
-        let (applied, receive) = oneshot::channel();
-        self.events
-            .send(Event::Focus { at, applied })
-            .await
-            .map_err(|_| stopped())?;
-        receive.await.map_err(|_| stopped())?;
-        let output = if json {
-            serde_json::json!({
-                "success": true,
-                "data": { "target": target, "x": x, "y": y, "width": width, "height": height }
-            })
-            .to_string()
-        } else {
-            format!("Highlighted {target} on the browser of {session}.")
-        };
-        Ok(Run { code: 0, output })
+        let state = shown.state.borrow();
+        self.delivered
+            .retain(|id| state.downloads.iter().any(|file| &file.id == id));
+        let done = state.downloads.iter().filter(|file| file.done);
+        done.filter(|file| self.delivered.insert(file.id.clone()))
+            .map(|file| PathBuf::from(&file.path))
+            .collect()
     }
 
-    async fn measure_highlight(
-        &self,
-        folder: &Path,
-        window: &Window,
-        target: &str,
-    ) -> Result<Measured<Area>, Text> {
-        let driver = window.driver();
-        let scrolled = self
-            .agent_browser(
-                folder,
-                &["scrollintoview".into(), "--".into(), target.to_owned()],
-                driver,
-                QUICK_LIMIT,
-            )
-            .await?;
-        if scrolled.code != 0 {
-            return Ok(Measured::Refused(scrolled.output));
-        }
-        Ok(match self.measure(folder, driver, target).await? {
-            Measured::Box(area, page) => match bounds(area, size_of(window)) {
-                Some(visible) => Measured::Box(visible, page),
-                None => Measured::Refused(no_area(target)),
+    pub(super) fn clear_highlight(&mut self) {
+        self.marked = None;
+        self.listed.highlight = None;
+    }
+
+    /// Shows why the browser does not work, until its window has news.
+    pub(super) fn fail(&mut self, problem: &Text) {
+        let english = problem.to_string();
+        let shown = match english.char_indices().nth(MOST_PROBLEM_SHOWN) {
+            Some((end, _)) => Text::plain(english[..end].to_owned()),
+            None => problem.clone(),
+        };
+        self.rest(BrowserState::Asleep, Some(shown));
+    }
+
+    fn rest(&mut self, state: BrowserState, problem: Option<Text>) {
+        self.clear_highlight();
+        self.listed.state = state;
+        self.listed.doing = None;
+        self.listed.problem = problem;
+    }
+}
+
+impl Task {
+    /// Why there can be no browser, when there is none yet.
+    pub(super) fn without_browser(&self) -> Option<Text> {
+        browser_agent::missing(&self.services.agent_browser).filter(|_| self.browser.is_none())
+    }
+
+    /// The browser of this canvas, which comes with its first use.
+    pub(super) fn browser(&mut self) -> &mut Browser {
+        self.browser.get_or_insert_with(|| Browser {
+            id: Uuid::now_v7(),
+            listed: CanvasBrowser {
+                changed: self.files.stamp.next(),
+                own_sign_ins: *self.shared.borrow(),
+                ..CanvasBrowser::default()
             },
-            Measured::Refused(message) => Measured::Refused(message),
+            ..Browser::default()
         })
     }
 
-    async fn frame_offset(&self, folder: &Path, driver: &Driver) -> FrameOffset {
-        let Ok(run) = self
-            .agent_browser(
-                folder,
-                &["eval".into(), "--json".into(), FRAME_OFFSET_JS.into()],
-                driver,
-                QUICK_LIMIT,
-            )
-            .await
-        else {
-            return FrameOffset::UNKNOWN;
-        };
-        if run.code != 0 {
-            return FrameOffset::UNKNOWN;
+    /// Lets an agent use the browser. `shown` marks the browser as what changed last here.
+    pub(super) fn use_browser(&mut self, shown: bool) -> Result<(Uuid, Arc<Mutex<History>>), Text> {
+        if let Some(missing) = self.without_browser() {
+            return Err(missing);
         }
-        parse_frame_offset(&run.output)
+        let browser = self.browser();
+        let turns = (browser.id, Arc::clone(&browser.turns));
+        if shown {
+            self.change = Some(self.mark(BROWSER_PIPE.to_owned()));
+        }
+        self.publish();
+        Ok(turns)
     }
 
-    async fn remeasure_highlight(&self, window: &Window) {
-        let _one = self.commands.lock().await;
-        let (folder, target, at) = {
-            let display = self.state.borrow();
-            let (Some(active), Some(shown)) = (&display.tracked, &display.canvas.highlight) else {
-                return;
-            };
-            (active.folder.clone(), active.target.clone(), shown.at)
+    /// The open window for a file that its page asked for.
+    pub(super) fn page(&self) -> Result<Window, Text> {
+        let shown = self
+            .browser
+            .as_ref()
+            .and_then(|browser| browser.window.as_ref());
+        shown.map(|shown| shown.window.clone()).ok_or_else(closed)
+    }
+
+    pub(super) fn window(&mut self, of: Option<Uuid>, uses: bool, reply: Reply<Opened>) {
+        if of.is_none() && uses {
+            self.browser();
+        }
+        self.keep_sign_ins_apart();
+        let browser = self.browser.as_mut();
+        let Some(browser) = browser.filter(|own| of.is_none_or(|id| id == own.id)) else {
+            drop(reply.send(Err(closed())));
+            return;
         };
-        if !window.is_open() {
+        if let Some(waiting) = &mut browser.opening {
+            waiting.push(reply);
             return;
         }
-        match self.measure_highlight(&folder, window, &target).await {
-            Ok(Measured::Box((x, y, width, height), _)) => {
-                self.change(|state| {
-                    if let Some(shown) = state.highlight.as_mut().filter(|shown| shown.at == at) {
-                        shown.x = x;
-                        shown.y = y;
-                        shown.width = width;
-                        shown.height = height;
-                    }
+        let problem = browser.listed.problem.clone();
+        let answer = match (&browser.window, &problem) {
+            (_, Some(problem)) if !uses => Err(problem.clone()),
+            (Some(shown), _) => match shown.window.end_reason() {
+                None => Ok(Opened {
+                    window: shown.window.clone(),
+                    closed: browser.closed.clone(),
+                }),
+                Some(WindowEnd::LastTab) => Err(closed()),
+                // The window can end before this task hears of it.
+                Some(WindowEnd::Disconnected) if !uses => Err(stopped()),
+                Some(_) => return self.open_window(vec![reply]),
+            },
+            (None, _) => return self.open_window(vec![reply]),
+        };
+        if problem.is_some() && answer.is_ok() {
+            browser.follow();
+        }
+        drop(reply.send(answer));
+        self.publish();
+    }
+
+    fn open_window(&mut self, waiting: Vec<Reply<Opened>>) {
+        let Some(browser) = &mut self.browser else {
+            return;
+        };
+        browser.window = None;
+        browser.opening = Some(waiting);
+        browser.listed.state = BrowserState::Starting;
+        browser.listed.problem = None;
+        let (id, closed) = (browser.id, browser.closed.clone());
+        let address = browser.address.clone();
+        let (host, leaving) = (Arc::clone(&self.services.browsers), self.leaving.clone());
+        let (shared, folder) = (self.shared.clone(), self.folder.clone());
+        let window = self.id.to_string();
+        let opening = async move {
+            // The next window has the same name, profile and sockets of agent-browser.
+            if let Some(leaving) = leaving {
+                leaving.cancelled().await;
+            }
+            let browsers = host.browsers().await?;
+            let shared = *shared.borrow();
+            let place = Place {
+                profile: if shared { &window } else { KEPT_PROFILE }.to_owned(),
+                window,
+                address: address.unwrap_or_else(|| FIRST_PAGE.to_owned()),
+                folder: folder.borrow().clone(),
+                shared,
+            };
+            let window = browsers.open(place).await;
+            window
+                .map(|window| (window, shared))
+                .map_err(|problem| Text::plain(problem.to_string()))
+        };
+        let opening = async move { closed.run_until_cancelled(opening).await };
+        self.jobs.start(opening, move |canvas: &mut Self, opened| {
+            if let Some(opened) = opened {
+                canvas.window_opened(id, opened);
+            }
+        });
+        self.publish();
+    }
+
+    fn window_opened(&mut self, id: Uuid, opened: Result<(Window, bool), Text>) {
+        let shared = *self.shared.borrow();
+        let Some(browser) = self.browser.as_mut().filter(|browser| browser.id == id) else {
+            return self.close_window(opened.ok().map(|(window, _)| window), Forget::Nothing);
+        };
+        let waiting = browser.opening.take().unwrap_or_default();
+        match opened {
+            // Who may see it changed meanwhile, and with that the sign-ins that it may have.
+            Ok((window, of)) if of != shared => {
+                self.close_window(Some(window), Forget::Nothing);
+                return self.open_window(waiting);
+            }
+            Ok((window, _)) => {
+                let (mut state, mut used) = (window.state(), window.used());
+                state.mark_changed();
+                used.mark_unchanged();
+                for reply in waiting {
+                    drop(reply.send(Ok(Opened {
+                        window: window.clone(),
+                        closed: browser.closed.clone(),
+                    })));
+                }
+                browser.window = Some(Shown {
+                    window,
+                    shared,
+                    state,
+                    used,
                 });
             }
-            Ok(Measured::Refused(_)) | Err(_) => self.clear_highlight_if(at),
-        }
-    }
-
-    fn clear_highlight_later(
-        self: &Arc<Self>,
-        at: u64,
-        mut watched: watch::Receiver<bool>,
-    ) -> AbortOnDropHandle<()> {
-        let weak = Arc::downgrade(self);
-        let closed = self.closed.clone();
-        AbortOnDropHandle::new(tokio::spawn(async move {
-            if highlight_wait(&closed, &mut watched).await
-                && let Some(browser) = weak.upgrade()
-            {
-                browser.clear_highlight_if(at);
-            }
-        }))
-    }
-
-    fn finish(&self, action: Option<BrowserAction>) {
-        self.change(|state| {
-            state.doing = None;
-            if let Some(action) = action {
-                state.last = Some(action);
-                state.changed = self.stamp.next();
-            }
-        });
-    }
-
-    pub(super) async fn act(
-        self: &Arc<Self>,
-        BrowserAct::Wake: BrowserAct,
-    ) -> Result<CanvasAnswer, Text> {
-        self.window(Open::Requested).await?;
-        Ok(CanvasAnswer::Done)
-    }
-
-    pub(super) async fn watch(self: &Arc<Self>, viewer: Viewer) -> Result<PipeEnds, Text> {
-        let window = self.window(Open::Watch).await?;
-        let pipe = window
-            .watch(viewer)
-            .await
-            .map_err(|problem| Text::plain(problem.to_string()))?;
-        Ok(pipe::carry(pipe))
-    }
-
-    fn problem(&self, problem: Text) -> Text {
-        let english = problem.to_string();
-        let shown = if english.chars().count() > 300 {
-            Text::plain(english.chars().take(300).collect::<String>())
-        } else {
-            problem.clone()
-        };
-        self.suspend(BrowserState::Asleep, Some(shown));
-        problem
-    }
-
-    fn suspend(&self, state: BrowserState, problem: Option<Text>) {
-        self.state.send_modify(|display| {
-            display.clear();
-            let canvas = &mut display.canvas;
-            canvas.state = state;
-            canvas.getting = None;
-            canvas.doing = None;
-            canvas.problem = problem;
-        });
-    }
-
-    fn window_ended(&self, reason: WindowEnd) -> Option<Event> {
-        match reason {
-            WindowEnd::LastTab => Some(Event::LastTabClosed),
-            WindowEnd::Restart => {
-                self.suspend(BrowserState::Starting, None);
-                Some(Event::Restart)
-            }
-            WindowEnd::Closed | WindowEnd::Disconnected => {
-                self.suspend(
-                    BrowserState::Asleep,
-                    (reason == WindowEnd::Disconnected).then(stopped),
-                );
-                None
+            Err(problem) => {
+                browser.fail(&problem);
+                for reply in waiting {
+                    drop(reply.send(Err(problem.clone())));
+                }
             }
         }
+        self.publish();
     }
 
-    pub(super) async fn change_profile(&self) {
-        let shared = *self.session.shared.borrow();
-        self.change(|state| state.own_sign_ins = shared);
-        self.sleep().await;
-    }
-
-    async fn sleep(&self) {
-        let mut slot = self.window.lock().await;
-        if let Some(window) = slot.take() {
-            window.close().await;
-            window.closed().await;
-            let session_id = self.session.id.to_string();
-            self.host.remove_window(KEPT_PROFILE, &session_id).await;
-            self.host.remove_window(&session_id, &session_id).await;
-        }
-        self.suspend(BrowserState::Asleep, None);
-    }
-
-    async fn wait_for_previous(&self) {
-        if let Some(retiring) = &self.session.retiring {
-            retiring.cancelled().await;
-        }
-    }
-
-    pub(super) fn retire(self: Arc<Self>, remove_profile: bool) -> CancellationToken {
-        self.closed.cancel();
-        let retired = CancellationToken::new();
-        let done = retired.clone().drop_guard();
-        tokio::spawn(async move {
-            let _done = done;
-            if remove_profile {
-                self.remove().await;
-            } else {
-                self.end().await;
-                self.agent.forget_pages().await;
-            }
-        });
-        retired
-    }
-
-    pub(super) async fn end(&self) {
-        self.closed.cancel();
-        self.wait_for_previous().await;
-        self.sleep().await;
-    }
-
-    pub(super) async fn remove(&self) {
-        self.end().await;
-        if let Err(problem) = self.host.remove_profile(&self.session.id.to_string()).await {
-            tracing::warn!(%problem, "the profile of a closed session stays");
-        }
-        self.agent.forget_pages().await;
-    }
-
-    async fn agent_browser(
-        &self,
-        folder: &Path,
-        arguments: &[String],
-        driver: &Driver,
-        limit: Duration,
-    ) -> Result<Run, Text> {
-        self.closed
-            .run_until_cancelled(self.agent.run(folder, arguments, driver, limit))
-            .await
-            .ok_or_else(|| text!("The session of this canvas closed."))?
-    }
-}
-
-type RawBox = (f64, f64, f64, f64);
-type Area = (u32, u32, u32, u32);
-
-enum Measured<T> {
-    Box(T, Option<String>),
-    Refused(String),
-}
-
-fn no_area(target: &str) -> String {
-    format!("Could not find a visible area for {target}.")
-}
-
-fn size_of(window: &Window) -> (u32, u32) {
-    let state = window.state();
-    let current = state.borrow();
-    (current.width, current.height)
-}
-
-fn in_window(boxed: &str, frame: FrameOffset, target: &str) -> Measured<RawBox> {
-    match (raw_box(boxed), frame) {
-        (_, FrameOffset::CrossOrigin) => Measured::Refused(format!(
-            "Cannot measure {target} inside a cross-origin iframe. Run `kodosi browser frame main` and highlight the iframe element instead."
-        )),
-        (None, _) => Measured::Refused(no_area(target)),
-        (Some((left, top, width, height)), FrameOffset::Offset { dx, dy, page }) => {
-            Measured::Box((left + dx, top + dy, width, height), page)
-        }
-    }
-}
-
-async fn highlight_wait(closed: &CancellationToken, watched: &mut watch::Receiver<bool>) -> bool {
-    let max = tokio::time::sleep(HIGHLIGHT_MAX_LIMIT);
-    tokio::pin!(max);
-    let seen = tokio::select! {
-        () = closed.cancelled() => return false,
-        () = &mut max => false,
-        res = watched.wait_for(|seen| *seen) => match res {
-            Ok(_) => true,
-            Err(_) => return false,
-        },
-    };
-    if seen {
-        tokio::select! {
-            () = closed.cancelled() => return false,
-            () = &mut max => {}
-            () = tokio::time::sleep(HIGHLIGHT_WATCHED_LIMIT) => {}
-        }
-    }
-    true
-}
-
-async fn follow(browser: Weak<Browser>, window: Window, closed: CancellationToken) {
-    enum Update {
-        State,
-        Used,
-        End(WindowEnd),
-    }
-    let mut state = window.state();
-    state.mark_changed();
-    let mut used = window.used();
-    used.borrow_and_update();
-    let mut remeasure = None;
-    let mut downloads = HashSet::new();
-    let ended = window.closed();
-    tokio::pin!(ended);
-    loop {
-        let update = tokio::select! {
-            biased;
-            () = closed.cancelled() => return,
-            reason = &mut ended => Update::End(reason),
-            Ok(()) = state.changed() => Update::State,
-            Ok(()) = used.changed() => Update::Used,
-        };
-        let Some(current) = browser.upgrade() else {
+    pub(super) async fn browser_news(&mut self, news: News) {
+        let Some(browser) = &mut self.browser else {
             return;
         };
-        // A profile change or an explicit retry can already have replaced this window.
-        let slot = current.window.lock().await;
-        if !slot
-            .as_ref()
-            .is_some_and(|active| active.same_window(&window))
-        {
-            return;
-        }
-        if matches!(update, Update::Used) {
-            drop(remeasure.take());
-            current.clear_highlight();
-            continue;
+        if matches!(news, News::Used) {
+            browser.clear_highlight();
+            return self.publish();
         }
         // The last tab can close in the same turn that a download finishes.
-        let ready = {
-            let snapshot = state.borrow_and_update();
-            if matches!(update, Update::State) && current.show(&snapshot) {
-                let weak = Arc::downgrade(&current);
-                let resized = window.clone();
-                remeasure = Some(AbortOnDropHandle::new(tokio::spawn(async move {
-                    tokio::time::sleep(RESIZE_DEBOUNCE).await;
-                    if let Some(browser) = weak.upgrade() {
-                        browser.remeasure_highlight(&resized).await;
-                    }
-                })));
-            }
-            downloads.retain(|id| snapshot.downloads.iter().any(|entry| &entry.id == id));
-            snapshot
-                .downloads
-                .iter()
-                .filter(|entry| entry.done && downloads.insert(entry.id.clone()))
-                .map(|entry| PathBuf::from(&entry.path))
-                .collect::<Vec<_>>()
-        };
-        let end = match update {
-            Update::End(reason) => current.window_ended(reason),
-            _ => None,
-        };
-        drop(slot);
-        for event in ready.into_iter().map(Event::Downloaded).chain(end) {
-            if current.events.send(event).await.is_err() {
-                return;
+        let measure = browser.follow();
+        for file in browser.downloads() {
+            match files::examine_all(vec![file]).await {
+                Ok(files) => drop(self.files.show(files).await),
+                Err(problem) => tracing::debug!(%problem, "the canvas does not show this download"),
             }
         }
-        if matches!(update, Update::End(_)) {
+        if let News::Ended(end) = news {
+            self.window_ended(end);
+        } else if measure {
+            self.measure_again();
+        }
+        self.publish();
+    }
+
+    fn window_ended(&mut self, end: WindowEnd) {
+        let Some(browser) = &mut self.browser else {
             return;
+        };
+        let ended = browser.window.take().map(|shown| shown.window);
+        match end {
+            WindowEnd::LastTab => {
+                browser.closed.cancel();
+                self.browser = None;
+                self.close_window(ended, Forget::Pages);
+            }
+            WindowEnd::Restart => {
+                browser.rest(BrowserState::Starting, None);
+                self.open_window(Vec::new());
+            }
+            WindowEnd::Closed => browser.rest(BrowserState::Asleep, None),
+            WindowEnd::Disconnected => browser.rest(BrowserState::Asleep, Some(stopped())),
         }
     }
+
+    /// Closes a window with the kept sign-ins once the session is shared, and one without them once
+    /// it is private again. A window that opens now is looked at when it comes.
+    pub(super) fn keep_sign_ins_apart(&mut self) {
+        let shared = *self.shared.borrow();
+        let Some(browser) = &mut self.browser else {
+            return;
+        };
+        browser.listed.own_sign_ins = shared;
+        if let Some(other) = browser.window.take_if(|shown| shown.shared != shared) {
+            browser.rest(BrowserState::Asleep, None);
+            self.close_window(Some(other.window), Forget::Nothing);
+        }
+        self.publish();
+    }
+
+    /// Takes the browser off the canvas with the profile that a shared session gave it.
+    pub(super) fn take_off_browser(&mut self) {
+        if self.browser.is_some() {
+            self.end_browser(true);
+        }
+    }
+
+    pub(super) fn end_browser(&mut self, for_good: bool) {
+        let browser = self.browser.take();
+        if let Some(browser) = &browser {
+            browser.closed.cancel();
+        }
+        let window = browser.and_then(|browser| browser.window);
+        let forget = if for_good {
+            Forget::Everything
+        } else {
+            Forget::Nothing
+        };
+        self.close_window(window.map(|shown| shown.window), forget);
+    }
+
+    /// Closes a window in its own time.
+    fn close_window(&mut self, window: Option<Window>, forget: Forget) {
+        let earlier = self.leaving.take();
+        let gone = CancellationToken::new();
+        self.leaving = Some(gone.clone());
+        let (host, agent) = (Arc::clone(&self.services.browsers), Arc::clone(&self.agent));
+        let name = self.id.to_string();
+        let closing = async move {
+            let _gone = gone.drop_guard();
+            if let Some(earlier) = earlier {
+                earlier.cancelled().await;
+            }
+            if let Some(window) = window {
+                window.close().await;
+                window.closed().await;
+                host.forget_window(&name).await;
+            }
+            if forget == Forget::Everything
+                && let Err(problem) = host.remove_profile(&name).await
+            {
+                tracing::warn!(%problem, "the profile of a closed session stays");
+            }
+            if forget != Forget::Nothing {
+                agent.forget_pages().await;
+            }
+        };
+        self.jobs.start(closing, |_: &mut Self, ()| {});
+    }
+
+    /// Changes what the canvas says of one browser, unless that went off the canvas.
+    pub(super) fn change_browser(&mut self, id: Uuid, change: impl FnOnce(&mut Browser)) {
+        if let Some(browser) = self.browser.as_mut().filter(|browser| browser.id == id) {
+            change(browser);
+            self.publish();
+        }
+    }
+
+    pub(super) fn agent_did(&mut self, id: Uuid, action: Option<BrowserAction>) {
+        let changed = self.files.stamp.next();
+        self.change_browser(id, |browser| {
+            browser.listed.doing = None;
+            if let Some(action) = action {
+                browser.listed.last = Some(action);
+                browser.listed.changed = changed;
+            }
+        });
+    }
+
+    /// Marks an element for the people who look, and brings the browser to the front.
+    pub(super) fn highlight(
+        &mut self,
+        id: Uuid,
+        marked: Marked,
+        (x, y, width, height): (u32, u32, u32, u32),
+        action: BrowserAction,
+    ) {
+        let at = self.files.stamp.next();
+        let browser = self.browser.as_mut().filter(|browser| browser.id == id);
+        let Some((browser, watched)) = browser.and_then(|browser| {
+            let watched = browser.window.as_ref()?.window.watched();
+            Some((browser, watched))
+        }) else {
+            return;
+        };
+        browser.marked = Some(marked);
+        browser.listed.highlight = Some(BrowserHighlight {
+            agent: cut(&action.agent, MOST_ID),
+            x,
+            y,
+            width,
+            height,
+            at,
+        });
+        self.open = Some(self.mark(BROWSER_PIPE.to_owned()));
+        self.agent_did(id, Some(action));
+        self.jobs
+            .start(seen(watched), move |canvas: &mut Self, ()| {
+                canvas.change_highlight(at, None);
+            });
+    }
+
+    /// Moves the highlight of that time, or takes it away.
+    fn change_highlight(&mut self, at: u64, area: Option<(u32, u32, u32, u32)>) {
+        let Some(browser) = &mut self.browser else {
+            return;
+        };
+        let highlight = browser.listed.highlight.as_mut();
+        let Some(highlight) = highlight.filter(|highlight| highlight.at == at) else {
+            return;
+        };
+        match area {
+            Some((x, y, width, height)) => {
+                (highlight.x, highlight.y) = (x, y);
+                (highlight.width, highlight.height) = (width, height);
+            }
+            None => browser.clear_highlight(),
+        }
+        self.publish();
+    }
+
+    /// Finds the marked element again after the window got another size.
+    fn measure_again(&mut self) {
+        let Some(browser) = &mut self.browser else {
+            return;
+        };
+        let (Some(marked), Some(highlight), Some(shown)) = (
+            &mut browser.marked,
+            &browser.listed.highlight,
+            &browser.window,
+        ) else {
+            return;
+        };
+        let (at, target) = (highlight.at, marked.target.clone());
+        let page = Page {
+            agent: Arc::clone(&self.agent),
+            window: shown.window.clone(),
+            folder: marked.folder.clone(),
+        };
+        let measuring = CancellationToken::new();
+        marked.measuring = Some(measuring.clone().drop_guard());
+        let turns = Arc::clone(&browser.turns);
+        let measure = async move {
+            tokio::time::sleep(RESIZE_DEBOUNCE).await;
+            let _turn = turns.lock().await;
+            page.mark(&target).await
+        };
+        let measure = async move { measuring.run_until_cancelled(measure).await };
+        self.jobs
+            .start(measure, move |canvas: &mut Self, measured| {
+                if let Some(measured) = measured {
+                    let area = measured.ok().and_then(Result::ok).map(|(area, _)| area);
+                    canvas.change_highlight(at, area);
+                }
+            });
+    }
+}
+
+/// Ends when people saw a mark for a while, or when nobody came to see it.
+async fn seen(mut watched: watch::Receiver<bool>) {
+    let seen = async {
+        drop(watched.wait_for(|watched| *watched).await);
+        tokio::time::sleep(HIGHLIGHT_WATCHED_LIMIT).await;
+    };
+    let limit = Instant::now() + HIGHLIGHT_MAX_LIMIT;
+    drop(tokio::time::timeout_at(limit, seen).await);
 }
 
 fn kept_address(tabs: &[shared_browser::Tab]) -> Option<&str> {
@@ -881,111 +583,35 @@ fn kept_address(tabs: &[shared_browser::Tab]) -> Option<&str> {
         .filter(|address| address.starts_with("http") && address.len() <= MOST_KEPT_ADDRESS)
 }
 
-fn page_url(list: &[BrowserTab]) -> Option<&str> {
-    list.iter().find(|tab| tab.active).map(|tab| page(&tab.url))
+fn active_page(tabs: &[BrowserTab]) -> Option<&str> {
+    let active = tabs.iter().find(|tab| tab.active);
+    active.map(|tab| page_of(&tab.url))
 }
 
-fn page(address: &str) -> &str {
-    let address = &address[..address.floor_char_boundary(super::MOST_URL)];
+pub(super) fn page_of(address: &str) -> &str {
+    let address = &address[..address.floor_char_boundary(MOST_URL)];
     address.split('#').next().unwrap_or(address)
 }
 
-fn middle(
-    (left, top, box_width, box_height): RawBox,
-    (width, height): (u32, u32),
-) -> Option<BrowserPoint> {
-    let x = left + box_width / 2.0;
-    let y = top + box_height / 2.0;
-    (x >= 0.0 && y >= 0.0 && x < f64::from(width) && y < f64::from(height)).then_some(
-        BrowserPoint {
-            x: x as u32,
-            y: y as u32,
-        },
-    )
+pub(super) fn own_profile(data_root: &Path, id: Uuid) -> PathBuf {
+    data_root
+        .join("browser")
+        .join("profiles")
+        .join(id.to_string())
 }
 
-#[derive(Debug, PartialEq)]
-enum FrameOffset {
-    Offset {
-        dx: f64,
-        dy: f64,
-        page: Option<String>,
-    },
-    CrossOrigin,
-}
-
-impl FrameOffset {
-    const UNKNOWN: Self = Self::Offset {
-        dx: 0.0,
-        dy: 0.0,
-        page: None,
-    };
-}
-
-fn parse_frame_offset(output: &str) -> FrameOffset {
-    let Ok(found) = serde_json::from_str::<Value>(output.trim()) else {
-        return FrameOffset::UNKNOWN;
-    };
-    let result = if found["data"]["result"].is_object() {
-        &found["data"]["result"]
-    } else {
-        &found["data"]
-    };
-    if result["crossOrigin"].as_bool() == Some(true) {
-        return FrameOffset::CrossOrigin;
+/// Gives the profile of a session, with what the engine cached for it, to the session that
+/// continues it.
+pub(super) fn move_profile(earlier: &Path, profile: &Path) {
+    let cache = shared_browser::profile_cache;
+    let caches = cache(earlier).zip(cache(profile));
+    let own = (earlier.to_owned(), profile.to_owned());
+    for (from, to) in std::iter::once(own).chain(caches) {
+        let there = from.symlink_metadata().is_ok_and(|found| found.is_dir());
+        if there && !to.exists() {
+            drop(std::fs::rename(&from, &to));
+        }
     }
-    let dx = result["x"]
-        .as_f64()
-        .filter(|v| v.is_finite())
-        .unwrap_or(0.0);
-    let dy = result["y"]
-        .as_f64()
-        .filter(|v| v.is_finite())
-        .unwrap_or(0.0);
-    let page = result["page"].as_str().map(|href| page(href).to_owned());
-    FrameOffset::Offset { dx, dy, page }
-}
-
-fn raw_box(output: &str) -> Option<RawBox> {
-    let found = serde_json::from_str::<Value>(output.trim()).ok()?;
-    let side = |name: &str| {
-        found["data"][name]
-            .as_f64()
-            .filter(|value| value.is_finite())
-    };
-    Some((side("x")?, side("y")?, side("width")?, side("height")?))
-}
-
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "bounds are clamped inside the positive viewport limits"
-)]
-fn bounds((x, y, box_width, box_height): RawBox, (width, height): (u32, u32)) -> Option<Area> {
-    if box_width <= 0.0 || box_height <= 0.0 || width == 0 || height == 0 {
-        return None;
-    }
-    let max_x = f64::from(width.min(super::MOST_SIDE));
-    let max_y = f64::from(height.min(super::MOST_SIDE));
-    let left = x.clamp(0.0, max_x);
-    let top = y.clamp(0.0, max_y);
-    let right = (x + box_width).clamp(0.0, max_x);
-    let bottom = (y + box_height).clamp(0.0, max_y);
-    if right - left < 1.0 || bottom - top < 1.0 {
-        return None;
-    }
-    let left_px = left.floor().min(max_x - 1.0) as u32;
-    let top_px = top.floor().min(max_y - 1.0) as u32;
-    let right_px = right.ceil().min(max_x) as u32;
-    let bottom_px = bottom.ceil().min(max_y) as u32;
-    let clamped_width = right_px.saturating_sub(left_px);
-    let clamped_height = bottom_px.saturating_sub(top_px);
-    (clamped_width > 0 && clamped_height > 0).then_some((
-        left_px,
-        top_px,
-        clamped_width,
-        clamped_height,
-    ))
 }
 
 pub(super) fn left_profiles(data_root: &Path, returning: &HashSet<Uuid>) -> Vec<PathBuf> {

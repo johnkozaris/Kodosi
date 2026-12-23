@@ -8,49 +8,59 @@ use std::{
 };
 
 use serde_json::{Value, json};
+use tokio::time::timeout;
 use uuid::Uuid;
 
 use super::{
+    account, agents,
     arguments::{Action, AgentChoices, SessionAction, StartOptions, WaitState},
     devices, friends,
-    link::{Cli, Context, path},
-    print_json, projects, render, terminal, this_session,
+    link::{Cli, Context, path, said},
+    print_json, projects,
+    render::{rows, short, table, text, titled},
+    terminal, this_session,
 };
-use crate::{Error, Result};
+use crate::{Error, Result, protocol::short_id};
+
+/// How long a session that has just started may need until the server knows it.
+const PUBLISHING: Duration = Duration::from_secs(10);
 
 pub(super) async fn run(action: SessionAction, cli: &mut Cli, data_root: &Path) -> Result<()> {
-    let command = match action {
-        SessionAction::List => return cli.show_status(render::sessions),
-        SessionAction::Info { session } => {
-            let entry = cli.context.session(cli.context.session_id(&session)?)?;
-            return cli.show(entry, &render::session(entry, &cli.context));
+    let id = targeted(&action).map(|session| cli.context.session_id(session));
+    match (action, id.transpose()?) {
+        (SessionAction::List, _) => cli.show_status(listed),
+        (SessionAction::Start(options), _) => {
+            let command = start(*options, cli).await?;
+            cli.run(command, started).await
         }
-        SessionAction::Attach { session } => return attach(cli, data_root, &session).await,
-        SessionAction::File { session, files } => return paste(cli, &session, &files).await,
-        SessionAction::Share { session, friends } => {
-            return share(cli, &session, &friends, true).await;
+        (
+            SessionAction::Resume {
+                provider,
+                conversation,
+                directory,
+                name,
+            },
+            _,
+        ) => {
+            let label = provider.agent().label().to_owned();
+            let name = name.unwrap_or_else(|| crate::names::unused(label, &cli.context.names()));
+            let command = json!({"type":"session.create","name":name,"workingDir":path(&directory)?,"resume":{"provider":provider,"nativeConversationId":conversation}});
+            cli.run(command, started).await
         }
-        SessionAction::Unshare { session, friends } => {
-            return share(cli, &session, &friends, false).await;
+        (SessionAction::Info { .. }, Some(id)) => {
+            let entry = cli.context.session(id)?;
+            cli.show(entry, &details(entry, &cli.context))
         }
-        SessionAction::Start(options) => start(*options, cli).await?,
-        SessionAction::Resume {
-            provider,
-            conversation,
-            directory,
-            name,
-        } => {
-            let name = name.unwrap_or_else(|| {
-                crate::names::unused(provider.agent().label().to_owned(), &cli.context.names())
-            });
-            json!({"type":"session.create","name":name,"workingDir":path(&directory)?,"resume":{"provider":provider,"nativeConversationId":conversation}})
+        (SessionAction::Attach { .. }, Some(id)) => attach(cli, data_root, id).await,
+        (SessionAction::Share { friends, .. }, Some(id)) => share(cli, id, &friends, true).await,
+        (SessionAction::Unshare { friends, .. }, Some(id)) => share(cli, id, &friends, false).await,
+        (SessionAction::Show { .. }, Some(id)) => {
+            let command = json!({"type":"session.show","sessionId":id});
+            let words = said("The Kodosi app shows the session when it is open.");
+            cli.run(command, words).await
         }
-        SessionAction::Show { session } => {
-            json!({"type":"session.show","sessionId":cli.context.session_id(&session)?})
-        }
-        action => {
-            let (session, kind, through_view, fields) = on_session(action)?;
-            let id = cli.context.session_id(&session)?;
+        (action, Some(id)) => {
+            let (kind, through_view, fields, words) = on_session(action)?;
             let mut command = cli.context.for_session(kind, id)?;
             if let (Some(command), Value::Object(fields)) = (command.as_object_mut(), fields) {
                 command.extend(fields);
@@ -58,10 +68,21 @@ pub(super) async fn run(action: SessionAction, cli: &mut Cli, data_root: &Path) 
             if through_view {
                 open_remote(cli, id).await?;
             }
-            command
+            let words =
+                |event: &Value, _: &Context| event["text"].as_str().unwrap_or(words).to_owned();
+            cli.run(command, words).await
         }
-    };
-    cli.run(command).await
+        (_, None) => Err(Error::Invalid("unexpected command".into())),
+    }
+}
+
+fn started(event: &Value, context: &Context) -> String {
+    let id = event["sessionId"].as_str().unwrap_or_default();
+    let mut sessions = context.sessions();
+    let entry = sessions.find(|session| session["id"] == id);
+    let name = entry.map_or_else(|| "the session".to_owned(), |entry| text(entry, "name"));
+    let id = short_id(id);
+    format!("Started {name} ({id}). Open it: kodosi session attach {id}")
 }
 
 async fn start(options: StartOptions, cli: &mut Cli) -> Result<Value> {
@@ -75,9 +96,8 @@ async fn start(options: StartOptions, cli: &mut Cli) -> Result<Value> {
         choices,
         prompt,
     } = options;
-    let agent = agent
-        .map(|agent| agent_start(&agent, &choices))
-        .transpose()?;
+    let agent = agent.map(|agent| agent_start(&agent, &choices));
+    let agent = agent.transpose()?;
     let project = match project {
         Some(reference) => Some(projects::id(cli, &reference).await?),
         None => None,
@@ -115,7 +135,7 @@ fn agent_start(agent: &str, choices: &AgentChoices) -> Result<Value> {
         chat,
     } = choices;
     Ok(
-        json!({"agent":super::agent_name(agent)?,"account":account,"model":model,"effort":effort,"context":context,"permissions":permissions,"output":output,"fast":fast,"chat":chat}),
+        json!({"agent":agents::named(agent)?,"account":account,"model":model,"effort":effort,"context":context,"permissions":permissions,"output":output,"fast":fast,"chat":chat}),
     )
 }
 
@@ -148,93 +168,89 @@ async fn remote_folder(cli: &mut Cli, computer: &str, directory: PathBuf) -> Res
     })
 }
 
-/// The session, the command, whether it goes through an open view of the session, and its own fields.
-fn on_session(action: SessionAction) -> Result<(String, &'static str, bool, Value)> {
+/// The command, whether it goes through an open view of the session, its own fields, and what a
+/// person reads when the answer has no text.
+fn on_session(action: SessionAction) -> Result<(&'static str, bool, Value, &'static str)> {
+    const SENT: &str = "Sent to the terminal.";
     Ok(match action {
-        SessionAction::Run {
-            session,
-            agent,
-            choices,
-        } => {
-            let agent = agent_start(&agent, &choices)?;
-            (session, "session.run", false, json!({"agent":agent}))
-        }
+        SessionAction::Run { agent, choices, .. } => (
+            "session.run",
+            false,
+            json!({"agent":agent_start(&agent, &choices)?}),
+            "The agent is starting in the session.",
+        ),
         SessionAction::Read {
-            session,
             history,
             conversation,
+            ..
         } => (
-            session,
             "session.read",
             true,
             json!({"history":history,"conversation":conversation}),
+            "",
         ),
-        SessionAction::Keys { session, keys } => {
+        SessionAction::Keys { keys, .. } => {
             let text = keys.iter().map(|key| key_text(key));
             let text = text.collect::<Result<String>>()?;
-            (session, "session.input", true, json!({"text":text}))
+            ("session.input", true, json!({"text":text}), SENT)
         }
-        SessionAction::Message {
-            session,
-            text,
-            agent,
-        } => {
+        SessionAction::Message { text, agent, .. } => {
             let agent = agent.or_else(|| {
                 std::env::var_os(crate::dosi::TOKEN_VARIABLE).map(|_| "Dosi".to_owned())
             });
             (
-                session,
                 "session.message",
                 true,
                 json!({"text":text,"fromSessionId":this_session(),"agent":agent}),
+                "Kodosi gave the message to the agent.",
             )
         }
         SessionAction::Agent {
-            session,
             model,
             effort,
             context,
             fast,
             permissions,
+            ..
         } => (
-            session,
             "session.agent",
             true,
             json!({"change":{"model":model,"effort":effort,"context":context,"fast":fast,"permissions":permissions}}),
+            "Done.",
         ),
-        SessionAction::Input {
-            session,
-            text,
-            enter,
-        } => (
-            session,
+        SessionAction::Input { text, enter, .. } => (
             "session.input",
             true,
             json!({"text":text,"enter":enter}),
+            SENT,
         ),
-        SessionAction::Rename { session, name } => {
-            (session, "session.rename", false, json!({"name":name}))
+        SessionAction::Rename { name, .. } => {
+            ("session.rename", false, json!({"name":name}), "Done.")
         }
-        SessionAction::Close { session } => (session, "session.close", true, json!({})),
-        SessionAction::Interrupt { session } => (session, "session.interrupt", true, json!({})),
-        SessionAction::Leave { session } => (session, "session.leave", false, json!({})),
+        SessionAction::Close { .. } => ("session.close", true, json!({}), "The session is closed."),
+        SessionAction::Interrupt { .. } => ("session.interrupt", true, json!({}), "Done."),
+        SessionAction::Leave { .. } => ("session.leave", false, json!({}), "You left the session."),
+        SessionAction::File { files, .. } => {
+            let files = files.iter().map(std::path::absolute);
+            let files = files.collect::<io::Result<Vec<_>>>()?;
+            (
+                "session.paste",
+                true,
+                json!({"files":files}),
+                "Kodosi pasted the paths of the files.",
+            )
+        }
         _ => return Err(Error::Invalid("unexpected command".into())),
     })
 }
 
-async fn share(cli: &mut Cli, session: &str, friends: &[String], add: bool) -> Result<()> {
-    let id = cli.context.session_id(session)?;
-    let known = friends::list(cli).await?;
-    let chosen = friends
-        .iter()
-        .map(|friend| friends::id(&known, friend))
-        .collect::<Result<BTreeSet<_>>>()?;
-    let current = cli.context.session(id)?["sharedWith"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|user| user.as_str().map(str::to_owned))
-        .collect::<BTreeSet<_>>();
+async fn share(cli: &mut Cli, id: Uuid, names: &[String], add: bool) -> Result<()> {
+    friends::listed(cli).await?;
+    let known = cli.context.latest("friends.snapshot");
+    let chosen = names.iter().map(|name| friends::find(known, name));
+    let chosen = chosen.collect::<Result<BTreeSet<_>>>()?;
+    published(cli, id).await;
+    let current: BTreeSet<_> = with(cli.context.session(id)?).collect();
     let users = if add {
         &current | &chosen
     } else if chosen.is_empty() {
@@ -242,39 +258,33 @@ async fn share(cli: &mut Cli, session: &str, friends: &[String], add: bool) -> R
     } else {
         &current - &chosen
     };
-    let started = tokio::time::Instant::now();
-    let event = loop {
-        let request_id = Uuid::now_v7().to_string();
-        let mut command = cli.context.for_session("session.share", id)?;
-        command["requestId"] = json!(request_id);
-        command["userIds"] = json!(users);
-        command["expectedUserIds"] = json!(current);
-        match cli.request(command).await {
-            Err(Error::Other(message))
-                if message == crate::runtime::not_published().to_string()
-                    && !cli.context.waited.contains(&request_id)
-                    && started.elapsed() < Duration::from_secs(10) =>
-            {
-                tokio::time::sleep(Duration::from_millis(500)).await;
-            }
-            result => break result?,
-        }
+    let mut command = cli.context.for_session("session.share", id)?;
+    command["userIds"] = json!(users);
+    command["expectedUserIds"] = json!(current);
+    let words = |_: &Value, context: &Context| {
+        let session = context.session(id).unwrap_or_default();
+        let users = match handles(&users, context) {
+            nobody if nobody.is_empty() => "nobody".to_owned(),
+            users => users,
+        };
+        format!("{} is shared with {users}.", text(session, "name"))
     };
-    let text = render::sharing(cli.context.session(id)?, &users, &known);
-    cli.show(&event, &text)
+    cli.run(command, words).await
 }
 
-async fn paste(cli: &mut Cli, session: &str, files: &[PathBuf]) -> Result<()> {
-    let id = cli.context.session_id(session)?;
-    let paths = files
-        .iter()
-        .map(std::path::absolute)
-        .collect::<io::Result<Vec<_>>>()?;
-    let mut command = cli.context.for_session("session.paste", id)?;
-    command["files"] = json!(paths);
-    open_remote(cli, id).await?;
-    let answer = cli.request(command).await?;
-    cli.show(&answer, "Kodosi pasted the paths of the files.")
+/// Waits a moment for the server to know a session that has just started.
+pub(super) async fn published(cli: &mut Cli, id: Uuid) {
+    let is_known = |context: &Context| {
+        let session = context.session(id);
+        session.is_ok_and(|session| session["hostDeviceId"].is_string())
+    };
+    let known = async {
+        while !is_known(&cli.context) {
+            cli.next().await?;
+        }
+        Ok::<_, Error>(())
+    };
+    drop(timeout(PUBLISHING, known).await);
 }
 
 /// A session of another computer takes commands only while this computer views it.
@@ -282,13 +292,11 @@ async fn open_remote(cli: &mut Cli, session: Uuid) -> Result<()> {
     if cli.context.session(session)?["kind"] != "remote" {
         return Ok(());
     }
-    cli.request(json!({"type":"session.openRemote","sessionId":session}))
-        .await
-        .map(drop)
+    let command = json!({"type":"session.openRemote","sessionId":session});
+    cli.request(command).await.map(drop)
 }
 
-async fn attach(cli: &mut Cli, data_root: &Path, session: &str) -> Result<()> {
-    let session = cli.context.session_id(session)?;
+async fn attach(cli: &mut Cli, data_root: &Path, session: Uuid) -> Result<()> {
     open_remote(cli, session).await?;
     cli.request(
         json!({"type":"session.visible","sessionIds":[session],"watching":true,"onScreen":false}),
@@ -328,25 +336,18 @@ fn targeted(action: &SessionAction) -> Option<&str> {
 }
 
 /// Asks for the list again when the command needs a session that the host did not name yet.
-pub(super) async fn list(action: &Action, cli: &mut Cli) {
-    if cli.context.user.is_none() {
-        return;
-    }
-    let needs_refresh = match action {
+pub(super) async fn refresh(action: &Action, cli: &mut Cli) {
+    let context = &cli.context;
+    let needed = match action {
         Action::Status | Action::Session(SessionAction::List) => true,
-        Action::Session(session_action) => {
-            targeted(session_action).is_some_and(|target| cli.context.session_id(target).is_err())
+        Action::Session(action) => {
+            targeted(action).is_some_and(|session| context.session_id(session).is_err())
         }
         _ => false,
     };
-    if needs_refresh {
-        drop(
-            tokio::time::timeout(
-                Duration::from_secs(5),
-                cli.request(json!({"type":"session.list"})),
-            )
-            .await,
-        );
+    if needed && context.user.is_some() {
+        let asked = cli.request(json!({"type":"session.list"}));
+        drop(timeout(Duration::from_secs(5), asked).await);
     }
 }
 
@@ -366,25 +367,15 @@ impl WaitState {
         let Some(entry) = entry else {
             return matches!(self, Self::Closed);
         };
-        let waiting = entry["waiting"].as_str();
         match self {
             Self::Working => entry["working"] == true,
-            Self::Waiting => waiting == Some("blocked"),
-            Self::Done => waiting == Some("done"),
-            Self::Failed => waiting == Some("error"),
+            Self::Waiting => entry["waiting"] == "blocked",
+            Self::Done => entry["waiting"] == "done",
+            Self::Failed => entry["waiting"] == "error",
             Self::Prompt => entry["prompt"] == true,
             Self::Closed => false,
         }
     }
-}
-
-fn wait_outcome(until: &[WaitState], entry: Option<&Value>) -> Option<Result<WaitState>> {
-    if let Some(state) = until.iter().find(|state| state.reached(entry)) {
-        return Some(Ok(*state));
-    }
-    let closed = || Some("The session closed.".to_owned());
-    let failure = entry.map_or_else(closed, render::offline)?;
-    Some(Err(Error::Other(failure)))
 }
 
 pub(super) async fn wait(
@@ -393,34 +384,33 @@ pub(super) async fn wait(
     until: &[WaitState],
     seconds: u64,
 ) -> Result<u8> {
-    let id = cli.context.session_id(session)?.to_string();
-    let listed_as = |context: &Context| {
-        let entry = context.sessions.iter().find(|entry| entry["id"] == *id);
-        entry.cloned()
-    };
-    let reached = tokio::time::timeout(Duration::from_secs(seconds), async {
+    let id = cli.context.session_id(session)?;
+    let entry_of = |context: &Context| context.session(id).ok().cloned();
+    let reached = timeout(Duration::from_secs(seconds), async {
+        // Only a new list says that the session is gone.
         let mut listed = true;
         loop {
-            let entry = listed_as(&cli.context);
-            if (listed || entry.is_some())
-                && let Some(outcome) = wait_outcome(until, entry.as_ref())
-            {
-                return outcome.map(|state| (state, entry.unwrap_or_default()));
+            let entry = entry_of(&cli.context);
+            if listed || entry.is_some() {
+                let mut states = until.iter();
+                if let Some(state) = states.find(|state| state.reached(entry.as_ref())) {
+                    return Ok((state.name(), entry));
+                }
+                let closed = || Some("The session closed.".to_owned());
+                if let Some(ended) = entry.as_ref().map_or_else(closed, offline) {
+                    return Err(Error::Other(ended));
+                }
             }
             listed = cli.next().await?["type"] == "sessions.snapshot";
         }
-    })
-    .await;
-    if let Ok(reached) = reached {
+    });
+    if let Ok(reached) = reached.await {
         let (state, entry) = reached?;
-        cli.show(&json!({"state":state.name(),"session":entry}), state.name())?;
+        cli.show(&json!({"state":state,"session":entry}), state)?;
         return Ok(0);
     }
-    let entry = listed_as(&cli.context);
-    let current = entry
-        .as_ref()
-        .map(render::state)
-        .filter(|state| !state.is_empty());
+    let entry = entry_of(&cli.context);
+    let current = entry.as_ref().map(state).filter(|state| !state.is_empty());
     if cli.json {
         print_json(&json!({
             "timedOut": true,
@@ -452,23 +442,131 @@ fn key_text(key: &str) -> Result<String> {
         "pageup" => "\u{1b}[5~",
         "pagedown" => "\u{1b}[6~",
         "space" => " ",
-        control => {
-            return control
-                .strip_prefix("ctrl-")
-                .and_then(|letter| {
-                    let [letter] = letter.as_bytes() else {
-                        return None;
-                    };
-                    letter
-                        .is_ascii_lowercase()
-                        .then(|| char::from(letter - b'a' + 1).to_string())
-                })
-                .ok_or_else(|| {
-                    Error::Invalid(format!(
-                        "Unknown key {key}. Use enter, tab, escape, backspace, delete, up, down, left, right, home, end, pageup, pagedown, space or ctrl- and a letter."
-                    ))
-                });
+        other => {
+            if let Some(&[letter @ b'a'..=b'z']) = other.strip_prefix("ctrl-").map(str::as_bytes) {
+                return Ok(char::from(letter - b'a' + 1).to_string());
+            }
+            return Err(Error::Invalid(format!(
+                "Unknown key {key}. Use enter, tab, escape, backspace, delete, up, down, left, right, home, end, pageup, pagedown, space or ctrl- and a letter."
+            )));
         }
     };
     Ok(named.to_owned())
+}
+
+pub(super) fn status(context: &Context) -> String {
+    format!("{}\n{}", account::shown(context), listed(context))
+}
+
+fn listed(context: &Context) -> String {
+    let sessions = context
+        .sessions()
+        .filter(|session| session["hidden"] != true);
+    let sessions = sessions.map(|session| {
+        [
+            text(session, "name"),
+            place(session),
+            state(session),
+            shared_with(session, context),
+            short(session, "id"),
+        ]
+    });
+    titled(["NAME", "WHERE", "STATE", "SHARED WITH", "ID"], sessions)
+        .unwrap_or_else(|| "No sessions. Start one: kodosi session start".to_owned())
+}
+
+fn details(session: &Value, context: &Context) -> String {
+    let mut rows = [
+        ("Name", text(session, "name")),
+        ("Where", place(session)),
+        ("State", state(session)),
+        ("Message", text(session, "activity")),
+        ("Note", text(session, "programNote")),
+        ("Folder", text(session, "workingDir")),
+        ("Project", text(session, "projectName")),
+        ("Shared with", shared_with(session, context)),
+        ("ID", text(session, "id")),
+    ]
+    .map(|(title, value)| [title.to_owned(), value])
+    .to_vec();
+    rows.retain(|[_, value]| !value.is_empty());
+    table(&rows)
+}
+
+fn place(session: &Value) -> String {
+    if session["kind"] == "local" {
+        return "this computer".to_owned();
+    }
+    let host = text(session, "hostName");
+    if session["isOwner"] == true {
+        host
+    } else {
+        format!("{}, {host}", text(session, "ownerName"))
+    }
+}
+
+fn state(session: &Value) -> String {
+    let status = session["status"].as_str().unwrap_or_default();
+    let connection = session["connectionState"].as_str().unwrap_or_default();
+    let state = match (connection, status) {
+        _ if session["kind"] == "local" => status,
+        (_, "offline") => "computer offline",
+        ("connected", "reconnecting") => "reconnecting",
+        ("connected", _) => "open",
+        ("offline", _) => "not open",
+        (other, _) => other,
+    };
+    let runs = matches!(state, "running" | "open" | "not open");
+    let activity = runs.then(|| activity(session)).flatten();
+    activity.unwrap_or_else(|| state.to_owned())
+}
+
+fn activity(session: &Value) -> Option<String> {
+    let status = &session["programStatus"];
+    if session["working"] == true {
+        return Some(match status["progress"].as_u64() {
+            Some(progress) => format!("working {progress}%"),
+            None => "working".to_owned(),
+        });
+    }
+    let activity = match (session["waiting"].as_str()?, status["kind"].as_str()) {
+        ("blocked", Some("permission")) => "needs approval",
+        ("blocked", Some("question")) => "needs an answer",
+        ("blocked", Some("auth")) => "needs sign-in",
+        ("blocked", _) => "needs you",
+        ("done", _) => "done",
+        ("error", _) => "failed",
+        _ => return None,
+    };
+    Some(activity.to_owned())
+}
+
+fn offline(session: &Value) -> Option<String> {
+    let host = session["hostName"].as_str().unwrap_or("Its computer");
+    (session["status"] == "offline").then(|| format!("{host} is offline."))
+}
+
+fn with(session: &Value) -> impl Iterator<Item = String> {
+    rows(session, "sharedWith").filter_map(|user| user.as_str().map(str::to_owned))
+}
+
+/// Only the owner of a session knows with whom it is shared.
+fn shared_with(session: &Value, context: &Context) -> String {
+    let own = session["isOwner"] == true;
+    handles(&with(session).filter(|_| own).collect(), context)
+}
+
+fn handles(users: &BTreeSet<String>, context: &Context) -> String {
+    let friends = rows(context.latest("friends.snapshot"), "friends");
+    let known = users.iter().filter_map(|user| {
+        let friend = friends.clone().find(|friend| friend["userId"] == *user)?;
+        Some(text(friend, "handle"))
+    });
+    let known: Vec<_> = known.collect();
+    match users.len() - known.len() {
+        0 => known.join(", "),
+        1 if known.is_empty() => "1 friend".to_owned(),
+        unknown if known.is_empty() => format!("{unknown} friends"),
+        unknown => format!("{} and {unknown} more", known.join(", ")),
+    }
 }

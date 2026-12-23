@@ -1,3 +1,4 @@
+use kodosi_protocol_derive::Checked;
 use serde::{Deserialize, Serialize};
 
 #[cfg(feature = "host")]
@@ -6,6 +7,10 @@ mod host;
 pub(crate) use host::{Desktop, Listener, Session, Viewer, WindowLink};
 
 pub(crate) const WINDOW_PIPE: &str = "desktop-window";
+const MOST_WORDS: usize = 512;
+const MOST_REFERENCE: usize = 96;
+/// The size of a window in the places of a mark.
+const FULL: u32 = 10_000;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
@@ -36,55 +41,38 @@ pub enum DesktopReply {
     },
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, specta::Type, Checked)]
 #[serde(tag = "do", rename_all = "camelCase", deny_unknown_fields)]
 pub enum DesktopTool {
     Spaces {},
     Windows {
+        #[check(words(MOST_WORDS))]
         computer: Option<String>,
+        #[check(words(MOST_WORDS))]
         find: Option<String>,
     },
     Focus {
+        #[check(words(MOST_WORDS))]
         window: String,
+        #[check(words(MOST_WORDS))]
         find: Option<String>,
+        #[check(words(MOST_WORDS))]
         computer: Option<String>,
     },
     Status {},
     WaitResume {},
     Use {
+        #[check(that(does_something, "Invalid desktop request."))]
         action: ::desktop::Operation,
     },
     Release {},
 }
 
-fn short(text: &str) -> bool {
-    !text.trim().is_empty() && text.len() <= 512 && !text.chars().any(char::is_control)
+fn does_something(action: &::desktop::Operation) -> bool {
+    action.valid() && !matches!(action, ::desktop::Operation::Stop {})
 }
 
-impl DesktopTool {
-    pub(crate) fn valid(&self) -> bool {
-        match self {
-            Self::Focus {
-                window,
-                find,
-                computer,
-            } => {
-                short(window)
-                    && find.as_deref().is_none_or(short)
-                    && computer.as_deref().is_none_or(short)
-            }
-            Self::Windows { computer, find } => {
-                find.as_deref().is_none_or(short) && computer.as_deref().is_none_or(short)
-            }
-            Self::Use { action } => {
-                action.valid() && !matches!(action, ::desktop::Operation::Stop {})
-            }
-            Self::Spaces {} | Self::Status {} | Self::WaitResume {} | Self::Release {} => true,
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, specta::Type, Checked)]
 #[serde(
     tag = "do",
     rename_all = "camelCase",
@@ -95,73 +83,53 @@ pub enum DesktopIntent {
     State {},
     LiveReady {},
     LiveWindow {
+        #[check(not_zero)]
         pid: u32,
+        #[check(not_zero)]
         window: u32,
     },
     LiveStart {
+        #[check(id)]
         run: String,
+        #[check(not_zero)]
         generation: u64,
     },
     LiveRead {
+        #[check(id)]
         run: String,
+        #[check(not_zero)]
         generation: u64,
+        #[check(words(MOST_WORDS))]
         words: Option<String>,
+        #[check(each_one, that(|control| control.is_none() || words.is_some(), "say what to do"))]
         previous: Option<LiveControl>,
     },
     LiveChoose {
+        #[check(id)]
         run: String,
+        #[check(not_zero)]
         generation: u64,
+        #[check(words(MOST_REFERENCE))]
         basis: String,
     },
     LiveAct {
+        #[check(id)]
         run: String,
+        #[check(not_zero)]
         generation: u64,
+        #[check(words(MOST_REFERENCE))]
         reference: String,
     },
     Resume {
+        #[check(id)]
         run: String,
+        #[check(not_zero)]
         generation: u64,
     },
     Stop {
+        #[check(id)]
         run: String,
     },
-}
-
-impl DesktopIntent {
-    pub(crate) fn valid(&self) -> bool {
-        let id = |s: &str| uuid::Uuid::parse_str(s).is_ok();
-        match self {
-            Self::State {} | Self::LiveReady {} => true,
-            Self::LiveWindow { pid, window } => *pid > 0 && *window > 0,
-            Self::LiveRead {
-                run,
-                generation,
-                words,
-                previous,
-            } => {
-                id(run)
-                    && *generation > 0
-                    && words.as_deref().is_none_or(short)
-                    && previous
-                        .as_ref()
-                        .is_none_or(|p| words.is_some() && p.valid())
-            }
-            Self::LiveChoose {
-                run,
-                generation,
-                basis: reference,
-            }
-            | Self::LiveAct {
-                run,
-                generation,
-                reference,
-            } => id(run) && *generation > 0 && short(reference) && reference.len() <= 96,
-            Self::LiveStart { run, generation } | Self::Resume { run, generation } => {
-                id(run) && *generation > 0
-            }
-            Self::Stop { run } => id(run),
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -187,28 +155,23 @@ pub struct DesktopWindow {
     pub title: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, specta::Type, Checked)]
 #[serde(deny_unknown_fields)]
 pub struct DesktopComputer {
+    #[check(words(MOST_WORDS))]
     pub device: String,
+    #[check(words(MOST_WORDS))]
     pub name: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, specta::Type, Checked)]
 #[serde(deny_unknown_fields)]
 pub struct LiveControl {
+    #[check(words(MOST_REFERENCE))]
     pub reference: String,
+    #[check(words(160))]
     pub label: String,
     pub kind: LiveKind,
-}
-
-impl LiveControl {
-    fn valid(&self) -> bool {
-        short(&self.label)
-            && self.label.len() <= 160
-            && short(&self.reference)
-            && self.reference.len() <= 96
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -234,81 +197,77 @@ pub enum DesktopActivity {
     Wait,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, specta::Type, Checked)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DesktopMarker {
+    #[check(that(|x| x.saturating_add(self.width) <= FULL, "a mark lies in its window"))]
     pub x: u32,
+    #[check(that(|y| y.saturating_add(self.height) <= FULL, "a mark lies in its window"))]
     pub y: u32,
     pub width: u32,
     pub height: u32,
+    #[check(that(|action| action.has_a_place(), "this action has no mark"))]
     pub action: DesktopActivity,
     pub step: u32,
+    #[check(words(MOST_WORDS))]
     pub note: Option<String>,
     pub verified: bool,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+/// What a device shows of a window that an agent uses. Another computer gives it as it is checked
+/// here.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type, Checked)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DesktopState {
     pub phase: DesktopPhase,
+    #[check(id)]
     pub run: Option<String>,
     pub revision: Option<u64>,
     pub generation: u64,
+    #[check(bounded(1100))]
     pub window: Option<String>,
     pub mine: bool,
+    #[check(that(|next| self.may_give(*next), "input belongs to this generation or the next"))]
     pub input_generation: Option<u64>,
     pub can_resume: bool,
     pub watchable: bool,
+    #[check(at_most(crate::protocol::TERMINAL_VIEWERS_MOST + 1), words(MOST_WORDS))]
     pub watching: Vec<String>,
+    #[check(words(MOST_WORDS))]
     pub driver: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[check]
     pub computer: Option<DesktopComputer>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub decisions: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[check(at_most(64), each_one)]
     pub controls: Vec<LiveControl>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[check(words(MOST_WORDS))]
     pub target: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[check(words(MOST_REFERENCE))]
     pub choice: Option<String>,
     pub activity: Option<DesktopActivity>,
+    #[check]
     pub marker: Option<DesktopMarker>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[check(that(Option::is_none, "a window number stays on its computer"))]
     pub local_window: Option<u32>,
+    #[check(words(MOST_WORDS))]
     pub result: Option<String>,
 }
 
 impl DesktopState {
-    pub(crate) fn valid(&self) -> bool {
-        self.local_window.is_none()
-            && self.controls.len() <= 64
-            && self.controls.iter().all(LiveControl::valid)
-            && self.target.as_deref().is_none_or(short)
-            && self
-                .choice
-                .as_deref()
-                .is_none_or(|s| short(s) && s.len() <= 96)
-            && self
-                .computer
-                .as_ref()
-                .is_none_or(|c| short(&c.device) && short(&c.name))
-            && self.input_generation.is_none_or(|n| {
-                n != 0 && (n == self.generation || self.generation.checked_add(1) == Some(n))
-            })
-            && self.watching.len() <= crate::protocol::TERMINAL_VIEWERS_MOST + 1
-            && self.watching.iter().all(|name| short(name))
-            && self.driver.as_deref().is_none_or(short)
-            && self
-                .run
-                .as_deref()
-                .is_none_or(|s| uuid::Uuid::parse_str(s).is_ok())
-            && self.window.as_ref().is_none_or(|s| s.len() <= 1100)
-            && self.result.as_deref().is_none_or(short)
-            && self.marker.as_ref().is_none_or(|m| {
-                m.x.saturating_add(m.width) <= 10000
-                    && m.y.saturating_add(m.height) <= 10000
-                    && !matches!(m.action, DesktopActivity::Inspect | DesktopActivity::Wait)
-                    && m.note.as_deref().is_none_or(short)
-            })
+    fn may_give(&self, input: Option<u64>) -> bool {
+        let next = self.generation.checked_add(1);
+        input.is_none_or(|input| input > 0 && (input == self.generation || Some(input) == next))
+    }
+}
+
+impl DesktopActivity {
+    const fn has_a_place(self) -> bool {
+        !matches!(self, Self::Inspect | Self::Wait)
     }
 }
