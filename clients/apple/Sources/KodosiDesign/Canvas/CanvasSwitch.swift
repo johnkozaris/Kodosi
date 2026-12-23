@@ -28,7 +28,6 @@ public struct CanvasSwitch: View {
     }
 
     @State private var told: CanvasKeys.Told?
-    @State private var tellings = 0
 
     private struct Change: Equatable {
         let key: String
@@ -78,12 +77,7 @@ public struct CanvasSwitch: View {
                     tell(.browser, CanvasSection.browser.title)
                 }
             }
-            .task(id: tellings) {
-                guard tellings > 0 else { return }
-                try? await Task.sleep(for: .seconds(4))
-                guard !Task.isCancelled else { return }
-                told = nil
-            }
+            .turns($told, to: nil, after: .seconds(4))
         }
     }
 
@@ -97,7 +91,6 @@ public struct CanvasSwitch: View {
     /// Says for a moment what came to a kind: the file's name, or that the browser moved.
     private func tell(_ section: CanvasSection, _ words: String) {
         told = CanvasKeys.Told(section: section, words: words)
-        tellings += 1
     }
 }
 
@@ -106,6 +99,7 @@ private struct CanvasKeys: View {
     struct Told: Equatable {
         let section: CanvasSection
         let words: String
+        let id = UUID()
     }
 
     @Environment(\.theme) private var theme

@@ -318,10 +318,7 @@ private struct ConnectingCard: View {
                 TerminalPlaceholder()
             }
         }
-        .task {
-            try? await Task.sleep(for: .milliseconds(300))
-            late = !Task.isCancelled
-        }
+        .turns($late, to: true, after: .milliseconds(300))
     }
 }
 

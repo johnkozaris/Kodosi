@@ -97,10 +97,7 @@ public struct SharingQuestionPanel: View {
                     readSince = seen ? .now : nil
                 }
             }
-            .task {
-                try? await Task.sleep(for: .milliseconds(500))
-                settled = true
-            }
+            .turns($settled, to: true, after: .milliseconds(500))
             .task(id: readSince) {
                 guard let since = readSince else { return }
                 let left = since.addingTimeInterval(TimeInterval(approval.readSeconds)).timeIntervalSinceNow

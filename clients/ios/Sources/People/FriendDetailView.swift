@@ -1,7 +1,6 @@
 import KodosiBridge
 import KodosiDesign
 import SwiftUI
-import UIKit
 
 struct FriendDetailView: View {
     @Environment(AppModel.self) private var model
@@ -135,7 +134,7 @@ private struct FriendDetailList: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                CopyUsernameButton(handle: friend.handle)
+                CopyKey(text: friend.handle, title: "Copy username", identifier: "people.detail.copyUsername", size: 32)
             }
             .sharedBackgroundVisibility(.hidden)
         }
@@ -287,25 +286,5 @@ private struct VerifyForm: View {
     private func verify() {
         guard !trimmed.isEmpty else { return }
         model.people.verify(friend, invite: trimmed)
-    }
-}
-
-private struct CopyUsernameButton: View {
-    @State private var copied = false
-    let handle: String
-
-    var body: some View {
-        IconButton(title: copied ? "Copied" : "Copy username", symbol: copied ? .check : .copy,
-                   identifier: "people.detail.copyUsername", size: 32, active: copied)
-        {
-            UIPasteboard.general.string = handle
-            copied = true
-        }
-        .sensoryFeedback(.success, trigger: copied) { _, copied in copied }
-        .task(id: copied) {
-            guard copied else { return }
-            try? await Task.sleep(for: .seconds(1.6))
-            copied = false
-        }
     }
 }
