@@ -43,7 +43,6 @@ final class AppDependencies: AppCore {
     var openExternalURL: (URL) -> Void = { ExternalOpen.open($0) }
     var bringToFront: () -> Void = { AppWindow.main.bringToFront() }
     var askAttention: () -> Void = { _ = NSApp.requestUserAttention(.informationalRequest) }
-    var openedSignInPage: URL?
     let updater: AppUpdater
     var restartStops = 0
     var commandLink: String?
@@ -252,32 +251,16 @@ final class AppDependencies: AppCore {
         viewDosiCanvas()
     }
 
-    override func authChanged(_ event: RuntimeEvent, from stage: SignInStage) {
-        switch event.type {
-        case "auth.ready":
-            askRestore()
+    override func signInChanged(from before: AccountState) {
+        let state = account.state
+        askRestore()
+        if state.isUntrusted, before.isUnderWay, !before.isUntrusted { signInPresented = true }
+        if signInPresented, state.page != before.page, let page = account.signInPage { openExternalURL(page) }
+        if state.deletion?.page != before.deletion?.page, let page = account.deletionPage { openExternalURL(page) }
+        if before.step == .browser, state.step == .finishing { bringToFront() }
+        if state.deviceId != nil {
             leaveWhatNeedsAccount()
-            if !account.localDeviceEnrolled, stage.isPending {
-                signInPresented = true
-            }
             consumeDeepLink()
-        case "auth.required", "auth.restoring":
-            askRestore()
-        case "auth.deletionPending":
-            if let page = account.deletionPage {
-                openExternalURL(page)
-                account.closeDeletionPage()
-            }
-        case "auth.browser":
-            if signInPresented, let url = account.signInPage, openedSignInPage != url {
-                openedSignInPage = url
-                openExternalURL(url)
-            }
-        case "auth.finalizing":
-            if case .awaitingBrowser = stage {
-                bringToFront()
-            }
-        default: break
         }
     }
 

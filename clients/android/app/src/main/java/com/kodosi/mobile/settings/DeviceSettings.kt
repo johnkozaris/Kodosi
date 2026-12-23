@@ -59,7 +59,7 @@ internal class DeviceAsks {
 internal fun DeviceList(model: AppModel, account: AccountState, asks: DeviceAsks, computer: (String) -> Unit) {
     val colors = KodosiTheme.colors
     ListGroup(title = stringResource(R.string.your_devices)) {
-        account.reset?.takeIf { !it.thisDevice }?.let { reset ->
+        account.otherReset?.let { reset ->
             ListLine(
                 reset.deviceLabel,
                 subtitle = stringResource(
@@ -70,19 +70,13 @@ internal fun DeviceList(model: AppModel, account: AccountState, asks: DeviceAsks
             ) {
                 KodosiButton(
                     stringResource(R.string.stop_reset),
-                    model.account::stopReset,
+                    model.account::stopOtherReset,
                     kind = ButtonKind.SECONDARY,
                     size = ButtonSize.SMALL
                 )
             }
         }
-        account.devices.sortedBy {
-            when {
-                it.deviceId == account.selfDeviceId -> 0
-                it.recoveryKey -> 2
-                else -> 1
-            }
-        }.forEach { device ->
+        account.devices.forEach { device ->
             val power = account.power[device.deviceId]
             if (power != null && device.deviceId != account.selfDeviceId) {
                 ListButton({ computer(device.deviceId) }) {

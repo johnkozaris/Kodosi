@@ -96,7 +96,7 @@ struct SessionDetailsView: View {
             ListRow(String(localized: "Only on this Mac"),
                     subtitle: deps.account.signingIn ? String(localized: "Signing in…") : String(localized: "Sign in to share it"),
                     symbol: .lock, tint: TileTint.graphite)
-        } else if !deps.account.localDeviceEnrolled {
+        } else if !deps.account.isReady {
             ListRow(String(localized: "Only on this Mac"), subtitle: String(localized: "Trust this Mac to share it"),
                     symbol: .lock, tint: TileTint.graphite)
         } else if !current.isOwner {

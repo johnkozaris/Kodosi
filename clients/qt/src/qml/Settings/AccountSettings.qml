@@ -12,12 +12,15 @@ ColumnLayout {
         .filter(project => project.ownerUserId === Models.Account.userId)
         .map(project => project.name)
 
+    /// The saved sign-in waits for something, and says for what.
+    readonly property bool waits: Models.Account.step === "restoring" && Models.Account.message.length > 0
+    readonly property var deletion: Models.Account.state.deletion
+
     spacing: 18
 
     Connections {
-        function onDeletionChanged() {
-            if (Models.Account.deleting)
-                Models.DesktopFiles.openWebUrl(Models.Account.deletionUri)
+        function onDeletionPageReady(page: string) {
+            Models.DesktopFiles.openWebUrl(page);
         }
 
         target: Models.Account
@@ -26,8 +29,8 @@ ColumnLayout {
     ListGroup {
         Layout.fillWidth: true
         footer: {
-            const folder = Models.Account.credentialFolder;
-            switch (Models.Account.credentialStore) {
+            const folder = Models.Account.state.credentialFolder;
+            switch (Models.Account.state.credentialStore) {
             case "keychain":
                 return qsTr("Kodosi keeps your sign-in in the system keychain.");
             case "privateFile":
@@ -40,22 +43,9 @@ ColumnLayout {
         }
 
         ListRow {
-            title: Models.Account.signedIn ? Identity.selfName
-                : Models.Account.restoring.length > 0 ? qsTr("Signing in again") : qsTr("Not signed in")
-            subtitle: {
-                if (Models.Account.signedIn)
-                    return qsTr("Signed in");
-                if (Models.Account.restoring === "offline")
-                    return qsTr("Kodosi signs you in when it reaches the server.");
-                if (Models.Account.restoring === "updateRequired")
-                    return qsTr("Update Kodosi to sign in.");
-                if (Models.Account.restoring === "unavailable")
-                    return qsTr("The Kodosi server does not answer. Kodosi tries again.");
-                if (Models.Account.restoring === "unreadable")
-                    return Models.Account.credentialStore === "keychain" ? qsTr("Unlock the keychain. Kodosi tries again.")
-                        : qsTr("Kodosi cannot read your sign-in in %1.").arg(Models.Account.credentialFolder);
-                return qsTr("Your sessions work without an account.");
-            }
+            title: Models.Account.signedIn ? Identity.selfName : root.waits ? qsTr("Signing in again") : qsTr("Not signed in")
+            subtitle: Models.Account.signedIn ? qsTr("Signed in")
+                : Models.Account.message.length > 0 ? Models.Account.message : qsTr("Your sessions work without an account.")
             leading: Item {
                 implicitWidth: 32
                 implicitHeight: 32
@@ -65,12 +55,19 @@ ColumnLayout {
 
             KButton {
                 variant: Models.Account.signedIn ? KButton.Secondary : KButton.Primary
-                enabled: !Models.Account.signingIn
-                working: Models.Account.signingIn
-                text: Models.Account.signedIn ? qsTr("Sign out…") : Models.Account.signingIn ? qsTr("Signing in…")
-                    : Models.Account.restoring.length > 0 ? qsTr("Try again") : qsTr("Sign in")
+                enabled: root.waits || !Models.Account.signingIn
+                working: Models.Account.signingIn && !root.waits
+                text: Models.Account.signedIn ? qsTr("Sign out…") : root.waits ? qsTr("Try again")
+                    : Models.Account.signingIn ? qsTr("Signing in…") : qsTr("Sign in")
 
-                onClicked: Models.Account.signedIn ? signOutConfirmation.open() : Models.DesktopState.signInRequested()
+                onClicked: {
+                    if (Models.Account.signedIn)
+                        signOutConfirmation.open();
+                    else if (root.waits)
+                        Models.Account.retryConnection();
+                    else
+                        Models.DesktopState.signInRequested();
+                }
             }
         }
     }
@@ -83,14 +80,14 @@ ColumnLayout {
         visible: Models.Account.signedIn
 
         ListRow {
-            title: Models.Account.deleting ? qsTr("Confirm the deletion in your browser") : qsTr("Delete your account")
-            subtitle: Models.Account.deleting
+            title: !!root.deletion ? qsTr("Confirm the deletion in your browser") : qsTr("Delete your account")
+            subtitle: !!root.deletion
                 ? qsTr("Kodosi waits for your confirmation on the page.")
                 : qsTr("Removes your account, devices and friends.")
 
             KButton {
                 compact: true
-                visible: !Models.Account.deleting
+                visible: !root.deletion
                 variant: KButton.Danger
                 text: qsTr("Delete…")
 
@@ -98,15 +95,15 @@ ColumnLayout {
             }
             KButton {
                 compact: true
-                visible: Models.Account.deleting
+                visible: !!root.deletion
                 variant: KButton.Secondary
                 text: qsTr("Open the page")
 
-                onClicked: Models.DesktopFiles.openWebUrl(Models.Account.deletionUri)
+                onClicked: Models.DesktopFiles.openWebUrl(root.deletion.page)
             }
             KButton {
                 compact: true
-                visible: Models.Account.deleting
+                visible: !!root.deletion
                 variant: KButton.Ghost
                 text: qsTr("Cancel")
 

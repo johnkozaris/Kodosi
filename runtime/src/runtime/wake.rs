@@ -329,8 +329,10 @@ impl Runtime {
 
     pub(super) fn devices_listed(&mut self) {
         self.desktop_computers();
-        if self.lists.has_every_device() {
-            let labels = self.lists.device_names();
+        let labels = self.lists.device_names();
+        let trusted = self.network.identity().is_some_and(|own| own.enrolled);
+        // Only a trusted device sees the whole list, and it stands in it itself.
+        if trusted && !labels.is_empty() {
             let wakes = &mut self.wakes;
             wakes.asks.retain(|device, _| labels.contains_key(device));
             wakes.busy.retain(|device, _| labels.contains_key(device));
@@ -679,12 +681,15 @@ mod tests {
         Some(ids.iter().map(|id| (*id).to_owned()).collect())
     }
 
-    fn devices_list(devices: Vec<DeviceEntry>) -> EventBody {
+    fn devices_list(devices: &[&str]) -> EventBody {
+        let device = |id: &&str| DeviceEntry {
+            device_id: (*id).to_owned(),
+            label: (*id).to_owned(),
+            cert_issued_at_ms: 0,
+            recovery_key: false,
+        };
         EventBody::DevicesList {
-            self_device_id: "own".into(),
-            local_device_enrolled: true,
-            notice: None,
-            devices,
+            devices: devices.iter().map(device).collect(),
             reset: None,
         }
     }
@@ -693,14 +698,7 @@ mod tests {
         let (mut runtime, root) = registry_fixture();
         sign_in(&mut runtime, true);
         runtime.wakes.own_read = Some(runtime.network.link().connects());
-        let mut devices = Vec::new();
         for (id, octet) in [("desk", 1), ("helper", 2)] {
-            devices.push(DeviceEntry {
-                device_id: id.into(),
-                label: id.into(),
-                cert_issued_at_ms: 0,
-                recovery_key: false,
-            });
             let details = serde_json::from_value(json!({
                 "system":"mac", "links":[{"hardware":format!("02:00:00:00:00:{octet:02}"),
                 "medium":"cable","address":format!("192.0.2.{octet}"),"prefix":24,"wakes":"on"}]
@@ -719,7 +717,7 @@ mod tests {
                     },
                 );
         }
-        runtime.lists.keep(devices_list(devices));
+        runtime.lists.keep(devices_list(&["desk", "helper"]));
         runtime.hosts_heard(ids(&["helper"]));
         (runtime, root)
     }
@@ -737,7 +735,7 @@ mod tests {
                 .start_wake(&command, "desk", PowerBusy::Waking)
                 .unwrap();
             if removed {
-                runtime.lists.keep(devices_list(Vec::new()));
+                runtime.lists.keep(devices_list(&["helper"]));
                 runtime.devices_listed();
                 assert!(runtime.known("desk").is_none());
             } else {

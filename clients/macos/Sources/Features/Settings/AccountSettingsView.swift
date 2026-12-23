@@ -26,22 +26,22 @@ struct AccountSettingsView: View {
                             .accessibilityIdentifier("settings.account.kept")
                     }
                 }
-                if account.localDeviceEnrolled, let reset = account.otherDeviceReset {
-                    StartFreshRequest(reset: reset, stop: account.stopReset)
+                if account.isReady, let reset = account.otherDeviceReset {
+                    StartFreshRequest(reset: reset, stop: account.stopOtherReset)
                         .transition(AnyTransition.rise)
                 }
-                if !account.localDeviceEnrolled {
+                if account.state.isUntrusted {
                     VStack(spacing: 14) {
                         Text("Trust this Mac").appTextStyle(.headline).foregroundStyle(theme.colors.ink)
-                        DeviceTrustChoices(account: account, trust: deps.deviceTrust, device: ThisDevice.name, signInAgain: deps.restartSignIn)
+                        DeviceTrustChoices(account: account, device: ThisDevice.name)
                     }
                     .padding(20).frame(maxWidth: .infinity)
                     .raised(Radius.xl)
                 }
-                if !account.orderedDevices.isEmpty {
+                if !account.devices.isEmpty {
                     devices
                 }
-                if account.localDeviceEnrolled {
+                if account.isReady {
                     addDevice
                     RecoveryKeyCard()
                 }
@@ -49,9 +49,9 @@ struct AccountSettingsView: View {
             }
         }
         .animation(theme.motion.spring, value: account.devices)
-        .animation(theme.motion.spring, value: account.deletion)
+        .animation(theme.motion.spring, value: account.state)
         .animation(theme.motion.spring, value: account.deviceRequests)
-        .animation(theme.motion.spring, value: account.pendingReset)
+        .animation(theme.motion.spring, value: account.otherDeviceReset)
         .asksBeforeRemoving($removing)
         .asksBeforeApproving()
         .onAppear {
@@ -68,7 +68,7 @@ struct AccountSettingsView: View {
     private var devices: some View {
         let labels = deps.deviceLabels
         return ListGroup(title: "Your devices") {
-            ForEach(account.orderedDevices) { device in
+            ForEach(account.devices) { device in
                 let name = labels.device(device)
                 let here = device.deviceId == account.selfDeviceId
                 ListRow(name, subtitle: device.recoveryKey ? String(localized: "Approves a new device when you have no other device")
@@ -136,9 +136,9 @@ struct AccountSettingsView: View {
     }
 
     private var kept: String? {
-        switch account.credentialStore {
+        switch account.state.credentialStore {
         case "keychain": String(localized: "Kodosi keeps your sign-in in the Keychain.")
-        case "privateFile": account.credentialFolder.map { String(localized: "Kodosi keeps your sign-in in private files in \($0).") }
+        case "privateFile": account.state.credentialFolder.map { String(localized: "Kodosi keeps your sign-in in private files in \($0).") }
         default: nil
         }
     }

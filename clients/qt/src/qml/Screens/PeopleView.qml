@@ -7,7 +7,7 @@ import Kodosi.Models 1.0 as Models
 Item {
     id: root
 
-    readonly property bool accountReady: Models.Account.signedIn && Models.Devices.localDeviceEnrolled
+    readonly property bool accountReady: Models.Account.ready
     readonly property var friends: Models.People.friends
     property bool copied: false
 

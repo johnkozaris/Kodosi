@@ -3,10 +3,13 @@
 use std::sync::{MutexGuard, PoisonError};
 
 use super::{
-    account::{Account, KeptTokens, SavedSignIn},
+    account::{Account, SavedSignIn, Waits},
     *,
 };
-use crate::protocol::{AuthRequiredReason, AuthRestoringReason, ErrorCause, SignInBrowser};
+use crate::{
+    network::AccountNews,
+    protocol::{ErrorCause, SignInBrowser},
+};
 
 pub(crate) const SIGN_IN_LIFE: Duration = Duration::from_mins(15);
 
@@ -63,68 +66,60 @@ impl BackendClient {
             return Ok(());
         }
         let cancel = self.signing_in().cancel.clone();
-        let saved = match self
-            .inner
-            .secrets
-            .run(cancel.clone(), |store| store.load("tokens"))
-            .await
-        {
-            Ok(saved) => saved,
-            Err(error) => {
-                if !matches!(error, Error::Busy | Error::Stale | Error::Closed) {
-                    self.restoring(account, AuthRestoringReason::Unreadable);
-                }
-                return Err(error);
-            }
-        };
-        let Some(saved) = saved else {
+        if !account.pass.has_tokens() && !self.load_saved(account, &cancel).await? {
             account.state().saved = SavedSignIn::Settled;
-            self.emit_now(signed_out(AuthRequiredReason::SignedOut));
+            self.emit_now(AccountNews::Changed);
             return Ok(());
-        };
+        }
         let restored = async {
-            let mut tokens: Tokens = serde_json::from_str(&saved).map_err(|_| {
-                tracing::warn!("the saved sign-in is damaged; a new sign-in replaces it");
-                Error::SignedOut
-            })?;
-            if tokens.expires_at <= identity::now_ms() + 60_000 {
-                tokens = self.inner.oidc.refresh(&tokens).await?;
-            }
-            let entered = self.finish_login(account, tokens.clone(), &cancel).await;
-            if !entered.as_ref().is_err_and(Error::refuses_token) {
-                return entered;
-            }
-            let tokens = self.inner.oidc.refresh(&tokens).await?;
-            self.finish_login(account, tokens, &cancel).await
+            let who = |token: Zeroizing<String>| async move { self.profile(&token).await };
+            let profile = account.pass.show(who).await?;
+            self.enter(account, &profile, &cancel).await
         }
         .await;
         match &restored {
-            Ok(()) => account.state().saved = SavedSignIn::Settled,
+            Ok(()) => {
+                account.state().saved = SavedSignIn::Settled;
+                self.emit_now(AccountNews::Changed);
+            }
             Err(error) => {
                 if let Some(reason) = waits_for(error) {
-                    self.restoring(account, reason);
+                    self.waits(account, reason);
                 }
             }
         }
         restored
     }
 
-    fn restoring(&self, account: &Account, reason: AuthRestoringReason) {
-        if reason == AuthRestoringReason::UpdateRequired {
+    /// Takes the tokens that this device saved. Says whether there are any.
+    async fn load_saved(&self, account: &Account, cancel: &CancellationToken) -> Result<bool> {
+        let loading = |store: &Secrets| store.load("tokens");
+        let saved = match self.inner.secrets.run(cancel.clone(), loading).await {
+            Ok(Some(saved)) => saved,
+            Ok(None) => return Ok(false),
+            Err(error) => {
+                if !matches!(error, Error::Busy | Error::Stale | Error::Closed) {
+                    self.waits(account, Waits::Keys);
+                }
+                return Err(error);
+            }
+        };
+        let Ok(tokens) = serde_json::from_str(&saved) else {
+            tracing::warn!("the saved sign-in is damaged; a new sign-in replaces it");
+            account.pass.end(Over::Ended);
+            return Err(Error::SignedOut);
+        };
+        account.pass.take(tokens, true);
+        Ok(true)
+    }
+
+    fn waits(&self, account: &Account, reason: Waits) {
+        if reason == Waits::Update {
             self.update_required();
         }
         let waits = SavedSignIn::Waits(Some(reason));
         if std::mem::replace(&mut account.state().saved, waits) != waits {
-            self.emit_now(self.restoring_notice(reason));
-        }
-    }
-
-    fn restoring_notice(&self, reason: AuthRestoringReason) -> EventBody {
-        let (credential_store, credential_folder) = self.credential_place();
-        EventBody::AuthRestoring {
-            reason,
-            credential_store,
-            credential_folder,
+            self.emit_now(AccountNews::Changed);
         }
     }
 
@@ -132,23 +127,14 @@ impl BackendClient {
         self.account().state().saved
     }
 
-    pub(crate) fn restoring_event(&self) -> Option<EventBody> {
-        let SavedSignIn::Waits(reason) = self.saved_sign_in() else {
-            return None;
-        };
-        Some(reason.map_or(EventBody::AuthFinalizing {}, |reason| {
-            self.restoring_notice(reason)
-        }))
-    }
-
-    async fn finish_login(
+    /// Signs in the person of this `profile`, whose tokens the pass of the account holds.
+    async fn enter(
         &self,
         account: &Arc<Account>,
-        tokens: Tokens,
+        profile: &Value,
         cancel: &CancellationToken,
     ) -> Result<()> {
-        let profile = self.profile(&tokens).await?;
-        let user = wire::text(&profile, "id")?.to_owned();
+        let user = wire::text(profile, "id")?.to_owned();
         self.still(account)?;
         let secrets = &self.inner.secrets;
         let key_user = user.clone();
@@ -157,10 +143,7 @@ impl BackendClient {
                 DeviceKeys::load_or_create(store, &key_user)
             })
             .await?;
-        let saved = Zeroizing::new(serde_json::to_string(&tokens)?);
-        secrets
-            .run(cancel.clone(), move |store| store.store("tokens", &saved))
-            .await?;
+        account.pass.keep().await?;
         let credentials = Credentials {
             http: Arc::clone(&self.inner.http),
             account: Arc::clone(account),
@@ -170,7 +153,6 @@ impl BackendClient {
                 .and_then(Value::as_str)
                 .unwrap_or("You")
                 .to_owned(),
-            token: Zeroizing::new(tokens.access_token.clone()),
             keys: Arc::new(keys),
             enrolled: false,
             notice: None,
@@ -179,11 +161,8 @@ impl BackendClient {
             return Err(Error::Stale);
         }
         self.sign_in(credentials.clone())?;
-        *account.tokens.lock().await = Some(KeptTokens::saved(tokens));
         self.ensure_enrolled().await?;
-        let ready = self.ready_event(&self.credentials()?.identity());
-        self.emit_as(&credentials, ready);
-        for event in self.device_events().await? {
+        for event in self.enrollment_events().await? {
             self.emit_as(&credentials, event);
         }
         if self.credentials()?.enrolled {
@@ -203,11 +182,13 @@ impl BackendClient {
             self.still(&account)?;
             let tokens = tokens.await?;
             self.still(&account)?;
-            self.may_sign_in(&tokens, &request).await?;
+            let profile = self.profile(&tokens.access_token).await?;
+            self.may_sign_in(&profile, &request).await?;
             let _operation = self.inner.operations.write().await;
             self.still(&account)?;
-            self.emit_now(EventBody::AuthFinalizing {});
-            self.finish_login(&account, tokens, &cancel).await
+            self.emit_now(AccountNews::Finishing);
+            account.pass.take(tokens, false);
+            self.enter(&account, &profile, &cancel).await
         };
         let result = tokio::select! {
             biased;
@@ -241,13 +222,12 @@ impl BackendClient {
         receiver
     }
 
-    async fn profile(&self, tokens: &Tokens) -> Result<Value> {
+    async fn profile(&self, token: &str) -> Result<Value> {
         let http = &self.inner.http;
-        http.bearer(Method::GET, "api/me", &tokens.access_token, Value::Null)
-            .await
+        http.bearer(Method::GET, "api/me", token, Value::Null).await
     }
 
-    async fn may_sign_in(&self, tokens: &Tokens, request: &str) -> Result<()> {
+    async fn may_sign_in(&self, profile: &Value, request: &str) -> Result<()> {
         let Some(sign_ins) = self
             .inner
             .sign_ins
@@ -257,10 +237,9 @@ impl BackendClient {
         else {
             return Ok(());
         };
-        let profile = self.profile(tokens).await?;
         let (reply, answer) = oneshot::channel();
         let asking = SignIn {
-            user_id: wire::text(&profile, "id")?.to_owned(),
+            user_id: wire::text(profile, "id")?.to_owned(),
             handle: profile
                 .get("handle")
                 .and_then(Value::as_str)
@@ -292,26 +271,27 @@ impl BackendClient {
         Ok((challenge, self.account()))
     }
 
-    /// The event that shows the page or the code, unless the saved sign-in came back.
+    /// The page for the person, unless the saved sign-in came back.
     pub(super) async fn start_login(
         &self,
         browser: Option<SignInBrowser>,
         language: Option<&str>,
         request: &str,
         cancel: CancellationToken,
-    ) -> Result<Option<EventBody>> {
+    ) -> Result<Option<AccountNews>> {
         let before = self.account();
         if before.state().saved != SavedSignIn::Settled {
             let restored = cancel
                 .run_until_cancelled(self.restore_saved(&before))
                 .await
                 .ok_or(Error::Stale)?;
-            // The new sign-in takes the place of one that the server refuses.
-            if !restored.as_ref().is_err_and(Error::refuses_token) {
-                self.sign_in_kept(restored).await?;
-            }
-            if self.identity().is_some() {
-                return Ok(None);
+            match restored {
+                Ok(()) if self.identity().is_some() => return Ok(None),
+                // The new sign-in takes the place of one that is over, or that the server refuses.
+                Err(error) if error.over().is_none() && !error.refuses_token() => {
+                    return Err(error);
+                }
+                _ => {}
             }
         }
         let oidc = &self.inner.oidc;
@@ -320,16 +300,15 @@ impl BackendClient {
         let listener = match browser {
             None => {
                 let (login, account) = self.challenge(&cancel, oidc.start()).await?;
-                let event = EventBody::AuthDeviceCode {
-                    request_id: request.clone(),
-                    user_code: login.user_code.clone(),
-                    verification_uri: login.code_page(),
+                let page = AccountNews::Page {
+                    address: login.code_page(),
+                    code: Some(login.user_code.clone()),
                 };
                 tokio::spawn(async move {
                     let tokens = this.inner.oidc.poll(login);
                     this.complete_login(account, tokens, cancel, request).await;
                 });
-                return Ok(Some(event));
+                return Ok(Some(page));
             }
             Some(SignInBrowser::System) => Some(Loopback::bind().await?),
             Some(SignInBrowser::App) => None,
@@ -341,9 +320,9 @@ impl BackendClient {
         let (login, account) = self
             .challenge(&cancel, oidc.browser(redirect, language))
             .await?;
-        let event = EventBody::AuthBrowser {
-            request_id: request.clone(),
-            url: login.page.clone(),
+        let page = AccountNews::Page {
+            address: login.page.clone(),
+            code: None,
         };
         if let Some(listener) = listener {
             tokio::spawn(async move {
@@ -371,7 +350,7 @@ impl BackendClient {
                 request,
             });
         }
-        Ok(Some(event))
+        Ok(Some(page))
     }
 
     /// Takes the address that the page of the app ended with.
@@ -396,50 +375,20 @@ impl BackendClient {
         });
         Ok(())
     }
-
-    /// Signs out when an answer of the server says that the sign-in is over.
-    pub(super) async fn sign_in_kept(&self, result: Result<()>) -> Result<()> {
-        let reason = match result {
-            Err(Error::AccountDeleted) => AuthRequiredReason::AccountDeleted,
-            Err(Error::AccountBanned) => AuthRequiredReason::AccountBanned,
-            Err(Error::SignedOut) if self.deletion_confirmed().await => {
-                AuthRequiredReason::AccountDeleted
-            }
-            Err(Error::SignedOut) => AuthRequiredReason::Expired,
-            result => return result,
-        };
-        tracing::warn!(?reason, "the sign-in ended");
-        if matches!(reason, AuthRequiredReason::AccountDeleted) {
-            self.forget_deleted_account().await?;
-        } else {
-            self.logout().await?;
-        }
-        self.emit_now(signed_out(reason));
-        Ok(())
-    }
 }
 
 /// What the saved sign-in waits for after this failure, unless it is over.
-const fn waits_for(error: &Error) -> Option<AuthRestoringReason> {
+const fn waits_for(error: &Error) -> Option<Waits> {
     Some(match error {
-        Error::UpdateRequired => AuthRestoringReason::UpdateRequired,
-        Error::Dns | Error::Unreachable | Error::Timeout | Error::Dropped => {
-            AuthRestoringReason::Offline
-        }
-        Error::SignedOut
-        | Error::AccountDeleted
-        | Error::AccountBanned
-        | Error::Stale
-        | Error::Closed => return None,
-        _ => AuthRestoringReason::Unavailable,
+        Error::UpdateRequired => Waits::Update,
+        Error::Dns | Error::Unreachable | Error::Timeout | Error::Dropped => Waits::Offline,
+        Error::Stale | Error::Closed => return None,
+        _ if error.over().is_some() => return None,
+        _ => Waits::Server,
     })
 }
 
-pub(super) const fn signed_out(reason: AuthRequiredReason) -> EventBody {
-    EventBody::AuthRequired { reason }
-}
-
-pub(super) fn sign_in_cancelled() -> crate::text::Text {
+pub(super) fn sign_in_cancelled() -> Text {
     text!("The sign-in was cancelled.")
 }
 

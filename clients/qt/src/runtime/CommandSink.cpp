@@ -141,7 +141,7 @@ bool CommandSink::admits(const QString& type, const Account& from)
 {
     if (from == m_account || type.startsWith("notes."_L1))
         return true;
-    const bool signs = type == "auth.ready"_L1 || type == "auth.required"_L1;
+    const bool signs = type == "account.state"_L1;
     if (from.epoch < m_account.epoch || (!signs && (type != "system.ready"_L1 || from.epoch == m_account.epoch)))
         return false;
     setAccount(from);

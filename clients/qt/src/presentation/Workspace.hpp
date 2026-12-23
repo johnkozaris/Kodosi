@@ -86,7 +86,7 @@ private:
 
     void setError(const QString& error);
     void welcome(const QJsonObject& event);
-    void settle(const QJsonObject& event);
+    void followSignIn(const QString& before);
     void forgetAccount();
     /// Brings the sessions back that ran when this computer stopped.
     void restoreSessions();

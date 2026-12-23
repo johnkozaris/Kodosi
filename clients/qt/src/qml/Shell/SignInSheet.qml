@@ -10,49 +10,33 @@ import Kodosi.Models 1.0 as Models
 KSheet {
     id: root
 
-    /// Where the sign-in stands: starting, browser, connecting, computer, done or failed.
-    readonly property string stage: {
-        if (Models.Account.signedIn)
-            return Models.Devices.localDeviceEnrolled ? "done" : "computer";
-        if (Models.Account.signInPage.length > 0)
-            return "browser";
-        if (Models.Account.signingIn)
-            return "connecting";
-        return Models.AppState.error.length > 0 ? "failed" : "starting";
-    }
-    readonly property bool pending: stage !== "done" && stage !== "failed"
-    /// The steps behind the person. A failure keeps the count it had.
-    readonly property int completed: stage === "failed" ? reached
-        : stage === "starting" ? 0 : stage === "browser" ? 1 : stage === "done" ? 3 : 2
-    property int reached: 0
-    /// Open, with nothing under way and nothing failed: the sheet starts the sign-in.
-    readonly property bool idle: opened && stage === "starting"
+    readonly property string step: Models.Account.step
+    readonly property bool failed: step === "signedOut" && Models.Account.message.length > 0
+    readonly property bool done: Models.Account.ready
+    /// Somebody is signed in, but no device of theirs trusts this one yet.
+    readonly property bool approves: Models.Account.signedIn && !done && !connects
+    readonly property bool connects: step === "restoring" || step === "opening" || step === "finishing" || (step === "signedOut" && !failed)
 
     /// Return ends the sheet once the person is in.
     function finish(): bool {
-        if (stage === "done")
+        if (done)
             close();
-        return stage === "done";
+        return done;
     }
 
     closePolicy: Popup.CloseOnEscape
     padding: 24
     fill: KodosiTheme.surface
 
-    onAboutToShow: Models.AppState.clearError()
     onAboutToHide: approval.recovering = false
     onOpened: contentItem.forceActiveFocus()
-    onIdleChanged: {
-        if (idle)
+    onAboutToShow: {
+        if (!Models.Account.signedIn)
             Models.Account.login();
     }
-    onCompletedChanged: reached = completed
-    onClosed: {
-        if (stage === "failed")
-            Models.AppState.clearError();
-        else if (!Models.Account.signedIn)
-            Models.Account.cancelLogin();
-    }
+    // The sheet says it itself.
+    onFailedChanged: if (failed && opened) Models.AppState.clearError()
+    onClosed: if (!Models.Account.signedIn && !failed) Models.Account.cancelLogin()
 
     contentItem: ColumnLayout {
         spacing: 26
@@ -73,8 +57,8 @@ KSheet {
         SignInTrack {
             Layout.alignment: Qt.AlignHCenter
             Layout.maximumWidth: 360
-            completed: root.completed
-            working: root.pending
+            completed: Models.Account.state.done
+            working: !root.done && !root.failed
         }
         ColumnLayout {
             Layout.fillWidth: true
@@ -83,38 +67,38 @@ KSheet {
 
             Item { Layout.fillHeight: true }
             Caption {
-                visible: root.stage === "starting" || root.stage === "connecting"
-                text: qsTr("Connecting your account")
+                visible: root.connects
+                text: Models.Account.message.length > 0 ? Models.Account.message : qsTr("Connecting your account")
             }
             Caption {
-                visible: root.stage === "browser"
+                visible: root.step === "browser"
                 text: qsTr("Continue in your browser")
             }
             KButton {
                 Layout.alignment: Qt.AlignHCenter
-                visible: root.stage === "browser"
+                visible: root.step === "browser"
                 compact: true
                 variant: KButton.Ghost
                 iconName: "open"
                 text: qsTr("Open the browser again")
-                onClicked: Models.DesktopFiles.openWebUrl(Models.Account.signInPage)
+                onClicked: Models.DesktopFiles.openWebUrl(Models.Account.state.page)
             }
             DeviceApproval {
                 id: approval
 
                 Layout.fillWidth: true
-                visible: root.stage === "computer"
+                visible: root.approves
             }
             PlainLabel {
-                visible: root.stage === "failed"
-                text: Models.AppState.error
+                visible: root.failed
+                text: Models.Account.message
                 color: KodosiTheme.danger
                 horizontalAlignment: Text.AlignHCenter
                 wraps: true
             }
             ColumnLayout {
                 Layout.fillWidth: true
-                visible: root.stage === "done"
+                visible: root.done
                 spacing: 6
 
                 PlainLabel {
@@ -138,19 +122,19 @@ KSheet {
 
             Item { Layout.fillWidth: true }
             KButton {
-                visible: root.stage !== "done"
+                visible: !root.done
                 variant: KButton.Ghost
-                text: root.stage === "failed" ? qsTr("Close") : root.stage === "computer" ? qsTr("Not now") : qsTr("Cancel")
+                text: root.failed ? qsTr("Close") : root.approves ? qsTr("Not now") : qsTr("Cancel")
                 onClicked: root.close()
             }
             KButton {
-                visible: root.stage === "failed"
+                visible: root.failed
                 variant: KButton.Primary
                 text: qsTr("Try again")
-                onClicked: Models.AppState.clearError()
+                onClicked: Models.Account.login()
             }
             KButton {
-                visible: root.stage === "done"
+                visible: root.done
                 variant: KButton.Primary
                 text: qsTr("Done")
                 onClicked: root.close()

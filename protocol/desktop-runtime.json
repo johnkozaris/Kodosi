@@ -349,22 +349,19 @@
   },
   "events": {
     "by type": {
-      "auth.browser": {"requestId":"string","url":"string"},
-      "auth.deletionPending": {"confirmationUri":"string","requestId":"string"},
-      "auth.deviceCode": {"requestId":"string","userCode":"string","verificationUri":"string"},
-      "auth.finalizing": {},
-      "auth.ready": {
+      "account.state": {
+        "code?": "string | null",
         "credentialFolder?": "string | null",
         "credentialStore?": "CredentialStore | null",
+        "deletion?": "AccountDeletion | null",
+        "deviceId?": "string | null",
         "displayName?": "string | null",
-        "enrolled?": "boolean | null",
-        "userId": "string"
-      },
-      "auth.required": {"reason":"AuthRequiredReason"},
-      "auth.restoring": {
-        "credentialFolder?": "string | null",
-        "credentialStore?": "CredentialStore | null",
-        "reason": "AuthRestoringReason"
+        "done": "u8",
+        "message?": "string | null",
+        "page?": "string | null",
+        "qr?": "[string] | null",
+        "reset?": "DeviceReset | null",
+        "step": "AccountStep"
       },
       "command.done": {"operation":"string","requestId":"string"},
       "command.error": {"cause?":"ErrorCause | null","message":"string","operation":"string","requestId":"string"},
@@ -391,7 +388,6 @@
           "chat.picture": {"file":"string"},
           "devices.link.check": {"deviceLabel":"string"},
           "devices.link.offer": {"qr":"[string]","text":"string"},
-          "devices.link.startSelf": {"code":"string","qr":"[string]"},
           "devices.recovery.create": {"key":"string"},
           "dosi.file.read": {"file":"DosiFileText"},
           "dosi.file.write": {"file":"DosiFileText"},
@@ -436,15 +432,8 @@
       "devices.hosts": {"deviceIds":"[string]"},
       "devices.link.offerResolved": {"deviceLabel?":"string | null","message?":"string | null","outcome":"DeviceLinkOutcome"},
       "devices.link.resolved": {"deviceLabel":"string","outcome":"DeviceLinkOutcome"},
-      "devices.link.selfResolved": {"outcome":"DeviceLinkOutcome"},
       "devices.link.snapshot": {"requests":"[DeviceLinkRequest]"},
-      "devices.list": {
-        "devices": "[DeviceEntry]",
-        "localDeviceEnrolled": "boolean",
-        "notice?": "string | null",
-        "reset?": "DeviceReset | null",
-        "selfDeviceId": "string"
-      },
+      "devices.list": {"devices":"[DeviceEntry]","reset?":"DeviceReset | null"},
       "document.closed": {"pipe":"string"},
       "document.frame": {"data":"string","more":"boolean","pipe":"string","sequence":"u64"},
       "document.lost": {"message?":"string | null","pipe":"string"},
@@ -510,9 +499,25 @@
   "everyCommand": {"accountEpoch":"u64","accountUserId":"string | null","computer?":"string | null"},
   "everyEvent": {"accountEpoch":"u64","accountUserId":"string | null"},
   "ffiAbiVersion": 19,
-  "protocolVersion": 161,
+  "protocolVersion": 162,
   "terminal": {"rawInputMaxBytes":1048576},
   "types": {
+    "AccountDeletion": {"page?":"string | null"},
+    "AccountState": {
+      "code?": "string | null",
+      "credentialFolder?": "string | null",
+      "credentialStore?": "CredentialStore | null",
+      "deletion?": "AccountDeletion | null",
+      "deviceId?": "string | null",
+      "displayName?": "string | null",
+      "done": "u8",
+      "message?": "string | null",
+      "page?": "string | null",
+      "qr?": "[string] | null",
+      "reset?": "DeviceReset | null",
+      "step": "AccountStep"
+    },
+    "AccountStep": "'restoring' | 'signedOut' | 'opening' | 'browser' | 'finishing' | 'choosing' | 'asking' | 'showingCode' | 'joining' | 'recovering' | 'startingFresh' | 'waiting' | 'ready'",
     "AccountUsage": {"account":"string","agent":"Agent","limits":"[UsageLimit]","readAtMs":"u64"},
     "Action": {
       "by type": {
@@ -661,8 +666,6 @@
         "terminal": {}
       }
     },
-    "AuthRequiredReason": "'signedOut' | 'expired' | 'cancelled' | 'accountDeleted' | 'accountBanned'",
-    "AuthRestoringReason": "'offline' | 'unavailable' | 'updateRequired' | 'unreadable'",
     "Away": "'asleep' | 'offline'",
     "Befriended": "'accepted' | 'requested'",
     "BlockedEntry": {"displayName":"string","handle":"string","userId":"string"},
@@ -1043,7 +1046,7 @@
     "DeviceEntry": {"certIssuedAtMs":"i64","deviceId":"string","label":"string","recoveryKey":"boolean"},
     "DeviceLinkOutcome": "'approved' | 'cancelled' | 'expired'",
     "DeviceLinkRequest": {"deviceLabel":"string","requestId":"string"},
-    "DeviceReset": {"deviceLabel":"string","readyAtMs":"i64","resetId":"string","thisDevice":"boolean"},
+    "DeviceReset": {"deviceLabel":"string","ready":"boolean","readyAtMs":"i64","resetId":"string"},
     "Direction": "'up' | 'down' | 'left' | 'right'",
     "DocumentView": "'docx' | 'xlsx' | 'pptx' | 'pdf' | 'text'",
     "DosiAction": "'look' | 'read' | 'type' | 'press' | 'start' | 'interrupt' | 'close' | 'show' | 'wait' | 'post' | 'run' | 'write' | 'edit' | 'search' | 'fetch' | 'plan' | 'delegate' | 'other'",

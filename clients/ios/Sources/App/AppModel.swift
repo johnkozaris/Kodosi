@@ -242,18 +242,14 @@ final class AppModel: AppCore {
         visits.reportVisible()
     }
 
-    override func authChanged(_ event: RuntimeEvent, from _: SignInStage) {
-        switch event.type {
-        case "auth.ready":
-            checkDosiTalkAccess()
-            resolveShares()
-        case "auth.required":
+    override func signInChanged(from _: AccountState) {
+        if account.state.step == .signedOut {
             push.opened = nil
             endDosiTalk()
-            resolveShares()
-        default:
-            break
+        } else {
+            checkDosiTalkAccess()
         }
+        resolveShares()
     }
 
     override func dispatch(_ event: RuntimeEvent) throws {
@@ -312,7 +308,7 @@ final class AppModel: AppCore {
 
     private func joinOpened() {
         guard let code = openedJoin else { return }
-        if account.joinDevice(scanned: code) || account.stage == .signedIn {
+        if account.joinDevice(scanned: code) || account.isReady {
             openedJoin = nil
         }
     }

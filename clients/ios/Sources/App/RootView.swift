@@ -24,12 +24,10 @@ struct RootView: View {
         case .ready:
             if model.account.isReady {
                 .main
-            } else if model.account.restoringNote != nil {
-                .restoring
-            } else if model.account.needsOnboarding {
+            } else if model.account.state.step != .restoring {
                 .onboarding
             } else {
-                .launching
+                model.account.state.message == nil ? .launching : .restoring
             }
         }
     }
@@ -149,7 +147,7 @@ struct RestoringView: View {
     @Environment(\.theme) private var theme
 
     private var updates: Bool {
-        model.account.restoring == "updateRequired"
+        model.updateRequired
     }
 
     var body: some View {
@@ -163,7 +161,7 @@ struct RestoringView: View {
                 Text("Signing in again")
                     .appTextStyle(.title)
                     .foregroundStyle(theme.colors.ink)
-                Text(verbatim: model.account.restoringNote ?? "")
+                Text(verbatim: model.account.state.message ?? "")
                     .appTextStyle(.body)
                     .foregroundStyle(theme.colors.inkMuted)
                     .multilineTextAlignment(.center)

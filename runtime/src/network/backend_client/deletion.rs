@@ -1,7 +1,7 @@
 //! Deleting the account, on the page of the sign-in service when it has one.
 
-use super::{sign_in::signed_out, *};
-use crate::protocol::AuthRequiredReason;
+use super::*;
+use crate::network::AccountNews;
 
 #[cfg(not(test))]
 const DELETION_POLL: Duration = Duration::from_secs(3);
@@ -18,15 +18,12 @@ impl BackendClient {
                 .person()
                 .tell(Method::DELETE, "api/me", Value::Null)
                 .await?;
-            self.forget_deleted_account().await?;
-            return Ok(signed_out(AuthRequiredReason::AccountDeleted).into());
+            credentials.account.pass.end(Over::Deleted);
+            return Ok(().into());
         };
         let page = self.deletion_page(page)?;
         self.watch_deletion(credentials, request.to_owned());
-        Ok(Done::later(EventBody::AuthDeletionPending {
-            request_id: request.to_owned(),
-            confirmation_uri: page,
-        }))
+        Ok(Done::later(AccountNews::DeletionPage(page)))
     }
 
     fn deletion_page(&self, page: &str) -> Result<String> {
@@ -56,6 +53,9 @@ impl BackendClient {
                     .await
                     .is_none()
                 {
+                    if account.pass.over() == Some(Over::Deleted) {
+                        break Ok(());
+                    }
                     break Err(text!(
                         "The account changed before you confirmed the deletion."
                     ));
@@ -89,28 +89,12 @@ impl BackendClient {
         });
     }
 
-    /// Whether the account is gone. Then this device signs out.
-    async fn deleted(&self) -> Result<bool> {
+    /// Whether the account is gone. Then this sign-in is over.
+    pub(super) async fn deleted(&self) -> Result<bool> {
         match self.credentials()?.person().get::<Value>("api/me").await {
             Ok(_) => Ok(false),
-            Err(Error::AccountDeleted) => {
-                self.sign_in_kept(Err(Error::AccountDeleted)).await?;
-                Ok(true)
-            }
+            Err(Error::AccountDeleted) => Ok(true),
             Err(error) => Err(error),
         }
-    }
-
-    pub(super) async fn deletion_confirmed(&self) -> bool {
-        let Ok(credentials) = self.credentials() else {
-            return false;
-        };
-        if credentials.account.state().deletion.is_none() {
-            return false;
-        }
-        matches!(
-            credentials.person().get::<Value>("api/me").await,
-            Err(Error::AccountDeleted)
-        )
     }
 }

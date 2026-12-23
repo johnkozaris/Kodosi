@@ -5,6 +5,8 @@ use serde::Deserialize;
 use super::*;
 use crate::{
     identity::{ML_DSA_65_PUBLIC_KEY_LEN, pins::decode},
+    names,
+    network::AccountNews,
     protocol::{DeviceEntry, DeviceLinkRequest, DeviceReset},
 };
 
@@ -26,8 +28,7 @@ struct PendingReset {
 
 impl BackendClient {
     pub(super) async fn enrollment_events(&self) -> Result<Vec<NetworkEvent>> {
-        let credentials = self.credentials()?;
-        let mut events = vec![self.ready_event(&credentials.identity()).into()];
+        let mut events = vec![AccountNews::Changed.into()];
         events.extend(self.device_events().await?);
         Ok(events)
     }
@@ -35,7 +36,8 @@ impl BackendClient {
     pub(super) async fn device_events(&self) -> Result<Vec<NetworkEvent>> {
         let credentials = self.credentials()?;
         self.settle_offer(&credentials).await;
-        let devices = if self.pins()?.contains(&credentials.user_id) {
+        let own = &credentials.keys.device_id;
+        let mut devices = if self.pins()?.contains(&credentials.user_id) {
             match self
                 .fetch_identity(&credentials, &credentials.user_id)
                 .await
@@ -66,20 +68,31 @@ impl BackendClient {
         } else {
             Vec::new()
         };
+        // This device first, then the others by name, and the recovery key at the end.
+        devices.sort_by(|left, right| {
+            let place = |device: &DeviceEntry| (device.recovery_key, device.device_id != *own);
+            place(left)
+                .cmp(&place(right))
+                .then_with(|| names::in_order(&left.label, &right.label))
+                .then_with(|| left.device_id.cmp(&right.device_id))
+        });
         let reset = self.pending_reset(&credentials).await?;
-        let list = EventBody::DevicesList {
-            self_device_id: credentials.keys.device_id.clone(),
-            local_device_enrolled: credentials.enrolled,
-            notice: credentials.notice.clone(),
-            devices,
-            reset: reset.map(|reset| DeviceReset {
-                reset_id: reset.request_id,
-                device_label: reset.device_label,
-                this_device: reset.device_id == credentials.keys.device_id,
-                ready_at_ms: reset.ready_at_ms,
-            }),
-        };
-        let mut result = vec![list.into()];
+        let here = reset.as_ref().is_some_and(|reset| reset.device_id == *own);
+        let reset = reset.map(|reset| DeviceReset {
+            reset_id: reset.request_id,
+            device_label: reset.device_label,
+            ready_at_ms: reset.ready_at_ms,
+            ready: reset.ready,
+        });
+        let (own, others) = if here { (reset, None) } else { (None, reset) };
+        let mut result = vec![
+            AccountNews::Reset(own).into(),
+            EventBody::DevicesList {
+                devices,
+                reset: others,
+            }
+            .into(),
+        ];
         if credentials.enrolled {
             let requests = self
                 .link_requests(&credentials)

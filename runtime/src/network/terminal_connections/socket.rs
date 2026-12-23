@@ -6,7 +6,10 @@ use tokio_tungstenite::{
     tungstenite::{client::IntoClientRequest as _, protocol::WebSocketConfig},
 };
 
+use zeroize::Zeroizing;
+
 use super::*;
+use crate::network::http::{Http, refusal};
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
@@ -33,47 +36,8 @@ async fn admitted(
     credentials: &Credentials,
     device_session: &str,
 ) -> Result<Option<Socket>> {
-    let url = credentials.http.websocket_url("ws/device")?;
-    let mut request = url
-        .as_str()
-        .into_client_request()
-        .map_err(|_| invalid("Invalid terminal connection service address."))?;
-    request.headers_mut().insert(
-        "Authorization",
-        format!("Bearer {}", credentials.token.as_str())
-            .parse()
-            .map_err(|_| invalid("Invalid access token."))?,
-    );
-    let settings = WebSocketConfig::default()
-        .max_message_size(Some(MESSAGE_LIMIT))
-        .max_frame_size(Some(MESSAGE_LIMIT));
-    let (mut socket, _) = tokio::time::timeout(
-        Duration::from_secs(10),
-        tokio_tungstenite::connect_async_tls_with_config(
-            request,
-            Some(settings),
-            true,
-            Some(Connector::Rustls(Arc::clone(
-                &credentials.http.websocket_tls,
-            ))),
-        ),
-    )
-    .await
-    .map_err(|_| Error::Text(text!("The connection to the session timed out.")))?
-    .map_err(|error| {
-        if let tokio_tungstenite::tungstenite::Error::Http(response) = &error
-            && response.status().as_u16() == 423
-        {
-            return Error::AccountBanned;
-        }
-        if CONNECTION_FAILURE
-            .lock()
-            .is_ok_and(|mut failure| failure.new_failure(&error))
-        {
-            tracing::warn!(%error, "terminal connection failed");
-        }
-        Error::Text(text!("Kodosi could not reach the connection service."))
-    })?;
+    let pass = &credentials.account.pass;
+    let mut socket = pass.show(|token| open(&credentials.http, token)).await?;
     if let Ok(mut failure) = CONNECTION_FAILURE.lock() {
         failure.worked();
     }
@@ -102,6 +66,44 @@ async fn admitted(
             "The connection service did not admit this device."
         ))),
     }
+}
+
+async fn open(http: &Http, token: Zeroizing<String>) -> Result<Socket> {
+    let mut request = http
+        .websocket_url("ws/device")?
+        .as_str()
+        .into_client_request()
+        .map_err(|_| invalid("Invalid terminal connection service address."))?;
+    request.headers_mut().insert(
+        "Authorization",
+        format!("Bearer {}", token.as_str())
+            .parse()
+            .map_err(|_| invalid("Invalid access token."))?,
+    );
+    let settings = WebSocketConfig::default()
+        .max_message_size(Some(MESSAGE_LIMIT))
+        .max_frame_size(Some(MESSAGE_LIMIT));
+    let tls = Connector::Rustls(Arc::clone(&http.websocket_tls));
+    let opening =
+        tokio_tungstenite::connect_async_tls_with_config(request, Some(settings), true, Some(tls));
+    let opened = tokio::time::timeout(Duration::from_secs(10), opening)
+        .await
+        .map_err(|_| Error::Text(text!("The connection to the session timed out.")))?;
+    let (socket, _) = opened.map_err(|error| {
+        if let tokio_tungstenite::tungstenite::Error::Http(response) = &error
+            && let Some(refusal) = refusal(response.status().as_u16())
+        {
+            return refusal;
+        }
+        if CONNECTION_FAILURE
+            .lock()
+            .is_ok_and(|mut failure| failure.new_failure(&error))
+        {
+            tracing::warn!(%error, "terminal connection failed");
+        }
+        Error::Text(text!("Kodosi could not reach the connection service."))
+    })?;
+    Ok(socket)
 }
 
 fn relay(ready: &Value) -> Option<String> {

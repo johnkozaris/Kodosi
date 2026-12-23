@@ -8,10 +8,7 @@
     <string name="agent_opencode" translatable="false">OpenCode</string>
     <string name="agent_antigravity" translatable="false">Antigravity CLI</string>
     <string name="account_changed">Your account changed before that finished.</string>
-    <string name="account_deleted">Your Kodosi account is deleted.</string>
     <string name="account_restore_offline">Kodosi cannot connect. Check your connection and try again.</string>
-    <string name="account_restore_unavailable">Kodosi cannot restore your sign-in right now. Try again.</string>
-    <string name="account_restore_unreadable">Kodosi could not read your saved sign-in.</string>
     <string name="account_restore_update_required">Update Kodosi to connect.</string>
     <string name="agent_shell">Shell</string>
     <string name="approval_instructions">On a device you already use, open Settings and choose Add a device. Then scan this code, or enter it.</string>
@@ -50,7 +47,6 @@
     <string name="nothing_matches">Nothing matches.</string>
     <string name="offline">Offline</string>
     <string name="opening_sign_in">Opening sign-in</string>
-    <string name="other_account">Kodosi got an answer for a different account.</string>
     <string name="outcome_unknown">Kodosi cannot tell if that worked. Check before you try again.</string>
     <string name="reconnecting">Reconnecting</string>
     <string name="recovery_key">Recovery key</string>
@@ -69,12 +65,12 @@
     <string name="sign_hand">Needs your approval</string>
     <string name="sign_in">Sign in</string>
     <string name="sign_in_again">Sign in again</string>
-    <string name="sign_in_ended">Your sign-in has ended. Sign in again.</string>
     <string name="sign_in_page_failed">Kodosi could not open the sign-in page.</string>
     <string name="sign_key">Needs you to sign in</string>
     <string name="sign_question">Needs your answer</string>
     <string name="signing_in">Signing in</string>
     <string name="start_fresh">Start fresh</string>
+    <string name="do_not_start_fresh">Do not start fresh</string>
     <string name="start_fresh_message">Your other devices lose access until you approve them again from this phone. Friends confirm your identity again, and you make your projects again. If you have a recovery key, cancel and use it: you keep your friends and projects.</string>
     <string name="start_fresh_title">Start fresh on this phone?</string>
     <string name="starting_fresh">Starting fresh</string>

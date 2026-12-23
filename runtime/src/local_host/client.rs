@@ -220,7 +220,7 @@ pub async fn connect_or_start(root: &Path, kind: ClientKind) -> Result<Client> {
         return Ok(client);
     }
     let deadline = tokio::time::Instant::now() + ACCOUNT_TIMEOUT;
-    while finalizing(&client.initial_events) {
+    while signs_in(&client.initial_events) {
         let Ok(frame) = tokio::time::timeout_at(deadline, client.next()).await else {
             break;
         };
@@ -239,16 +239,12 @@ fn account_changed(events: &[Value]) -> bool {
         != events.last().map(|event| &event["accountEpoch"])
 }
 
-fn finalizing(events: &[Value]) -> bool {
-    events
+/// Whether Kodosi signs in with what it saved, and waits for nothing yet.
+fn signs_in(events: &[Value]) -> bool {
+    let account = events
         .iter()
-        .rev()
-        .find_map(|event| match event["type"].as_str() {
-            Some("auth.finalizing") => Some(true),
-            Some("auth.ready" | "auth.required" | "auth.restoring") => Some(false),
-            _ => None,
-        })
-        == Some(true)
+        .rfind(|event| event["type"] == "account.state");
+    account.is_some_and(|state| state["step"] == "restoring" && state["message"].is_null())
 }
 
 async fn connect_past_stopping_host(root: &Path, kind: ClientKind) -> Result<Client> {

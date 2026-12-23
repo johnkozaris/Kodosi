@@ -18,7 +18,7 @@ ApplicationWindow {
         ? qsTr("Kodosi was updated. Stop the kodosi host command, then restart Kodosi.")
         : qsTr("Kodosi was updated. Restart it to use the new version.")
     readonly property bool drawsTitleBar: Qt.platform.os === "windows"
-    readonly property bool accountReady: Models.Account.signedIn && Models.Devices.localDeviceEnrolled
+    readonly property bool accountReady: Models.Account.ready
     readonly property string deviceNotice: {
         if (!Models.Account.signedIn
             || (Models.DesktopState.activeView === Models.DesktopState.Settings
@@ -35,7 +35,7 @@ ApplicationWindow {
         }
         if (Models.Devices.approvalNoticeDismissed)
             return "";
-        return Models.Devices.approvalCode.length > 0
+        return Models.Account.step === "showingCode"
             ? qsTr("This computer waits for approval from another of your devices.")
             : qsTr("This computer needs approval before it can share.");
     }
@@ -410,7 +410,7 @@ ApplicationWindow {
                     sign: Models.Sessions.signNamed("hand")
                     text: window.deviceNotice
                     actionText: window.accountReady ? (Models.Devices.waitingReset.resetId !== undefined ? qsTr("Review…") : qsTr("Approve…"))
-                        : Models.Devices.approvalCode.length > 0 ? qsTr("Show code") : qsTr("Open Settings")
+                        : Models.Account.step === "showingCode" ? qsTr("Show code") : qsTr("Open Settings")
                     onActionClicked: Models.DesktopState.showSettings(Models.DesktopState.Account, window.accountReady)
                     onDismissed: {
                         if (window.accountReady)

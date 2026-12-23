@@ -10,9 +10,13 @@ use serde_json::Value;
 use tokio::sync::oneshot;
 use uuid::Uuid;
 
-use crate::{EventBody, protocol::Reply};
 #[cfg(feature = "host")]
-use crate::{terminal::Resize, text::Text};
+use crate::terminal::Resize;
+use crate::{
+    EventBody,
+    protocol::{DeviceReset, Reply},
+    text::Text,
+};
 
 mod backend_client;
 pub(crate) mod crypto;
@@ -33,8 +37,8 @@ pub(crate) use backend_client::BackendClient;
 pub(crate) use backend_client::device_label;
 pub(crate) use backend_client::host_label;
 pub(crate) use backend_client::{
-    DELETION_LIFE, Marked, NoteWrite, NotesPage, ProjectMember, SIGN_IN_LIFE, SavedSignIn, SignIn,
-    shareable,
+    DELETION_LIFE, Marked, NoteWrite, NotesPage, Over, ProjectMember, SIGN_IN_LIFE, SavedSignIn,
+    SignIn, Waits, shareable,
 };
 pub use error::Error;
 pub(crate) use error::{Result, invalid, unconfirmed, untrusted};
@@ -75,6 +79,7 @@ pub(crate) struct BackendEvent {
 pub(crate) enum NetworkEvent {
     /// The apps get it as it is.
     App(EventBody),
+    Account(AccountNews),
     /// The projects, and which of them the server marks as unread.
     Projects {
         list: EventBody,
@@ -96,6 +101,37 @@ pub(crate) enum NetworkEvent {
 impl From<EventBody> for NetworkEvent {
     fn from(event: EventBody) -> Self {
         Self::App(event)
+    }
+}
+
+/// What happened to the sign-in of this device.
+#[derive(Debug, Clone)]
+pub(crate) enum AccountNews {
+    /// Another person or nobody is signed in, a saved sign-in waits for something else, or the
+    /// trust in this device changed.
+    Changed,
+    /// The page that signs the person in, with the code that they type there if it asks for one.
+    Page {
+        address: String,
+        code: Option<String>,
+    },
+    Finishing,
+    /// This device waits until it may start fresh, or it does not.
+    Reset(Option<DeviceReset>),
+    /// The code that another device has to take, as text and for a camera.
+    LinkCode {
+        code: String,
+        qr: Vec<String>,
+    },
+    /// The other device did not approve this one, with the reason if the person can use it.
+    LinkEnded(Option<Text>),
+    /// The page where the person confirms that the account goes.
+    DeletionPage(String),
+}
+
+impl From<AccountNews> for NetworkEvent {
+    fn from(news: AccountNews) -> Self {
+        Self::Account(news)
     }
 }
 

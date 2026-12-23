@@ -5,90 +5,8 @@ use uuid::Uuid;
 use super::{Remotes, Runtime, Scope, backend::Publications, dosi, lists, speech, unread};
 use crate::{
     Error, EventBody, Result,
-    protocol::{AuthRequiredReason, AuthRestoringReason},
+    network::{SavedSignIn, Waits},
 };
-
-/// What the sign-in is at, as the apps hear it.
-pub(super) struct SignIn {
-    /// The name that others see, once the account is ready.
-    person: Option<String>,
-    starting: bool,
-    /// A command signs in or out now.
-    changing: bool,
-    /// What it waits for, until the account is ready or signed out.
-    waits: Option<EventBody>,
-}
-
-impl SignIn {
-    pub(super) const fn starting() -> Self {
-        Self {
-            person: None,
-            starting: true,
-            changing: false,
-            waits: None,
-        }
-    }
-
-    pub(super) const fn started(&mut self) {
-        self.starting = false;
-    }
-
-    #[cfg(test)]
-    pub(super) fn of(person: &str) -> Self {
-        Self {
-            person: Some(person.to_owned()),
-            starting: false,
-            ..Self::starting()
-        }
-    }
-
-    pub(super) fn person(&self) -> Option<&str> {
-        self.person.as_deref()
-    }
-
-    pub(super) fn shown_name(&self) -> String {
-        self.person().unwrap_or("Someone").to_owned()
-    }
-
-    pub(super) fn begins_change(&mut self) -> Result<()> {
-        if std::mem::replace(&mut self.changing, true) {
-            return Err(Error::Busy);
-        }
-        Ok(())
-    }
-
-    pub(super) const fn change_ended(&mut self) {
-        self.changing = false;
-    }
-
-    /// Whether it waited for something until now.
-    pub(super) fn waits_no_more(&mut self) -> bool {
-        self.waits.take().is_some()
-    }
-
-    pub(super) fn hear(&mut self, event: &EventBody) {
-        match event {
-            EventBody::AuthFinalizing {} | EventBody::AuthRestoring { .. } => {
-                self.waits = Some(event.clone());
-            }
-            EventBody::AuthRequired {
-                reason: AuthRequiredReason::AccountBanned,
-            } => {
-                self.waits = Some(event.clone());
-                self.person = None;
-            }
-            EventBody::AuthRequired { .. } => {
-                self.waits = None;
-                self.person = None;
-            }
-            EventBody::AuthReady { display_name, .. } => {
-                self.waits = None;
-                self.person.clone_from(display_name);
-            }
-            _ => {}
-        }
-    }
-}
 
 impl Runtime {
     pub(super) fn synchronize_account(&mut self) -> Result<()> {
@@ -121,16 +39,17 @@ impl Runtime {
         self.projects.forget_account();
         self.attention.forget_account();
         self.unread = unread::UnreadMarks::default();
-        self.sign_in.waits_no_more();
+        self.sign_in.account_changed();
         self.forget_approvals();
         self.publications = Publications::default();
         self.account_comes_here();
-        self.emit(self.auth_event());
+        self.tell_account();
         self.emit(self.speech.state());
         self.publish_catalog();
         self.publish_power();
         self.dosi_account(true);
         self.notes_account();
+        self.notes_orphan();
         Ok(())
     }
 
@@ -141,23 +60,6 @@ impl Runtime {
         Some((Uuid::parse_str(&identity.user_id).ok()?, identity.device_id))
     }
 
-    pub(super) fn auth_event(&self) -> EventBody {
-        if let Some(event) = &self.sign_in.waits {
-            return event.clone();
-        }
-        match self.network.identity() {
-            Some(identity) if self.scope.user.as_ref() == Some(&identity.user_id) => {
-                self.network.ready_event(&identity)
-            }
-            None if !self.sign_in.starting => {
-                let reason = AuthRequiredReason::SignedOut;
-                let restoring = self.network.restoring_event();
-                restoring.unwrap_or(EventBody::AuthRequired { reason })
-            }
-            _ => EventBody::AuthFinalizing {},
-        }
-    }
-
     pub(super) const fn connection_event(&self) -> EventBody {
         EventBody::Connection {
             online: self.online,
@@ -166,11 +68,8 @@ impl Runtime {
 
     pub(super) fn publish_connection(&mut self) {
         let restoring = matches!(
-            self.sign_in.waits,
-            Some(EventBody::AuthRestoring {
-                reason: AuthRestoringReason::Offline | AuthRestoringReason::Unavailable,
-                ..
-            })
+            self.network.saved_sign_in(),
+            SavedSignIn::Waits(Some(Waits::Offline | Waits::Server))
         );
         let online = !restoring
             && self

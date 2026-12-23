@@ -35,26 +35,6 @@
         <translation>Έχετε συνδεθεί</translation>
     </message>
     <message>
-        <source>Kodosi signs you in when it reaches the server.</source>
-        <translation>Το Kodosi σας συνδέει μόλις επικοινωνήσει με τον διακομιστή.</translation>
-    </message>
-    <message>
-        <source>Update Kodosi to sign in.</source>
-        <translation>Ενημερώστε το Kodosi για να συνδεθείτε.</translation>
-    </message>
-    <message>
-        <source>The Kodosi server does not answer. Kodosi tries again.</source>
-        <translation>Ο διακομιστής του Kodosi δεν απαντά. Το Kodosi θα δοκιμάσει ξανά.</translation>
-    </message>
-    <message>
-        <source>Unlock the keychain. Kodosi tries again.</source>
-        <translation>Ξεκλειδώστε την κλειδοθήκη. Το Kodosi θα δοκιμάσει ξανά.</translation>
-    </message>
-    <message>
-        <source>Kodosi cannot read your sign-in in %1.</source>
-        <translation>Το Kodosi δεν μπορεί να διαβάσει τη σύνδεσή σας στο %1.</translation>
-    </message>
-    <message>
         <source>Your sessions work without an account.</source>
         <translation>Οι συνεδρίες σας λειτουργούν χωρίς λογαριασμό.</translation>
     </message>
@@ -6116,18 +6096,6 @@
     <message>
         <source>This version of Kodosi is too old for the server. Update Kodosi.</source>
         <translation>Αυτή η έκδοση του Kodosi είναι πολύ παλιά για τον διακομιστή. Ενημερώστε το Kodosi.</translation>
-    </message>
-    <message>
-        <source>Your sign-in has ended. Sign in again.</source>
-        <translation>Η σύνδεσή σας έληξε. Συνδεθείτε ξανά.</translation>
-    </message>
-    <message>
-        <source>Your Kodosi account is deleted.</source>
-        <translation>Ο λογαριασμός σας στο Kodosi διαγράφηκε.</translation>
-    </message>
-    <message>
-        <source>This account is banned because it tried too many user names. Ask the operator of this Kodosi server to remove the ban.</source>
-        <translation>Αυτός ο λογαριασμός έχει ανασταλεί, επειδή δοκίμασε πάρα πολλά ονόματα χρήστη. Ζητήστε από τον διαχειριστή αυτού του διακομιστή Kodosi να άρει την αναστολή.</translation>
     </message>
 </context>
 <context>

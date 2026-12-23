@@ -241,7 +241,7 @@ mod tests {
         }
         let mut answers = answers.into_iter();
         let mut answer = |goes_in: bool| {
-            let refused = Err(text!("Its viewer left."));
+            let refused = Err(Text::plain("Its viewer left."));
             let result = if goes_in { Ok(Value::Null) } else { refused };
             answers.next().unwrap().send(result).unwrap();
         };

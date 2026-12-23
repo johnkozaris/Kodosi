@@ -245,6 +245,26 @@ public sealed class SharingTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task ASessionReturnsAfterItsComputerSignedInAgainAndIsSharedWithNobody()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var store = await TestStore.CreateAsync(postgres);
+        var owner = await store.UserAsync("owner"); var friend = await store.UserAsync("friend");
+        await store.BefriendAsync(owner, friend);
+        var id = Guid.CreateVersion7(); var incarnation = Guid.CreateVersion7();
+        Task<SessionService.SessionDto> CreateAsync(TestUser user) =>
+            store.Sessions.CreateAsync(user.User.Id, user.Approved, new(id, incarnation, "Terminal", user.Device.Id, "Host", null), ct);
+        await CreateAsync(owner);
+        await store.Sessions.ShareAsync(id, owner.User.Id, owner.Device.Id, new(incarnation, 1, [friend.User.Id]), ct);
+        await store.Sessions.EndAsync(id, owner.User.Id, owner.Device.Id, incarnation, ct);
+        Assert.Equal(409, (await Assert.ThrowsAsync<ApiException>(() => CreateAsync(friend))).Status);
+        var again = await CreateAsync(owner);
+        Assert.Empty(again.SharedWith); Assert.Equal(1, again.AuthorizationRevision);
+        Assert.Empty(await store.Sessions.ListAsync(friend.User.Id, friend.Device.Id, ct));
+        Assert.Equal(id, Assert.Single(await store.Sessions.ListAsync(owner.User.Id, owner.Device.Id, ct)).Id);
+    }
+
+    [Fact]
     public async Task SecondApprovedOwnerDeviceCanEditMetadataButNotSharingAndFriendsCannotEditEither()
     {
         await using var store = await TestStore.CreateAsync(postgres);

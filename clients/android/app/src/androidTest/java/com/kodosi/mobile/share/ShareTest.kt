@@ -14,6 +14,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.account.AccountState
 import com.kodosi.mobile.account.Device
+import com.kodosi.mobile.account.SignIn
 import com.kodosi.mobile.chat.DraftFile
 import com.kodosi.mobile.chat.DraftPicture
 import com.kodosi.mobile.dosi.DosiComputer
@@ -52,7 +53,7 @@ class ShareTest {
     private val computer = DosiComputer("chosen", "Chosen")
     private val account = AccountState(
         userId = "owner",
-        localDeviceEnrolled = true,
+        signIn = SignIn(SignIn.Step.READY, deviceId = "phone"),
         devices = listOf(Device("chosen", "Chosen"), Device("other", "Other")),
         onlineHosts = setOf("chosen", "other")
     )
@@ -96,7 +97,17 @@ class ShareTest {
             val model = AppModel(context.applicationContext as Application)
             model.commands.transport = { error("A draft must not send a command") }
             model.account.reset("owner")
-            model.account.receiveAuth(RuntimeEvent("auth.ready", "owner", 1, fields("userId" to "owner")))
+            model.account.receiveAccount(
+                RuntimeEvent(
+                    "account.state",
+                    "owner",
+                    1,
+                    fields(
+                        "step" to "ready",
+                        "deviceId" to "phone"
+                    )
+                )
+            )
             fun session(id: String, owner: Boolean) = fields(
                 "id" to id, "incarnationId" to "one", "kind" to "remote", "name" to "Sketches",
                 "program" to "codex", "isOwner" to owner, "status" to "running", "connectionState" to "connected",
@@ -154,7 +165,17 @@ class ShareTest {
             val model = AppModel(context.applicationContext as Application)
             model.commands.transport = { error("Opening a draft cannot submit the note") }
             model.account.reset("owner")
-            model.account.receiveAuth(RuntimeEvent("auth.ready", "owner", 1, fields("userId" to "owner")))
+            model.account.receiveAccount(
+                RuntimeEvent(
+                    "account.state",
+                    "owner",
+                    1,
+                    fields(
+                        "step" to "ready",
+                        "deviceId" to "phone"
+                    )
+                )
+            )
             val session = fields(
                 "id" to "fresh", "incarnationId" to "one", "kind" to "remote", "name" to "New chat",
                 "program" to "codex", "isOwner" to true, "status" to "running", "connectionState" to "offline",

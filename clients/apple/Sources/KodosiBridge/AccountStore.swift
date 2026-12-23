@@ -4,11 +4,6 @@ import Observation
 @MainActor
 @Observable
 public final class AccountStore {
-    public enum Deletion: Equatable, Sendable {
-        case requested
-        case confirming(URL?)
-    }
-
     /// The approval of another device by the code that it shows.
     public enum Approval: Equatable, Sendable {
         case checking(code: String)
@@ -34,32 +29,21 @@ public final class AccountStore {
     }
 
     public private(set) var userId: String?
-    public private(set) var displayName: String?
-    public private(set) var authResolved = false
-    public private(set) var localDeviceEnrolled = false
-    public private(set) var selfDeviceId: String?
-    public private(set) var stage: SignInStage = .idle
+    /// The sign-in of this device. Nothing here changes it but the runtime.
+    public private(set) var state = AccountState()
+    /// The runtime said how it is.
+    public private(set) var heard = false
     public private(set) var devices: [MyDeviceEntry] = []
     public private(set) var onlineHosts: Set<String> = []
     public private(set) var deviceRequests: [DeviceLinkRequest] = []
-    public private(set) var pendingReset: DeviceReset?
+    /// Another device that wants to start fresh.
+    public private(set) var otherDeviceReset: DeviceReset?
     public private(set) var approval: Approval?
     public private(set) var offer: Offer?
     public private(set) var creatingRecoveryKey = false
     public private(set) var newRecoveryKey: String?
-    public private(set) var deletion: Deletion?
-    public private(set) var deletionPage: URL?
-    public private(set) var signInPage: URL?
-    public private(set) var restoring: String?
-    public private(set) var credentialStore: String?
-    public private(set) var credentialFolder: String?
     public private(set) var online = true
 
-    /// Whether the person sees the sign-in with its failures, which else come as a notice.
-    @ObservationIgnored public var showsSignIn: () -> Bool = { false }
-    /// The sign-in, or the way to trust this device, that the person started last. An answer for an earlier one comes too late.
-    @ObservationIgnored private var attempt: UUID?
-    @ObservationIgnored private var deletionAttempt: UUID?
     @ObservationIgnored private let commands: CommandSink
     @ObservationIgnored private let browser: String
 
@@ -69,41 +53,31 @@ public final class AccountStore {
     }
 
     public var isReady: Bool {
-        userId != nil && localDeviceEnrolled
+        state.step == .ready
     }
 
-    public var needsOnboarding: Bool {
-        authResolved && !isReady
-    }
-
+    /// Kodosi signs in by itself, or finishes what the person did on the page.
     public var signingIn: Bool {
-        stage == .finalizing || restoring != nil
+        state.step == .restoring || state.step == .finishing
     }
 
-    public var restoringNote: String? {
-        switch restoring {
-        case "offline": String(localized: "Kodosi signs you in when it reaches the server.", bundle: .module)
-        case "updateRequired": String(localized: "Update Kodosi to sign in.", bundle: .module)
-        case "unavailable": String(localized: "The Kodosi server does not answer. Kodosi tries again.", bundle: .module)
-        case "unreadable":
-            String(localized: "Kodosi cannot open the Keychain, where it keeps your sign-in. Kodosi tries again.", bundle: .module)
-        default: nil
-        }
+    public var selfDeviceId: String? {
+        state.deviceId
+    }
+
+    /// The page that signs the person in. One that asks for a code belongs to the kodosi command.
+    public var signInPage: URL? {
+        state.code == nil ? state.page.flatMap(ExternalAuthURL.parse) : nil
+    }
+
+    /// The page where the person confirms that the account goes.
+    public var deletionPage: URL? {
+        state.deletion?.page.flatMap(ExternalAuthURL.parse)
     }
 
     public var selfName: String {
-        let name = displayName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let name = state.displayName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return name.isEmpty ? String(localized: "You", bundle: .module) : name
-    }
-
-    public var orderedDevices: [MyDeviceEntry] {
-        devices.filter { $0.deviceId == selfDeviceId }
-            + devices.filter { $0.deviceId != selfDeviceId && !$0.recoveryKey }
-            + devices.filter(\.recoveryKey)
-    }
-
-    public var otherDeviceReset: DeviceReset? {
-        pendingReset.flatMap { $0.thisDevice ? nil : $0 }
     }
 
     public var hasRecoveryKey: Bool {
@@ -112,7 +86,6 @@ public final class AccountStore {
 
     public var computers: [MyDeviceEntry] {
         devices.filter { onlineHosts.contains($0.deviceId) && $0.deviceId != selfDeviceId && !$0.recoveryKey }
-            .sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
     }
 
     /// The device that waits for the person to say yes.
@@ -135,7 +108,7 @@ public final class AccountStore {
     }
 
     public func canRemove(_ device: MyDeviceEntry) -> Bool {
-        localDeviceEnrolled && device.deviceId != selfDeviceId
+        isReady && device.deviceId != selfDeviceId
     }
 
     public func deletionSummary(projects: [ProjectEntry], terminals: String) -> String {
@@ -149,65 +122,38 @@ public final class AccountStore {
         return parts.joined(separator: "\n\n")
     }
 
+    /// A new runtime says where the sign-in is.
+    public func forgetSignIn() {
+        state = AccountState()
+        heard = false
+    }
+
+    /// Forgets what belonged to the account before. Where the sign-in is comes whole with each event.
     public func reset(userId: String?) {
         self.userId = userId
-        displayName = nil
-        authResolved = false
-        localDeviceEnrolled = false
-        selfDeviceId = nil
         devices = []
         onlineHosts = []
         deviceRequests = []
-        pendingReset = nil
+        otherDeviceReset = nil
         approval = nil
         offer = nil
         creatingRecoveryKey = false
         newRecoveryKey = nil
-        endDeletion()
-        signInPage = nil
-        restoring = nil
-        credentialStore = nil
-        credentialFolder = nil
         online = true
-        if !stage.isPending {
-            stage = .idle
-        } else if case .trustingDevice = stage {
-            attempt = nil
-        }
     }
 
-    public func receiveAuth(_ event: RuntimeEvent) throws {
-        if event.type != "auth.restoring", event.type != "auth.deletionPending" {
-            restoring = nil
-        }
-        switch event.type {
-        case "auth.ready": try receiveReady(event)
-        case "auth.required": receiveRequired(event)
-        case "auth.restoring":
-            restoring = event.string("reason")
-            receivePlace(event)
-            if stage == .finalizing {
-                stage = .idle
-            }
-        case "auth.browser":
-            let url = event.string("url").flatMap(ExternalAuthURL.parse)
-            stage = .awaitingBrowser(url)
-            signInPage = url
-        case "auth.finalizing":
-            stage = .finalizing
-            signInPage = nil
-        case "auth.deletionPending":
-            let page = event.string("confirmationUri").flatMap(ExternalAuthURL.parse)
-            deletion = .confirming(page)
-            deletionPage = page
-        default:
-            break
+    public func receiveAccount(_ event: RuntimeEvent) throws {
+        if event.type == "account.state" {
+            state = try JSONValue.object(event.payload).decode(as: AccountState.self)
+            heard = true
         }
     }
 
     public func receiveDevices(_ event: RuntimeEvent) throws {
         switch event.type {
-        case "devices.list": try receiveList(event)
+        case "devices.list":
+            devices = try event.value("devices")
+            otherDeviceReset = try event.payload["reset"].map { try $0.decode(as: DeviceReset?.self) } ?? nil
         case "devices.link.snapshot":
             deviceRequests = try event.value("requests")
         case "devices.hosts":
@@ -219,11 +165,6 @@ public final class AccountStore {
             } else {
                 offer = event.string("message").map(Offer.failed) ?? .ended
             }
-        case "devices.link.selfResolved":
-            if case .trustingDevice = stage, event.string("outcome") != "approved" {
-                stage = .trustingDevice(.choose)
-            }
-            commands.perform("devices.refresh")
         case "devices.link.resolved":
             commands.perform("devices.refresh")
         default:
@@ -231,171 +172,49 @@ public final class AccountStore {
         }
     }
 
-    private func receiveList(_ event: RuntimeEvent) throws {
-        selfDeviceId = event.string("selfDeviceId")
-        localDeviceEnrolled = try event.value("localDeviceEnrolled")
-        devices = try event.value("devices")
-        pendingReset = try event.payload["reset"].map { try $0.decode(as: DeviceReset?.self) } ?? nil
-        guard case let .trustingDevice(trust) = stage else { return }
-        if localDeviceEnrolled {
-            stage = .signedIn
-        } else if let reset = pendingReset, reset.thisDevice {
-            switch trust {
-            case .choose, .resetting, .waiting: stage = .trustingDevice(.waiting(reset.readyAt))
-            case .requesting, .pendingApproval, .joining, .recovering, .failed: break
-            }
-        } else if case .waiting = trust {
-            stage = .trustingDevice(.choose)
-        }
-    }
-
     private static func rows(of event: RuntimeEvent) -> [String] {
         (try? event.value("qr", as: [String].self)) ?? []
     }
 
-    private func receiveReady(_ event: RuntimeEvent) throws {
-        guard event.string("userId") == userId else {
-            throw RuntimeError.invalidResponse(String(localized: "Kodosi got an answer for a different account.", bundle: .module))
-        }
-        authResolved = true
-        signInPage = nil
-        receivePlace(event)
-        if let name = event.string("displayName") {
-            displayName = name
-        }
-        localDeviceEnrolled = event.payload["enrolled"] != false
-        if localDeviceEnrolled {
-            stage = .signedIn
-        } else if case .trustingDevice = stage {
-        } else {
-            stage = .trustingDevice(.choose)
-        }
+    /// Asks for something that shows by the state of the sign-in, also when it does not work.
+    private func go(_ type: String, _ fields: JSONValue = [:]) {
+        commands.request(type, fields) { _ in }
     }
 
-    private func receivePlace(_ event: RuntimeEvent) {
-        credentialStore = event.string("credentialStore")
-        credentialFolder = event.string("credentialFolder")
+    public func signIn() {
+        guard !state.isUnderWay, !isReady else { return }
+        restartSignIn()
     }
 
-    private func receiveRequired(_ event: RuntimeEvent) {
-        authResolved = true
-        credentialStore = nil
-        credentialFolder = nil
-        endDeletion()
-        signInPage = nil
-        if case .failed = stage {} else {
-            stage = .idle
-        }
-        switch event.string("reason") {
-        case "expired": commands.onFailure(String(localized: "Your sign-in has ended. Sign in again.", bundle: .module))
-        case "accountDeleted": commands.onFailure(String(localized: "Your Kodosi account is deleted.", bundle: .module))
-        case "accountBanned":
-            commands.onFailure(String(
-                localized: "This account is banned because it tried too many user names. Ask the operator of this Kodosi server to remove the ban.",
-                bundle: .module,
-            ))
+    public func restartSignIn() {
+        go("auth.login.start", ["browser": .string(browser), "language": .string(AppLanguage.current)])
+    }
+
+    public func finishSignIn(with answer: URL) {
+        guard state.step == .browser else { return }
+        go("auth.login.finish", ["url": .string(answer.absoluteString)])
+    }
+
+    public func cancelSignIn() {
+        switch state.step {
+        case .opening, .browser, .finishing: go("auth.login.cancel")
         default: break
         }
     }
 
-    public func signIn() {
-        switch stage {
-        case .starting, .awaitingBrowser, .finalizing, .trustingDevice:
-            return
-        case .idle, .failed, .signedIn:
-            if userId != nil, !localDeviceEnrolled {
-                stage = .trustingDevice(.choose)
-            } else {
-                restartSignIn()
-            }
-        }
-    }
-
-    public func restartSignIn() {
-        attempt = UUID()
-        stage = .starting
-        askSignIn("auth.login.start", ["browser": .string(browser), "language": .string(AppLanguage.current)])
-    }
-
-    public func finishSignIn(with answer: URL) {
-        guard case .awaitingBrowser = stage else { return }
-        signInPage = nil
-        askSignIn("auth.login.finish", ["url": .string(answer.absoluteString)])
-    }
-
-    private func askSignIn(_ type: String, _ fields: JSONValue) {
-        commands.request(type, fields) { [weak self, attempt] result in
-            guard let self, self.attempt == attempt, case let .failure(error) = result else { return }
-            self.attempt = nil
-            stage = .failed(message: error.localizedDescription, completed: stage.completedSteps)
-            signInPage = nil
-            if !showsSignIn() { commands.report(error) }
-        }
-    }
-
-    public func cancelSignIn() {
-        switch stage {
-        case .starting, .awaitingBrowser, .finalizing:
-            endSignIn()
-            commands.perform("auth.login.cancel")
-        case .trustingDevice, .idle, .signedIn, .failed:
-            break
-        }
-    }
-
-    public func closeSignIn() {
-        if !stage.isPending {
-            stage = .idle
-        }
-    }
-
-    public func endSignIn() {
-        attempt = nil
-        stage = .idle
-        signInPage = nil
-    }
-
-    public func failSignIn(_ message: String) {
-        endSignIn()
-        commands.perform("auth.login.cancel")
-        stage = .failed(message: message, completed: 0)
-    }
-
     public func requestDeviceApproval() {
-        trust(.requesting, by: "devices.link.startSelf", answered: linkStarted)
+        go("devices.link.startSelf")
     }
 
     public func cancelDeviceApproval() {
-        chooseTrust()
-        commands.perform("devices.link.cancelSelf")
-    }
-
-    private func linkStarted(_ answer: RuntimeEvent) {
-        let code = answer.string("code").map { DeviceTrust.pendingApproval(code: $0, qr: Self.rows(of: answer)) }
-        stage = .trustingDevice(code ?? .joining)
-    }
-
-    /// Asks for one way to trust this device. What goes wrong shows in its place.
-    private func trust(_ way: DeviceTrust, by type: String, _ fields: JSONValue = [:],
-                       answered: @escaping (RuntimeEvent) -> Void = { _ in })
-    {
-        let attempt = UUID()
-        self.attempt = attempt
-        stage = .trustingDevice(way)
-        commands.request(type, fields) { [weak self] result in
-            guard let self, self.attempt == attempt, case .trustingDevice = stage else { return }
-            switch result {
-            case let .success(answer): answered(answer)
-            case let .failure(error): stage = .trustingDevice(.failed(error.localizedDescription))
-            }
-        }
+        go("devices.link.cancelSelf")
     }
 
     @discardableResult
     public func joinDevice(scanned code: String) -> Bool {
-        switch stage {
-        case .trustingDevice(.choose), .trustingDevice(.pendingApproval), .trustingDevice(.failed):
-            trust(.joining, by: "devices.link.startSelf", ["code": .string(code)], answered: linkStarted)
+        switch state.step {
+        case .choosing, .showingCode:
+            go("devices.link.startSelf", ["code": .string(code)])
             return true
         default:
             return false
@@ -425,28 +244,25 @@ public final class AccountStore {
     public func useRecoveryKey(_ key: String) {
         let key = key.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { return }
-        trust(.recovering, by: "devices.recovery.use", ["key": .string(key)])
+        go("devices.recovery.use", ["key": .string(key)])
     }
 
     public func startFresh() {
-        trust(.resetting, by: "devices.reset")
+        go("devices.reset")
     }
 
+    /// Stops the new start of this device.
     public func stopReset() {
-        guard let reset = pendingReset else { return }
-        commands.request("devices.reset.cancel", ["resetId": .string(reset.resetId)]) { [weak self] result in
-            guard let self, case let .failure(error) = result else { return }
-            if case .trustingDevice = stage {
-                stage = .trustingDevice(.failed(error.localizedDescription))
-            } else {
-                commands.report(error)
-            }
+        if let reset = state.reset {
+            go("devices.reset.cancel", ["resetId": .string(reset.resetId)])
         }
     }
 
-    public func chooseTrust() {
-        attempt = nil
-        stage = .trustingDevice(.choose)
+    /// Stops the new start of another device.
+    public func stopOtherReset() {
+        if let reset = otherDeviceReset {
+            commands.perform("devices.reset.cancel", ["resetId": .string(reset.resetId)])
+        }
     }
 
     public func signOut() {
@@ -508,35 +324,11 @@ public final class AccountStore {
     }
 
     public func deleteAccount() {
-        guard deletion == nil else { return }
-        let attempt = UUID()
-        deletionAttempt = attempt
-        deletion = .requested
-        commands.request("auth.deleteAccount") { [weak self] result in
-            guard let self, deletionAttempt == attempt, case let .failure(error) = result else { return }
-            endDeletion()
-            commands.report(error)
-        }
+        guard state.deletion == nil else { return }
+        commands.perform("auth.deleteAccount")
     }
 
     public func cancelAccountDeletion() {
-        endDeletion()
         commands.perform("auth.deleteAccount.cancel")
-    }
-
-    private func endDeletion() {
-        deletionAttempt = nil
-        deletion = nil
-        deletionPage = nil
-    }
-
-    public func closeDeletionPage() {
-        deletionPage = nil
-    }
-
-    public func reopenDeletionPage() {
-        if case let .confirming(page) = deletion {
-            deletionPage = page
-        }
     }
 }

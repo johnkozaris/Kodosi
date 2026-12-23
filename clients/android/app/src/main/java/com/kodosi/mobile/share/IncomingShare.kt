@@ -150,7 +150,7 @@ internal class IncomingShares(
         val account = model.account.state.value
         val owner = when {
             account.isReady -> account.userId
-            !account.authResolved -> account.userId ?: model.preferences.lastAccount
+            !account.settled -> account.userId ?: model.preferences.lastAccount
             else -> null
         } ?: return application.getString(R.string.share_sign_in)
         if (current != null) return application.getString(R.string.share_pending)

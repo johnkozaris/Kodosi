@@ -10,8 +10,11 @@ import Kodosi.Models 1.0 as Models
 ColumnLayout {
     id: root
 
-    readonly property bool waiting: Models.Devices.approvalCode.length > 0
-    readonly property bool resetWaits: Models.Devices.pendingReset.thisDevice === true
+    readonly property string step: Models.Account.step
+    readonly property bool waiting: step === "showingCode"
+    readonly property bool resetWaits: step === "waiting"
+    /// The engine works on the way that the person picked.
+    readonly property bool working: step === "asking" || step === "recovering" || step === "startingFresh"
     /// In a narrow place, such as the sign-in sheet, the choices stand one below the other.
     readonly property bool narrow: width < 520
     readonly property string person: Models.Account.userId
@@ -29,23 +32,23 @@ ColumnLayout {
         Layout.fillWidth: true
         title: root.waiting ? qsTr("Scan or type this code on one of your devices") : qsTr("Approve this computer")
         message: root.waiting ? qsTr("On that device, open Settings and choose Add a device.")
-            : root.resetWaits ? qsTr("This computer can start fresh after %1. Until then, your other devices can stop it. If you still have one of them, approve this computer with it instead, and keep your friends and projects.").arg(Models.Devices.resetReadyAt)
+            : root.resetWaits ? qsTr("This computer can start fresh after %1. Until then, your other devices can stop it. If you still have one of them, approve this computer with it instead, and keep your friends and projects.").arg(Models.Devices.readyAt(Models.Account.state.reset))
             : qsTr("One of your devices must approve this computer once.")
     }
     ScanCode {
         Layout.alignment: Qt.AlignHCenter
         Layout.preferredWidth: 200
         Layout.preferredHeight: 200
-        visible: root.waiting && Models.Devices.approvalQr.length > 0
-        rows: Models.Devices.approvalQr
+        visible: root.waiting
+        rows: Models.Account.state.qr || []
         Accessible.name: qsTr("QR code of this code")
     }
     CodeKeys {
         Layout.alignment: Qt.AlignHCenter
         visible: root.waiting
         room: root.width
-        code: Models.Devices.approvalCode
-        Accessible.name: qsTr("Device approval code") + " " + Models.Devices.approvalCode
+        code: (Models.Account.state.code || "")
+        Accessible.name: qsTr("Device approval code") + " " + (Models.Account.state.code || "")
     }
     GridLayout {
         Layout.alignment: Qt.AlignHCenter
@@ -53,6 +56,7 @@ ColumnLayout {
         columns: root.narrow ? 1 : 4
         columnSpacing: 8
         rowSpacing: 8
+        enabled: !root.working
 
         KButton {
             Layout.fillWidth: root.narrow
@@ -60,7 +64,7 @@ ColumnLayout {
             text: root.waiting ? qsTr("Cancel") : qsTr("Get a code")
             visible: !root.resetWaits
 
-            onClicked: root.waiting ? Models.Devices.cancelApproval() : Models.Devices.requestApproval()
+            onClicked: root.waiting ? Models.Account.cancelApproval() : Models.Account.requestApproval()
         }
         KButton {
             Layout.fillWidth: root.narrow
@@ -74,8 +78,9 @@ ColumnLayout {
             text: root.resetWaits ? qsTr("Start fresh") : qsTr("Start fresh…")
             variant: root.resetWaits ? KButton.Primary : KButton.Ghost
             visible: !root.waiting
+            enabled: !root.resetWaits || Models.Account.state.reset.ready === true
 
-            onClicked: root.resetWaits ? Models.Devices.startFresh() : startFresh.open()
+            onClicked: root.resetWaits ? Models.Account.startFresh() : startFresh.open()
         }
         KButton {
             Layout.fillWidth: root.narrow
@@ -83,7 +88,7 @@ ColumnLayout {
             variant: KButton.Ghost
             visible: root.resetWaits
 
-            onClicked: Models.Devices.stopReset()
+            onClicked: Models.Account.stopReset()
         }
     }
     Loader {
@@ -115,13 +120,14 @@ ColumnLayout {
                 enabled: recoveryKeyField.text.trim().length > 0
                 text: qsTr("Approve")
 
-                onClicked: Models.Devices.useRecoveryKey(recoveryKeyField.text.trim())
+                onClicked: Models.Account.useRecoveryKey(recoveryKeyField.text.trim())
             }
         }
     }
     Footnote {
-        visible: Models.Devices.notice.length > 0
-        text: Models.Devices.notice
+        visible: Models.Account.message.length > 0
+        text: Models.Account.message
+        color: KodosiTheme.danger
         horizontalAlignment: Text.AlignHCenter
         wraps: true
     }
@@ -132,7 +138,7 @@ ColumnLayout {
         title: qsTr("Start fresh on this computer?")
         message: qsTr("Your other devices lose access until you approve them again from this computer. Friends must trust you again, and you make your projects again. When your account has devices, this computer waits a day. If you have another device or a recovery key, cancel and use it: you keep your friends and projects.")
 
-        onAccepted: Models.Devices.startFresh()
+        onAccepted: Models.Account.startFresh()
         action: qsTr("Start fresh")
     }
 }

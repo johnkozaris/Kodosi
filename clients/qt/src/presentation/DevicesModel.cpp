@@ -1,4 +1,5 @@
 #include "presentation/DevicesModel.hpp"
+#include "presentation/AccountModel.hpp"
 #include "runtime/CommandSink.hpp"
 
 #include <algorithm>
@@ -25,15 +26,6 @@ bool isRecoveryKey(const QVariant& device)
     return device.toMap().value(u"recoveryKey"_s).toBool();
 }
 
-QVariantList byLabel(QVariantList devices)
-{
-    const auto label = [](const QVariant& device) { return device.toMap().value(u"label"_s).toString(); };
-    std::ranges::sort(devices, [&](const QVariant& left, const QVariant& right) {
-        return QString::localeAwareCompare(label(left), label(right)) < 0;
-    });
-    return devices;
-}
-
 QStringList textsOf(const QJsonValue& value)
 {
     return value.toVariant().toStringList();
@@ -56,10 +48,20 @@ void markPrivate(QMimeData& data)
 }
 }
 
-DevicesModel::DevicesModel(CommandSink& commands)
+DevicesModel::DevicesModel(CommandSink& commands, const AccountModel& account)
     : m_commands(commands)
+    , m_account(account)
 {
-    commands.hear("devices.list"_L1, this, [this](const QJsonObject& event) { receiveList(event); });
+    connect(&account, &AccountModel::changed, this, [this] {
+        if (!m_account.ready())
+            dropApproval();
+        emit changed();
+    });
+    commands.hear("devices.list"_L1, this, [this](const QJsonObject& event) {
+        m_devices = event["devices"_L1].toArray().toVariantList();
+        m_pendingReset = event["reset"_L1].toObject().toVariantMap();
+        emit changed();
+    });
     commands.hear("devices.hosts"_L1, this, [this](const QJsonObject& event) {
         m_hosts = textsOf(event["deviceIds"_L1]);
         emit changed();
@@ -74,12 +76,6 @@ DevicesModel::DevicesModel(CommandSink& commands)
     commands.hear("devices.link.snapshot"_L1, this, [this](const QJsonObject& event) {
         m_requests = event["requests"_L1].toArray().toVariantList();
         emit changed();
-    });
-    commands.hear("devices.link.selfResolved"_L1, this, [this](const QJsonObject&) {
-        m_approvalCode.clear();
-        m_approvalQr.clear();
-        emit changed();
-        act("devices.refresh");
     });
     commands.hear("devices.link.resolved"_L1, this, [this](const QJsonObject&) { act("devices.refresh"); });
     commands.hear("devices.link.offerResolved"_L1, this, [this](const QJsonObject& event) {
@@ -101,29 +97,6 @@ void DevicesModel::act(const char* command, const char* field, const QString& va
     m_commands.perform(QLatin1StringView(command), fields);
 }
 
-void DevicesModel::receiveList(const QJsonObject& event)
-{
-    m_devices = event["devices"_L1].toArray().toVariantList();
-    const auto self = event["selfDeviceId"_L1].toString();
-    if (!m_selfDeviceId.isEmpty() && self != m_selfDeviceId)
-        dropApproval();
-    m_selfDeviceId = self;
-    m_pendingReset = event["reset"_L1].toObject().toVariantMap();
-    setEnrolled(event["localDeviceEnrolled"_L1].toBool());
-    m_notice = m_enrolled ? QString {} : event["notice"_L1].toString();
-    emit changed();
-}
-
-void DevicesModel::setEnrolled(bool enrolled)
-{
-    m_enrolled = enrolled;
-    if (enrolled)
-        m_notice.clear();
-    else
-        dropApproval();
-    emit changed();
-}
-
 void DevicesModel::setKeepAwake(const QString& keepAwake, const QString& deviceId)
 {
     QJsonObject fields { { u"keepAwake"_s, keepAwake } };
@@ -139,7 +112,7 @@ bool DevicesModel::checking() const
 
 bool DevicesModel::approve(const QString& code)
 {
-    if (!m_enrolled || code.isEmpty() || !m_checkedCode.isEmpty())
+    if (!m_account.ready() || code.isEmpty() || !m_checkedCode.isEmpty())
         return false;
     m_checkedCode = code;
     m_commands.ask("devices.link.check"_L1, { { u"code"_s, code } }, this, [this](const CommandSink::Answer& answer) {
@@ -156,7 +129,7 @@ bool DevicesModel::approve(const QString& code)
 
 void DevicesModel::confirmApproval()
 {
-    if (!m_enrolled || m_checkedLabel.isEmpty())
+    if (!m_account.ready() || m_checkedLabel.isEmpty())
         return;
     act("devices.link.approve", "code", m_checkedCode);
     dropApproval();
@@ -170,17 +143,6 @@ void DevicesModel::dropApproval()
     m_checkedCode.clear();
     m_checkedLabel.clear();
     emit changed();
-}
-
-void DevicesModel::requestApproval()
-{
-    m_commands.ask("devices.link.startSelf"_L1, {}, this, [this](const CommandSink::Answer& answer) {
-        if (!answer)
-            return m_commands.report(answer.error());
-        m_approvalCode = answer->value("code"_L1).toString();
-        m_approvalQr = textsOf(answer->value("qr"_L1));
-        emit changed();
-    });
 }
 
 void DevicesModel::showOffer(const QString& state, const QString& detail, const QStringList& qr)
@@ -213,14 +175,14 @@ void DevicesModel::endOffer()
 QVariantMap DevicesModel::waitingReset() const
 {
     const auto id = m_pendingReset.value(u"resetId"_s).toString();
-    if (id.isEmpty() || id == m_dismissedReset || m_pendingReset.value(u"thisDevice"_s).toBool())
+    if (id.isEmpty() || id == m_dismissedReset)
         return {};
     return m_pendingReset;
 }
 
-QString DevicesModel::resetReadyAt() const
+QString DevicesModel::readyAt(const QVariantMap& reset) const
 {
-    const auto at = m_pendingReset.value(u"readyAtMs"_s);
+    const auto at = reset.value(u"readyAtMs"_s);
     if (!at.isValid())
         return {};
     const auto ready = QDateTime::fromMSecsSinceEpoch(at.toLongLong());
@@ -236,16 +198,16 @@ bool DevicesModel::hasRecoveryKey() const
 bool DevicesModel::hasOtherDevices() const
 {
     return std::ranges::any_of(
-        m_devices, [this](const QVariant& device) { return idOf(device) != m_selfDeviceId && !isRecoveryKey(device); });
+        m_devices, [this](const QVariant& device) { return idOf(device) != m_account.deviceId() && !isRecoveryKey(device); });
 }
 
 QVariantList DevicesModel::computers() const
 {
     auto computers = m_devices;
     computers.removeIf([this](const QVariant& device) {
-        return !m_hosts.contains(idOf(device)) || idOf(device) == m_selfDeviceId || isRecoveryKey(device);
+        return !m_hosts.contains(idOf(device)) || idOf(device) == m_account.deviceId() || isRecoveryKey(device);
     });
-    return byLabel(computers);
+    return computers;
 }
 
 QVariantMap DevicesModel::computerIcons() const
@@ -260,8 +222,8 @@ QVariantMap DevicesModel::computerIcons() const
         if (const auto system = power.toMap().value(u"system"_s).toString(); !system.isEmpty())
             icons.insert(id, QString(u"computer-"_s + system));
     }
-    if (!m_selfDeviceId.isEmpty())
-        icons.insert(m_selfDeviceId, own);
+    if (!m_account.deviceId().isEmpty())
+        icons.insert(m_account.deviceId(), own);
     return icons;
 }
 
@@ -271,7 +233,7 @@ QVariantList DevicesModel::asleep() const
     asleep.removeIf([this](const QVariant& device) {
         return m_power.value(idOf(device)).toMap().value(u"away"_s).toString() != "asleep"_L1;
     });
-    return byLabel(asleep);
+    return asleep;
 }
 
 QVariantList DevicesModel::machines() const
@@ -281,7 +243,7 @@ QVariantList DevicesModel::machines() const
     QVariantList others;
     for (const auto& device : m_devices) {
         const auto power = m_power.value(idOf(device)).toMap();
-        const bool self = idOf(device) == m_selfDeviceId;
+        const bool self = idOf(device) == m_account.deviceId();
         const bool online = self || m_hosts.contains(idOf(device));
         if (isRecoveryKey(device) || (!online && power.isEmpty()))
             continue;
@@ -295,7 +257,7 @@ QVariantList DevicesModel::machines() const
     }
     if (own.isEmpty())
         own.append(QVariantMap { { u"deviceId"_s, QString {} }, { u"label"_s, tr("This computer") }, { u"own"_s, true }, { u"online"_s, true } });
-    return own + byLabel(others);
+    return own + others;
 }
 
 void DevicesModel::makeRecoveryKey()
@@ -357,13 +319,9 @@ void DevicesModel::reset()
     m_dismissedReset.clear();
     m_hosts.clear();
     m_power.clear();
-    m_approvalCode.clear();
-    m_approvalQr.clear();
     m_newRecoveryKey.clear();
-    m_notice.clear();
-    m_selfDeviceId.clear();
     m_approvalNoticeDismissed = false;
+    dropApproval();
     showOffer({});
-    setEnrolled(false);
 }
 }

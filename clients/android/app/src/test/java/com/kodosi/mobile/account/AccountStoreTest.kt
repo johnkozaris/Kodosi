@@ -1,31 +1,30 @@
 package com.kodosi.mobile.account
 
 import com.kodosi.mobile.runtime.SentCommands
-import com.kodosi.mobile.runtime.TestWords
-import com.kodosi.mobile.runtime.answer
 import com.kodosi.mobile.runtime.event
 import com.kodosi.mobile.runtime.string
 import kotlinx.coroutines.test.TestScope
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AccountStoreTest {
     private val sent = SentCommands()
-    private val notices = mutableListOf<String>()
-    private val scope = TestScope()
-    private val store = AccountStore(sent.sink, scope, TestWords) {
-        "el"
-    }.also { it.notify = { message -> notices += message } }
+    private val store = AccountStore(sent.sink, TestScope()) { "el" }
 
-    private val stage get() = store.state.value.stage
+    private fun step(step: String, page: String = "") = store.receiveAccount(
+        event(
+            "account.state",
+            """"step":"$step","done":0,"deviceId":"phone"${if (page.isEmpty()) "" else ""","page":"$page""""}"""
+        )
+    )
 
     @Test
     fun sleepAndTestNeedTheCurrentWarningAndAnOnlineComputer() {
-        store.receiveDevices(
-            event("devices.list", """"localDeviceEnrolled":true,"devices":[{"deviceId":"desk","label":"Desk"}]""")
-        )
+        step("ready")
+        store.receiveDevices(event("devices.list", """"devices":[{"deviceId":"desk","label":"Desk"}]"""))
         store.receiveDevices(event("devices.hosts", """"deviceIds":["desk"]"""))
         assertNull(store.state.value.readyForSleep("desk"))
         store.receivePower(event("power.state", """"computers":[{"deviceId":"desk","canTest":true}]"""))
@@ -46,53 +45,25 @@ class AccountStoreTest {
     }
 
     @Test
-    fun opensOnlyPagesThatAreSafeToOpen() {
-        store.signIn()
-        store.receiveAuth(event("auth.browser", """"requestId":"r","url":"http://192.168.1.4/login""""))
-        assertEquals(SignInStage.AwaitingBrowser, stage)
-        assertNull(store.state.value.signInPage)
-
-        store.receiveAuth(event("auth.browser", """"requestId":"r","url":"https://id.kodosi.com/login""""))
-        assertEquals("https://id.kodosi.com/login", store.state.value.signInPage)
-        store.openedSignInPage()
-        assertNull(store.state.value.signInPage)
+    fun opensOnlyPagesThatAreSafeToOpenAndEachOfThemOnce() {
+        step("browser", "http://192.168.1.4/login")
+        assertNull(store.state.value.signIn.address)
+        step("browser", "https://id.kodosi.com/login")
+        val page = checkNotNull(store.state.value.signIn.address)
+        assertEquals("https://id.kodosi.com/login", page)
+        assertTrue(store.opens(page))
+        assertFalse(store.opens(page))
     }
 
     @Test
     fun passesTheBrowsersAnswerOnOnlyWhileItWaits() {
         store.finishSignIn("com.kodosi:/auth?code=1")
         assertFalse("auth.login.finish" in sent.types)
-
-        store.signIn()
-        store.receiveAuth(event("auth.browser", """"requestId":"r","url":"https://id.kodosi.com/login""""))
+        step("browser", "https://id.kodosi.com/login")
         store.finishSignIn("com.kodosi:/auth?code=1")
         assertEquals("com.kodosi:/auth?code=1", sent.last("auth.login.finish").string("url"))
-        assertEquals(SignInStage.Finalizing, stage)
+        step("finishing")
         store.finishSignIn("com.kodosi:/auth?code=1")
         assertEquals(1, sent.types.count { it == "auth.login.finish" })
-    }
-
-    @Test
-    fun aLateAnswerNeverBringsBackACancelledApproval() {
-        store.requestDeviceApproval()
-        val late = sent.last("devices.link.startSelf").string("requestId")
-        store.cancelDeviceApproval()
-        sent.sink.receive(answer(late, "devices.link.startSelf", """"code":"old","qr":[]"""))
-        scope.testScheduler.runCurrent()
-        assertEquals(SignInStage.TrustingDevice(DeviceTrust.Choose), stage)
-
-        store.requestDeviceApproval()
-        sent.reply("devices.link.startSelf", """"code":"new","qr":[]""")
-        scope.testScheduler.runCurrent()
-        assertEquals(SignInStage.TrustingDevice(DeviceTrust.PendingApproval("new")), stage)
-    }
-
-    @Test
-    fun ignoresTheReadinessOfAnotherAccount() {
-        store.reset("ana")
-        store.receiveAuth(event("auth.ready", """"userId":"bo","enrolled":true"""))
-
-        assertEquals(listOf(TestWords.otherAccount), notices)
-        assertFalse(store.state.value.authResolved)
     }
 }

@@ -116,6 +116,18 @@ pub(crate) struct Tokens {
     pub refresh_token: Option<String>,
     pub expires_at: u64,
 }
+
+impl Tokens {
+    /// Whether the access token ends so soon that a request with it can come too late.
+    pub(crate) fn ends_soon(&self) -> bool {
+        self.expires_at <= super::now_ms() + 60_000
+    }
+
+    pub(crate) fn ended(&self) -> bool {
+        self.expires_at <= super::now_ms()
+    }
+}
+
 impl Drop for Tokens {
     fn drop(&mut self) {
         self.access_token.zeroize();

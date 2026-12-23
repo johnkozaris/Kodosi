@@ -105,7 +105,7 @@ internal object Limits {
 
 object Ffi {
     const val ABI_VERSION = 19
-    const val PROTOCOL_VERSION = 161
+    const val PROTOCOL_VERSION = 162
     const val OK = 0
     const val RUNTIME_STOPPED = 5
     const val BUSY = 6

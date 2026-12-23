@@ -1,10 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="account_changed">Tu cuenta ha cambiado antes de que terminara.</string>
-    <string name="account_deleted">Tu cuenta de Kodosi se ha eliminado.</string>
     <string name="account_restore_offline">Kodosi no puede conectarse. Comprueba tu conexión e inténtalo de nuevo.</string>
-    <string name="account_restore_unavailable">Kodosi no puede restaurar tu acceso ahora. Inténtalo de nuevo.</string>
-    <string name="account_restore_unreadable">Kodosi no ha podido leer tu acceso guardado.</string>
     <string name="account_restore_update_required">Actualiza Kodosi para conectarte.</string>
     <string name="agent_shell">Shell</string>
     <string name="approval_instructions">En un dispositivo que ya uses, abre Ajustes y elige «Añadir un dispositivo». Después escanea este código o escríbelo.</string>
@@ -42,7 +39,6 @@
     <string name="nothing_matches">No hay coincidencias.</string>
     <string name="offline">Sin conexión</string>
     <string name="opening_sign_in">Abriendo el acceso</string>
-    <string name="other_account">Kodosi ha recibido una respuesta para otra cuenta.</string>
     <string name="outcome_unknown">Kodosi no sabe si ha funcionado. Compruébalo antes de volver a intentarlo.</string>
     <string name="reconnecting">Reconectando</string>
     <string name="recovery_key">Clave de recuperación</string>
@@ -61,12 +57,12 @@
     <string name="sign_hand">Necesita tu aprobación</string>
     <string name="sign_in">Acceder</string>
     <string name="sign_in_again">Volver a acceder</string>
-    <string name="sign_in_ended">Tu acceso ha terminado. Vuelve a acceder.</string>
     <string name="sign_in_page_failed">Kodosi no ha podido abrir la página de acceso.</string>
     <string name="sign_key">Necesita que accedas a tu cuenta</string>
     <string name="sign_question">Necesita tu respuesta</string>
     <string name="signing_in">Accediendo</string>
     <string name="start_fresh">Empezar de cero</string>
+    <string name="do_not_start_fresh">No empezar de cero</string>
     <string name="start_fresh_message">Tus otros dispositivos pierden el acceso hasta que los vuelvas a aprobar desde este teléfono. Tus amigos vuelven a confirmar tu identidad y tendrás que crear tus proyectos de nuevo. Si tienes una clave de recuperación, cancela y úsala: así conservas tus amigos y proyectos.</string>
     <string name="start_fresh_title">¿Empezar de cero en este teléfono?</string>
     <string name="starting_fresh">Empezando de cero</string>

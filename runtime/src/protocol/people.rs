@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::text::Text;
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum SignInBrowser {
@@ -9,23 +11,77 @@ pub enum SignInBrowser {
     App,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+/// Where the sign-in of this device is. Only one of these is true at a time.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub enum AuthRequiredReason {
+pub enum AccountStep {
+    /// Kodosi signs this device in with what it saved.
+    Restoring,
+    #[default]
     SignedOut,
-    Expired,
-    Cancelled,
-    AccountDeleted,
-    AccountBanned,
+    /// The sign-in service has to give its page first.
+    Opening,
+    /// The person signs in on the page.
+    Browser,
+    Finishing,
+    /// Signed in, but no device of the account trusts this one yet. The person picks a way.
+    Choosing,
+    /// This device asks for a code that another device can take.
+    Asking,
+    /// Another device has to take the code that this one shows.
+    ShowingCode,
+    /// Another device has to answer the code that this one scanned.
+    Joining,
+    Recovering,
+    StartingFresh,
+    /// This device may start fresh after a while, unless another device stops it.
+    Waiting,
+    Ready,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+/// The sign-in of this device. An app draws it as it is and keeps none of it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub enum AuthRestoringReason {
-    Offline,
-    Unavailable,
-    UpdateRequired,
-    Unreadable,
+pub struct AccountState {
+    pub step: AccountStep,
+    /// How much of the sign-in is behind the person, of three parts.
+    pub done: u8,
+    /// What went wrong, or what Kodosi waits for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<Text>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    /// This device, once somebody is signed in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_id: Option<String>,
+    /// The page that signs the person in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<String>,
+    /// What the person types on that page or on another device.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    /// The same code for a camera.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub qr: Option<Vec<String>>,
+    /// The new start that this device waits for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reset: Option<DeviceReset>,
+    /// The account is on its way to be deleted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deletion: Option<AccountDeletion>,
+    /// Where this device keeps its keys.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credential_store: Option<CredentialStore>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credential_folder: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AccountDeletion {
+    /// The page where the person confirms it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -45,13 +101,15 @@ pub struct DeviceEntry {
     pub recovery_key: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+/// A device wants to start fresh. The other devices can stop it until then.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DeviceReset {
     pub reset_id: String,
     pub device_label: String,
-    pub this_device: bool,
     pub ready_at_ms: i64,
+    /// It may start now.
+    pub ready: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]

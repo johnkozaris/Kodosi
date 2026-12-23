@@ -55,7 +55,7 @@ public:
     {
         setAccount({ .userId = userId, .epoch = account().epoch + 1 });
         say(u"system.ready"_s);
-        say(userId.isEmpty() ? u"auth.required"_s : u"auth.ready"_s, { { u"userId"_s, userId }, { u"enrolled"_s, true } });
+        say(u"account.state"_s, { { u"step"_s, userId.isEmpty() ? u"signedOut"_s : u"ready"_s } });
     }
     void list(const QJsonArray& sessions) { say(u"sessions.snapshot"_s, { { u"sessions"_s, sessions } }); }
 

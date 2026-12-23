@@ -27,13 +27,13 @@ struct ShareInboxTests {
         let lock = AppLock(defaults: defaults, canProve: { true }, ask: { .proved })
         let model = AppModel(shareInbox: inbox, lock: lock)
         model.sessions.canvas.viewStep = { _, _ in nil }
-        let ready: [String: Any] = ["userId": "first", "enrolled": true]
-        try give(model, "auth.ready", "first", 1, ready)
+        let ready: [String: Any] = ["step": "ready", "done": .uint(3), "deviceId": "phone"]
+        try give(model, "account.state", "first", 1, ready)
         try give(model, "system.ready", nil, 2, ["protocolVersion": RuntimeHandle.expectedProtocolVersion])
-        try give(model, "auth.restoring", nil, 2, ["reason": "unreadable"])
+        try give(model, "account.state", nil, 2, ["step": "restoring", "done": .uint(0), "message": "Kodosi could not read your saved sign-in."])
         model.resolveShares()
         #expect(try inbox.items(for: owner) == [saved])
-        try give(model, "auth.ready", "first", 3, ready)
+        try give(model, "account.state", "first", 3, ready)
         #expect(lock.locked && model.pendingShares.isEmpty && !model.reviewingShares)
         lock.unlock()
         await lock.authentication?.value
@@ -45,9 +45,8 @@ struct ShareInboxTests {
         defer { try? FileManager.default.removeItem(at: inbox.root) }
         let model = AppModel(shareInbox: inbox)
         model.sessions.canvas.viewStep = { _, _ in nil }
-        try give(model, "auth.ready", "first", 1, ["userId": "first", "enrolled": true])
+        try give(model, "account.state", "first", 1, ["step": "ready", "done": .uint(3), "deviceId": "phone"])
         try give(model, "devices.list", "first", 1, [
-            "selfDeviceId": "phone", "localDeviceEnrolled": true,
             "devices": [["deviceId": "mac", "label": "Mac", "certIssuedAtMs": 1, "recoveryKey": false]],
         ])
         try give(model, "dosi.snapshot", "first", 1, ["dosi": [

@@ -349,6 +349,12 @@ impl Runtime {
         if let Some(user) = next {
             self.here.terminals_owner = Some(user.clone());
         }
+        // After a sign-in that ended by itself, the same person finds everything as before.
+        if self.network.ended().is_some() {
+            for local in self.here.local.values_mut() {
+                local.wanted = local.sharing(self.scope.user.as_deref());
+            }
+        }
     }
 
     pub(super) fn account_comes_here(&mut self) {

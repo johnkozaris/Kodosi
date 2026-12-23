@@ -3,11 +3,10 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{
-    ApprovalOutcome, AuthRequiredReason, AuthRestoringReason, BlockedEntry, Command, ComputerPower,
-    CredentialStore, Cue, DeviceEntry, DeviceLinkOutcome, DeviceLinkRequest, DeviceReset,
-    ErrorCause, FileState, FocusResult, FriendEntry, FriendRequestEntry, KeepAwake, MeetingAction,
-    MeetingTarget, ProjectEntry, ProjectInvitationEntry, Reply, ResizeResult, SessionEntry, Talk,
-    is_final,
+    AccountState, ApprovalOutcome, BlockedEntry, Command, ComputerPower, Cue, DeviceEntry,
+    DeviceLinkOutcome, DeviceLinkRequest, DeviceReset, ErrorCause, FileState, FocusResult,
+    FriendEntry, FriendRequestEntry, KeepAwake, MeetingAction, MeetingTarget, ProjectEntry,
+    ProjectInvitationEntry, Reply, ResizeResult, SessionEntry, Talk, is_final,
 };
 use crate::{Result, text::Text};
 
@@ -59,42 +58,11 @@ pub enum EventBody {
     SystemRestart { quiet: bool, stops: u32 },
     #[serde(rename = "connection.state")]
     Connection { online: bool },
-    #[serde(rename = "auth.ready")]
-    AuthReady {
-        user_id: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        display_name: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        enrolled: Option<bool>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        credential_store: Option<CredentialStore>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        credential_folder: Option<String>,
-    },
-    #[serde(rename = "auth.required")]
-    AuthRequired { reason: AuthRequiredReason },
-    #[serde(rename = "auth.restoring")]
-    AuthRestoring {
-        reason: AuthRestoringReason,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        credential_store: Option<CredentialStore>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        credential_folder: Option<String>,
-    },
-    #[serde(rename = "auth.deviceCode")]
-    AuthDeviceCode {
-        request_id: String,
-        user_code: String,
-        verification_uri: String,
-    },
-    #[serde(rename = "auth.browser")]
-    AuthBrowser { request_id: String, url: String },
-    #[serde(rename = "auth.finalizing")]
-    AuthFinalizing {},
-    #[serde(rename = "auth.deletionPending")]
-    AuthDeletionPending {
-        request_id: String,
-        confirmation_uri: String,
+    /// The sign-in of this device changed.
+    #[serde(rename = "account.state")]
+    Account {
+        #[serde(flatten)]
+        state: AccountState,
     },
     #[serde(rename = "friends.snapshot")]
     FriendsSnapshot {
@@ -105,11 +73,8 @@ pub enum EventBody {
     },
     #[serde(rename = "devices.list")]
     DevicesList {
-        self_device_id: String,
-        local_device_enrolled: bool,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        notice: Option<Text>,
         devices: Vec<DeviceEntry>,
+        /// Another device that wants to start fresh.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         reset: Option<DeviceReset>,
     },
@@ -122,8 +87,6 @@ pub enum EventBody {
         device_label: String,
         outcome: DeviceLinkOutcome,
     },
-    #[serde(rename = "devices.link.selfResolved")]
-    DeviceLinkSelfResolved { outcome: DeviceLinkOutcome },
     #[serde(rename = "devices.link.offerResolved")]
     DeviceLinkOfferResolved {
         outcome: DeviceLinkOutcome,

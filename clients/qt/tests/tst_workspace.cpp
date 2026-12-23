@@ -176,7 +176,7 @@ private slots:
         const auto command = u"make publish"_s;
         const auto hosts = [&](const QJsonArray& ids) { f.commands.say(u"devices.hosts"_s, { { u"deviceIds"_s, ids } }); };
         f.commands.say(u"devices.list"_s,
-            { { u"localDeviceEnrolled"_s, true }, { u"devices"_s, QJsonArray { QJsonObject { { u"deviceId"_s, host } } } } });
+            { { u"devices"_s, QJsonArray { QJsonObject { { u"deviceId"_s, host } } } } });
         f.workspace.projects().open(test::id(10));
         draft.edit(true, command, host, u"/remote/work"_s);
         QVERIFY(actions.launch({}, {}, {}, {}, {}).isEmpty());

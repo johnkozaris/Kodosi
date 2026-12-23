@@ -23,17 +23,6 @@ impl Lists {
         }
     }
 
-    /// Whether the list of the devices is the one of an approved device.
-    pub(super) fn has_every_device(&self) -> bool {
-        matches!(
-            self.0.get("devices.list"),
-            Some(EventBody::DevicesList {
-                local_device_enrolled: true,
-                ..
-            })
-        )
-    }
-
     pub(super) fn people(&self) -> Option<&EventBody> {
         self.0.get("friends.snapshot")
     }

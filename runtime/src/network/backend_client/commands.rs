@@ -2,8 +2,8 @@
 
 use super::*;
 use crate::{
-    network::Answered,
-    protocol::{AuthRequiredReason, DeviceLinkOutcome},
+    network::{AccountNews, Answered},
+    protocol::DeviceLinkOutcome,
 };
 
 /// What a command did: news for the apps, and its answer.
@@ -20,7 +20,7 @@ impl Done {
         }
     }
 
-    pub(super) fn later(event: EventBody) -> Self {
+    pub(super) fn later(event: impl Into<NetworkEvent>) -> Self {
         Self {
             events: vec![event.into()],
             answer: Answered::Later,
@@ -49,6 +49,12 @@ impl From<EventBody> for Done {
     }
 }
 
+impl From<AccountNews> for Done {
+    fn from(news: AccountNews) -> Self {
+        NetworkEvent::from(news).into()
+    }
+}
+
 impl From<()> for Done {
     fn from((): ()) -> Self {
         Vec::new().into()
@@ -64,11 +70,10 @@ impl BackendClient {
     ) -> Result<BackendReply> {
         let account = self.account();
         match self.dispatch(command, person, &account).await {
-            Err(Error::AccountDeleted) => {
-                let _operation = self.inner.operations.write().await;
-                self.still(&account)?;
-                self.sign_in_kept(Err(Error::AccountDeleted)).await?;
-                Err(Error::Stale)
+            // The apps hear of it as the end of their sign-in, not as something that failed.
+            Err(error) if error.over().is_some() && account.pass.over().is_some() => {
+                account.lifetime.cancelled().await;
+                Err(account.pass.over().map_or(error, |over| over.text().into()))
             }
             Err(Error::UpdateRequired) => {
                 self.update_required();
@@ -148,11 +153,11 @@ impl BackendClient {
             Command::Logout { .. } => {
                 self.unregister_push_before_sign_out().await;
                 self.logout().await?;
-                sign_in::signed_out(AuthRequiredReason::SignedOut).into()
+                AccountNews::Changed.into()
             }
             Command::CancelLogin { .. } => {
                 self.logout().await?;
-                sign_in::signed_out(AuthRequiredReason::Cancelled).into()
+                AccountNews::Changed.into()
             }
             Command::DeleteAccount { request_id } => self.delete_account(request_id).await?,
             Command::CancelDeleteAccount { .. } => {
@@ -160,12 +165,8 @@ impl BackendClient {
                 ().into()
             }
             Command::RefreshAuth { .. } => {
-                let refreshed = self.refresh().await;
-                self.sign_in_kept(refreshed).await?;
-                let ready = self
-                    .identity()
-                    .map(|person| self.ready_event(&person).into());
-                ready.into_iter().collect::<Vec<_>>().into()
+                self.refresh().await?;
+                AccountNews::Changed.into()
             }
 
             Command::RefreshDevices { .. } => self.device_events().await?.into(),
@@ -174,12 +175,12 @@ impl BackendClient {
                 self.cancel_reset(reset_id).await?;
                 self.device_events_after_change().await.into()
             }
-            Command::LinkDevice { code, .. } => self.start_link(code.as_deref()).await?,
-            Command::CancelDeviceLink { .. } => {
-                self.cancel_link().await?;
-                let outcome = DeviceLinkOutcome::Cancelled;
-                EventBody::DeviceLinkSelfResolved { outcome }.into()
+            Command::LinkDevice { code, .. } => {
+                let shown = self.start_link(code.as_deref()).await?;
+                let shown = shown.map(|(code, qr)| AccountNews::LinkCode { code, qr }.into());
+                shown.into_iter().collect::<Vec<_>>().into()
             }
+            Command::CancelDeviceLink { .. } => self.cancel_link().await?.into(),
             Command::OfferDevice { .. } => {
                 let text = self.offer_link()?;
                 let qr = qr_code::rows(&text);

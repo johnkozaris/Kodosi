@@ -57,6 +57,7 @@ pub(crate) mod saver;
 mod session_change;
 mod session_details;
 mod sharing;
+mod sign_in;
 mod speech;
 mod target;
 mod unread;
@@ -118,7 +119,7 @@ struct Runtime {
 
     // The person who is signed in, and what is theirs.
     scope: Scope,
-    sign_in: account::SignIn,
+    sign_in: sign_in::SignIn,
     online: bool,
     wakes: wake::Wakes,
     projects: project_seen::Projects,
@@ -229,7 +230,7 @@ impl Runtime {
             drafts: drafts::Drafts::load(root),
             attention: attention::Attention::default(),
             unread: unread::UnreadMarks::default(),
-            sign_in: account::SignIn::starting(),
+            sign_in: sign_in::SignIn::default(),
             online: true,
             wakes: wake::Wakes::load(root),
             projects: project_seen::Projects::load(root),
@@ -306,6 +307,7 @@ impl Runtime {
     }
 
     fn catch_up(&mut self) {
+        self.tell_account();
         if self
             .drafts
             .due
@@ -358,6 +360,7 @@ impl Runtime {
             self.faces.due(),
             self.drafts.due,
             self.sharing.due(),
+            self.sign_in.due(),
             self.details_due(),
             self.dosi_due(),
             self.dosi.due(),
@@ -463,8 +466,6 @@ impl Runtime {
     }
 
     fn initialized(&mut self, result: Result<()>, generation: u64) {
-        self.sign_in.started();
-        self.emit(self.auth_event());
         if generation == self.network.generation()
             && let Err(error) = result
             && !matches!(error, Error::Stale)

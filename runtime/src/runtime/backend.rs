@@ -8,7 +8,6 @@ use super::{Runtime, Scope};
 use crate::{
     Command, Error, EventBody, Result,
     network::{Answered, BackendEvent, BackendReply, NetworkEvent},
-    protocol::AuthRequiredReason,
 };
 
 /// Changes of the server's list of sessions that are on their way.
@@ -23,18 +22,15 @@ pub(super) struct Publications {
 impl Runtime {
     pub(super) fn network_event(&mut self, reported: BackendEvent) {
         if let NetworkEvent::App(answer) = &reported.event
-            && answer.request_id().is_some()
+            && let Some(request) = answer.request_id()
         {
-            let ends_sign_in = matches!(
-                answer,
-                EventBody::CommandDone { operation, .. }
-                    | EventBody::CommandError { operation, .. }
-                    if operation.starts_with("auth.")
-            ) && self.sign_in.waits_no_more();
+            let problem = match answer {
+                EventBody::CommandError { message, .. } => Some(message.clone()),
+                _ => None,
+            };
+            self.sign_in.answered(request, problem);
+            self.tell_account();
             self.emit(answer.clone());
-            if ends_sign_in {
-                self.emit(self.auth_event());
-            }
             return;
         }
         if reported.generation != self.network.generation()
@@ -45,16 +41,14 @@ impl Runtime {
         if self.synchronize_account().is_err() {
             return;
         }
-        if let NetworkEvent::App(EventBody::AuthRequired {
-            reason: AuthRequiredReason::AccountDeleted,
-        }) = reported.event
-        {
-            self.notes_orphan();
-        }
         self.dosi_account(false);
         self.notes_account();
         match reported.event {
             NetworkEvent::App(event) => self.app_event(event),
+            NetworkEvent::Account(news) => {
+                self.sign_in.hear(news, self.is_trusted());
+                self.tell_account();
+            }
             NetworkEvent::Projects { list, marked } => self.hear_projects(list, marked),
             NetworkEvent::Sessions(remotes) => self.replace_remotes(remotes),
             #[cfg(feature = "host")]
@@ -86,7 +80,6 @@ impl Runtime {
     }
 
     fn app_event(&mut self, event: EventBody) {
-        self.sign_in.hear(&event);
         if matches!(
             event,
             EventBody::FriendsSnapshot { .. }
@@ -138,6 +131,7 @@ impl Runtime {
     }
 
     pub(super) fn network_command(&mut self, command: Command) {
+        self.sign_in.asks(&command);
         self.backend_command(command, true, None);
     }
 
@@ -190,7 +184,7 @@ impl Runtime {
             && scope.network_generation.checked_add(1) == Some(generation)
             && generation == self.network.generation();
         if !current && !own_retirement {
-            self.error(command, &Error::Stale);
+            self.network_refused(command, &result.err().unwrap_or(Error::Stale));
             return;
         }
         if let Some(id) = command.session_id().and_then(|id| Uuid::parse_str(id).ok()) {
@@ -207,19 +201,29 @@ impl Runtime {
                 if matches!(command, Command::RefreshDevices { .. }) {
                     self.emit(self.wakes.hosts_event());
                 }
-                match answer {
-                    Answered::Later => {}
-                    Answered::Done => self.finish(command, None),
-                    Answered::With(reply) => self.finish(command, Some(reply)),
-                }
+                let reply = match answer {
+                    Answered::Later => return,
+                    Answered::Done => None,
+                    Answered::With(reply) => Some(reply),
+                };
+                self.sign_in.answered(command.request_id(), None);
+                self.tell_account();
+                self.finish(command, reply);
             }
-            Ok(_) => self.error(command, &Error::Stale),
-            Err(error) if requested => self.error(command, &error),
+            Ok(_) => self.network_refused(command, &Error::Stale),
+            Err(error) if requested => self.network_refused(command, &error),
             Err(Error::Stale | Error::Stopped) => {}
             Err(error) => {
                 tracing::warn!(operation = command.operation(), %error, "a refresh of the runtime failed");
             }
         }
+    }
+
+    fn network_refused(&mut self, command: &Command, error: &Error) {
+        self.sign_in
+            .answered(command.request_id(), Some(error.text()));
+        self.tell_account();
+        self.error(command, error);
     }
 
     fn apply_metadata(&mut self, command: &Command) {

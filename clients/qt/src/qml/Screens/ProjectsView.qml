@@ -8,7 +8,7 @@ import Kodosi.Models 1.0 as Models
 Item {
     id: root
 
-    readonly property bool accountReady: Models.Account.signedIn && Models.Devices.localDeviceEnrolled
+    readonly property bool accountReady: Models.Account.ready
     readonly property bool selected: Models.Projects.selectedProjectId.length > 0
 
     signal inspectSessionRequested(string sessionId)

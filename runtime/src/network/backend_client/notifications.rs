@@ -108,12 +108,9 @@ fn retried(error: &Error) -> bool {
 }
 
 fn ends_connection(error: &Error) -> bool {
-    matches!(
+    let refused = matches!(
         error,
         Error::Stale
-            | Error::SignedOut
-            | Error::AccountDeleted
-            | Error::AccountBanned
             | Error::EnrollmentRequired
             | Error::UpdateRequired
             | Error::ServerOutdated
@@ -121,7 +118,8 @@ fn ends_connection(error: &Error) -> bool {
                 status: 401 | 403,
                 ..
             }
-    )
+    );
+    refused || error.over().is_some()
 }
 
 impl BackendClient {
@@ -141,24 +139,16 @@ impl BackendClient {
         }
         let network = self.clone();
         tokio::spawn(async move {
-            let ended = cancel
+            cancel
                 .run_until_cancelled(network.stay_connected(&credentials))
                 .await;
             cancel.cancel();
-            if ended.is_some_and(|ended| matches!(ended, Err(Error::AccountBanned))) {
-                let _operation = network.inner.operations.write().await;
-                if network.still(&credentials.account).is_ok()
-                    && let Err(error) = network.sign_in_kept(Err(Error::AccountBanned)).await
-                {
-                    tracing::warn!(%error, "the banned account was not signed out");
-                }
-            }
         });
         Ok(())
     }
 
     /// Keeps the connection of this device to the server, unless the app is in the background.
-    async fn stay_connected(&self, admitted: &Credentials) -> Result<()> {
+    async fn stay_connected(&self, admitted: &Credentials) {
         let link = &self.inner.link;
         loop {
             link.until_background(false).await;
@@ -166,13 +156,13 @@ impl BackendClient {
             tokio::select! {
                 biased;
                 () = link.until_background(true) => {}
-                ended = self.connect_again(admitted) => return ended,
+                () = self.connect_again(admitted) => return,
             }
         }
     }
 
     /// Connects again after each end, until this device is not approved any more.
-    async fn connect_again(&self, admitted: &Credentials) -> Result<()> {
+    async fn connect_again(&self, admitted: &Credentials) {
         let mut backoff = Backoff::between(Duration::from_secs(1), Duration::from_secs(15));
         let mut hurried = false;
         let mut failure = crate::diagnostics::Repeats::new();
@@ -186,12 +176,10 @@ impl BackendClient {
                 hurried = false;
                 failure.worked();
             }
-            match result {
-                Err(Error::AccountBanned) => return result,
-                Err(error) if failure.new_failure(&error) => {
-                    tracing::warn!(%error, "notification stream interrupted");
-                }
-                _ => {}
+            if let Err(error) = result
+                && failure.new_failure(&error)
+            {
+                tracing::warn!(%error, "notification stream interrupted");
             }
             // Whoever needs the connection hurries it once, and then lets it take its time.
             let link = &self.inner.link;
@@ -201,11 +189,9 @@ impl BackendClient {
                 backoff.worked();
             }
         }
-        Ok(())
     }
 
     async fn notification_connection(&self, admitted: &Credentials) -> Result<()> {
-        self.renew_token(None).await?;
         let credentials = self.credentials()?;
         admitted.check()?;
         let (sender, mut notices) = tokio::sync::mpsc::unbounded_channel::<Notice>();
@@ -260,12 +246,8 @@ impl BackendClient {
             waiting.add(&Change::of("devices"))?;
             self.refresh_waiting(admitted, &mut waiting).await?;
         }
-        match &result {
-            Err(Error::UpdateRequired) => self.update_required(),
-            Err(error) if error.refuses_token() => {
-                self.renew_token(Some(&credentials.token)).await?;
-            }
-            _ => {}
+        if matches!(result, Err(Error::UpdateRequired)) {
+            self.update_required();
         }
         result
     }

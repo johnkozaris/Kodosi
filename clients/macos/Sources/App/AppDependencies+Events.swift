@@ -12,7 +12,7 @@ struct VisibleReport: Equatable {
 
 extension AppDependencies {
     func consumeDeepLink() {
-        guard let link = pendingDeepLink, session(link.sessionId) != nil || (account.userId != nil && !account.stage.isPending) else { return }
+        guard let link = pendingDeepLink, session(link.sessionId) != nil || (account.userId != nil && !account.state.isUnderWay) else { return }
         pendingDeepLink = nil
         activateSession(link.sessionId)
     }

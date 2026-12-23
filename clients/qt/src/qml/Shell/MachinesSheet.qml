@@ -17,7 +17,7 @@ KSheet {
     readonly property bool own: machine.own === true
     readonly property bool settles: machine.online === true && !power.busy
     readonly property bool canSleep: !own && settles && power.deviceId === machine.deviceId && !!power.deviceId
-        && !power.away && !power.canWake && Models.Devices.localDeviceEnrolled
+        && !power.away && !power.canWake && Models.Account.ready
     readonly property string keepAwake: own ? Models.Devices.keepAwake : power.keepAwake || ""
     readonly property string wake: power.wakes || ""
     readonly property var launcher: own ? Models.Launcher : Models.Launcher.of(machine.deviceId || "")
@@ -238,7 +238,7 @@ KSheet {
                         KButton {
                             text: qsTr("Wake")
                             variant: KButton.Primary
-                            visible: !root.power.busy && root.power.canWake === true && Models.Devices.localDeviceEnrolled
+                            visible: !root.power.busy && root.power.canWake === true && Models.Account.ready
 
                             onClicked: Models.Devices.wake(root.machine.deviceId)
                         }

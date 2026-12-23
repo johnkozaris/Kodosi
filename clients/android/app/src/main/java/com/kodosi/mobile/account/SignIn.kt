@@ -1,0 +1,96 @@
+package com.kodosi.mobile.account
+
+import java.net.URI
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+/** The sign-in of this phone, as the runtime says it. The app draws it and keeps none of it. */
+@Serializable
+data class SignIn(
+    val step: Step = Step.RESTORING,
+    /** What went wrong, or what Kodosi waits for. */
+    val message: String? = null,
+    val displayName: String? = null,
+    val deviceId: String? = null,
+    private val page: String? = null,
+    val code: String? = null,
+    val qr: List<String> = emptyList(),
+    /** The new start that this phone waits for. */
+    val reset: DeviceReset? = null,
+    val deletion: Deletion? = null
+) {
+    @Serializable
+    enum class Step {
+        @SerialName("restoring")
+        RESTORING,
+
+        @SerialName("signedOut")
+        SIGNED_OUT,
+
+        @SerialName("opening")
+        OPENING,
+
+        @SerialName("browser")
+        BROWSER,
+
+        @SerialName("finishing")
+        FINISHING,
+
+        @SerialName("choosing")
+        CHOOSING,
+
+        @SerialName("asking")
+        ASKING,
+
+        @SerialName("showingCode")
+        SHOWING_CODE,
+
+        @SerialName("joining")
+        JOINING,
+
+        @SerialName("recovering")
+        RECOVERING,
+
+        @SerialName("startingFresh")
+        STARTING_FRESH,
+
+        @SerialName("waiting")
+        WAITING,
+
+        @SerialName("ready")
+        READY
+    }
+
+    @Serializable
+    data class Deletion(private val page: String? = null) {
+        /** Where the person confirms it. */
+        val address: String? get() = page?.let(ExternalAuthUrl::parse)
+    }
+
+    /** The page that signs the person in. */
+    val address: String? get() = page?.let(ExternalAuthUrl::parse)
+
+    /** The person is on the way in and can go on with it. */
+    val underWay: Boolean get() = step != Step.RESTORING && step != Step.SIGNED_OUT && step != Step.READY
+}
+
+object ExternalAuthUrl {
+    private val loopback = setOf("127.0.0.1", "localhost", "::1", "[::1]")
+
+    fun parse(raw: String): String? {
+        val uri = runCatching { URI(raw) }.getOrNull() ?: return null
+        val scheme = uri.scheme?.lowercase()
+        val host = uri.host
+        val allowed = scheme == "https" || (scheme == "http" && host in loopback)
+        return raw.takeIf { allowed && !host.isNullOrEmpty() && uri.userInfo == null }
+    }
+}
+
+object DeviceCode {
+    fun join(text: String): String? = scanned(text, "join")
+
+    fun approve(text: String): String? = scanned(text, "approve")
+
+    private fun scanned(text: String, way: String): String? =
+        text.trim().takeIf { it.startsWith("kodosi://device/$way/") }
+}

@@ -7,7 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.kodosi.mobile.account.AccountStore
 import com.kodosi.mobile.account.AppLock
-import com.kodosi.mobile.account.SignInStage
+import com.kodosi.mobile.account.SignIn
 import com.kodosi.mobile.canvas.CanvasStore
 import com.kodosi.mobile.canvas.DocumentLinks
 import com.kodosi.mobile.canvas.DocumentPages
@@ -93,7 +93,7 @@ class AppModel(
     val notices: SharedFlow<String>
         field = MutableSharedFlow<String>(extraBufferCapacity = 8)
 
-    val account = AccountStore(commands, scope, words) { AppLanguage.tag(application) }
+    val account = AccountStore(commands, scope) { AppLanguage.tag(application) }
     val people = PeopleStore(commands)
     val projects = ProjectStore(commands, scope)
     val sharing = SharingApprovals(commands)
@@ -144,12 +144,11 @@ class AppModel(
         scope.launch { ShareShortcuts.follow(application, this@AppModel) }
         scope.launch { notifications.follow(sessions.state, account.state) }
         commands.onFailure = ::notify
-        account.notify = ::notify
         scope.launch {
-            combine(deviceJoin, account.state) { code, state -> code?.let { it to state.stage } }
+            combine(deviceJoin, account.state) { code, state -> code?.let { it to state.isReady } }
                 .filterNotNull()
-                .collect { (code, stage) ->
-                    if (deviceJoin.value == code && (account.joinDevice(code) || stage == SignInStage.SignedIn)) {
+                .collect { (code, ready) ->
+                    if (deviceJoin.value == code && (account.joinDevice(code) || ready)) {
                         deviceJoin.value = null
                     }
                 }
@@ -323,10 +322,11 @@ class AppModel(
 
     private fun acceptAccount(event: RuntimeEvent): Boolean {
         if (!accountKnown || event.accountEpoch > commands.accountEpoch) {
-            if (event.type !in setOf("auth.ready", "auth.required", "system.ready")) return false
+            if (event.type !in setOf("account.state", "system.ready")) return false
             val restoring = !accountKnown && event.type == "system.ready" && event.accountUserId == null
             accountKnown = true
             if (event.type != "system.ready" || event.accountUserId != null) preferences.account(event.accountUserId)
+            if (event.type == "system.ready") account.forgetSignIn()
             resetStores(event.accountUserId, restoring)
             commands.setAccount(event.accountUserId, event.accountEpoch)
         }
@@ -380,20 +380,14 @@ class AppModel(
 
     private fun receiveError(event: RuntimeEvent) {
         if (event.cause == "declined" || event.cause == "refresh") return
-        val operation = event.string("operation").orEmpty()
-        val message = event.string("message") ?: words.didNotWork
-        if (operation.startsWith("auth.") && !account.state.value.authResolved) {
-            fail(message)
-        } else if (!account.absorb(operation, message)) {
-            notify(message)
-        }
+        notify(event.string("message") ?: words.didNotWork)
     }
 
     private fun dispatch(event: RuntimeEvent) {
         when (event.type.substringBefore('.')) {
             "system" -> receiveSystem(event)
 
-            "auth" -> receiveAuth(event)
+            "account" -> receiveAccount(event)
 
             "devices" -> {
                 account.receiveDevices(event)
@@ -453,19 +447,21 @@ class AppModel(
         refresh()
     }
 
-    private fun receiveAuth(event: RuntimeEvent) {
-        account.receiveAuth(event)
-        val required = event.type == "auth.required"
-        val signedIn = event.type == "auth.ready"
-        if (required) dosiTalk.forgetWish()
+    private fun receiveAccount(event: RuntimeEvent) {
+        val before = account.state.value
+        account.receiveAccount(event)
+        val now = account.state.value
+        val signedOut = now.signIn.step == SignIn.Step.SIGNED_OUT
+        if (signedOut) dosiTalk.forgetWish()
         checkDosiTalkAccess()
-        if (shares.current != null && (required || (signedIn && !account.state.value.isReady))) {
+        if (shares.current != null && now.settled && !now.isReady) {
             shares.dismiss()
             notify(application.getString(R.string.share_sign_in))
         }
-        updatePush(force = signedIn)
-        if (required || signedIn) listSessions()
-        if (signedIn) refreshAccount()
+        val changed = !before.heard || before.signIn.step != now.signIn.step
+        updatePush(force = now.isReady && changed)
+        if (changed && (now.isReady || signedOut)) listSessions()
+        if (changed && now.isReady) refreshAccount()
     }
 
     private fun observeCanvases() {
@@ -519,7 +515,7 @@ class AppModel(
 
     fun updatePush(force: Boolean = false, registered: String? = null): Long? {
         val current = account.state.value
-        if (!current.authResolved) return null
+        if (!current.settled) return null
         if (!preferences.state.value.notifications) notifications.dismiss()
         val user = current.userId.takeIf { current.isReady }
         notifications.account(user)
@@ -535,7 +531,7 @@ class AppModel(
             val restored = combine(phase, account.state) { phase, account ->
                 when {
                     phase is Phase.Failed -> false
-                    account.authResolved -> true
+                    account.settled -> true
                     else -> null
                 }
             }.filterNotNull().first()

@@ -77,14 +77,15 @@ fun App(model: AppModel, openSignIn: (String) -> Unit) {
     val openNotes = { notesShown = true }.takeIf { notebook != null }
     val home = rememberSaveableStateHolder()
     var previousUser by rememberSaveable { mutableStateOf(account.userId) }
-    SideEffect(account.userId, account.authResolved) {
-        if (account.authResolved && previousUser != account.userId) {
+    SideEffect(account.userId, account.settled) {
+        if (account.settled && previousUser != account.userId) {
             previousUser?.let(home::removeState)
             previousUser = account.userId
         }
     }
     LinkActions {
         Box(Modifier.fillMaxSize().groundBackdrop(colors)) {
+            val waitsFor = account.signIn.message
             val stage = when (val current = phase) {
                 AppModel.Phase.Launching -> Stage.Launch
 
@@ -92,23 +93,9 @@ fun App(model: AppModel, openSignIn: (String) -> Unit) {
 
                 AppModel.Phase.Ready -> when {
                     locked -> Stage.Locked
-
                     account.isReady -> Stage.Home(account.userId.orEmpty())
-
-                    account.restoring != null -> Stage.Failure(
-                        stringResource(
-                            when (account.restoring) {
-                                "offline" -> R.string.account_restore_offline
-                                "unreadable" -> R.string.account_restore_unreadable
-                                "updateRequired" -> R.string.account_restore_update_required
-                                else -> R.string.account_restore_unavailable
-                            }
-                        ),
-                        update = account.restoring == "updateRequired"
-                    )
-
-                    account.authResolved -> Stage.Onboarding
-
+                    account.settled -> Stage.Onboarding
+                    waitsFor != null -> Stage.Failure(waitsFor, update = model.updateRequired, restores = true)
                     else -> Stage.Launch
                 }
             }
@@ -130,7 +117,12 @@ fun App(model: AppModel, openSignIn: (String) -> Unit) {
                 when (shown) {
                     Stage.Launch -> Launch()
 
-                    is Stage.Failure -> Failure(shown.message, model::retry, update = shown.update, notes = openNotes)
+                    is Stage.Failure -> Failure(
+                        shown.message,
+                        retry = if (shown.restores) model.account::retryConnection else model::retry,
+                        update = shown.update,
+                        notes = openNotes
+                    )
 
                     Stage.Locked -> Locked(model)
 
@@ -175,7 +167,9 @@ private fun UpdateNotice(modifier: Modifier) {
 private sealed class Stage(val key: String) {
     data object Launch : Stage("launch")
 
-    data class Failure(val message: String, val update: Boolean = false) : Stage("failure")
+    /** `restores` says that only the saved sign-in waits for something. */
+    data class Failure(val message: String, val update: Boolean = false, val restores: Boolean = false) :
+        Stage("failure")
 
     data object Locked : Stage("locked")
 

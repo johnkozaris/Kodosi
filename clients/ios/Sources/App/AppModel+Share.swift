@@ -33,7 +33,7 @@ extension AppModel {
     }
 
     func resolveShares(review: Bool = false) {
-        guard account.authResolved, !account.signingIn, let shareInbox else { return }
+        guard account.heard, !account.signingIn, let shareInbox else { return }
         do {
             let owner = try shareInbox.bind(to: account.isReady ? account.userId : nil, reminders: push.shareReminders)
             if owner?.generation != shareOwner?.generation { resetShares() }
@@ -98,7 +98,7 @@ extension AppModel {
         let connecting = ShareAction.unavailable(String(localized: "Connecting…"))
         let changed = ShareAction.unavailable(String(localized: "This session changed. Choose a destination again.", table: "Share"))
         let waiting = ShareAction.unavailable(String(localized: "Answer the request in the session first.", table: "Share"))
-        guard inFront, account.isReady, !account.signingIn else { return connecting }
+        guard inFront, account.isReady else { return connecting }
         switch target {
         case let .dosi(computer):
             guard computer.device == dosiComputer?.device, trustedDosiComputer(computer.device) != nil else { return changed }

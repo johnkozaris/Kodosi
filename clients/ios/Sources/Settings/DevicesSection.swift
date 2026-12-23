@@ -12,17 +12,17 @@ struct DevicesSection: View {
     }
 
     var body: some View {
-        if account.localDeviceEnrolled, let reset = account.otherDeviceReset {
-            StartFreshRequest(reset: reset, stop: account.stopReset)
+        if account.isReady, let reset = account.otherDeviceReset {
+            StartFreshRequest(reset: reset, stop: account.stopOtherReset)
         }
-        if !account.orderedDevices.isEmpty {
+        if !account.devices.isEmpty {
             ListGroup(title: "Your devices") {
-                ForEach(account.orderedDevices) { device in
+                ForEach(account.devices) { device in
                     DeviceRow(device: device)
                 }
             }
         }
-        if account.localDeviceEnrolled {
+        if account.isReady {
             ListGroup {
                 ForEach(account.deviceRequests) { request in
                     Button { approving = true } label: { DeviceRequestRow(request) }

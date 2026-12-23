@@ -1741,58 +1741,6 @@
         }
       }
     },
-    "Kodosi cannot open the Keychain, where it keeps your sign-in. Kodosi tries again." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kodosi kann den Schlüsselbund nicht öffnen, in dem es deine Anmeldung speichert. Kodosi versucht es erneut."
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Το Kodosi δεν μπορεί να ανοίξει την Κλειδοθήκη, όπου κρατά τη σύνδεσή σας. Θα δοκιμάσει ξανά."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kodosi no puede abrir el Llavero, donde guarda tu acceso. Lo volverá a intentar."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kodosi ne peut pas ouvrir le trousseau, où il conserve votre connexion. Kodosi va réessayer."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kodosi non riesce ad aprire il Portachiavi, dove conserva il tuo accesso. Kodosi riproverà."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "サインイン情報を保存しているキーチェーンを Kodosi が開けません。自動的に再試行します。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kodosi가 로그인 정보를 보관하는 키체인을 열 수 없어요. 자동으로 다시 시도해요."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kodosi 无法打开保存你登录信息的钥匙串。Kodosi 会重试。"
-          }
-        }
-      }
-    },
     "Kodosi cannot read this file." : {
       "localizations" : {
         "de" : {
@@ -2001,58 +1949,6 @@
         }
       }
     },
-    "Kodosi got an answer for a different account." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kodosi hat eine Antwort für ein anderes Konto erhalten."
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Το Kodosi έλαβε απάντηση για άλλον λογαριασμό."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kodosi ha recibido una respuesta para otra cuenta."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kodosi a reçu une réponse pour un autre compte."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kodosi ha ricevuto una risposta per un altro account."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kodosi が別のアカウント宛ての応答を受け取りました。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kodosi가 다른 계정에 대한 응답을 받았어요."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kodosi 收到了另一个账号的响应。"
-          }
-        }
-      }
-    },
     "Kodosi got an incomplete answer." : {
       "localizations" : {
         "de" : {
@@ -2205,58 +2101,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kodosi 可发送最大 %lld MB 的文件。"
-          }
-        }
-      }
-    },
-    "Kodosi signs you in when it reaches the server." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kodosi meldet dich an, sobald es den Server erreicht."
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Το Kodosi σας συνδέει μόλις επικοινωνήσει με τον διακομιστή."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kodosi accederá con tu cuenta cuando conecte con el servidor."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kodosi vous connecte dès qu'il joint le serveur."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kodosi ti fa accedere appena raggiunge il server."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "サーバーにつながり次第、Kodosi がサインインします。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "서버에 연결되면 Kodosi가 로그인해 줘요."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kodosi 连上服务器后会为你登录。"
           }
         }
       }
@@ -3353,58 +3197,6 @@
         }
       }
     },
-    "The Kodosi server does not answer. Kodosi tries again." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Der Kodosi-Server antwortet nicht. Kodosi versucht es erneut."
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ο διακομιστής του Kodosi δεν απαντά. Το Kodosi θα δοκιμάσει ξανά."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El servidor de Kodosi no responde. Kodosi lo volverá a intentar."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le serveur Kodosi ne répond pas. Kodosi va réessayer."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Il server di Kodosi non risponde. Kodosi riproverà."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kodosi サーバーが応答しません。自動的に再試行します。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kodosi 서버가 응답하지 않아요. 자동으로 다시 시도해요."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kodosi 服务器没有响应。Kodosi 会重试。"
-          }
-        }
-      }
-    },
     "The recovery key stops working. You can make a new one." : {
       "localizations" : {
         "de" : {
@@ -3557,58 +3349,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "这台 Mac"
-          }
-        }
-      }
-    },
-    "This account is banned because it tried too many user names. Ask the operator of this Kodosi server to remove the ban." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dieses Konto ist gesperrt, weil es zu viele Benutzernamen versucht hat. Bitte den Betreiber dieses Kodosi-Servers, die Sperre aufzuheben."
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Αυτός ο λογαριασμός έχει ανασταλεί, επειδή δοκίμασε πάρα πολλά ονόματα χρήστη. Ζητήστε από τον διαχειριστή αυτού του διακομιστή Kodosi να άρει την αναστολή."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Esta cuenta está suspendida porque probó demasiados nombres de usuario. Pide al administrador de este servidor de Kodosi que retire la suspensión."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ce compte est suspendu, car il a essayé trop de noms d'utilisateur. Demandez à l'administrateur de ce serveur Kodosi de lever la suspension."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Questo account è sospeso perché ha provato troppi nomi utente. Chiedi all'amministratore di questo server Kodosi di revocare la sospensione."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "試したユーザー名が多すぎたため、このアカウントは利用停止になっています。この Kodosi サーバーの管理者に利用停止の解除を依頼してください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "사용자 이름을 너무 많이 시도해서 이 계정이 정지됐어요. 이 Kodosi 서버의 관리자에게 정지를 풀어 달라고 요청하세요."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此账号因尝试的用户名过多已被封禁。请联系此 Kodosi 服务器的管理员解除封禁。"
           }
         }
       }
@@ -3821,58 +3561,6 @@
         }
       }
     },
-    "Update Kodosi to sign in." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aktualisiere Kodosi, um dich anzumelden."
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ενημερώστε το Kodosi για να συνδεθείτε."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Actualiza Kodosi para acceder."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mettez Kodosi à jour pour vous connecter."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aggiorna Kodosi per accedere."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "サインインするには Kodosi をアップデートしてください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "로그인하려면 Kodosi를 업데이트하세요."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请更新 Kodosi 后再登录。"
-          }
-        }
-      }
-    },
     "Use a shorter name." : {
       "localizations" : {
         "de" : {
@@ -4029,58 +3717,6 @@
         }
       }
     },
-    "Your Kodosi account is deleted." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dein Kodosi-Konto ist gelöscht."
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ο λογαριασμός σας στο Kodosi διαγράφηκε."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tu cuenta de Kodosi se ha eliminado."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Votre compte Kodosi a été supprimé."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Il tuo account Kodosi è stato eliminato."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kodosi アカウントを削除しました。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kodosi 계정이 삭제됐어요."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "你的 Kodosi 账号已删除。"
-          }
-        }
-      }
-    },
     "Your account changed before that finished." : {
       "localizations" : {
         "de" : {
@@ -4181,58 +3817,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "笔记会保留在此设备上。"
-          }
-        }
-      }
-    },
-    "Your sign-in has ended. Sign in again." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Deine Anmeldung ist abgelaufen. Melde dich erneut an."
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Η σύνδεσή σας έληξε. Συνδεθείτε ξανά."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tu acceso ha terminado. Vuelve a acceder."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Votre connexion a expiré. Reconnectez-vous."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Il tuo accesso è terminato. Accedi di nuovo."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "サインインの有効期限が切れました。もう一度サインインしてください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "로그인이 만료됐어요. 다시 로그인하세요."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "你的登录已过期，请重新登录。"
           }
         }
       }

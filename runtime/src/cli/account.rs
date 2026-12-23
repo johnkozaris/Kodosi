@@ -1,18 +1,14 @@
 //! The commands for the account, and what a person reads about the sign-in.
 
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::{
     arguments::AuthAction,
     link::{Cli, Context, said},
-    render::text,
 };
-use crate::Result;
-
-const KEYCHAIN: &str = if cfg!(target_os = "linux") {
-    "keychain"
-} else {
-    "Keychain"
+use crate::{
+    Result,
+    protocol::{AccountState, AccountStep, CredentialStore},
 };
 
 pub(super) async fn run(action: &AuthAction, cli: &mut Cli) -> Result<()> {
@@ -32,63 +28,65 @@ pub(super) async fn run(action: &AuthAction, cli: &mut Cli) -> Result<()> {
     }
 }
 
+/// The sign-in of this device, as the host said last.
+pub(super) fn account(context: &Context) -> AccountState {
+    serde_json::from_value(context.latest("account.state").clone()).unwrap_or_default()
+}
+
 /// What a person has to do first when this device is not approved.
 pub(super) fn unapproved(context: &Context) -> Option<String> {
-    let auth = context.latest("auth");
-    (auth["type"] == "auth.ready" && auth["enrolled"] == false).then(|| shown(context))
+    let signed_in = account(context).device_id.is_some();
+    (signed_in && account(context).step != AccountStep::Ready).then(|| shown(context))
 }
 
 pub(super) fn shown(context: &Context) -> String {
-    let auth = context.latest("auth");
-    match auth["type"].as_str() {
-        Some("auth.ready") => {}
-        Some("auth.restoring") => return restoring(auth),
-        _ => return "Not signed in. Sessions on this computer work without an account.\nSign in to use them from your other devices and to share them: kodosi auth login".to_owned(),
+    let account = account(context);
+    let said = account.message.as_ref().map(ToString::to_string);
+    if account.device_id.is_none() || account.step == AccountStep::Restoring {
+        let nobody = "Not signed in. Sessions on this computer work without an account.\nSign in to use them from your other devices and to share them: kodosi auth login";
+        return match (account.step, said) {
+            (AccountStep::Restoring, said) => {
+                said.unwrap_or_else(|| "Kodosi signs you in.".to_owned())
+            }
+            (_, Some(said)) => format!("{said}\n{nobody}"),
+            (_, None) => nobody.to_owned(),
+        };
     }
-    let mut lines = vec![match auth["displayName"].as_str() {
-        None | Some("") => "Signed in.".to_owned(),
-        Some(name) => format!("Signed in as {name}."),
+    let name = account.display_name.as_deref().unwrap_or_default();
+    let mut lines = vec![if name.is_empty() {
+        "Signed in.".to_owned()
+    } else {
+        format!("Signed in as {name}.")
     }];
-    lines.extend(kept(auth));
-    if auth["enrolled"] == false {
-        lines.push("This device is not approved. Run `kodosi devices link`, `kodosi devices recover`, or `kodosi devices reset` to start fresh.".to_owned());
-    }
+    lines.extend(kept(&account));
+    lines.extend(untrusted(&account));
     lines.join("\n")
 }
 
-fn restoring(auth: &Value) -> String {
-    match auth["reason"].as_str() {
-        Some("offline") => "Kodosi signs in again when it reaches the server.".to_owned(),
-        Some("updateRequired") => {
-            "Signing in again needs a newer Kodosi. Update Kodosi.".to_owned()
-        }
-        Some("unreadable") => match auth["credentialStore"].as_str() {
-            Some("keychain") => format!(
-                "Kodosi cannot open the {KEYCHAIN}, where it keeps your sign-in.\nUnlock the {KEYCHAIN}, or open Kodosi in your desktop session."
-            ),
-            Some(_) => format!(
-                "Kodosi cannot read your sign-in in {}.",
-                text(auth, "credentialFolder")
-            ),
-            None => "Kodosi cannot read your saved sign-in.".to_owned(),
-        },
-        _ => "Kodosi signs in again when the Kodosi server answers.".to_owned(),
+/// Why this device is not approved, and how it gets there.
+pub(super) fn untrusted(account: &AccountState) -> Option<String> {
+    if account.step == AccountStep::Ready {
+        return None;
     }
+    let said = account.message.as_ref().map(ToString::to_string);
+    Some(format!(
+        "This device is not approved. {}Run `kodosi devices link`, `kodosi devices recover`, or `kodosi devices reset` to start fresh.",
+        said.map(|said| format!("{said}\n")).unwrap_or_default()
+    ))
 }
 
-fn kept(auth: &Value) -> Option<String> {
-    let folder = text(auth, "credentialFolder");
-    Some(match auth["credentialStore"].as_str()? {
-        "keychain" if cfg!(target_os = "linux") => {
+fn kept(account: &AccountState) -> Option<String> {
+    let folder = account.credential_folder.as_deref().unwrap_or_default();
+    Some(match account.credential_store? {
+        CredentialStore::Keychain if cfg!(target_os = "linux") => {
             "Kodosi keeps your sign-in in the keychain (Secret Service).".to_owned()
         }
-        "keychain" => "Kodosi keeps your sign-in in the Keychain.".to_owned(),
-        "protectedFile" => {
-            format!(
-                "Kodosi keeps your sign-in in files that Windows protects for you, in {folder}."
-            )
+        CredentialStore::Keychain => "Kodosi keeps your sign-in in the Keychain.".to_owned(),
+        CredentialStore::ProtectedFile => format!(
+            "Kodosi keeps your sign-in in files that Windows protects for you, in {folder}."
+        ),
+        CredentialStore::PrivateFile => {
+            format!("Kodosi keeps your sign-in in private files in {folder}.")
         }
-        "privateFile" => format!("Kodosi keeps your sign-in in private files in {folder}."),
-        _ => return None,
     })
 }

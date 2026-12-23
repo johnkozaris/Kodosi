@@ -8,19 +8,17 @@ public struct DeviceTrustChoices: View {
     @State private var recoveryKey = ""
     @FocusState private var keyFocused: Bool
     let account: AccountStore
-    let trust: DeviceTrust
     let device: String
     let scan: (() -> Void)?
-    let signInAgain: () -> Void
 
-    public init(
-        account: AccountStore, trust: DeviceTrust, device: String, scan: (() -> Void)? = nil, signInAgain: @escaping () -> Void,
-    ) {
+    public init(account: AccountStore, device: String, scan: (() -> Void)? = nil) {
         self.account = account
-        self.trust = trust
         self.device = device
         self.scan = scan
-        self.signInAgain = signInAgain
+    }
+
+    private var state: AccountState {
+        account.state
     }
 
     public var body: some View {
@@ -28,7 +26,7 @@ public struct DeviceTrustChoices: View {
             content
                 .transition(.opacity)
         }
-        .animation(theme.motion.fade, value: trust)
+        .animation(theme.motion.fade, value: state)
         .confirmationDialog(
             Text("Start fresh on this \(device)?", bundle: .module), isPresented: $confirmingReset, titleVisibility: .visible,
         ) {
@@ -46,110 +44,127 @@ public struct DeviceTrustChoices: View {
 
     @ContentBuilder
     private var content: some View {
-        switch trust {
-        case .choose:
-            VStack(spacing: 12) {
-                if let scan {
-                    Button(action: scan) {
-                        Label {
-                            Text("Scan the code on your computer", bundle: .module).trustLabel()
-                        } icon: {
-                            Image(icon: .scan)
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.kodosi(.primary, size: .large))
-                    .accessibilityIdentifier("deviceTrust.scan")
-                }
-                Button(action: account.requestDeviceApproval) {
-                    Text("Approve from another device", bundle: .module).trustLabel().frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.kodosi(scan == nil ? .primary : .secondary, size: .large))
-                .accessibilityIdentifier("deviceTrust.request")
-                ZStack {
-                    if enteringRecoveryKey {
-                        recoveryField
-                            .transition(.opacity.combined(with: .scale(scale: 0.96)))
-                    } else {
-                        Button {
-                            enteringRecoveryKey = true
-                            keyFocused = true
-                        } label: {
-                            Text("Use my recovery key", bundle: .module).trustLabel().frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.kodosi(.secondary, size: .large))
-                        .accessibilityIdentifier("deviceTrust.useRecoveryKey")
-                    }
-                }
-                Button { confirmingReset = true } label: { Text("I have no other device", bundle: .module).trustLabel() }
-                    .buttonStyle(.kodosi(.ghost))
-                    .accessibilityIdentifier("deviceTrust.reset")
-            }
-            .animation(theme.motion.spring, value: enteringRecoveryKey)
-        case .requesting:
+        switch state.step {
+        case .choosing:
+            choices
+        case .asking:
             ProgressCaption(text: String(localized: "Asking your other devices", bundle: .module))
-        case let .pendingApproval(code, qr):
-            VStack(spacing: 18) {
-                if qr.isEmpty {
-                    typedCodeSteps
-                } else {
-                    ViewThatFits(in: .vertical) {
-                        scannedCode(qr, side: 200)
-                        scannedCode(qr, side: 132)
-                        typedCodeSteps
-                    }
-                }
-                VerificationCode(code: code, identifier: "deviceTrust.code")
-                ProgressCaption(text: String(localized: "Waiting for approval", bundle: .module))
-                Button(action: account.cancelDeviceApproval) { Text("Cancel request", bundle: .module) }
-                    .buttonStyle(.kodosi(.ghost))
-                    .accessibilityIdentifier("deviceTrust.cancelRequest")
-            }
+        case .showingCode:
+            showsCode(state.code ?? "", state.qr ?? [])
         case .joining:
             VStack(spacing: 14) {
                 ProgressCaption(text: String(localized: "Waiting for your computer", bundle: .module))
-                Button(action: account.cancelDeviceApproval) { Text("Cancel request", bundle: .module) }
-                    .buttonStyle(.kodosi(.ghost))
-                    .accessibilityIdentifier("deviceTrust.cancelRequest")
+                cancelRequest
             }
         case .recovering:
             ProgressCaption(text: String(localized: "Checking your recovery key", bundle: .module))
-        case .resetting:
+        case .startingFresh:
             ProgressCaption(text: String(localized: "Starting fresh", bundle: .module))
-        case let .waiting(readyAt):
-            VStack(spacing: 14) {
-                Text("""
-                This \(device) can start fresh after \(readyAt, format: .dateTime.weekday(.wide).hour().minute()). \
-                Until then, your other devices can stop it. \
-                If you still have one of them, approve this device with it instead, and keep your friends and projects.
-                """, bundle: .module)
-                    .appTextStyle(.callout)
-                    .foregroundStyle(theme.colors.inkMuted)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("deviceTrust.waiting")
-                Button(action: account.startFresh) {
-                    Text("Start fresh", bundle: .module).frame(maxWidth: .infinity)
+        case .waiting:
+            if let reset = state.reset { waits(for: reset) }
+        case .restoring, .signedOut, .opening, .browser, .finishing, .ready:
+            EmptyView()
+        }
+    }
+
+    private var choices: some View {
+        VStack(spacing: 12) {
+            problem
+            if let scan {
+                Button(action: scan) {
+                    Label {
+                        Text("Scan the code on your computer", bundle: .module).trustLabel()
+                    } icon: {
+                        Image(icon: .scan)
+                    }
+                    .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.kodosi(.primary, size: .large))
-                .accessibilityIdentifier("deviceTrust.startFresh")
-                Button(action: account.stopReset) { Text("Do not start fresh", bundle: .module) }
-                    .buttonStyle(.kodosi(.ghost))
-                    .accessibilityIdentifier("deviceTrust.stopReset")
+                .accessibilityIdentifier("deviceTrust.scan")
             }
-        case let .failed(message):
-            VStack(spacing: 14) {
-                ErrorNote(message: message)
-                    .accessibilityIdentifier("deviceTrust.error")
-                HStack(spacing: 10) {
-                    Button(action: signInAgain) { Text("Sign in again", bundle: .module) }
-                        .buttonStyle(.kodosi(.secondary))
-                        .accessibilityIdentifier("deviceTrust.signInAgain")
-                    Button(action: account.chooseTrust) { Text("Try again", bundle: .module) }
-                        .buttonStyle(.kodosi(.primary))
-                        .accessibilityIdentifier("deviceTrust.retry")
+            Button(action: account.requestDeviceApproval) {
+                Text("Approve from another device", bundle: .module).trustLabel().frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.kodosi(scan == nil ? .primary : .secondary, size: .large))
+            .accessibilityIdentifier("deviceTrust.request")
+            ZStack {
+                if enteringRecoveryKey {
+                    recoveryField
+                        .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                } else {
+                    Button {
+                        enteringRecoveryKey = true
+                        keyFocused = true
+                    } label: {
+                        Text("Use my recovery key", bundle: .module).trustLabel().frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.kodosi(.secondary, size: .large))
+                    .accessibilityIdentifier("deviceTrust.useRecoveryKey")
                 }
             }
+            Button { confirmingReset = true } label: { Text("I have no other device", bundle: .module).trustLabel() }
+                .buttonStyle(.kodosi(.ghost))
+                .accessibilityIdentifier("deviceTrust.reset")
+            Button(action: account.restartSignIn) { Text("Sign in again", bundle: .module).trustLabel() }
+                .buttonStyle(.kodosi(.ghost))
+                .accessibilityIdentifier("deviceTrust.signInAgain")
+        }
+        .animation(theme.motion.spring, value: enteringRecoveryKey)
+    }
+
+    @ContentBuilder
+    private var problem: some View {
+        if let message = state.message {
+            ErrorNote(message: message)
+                .accessibilityIdentifier("deviceTrust.error")
+        }
+    }
+
+    private var cancelRequest: some View {
+        Button(action: account.cancelDeviceApproval) { Text("Cancel request", bundle: .module) }
+            .buttonStyle(.kodosi(.ghost))
+            .accessibilityIdentifier("deviceTrust.cancelRequest")
+    }
+
+    private func showsCode(_ code: String, _ qr: [String]) -> some View {
+        VStack(spacing: 18) {
+            if qr.isEmpty {
+                typedCodeSteps
+            } else {
+                ViewThatFits(in: .vertical) {
+                    scannedCode(qr, side: 200)
+                    scannedCode(qr, side: 132)
+                    typedCodeSteps
+                }
+            }
+            VerificationCode(code: code, identifier: "deviceTrust.code")
+            ProgressCaption(text: String(localized: "Waiting for approval", bundle: .module))
+            cancelRequest
+        }
+    }
+
+    private func waits(for reset: DeviceReset) -> some View {
+        VStack(spacing: 14) {
+            problem
+            Text("""
+            This \(device) can start fresh after \(reset.readyAt, format: .dateTime.weekday(.wide).hour().minute()). \
+            Until then, your other devices can stop it. \
+            If you still have one of them, approve this device with it instead, and keep your friends and projects.
+            """, bundle: .module)
+                .appTextStyle(.callout)
+                .foregroundStyle(theme.colors.inkMuted)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("deviceTrust.waiting")
+            Button(action: account.startFresh) {
+                Text("Start fresh", bundle: .module).frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.kodosi(.primary, size: .large))
+            .disabled(!reset.ready)
+            .accessibilityIdentifier("deviceTrust.startFresh")
+            Button(action: account.stopReset) { Text("Do not start fresh", bundle: .module) }
+                .buttonStyle(.kodosi(.ghost))
+                .accessibilityIdentifier("deviceTrust.stopReset")
         }
     }
 
@@ -205,9 +220,9 @@ public struct DeviceTrustChoices: View {
         .animation(theme.motion.hover, value: keyFocused)
     }
 
+    /// The key stays in its field, so a person who mistyped one character corrects only that one.
     private func recover() {
         account.useRecoveryKey(recoveryKey)
-        recoveryKey = ""
     }
 }
 

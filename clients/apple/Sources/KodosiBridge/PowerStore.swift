@@ -92,16 +92,13 @@ public final class PowerStore {
 
     public func asleep(among devices: [MyDeviceEntry]) -> [MyDeviceEntry] {
         devices.filter { computers[$0.deviceId]?.away == .asleep }
-            .sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
     }
 
     public func computers(of account: AccountStore) -> [MyDeviceEntry] {
-        let own = keepsAwake == nil ? [] : account.devices.filter { $0.deviceId == account.selfDeviceId }
-        let others = account.devices.filter { device in
-            device.deviceId != account.selfDeviceId && !device.recoveryKey
-                && (account.onlineHosts.contains(device.deviceId) || computers[device.deviceId] != nil)
+        account.devices.filter { device in
+            if device.deviceId == account.selfDeviceId { return keepsAwake != nil }
+            return !device.recoveryKey && (account.onlineHosts.contains(device.deviceId) || computers[device.deviceId] != nil)
         }
-        return own + others.sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
     }
 
     public func keepAwake(_ choice: KeepAwake) {
@@ -113,7 +110,7 @@ public final class PowerStore {
     }
 
     public func readyForSleep(_ id: String, account: AccountStore) -> ComputerPower? {
-        guard account.online, account.localDeviceEnrolled, account.selfDeviceId != id, account.onlineHosts.contains(id),
+        guard account.online, account.isReady, account.selfDeviceId != id, account.onlineHosts.contains(id),
               let power = computers[id], power.away == nil, power.busy == nil, !power.canWake else { return nil }
         return power
     }

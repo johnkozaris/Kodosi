@@ -84,7 +84,7 @@ KKey {
                 readonly property var power: root.machine && root.machine.power || ({})
                 size: 22
                 glyph: "alarm"
-                visible: power.away === "asleep" && power.canWake === true && Models.Devices.localDeviceEnrolled
+                visible: power.away === "asleep" && power.canWake === true && Models.Account.ready
                 Accessible.name: qsTranslate("MachinesSheet", "Wake")
                 onClicked: Models.Devices.wake(root.machine.deviceId)
             }

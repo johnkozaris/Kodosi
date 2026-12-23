@@ -1,6 +1,6 @@
 package com.kodosi.mobile.sessions
 
-import com.kodosi.mobile.account.byName
+import java.text.Collator
 import java.text.Normalizer
 
 enum class StatusForm { CHANGED, HAND, QUESTION, KEY, DONE, FAILED }
@@ -87,4 +87,11 @@ object SessionCatalog {
 
     private fun <T> sorted(groups: Map<String, Pair<String, T>>): List<Pair<String, Pair<String, T>>> =
         groups.entries.sortedWith(byName({ it.value.first }, { it.key })).map { it.key to it.value }
+}
+
+private fun <T> byName(name: (T) -> String, id: (T) -> String): Comparator<T> {
+    val collator = Collator.getInstance().apply { strength = Collator.SECONDARY }
+    return Comparator { left, right ->
+        collator.compare(name(left), name(right)).takeIf { it != 0 } ?: id(left).compareTo(id(right))
+    }
 }

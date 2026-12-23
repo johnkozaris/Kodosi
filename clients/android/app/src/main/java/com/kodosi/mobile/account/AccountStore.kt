@@ -2,14 +2,12 @@ package com.kodosi.mobile.account
 
 import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.RuntimeEvent
-import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.runtime.RuntimeJson
-import com.kodosi.mobile.runtime.Words
+import com.kodosi.mobile.runtime.decoded
 import com.kodosi.mobile.runtime.fields
+import com.kodosi.mobile.runtime.quietly
 import com.kodosi.mobile.runtime.string
-import com.kodosi.mobile.runtime.strings
 import com.kodosi.mobile.runtime.value
-import java.text.Collator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -17,8 +15,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.JsonObject
 
 @Serializable
@@ -45,124 +41,82 @@ data class ComputerPower(
     val waking: Boolean get() = busy == "waking"
 }
 
+/** A device wants to start fresh. The other devices can stop it until then. */
 @Serializable
-data class DeviceReset(val resetId: String, val deviceLabel: String, val thisDevice: Boolean, val readyAtMs: Long)
+data class DeviceReset(val resetId: String, val deviceLabel: String, val readyAtMs: Long, val ready: Boolean)
 
 data class AccountState(
     val userId: String? = null,
-    val displayName: String? = null,
-    val authResolved: Boolean = false,
-    val localDeviceEnrolled: Boolean = false,
-    val selfDeviceId: String? = null,
-    val stage: SignInStage = SignInStage.Idle,
-    val signInPage: String? = null,
+    val signIn: SignIn = SignIn(),
+    /** The runtime said how the sign-in is. */
+    val heard: Boolean = false,
+    /** This phone first, then the others by name, and the recovery key at the end. */
     val devices: List<Device> = emptyList(),
     val onlineHosts: Set<String> = emptySet(),
     val power: Map<String, ComputerPower> = emptyMap(),
-    val restoring: String? = null,
     val online: Boolean = true,
     val requests: List<DeviceRequest> = emptyList(),
-    val reset: DeviceReset? = null,
+    /** Another device that wants to start fresh. */
+    val otherReset: DeviceReset? = null,
     /** A key that nobody has seen yet. The old one no longer works, so it stays until the person puts it away. */
-    val newRecoveryKey: String? = null,
-    val deletionPage: String? = null,
-    val deleting: Boolean = false
+    val newRecoveryKey: String? = null
 ) {
-    val isReady: Boolean get() = userId != null && localDeviceEnrolled
-    val needsOnboarding: Boolean get() = authResolved && !isReady
+    val isReady: Boolean get() = signIn.step == SignIn.Step.READY
+
+    /** It is certain whether somebody is signed in. */
+    val settled: Boolean get() = signIn.step != SignIn.Step.RESTORING
+    val selfDeviceId: String? get() = signIn.deviceId
     private fun Device.isOtherDevice() = deviceId != selfDeviceId && !recoveryKey
 
     fun otherDevice(id: String?): Device? = devices.firstOrNull { it.deviceId == id && it.isOtherDevice() }
 
     fun readyForSleep(id: String): ComputerPower? {
-        if (!online || !localDeviceEnrolled || id !in onlineHosts || otherDevice(id) == null) return null
+        if (!online || !isReady || id !in onlineHosts || otherDevice(id) == null) return null
         return power[id]?.takeIf { it.away == null && it.busy == null && !it.canWake }
     }
 
-    val computers: List<Device> get() = devices.filter {
-        it.isOtherDevice() && it.deviceId in onlineHosts
-    }.sortedWith(byName(Device::label, Device::deviceId))
+    val computers: List<Device> get() = devices.filter { it.isOtherDevice() && it.deviceId in onlineHosts }
 
     val machines: List<Device> get() = devices.filter {
         it.isOtherDevice() && (it.deviceId in onlineHosts || it.deviceId in power)
-    }.sortedWith(byName(Device::label, Device::deviceId))
-    val asleep: List<Device> get() = devices.filter { power[it.deviceId]?.away == "asleep" }
-        .sortedWith(byName(Device::label, Device::deviceId))
-}
-
-internal fun <T> byName(name: (T) -> String, id: (T) -> String): Comparator<T> {
-    val collator = Collator.getInstance().apply { strength = Collator.SECONDARY }
-    return Comparator { left, right ->
-        collator.compare(name(left), name(right)).takeIf { it != 0 } ?: id(left).compareTo(id(right))
     }
+    val asleep: List<Device> get() = devices.filter { power[it.deviceId]?.away == "asleep" }
 }
 
 class AccountStore(
     private val commands: CommandSink,
     private val scope: CoroutineScope,
-    private val words: Words,
     private val language: () -> String
 ) {
     val state: StateFlow<AccountState>
         field = MutableStateFlow(AccountState())
-    var notify: (String) -> Unit = {}
 
-    fun reset(userId: String?) {
-        state.update { current ->
-            val pending = current.stage.takeIf { current.userId == userId && it.isPending }
-            AccountState(userId = userId, stage = pending ?: SignInStage.Idle)
-        }
-    }
+    /** The page that the phone opened last. */
+    private var opened: String? = null
 
-    fun receiveAuth(event: RuntimeEvent) {
-        if (event.type != "auth.restoring" && event.type != "auth.deletionPending") {
-            state.update { it.copy(restoring = null) }
-        }
-        when (event.type) {
-            "auth.ready" -> receiveReady(event)
+    /** A new runtime says where the sign-in is. */
+    fun forgetSignIn() = state.update { it.copy(signIn = SignIn(), heard = false) }
 
-            "auth.required" -> receiveRequired(event)
+    /** Forgets what belonged to the account before. Where the sign-in is comes whole with each event. */
+    fun reset(userId: String?) = state.update { AccountState(userId, it.signIn, it.heard) }
 
-            "auth.restoring" -> state.update { it.copy(restoring = event.string("reason")) }
-
-            "auth.browser" -> {
-                val page = event.string("url")?.let(ExternalAuthUrl::parse)
-                state.update { it.copy(stage = SignInStage.AwaitingBrowser, signInPage = page) }
-            }
-
-            "auth.finalizing" -> state.update { it.copy(stage = SignInStage.Finalizing, signInPage = null) }
-
-            "auth.deletionPending" -> state.update {
-                it.copy(deletionPage = event.string("confirmationUri")?.let(ExternalAuthUrl::parse), deleting = true)
-            }
-        }
+    fun receiveAccount(event: RuntimeEvent) {
+        if (event.type != "account.state") return
+        val signIn = RuntimeJson.decodeFromJsonElement(SignIn.serializer(), event.payload)
+        state.update { it.copy(signIn = signIn, heard = true) }
     }
 
     fun receiveDevices(event: RuntimeEvent) {
-        when {
-            event.type == "devices.list" -> receiveList(event)
-
-            event.type == "devices.link.snapshot" -> state.update { it.copy(requests = event.value("requests")) }
-
-            event.type == "devices.hosts" -> {
-                val ids = event["deviceIds"]?.let {
-                    RuntimeJson.decodeFromJsonElement(ListSerializer(String.serializer()), it)
-                }
-                state.update { it.copy(onlineHosts = ids.orEmpty().toSet()) }
+        when (event.type) {
+            "devices.list" -> state.update {
+                it.copy(devices = event.value("devices"), otherReset = (event["reset"] as? JsonObject)?.decoded())
             }
 
-            event.type == "devices.link.selfResolved" -> {
-                state.update {
-                    if (it.stage is SignInStage.TrustingDevice && event.string("outcome") != "approved") {
-                        it.copy(stage = SignInStage.TrustingDevice(DeviceTrust.Choose))
-                    } else {
-                        it
-                    }
-                }
-                commands.perform("devices.refresh")
-            }
+            "devices.link.snapshot" -> state.update { it.copy(requests = event.value("requests")) }
 
-            event.type == "devices.link.resolved" -> commands.perform("devices.refresh")
+            "devices.hosts" -> state.update { it.copy(onlineHosts = event.value<List<String>>("deviceIds").toSet()) }
+
+            "devices.link.resolved" -> commands.perform("devices.refresh")
         }
     }
 
@@ -183,101 +137,34 @@ class AccountStore(
         commands.perform("connection.retry")
     }
 
-    /** Shows why a step of signing in failed. False when it has no place there. */
-    fun absorb(operation: String, message: String): Boolean {
-        if (!operation.startsWith("auth.")) return false
-        val current = state.value
-        if (operation == "auth.deleteAccount") state.update { it.copy(deleting = false, deletionPage = null) }
-        if (!current.stage.isPending && current.isReady) return false
-        state.update { it.copy(stage = SignInStage.Failed(message), signInPage = null) }
-        return current.needsOnboarding || current.userId == null
+    /** Asks for something that shows by the state of the sign-in, also when it does not work. */
+    private fun go(operation: String, fields: JsonObject = fields()) {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { quietly { commands.request(operation, fields) } }
     }
 
     fun signIn() {
         val current = state.value
-        when (current.stage) {
-            SignInStage.Starting,
-            SignInStage.AwaitingBrowser,
-            SignInStage.Finalizing,
-            is SignInStage.TrustingDevice
-            -> Unit
-
-            SignInStage.Idle, is SignInStage.Failed, SignInStage.SignedIn ->
-                if (current.userId != null && !current.localDeviceEnrolled) {
-                    state.update { it.copy(stage = SignInStage.TrustingDevice(DeviceTrust.Choose)) }
-                } else {
-                    restartSignIn()
-                }
-        }
+        if (!current.signIn.underWay && !current.isReady) restartSignIn()
     }
 
-    fun restartSignIn() {
-        state.update { it.copy(stage = SignInStage.Starting) }
-        commands.perform(
-            "auth.login.start",
-            fields("browser" to "app", "language" to language())
-        )
-    }
+    fun restartSignIn() = go("auth.login.start", fields("browser" to "app", "language" to language()))
 
-    fun openedSignInPage() {
-        state.update { it.copy(signInPage = null) }
-    }
+    /** Whether the phone did not open this page yet. A new activity shows the same state again. */
+    fun opens(page: String): Boolean = (page != opened).also { opened = page }
 
     fun finishSignIn(answer: String) {
-        if (state.value.stage != SignInStage.AwaitingBrowser) return
-        state.update { it.copy(stage = SignInStage.Finalizing, signInPage = null) }
-        commands.perform("auth.login.finish", fields("url" to answer))
+        if (state.value.signIn.step == SignIn.Step.BROWSER) go("auth.login.finish", fields("url" to answer))
     }
 
-    fun cancelSignIn() {
-        when (state.value.stage) {
-            SignInStage.Starting, SignInStage.AwaitingBrowser, SignInStage.Finalizing -> {
-                commands.perform("auth.login.cancel")
-                state.update { it.copy(stage = SignInStage.Idle, signInPage = null) }
-            }
+    fun cancelSignIn() = go("auth.login.cancel")
 
-            else -> Unit
-        }
-    }
+    fun requestDeviceApproval() = go("devices.link.startSelf")
 
-    fun failSignIn(message: String) {
-        commands.perform("auth.login.cancel")
-        state.update { it.copy(stage = SignInStage.Failed(message), signInPage = null) }
-    }
+    fun cancelDeviceApproval() = go("devices.link.cancelSelf")
 
-    /** Does one step of trusting this phone. Its answer counts only while the person still waits for it. */
-    private fun trust(
-        step: DeviceTrust,
-        operation: String,
-        fields: JsonObject = fields(),
-        next: (RuntimeEvent) -> DeviceTrust = { step }
-    ) {
-        val waiting = SignInStage.TrustingDevice(step)
-        state.update { it.copy(stage = waiting) }
-        scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            val reached = try {
-                next(commands.request(operation, fields))
-            } catch (failure: RuntimeFailure) {
-                DeviceTrust.Failed(failure.message.orEmpty())
-            }
-            state.update { if (it.stage === waiting) it.copy(stage = SignInStage.TrustingDevice(reached)) else it }
-        }
-    }
-
-    private fun approval(answer: RuntimeEvent): DeviceTrust =
-        answer.string("code")?.let { DeviceTrust.PendingApproval(it, answer.payload.strings("qr")) }
-            ?: DeviceTrust.Joining
-
-    fun requestDeviceApproval() = trust(DeviceTrust.Requesting, "devices.link.startSelf", next = ::approval)
-
-    fun cancelDeviceApproval() {
-        commands.perform("devices.link.cancelSelf")
-        state.update { it.copy(stage = SignInStage.TrustingDevice(DeviceTrust.Choose)) }
-    }
-
-    fun joinDevice(scanned: String): Boolean = when ((state.value.stage as? SignInStage.TrustingDevice)?.trust) {
-        DeviceTrust.Choose, is DeviceTrust.PendingApproval, is DeviceTrust.Failed -> {
-            trust(DeviceTrust.Joining, "devices.link.startSelf", fields("code" to scanned), ::approval)
+    fun joinDevice(scanned: String): Boolean = when (state.value.signIn.step) {
+        SignIn.Step.CHOOSING, SignIn.Step.SHOWING_CODE -> {
+            go("devices.link.startSelf", fields("code" to scanned))
             true
         }
 
@@ -286,14 +173,19 @@ class AccountStore(
 
     fun useRecoveryKey(key: String) {
         val trimmed = key.trim()
-        if (trimmed.isEmpty()) return
-        trust(DeviceTrust.Recovering, "devices.recovery.use", fields("key" to trimmed))
+        if (trimmed.isNotEmpty()) go("devices.recovery.use", fields("key" to trimmed))
     }
 
-    fun startFresh() = trust(DeviceTrust.Resetting, "devices.reset")
+    fun startFresh() = go("devices.reset")
 
-    fun chooseTrust() {
-        state.update { it.copy(stage = SignInStage.TrustingDevice(DeviceTrust.Choose)) }
+    /** Stops the new start of this phone. */
+    fun stopReset() {
+        state.value.signIn.reset?.let { go("devices.reset.cancel", fields("resetId" to it.resetId)) }
+    }
+
+    /** Stops the new start of another device. */
+    fun stopOtherReset() {
+        state.value.otherReset?.let { commands.perform("devices.reset.cancel", fields("resetId" to it.resetId)) }
     }
 
     fun signOut() = commands.perform("auth.logout")
@@ -335,81 +227,7 @@ class AccountStore(
 
     fun dismissRecoveryKey() = state.update { it.copy(newRecoveryKey = null) }
 
-    fun stopReset() {
-        val reset = state.value.reset ?: return
-        commands.perform("devices.reset.cancel", fields("resetId" to reset.resetId))
-    }
+    fun deleteAccount() = commands.perform("auth.deleteAccount")
 
-    fun deleteAccount() {
-        state.update { it.copy(deleting = true) }
-        commands.perform("auth.deleteAccount")
-    }
-
-    fun cancelDeletion() {
-        state.update { it.copy(deleting = false, deletionPage = null) }
-        commands.perform("auth.deleteAccount.cancel")
-    }
-
-    fun openedDeletionPage() {
-        state.update { it.copy(deletionPage = null) }
-    }
-
-    private fun receiveList(event: RuntimeEvent) {
-        val enrolled = event.bool("localDeviceEnrolled") ?: false
-        val devices = event["devices"]?.let {
-            RuntimeJson.decodeFromJsonElement(ListSerializer(Device.serializer()), it)
-        }
-        state.update {
-            it.copy(
-                selfDeviceId = event.string("selfDeviceId"),
-                localDeviceEnrolled = enrolled,
-                devices = devices.orEmpty(),
-                reset = event["reset"]?.takeIf { it.toString() != "null" }?.let {
-                    RuntimeJson.decodeFromJsonElement(DeviceReset.serializer(), it)
-                },
-                stage = if (enrolled && it.stage is SignInStage.TrustingDevice) SignInStage.SignedIn else it.stage
-            )
-        }
-        val reset = state.value.reset
-        if (!enrolled && reset?.thisDevice == true) {
-            state.update { it.copy(stage = SignInStage.TrustingDevice(DeviceTrust.Waiting(reset.readyAtMs))) }
-        }
-    }
-
-    private fun receiveReady(event: RuntimeEvent) {
-        if (event.string("userId") != state.value.userId) {
-            notify(words.otherAccount)
-            return
-        }
-        val enrolled = event.bool("enrolled") != false
-        state.update {
-            it.copy(
-                authResolved = true,
-                signInPage = null,
-                displayName = event.string("displayName") ?: it.displayName,
-                localDeviceEnrolled = enrolled,
-                stage = when {
-                    enrolled -> SignInStage.SignedIn
-                    it.stage is SignInStage.TrustingDevice -> it.stage
-                    else -> SignInStage.TrustingDevice(DeviceTrust.Choose)
-                }
-            )
-        }
-    }
-
-    private fun receiveRequired(event: RuntimeEvent) {
-        state.update {
-            it.copy(
-                authResolved = true,
-                signInPage = null,
-                deleting = false,
-                deletionPage = null,
-                stage = if (it.stage is SignInStage.Failed) it.stage else SignInStage.Idle
-            )
-        }
-        when (event.string("reason")) {
-            "expired" -> notify(words.signInEnded)
-            "accountDeleted" -> notify(words.accountDeleted)
-        }
-    }
+    fun cancelDeletion() = commands.perform("auth.deleteAccount.cancel")
 }

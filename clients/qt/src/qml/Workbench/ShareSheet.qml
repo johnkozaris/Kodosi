@@ -13,7 +13,7 @@ KSheet {
     readonly property var originalPeople: session.sharedWith || []
     property string projectId: ""
     readonly property string currentProjectId: session.projectId || ""
-    readonly property bool accountReady: Models.Account.signedIn && Models.Devices.localDeviceEnrolled
+    readonly property bool accountReady: Models.Account.ready
     readonly property bool changed: projectId !== currentProjectId || !samePeople(people, originalPeople)
     readonly property var friends: visible ? Models.People.friends : []
     readonly property var projects: visible ? Models.Projects.projects : []

@@ -8,12 +8,16 @@ use std::{
 use serde_json::{Value, json};
 
 use super::{
+    account::{account, untrusted},
     arguments::DeviceAction,
     link::{Cli, Context, only, referred, said},
     print_json, print_text,
     render::{rows, short, text, titled},
 };
-use crate::{Error, Result};
+use crate::{
+    Error, Result,
+    protocol::{AccountState, AccountStep},
+};
 
 const WAKE_LIMIT: Duration = Duration::from_mins(2);
 const CHECK_WAKE_LIMIT: Duration = Duration::from_mins(4);
@@ -68,9 +72,10 @@ pub(super) async fn run(action: DeviceAction, cli: &mut Cli) -> Result<()> {
         DeviceAction::Reset => json!({"type":"devices.reset"}),
         DeviceAction::ResetStop => {
             cli.request(json!({"type":"devices.refresh"})).await?;
-            let reset = &cli.context.latest("devices.list")["reset"]["resetId"];
+            let own = &cli.context.latest("account.state")["reset"]["resetId"];
+            let other = &cli.context.latest("devices.list")["reset"]["resetId"];
+            let reset = own.as_str().or(other.as_str());
             let reset = reset
-                .as_str()
                 .ok_or_else(|| Error::Invalid("No device asked to start fresh.".to_owned()))?;
             json!({"type":"devices.reset.cancel","resetId":reset})
         }
@@ -106,7 +111,7 @@ pub(super) async fn id(cli: &mut Cli, reference: &str, kind: &str) -> Result<Str
 /// Another computer that a person names, or nothing when it is this one.
 pub(super) async fn computer(cli: &mut Cli, reference: &str) -> Result<Option<String>> {
     let id = id(cli, reference, "computer").await?;
-    if cli.context.latest("devices.list")["selfDeviceId"] == *id {
+    if account(&cli.context).device_id.as_ref() == Some(&id) {
         return Ok(None);
     }
     if online(&cli.context, &id) {
@@ -131,21 +136,27 @@ fn computer_in<'a>(power: &'a Value, id: &str) -> Option<&'a Value> {
 }
 
 async fn link(cli: &mut Cli, code: Option<String>) -> Result<()> {
-    let expired = || Error::Other("The code expired. Run `kodosi devices link` again.".into());
-    let command = json!({"type":"devices.link.startSelf","code":code});
-    let words = |event: &Value, _: &Context| link_code(event, io::stdout().is_terminal());
-    cli.run(command, words).await?;
-    let event = tokio::time::timeout(CODE_LIMIT, cli.until("devices.link.selfResolved"))
-        .await
-        .map_err(|_| expired())??;
-    if cli.json {
-        return print_json(&event);
+    cli.request(json!({"type":"devices.link.startSelf","code":code}))
+        .await?;
+    let state = cli.context.latest("account.state").clone();
+    cli.show(&state, &link_code(&state, io::stdout().is_terminal()))?;
+    let ended = tokio::time::timeout(CODE_LIMIT, async {
+        loop {
+            let state = cli.until("account.state").await?;
+            let step = account(&cli.context).step;
+            if !matches!(step, AccountStep::ShowingCode | AccountStep::Joining) {
+                return Ok::<_, Error>((state, account(&cli.context)));
+            }
+        }
+    });
+    let again = "No device approved this one. Run `kodosi devices link` again.";
+    let ended = ended.await;
+    let (state, account) = ended.map_err(|_| Error::Other(again.into()))??;
+    if account.step != AccountStep::Ready {
+        let said = account.message.map(|said| said.to_string());
+        return Err(Error::Other(said.unwrap_or_else(|| again.to_owned())));
     }
-    match event["outcome"].as_str() {
-        Some("approved") => print_text("This device is approved."),
-        Some("expired") => Err(expired()),
-        _ => Err(Error::Other("The request was cancelled.".into())),
-    }
+    cli.show(&state, "This device is approved.")
 }
 
 async fn add(cli: &mut Cli) -> Result<()> {
@@ -235,19 +246,15 @@ fn stays_awake(power: &Value) -> &'static str {
 
 fn listed(context: &Context) -> String {
     let list = context.latest("devices.list");
-    let mut lines = if list["localDeviceEnrolled"] == true {
-        vec!["This device is approved.".to_owned()]
-    } else {
-        vec![
-            format!("This device is not approved. {}", text(list, "notice")),
-            "Run `kodosi devices link`, `kodosi devices recover`, or `kodosi devices reset` to start fresh.".to_owned(),
-        ]
-    };
-    lines.extend(reset(&list["reset"]));
+    let account = account(context);
+    let mut lines =
+        vec![untrusted(&account).unwrap_or_else(|| "This device is approved.".to_owned())];
+    lines.extend(own_reset(&account));
+    lines.extend(other_reset(&list["reset"]));
     let devices = rows(list, "devices").map(|device| {
         let id = device["deviceId"].as_str().unwrap_or_default();
         let power = power(context, id).unwrap_or_default();
-        let state = if device["deviceId"] == list["selfDeviceId"] {
+        let state = if account.device_id.as_deref() == Some(id) {
             "this device".to_owned()
         } else if device["recoveryKey"] == true {
             "recovery key".to_owned()
@@ -273,27 +280,32 @@ fn listed(context: &Context) -> String {
     lines.join("\n")
 }
 
-/// A device that asked to start fresh, for which every other device would lose its access.
-fn reset(reset: &Value) -> Option<String> {
-    reset.is_object().then_some(())?;
-    let now = i64::try_from(crate::identity::now_ms()).unwrap_or(i64::MAX);
-    let left = reset["readyAtMs"].as_i64().unwrap_or_default();
-    let minutes = left.saturating_sub(now).saturating_add(59_999) / 60_000;
-    let when = match minutes {
-        ..=0 => "now".to_owned(),
-        1..60 => format!("in {minutes} min"),
-        _ => format!("in {} h", (minutes + 59) / 60),
-    };
-    Some(if reset["thisDevice"] == true {
-        format!(
-            "This device can start fresh {when}: run `kodosi devices reset` then. An approved device can stop it. With one of your devices, approve this device instead: run `kodosi devices link`."
-        )
-    } else {
+/// This device asked to start fresh, for which every other device would lose its access.
+fn own_reset(account: &AccountState) -> Option<String> {
+    let when = after(account.reset.as_ref()?.ready_at_ms);
+    Some(format!(
+        "This device can start fresh {when}: run `kodosi devices reset` then. An approved device can stop it. With one of your devices, approve this device instead: run `kodosi devices link`."
+    ))
+}
+
+fn other_reset(reset: &Value) -> Option<String> {
+    reset.is_object().then(|| {
+        let when = after(reset["readyAtMs"].as_i64().unwrap_or_default());
         format!(
             "\"{}\" asked to start fresh. If nobody stops it, it can start fresh {when}, and every device of yours loses access.\nRun `kodosi devices reset-stop` to stop it.",
             text(reset, "deviceLabel")
         )
     })
+}
+
+fn after(ready_at: i64) -> String {
+    let now = crate::identity::now_ms().cast_signed();
+    let left = ready_at.saturating_sub(now);
+    match left.saturating_add(59_999) / 60_000 {
+        ..=0 => "now".to_owned(),
+        minutes @ 1..60 => format!("in {minutes} min"),
+        minutes => format!("in {} h", (minutes + 59) / 60),
+    }
 }
 
 fn link_code(event: &Value, shows_pictures: bool) -> String {

@@ -4,6 +4,7 @@ import android.app.Application
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.account.AccountState
 import com.kodosi.mobile.account.Device
+import com.kodosi.mobile.account.SignIn
 import com.kodosi.mobile.chat.MessageDraft
 import com.kodosi.mobile.runtime.SentCommands
 import com.kodosi.mobile.runtime.event
@@ -65,10 +66,10 @@ class DosiLifecycleTest {
 
         app.wantTalk()
         app.receive(event("system.ready", ""))
-        deliver("auth.ready", """"userId":"owner","enrolled":true""")
+        deliver("account.state", """"step":"ready","done":3,"deviceId":"phone"""")
         deliver(
             "devices.list",
-            """"selfDeviceId":"phone","localDeviceEnrolled":true,"devices":[{"deviceId":"mac","label":"Studio"}]"""
+            """"devices":[{"deviceId":"mac","label":"Studio"}]"""
         )
         deliver("devices.hosts", """"deviceIds":["mac"]""")
         val problem = "Can't load this chat. Trying again…"
@@ -90,13 +91,17 @@ class DosiLifecycleTest {
         assertEquals("mac", sent.last("dosi.send").string("device"))
 
         app.receive(
-            event("""{"type":"auth.ready","accountUserId":"next","accountEpoch":2,"userId":"next","enrolled":true}""")
+            event(
+                """{"type":"account.state","accountUserId":"next","accountEpoch":2,"step":"ready","done":3,"deviceId":"phone"}"""
+            )
         )
         assertFalse(app.dosiTalk.wanted)
         assertNull(app.dosi.state.value.snapshot)
         assertTrue(app.dosi.draft.words.text.isEmpty())
         app.wantTalk()
-        app.receive(event("""{"type":"auth.required","accountUserId":null,"accountEpoch":3}"""))
+        app.receive(
+            event("""{"type":"account.state","accountUserId":null,"accountEpoch":3,"step":"signedOut","done":0}""")
+        )
         assertFalse(app.dosiTalk.wanted)
     }
 
@@ -105,8 +110,7 @@ class DosiLifecycleTest {
         val mac = DosiComputer("mac", "Studio")
         val account = AccountState(
             userId = "owner",
-            localDeviceEnrolled = true,
-            selfDeviceId = "phone",
+            signIn = SignIn(SignIn.Step.READY, deviceId = "phone"),
             onlineHosts = setOf("mac", "other", "phone", "recovery"),
             devices = listOf(
                 Device("mac", "Studio"),
@@ -126,8 +130,8 @@ class DosiLifecycleTest {
             }
             for (lost in listOf(
                 account.copy(devices = account.devices.drop(1)),
-                account.copy(localDeviceEnrolled = false),
-                account.copy(selfDeviceId = "mac"),
+                account.copy(signIn = SignIn(SignIn.Step.CHOOSING, deviceId = "phone")),
+                account.copy(signIn = SignIn(SignIn.Step.READY, deviceId = "mac")),
                 account.copy(devices = listOf(Device("mac", "Key", recoveryKey = true)))
             )) {
                 assertFalse(state.mayContinueTalk(lost, mac))

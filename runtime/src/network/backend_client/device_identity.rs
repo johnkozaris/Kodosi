@@ -104,31 +104,28 @@ impl BackendClient {
         let (verified, notice) = match self.own_standing(started.clone()).await {
             Ok((verified, true)) => (
                 verified,
-                text!(
+                Some(text!(
                     "You reset your trusted devices on another device. Approve this device from that device, or start fresh here."
-                ),
+                )),
             ),
-            Ok((verified, false)) => (
-                verified,
-                text!("Approve this device from one of your existing devices."),
-            ),
+            Ok((verified, false)) => (verified, None),
             Err(Error::Invalid { reason }) => {
                 tracing::warn!(%reason, "the trusted devices of this account are not readable");
                 (
                     None,
-                    text!(
+                    Some(text!(
                         "This version of Kodosi cannot read the trusted devices of this account. Start fresh on this device, then approve your other devices again."
-                    ),
+                    )),
                 )
             }
             Err(Error::Trust(reason)) => {
                 tracing::warn!(%reason, "the trusted devices of this account are not confirmed");
                 (
                     None,
-                    text!(
+                    Some(text!(
                         "{reason} Approve this device from another device, or start fresh here.",
                         reason = reason
-                    ),
+                    )),
                 )
             }
             Err(error) => return Err(error),
@@ -139,7 +136,7 @@ impl BackendClient {
                 .as_ref()
                 .is_some_and(|verified| device_enrolled(verified, current));
             let was_enrolled = std::mem::replace(&mut current.enrolled, enrolled);
-            current.notice = (!enrolled).then_some(notice);
+            current.notice = notice.filter(|_| !enrolled);
             (was_enrolled, enrolled)
         })?;
         if was_enrolled && !enrolled {

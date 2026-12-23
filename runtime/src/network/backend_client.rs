@@ -37,6 +37,7 @@ use crate::identity::{
 use crate::{
     Command, EventBody,
     protocol::{CredentialStore, Reply},
+    text::Text,
 };
 
 #[derive(Clone)]
@@ -52,7 +53,7 @@ pub(crate) struct Inner {
     pub(crate) operations: AsyncRwLock<()>,
     kept: Mutex<Kept>,
     friends_sync: Mutex<()>,
-    oidc: Oidc,
+    oidc: Arc<Oidc>,
     pub(crate) events: broadcast::Sender<BackendEvent>,
     pub(crate) shutdown: CancellationToken,
     initialized: AtomicBool,
@@ -60,11 +61,11 @@ pub(crate) struct Inner {
     pub(crate) calls: terminal_connections::Lines,
     peers: std::sync::Mutex<Option<Arc<terminal_connections::Peers>>>,
     update_required: AtomicBool,
-    deleted: std::sync::Mutex<Option<String>>,
     secrets: Secrets,
     pins: std::sync::Mutex<Pins>,
     pub(crate) friends_changed: tokio::sync::Notify,
-    retry: tokio::sync::Notify,
+    /// Has the part that keeps the sign-in look at it now.
+    look: Arc<tokio::sync::Notify>,
     signing_in: std::sync::Mutex<sign_in::SigningIn>,
     sign_ins: std::sync::Mutex<Option<mpsc::Sender<SignIn>>>,
     #[cfg(feature = "host")]
@@ -78,6 +79,8 @@ struct Kept {
 }
 
 const PAUSE_WAIT: Duration = Duration::from_secs(1);
+const LOOK_EVERY: Duration = Duration::from_secs(10);
+const LOOK_AGAIN: Duration = Duration::from_secs(1);
 
 impl BackendClient {
     /// The connection of this device to the server.
@@ -114,29 +117,33 @@ impl BackendClient {
         );
         let (events, _) = broadcast::channel(128);
         let shutdown = CancellationToken::new();
+        let office = Office {
+            oidc: Arc::new(oidc),
+            secrets: secrets.clone(),
+            look: Arc::default(),
+        };
         Ok(Self {
             inner: Arc::new(Inner {
                 http,
                 config,
-                signed_in: RwLock::new(account::SignedIn::at_start(&shutdown)),
+                signed_in: RwLock::new(account::SignedIn::at_start(office.clone(), &shutdown)),
                 operations: AsyncRwLock::new(()),
                 kept: Mutex::new(Kept {
                     friend_lists,
                     blocked_devices,
                 }),
                 friends_sync: Mutex::new(()),
-                oidc,
+                oidc: office.oidc,
                 events,
                 initialized: AtomicBool::new(false),
                 link: Arc::default(),
                 calls: terminal_connections::Lines::default(),
                 peers: std::sync::Mutex::new(None),
                 update_required: AtomicBool::new(false),
-                deleted: std::sync::Mutex::new(None),
                 secrets,
                 pins: std::sync::Mutex::new(pins),
                 friends_changed: tokio::sync::Notify::new(),
-                retry: tokio::sync::Notify::new(),
+                look: office.look,
                 signing_in: std::sync::Mutex::new(sign_in::SigningIn {
                     cancel: shutdown.child_token(),
                     page: None,
@@ -150,7 +157,7 @@ impl BackendClient {
     }
 
     pub(crate) fn retry_now(&self) {
-        self.inner.retry.notify_one();
+        self.inner.look.notify_one();
         self.inner.link.retry_now();
     }
 
@@ -182,28 +189,13 @@ impl BackendClient {
         self.inner.peers.lock().ok()?.clone()
     }
 
-    pub(crate) fn ready_event(&self, person: &Identity) -> EventBody {
-        let (credential_store, credential_folder) = self.credential_place();
-        EventBody::AuthReady {
-            user_id: person.user_id.clone(),
-            display_name: Some(person.display_name.clone()),
-            enrolled: Some(person.enrolled),
-            credential_store,
-            credential_folder,
-        }
-    }
-
     /// Where this device keeps its keys.
-    fn credential_place(&self) -> (Option<CredentialStore>, Option<String>) {
+    pub(crate) fn credential_place(&self) -> (Option<CredentialStore>, Option<String>) {
         let (store, folder) = self.inner.secrets.location().unzip();
         (
             store,
             folder.flatten().map(|folder| folder.display().to_string()),
         )
-    }
-
-    pub(crate) fn deleted_account(&self) -> Option<String> {
-        self.inner.deleted.lock().ok()?.clone()
     }
 
     pub(crate) fn needs_update(&self) -> bool {
@@ -227,8 +219,8 @@ impl BackendClient {
         tokio::spawn(self.clone().stay_signed_in());
         let _operation = self.inner.operations.write().await;
         self.still(&account)?;
-        let restored = self.restore_saved(&account).await;
-        match self.sign_in_kept(restored).await {
+        match self.restore_saved(&account).await {
+            Err(error) if error.over().is_some() => Ok(()),
             Err(error) if error.unanswered() => {
                 tracing::warn!(%error, "saved sign-in was not restored; it will be tried again");
                 Ok(())
@@ -237,17 +229,16 @@ impl BackendClient {
         }
     }
 
-    /// Renews the token in time, and tries a saved sign-in again that got no answer.
+    /// Keeps the sign-in: renews its pass in time, tries a saved one again that got no answer, and
+    /// ends the one that is over.
     async fn stay_signed_in(self) {
-        let mut tick = tokio::time::interval(Duration::from_secs(10));
-        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        tick.tick().await;
         let mut failure = crate::diagnostics::Repeats::new();
+        let mut pause = LOOK_EVERY;
         loop {
             let next = async {
                 tokio::select! {
-                    _ = tick.tick() => {}
-                    () = self.inner.retry.notified() => {}
+                    () = tokio::time::sleep(pause) => {}
+                    () = self.inner.look.notified() => {}
                 }
                 self.inner.link.until_background(false).await;
             };
@@ -260,21 +251,38 @@ impl BackendClient {
             {
                 return;
             }
-            let Ok(_operation) = self.inner.operations.try_write() else {
-                continue;
-            };
-            let result = if self.identity().is_some() {
-                self.refresh().await
-            } else {
-                self.restore_saved(&self.account()).await
-            };
-            match self.sign_in_kept(result).await {
+            pause = LOOK_EVERY;
+            match self.look_after_sign_in().await {
                 Ok(()) => failure.worked(),
+                Err(Error::Busy) => pause = LOOK_AGAIN,
+                Err(error) if error.over().is_some() => {}
                 Err(error) if error.user_facing() && failure.new_failure(&error) => {
                     tracing::warn!(%error, "the account was not refreshed; it will be tried again");
                 }
                 Err(_) => {}
             }
+        }
+    }
+
+    async fn look_after_sign_in(&self) -> Result<()> {
+        let account = self.account();
+        if account.pass.over().is_some() {
+            let _operation = self.inner.operations.write().await;
+            self.still(&account)?;
+            return self.end_sign_in(&account).await;
+        }
+        let signed_in = self.identity().is_some();
+        if signed_in {
+            // The pass ends in time, whatever else goes on.
+            self.renew_in_time().await?;
+        }
+        // The rest waits for a moment in which nobody works with the sign-in.
+        let operation = self.inner.operations.try_write();
+        let _operation = operation.map_err(|_| Error::Busy)?;
+        if signed_in {
+            self.refresh().await
+        } else {
+            self.restore_saved(&account).await
         }
     }
 
@@ -339,9 +347,6 @@ impl BackendClient {
         id: Uuid,
         typing: Arc<TypingLine>,
     ) -> Result<RemoteConnection> {
-        let account = self.account();
-        self.renew_token(None).await?;
-        self.still(&account)?;
         terminal_connections::connect_remote(self.clone(), self.credentials()?, id, typing).await
     }
 
@@ -430,7 +435,10 @@ pub(crate) enum Marked {
 }
 
 mod account;
-pub(crate) use account::{Account, SavedSignIn};
+pub(crate) use account::{Account, SavedSignIn, Waits};
+mod pass;
+pub(crate) use pass::Over;
+use pass::{Office, Pass};
 mod commands;
 use commands::Done;
 mod deletion;

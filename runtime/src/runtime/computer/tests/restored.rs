@@ -174,6 +174,46 @@ async fn a_restored_terminal_rejoins_its_project_for_its_account_and_leaves_a_re
     drop(terminal);
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_session_is_shared_again_only_when_its_owner_is_back_after_the_sign_in_ended_by_itself() {
+    let (mut runtime, storage) = registry_fixture();
+    let (id, terminal) = session_here(&mut runtime, &[], storage.path(), json!({})).await;
+    let (owner, friend) = (Uuid::now_v7().to_string(), Uuid::now_v7().to_string());
+    let sign_in = |runtime: &mut Runtime, user: &str| {
+        runtime.network.assume_identity(crate::network::Identity {
+            user_id: user.to_owned(),
+            device_id: "device".to_owned(),
+            display_name: "You".to_owned(),
+            enrolled: true,
+        });
+        runtime.synchronize_account().unwrap();
+    };
+    let people = |runtime: &Runtime| runtime.here.local[&id].access.people.clone();
+    let share = |runtime: &mut Runtime| {
+        let local = runtime.here.local.get_mut(&id).unwrap();
+        local.access.people = vec![friend.clone()];
+    };
+    sign_in(&mut runtime, &owner);
+    share(&mut runtime);
+    runtime.network.assume_ended().await;
+    runtime.synchronize_account().unwrap();
+    assert!(people(&runtime).is_empty());
+    sign_in(&mut runtime, &Uuid::now_v7().to_string());
+    assert!(people(&runtime).is_empty());
+    runtime.network.assume_ended().await;
+    runtime.synchronize_account().unwrap();
+    sign_in(&mut runtime, &owner);
+    assert_eq!(people(&runtime), [friend.clone()]);
+
+    let sign_out = serde_json::from_value(json!({"type":"auth.logout","requestId":"a"})).unwrap();
+    drop(runtime.network.execute(&sign_out, None).await);
+    runtime.synchronize_account().unwrap();
+    sign_in(&mut runtime, &owner);
+    assert!(people(&runtime).is_empty());
+    terminal.close().await.unwrap();
+    drop(terminal);
+}
+
 /// The agents of a computer where `home` belongs to nobody.
 fn agents_of_ana() -> (Arc<crate::agents::Launcher>, tempfile::TempDir) {
     let root = tempfile::tempdir().unwrap();

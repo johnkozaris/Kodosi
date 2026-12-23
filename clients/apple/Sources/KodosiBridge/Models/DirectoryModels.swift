@@ -75,11 +75,13 @@ public struct DeviceLinkRequest: Decodable, Equatable, Identifiable, Sendable {
     }
 }
 
+/// A device wants to start fresh. The other devices can stop it until then.
 public struct DeviceReset: Decodable, Equatable, Sendable {
     public let resetId: String
     public let deviceLabel: String
-    public let thisDevice: Bool
-    public let readyAtMs: Int64
+    private let readyAtMs: Int64
+    /// It may start now.
+    public let ready: Bool
 
     public var readyAt: Date {
         Date(timeIntervalSince1970: TimeInterval(readyAtMs) / 1000)

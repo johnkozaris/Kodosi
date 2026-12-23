@@ -123,16 +123,16 @@ public struct AccountDeletion: View {
     }
 
     public var body: some View {
-        if let deletion = app.account.deletion {
+        if let deletion = app.account.state.deletion {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) {
                     words(deletion)
                     Spacer(minLength: 0)
-                    keys(deletion)
+                    keys
                 }
                 VStack(alignment: .trailing, spacing: 12) {
                     words(deletion).frame(maxWidth: .infinity, alignment: .leading)
-                    HStack(spacing: 8) { keys(deletion) }
+                    HStack(spacing: 8) { keys }
                 }
             }
             .padding(.horizontal, 16).padding(.vertical, 10)
@@ -153,9 +153,9 @@ public struct AccountDeletion: View {
         }
     }
 
-    private func words(_ deletion: AccountStore.Deletion) -> some View {
+    private func words(_ deletion: AccountState.Deletion) -> some View {
         HStack(spacing: 10) {
-            if deletion == .requested {
+            if deletion.page == nil {
                 Spinner(size: 14)
                 Text("Opening the account page")
             } else {
@@ -167,8 +167,8 @@ public struct AccountDeletion: View {
     }
 
     @ContentBuilder
-    private func keys(_ deletion: AccountStore.Deletion) -> some View {
-        if case let .confirming(page?) = deletion {
+    private var keys: some View {
+        if let page = app.account.deletionPage {
             Button("Open page") { open(page) }
                 .buttonStyle(.kodosi(.secondary, size: .small))
                 .accessibilityIdentifier("settings.account.deletionPage")

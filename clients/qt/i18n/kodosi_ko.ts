@@ -35,26 +35,6 @@
         <translation>로그인됨</translation>
     </message>
     <message>
-        <source>Kodosi signs you in when it reaches the server.</source>
-        <translation>서버에 연결되면 Kodosi가 로그인해 줘요.</translation>
-    </message>
-    <message>
-        <source>Update Kodosi to sign in.</source>
-        <translation>로그인하려면 Kodosi를 업데이트하세요.</translation>
-    </message>
-    <message>
-        <source>The Kodosi server does not answer. Kodosi tries again.</source>
-        <translation>Kodosi 서버가 응답하지 않아요. 자동으로 다시 시도해요.</translation>
-    </message>
-    <message>
-        <source>Unlock the keychain. Kodosi tries again.</source>
-        <translation>키체인 잠금을 해제하세요. 자동으로 다시 시도해요.</translation>
-    </message>
-    <message>
-        <source>Kodosi cannot read your sign-in in %1.</source>
-        <translation>Kodosi가 %1에 있는 로그인 정보를 읽을 수 없어요.</translation>
-    </message>
-    <message>
         <source>Your sessions work without an account.</source>
         <translation>세션은 계정 없이도 쓸 수 있어요.</translation>
     </message>
@@ -6082,18 +6062,6 @@
     <message>
         <source>This version of Kodosi is too old for the server. Update Kodosi.</source>
         <translation>이 Kodosi 버전이 너무 오래돼서 서버에 연결할 수 없어요. Kodosi를 업데이트하세요.</translation>
-    </message>
-    <message>
-        <source>Your sign-in has ended. Sign in again.</source>
-        <translation>로그인이 만료됐어요. 다시 로그인하세요.</translation>
-    </message>
-    <message>
-        <source>Your Kodosi account is deleted.</source>
-        <translation>Kodosi 계정이 삭제됐어요.</translation>
-    </message>
-    <message>
-        <source>This account is banned because it tried too many user names. Ask the operator of this Kodosi server to remove the ban.</source>
-        <translation>사용자 이름을 너무 많이 시도해서 이 계정이 정지됐어요. 이 Kodosi 서버의 관리자에게 정지를 풀어 달라고 요청하세요.</translation>
     </message>
 </context>
 <context>

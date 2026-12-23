@@ -82,6 +82,18 @@ pub(super) struct Program {
 }
 
 impl Local {
+    /// Whom `owner` shares the session with, to share it again when they are back.
+    pub(super) fn sharing(&self, owner: Option<&str>) -> Option<restore::Sharing> {
+        self.wanted.clone().or_else(|| {
+            let owner = owner?.to_owned();
+            self.access.is_shared().then(|| restore::Sharing {
+                owner,
+                project: self.access.project.clone(),
+                people: self.access.people.clone(),
+            })
+        })
+    }
+
     /// How the session stands in the list. `owner` and `device` are this person and this computer.
     pub(super) fn entry(
         &self,

@@ -84,10 +84,10 @@ public sealed class SessionService(KodosiDbContext db, ConnectionDirectory conne
         var existing = await db.Sessions.SingleOrDefaultAsync(x => x.Id == body.Id, ct);
         if (existing is not null)
         {
-            if (existing.Ended || existing.Dosi != body.Dosi || existing.OwnerUserId != userId || existing.HostDeviceId != device.Id
+            if (existing.Dosi != body.Dosi || existing.OwnerUserId != userId || existing.HostDeviceId != device.Id
                 || existing.IncarnationId != body.IncarnationId)
                 throw ApiException.Conflict("This session ID is already in use.");
-            return await DescribeAsync(existing, userId, ct);
+            if (!existing.Ended) return await DescribeAsync(existing, userId, ct);
         }
         var live = db.Sessions.Where(x => x.OwnerUserId == userId && !x.Ended && !x.Dosi);
         if (!body.Dosi && await live.CountAsync(x => x.CloseSignature == null, ct) >= Limits.MaxSessionsPerUser)
@@ -96,6 +96,12 @@ public sealed class SessionService(KodosiDbContext db, ConnectionDirectory conne
             throw ApiException.Conflict("Too many of your sessions wait to close on offline computers. Remove the computers that do not come back.");
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         if (body.ProjectId is { } projectId) ProjectService.RefuseHidden(await projects.RequireMemberForUpdateAsync(projectId, userId, ct));
+        if (existing is not null)
+        {
+            // Its computer signed out and in again while the session went on. It returns as a new one, shared with nobody.
+            db.Sessions.Remove(existing);
+            await db.SaveChangesAsync(ct);
+        }
         var now = clock.GetUtcNow();
         var replaced = !body.Dosi ? [] : await db.Sessions.Where(x => x.Dosi && !x.Ended && x.OwnerUserId == userId && x.HostDeviceId == device.Id).ToListAsync(ct);
         foreach (var earlier in replaced) End(earlier, now);

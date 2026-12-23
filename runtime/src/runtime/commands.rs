@@ -361,7 +361,7 @@ impl Runtime {
                 Uuid::now_v7(),
                 Uuid::now_v7(),
                 crate::chat::CHAT_PIPE.to_owned(),
-                self.sign_in.shown_name(),
+                self.shown_name(),
             );
             Box::pin(read_conversation(chat, folders))
         } else {

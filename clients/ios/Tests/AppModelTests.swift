@@ -33,24 +33,23 @@ struct AppModelTests {
     @Test func `a notification tap survives cold account restoration but not a different sign-in`() throws {
         model.push.opened = .init(session: "s1")
         try deliver("system.ready", userId: nil, epoch: 0, ["protocolVersion": RuntimeHandle.expectedProtocolVersion])
-        try deliver("auth.ready", ["userId": "user-1", "enrolled": true])
+        try deliver("account.state", ["step": "ready", "done": .uint(3), "deviceId": "iphone"])
         try deliver("sessions.snapshot", ["sessions": []])
         #expect(model.push.opened?.session == "s1")
-        try deliver("auth.ready", userId: "user-2", epoch: 2, ["userId": "user-2", "enrolled": true])
+        try deliver("account.state", userId: "user-2", epoch: 2, ["step": "ready", "done": .uint(3), "deviceId": "iphone"])
         #expect(model.push.opened == nil)
         model.push.opened = .init(session: "s2")
-        try deliver("auth.required", userId: nil, epoch: 3, ["reason": "signedOut"])
+        try deliver("account.state", userId: nil, epoch: 3, ["step": "signedOut", "done": .uint(0)])
         #expect(model.push.opened == nil)
     }
 
     @Test func `a talk goes only to a live computer that this account trusts`() throws {
         let trusted: [String: Any] = [
-            "selfDeviceId": "iphone", "localDeviceEnrolled": true,
             "devices": [["deviceId": "mac", "label": "Mac", "certIssuedAtMs": 1, "recoveryKey": false]],
         ]
         model.wantTalk()
         try deliver("system.ready", userId: nil, epoch: 0, ["protocolVersion": RuntimeHandle.expectedProtocolVersion])
-        try deliver("auth.ready", ["userId": "user-1", "enrolled": true])
+        try deliver("account.state", ["step": "ready", "done": .uint(3), "deviceId": "iphone"])
         try deliver("devices.list", trusted)
         try deliver("devices.hosts", ["deviceIds": ["mac"]])
         func show(_ state: String) throws {
@@ -72,36 +71,37 @@ struct AppModelTests {
         try deliver("talk.state", ["talk": NSNull()])
         try deliver("devices.hosts", ["deviceIds": []])
         #expect(model.dosiTalk.phase == .starting && model.dosiComputer?.device == "mac")
-        try deliver("devices.list", ["selfDeviceId": "iphone", "localDeviceEnrolled": true, "devices": []])
+        try deliver("devices.list", ["devices": []])
         #expect(model.dosiTalk.phase == .off && model.dosiTalk.computer == nil)
         #expect(sent.types.contains("talk.stop"))
-        try deliver("auth.ready", userId: "user-2", epoch: 2, ["userId": "user-2", "enrolled": true])
+        try deliver("account.state", userId: "user-2", epoch: 2, ["step": "ready", "done": .uint(3), "deviceId": "iphone"])
         #expect(!model.talkWanted && model.dosi.snapshot == nil)
     }
 
     @Test func `sign in opens only secure pages and gives the answer back`() throws {
-        try deliver("auth.required", userId: nil)
+        try deliver("account.state", userId: nil, ["step": "signedOut", "done": .uint(0)])
         model.account.signIn()
         #expect(sent.types.last == "auth.login.start")
-        try deliver("auth.browser", userId: nil, ["url": "http://example.com"])
-        #expect(model.account.stage == .awaitingBrowser(nil))
+        try deliver("account.state", userId: nil, ["step": "browser", "done": .uint(1), "page": "http://example.com"])
+        #expect(model.account.state.step == .browser)
         #expect(model.account.signInPage == nil)
         let page = "https://auth.kodosi.com/realms/kodosi/protocol/openid-connect/auth?state=s"
-        try deliver("auth.browser", userId: nil, ["url": page])
+        try deliver("account.state", userId: nil, ["step": "browser", "done": .uint(1), "page": page])
         #expect(model.account.signInPage?.absoluteString == page)
         try model.account.finishSignIn(with: #require(URL(string: "com.kodosi:/auth?state=s&code=c")))
         #expect(sent.types.last == "auth.login.finish")
-        #expect(model.account.signInPage == nil)
 
-        try deliver("auth.ready", epoch: 2, ["userId": "user-1", "enrolled": true])
+        try deliver("account.state", epoch: 2, ["step": "ready", "done": .uint(3), "deviceId": "iphone"])
         model.account.deleteAccount()
-        try deliver("auth.deletionPending", epoch: 2, ["confirmationUri": "http://auth.kodosi.com/delete"])
-        #expect(model.account.deletion == .confirming(nil))
+        try deliver("account.state", epoch: 2, [
+            "step": "ready", "done": .uint(3), "deviceId": "iphone", "deletion": ["page": "http://auth.kodosi.com/delete"],
+        ])
+        #expect(model.account.state.deletion != nil)
         #expect(model.account.deletionPage == nil)
     }
 
     @Test func `newer account epoch clears earlier state`() throws {
-        try deliver("auth.ready", ["userId": "user-1", "enrolled": true])
+        try deliver("account.state", ["step": "ready", "done": .uint(3), "deviceId": "iphone"])
         try deliver("sessions.snapshot", ["sessions": [session(id: "s1")]])
         try deliver("sharing.approval", [
             "approvalId": UUID().uuidString.lowercased(), "operation": "project.invite", "title": "Invite Ana to Release?",
@@ -112,7 +112,7 @@ struct AppModelTests {
         #expect(model.approvals.current?.confirm == "Invite")
         try deliver("sessions.snapshot", userId: "user-2", epoch: 2, ["sessions": []])
         #expect(model.sessions.entries.count == 1)
-        try deliver("auth.ready", userId: "user-2", epoch: 2, ["userId": "user-2", "enrolled": true])
+        try deliver("account.state", userId: "user-2", epoch: 2, ["step": "ready", "done": .uint(3), "deviceId": "iphone"])
         #expect(model.sessions.entries.isEmpty)
         #expect(model.approvals.current == nil)
         #expect(model.account.userId == "user-2")

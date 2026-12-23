@@ -136,7 +136,6 @@ pub(in crate::runtime) fn registry_fixture() -> (Runtime, tempfile::TempDir) {
     };
     let mut runtime = Runtime::new(&data_root, host, parts);
     runtime.scope.epoch = 0;
-    runtime.sign_in = account::SignIn::of("Ana");
     runtime.host = Some(crate::HostKind::Background);
     (runtime, root)
 }

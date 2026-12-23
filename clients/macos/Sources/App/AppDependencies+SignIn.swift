@@ -9,14 +9,6 @@ enum DeviceNotice: Equatable {
 }
 
 extension AppDependencies {
-    var deviceTrust: DeviceTrust {
-        if case let .trustingDevice(trust) = account.stage {
-            trust
-        } else {
-            .choose
-        }
-    }
-
     var deviceNotice: DeviceNotice? {
         guard !signInPresented, workbench.section != .settings || workbench.settingsSection != .account else { return nil }
         if account.isReady {
@@ -26,11 +18,8 @@ extension AppDependencies {
             let waiting = account.deviceRequests.filter { !workbench.dismissedDeviceRequests.contains($0.id) }
             return waiting.isEmpty ? nil : .requests(waiting.map(deviceLabels.request))
         }
-        guard account.userId != nil, account.authResolved, !workbench.approvalNoticeDismissed else { return nil }
-        if case .pendingApproval = deviceTrust {
-            return .approvalWaiting
-        }
-        return .approvalNeeded
+        guard account.state.isUntrusted, !workbench.approvalNoticeDismissed else { return nil }
+        return account.state.step == .showingCode ? .approvalWaiting : .approvalNeeded
     }
 
     func openDeviceNotice() {
@@ -47,39 +36,22 @@ extension AppDependencies {
     }
 
     var signInPrompt: String? {
-        if account.signingIn {
-            return String(localized: "Signing in…")
-        }
-        return switch account.stage {
-        case .trustingDevice: String(localized: "Trust this Mac")
-        case .signedIn: nil
-        case .starting, .awaitingBrowser, .finalizing: String(localized: "Continue signing in")
-        case .idle, .failed:
-            if account.userId == nil {
-                String(localized: "Sign in")
-            } else {
-                account.localDeviceEnrolled ? nil : String(localized: "Trust this Mac")
-            }
+        switch account.state.step {
+        case .restoring, .finishing: String(localized: "Signing in…")
+        case .signedOut: String(localized: "Sign in")
+        case .opening, .browser: String(localized: "Continue signing in")
+        case .ready: nil
+        default: String(localized: "Trust this Mac")
         }
     }
 
     func beginSignIn() {
         signInPresented = true
-        if !account.stage.isPending {
-            openedSignInPage = nil
-        }
         account.signIn()
     }
 
-    func restartSignIn() {
-        openedSignInPage = nil
-        account.restartSignIn()
-    }
-
     func openSignInPage() {
-        if case let .awaitingBrowser(url) = account.stage, let url {
-            openExternalURL(url)
-        }
+        if let page = account.signInPage { openExternalURL(page) }
     }
 
     func cancelSignIn() {
@@ -89,6 +61,5 @@ extension AppDependencies {
 
     func dismissSignIn() {
         signInPresented = false
-        account.closeSignIn()
     }
 }

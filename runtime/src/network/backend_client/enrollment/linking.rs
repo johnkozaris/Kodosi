@@ -7,8 +7,7 @@ use crate::identity::link_code::{
     LinkIdentity, LinkKey, LinkSecret, NONCE_LEN, PROOF_LEN, ScannedLink, new_code, scanned_link,
     typed_code,
 };
-use crate::protocol::DeviceLinkOutcome;
-use crate::text::Text;
+use crate::{network::AccountNews, protocol::DeviceLinkOutcome};
 
 const LINK_REQUESTS: usize = 5;
 pub(in super::super) const LINK_LIFE: Duration = Duration::from_mins(10);
@@ -113,7 +112,11 @@ fn another_account() -> Error {
 }
 
 impl BackendClient {
-    pub(in super::super) async fn start_link(&self, scanned: Option<&str>) -> Result<Done> {
+    /// Asks another device to approve this one. A code that this device did not scan comes back.
+    pub(in super::super) async fn start_link(
+        &self,
+        scanned: Option<&str>,
+    ) -> Result<Option<(String, Vec<String>)>> {
         let credentials = self.reapproval_credentials().await?;
         if credentials.enrolled {
             return Err(Error::Text(text!("This device is already approved.")));
@@ -138,10 +141,9 @@ impl BackendClient {
         let (shown, pace) = match &secret {
             LinkSecret::Typed(code) => {
                 let qr = qr_code::rows(&secret.link(&credentials.user_id));
-                let code = code.clone();
-                (Done::with(Reply::LinkCode { code, qr }), LINK_POLL)
+                (Some((code.clone(), qr)), LINK_POLL)
             }
-            LinkSecret::Scanned(_) => (().into(), LINK_POLL / 2),
+            LinkSecret::Scanned(_) => (None, LINK_POLL / 2),
         };
         let label = host_label();
         let mut nonce = [0; NONCE_LEN];
@@ -237,13 +239,13 @@ impl BackendClient {
 
     async fn poll_link(&self, link: PendingLink) -> Result<()> {
         let credentials = self.credentials()?;
-        let resolved = |outcome| {
+        let ended = |why| {
             credentials.account.state().link = None;
-            self.emit_as(&credentials, EventBody::DeviceLinkSelfResolved { outcome });
+            self.emit_as(&credentials, AccountNews::LinkEnded(why));
         };
         if !link.accepted {
             if link.started.elapsed() >= LINK_LIFE {
-                resolved(DeviceLinkOutcome::Expired);
+                ended(None);
                 return Ok(());
             }
             let result: Value = credentials
@@ -259,7 +261,7 @@ impl BackendClient {
                 "approved" => {
                     if let Err(error) = self.accept_approval(&credentials, &link, &result).await {
                         if !error.unanswered() {
-                            resolved(DeviceLinkOutcome::Cancelled);
+                            ended(error.user_facing().then(|| error.text()));
                         }
                         return Err(error);
                     }
@@ -267,12 +269,8 @@ impl BackendClient {
                         link.accepted = true;
                     }
                 }
-                "expired" => {
-                    resolved(DeviceLinkOutcome::Expired);
-                    return Ok(());
-                }
-                "cancelled" => {
-                    resolved(DeviceLinkOutcome::Cancelled);
+                "expired" | "cancelled" => {
+                    ended(None);
                     return Ok(());
                 }
                 _ => return Err(invalid("Unsupported device approval result.")),
@@ -287,13 +285,11 @@ impl BackendClient {
             }),
         };
         if let Err(error) = settled {
-            resolved(DeviceLinkOutcome::Cancelled);
+            ended(error.user_facing().then(|| error.text()));
             return Err(error);
         }
-        resolved(DeviceLinkOutcome::Approved);
-        let ready = self.ready_event(&self.credentials()?.identity());
-        self.emit_as(&credentials, ready);
-        for event in self.device_events().await? {
+        credentials.account.state().link = None;
+        for event in self.enrollment_events().await? {
             self.emit_as(&credentials, event);
         }
         Ok(())

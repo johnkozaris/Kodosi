@@ -1,10 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="account_changed">Votre compte a changé avant la fin de l\'opération.</string>
-    <string name="account_deleted">Votre compte Kodosi a été supprimé.</string>
     <string name="account_restore_offline">Kodosi ne peut pas se connecter. Vérifiez votre connexion et réessayez.</string>
-    <string name="account_restore_unavailable">Kodosi ne peut pas rétablir votre connexion pour le moment. Réessayez.</string>
-    <string name="account_restore_unreadable">Kodosi n\'a pas pu lire votre connexion enregistrée.</string>
     <string name="account_restore_update_required">Mettez Kodosi à jour pour vous connecter.</string>
     <string name="agent_shell">Shell</string>
     <string name="approval_instructions">Sur un appareil que vous utilisez déjà, ouvrez les Réglages et choisissez « Ajouter un appareil ». Scannez ensuite ce code ou saisissez-le.</string>
@@ -42,7 +39,6 @@
     <string name="nothing_matches">Aucun résultat.</string>
     <string name="offline">Hors ligne</string>
     <string name="opening_sign_in">Ouverture de la page de connexion</string>
-    <string name="other_account">Kodosi a reçu une réponse pour un autre compte.</string>
     <string name="outcome_unknown">Kodosi ne sait pas si l\'opération a réussi. Vérifiez avant de réessayer.</string>
     <string name="reconnecting">Reconnexion</string>
     <string name="recovery_key">Clé de récupération</string>
@@ -61,12 +57,12 @@
     <string name="sign_hand">Approbation requise</string>
     <string name="sign_in">Se connecter</string>
     <string name="sign_in_again">Se reconnecter</string>
-    <string name="sign_in_ended">Votre connexion a expiré. Reconnectez-vous.</string>
     <string name="sign_in_page_failed">Kodosi n\'a pas pu ouvrir la page de connexion.</string>
     <string name="sign_key">Connexion requise</string>
     <string name="sign_question">Attend votre réponse</string>
     <string name="signing_in">Connexion</string>
     <string name="start_fresh">Repartir de zéro</string>
+    <string name="do_not_start_fresh">Ne pas repartir de zéro</string>
     <string name="start_fresh_message">Vos autres appareils perdent l\'accès jusqu\'à ce que vous les approuviez à nouveau depuis ce téléphone. Vos amis confirment à nouveau votre identité, et vous recréez vos projets. Si vous avez une clé de récupération, annulez et utilisez-la : vous gardez vos amis et vos projets.</string>
     <string name="start_fresh_title">Repartir de zéro sur ce téléphone ?</string>
     <string name="starting_fresh">Réinitialisation…</string>

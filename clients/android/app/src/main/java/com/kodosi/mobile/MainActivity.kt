@@ -25,7 +25,7 @@ import androidx.core.view.doOnAttach
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.kodosi.mobile.account.DeviceCode
-import com.kodosi.mobile.account.SignInStage
+import com.kodosi.mobile.account.SignIn
 import com.kodosi.mobile.people.PeopleStore
 import com.kodosi.mobile.sessions.SessionNotifications
 import com.kodosi.mobile.ui.KodosiTheme
@@ -47,12 +47,8 @@ class MainActivity : ComponentActivity() {
     private val signIn = AuthTabIntent.registerActivityResultLauncher(this) { result ->
         if (result.resultCode == AuthTabIntent.RESULT_OK && result.resultUri?.scheme == SIGN_IN_SCHEME) {
             model.account.finishSignIn(result.resultUri.toString())
-        } else if (model.account.state.value.stage == SignInStage.AwaitingBrowser) {
-            if (result.resultCode == AuthTabIntent.RESULT_CANCELED) {
-                model.account.cancelSignIn()
-            } else {
-                model.account.failSignIn(getString(R.string.sign_in_page_failed))
-            }
+        } else {
+            leaveSignIn(failed = result.resultCode != AuthTabIntent.RESULT_CANCELED)
         }
     }
 
@@ -178,11 +174,17 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openSignIn(page: String) {
-        model.account.openedSignInPage()
         try {
             AuthTabIntent.Builder().build().launch(signIn, page.toUri(), SIGN_IN_SCHEME)
         } catch (failure: ActivityNotFoundException) {
-            model.account.failSignIn(getString(R.string.sign_in_page_failed))
+            leaveSignIn(failed = true)
         }
+    }
+
+    /** Ends a sign-in whose page did not open, or that the person closed. */
+    private fun leaveSignIn(failed: Boolean) {
+        if (model.account.state.value.signIn.step != SignIn.Step.BROWSER) return
+        model.account.cancelSignIn()
+        if (failed) model.notify(getString(R.string.sign_in_page_failed))
     }
 }

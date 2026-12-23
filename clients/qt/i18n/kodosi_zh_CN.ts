@@ -35,26 +35,6 @@
         <translation>已登录</translation>
     </message>
     <message>
-        <source>Kodosi signs you in when it reaches the server.</source>
-        <translation>Kodosi 连上服务器后会为你登录。</translation>
-    </message>
-    <message>
-        <source>Update Kodosi to sign in.</source>
-        <translation>请更新 Kodosi 后再登录。</translation>
-    </message>
-    <message>
-        <source>The Kodosi server does not answer. Kodosi tries again.</source>
-        <translation>Kodosi 服务器没有响应。Kodosi 会重试。</translation>
-    </message>
-    <message>
-        <source>Unlock the keychain. Kodosi tries again.</source>
-        <translation>请解锁钥匙串，Kodosi 会重试。</translation>
-    </message>
-    <message>
-        <source>Kodosi cannot read your sign-in in %1.</source>
-        <translation>Kodosi 无法读取 %1 中的登录信息。</translation>
-    </message>
-    <message>
         <source>Your sessions work without an account.</source>
         <translation>你的会话无需账号即可使用。</translation>
     </message>
@@ -6082,18 +6062,6 @@
     <message>
         <source>This version of Kodosi is too old for the server. Update Kodosi.</source>
         <translation>此版本的 Kodosi 太旧，无法连接服务器。请更新 Kodosi。</translation>
-    </message>
-    <message>
-        <source>Your sign-in has ended. Sign in again.</source>
-        <translation>你的登录已过期，请重新登录。</translation>
-    </message>
-    <message>
-        <source>Your Kodosi account is deleted.</source>
-        <translation>你的 Kodosi 账号已删除。</translation>
-    </message>
-    <message>
-        <source>This account is banned because it tried too many user names. Ask the operator of this Kodosi server to remove the ban.</source>
-        <translation>此账号因尝试的用户名过多已被封禁。请联系此 Kodosi 服务器的管理员解除封禁。</translation>
     </message>
 </context>
 <context>

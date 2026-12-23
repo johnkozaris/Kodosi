@@ -21,7 +21,7 @@ Workspace::Workspace(CommandSink& commands, SessionCatalogModel& sessions, Canva
     , m_settings(settings)
     , m_account(commands)
     , m_people(commands)
-    , m_devices(commands)
+    , m_devices(commands, m_account)
     , m_projects(commands, sessions, desktop, m_account)
     , m_sessionActions(commands, sessions, desktop, settings, m_account, m_devices, m_projects)
     , m_dosi(commands, sessions, canvas, desktop, m_projects, m_sessionActions)
@@ -34,21 +34,16 @@ Workspace::Workspace(CommandSink& commands, SessionCatalogModel& sessions, Canva
     connect(&m_projects, &ProjectsModel::asked, this, &Workspace::clearError);
     connect(&m_sessionActions, &SessionActionsModel::asked, this, &Workspace::clearError);
     // Only a device that may use the account reads its projects.
-    connect(&m_devices, &DevicesModel::changed, this, [this] {
-        if (!m_devices.localDeviceEnrolled() && !m_projects.selectedProjectId().isEmpty())
+    connect(&m_account, &AccountModel::changed, this, [this] {
+        if (!m_account.ready() && !m_projects.selectedProjectId().isEmpty())
             m_projects.open({});
     });
+    connect(&m_account, &AccountModel::stepChanged, this, &Workspace::followSignIn);
 
     commands.hear("system.ready"_L1, this, [this](const QJsonObject& event) { welcome(event); });
     commands.hear("system.updateRequired"_L1, this,
         [this](const QJsonObject&) { setError(tr("This version of Kodosi is too old for the server. Update Kodosi.")); });
     commands.hear("session.notice"_L1, this, [this](const QJsonObject& event) { setError(event["message"_L1].toString()); });
-    commands.hear("auth.restoring"_L1, this, [this](const QJsonObject& event) {
-        m_account.restore(event);
-        restoreSessions();
-    });
-    commands.hear("auth.ready"_L1, this, [this](const QJsonObject& event) { settle(event); });
-    commands.hear("auth.required"_L1, this, [this](const QJsonObject& event) { settle(event); });
 
     connect(&sessions, &SessionCatalogModel::visibleChanged, this, &Workspace::reportVisible);
     connect(&desktop, &DesktopStateModel::watchingChanged, this, &Workspace::reportVisible);
@@ -81,8 +76,10 @@ void Workspace::setError(const QString& error)
 void Workspace::forgetAccount()
 {
     const auto now = m_commands.account();
-    if (now == CommandSink::Account {})
+    if (now == CommandSink::Account {}) {
         m_told.reset();
+        m_account.forget();
+    }
     m_viewedDosiCanvas.clear();
     m_people.reset();
     m_devices.reset();
@@ -90,7 +87,6 @@ void Workspace::forgetAccount()
     m_dosi.reset();
     m_sharing.reset();
     m_sessionActions.reset();
-    m_account.reset();
     m_desktop.switchAccount(now.userId);
     m_sessions.reset();
     if (!now.userId.isEmpty())
@@ -107,25 +103,23 @@ void Workspace::welcome(const QJsonObject& event)
     emit hostReady(event["awaySeconds"_L1].toInt());
 }
 
-void Workspace::settle(const QJsonObject& event)
+void Workspace::followSignIn(const QString& before)
 {
-    m_account.settle(event);
-    m_devices.setEnrolled(m_account.signedIn() && event["enrolled"_L1].toBool(true));
-    const auto reason = event["reason"_L1].toString();
-    if (reason == "expired"_L1)
-        setError(tr("Your sign-in has ended. Sign in again."));
-    else if (reason == "accountDeleted"_L1)
-        setError(tr("Your Kodosi account is deleted."));
-    else if (reason == "accountBanned"_L1)
-        setError(tr("This account is banned because it tried too many user names. Ask the operator of this Kodosi server to remove the ban."));
-    restoreSessions();
-    refresh();
+    const auto step = m_account.step();
+    if (!before.isEmpty() && step == "signedOut"_L1 && !m_account.message().isEmpty())
+        setError(m_account.message());
+    if (step == "ready"_L1 || step == "signedOut"_L1) {
+        restoreSessions();
+        refresh();
+    } else if (step == "restoring"_L1) {
+        restoreSessions();
+    }
 }
 
 void Workspace::refresh()
 {
     m_sessions.refresh();
-    if (!m_account.signedIn())
+    if (!m_account.ready())
         return;
     m_commands.perform("friends.refresh"_L1);
     m_commands.perform("devices.refresh"_L1);

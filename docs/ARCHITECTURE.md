@@ -93,11 +93,23 @@ for the person and what the failure means. News go to every client, an answer on
 asked.
 
 What belongs to a sign-in is one object
-([account.rs](../runtime/src/network/backend_client/account.rs)): its tokens, whether this device is
+([account.rs](../runtime/src/network/backend_client/account.rs)): its pass, whether this device is
 approved, the identities and projects that it read, the sessions that it shares and the views that
 it opened. A sign-out ends this object and puts a new one in its place, so what still runs for the
 old account writes into an object that nobody reads. Only what this device trusts stays, saved for
 each account: the identities of people and the signed friend list.
+
+The pass ([pass.rs](../runtime/src/network/backend_client/pass.rs)) holds the tokens, and nothing else
+does. Every question to the server goes through it. It is renewed before it ends, and when the server
+refuses it the question goes out once more with a new one. Whoever hears that the sign-in is over (the
+sign-in service renews it no more, the account is deleted or banned) says so to the pass, and one loop
+ends it. After a sign-in that ended by itself, the same person finds the sessions shared as before. After
+a sign-out they are shared with nobody.
+
+Where a sign-in is, step by step, is one value that the runtime works out and tells whole
+([sign_in.rs](../runtime/src/runtime/sign_in.rs)): the page to open, the code to show, what this device
+waits for, or why it did not work, in words for the person. An app shows it and keeps none of it. It asks
+for the next step with a command and does not look at how that ends, because the state says so.
 
 ## Sessions
 

@@ -5,7 +5,7 @@ use super::{Runtime, entry::reachable};
 use crate::{
     EventBody,
     canvas::{CanvasAnswer, CanvasItem, CanvasKind, CanvasRequest},
-    network::SavedSignIn,
+    network::{Over, SavedSignIn},
 };
 
 const MOST_CHOICES: usize = 24;
@@ -27,12 +27,13 @@ impl Runtime {
         }
     }
 
+    /// The notes of an account that is deleted stay on this device.
     pub(super) fn notes_orphan(&mut self) {
-        let deleted = self
-            .network
-            .deleted_account()
-            .and_then(|account| Uuid::parse_str(&account).ok());
-        if self.notes.orphan(deleted) {
+        let Some(ended) = self.network.ended() else {
+            return;
+        };
+        let user = ended.user.and_then(|user| Uuid::parse_str(&user).ok());
+        if ended.over == Over::Deleted && self.notes.orphan(user) {
             self.emit(self.notes_state());
         }
     }

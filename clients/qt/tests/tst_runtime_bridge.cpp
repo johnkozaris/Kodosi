@@ -91,7 +91,7 @@ private slots:
             say(u"command.done"_s, user, epoch, { { u"requestId"_s, command["requestId"_L1] } });
         };
         QVERIFY(started(bridge));
-        say(u"auth.ready"_s, ana, 1);
+        say(u"account.state"_s, ana, 1);
         QTRY_COMPARE(bridge.account().userId, ana);
         say(u"sessions.snapshot"_s, ana, 1, { { u"name"_s, u"mine"_s } });
         say(u"sessions.snapshot"_s, ana, 0, { { u"name"_s, u"earlier"_s } });
@@ -103,7 +103,7 @@ private slots:
         answer(first, ana, 1);
         answer(first, ana, 1);
         const auto second = ask(u"second"_s);
-        say(u"auth.ready"_s, ben, 2);
+        say(u"account.state"_s, ben, 2);
         answer(second, ben, 2);
         QTRY_COMPARE(bridge.account().userId, ben);
         QCoreApplication::processEvents();

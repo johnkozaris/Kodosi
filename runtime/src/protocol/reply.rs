@@ -48,8 +48,6 @@ pub struct SharedScreen {
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type, Event)]
 #[serde(tag = "operation", rename_all_fields = "camelCase")]
 pub enum Reply {
-    #[serde(rename = "devices.link.startSelf")]
-    LinkCode { code: String, qr: Vec<String> },
     #[serde(rename = "devices.link.offer")]
     DeviceOffer { text: String, qr: Vec<String> },
     #[serde(rename = "devices.link.check")]

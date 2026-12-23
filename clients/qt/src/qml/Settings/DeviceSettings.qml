@@ -9,7 +9,7 @@ ColumnLayout {
     id: root
 
     readonly property var reset: Models.Devices.pendingReset
-    readonly property bool resetAsked: reset.resetId !== undefined && reset.thisDevice !== true
+    readonly property bool resetAsked: reset.resetId !== undefined
     property bool copied: false
 
     /// Someone came here to approve a device: the keyboard goes to the code field, once.
@@ -37,7 +37,7 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.topMargin: 10
         spacing: 16
-        visible: !Models.Devices.localDeviceEnrolled
+        visible: !Models.Account.ready
 
         Row {
             Layout.alignment: Qt.AlignHCenter
@@ -79,9 +79,9 @@ ColumnLayout {
     }
     ListGroup {
         Layout.fillWidth: true
-        visible: Models.Devices.localDeviceEnrolled && root.resetAsked
+        visible: Models.Account.ready && root.resetAsked
         title: qsTr("%1 asked to start fresh").arg(root.reset.deviceLabel ?? "")
-        footer: qsTr("If nobody stops it, it can start fresh after %1, and all your devices lose access. Stop it unless you asked for it.").arg(Models.Devices.resetReadyAt)
+        footer: qsTr("If nobody stops it, it can start fresh after %1, and all your devices lose access. Stop it unless you asked for it.").arg(Models.Devices.readyAt(root.reset))
 
         ListRow {
             iconName: "warning"
@@ -109,7 +109,7 @@ ColumnLayout {
                 id: deviceRow
 
                 required property var modelData
-                readonly property bool self: modelData.deviceId === Models.Devices.selfDeviceId
+                readonly property bool self: modelData.deviceId === Models.Account.state.deviceId
                 readonly property bool recoveryKey: modelData.recoveryKey === true
 
                 iconName: recoveryKey ? "key" : Models.Devices.computerIcons[modelData.deviceId] || "pair"
@@ -122,7 +122,7 @@ ColumnLayout {
                     Accessible.name: qsTr("Remove…")
                     destructive: true
                     glyph: "minus-circle"
-                    visible: Models.Devices.localDeviceEnrolled && !deviceRow.self
+                    visible: Models.Account.ready && !deviceRow.self
 
                     onClicked: {
                         revoke.deviceId = deviceRow.modelData.deviceId;
@@ -136,7 +136,7 @@ ColumnLayout {
     }
     ListGroup {
         Layout.fillWidth: true
-        visible: Models.Devices.localDeviceEnrolled
+        visible: Models.Account.ready
         title: qsTr("Add a device")
         footer: qsTr("A new phone scans a code from this computer. For another device, type the code that it shows.")
 
@@ -197,7 +197,7 @@ ColumnLayout {
     }
     ListGroup {
         Layout.fillWidth: true
-        visible: Models.Devices.localDeviceEnrolled
+        visible: Models.Account.ready
         title: qsTr("If you lose all your devices")
         footer: qsTr("A recovery key approves a new device when you have no other device.")
 

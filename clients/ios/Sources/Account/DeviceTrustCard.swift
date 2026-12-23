@@ -7,7 +7,6 @@ struct DeviceTrustCard: View {
     @Environment(\.theme) private var theme
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var scanning = false
-    let trust: DeviceTrust
 
     var body: some View {
         StageColumns {
@@ -25,8 +24,7 @@ struct DeviceTrustCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         } trail: {
-            DeviceTrustChoices(account: model.account, trust: trust, device: ThisDevice.name, scan: { scanning = true },
-                               signInAgain: model.account.restartSignIn)
+            DeviceTrustChoices(account: model.account, device: ThisDevice.name, scan: { scanning = true })
         }
         .sheet(isPresented: $scanning) {
             CodeScanSheet(title: "Scan the code", scan: CodeScan(

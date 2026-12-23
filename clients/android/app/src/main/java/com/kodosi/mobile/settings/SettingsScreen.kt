@@ -99,12 +99,8 @@ internal fun SettingsScreen(
         // Without an answer the page shows nothing of that computer's agents.
         launchers.forEach { launcher -> launch { quietly { launcher.agents() } } }
     }
-    SideEffect(account.deletionPage) {
-        account.deletionPage?.let {
-            links.open(it)
-            model.account.openedDeletionPage()
-        }
-    }
+    val deletionPage = account.signIn.deletion?.address
+    SideEffect(deletionPage) { if (deletionPage != null && model.account.opens(deletionPage)) links.open(deletionPage) }
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         PageHeader(stringResource(R.string.settings), back)
         LazyColumn(
@@ -113,7 +109,7 @@ internal fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(22.dp)
         ) {
             item {
-                val name = account.displayName ?: stringResource(R.string.you)
+                val name = account.signIn.displayName ?: stringResource(R.string.you)
                 FlowRow(
                     Modifier.fillMaxWidth().raised(colors, RoundedCornerShape(18.dp)).padding(16.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -228,7 +224,7 @@ internal fun SettingsScreen(
                 }
             }
             item {
-                if (account.deleting) {
+                if (account.signIn.deletion != null) {
                     ListGroup {
                         ListLine(stringResource(R.string.confirm_account_deletion), leading = {
                             IconTile(AppSymbol.TRASH, TileTint.red)

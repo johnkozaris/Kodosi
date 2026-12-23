@@ -1,10 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="account_changed">完了する前にアカウントが変わりました。</string>
-    <string name="account_deleted">Kodosi アカウントを削除しました。</string>
     <string name="account_restore_offline">Kodosi に接続できません。接続を確認して、もう一度お試しください。</string>
-    <string name="account_restore_unavailable">現在、Kodosi はログインを復元できません。もう一度お試しください。</string>
-    <string name="account_restore_unreadable">保存されたログイン情報を読み取れませんでした。</string>
     <string name="account_restore_update_required">接続するには Kodosi を更新してください。</string>
     <string name="agent_shell">シェル</string>
     <string name="approval_instructions">すでに使っているデバイスで設定を開き、「デバイスを追加」を選びます。次に、このコードをスキャンするか入力してください。</string>
@@ -42,7 +39,6 @@
     <string name="nothing_matches">一致するものがありません。</string>
     <string name="offline">オフライン</string>
     <string name="opening_sign_in">サインインを開いています</string>
-    <string name="other_account">Kodosi が別のアカウント宛ての応答を受け取りました。</string>
     <string name="outcome_unknown">成功したかどうか Kodosi にはわかりません。再試行する前に確認してください。</string>
     <string name="reconnecting">再接続中</string>
     <string name="recovery_key">リカバリーキー</string>
@@ -61,12 +57,12 @@
     <string name="sign_hand">承認が必要</string>
     <string name="sign_in">サインイン</string>
     <string name="sign_in_again">もう一度サインイン</string>
-    <string name="sign_in_ended">サインインの有効期限が切れました。もう一度サインインしてください。</string>
     <string name="sign_in_page_failed">Kodosi はサインインページを開けませんでした。</string>
     <string name="sign_key">サインインが必要</string>
     <string name="sign_question">回答が必要</string>
     <string name="signing_in">サインイン中</string>
     <string name="start_fresh">新しく始める</string>
+    <string name="do_not_start_fresh">新しく始めない</string>
     <string name="start_fresh_message">ほかのデバイスは、このスマートフォンから再び承認するまでアクセスできなくなります。フレンドにはあなたの ID を確認し直してもらい、プロジェクトも作り直しになります。リカバリーキーがある場合は、キャンセルしてキーを使ってください。フレンドとプロジェクトをそのまま残せます。</string>
     <string name="start_fresh_title">このスマートフォンで新しく始めますか？</string>
     <string name="starting_fresh">新しく始めています</string>

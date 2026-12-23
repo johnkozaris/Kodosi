@@ -462,14 +462,7 @@ impl Runtime {
                     id,
                     name: local.name.clone(),
                     folder: local.record.directory.clone(),
-                    sharing: local.wanted.clone().or_else(|| {
-                        let owner = self.scope.user.clone()?;
-                        local.access.is_shared().then(|| Sharing {
-                            owner,
-                            project: local.access.project.clone(),
-                            people: local.access.people.clone(),
-                        })
-                    }),
+                    sharing: local.sharing(self.scope.user.as_deref()),
                     owner: self.here.terminals_owner.clone(),
                     line,
                     worktree: local.branch.as_ref().map(|branch| branch.tree.clone()),

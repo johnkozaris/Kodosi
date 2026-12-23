@@ -46,7 +46,6 @@ open class AppCore {
         approvals = SharingApprovals(commands: commands)
         notes = MyNotes(commands: commands)
         commands.onFailure = { [weak self] message in self?.show(message) }
-        account.showsSignIn = { [weak self] in self?.showsSignIn == true }
         projects.isFront = { [weak self] in self?.inFront == true }
     }
 
@@ -81,9 +80,9 @@ open class AppCore {
 
     open func becameReady(_: RuntimeEvent) throws {}
 
-    open func authChanged(_: RuntimeEvent, from _: SignInStage) {}
+    open func signInChanged(from _: AccountState) {}
 
-    /// A sign-in that fails while the person does not see it is told in a notice.
+    /// Why nobody is signed in any more shows on the page for the sign-in, else in a notice.
     open var showsSignIn: Bool { !account.isReady }
 
     open func start() {
@@ -137,7 +136,6 @@ open class AppCore {
 
     open func shutdown(completion: @escaping @MainActor () -> Void = {}) {
         network = nil
-        account.endSignIn()
         resetStores(userId: nil)
         notes.release()
         SpeechAccount.shared.reset(commands)
@@ -165,9 +163,10 @@ open class AppCore {
 
     private func acceptAccount(_ event: RuntimeEvent) -> Bool {
         if !accountKnown || event.accountEpoch > accountEpoch {
-            guard ["auth.ready", "auth.required", "system.ready"].contains(event.type) else { return false }
+            guard ["account.state", "system.ready"].contains(event.type) else { return false }
             let before = accountKnown ? (account.userId, accountEpoch) : nil
             if let before, notice?.epoch == before.1 { notice = nil }
+            if event.type == "system.ready" { account.forgetSignIn() }
             resetStores(userId: event.accountUserId)
             accountKnown = true
             accountEpoch = event.accountEpoch
@@ -251,7 +250,7 @@ open class AppCore {
     open func dispatch(_ event: RuntimeEvent) throws {
         switch event.type.prefix(while: { $0 != "." }) {
         case "system": try receiveSystem(event)
-        case "auth": try receiveAuth(event)
+        case "account": try receiveAccount(event)
         case "devices": try account.receiveDevices(event)
         case "connection": try account.receiveConnection(event)
         case "power": try power.receive(event)
@@ -289,18 +288,20 @@ open class AppCore {
         refresh()
     }
 
-    private func receiveAuth(_ event: RuntimeEvent) throws {
-        let stage = account.stage
-        try account.receiveAuth(event)
-        authChanged(event, from: stage)
-        switch event.type {
-        case "auth.ready":
+    private func receiveAccount(_ event: RuntimeEvent) throws {
+        let (before, heard) = (account.state, account.heard)
+        try account.receiveAccount(event)
+        let state = account.state
+        signInChanged(from: before)
+        guard state.step != before.step || !heard else { return }
+        switch state.step {
+        case .ready:
             sessions.list()
             refreshAccount()
-        case "auth.required":
+        case .signedOut:
             sessions.list()
-        default:
-            break
+            if heard, !showsSignIn, let problem = state.message { show(problem) }
+        default: break
         }
     }
 }

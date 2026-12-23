@@ -35,26 +35,6 @@
         <translation>Has accedido</translation>
     </message>
     <message>
-        <source>Kodosi signs you in when it reaches the server.</source>
-        <translation>Kodosi accederá con tu cuenta cuando conecte con el servidor.</translation>
-    </message>
-    <message>
-        <source>Update Kodosi to sign in.</source>
-        <translation>Actualiza Kodosi para acceder.</translation>
-    </message>
-    <message>
-        <source>The Kodosi server does not answer. Kodosi tries again.</source>
-        <translation>El servidor de Kodosi no responde. Kodosi lo volverá a intentar.</translation>
-    </message>
-    <message>
-        <source>Unlock the keychain. Kodosi tries again.</source>
-        <translation>Desbloquea el llavero. Kodosi lo volverá a intentar.</translation>
-    </message>
-    <message>
-        <source>Kodosi cannot read your sign-in in %1.</source>
-        <translation>Kodosi no puede leer tu acceso en %1.</translation>
-    </message>
-    <message>
         <source>Your sessions work without an account.</source>
         <translation>Tus sesiones funcionan sin cuenta.</translation>
     </message>
@@ -6116,18 +6096,6 @@
     <message>
         <source>This version of Kodosi is too old for the server. Update Kodosi.</source>
         <translation>Esta versión de Kodosi es demasiado antigua para el servidor. Actualiza Kodosi.</translation>
-    </message>
-    <message>
-        <source>Your sign-in has ended. Sign in again.</source>
-        <translation>Tu acceso ha terminado. Vuelve a acceder.</translation>
-    </message>
-    <message>
-        <source>Your Kodosi account is deleted.</source>
-        <translation>Tu cuenta de Kodosi se ha eliminado.</translation>
-    </message>
-    <message>
-        <source>This account is banned because it tried too many user names. Ask the operator of this Kodosi server to remove the ban.</source>
-        <translation>Esta cuenta está suspendida porque probó demasiados nombres de usuario. Pide al administrador de este servidor de Kodosi que retire la suspensión.</translation>
     </message>
 </context>
 <context>

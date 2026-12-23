@@ -50,7 +50,7 @@ private func testApp(prefix: String) throws -> AppDependencies {
             "requestId": #require(command["requestId"]), "operation": "session.create", "sessionId": "made",
         ]))
     }
-    try app.receive(runtimeEvent("auth.ready", fields: ["userId": "owner"]))
+    try app.receive(runtimeEvent("account.state", fields: ["step": "ready", "done": .uint(3), "deviceId": "this"]))
     let new = app.newSession
     new.choose(.computer("studio"))
     new.choose(folder: "/work", on: app.launcher(for: "studio"))
@@ -61,7 +61,6 @@ private func testApp(prefix: String) throws -> AppDependencies {
     #expect(away == nil && new.place == .computer("studio"))
 
     try app.receive(runtimeEvent("devices.list", fields: [
-        "selfDeviceId": "this", "localDeviceEnrolled": true,
         "devices": [["deviceId": "studio", "label": "Studio", "certIssuedAtMs": .uint(1), "recoveryKey": false]],
     ]))
     try app.receive(runtimeEvent("devices.hosts", fields: ["deviceIds": ["studio"]]))
@@ -98,7 +97,7 @@ private func `a late remote open cannot take the stage back from a newer choice`
         }
         return 0
     }
-    try app.receive(runtimeEvent("auth.ready", fields: ["userId": "owner"]))
+    try app.receive(runtimeEvent("account.state", fields: ["step": "ready", "done": .uint(3), "deviceId": "this"]))
     let first = UUIDv7.generate()
     let last = UUIDv7.generate()
     let catalog = try runtimeEvent("sessions.snapshot", fields: ["sessions": .array([first, last].map { id in
@@ -156,13 +155,10 @@ private func `a late remote open cannot take the stage back from a newer choice`
         stageEmptied = stageEmptied || String(decoding: action, as: UTF8.self).contains(#""sessions":[]"#)
         return step(before, action)
     }
-    try app.receive(runtimeEvent("auth.ready", fields: ["userId": "owner"]))
+    try app.receive(runtimeEvent("account.state", fields: ["step": "ready", "done": .uint(3), "deviceId": "this"]))
     try app.receive(sessionsSnapshot("01992e43-53db-7040-8e02-f6ebf4149b28"))
     #expect(app.sessions.entries.count == 1)
-    try app.receive(runtimeEvent("devices.list", fields: [
-        "selfDeviceId": "this", "localDeviceEnrolled": false, "devices": [],
-    ]))
-    try app.receive(runtimeEvent("auth.required", epoch: 2, userId: nil, fields: ["reason": "signedOut"]))
+    try app.receive(runtimeEvent("account.state", epoch: 2, userId: nil, fields: ["step": "signedOut", "done": .uint(0)]))
     #expect(app.sessions.entries.isEmpty)
     #expect(app.account.selfDeviceId == nil)
     try app.receive(runtimeEvent("friends.snapshot", fields: [
@@ -175,6 +171,16 @@ private func `a late remote open cannot take the stage back from a newer choice`
     #expect(app.people.friends.isEmpty)
     app.shutdown()
     #expect(!stageEmptied, "The stage of an account is saved, so an app that only stops must not empty it")
+}
+
+@Test func `a sign-in that ended by itself says why, although the account changes with it`() throws {
+    let app = try testApp(prefix: "EndedSignIn")
+    defer { app.shutdown() }
+    app.commands.transport = { _ in 0 }
+    try app.receive(runtimeEvent("account.state", fields: ["step": "ready", "done": .uint(3), "deviceId": "this"]))
+    let why = "Your sign-in has ended. Sign in again."
+    try app.receive(runtimeEvent("account.state", epoch: 2, userId: nil, fields: ["step": "signedOut", "done": .uint(0), "message": .string(why)]))
+    #expect(app.notice?.message == why)
 }
 
 @Test func `each account restores its sessions once, and a late answer of the last one shows nothing`() throws {
@@ -194,26 +200,26 @@ private func `a late remote open cannot take the stage back from a newer choice`
     app.reportVisible()
     #expect(app.phase == .launching && sent.isEmpty)
     try app.receive(runtimeReady(epoch: 100, userId: nil))
-    try app.receive(runtimeEvent("auth.required", epoch: 100, userId: nil, fields: ["reason": "signedOut"]))
+    try app.receive(runtimeEvent("account.state", epoch: 100, userId: nil, fields: ["step": "signedOut", "done": .uint(0)]))
     #expect(app.phase == .ready)
     let first = try #require(restores.first?["requestId"])
-    try app.receive(runtimeEvent("auth.ready", epoch: 101, fields: ["userId": "owner"]))
+    try app.receive(runtimeEvent("account.state", epoch: 101, fields: ["step": "ready", "done": .uint(3), "deviceId": "this"]))
     try app.receive(runtimeEvent("command.error", epoch: 101, fields: [
         "operation": "session.restore", "requestId": first, "message": "The session or the account changed. Try again.",
     ]))
     #expect(app.notice == nil)
     try app.receive(runtimeReady(epoch: 101))
-    try app.receive(runtimeEvent("auth.ready", epoch: 101, fields: ["userId": "owner"]))
+    try app.receive(runtimeEvent("account.state", epoch: 101, fields: ["step": "ready", "done": .uint(3), "deviceId": "this"]))
     try app.receive(runtimeReady(epoch: 500, userId: nil))
-    try app.receive(runtimeEvent("auth.required", epoch: 500, userId: nil, fields: ["reason": "signedOut"]))
+    try app.receive(runtimeEvent("account.state", epoch: 500, userId: nil, fields: ["step": "signedOut", "done": .uint(0)]))
     #expect(restores.map { $0["accountEpoch"]?.uint64Value } == [100, 101, 500])
 }
 
 @Test func `a sign-in request cannot borrow an enrolled device's identity when names and short IDs collide`() throws {
     let account = AccountStore(commands: CommandSink(), browser: "system")
     let ids = ["local", "device-a12345678", "device-b12345678"]
+    try account.receiveAccount(runtimeEvent("account.state", fields: ["step": "ready", "done": .uint(3), "deviceId": .string(ids[0])]))
     try account.receiveDevices(runtimeEvent("devices.list", fields: [
-        "selfDeviceId": .string(ids[0]), "localDeviceEnrolled": true,
         "devices": .array(ids.map { .object(["deviceId": .string($0), "label": "Studio", "certIssuedAtMs": .uint(1), "recoveryKey": false]) }),
     ]))
     try account.receiveDevices(runtimeEvent("devices.link.snapshot", fields: [
@@ -230,7 +236,7 @@ private func `a late remote open cannot take the stage back from a newer choice`
     let app = try testApp(prefix: "PickedKeys")
     defer { app.shutdown() }
     app.commands.transport = { _ in 0 }
-    try app.receive(runtimeEvent("auth.ready", fields: ["userId": "owner"]))
+    try app.receive(runtimeEvent("account.state", fields: ["step": "ready", "done": .uint(3), "deviceId": "this"]))
     let id = "01992e43-53db-7040-8e02-f6ebf4149f01"
     try app.receive(sessionsSnapshot(id))
     app.sessions.live.terminal(of: id).state = .rendered
@@ -251,9 +257,9 @@ private func `a late remote open cannot take the stage back from a newer choice`
     app.bringToFront = {}
     app.showNotesWindow = { shown.notes += 1 }
     app.closeNotesWindow = { closedNotes += 1 }
-    try app.receive(runtimeEvent("auth.ready", fields: ["userId": "owner"]))
+    try app.receive(runtimeEvent("account.state", fields: ["step": "ready", "done": .uint(3), "deviceId": "this"]))
     try app.receive(runtimeEvent("devices.list", fields: [
-        "selfDeviceId": "this", "localDeviceEnrolled": true, "devices": [],
+        "devices": [],
     ]))
     try app.receive(runtimeEvent("notes.state", fields: ["notebook": .uint(1)]))
     let id = "01992e43-53db-7040-8e02-f6ebf4149f01"
@@ -289,7 +295,7 @@ private func `a late remote open cannot take the stage back from a newer choice`
         }
         return 0
     }
-    try app.receive(runtimeEvent("auth.ready", fields: ["userId": "owner"]))
+    try app.receive(runtimeEvent("account.state", fields: ["step": "ready", "done": .uint(3), "deviceId": "this"]))
     try app.receive(runtimeEvent("dosi.item", fields: ["item": .object([
         "id": "choice", "turn": "turn", "at": .int(1),
         "body": .object(["kind": "question", "question": "Proceed?",
@@ -298,7 +304,7 @@ private func `a late remote open cannot take the stage back from a newer choice`
     let question = try #require(app.dosi.openQuestions.first)
     app.dosi.answer(question, choices: ["Yes"])
     app.dosi.renew()
-    try app.receive(runtimeEvent("auth.ready", epoch: 2, userId: "next", fields: ["userId": "next"]))
+    try app.receive(runtimeEvent("account.state", epoch: 2, userId: "next", fields: ["step": "ready", "done": .uint(3), "deviceId": "this"]))
     app.dosi.answer(question, choices: ["Yes"])
     #expect(sent.compactMap { $0["type"] } == ["dosi.answer", "dosi.new"])
     #expect(sent.allSatisfy { $0["accountUserId"] == "owner" })
@@ -314,7 +320,7 @@ private func `a late remote open cannot take the stage back from a newer choice`
             "memoryEdited": false, "folder": "/tmp/dosi", "shared": true, "items": [], "earlier": false, "queued": [], "asks": [],
         ]]))
     }
-    try app.receive(runtimeEvent("auth.ready", fields: ["userId": "owner"]))
+    try app.receive(runtimeEvent("account.state", fields: ["step": "ready", "done": .uint(3), "deviceId": "this"]))
     try show("idle")
     app.dosi.draft = "hi"
     try show("connecting")

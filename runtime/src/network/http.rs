@@ -37,7 +37,6 @@ pub(crate) struct Credentials {
     pub(crate) account: Arc<Account>,
     pub(crate) user_id: String,
     pub(crate) display_name: String,
-    pub(crate) token: Zeroizing<String>,
     pub(crate) keys: Arc<DeviceKeys>,
     pub(crate) enrolled: bool,
     pub(crate) notice: Option<Text>,
@@ -208,10 +207,15 @@ impl Credentials {
         }) {
             return Ok(session.token.clone());
         }
-        let ask = async |path, body| -> Result<Value> {
-            self.http
-                .bearer(Method::POST, path, &self.token, body)
-                .await
+        let ask = |path: &'static str, body: Value| {
+            self.account.pass.show(move |token| {
+                let body = body.clone();
+                async move {
+                    self.http
+                        .bearer::<Value>(Method::POST, path, &token, body)
+                        .await
+                }
+            })
         };
         let challenge = ask("api/me/devices/challenge", Value::Null).await?;
         let challenge_id = challenge
@@ -251,6 +255,24 @@ impl Credentials {
         });
         drop(held);
         Ok(token)
+    }
+
+    /// Sends it from this device. A session that the server no longer knows opens again once.
+    async fn send_from_here(&self, request: RequestBuilder) -> Result<reqwest::Response> {
+        let in_session = |request: RequestBuilder, session: &str| {
+            request
+                .header("X-Kodosi-Device-Id", &self.keys.device_id)
+                .header("X-Kodosi-Device-Session", session)
+                .send()
+        };
+        let session = self.device_session().await?;
+        let response = in_session(again(&request)?, &session).await?;
+        if response.status() != reqwest::StatusCode::PRECONDITION_REQUIRED {
+            return Ok(response);
+        }
+        self.forget_device_session(&session).await;
+        let session = self.device_session().await?;
+        Ok(in_session(request, &session).await?)
     }
 
     pub(crate) async fn forget_device_session(&self, token: &str) {
@@ -302,26 +324,19 @@ impl<'a> Asker<'a> {
     /// The body of the answer and its tag, or nothing when it did not change.
     fn answer(self, request: RequestBuilder) -> BoxFuture<'a, Result<Option<(Vec<u8>, String)>>> {
         Box::pin(async move {
+            let credentials = self.credentials;
             let answering = async {
-                if self.role != Role::Person && !self.credentials.enrolled {
+                if self.role != Role::Person && !credentials.enrolled {
                     return Err(Error::EnrollmentRequired);
                 }
-                let response = self.send(request).await?;
-                if response.status() == reqwest::StatusCode::NOT_MODIFIED {
-                    return Ok(None);
-                }
-                let tag = response
-                    .headers()
-                    .get(reqwest::header::ETAG)
-                    .and_then(|tag| tag.to_str().ok())
-                    .unwrap_or_default()
-                    .to_owned();
-                Ok(Some((read(response).await?, tag)))
+                credentials.http.compatible().await?;
+                let pass = &credentials.account.pass;
+                pass.show(|token| self.send(again(&request), token)).await
             };
             if self.role != Role::Device {
                 return answering.await;
             }
-            let lifetime = &self.credentials.account.lifetime;
+            let lifetime = &credentials.account.lifetime;
             lifetime
                 .run_until_cancelled(answering)
                 .await
@@ -329,30 +344,34 @@ impl<'a> Asker<'a> {
         })
     }
 
-    /// A session that the server no longer knows opens again once.
-    async fn send(self, request: RequestBuilder) -> Result<reqwest::Response> {
-        let credentials = self.credentials;
-        credentials.http.compatible().await?;
-        let request = request.bearer_auth(credentials.token.as_str());
-        if self.role == Role::Person {
-            return Ok(request.send().await?);
+    async fn send(
+        self,
+        request: Result<RequestBuilder>,
+        token: Zeroizing<String>,
+    ) -> Result<Option<(Vec<u8>, String)>> {
+        let request = request?.bearer_auth(token.as_str());
+        let response = if self.role == Role::Person {
+            request.send().await?
+        } else {
+            self.credentials.send_from_here(request).await?
+        };
+        if response.status() == reqwest::StatusCode::NOT_MODIFIED {
+            return Ok(None);
         }
-        let in_session = |request: RequestBuilder, session: &str| {
-            request
-                .header("X-Kodosi-Device-Id", &credentials.keys.device_id)
-                .header("X-Kodosi-Device-Session", session)
-                .send()
-        };
-        let again = request.try_clone();
-        let session = credentials.device_session().await?;
-        let response = in_session(request, &session).await?;
-        let Some(again) = again.filter(|_| response.status().as_u16() == 428) else {
-            return Ok(response);
-        };
-        credentials.forget_device_session(&session).await;
-        let session = credentials.device_session().await?;
-        Ok(in_session(again, &session).await?)
+        let tag = response
+            .headers()
+            .get(reqwest::header::ETAG)
+            .and_then(|tag| tag.to_str().ok())
+            .unwrap_or_default()
+            .to_owned();
+        Ok(Some((read(response).await?, tag)))
     }
+}
+
+/// The same request, to send it once more.
+fn again(request: &RequestBuilder) -> Result<RequestBuilder> {
+    let same = request.try_clone();
+    same.ok_or_else(|| invalid("This request cannot be sent twice."))
 }
 
 async fn read(response: reqwest::Response) -> Result<Vec<u8>> {
@@ -366,11 +385,8 @@ async fn read(response: reqwest::Response) -> Result<Vec<u8>> {
         },
     )
     .await?;
-    if status == reqwest::StatusCode::GONE {
-        return Err(Error::AccountDeleted);
-    }
-    if status == reqwest::StatusCode::LOCKED {
-        return Err(Error::AccountBanned);
+    if let Some(refusal) = refusal(status.as_u16()) {
+        return Err(refusal);
     }
     if !status.is_success() {
         let body = serde_json::from_slice::<Value>(&bytes).unwrap_or_default();
@@ -381,6 +397,20 @@ async fn read(response: reqwest::Response) -> Result<Vec<u8>> {
         });
     }
     Ok(bytes)
+}
+
+/// What the status alone says about the sign-in that asks.
+pub(crate) fn refusal(status: u16) -> Option<Error> {
+    match status {
+        401 => Some(Error::Backend {
+            status,
+            message: text!("Your sign-in has expired. Sign in again."),
+            limit: None,
+        }),
+        410 => Some(Error::AccountDeleted),
+        423 => Some(Error::AccountBanned),
+        _ => None,
+    }
 }
 
 fn parse<T: DeserializeOwned>(body: &[u8]) -> Result<T> {
@@ -400,7 +430,6 @@ fn backend_message(status: u16, body: &Value) -> Text {
             .and_then(known_refusal)
     };
     match status {
-        401 => text!("Your sign-in has expired. Sign in again."),
         404 => known().unwrap_or_else(|| text!("That no longer exists on the Kodosi server.")),
         429 => known().unwrap_or_else(|| text!("Too many requests. Wait a minute and try again.")),
         500..=599 => text!("The Kodosi server had a problem. Try again in a moment."),

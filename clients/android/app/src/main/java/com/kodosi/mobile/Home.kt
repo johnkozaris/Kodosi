@@ -149,7 +149,7 @@ internal fun Home(model: AppModel) {
             Place.DOSI -> dosiBadge
 
             Place.SETTINGS ->
-                people.incoming.size + account.requests.size + if (account.reset?.thisDevice == false) 1 else 0
+                people.incoming.size + account.requests.size + if (account.otherReset != null) 1 else 0
 
             Place.MACHINES, Place.NOTES, Place.MORE -> 0
         }

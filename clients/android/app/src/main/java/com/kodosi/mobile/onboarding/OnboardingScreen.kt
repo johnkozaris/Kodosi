@@ -59,8 +59,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.R
 import com.kodosi.mobile.account.AccountStore
 import com.kodosi.mobile.account.DeviceCode
-import com.kodosi.mobile.account.DeviceTrust
-import com.kodosi.mobile.account.SignInStage
+import com.kodosi.mobile.account.SignIn
 import com.kodosi.mobile.notes.NotesKey
 import com.kodosi.mobile.sessions.AgentKind
 import com.kodosi.mobile.ui.AgentMark
@@ -95,12 +94,14 @@ import java.util.Date
 fun OnboardingScreen(account: AccountStore, openSignIn: (String) -> Unit, notes: (() -> Unit)?) {
     val state by account.state.collectAsStateWithLifecycle()
     val haptics = LocalHapticFeedback.current
-    var lastStage by remember { mutableStateOf<SignInStage>(SignInStage.Idle) }
-    SideEffect(state.stage) { if (state.stage != SignInStage.SignedIn) lastStage = state.stage }
-    val shownStage = if (state.stage == SignInStage.SignedIn) lastStage else state.stage
-    SideEffect(state.signInPage) { state.signInPage?.let(openSignIn) }
-    SideEffect(state.stage is SignInStage.Failed) {
-        if (state.stage is SignInStage.Failed) haptics.performHapticFeedback(HapticFeedbackType.Reject)
+    // The last step stays while the page leaves.
+    var last by remember { mutableStateOf(SignIn()) }
+    SideEffect(state.signIn) { if (!state.isReady) last = state.signIn }
+    val shownSignIn = if (state.isReady) last else state.signIn
+    val page = state.signIn.address
+    SideEffect(page) { if (page != null && account.opens(page)) openSignIn(page) }
+    SideEffect(shownSignIn.message) {
+        if (shownSignIn.message != null) haptics.performHapticFeedback(HapticFeedbackType.Reject)
     }
     Box(
         contentAlignment = Alignment.Center,
@@ -112,34 +113,29 @@ fun OnboardingScreen(account: AccountStore, openSignIn: (String) -> Unit, notes:
             modifier = Modifier.widthIn(max = 440.dp).padding(horizontal = 24.dp, vertical = 32.dp)
         ) {
             Wordmark(height = 30.dp)
-            Fading(shownStage, align = Alignment.Center, sizing = fade(), key = ::stageKey) { stage ->
-                when (stage) {
-                    SignInStage.Idle, SignInStage.SignedIn, SignInStage.Starting, is SignInStage.Failed -> Welcome(
-                        account,
-                        failure = (stage as? SignInStage.Failed)?.message,
-                        starting = stage == SignInStage.Starting,
-                        notes
-                    )
-
-                    SignInStage.AwaitingBrowser -> Stacked(22.dp) {
+            Fading(shownSignIn, align = Alignment.Center, sizing = fade(), key = ::stageKey) { signIn ->
+                when (stageKey(signIn)) {
+                    "browser" -> Stacked(22.dp) {
                         ProgressCaption(stringResource(R.string.waiting_for_sign_in_page))
                         CancelKey(R.string.cancel, account::cancelSignIn)
                     }
 
-                    SignInStage.Finalizing -> ProgressCaption(stringResource(R.string.signing_in))
+                    "finishing" -> ProgressCaption(stringResource(R.string.signing_in))
 
-                    is SignInStage.TrustingDevice -> key(state.userId) { TrustThisPhone(account, stage.trust) }
+                    "trust" -> key(state.userId) { TrustThisPhone(account, signIn) }
+
+                    else -> Welcome(account, signIn.message, starting = signIn.step == SignIn.Step.OPENING, notes)
                 }
             }
         }
     }
 }
 
-private fun stageKey(stage: SignInStage): String = when (stage) {
-    SignInStage.Idle, SignInStage.Starting, SignInStage.SignedIn, is SignInStage.Failed -> "welcome"
-    SignInStage.AwaitingBrowser -> "browser"
-    SignInStage.Finalizing -> "finalizing"
-    is SignInStage.TrustingDevice -> "trust"
+private fun stageKey(signIn: SignIn): String = when (signIn.step) {
+    SignIn.Step.RESTORING, SignIn.Step.SIGNED_OUT, SignIn.Step.OPENING, SignIn.Step.READY -> "welcome"
+    SignIn.Step.BROWSER -> "browser"
+    SignIn.Step.FINISHING -> "finishing"
+    else -> "trust"
 }
 
 /** One thing below the other, in the middle of the page. */
@@ -245,51 +241,49 @@ private fun Feature(title: String, detail: String, mark: @Composable () -> Unit)
 }
 
 @Composable
-private fun TrustThisPhone(account: AccountStore, trust: DeviceTrust) {
+private fun TrustThisPhone(account: AccountStore, signIn: SignIn) {
     var confirmingReset by remember { mutableStateOf(false) }
+    // The key stays while it is checked, so a person who mistyped one character corrects only that one.
+    var recovers by remember { mutableStateOf(false) }
+    val key = remember { TextFieldState() }
     Stacked(24.dp) {
         Heading(R.string.trust_title, R.string.trust_message, KodosiType.title)
-        when (trust) {
-            DeviceTrust.Choose -> TrustChoices(account, reset = { confirmingReset = true })
+        when (signIn.step) {
+            SignIn.Step.ASKING -> ProgressCaption(stringResource(R.string.asking_other_devices))
 
-            DeviceTrust.Requesting -> ProgressCaption(stringResource(R.string.asking_other_devices))
-
-            is DeviceTrust.PendingApproval -> Stacked(18.dp) {
+            SignIn.Step.SHOWING_CODE -> Stacked(18.dp) {
                 Explanation(stringResource(R.string.approval_instructions))
-                if (trust.qr.isNotEmpty()) {
+                if (signIn.qr.isNotEmpty()) {
                     val description = stringResource(R.string.device_code_description)
-                    ScanCodeCard(Modifier.widthIn(max = 200.dp).fillMaxWidth()) { ScanCode(trust.qr, description) }
+                    ScanCodeCard(Modifier.widthIn(max = 200.dp).fillMaxWidth()) { ScanCode(signIn.qr, description) }
                 }
-                VerificationCode(trust.code)
+                VerificationCode(signIn.code.orEmpty())
                 ProgressCaption(stringResource(R.string.waiting_for_approval))
                 CancelKey(R.string.cancel_request, account::cancelDeviceApproval)
             }
 
-            DeviceTrust.Joining -> Stacked(14.dp) {
+            SignIn.Step.JOINING -> Stacked(14.dp) {
                 ProgressCaption(stringResource(R.string.waiting_for_computer))
                 CancelKey(R.string.cancel_request, account::cancelDeviceApproval)
             }
 
-            DeviceTrust.Recovering -> ProgressCaption(stringResource(R.string.checking_recovery_key))
+            SignIn.Step.RECOVERING -> ProgressCaption(stringResource(R.string.checking_recovery_key))
 
-            DeviceTrust.Resetting -> ProgressCaption(stringResource(R.string.starting_fresh))
+            SignIn.Step.STARTING_FRESH -> ProgressCaption(stringResource(R.string.starting_fresh))
 
-            is DeviceTrust.Waiting -> Stacked(14.dp) {
-                val ready = DateFormat.getDateTimeInstance().format(Date(trust.readyAtMs))
-                Explanation(stringResource(R.string.start_fresh_wait, ready))
-                CancelKey(R.string.cancel_request, account::stopReset)
+            SignIn.Step.WAITING -> signIn.reset?.let { reset ->
+                Stacked(14.dp) {
+                    Problem(signIn.message)
+                    val ready = DateFormat.getDateTimeInstance().format(Date(reset.readyAtMs))
+                    Explanation(stringResource(R.string.start_fresh_wait, ready))
+                    KodosiButton(stringResource(R.string.start_fresh), account::startFresh, enabled = reset.ready)
+                    CancelKey(R.string.do_not_start_fresh, account::stopReset)
+                }
             }
 
-            is DeviceTrust.Failed -> Stacked(14.dp) {
-                ErrorNote(trust.message, Modifier.fillMaxWidth())
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    KodosiButton(
-                        stringResource(R.string.sign_in_again),
-                        onClick = account::restartSignIn,
-                        kind = ButtonKind.SECONDARY
-                    )
-                    KodosiButton(stringResource(R.string.try_again), onClick = account::chooseTrust)
-                }
+            else -> Stacked(12.dp) {
+                Problem(signIn.message)
+                TrustChoices(account, key.takeIf { recovers }, recover = { recovers = true }) { confirmingReset = true }
             }
         }
     }
@@ -306,10 +300,14 @@ private fun TrustThisPhone(account: AccountStore, trust: DeviceTrust) {
 }
 
 @Composable
-private fun TrustChoices(account: AccountStore, reset: () -> Unit) {
+private fun Problem(message: String?) {
+    if (message != null) ErrorNote(message, Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite })
+}
+
+@Composable
+private fun TrustChoices(account: AccountStore, key: TextFieldState?, recover: () -> Unit, reset: () -> Unit) {
     val context = LocalContext.current
     val camera = remember(context) { canScanCodes(context) }
-    var entering by remember { mutableStateOf(false) }
     var scanning by remember { mutableStateOf(false) }
     Stacked(12.dp) {
         if (camera) WideKey(R.string.scan_computer_code) { scanning = true }
@@ -318,10 +316,10 @@ private fun TrustChoices(account: AccountStore, reset: () -> Unit) {
             if (camera) ButtonKind.SECONDARY else ButtonKind.PRIMARY,
             account::requestDeviceApproval
         )
-        if (entering) {
-            RecoveryKeyField(account::useRecoveryKey)
+        if (key != null) {
+            RecoveryKeyField(key, account::useRecoveryKey)
         } else {
-            WideKey(R.string.use_recovery_key, ButtonKind.SECONDARY) { entering = true }
+            WideKey(R.string.use_recovery_key, ButtonKind.SECONDARY, recover)
         }
         KodosiButton(
             stringResource(R.string.no_other_device),
@@ -329,6 +327,7 @@ private fun TrustChoices(account: AccountStore, reset: () -> Unit) {
             kind = ButtonKind.GHOST,
             maxLines = Int.MAX_VALUE
         )
+        KodosiButton(stringResource(R.string.sign_in_again), account::restartSignIn, kind = ButtonKind.GHOST)
     }
     if (scanning) {
         CodeScanDialog(
@@ -349,8 +348,7 @@ private fun TrustChoices(account: AccountStore, reset: () -> Unit) {
 }
 
 @Composable
-private fun RecoveryKeyField(recover: (String) -> Unit) {
-    val key = remember { TextFieldState() }
+private fun RecoveryKeyField(key: TextFieldState, recover: (String) -> Unit) {
     val colors = KodosiTheme.colors
     val label = stringResource(R.string.recovery_key)
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -41,7 +41,7 @@ internal object ShareShortcuts {
         val account = model.account.state.value
         val sessions = model.sessions.state.value
         return when {
-            !account.authResolved || (account.isReady && !sessions.loaded) -> null
+            !account.settled || (account.isReady && !sessions.loaded) -> null
 
             !account.isReady || model.preferences.state.value.lock -> emptyList()
 

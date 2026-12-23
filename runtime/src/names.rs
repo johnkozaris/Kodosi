@@ -1,6 +1,7 @@
-//! Names that Kodosi makes up, and the names that a text mentions.
+//! Names that Kodosi makes up, the order that names stand in, and the names that a text mentions.
 
 use std::{
+    cmp::Ordering,
     collections::{HashMap, HashSet},
     ops::Range,
 };
@@ -30,6 +31,34 @@ pub(crate) fn new_branch(taken: &HashSet<&str>) -> String {
     pair(taken, |adjective, animal| {
         format!("{}-{}", adjective.to_lowercase(), animal.to_lowercase())
     })
+}
+
+/// How a person sorts names: capital letters do not count, and "Studio 2" stands before "Studio 10".
+pub(crate) fn in_order(left: &str, right: &str) -> Ordering {
+    let (left, right) = (left.to_lowercase(), right.to_lowercase());
+    let (mut one, mut other) = (left.as_str(), right.as_str());
+    while let (Some(first), Some(second)) = (one.chars().next(), other.chars().next()) {
+        let order = if first.is_ascii_digit() && second.is_ascii_digit() {
+            let (digits, rest) = number(one);
+            let (against, after) = number(other);
+            (one, other) = (rest, after);
+            digits.len().cmp(&against.len()).then(digits.cmp(against))
+        } else {
+            (one, other) = (&one[first.len_utf8()..], &other[second.len_utf8()..]);
+            first.cmp(&second)
+        };
+        if order.is_ne() {
+            return order;
+        }
+    }
+    one.len().cmp(&other.len())
+}
+
+/// The digits that a text starts with, without zeros in front, and what follows them.
+fn number(text: &str) -> (&str, &str) {
+    let end = text.find(|letter: char| !letter.is_ascii_digit());
+    let (digits, rest) = text.split_at(end.unwrap_or(text.len()));
+    (digits.trim_start_matches('0'), rest)
 }
 
 pub(crate) fn unused(name: String, taken: &HashSet<&str>) -> String {

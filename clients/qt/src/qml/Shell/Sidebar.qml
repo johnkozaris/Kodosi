@@ -27,7 +27,7 @@ Item {
         return rest
     }
     readonly property var projects: Models.Projects.projects
-    readonly property bool accountReady: Models.Account.signedIn && Models.Devices.localDeviceEnrolled
+    readonly property bool accountReady: Models.Account.ready
     readonly property var approvalSign: Models.Sessions.signNamed("hand")
     readonly property string selection: {
         switch (Models.DesktopState.activeView) {
@@ -38,7 +38,7 @@ Item {
         }
     }
     readonly property string signInText: Models.Account.signedIn ? qsTr("Approve this device")
-        : Models.Account.signingIn || Models.Account.restoring.length > 0 ? qsTr("Signing in…") : qsTr("Sign in")
+        : Models.Account.signingIn ? qsTr("Signing in…") : qsTr("Sign in")
     property bool titleBar: false
     property bool notesOffered: false
 
@@ -328,7 +328,7 @@ Item {
                             Layout.fillWidth: true
                             Layout.leftMargin: signInButton.approving ? 12 : 0
                             text: root.signInText
-                            active: Models.Account.signingIn || Models.Account.restoring.length > 0
+                            active: Models.Account.signingIn
                             color: KodosiTheme.ink
                             font.pixelSize: KodosiTheme.fontBody
                             font.weight: Font.DemiBold

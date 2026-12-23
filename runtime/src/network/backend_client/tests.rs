@@ -6,7 +6,7 @@ use crate::network::fake_backend::{listed, publication};
 use crate::{
     identity::friends::{Friend, FriendList, Head, SignedFriendList},
     network::{
-        Answered,
+        AccountNews, Answered,
         fake_backend::{Script, admits, client, serve},
     },
 };
@@ -49,7 +49,10 @@ async fn a_sign_in_without_a_network_keeps_the_saved_sign_in() {
         .await
         .unwrap_err();
     assert!(error.unanswered(), "{error}");
-    assert!(network.restoring_event().is_some());
+    assert!(matches!(
+        network.saved_sign_in(),
+        SavedSignIn::Waits(Some(Waits::Offline))
+    ));
     assert_eq!(
         network
             .inner
@@ -106,7 +109,7 @@ async fn a_saved_sign_in_that_the_server_refuses_is_renewed_and_never_blocks_a_n
         .unwrap();
     assert!(matches!(
         reply.events[..],
-        [NetworkEvent::App(EventBody::AuthBrowser { .. })]
+        [NetworkEvent::Account(AccountNews::Page { code: None, .. })]
     ));
 }
 
@@ -148,9 +151,8 @@ async fn logout_cancels_credentials_without_deleting_device_identity() {
     let device = credentials.keys.device_id.clone();
     network.command("auth.logout", json!({})).await.unwrap();
     assert!(matches!(credentials.check(), Err(Error::Stale)));
-    let late = Zeroizing::new("late".to_owned());
     assert!(matches!(
-        network.update_credentials(&credentials.account, |current| current.token = late),
+        credentials.account.pass.renew(Some("token")).await,
         Err(Error::Stale)
     ));
     assert!(network.person().is_none());
@@ -590,36 +592,31 @@ async fn a_deletion_confirmed_in_the_browser_ends_the_account_on_this_computer()
         .command("auth.deleteAccount", json!({}))
         .await
         .unwrap();
-    assert_eq!(
-        reply.events[0].told(),
-        json!({"type":"auth.deletionPending","requestId":REQUEST,"confirmationUri":page})
-    );
+    assert!(matches!(
+        &reply.events[0],
+        NetworkEvent::Account(AccountNews::DeletionPage(shown)) if *shown == page
+    ));
     assert!(matches!(reply.answer, Answered::Later));
     assert!(device_key_kept(&network, &user).await);
-    let (ended, answer) = tokio::time::timeout(Duration::from_secs(15), async {
-        let mut ended = None;
+    let answer = tokio::time::timeout(Duration::from_secs(15), async {
         loop {
-            let event = events.recv().await.unwrap().event.told();
-            match event["type"].as_str() {
-                Some("auth.required") => ended = Some(event),
-                Some("command.done") => return (ended, event),
-                _ => {}
+            let event = events.recv().await.unwrap().event;
+            if event.told()["type"] == "command.done" {
+                return event.told();
             }
         }
     })
     .await
     .unwrap();
-    assert_eq!(
-        ended.unwrap(),
-        json!({"type":"auth.required","reason":"accountDeleted"})
-    );
+    network.look_after_sign_in().await.unwrap();
     assert_eq!(
         answer,
         json!({"type":"command.done","requestId":REQUEST,"operation":"auth.deleteAccount"})
     );
     assert!(!device_key_kept(&network, &user).await);
     assert!(network.identity().is_none());
-    assert_eq!(network.deleted_account().as_deref(), Some(user.as_str()));
+    let ended = network.ended().unwrap();
+    assert_eq!((ended.over, ended.user), (Over::Deleted, Some(user)));
     assert_eq!(server.asked(), ["GET /api/me"; 2]);
 }
 
@@ -695,10 +692,10 @@ async fn an_app_sign_in_takes_only_the_answer_of_its_own_page() {
         .command("auth.login.start", json!({"browser":"app"}))
         .await
         .unwrap();
-    let NetworkEvent::App(EventBody::AuthBrowser { url, .. }) = &reply.events[0] else {
+    let NetworkEvent::Account(AccountNews::Page { address: page, .. }) = &reply.events[0] else {
         panic!("no page to show");
     };
-    let page = reqwest::Url::parse(url).unwrap();
+    let page = reqwest::Url::parse(page).unwrap();
     assert!(page.as_str().starts_with(&format!("{address}/auth?")));
     let value = |name: &str| {
         page.query_pairs()

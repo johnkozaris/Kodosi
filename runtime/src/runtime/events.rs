@@ -148,7 +148,9 @@ impl Runtime {
     pub(super) fn snapshot_events(&self) -> Vec<Event> {
         let start = [
             self.ready_event(),
-            self.auth_event(),
+            EventBody::Account {
+                state: self.account_state(),
+            },
             self.connection_event(),
         ];
         let state = [self.power_event(), self.notes_state(), self.speech.state()];

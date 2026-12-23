@@ -310,7 +310,7 @@ struct SidebarView: View {
         // Signed out with nothing under way, Sign in is short and Menu keeps its word beside it.
         let account = deps.account
         let menu: SidebarMenu.Form = signedIn ? .filling
-            : account.userId == nil && !account.signingIn && !account.stage.isPending ? .named : .icon
+            : account.state.step == .signedOut ? .named : .icon
         return VStack(spacing: 2) {
             if scenePhase == .active, !deps.notesFront, let id = deps.frontSessionId, let session = deps.session(id),
                session.agent.isAgent, session.working || session.waiting != nil

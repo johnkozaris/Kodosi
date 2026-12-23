@@ -21,7 +21,7 @@ Item {
 
     /// A computer that waits for approval opens Settings at the place that approves it.
     function showApproval(): void {
-        if (visible && Models.Account.signedIn && !Models.Devices.localDeviceEnrolled)
+        if (visible && Models.Account.signedIn && !Models.Account.ready)
             Models.DesktopState.settingsSection = Models.DesktopState.Account;
     }
 

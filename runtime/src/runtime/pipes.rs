@@ -371,7 +371,7 @@ impl Runtime {
                 ) {
                     crate::network::host_label()
                 } else {
-                    self.sign_in.shown_name()
+                    self.shown_name()
                 };
                 let opening = target.open(attempt, kept.client.id, kept.key.clone(), name);
                 (attempt, opening)

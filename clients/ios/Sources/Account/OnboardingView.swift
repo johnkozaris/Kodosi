@@ -3,31 +3,24 @@ import KodosiBridge
 import KodosiDesign
 import SwiftUI
 
-struct OnboardingStage {
-    private var last = SignInStage.idle
-
-    func shown(_ stage: SignInStage) -> SignInStage {
-        stage == .signedIn ? last : stage
-    }
-
-    mutating func follow(_ stage: SignInStage) {
-        last = shown(stage)
-    }
-}
-
 struct OnboardingView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.theme) private var theme
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.webAuthenticationSession) private var webAuthenticationSession
-    @State private var onboarding = OnboardingStage()
+    /// The last step before the person was in, which stays while the page leaves.
+    @State private var last = AccountState()
 
     private var account: AccountStore {
         model.account
     }
 
-    private var stage: SignInStage {
-        onboarding.shown(account.stage)
+    private var state: AccountState {
+        account.isReady ? last : account.state
+    }
+
+    private var problem: String? {
+        state.step == .signedOut || state.isUntrusted ? state.message : nil
     }
 
     private var compactHeight: Bool {
@@ -35,17 +28,7 @@ struct OnboardingView: View {
     }
 
     private var showsTrack: Bool {
-        switch stage {
-        case .awaitingBrowser, .finalizing, .trustingDevice: true
-        case .idle, .starting, .signedIn, .failed: false
-        }
-    }
-
-    private var failed: Bool {
-        switch account.stage {
-        case .failed, .trustingDevice(.failed): true
-        default: false
-        }
+        state.isUnderWay && state.done > 0
     }
 
     var body: some View {
@@ -58,7 +41,7 @@ struct OnboardingView: View {
                 }
                 if showsTrack {
                     SignInTrack(
-                        completed: stage.completedSteps, working: stage.isPending,
+                        completed: state.done, working: state.isUnderWay,
                         device: ThisDevice.title, symbol: .phone,
                     )
                     .transition(.opacity.combined(with: .offset(y: -10)))
@@ -82,9 +65,11 @@ struct OnboardingView: View {
         .defaultScrollAnchor(.center, for: .alignment)
         .scrollBounceBehavior(.basedOnSize)
         .scrollDismissesKeyboard(.interactively)
-        .onChange(of: account.stage, initial: true) { _, stage in onboarding.follow(stage) }
-        .sensoryFeedback(.success, trigger: account.stage == .signedIn) { _, signedIn in signedIn }
-        .sensoryFeedback(.error, trigger: failed) { _, failed in failed }
+        .onChange(of: account.state, initial: true) { _, state in
+            if state.step != .ready { last = state }
+        }
+        .sensoryFeedback(.success, trigger: account.isReady) { _, ready in ready }
+        .sensoryFeedback(.error, trigger: problem) { _, problem in problem != nil }
         .task(id: account.signInPage) {
             guard let page = account.signInPage else { return }
             do {
@@ -97,37 +82,34 @@ struct OnboardingView: View {
                 if (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin {
                     account.cancelSignIn()
                 } else {
-                    account.failSignIn(String(localized: "Kodosi could not open the sign-in page."))
+                    account.cancelSignIn()
+                    model.show(String(localized: "Kodosi could not open the sign-in page."))
                 }
             }
         }
     }
 
     private var stageKey: String {
-        switch stage {
-        case .idle, .failed, .signedIn, .starting: "welcome"
-        case .awaitingBrowser: "browser"
-        case .finalizing: "finalizing"
-        case .trustingDevice: "trust"
+        switch state.step {
+        case .restoring, .signedOut, .opening, .ready: "welcome"
+        case .browser: "browser"
+        case .finishing: "finishing"
+        case .choosing, .asking, .showingCode, .joining, .recovering, .startingFresh, .waiting: "trust"
         }
     }
 
     @ContentBuilder
     private var stageContent: some View {
-        switch stage {
-        case .idle, .signedIn:
-            WelcomeCard(failure: nil, starting: false)
-        case let .failed(message, _):
-            WelcomeCard(failure: message, starting: false)
-        case .starting:
-            WelcomeCard(failure: nil, starting: true)
-        case .awaitingBrowser:
+        switch state.step {
+        case .restoring, .signedOut, .opening, .ready:
+            WelcomeCard(failure: problem, starting: state.step == .opening)
+        case .browser:
             BrowserCard()
-        case .finalizing:
+        case .finishing:
             ProgressCaption(text: String(localized: "Signing in"))
                 .accessibilityIdentifier("signIn.finalizing")
-        case let .trustingDevice(trust):
-            DeviceTrustCard(trust: trust)
+        case .choosing, .asking, .showingCode, .joining, .recovering, .startingFresh, .waiting:
+            DeviceTrustCard()
         }
     }
 }

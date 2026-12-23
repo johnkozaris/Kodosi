@@ -1,10 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="account_changed">Ο λογαριασμός σας άλλαξε πριν ολοκληρωθεί αυτό.</string>
-    <string name="account_deleted">Ο λογαριασμός σας στο Kodosi διαγράφηκε.</string>
     <string name="account_restore_offline">Το Kodosi δεν μπορεί να συνδεθεί. Ελέγξτε τη σύνδεσή σας και δοκιμάστε ξανά.</string>
-    <string name="account_restore_unavailable">Το Kodosi δεν μπορεί να επαναφέρει τη σύνδεσή σας αυτή τη στιγμή. Δοκιμάστε ξανά.</string>
-    <string name="account_restore_unreadable">Το Kodosi δεν μπόρεσε να διαβάσει την αποθηκευμένη σύνδεσή σας.</string>
     <string name="account_restore_update_required">Ενημερώστε το Kodosi για να συνδεθείτε.</string>
     <string name="agent_shell">Shell</string>
     <string name="approval_instructions">Σε μια συσκευή που ήδη χρησιμοποιείτε, ανοίξτε τις Ρυθμίσεις και επιλέξτε «Προσθήκη συσκευής». Μετά σαρώστε αυτόν τον κωδικό ή εισαγάγετέ τον.</string>
@@ -42,7 +39,6 @@
     <string name="nothing_matches">Δεν βρέθηκε τίποτα.</string>
     <string name="offline">Εκτός σύνδεσης</string>
     <string name="opening_sign_in">Άνοιγμα σύνδεσης</string>
-    <string name="other_account">Το Kodosi έλαβε απάντηση για άλλον λογαριασμό.</string>
     <string name="outcome_unknown">Το Kodosi δεν ξέρει αν αυτό πέτυχε. Ελέγξτε πριν δοκιμάσετε ξανά.</string>
     <string name="reconnecting">Γίνεται επανασύνδεση</string>
     <string name="recovery_key">Κλειδί ανάκτησης</string>
@@ -61,12 +57,12 @@
     <string name="sign_hand">Χρειάζεται την έγκρισή σας</string>
     <string name="sign_in">Σύνδεση</string>
     <string name="sign_in_again">Συνδεθείτε ξανά</string>
-    <string name="sign_in_ended">Η σύνδεσή σας έληξε. Συνδεθείτε ξανά.</string>
     <string name="sign_in_page_failed">Το Kodosi δεν μπόρεσε να ανοίξει τη σελίδα σύνδεσης.</string>
     <string name="sign_key">Χρειάζεται σύνδεση</string>
     <string name="sign_question">Χρειάζεται την απάντησή σας</string>
     <string name="signing_in">Σύνδεση</string>
     <string name="start_fresh">Νέα αρχή</string>
+    <string name="do_not_start_fresh">Να μη γίνει νέα αρχή</string>
     <string name="start_fresh_message">Οι άλλες συσκευές σας χάνουν την πρόσβαση μέχρι να τις εγκρίνετε ξανά από αυτό το τηλέφωνο. Οι φίλοι επιβεβαιώνουν ξανά την ταυτότητά σας και δημιουργείτε ξανά τα έργα σας. Αν έχετε κλειδί ανάκτησης, ακυρώστε και χρησιμοποιήστε το: κρατάτε τους φίλους και τα έργα σας.</string>
     <string name="start_fresh_title">Νέα αρχή σε αυτό το τηλέφωνο;</string>
     <string name="starting_fresh">Νέα αρχή</string>

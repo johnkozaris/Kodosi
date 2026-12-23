@@ -94,15 +94,18 @@ impl Cli {
                 }
                 return Ok(answer);
             }
-            if event["requestId"] != request_id {
+            if event.get("requestId").is_some_and(|id| *id != request_id) {
                 continue;
             }
+            let Some(line) = meanwhile(&event) else {
+                continue;
+            };
             if event["type"] == "sharing.waiting" {
                 deadline = Instant::now() + APPROVAL_WAIT + time;
             }
             if self.json {
                 print_json(&event)?;
-            } else if let Some(line) = meanwhile(&event) {
+            } else {
                 writeln!(io::stdout().lock(), "{line}")?;
             }
         }
@@ -134,19 +137,17 @@ impl Cli {
 
 /// What a person has to know or do before the answer comes.
 fn meanwhile(event: &Value) -> Option<String> {
-    Some(match event["type"].as_str()? {
-        "auth.deviceCode" => format!(
-            "Open {} and enter {}",
-            text(event, "verificationUri"),
-            text(event, "userCode")
-        ),
-        "auth.deletionPending" => format!(
-            "Open {} and confirm the deletion",
-            text(event, "confirmationUri")
-        ),
-        "sharing.waiting" => text(event, "message"),
-        _ => return None,
-    })
+    let page = |place: &Value| place["page"].as_str().map(str::to_owned);
+    match event["type"].as_str()? {
+        "account.state" => page(event)
+            .map(|page| format!("Open {page} and enter {}", text(event, "code")))
+            .or_else(|| {
+                let page = page(&event["deletion"])?;
+                Some(format!("Open {page} and confirm the deletion"))
+            }),
+        "sharing.waiting" => Some(text(event, "message")),
+        _ => None,
+    }
 }
 
 /// Words for a person that need nothing of the answer.
@@ -180,7 +181,6 @@ impl Context {
         }
         if event.get("requestId").is_none() {
             let place = match kind {
-                "auth.ready" | "auth.required" | "auth.restoring" => "auth",
                 "project.snapshot" => event["content"]["projectId"].as_str().unwrap_or(kind),
                 _ => kind,
             };
@@ -189,7 +189,7 @@ impl Context {
         true
     }
 
-    /// The newest event of a kind, `auth` for the sign-in, or the ID of a project for its content.
+    /// The newest event of a kind, or the ID of a project for its content.
     pub(super) fn latest(&self, kind: &str) -> &Value {
         self.latest.get(kind).unwrap_or_default()
     }
