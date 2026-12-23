@@ -1,6 +1,8 @@
+//! The short sounds of a talk.
+
 use std::{
     f32::consts::{PI, TAU},
-    sync::LazyLock,
+    sync::OnceLock,
 };
 
 use super::voice::RATE;
@@ -54,16 +56,8 @@ impl Cue {
     }
 
     pub(super) fn sound(self) -> &'static [f32] {
-        static START: LazyLock<Vec<f32>> = LazyLock::new(|| Cue::Ready.render());
-        static ACK: LazyLock<Vec<f32>> = LazyLock::new(|| Cue::Heard.render());
-        static WAIT: LazyLock<Vec<f32>> = LazyLock::new(|| Cue::Working.render());
-        static END: LazyLock<Vec<f32>> = LazyLock::new(|| Cue::Ended.render());
-        match self {
-            Self::Ready => &START,
-            Self::Heard => &ACK,
-            Self::Working => &WAIT,
-            Self::Ended => &END,
-        }
+        static SOUNDS: [OnceLock<Vec<f32>>; 4] = [const { OnceLock::new() }; 4];
+        SOUNDS[self as usize].get_or_init(|| self.render())
     }
 
     fn render(self) -> Vec<f32> {

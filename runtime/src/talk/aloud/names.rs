@@ -2,94 +2,40 @@
 
 use super::numbers::*;
 
-pub(super) const ENDINGS: [(&str, &str); 14] = [
+const WORD_ENDINGS: &str = "toml yaml lock env swift gradle log zip proto go";
+const OTHER_ENDINGS: [(&str, &str); 4] = [
     ("json", "jason"),
-    ("toml", "toml"),
-    ("yaml", "yaml"),
     ("yml", "yaml"),
-    ("lock", "lock"),
-    ("env", "env"),
-    ("swift", "swift"),
-    ("gradle", "gradle"),
-    ("log", "log"),
-    ("zip", "zip"),
     ("txt", "text"),
     ("plist", "P list"),
-    ("proto", "proto"),
-    ("go", "go"),
 ];
+const SPELLED_ENDINGS: &str = "rs md ts tsx js jsx mjs py kt kts c h cpp hpp cs rb sh zsh html css \
+    xml sql png jpg svg pdf docx xlsx pptx csv wav mp3 mp4 onnx gguf gz tar qml";
 
-pub(super) const SPELLED_ENDINGS: [&str; 38] = [
-    "rs", "md", "ts", "tsx", "js", "jsx", "mjs", "py", "kt", "kts", "c", "h", "cpp", "hpp", "cs",
-    "rb", "sh", "zsh", "html", "css", "xml", "sql", "png", "jpg", "svg", "pdf", "docx", "xlsx",
-    "pptx", "csv", "wav", "mp3", "mp4", "onnx", "gguf", "gz", "tar", "qml",
-];
+/// Short forms that are read letter by letter.
+const LETTERS: &str = "ai am api aws cd ci cli cpu css db dns ffi gpu html http https id ide ios ip \
+    js jwt llm mcp ml npm os pdf pm pr pty qa sdk ssh ssl stt tcp tls ts tts udp ui url usb utc utf \
+    ux vm vpn wip";
 
-pub(super) const TERMS: [(&str, &str); 82] = [
+/// Short forms with words of their own.
+const TERMS: [(&str, &str); 32] = [
     ("ctrl", "control"),
     ("cmd", "command"),
     ("esc", "escape"),
-    ("utc", "U T C"),
-    ("ai", "A I"),
-    ("api", "A P I"),
     ("apis", "A P I's"),
-    ("aws", "A W S"),
-    ("cd", "C D"),
-    ("ci", "C I"),
-    ("cli", "C L I"),
-    ("cpu", "C P U"),
-    ("css", "C S S"),
-    ("db", "D B"),
-    ("dns", "D N S"),
-    ("e2e", "end to end"),
-    ("ffi", "F F I"),
-    ("gpu", "G P U"),
-    ("html", "H T M L"),
-    ("http", "H T T P"),
-    ("https", "H T T P S"),
-    ("id", "I D"),
-    ("ide", "I D E"),
     ("ids", "I D's"),
-    ("ios", "I O S"),
-    ("ip", "I P"),
-    ("ipados", "I pad O S"),
-    ("js", "J S"),
-    ("json", "jason"),
-    ("jwt", "J W T"),
-    ("llm", "L L M"),
     ("llms", "L L M's"),
+    ("prs", "P R's"),
+    ("urls", "U R L's"),
+    ("vms", "V M's"),
+    ("e2e", "end to end"),
+    ("ipados", "I pad O S"),
+    ("json", "jason"),
     ("macos", "mac O S"),
-    ("mcp", "M C P"),
-    ("ml", "M L"),
-    ("npm", "N P M"),
     ("oauth", "O auth"),
     ("ok", "okay"),
-    ("os", "O S"),
-    ("pdf", "P D F"),
-    ("pr", "P R"),
-    ("prs", "P R's"),
-    ("pty", "P T Y"),
-    ("qa", "Q A"),
-    ("sdk", "S D K"),
     ("sql", "sequel"),
-    ("ssh", "S S H"),
-    ("ssl", "S S L"),
-    ("stt", "S T T"),
-    ("tcp", "T C P"),
-    ("tls", "T L S"),
-    ("ts", "T S"),
-    ("tts", "T T S"),
-    ("udp", "U D P"),
-    ("ui", "U I"),
-    ("url", "U R L"),
-    ("urls", "U R L's"),
-    ("usb", "U S B"),
-    ("utf", "U T F"),
-    ("ux", "U X"),
-    ("vm", "V M"),
-    ("vms", "V M's"),
-    ("vpn", "V P N"),
-    ("wip", "W I P"),
+    ("wifi", "wifi"),
     ("e.g.", "for example"),
     ("e.g", "for example"),
     ("i.e.", "that is"),
@@ -102,46 +48,46 @@ pub(super) const TERMS: [(&str, &str); 82] = [
     ("w/o", "without"),
     ("a.m.", "A M"),
     ("p.m.", "P M"),
-    ("am", "A M"),
-    ("pm", "P M"),
     ("approx.", "approximately"),
     ("no.", "number"),
     ("24/7", "twenty-four seven"),
-    ("wifi", "wifi"),
 ];
 
-pub(super) const STRESSED: [&str; 44] = [
+const STRESSED: [&str; 44] = [
     "A", "ADD", "ALL", "AN", "AND", "ANY", "AS", "AT", "BUG", "BY", "DO", "DONE", "END", "FAIL",
     "FIX", "FOR", "GET", "GO", "HEAD", "I", "IF", "IN", "IS", "IT", "MAIN", "MUST", "NEW", "NO",
     "NONE", "NOT", "NOTE", "NULL", "OF", "OFF", "ON", "ONLY", "OR", "OUT", "PASS", "RUN", "STOP",
     "THE", "TODO", "TRUE",
 ];
 
-pub(super) const VOWELLESS: [&str; 16] = [
+const VOWELLESS: [&str; 16] = [
     "hmm", "mm", "mhm", "shh", "psst", "nth", "brr", "tsk", "pfft", "grr", "mr", "mrs", "ms", "dr",
     "jr", "sr",
 ];
 
-pub(super) const SPELLED: [&str; 26] = [
-    "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S",
-    "T", "U", "V", "W", "X", "Y", "Z",
-];
-
-pub(super) fn spell(letters: &str) -> String {
-    letters
-        .chars()
-        .map(|sign| match sign {
-            'a'..='z' | 'A'..='Z' => {
-                SPELLED[usize::from(sign.to_ascii_uppercase() as u8 - b'A')].to_owned()
-            }
-            '0'..='9' => ONES[usize::from(sign as u8 - b'0')].to_owned(),
-            other => other.to_string(),
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
+fn has(words: &str, wanted: &str) -> bool {
+    words.split(' ').any(|word| word == wanted)
 }
 
-pub(super) fn name_parts(name: &str) -> Vec<String> {
+pub(super) fn spell(letters: &str) -> String {
+    let said = letters.chars().map(|sign| match sign {
+        '0'..='9' => each_digit(sign.encode_utf8(&mut [0; 4])),
+        _ => sign.to_ascii_uppercase().to_string(),
+    });
+    said.collect::<Vec<_>>().join(" ")
+}
+
+/// How a short form is said, if the text is one.
+pub(super) fn term(text: &str) -> Option<String> {
+    let lower = text.to_lowercase();
+    if has(LETTERS, &lower) {
+        return Some(spell(&lower));
+    }
+    let known = TERMS.iter().find(|(term, _)| *term == lower);
+    known.map(|(_, said)| (*said).to_owned())
+}
+
+fn name_parts(name: &str) -> Vec<String> {
     let signs: Vec<char> = name.chars().collect();
     let mut parts = Vec::new();
     let mut part = String::new();
@@ -173,7 +119,7 @@ pub(super) fn name_parts(name: &str) -> Vec<String> {
     parts
 }
 
-pub(super) fn is_many(word: &str) -> Option<&str> {
+fn is_many(word: &str) -> Option<&str> {
     word.strip_suffix('s')
         .filter(|one| one.len() >= 2 && one.chars().all(|sign| sign.is_ascii_uppercase()))
 }
@@ -196,12 +142,12 @@ pub(super) fn site(lower: &str) -> Option<&str> {
     Some(site.strip_prefix("www.").unwrap_or(site))
 }
 
-pub(super) fn has_vowel(word: &str) -> bool {
+fn has_vowel(word: &str) -> bool {
     word.chars()
         .any(|sign| matches!(sign.to_ascii_lowercase(), 'a' | 'e' | 'i' | 'o' | 'u' | 'y'))
 }
 
-pub(super) fn word(word: &str) -> String {
+fn word(word: &str) -> String {
     if all_digits(word) {
         return if word.len() <= 2 {
             amount(word)
@@ -209,10 +155,10 @@ pub(super) fn word(word: &str) -> String {
             label(word)
         };
     }
-    let lower = word.to_lowercase();
-    if let Some((_, said)) = TERMS.iter().find(|(term, _)| *term == lower) {
-        return (*said).to_owned();
+    if let Some(said) = term(word) {
+        return said;
     }
+    let lower = word.to_lowercase();
     let letters = word.chars().all(|sign| sign.is_ascii_alphabetic());
     if let Some(one) = is_many(word) {
         return format!("{}'s", self::word(one));
@@ -232,7 +178,7 @@ pub(super) fn word(word: &str) -> String {
     word.to_owned()
 }
 
-pub(super) fn name(name: &str) -> String {
+fn name(name: &str) -> String {
     if is_many(name).is_some() {
         return word(name);
     }
@@ -253,11 +199,14 @@ pub(super) fn file(text: &str) -> Option<String> {
     }
     let (stem, ending) = text.rsplit_once('.')?;
     let lower = ending.to_ascii_lowercase();
-    let ending = ENDINGS
-        .iter()
-        .find(|(known, _)| *known == lower)
-        .map(|(_, said)| (*said).to_owned())
-        .or_else(|| SPELLED_ENDINGS.contains(&&*lower).then(|| spell(&lower)))?;
+    let ending = if has(WORD_ENDINGS, &lower) {
+        lower.clone()
+    } else if has(SPELLED_ENDINGS, &lower) {
+        spell(&lower)
+    } else {
+        let (_, said) = OTHER_ENDINGS.iter().find(|(known, _)| *known == lower)?;
+        (*said).to_owned()
+    };
     let fits = |sign: char| sign.is_ascii_alphanumeric() || matches!(sign, '_' | '-' | '.');
     if !stem.chars().all(fits) || (stem.is_empty() && lower != "env") {
         return None;
@@ -300,7 +249,7 @@ pub(super) fn path(text: &str) -> Option<String> {
     (names && (rooted || deep) && has_letter(last)).then(|| name(last))
 }
 
-pub(super) fn has_letter(text: &str) -> bool {
+fn has_letter(text: &str) -> bool {
     text.chars().any(char::is_alphabetic)
 }
 

@@ -1,76 +1,20 @@
 //! Numbers, dates, times and amounts as words.
 
-pub(super) const ONES: [&str; 20] = [
-    "zero",
-    "one",
-    "two",
-    "three",
-    "four",
-    "five",
-    "six",
-    "seven",
-    "eight",
-    "nine",
-    "ten",
-    "eleven",
-    "twelve",
-    "thirteen",
-    "fourteen",
-    "fifteen",
-    "sixteen",
-    "seventeen",
-    "eighteen",
-    "nineteen",
-];
+const ONES: &str = "zero one two three four five six seven eight nine ten eleven twelve thirteen \
+    fourteen fifteen sixteen seventeen eighteen nineteen";
+const TENS: &str = "twenty thirty forty fifty sixty seventy eighty ninety";
+const NTH: &str = "zeroth first second third fourth fifth sixth seventh eighth ninth tenth eleventh \
+    twelfth thirteenth fourteenth fifteenth sixteenth seventeenth eighteenth nineteenth";
 
-pub(super) const TENS: [&str; 10] = [
-    "", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
-];
-
-pub(super) const NTH: [&str; 20] = [
-    "zeroth",
-    "first",
-    "second",
-    "third",
-    "fourth",
-    "fifth",
-    "sixth",
-    "seventh",
-    "eighth",
-    "ninth",
-    "tenth",
-    "eleventh",
-    "twelfth",
-    "thirteenth",
-    "fourteenth",
-    "fifteenth",
-    "sixteenth",
-    "seventeenth",
-    "eighteenth",
-    "nineteenth",
-];
-
-pub(super) const SCALES: [(u64, &str); 4] = [
+const SCALES: [(u64, &str); 4] = [
     (1_000_000_000_000, "trillion"),
     (1_000_000_000, "billion"),
     (1_000_000, "million"),
     (1_000, "thousand"),
 ];
 
-pub(super) const MONTHS: [&str; 12] = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-];
+const MONTHS: &str = "January February March April May June July August September October November \
+    December";
 
 pub(super) const LONGEST_AMOUNT: usize = 15;
 
@@ -104,33 +48,30 @@ pub(super) const JOINED_UNITS: [(&str, &str, &str); 27] = [
     ("B", "billion", "billion"),
 ];
 
-pub(super) fn tens(number: u64) -> String {
+fn word_at(words: &'static str, at: u64) -> &'static str {
+    let at = usize::try_from(at).unwrap_or(usize::MAX);
+    words.split(' ').nth(at).unwrap_or_default()
+}
+
+fn tens(number: u64) -> String {
     let (ten, one) = (number / 10, number % 10);
     match (ten, one) {
-        (0 | 1, _) => digit_word(number, &ONES).to_owned(),
-        (_, 0) => digit_word(ten, &TENS).to_owned(),
-        _ => format!("{}-{}", digit_word(ten, &TENS), digit_word(one, &ONES)),
+        (0 | 1, _) => word_at(ONES, number).to_owned(),
+        (_, 0) => word_at(TENS, ten - 2).to_owned(),
+        _ => format!("{}-{}", word_at(TENS, ten - 2), word_at(ONES, one)),
     }
 }
 
-pub(super) fn digit_word<'a>(number: u64, words: &[&'a str]) -> &'a str {
-    usize::try_from(number)
-        .ok()
-        .and_then(|number| words.get(number))
-        .copied()
-        .unwrap_or_default()
-}
-
-pub(super) fn hundreds(number: u64) -> String {
+fn hundreds(number: u64) -> String {
     let (hundred, rest) = (number / 100, number % 100);
     match (hundred, rest) {
         (0, _) => tens(rest),
-        (_, 0) => format!("{} hundred", digit_word(hundred, &ONES)),
-        _ => format!("{} hundred {}", digit_word(hundred, &ONES), tens(rest)),
+        (_, 0) => format!("{} hundred", word_at(ONES, hundred)),
+        _ => format!("{} hundred {}", word_at(ONES, hundred), tens(rest)),
     }
 }
 
-pub(super) fn cardinal(mut number: u64) -> String {
+fn cardinal(mut number: u64) -> String {
     if number == 0 {
         return "zero".to_owned();
     }
@@ -150,9 +91,9 @@ pub(super) fn cardinal(mut number: u64) -> String {
 pub(super) fn ordinal(number: u64) -> String {
     let (before, last) = (number - number % 100, number % 100);
     let last = match (last / 10, last % 10) {
-        (0 | 1, _) => digit_word(last, &NTH).to_owned(),
-        (ten, 0) => format!("{}ieth", digit_word(ten, &TENS).trim_end_matches('y')),
-        (ten, one) => format!("{}-{}", digit_word(ten, &TENS), digit_word(one, &NTH)),
+        (0 | 1, _) => word_at(NTH, last).to_owned(),
+        (ten, 0) => format!("{}ieth", word_at(TENS, ten - 2).trim_end_matches('y')),
+        (ten, one) => format!("{}-{}", word_at(TENS, ten - 2), word_at(NTH, one)),
     };
     match (before, number % 100) {
         (0, _) => last,
@@ -162,12 +103,9 @@ pub(super) fn ordinal(number: u64) -> String {
 }
 
 pub(super) fn each_digit(digits: &str) -> String {
-    digits
-        .bytes()
-        .filter(u8::is_ascii_digit)
-        .map(|digit| ONES[usize::from(digit - b'0')])
-        .collect::<Vec<_>>()
-        .join(" ")
+    let digits = digits.chars().filter_map(|digit| digit.to_digit(10));
+    let said = digits.map(|digit| word_at(ONES, digit.into()));
+    said.collect::<Vec<_>>().join(" ")
 }
 
 pub(super) fn amount(digits: &str) -> String {
@@ -265,7 +203,7 @@ pub(super) fn month(name: &str) -> Option<&'static str> {
     if !name.starts_with(|sign: char| sign.is_ascii_uppercase()) || name.len() < 3 {
         return None;
     }
-    MONTHS.iter().copied().find(|month| {
+    MONTHS.split(' ').find(|month| {
         *month == name
             || (name.len() <= 4 && month.starts_with(name))
             || name == "Sept" && *month == "September"
@@ -294,7 +232,8 @@ pub(super) fn date(text: &str) -> Option<String> {
     if month_part.len() != 2 || day_part.len() != 2 {
         return None;
     }
-    let month = MONTHS.get(month_part.parse::<usize>().ok()?.checked_sub(1)?)?;
+    let month = month_part.parse::<usize>().ok()?.checked_sub(1)?;
+    let month = MONTHS.split(' ').nth(month)?;
     let day = day(day_part)?;
     Some(format!(
         "{month} {}, {}",
@@ -476,12 +415,8 @@ pub(super) fn version(text: &str) -> Option<String> {
 }
 
 pub(super) fn ends_a_time(word: &str) -> bool {
-    word.chars()
-        .last()
-        .is_some_and(|sign| sign.is_ascii_digit())
+    let mut numbers = ONES.split(' ').chain(TENS.split(' '));
+    word.ends_with(|sign: char| sign.is_ascii_digit())
         || word.ends_with("o'clock")
-        || ONES
-            .iter()
-            .chain(&TENS)
-            .any(|number| !number.is_empty() && word.ends_with(number))
+        || numbers.any(|number| word.ends_with(number))
 }

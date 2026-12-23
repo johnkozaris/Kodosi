@@ -57,30 +57,8 @@ fn list_mark(token: &str) -> Option<String> {
     }
 }
 
-const fn wraps(sign: char) -> bool {
-    matches!(
-        sign,
-        '(' | ')'
-            | '['
-            | ']'
-            | '{'
-            | '}'
-            | '"'
-            | '\''
-            | '`'
-            | '*'
-            | '_'
-            | '~'
-            | '<'
-            | '>'
-            | '|'
-            | '\u{201c}'
-            | '\u{201d}'
-            | '\u{2018}'
-            | '\u{2019}'
-            | '\u{ab}'
-            | '\u{bb}'
-    )
+fn wraps(sign: char) -> bool {
+    "()[]{}\"'`*_~<>|\u{201c}\u{201d}\u{2018}\u{2019}\u{ab}\u{bb}".contains(sign)
 }
 
 const fn ends(sign: char) -> bool {
@@ -145,14 +123,12 @@ impl Said {
         let aside = token.len() > opened.len() && token.starts_with(['(', '[']);
         let called = opened.trim_end_matches(wraps).trim_end_matches("()");
         let mut bare = called.trim_end_matches(|sign: char| ends(sign) || wraps(sign));
-        let known = |text: &str| {
-            let lower = text.to_lowercase();
-            TERMS.iter().any(|(term, _)| *term == lower)
-        };
         let pointed = called.trim_end_matches(|sign: char| {
             wraps(sign) || matches!(sign, ',' | '!' | '?' | ';' | ':')
         });
-        if pointed.len() > bare.len() && (known(pointed) || pointed_letters(pointed).is_some()) {
+        if pointed.len() > bare.len()
+            && (term(pointed).is_some() || pointed_letters(pointed).is_some())
+        {
             bare = pointed;
         }
         let mark = called[bare.len()..]
@@ -193,10 +169,10 @@ impl Said {
             self.push(written(site, false));
             return 1;
         }
-        if let Some((_, said)) = TERMS.iter().find(|(term, _)| *term == lower) {
+        if let Some(said) = term(bare) {
             let pronoun =
                 bare == "am" || bare == "AM" && !self.last_word().is_some_and(ends_a_time);
-            self.push(if pronoun { bare } else { said });
+            self.push(if pronoun { bare.to_owned() } else { said });
             return 1;
         }
         if let Some((day_part, time)) = bare.split_once('T')
