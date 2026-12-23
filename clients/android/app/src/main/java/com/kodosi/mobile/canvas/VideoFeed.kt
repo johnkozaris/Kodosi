@@ -422,7 +422,13 @@ abstract class VideoFeed(
         if (openPipe == pipe) current.detail.receive(update)
     }
 
-    internal fun frame(pipe: String, stream: VideoStream, key: Boolean, shows: FrameRegion?, bytes: ByteBuffer): Boolean {
+    internal fun frame(
+        pipe: String,
+        stream: VideoStream,
+        key: Boolean,
+        shows: FrameRegion?,
+        bytes: ByteBuffer
+    ): Boolean {
         val decoder = decoder ?: return true
         if (openPipe != pipe) return true
         val took = decoder.frame(bytes, key, stream, shows)

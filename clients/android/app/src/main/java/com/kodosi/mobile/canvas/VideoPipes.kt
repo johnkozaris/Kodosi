@@ -61,14 +61,7 @@ class VideoPipes(
         power?.addThermalStatusListener { status -> execute { heated(status) } }
     }
 
-    fun frame(
-        pipe: String,
-        codec: Int,
-        size: IntSize,
-        key: Boolean,
-        region: FloatArray?,
-        bytes: ByteBuffer
-    ): Boolean {
+    fun frame(pipe: String, codec: Int, size: IntSize, key: Boolean, region: FloatArray?, bytes: ByteBuffer): Boolean {
         val feed = watched[pipe] ?: return true
         val stream = VideoStream(VideoCodec.of(codec) ?: return false, size)
         return feed.frame(pipe, stream, key, region?.let { FrameRegion(it[0], it[1], it[2], it[3]) }, bytes)

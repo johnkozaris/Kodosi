@@ -94,10 +94,11 @@ Input whose delivery is uncertain is never replayed, and a stale view never cont
 replaced the one it knew. A terminal takes the size of the view that a person used last, a person's
 typing takes priority over the `kodosi` command, and terminal traffic goes ahead of canvas traffic.
 
-The host saves each session's state as it changes, so after a restart sessions come back with their
-screens and the commands that resume their agents. An agent that an update interrupted continues by
-itself; after any other stop it waits for a person. Desktop apps install an update only when the
-host says that a restart would lose nothing.
+The host saves its list of sessions as it changes and their screens when it stops, so after a restart
+sessions come back with their screens and the commands that resume their agents. After a crash they
+come back with empty screens. An agent that an update interrupted continues by itself; after any
+other stop it waits for a person. Desktop apps install an update only when the host says that a
+restart would lose nothing.
 
 ### Status and notifications
 
