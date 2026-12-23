@@ -255,7 +255,7 @@ private struct SessionScreenContent: View {
         if model.sessions.session(id) != nil {
             openRoute(SessionRoute(sessionId: id))
         } else {
-            model.notices.show(String(localized: "This session is not available."))
+            model.show(String(localized: "This session is not available."))
         }
     }
 
@@ -276,16 +276,12 @@ private struct SessionScreenContent: View {
     }
 
     private func openBrowser(of session: RuntimeSession) {
-        model.commands.attempt {
-            try await model.sessions.canvas.openBrowser(of: session)
-        }
+        model.openBrowser(of: session)
         canvasOpen = true
     }
 
     private func openScreen(of session: RuntimeSession) {
-        model.commands.attempt {
-            try await model.sessions.canvas.openScreen(of: session)
-        }
+        model.openScreen(of: session)
         canvasOpen = true
     }
 

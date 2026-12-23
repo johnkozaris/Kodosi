@@ -9,7 +9,7 @@ extension AppDependencies {
     func share(_ id: String, with projectId: String) -> Bool {
         guard let target = session(id), target.projectId != projectId else { return false }
         guard target.isOwner else {
-            errorMessage = String(localized: "Only the owner of \(target.name) can share it with a project.")
+            show(String(localized: "Only the owner of \(target.name) can share it with a project."))
             return false
         }
         commands.attempt { [self] in

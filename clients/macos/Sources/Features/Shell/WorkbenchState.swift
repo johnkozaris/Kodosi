@@ -10,8 +10,21 @@ final class WorkbenchState {
         case sessions, projects, people, settings
     }
 
-    enum StageLayout: String {
+    enum StageLayout: String, Decodable {
         case single, grid
+    }
+
+    /// What the runtime says that the window shows.
+    struct Stage: Decodable, Equatable {
+        var staged: [String] = []
+        var selected: String?
+        var focused: String?
+        var layout = StageLayout.single
+        /// The session whose canvas is open.
+        var canvas: String?
+        var unreads: Set<String> = []
+        var pins: [String] = []
+        var folderOrder: [String] = []
     }
 
     /// What the person opened over the window. There is one at a time.
@@ -26,6 +39,12 @@ final class WorkbenchState {
         case dosi
     }
 
+    /// What a command asks of a view that is on screen.
+    enum Request: Equatable {
+        case close(String)
+        case find(FindTarget)
+    }
+
     /// The sections of Settings, in the order both desktop apps show them.
     enum SettingsSection: String, CaseIterable { case general, terminal, agents, dosi, browser, documents, account, shortcuts }
 
@@ -38,6 +57,7 @@ final class WorkbenchState {
                 workSection = oldValue
             }
             if section != oldValue {
+                moved()
                 keyboard.stopWriting(in: .project)
             }
         }
@@ -49,22 +69,28 @@ final class WorkbenchState {
     var settingsSection: SettingsSection = .general
     private(set) var dosiInstructions = DosiDraft(.instructions)
     private(set) var dosiMemory = DosiDraft(.memory)
-    private(set) var selectedSessionId: String?
+    private(set) var stage = Stage()
+    var selectedSessionId: String? { stage.selected }
+    var stagedSessionIds: [String] { stage.staged }
+    var focusedSessionId: String? { stage.focused }
+    var canvasSessionId: String? { stage.canvas }
+    var stageLayout: StageLayout { stage.layout }
+    var unreadSection: Set<String> { stage.unreads }
+    var pinnedSessionIds: [String] { stage.pins }
+    var folderOrder: [String] { stage.folderOrder }
+    /// Runs when other sessions show, and when the person goes to another part of the window.
+    @ObservationIgnored var restaged: () -> Void = {}
+    @ObservationIgnored var moved: () -> Void = {}
 
     private(set) var picks = 0
     private var keysReturned = 0
     /// Grows when the selected session is to take the keyboard: the person picked it, or Dosi closed with the keyboard.
     var keyRequest: Int { picks + keysReturned }
-    private(set) var stagedSessionIds: [String] = []
     @ObservationIgnored var tileRoom: CGSize?
-    var closeRequest: String?
-    var findRequest: FindTarget?
+    var request: Request?
     let keyboard = Keyboard()
-    private(set) var canvasSessionId: String?
     var canvasWide = false
     var canvasWidth: CGFloat?
-    private(set) var stageLayout: StageLayout = .single
-    private(set) var focusedSessionId: String?
     var overlay: Overlay?
     var historyProvider: Provider = .claude
     var shownMachine: String?
@@ -72,9 +98,6 @@ final class WorkbenchState {
     var friendDraft = ""
     var shownFriend: String?
     private(set) var groupUnreads = false
-    private(set) var unreadSection: Set<String> = []
-    private(set) var pinnedSessionIds: [String] = []
-    private(set) var folderOrder: [String] = []
     var launcherFocus = 0
     var selectedProjectId: String? {
         didSet {
@@ -132,17 +155,18 @@ final class WorkbenchState {
     private let defaults: UserDefaults
     private let canvas: CanvasStore
     private var accountKey: String?
-    @ObservationIgnored private var stage = Data()
-    @ObservationIgnored private var saved: NSDictionary = [:]
+    @ObservationIgnored private var rule: RuleState<Step>
+    @ObservationIgnored private var saved = Saved()
     @ObservationIgnored private var keptShown = false
     private var known: [String: Session] = [:]
-    @ObservationIgnored private var listed: [Listed]?
+    @ObservationIgnored private var listed: JSONValue?
 
     init(defaults: UserDefaults, canvas: CanvasStore = CanvasStore(commands: CommandSink())) {
         self.defaults = defaults
         self.canvas = canvas
-        stageLayout = defaults.string(forKey: "stage.layout").flatMap(StageLayout.init) ?? .single
-        stage = Data(#"{"layout":"\#(stageLayout.rawValue)"}"#.utf8)
+        let layout = defaults.string(forKey: "stage.layout").flatMap(StageLayout.init) ?? .single
+        rule = RuleState("stage", first: ["layout": .string(layout.rawValue)])
+        stage.layout = layout
         sidebarCollapsed = defaults.bool(forKey: "sidebar.collapsed")
         projectsCollapsed = defaults.bool(forKey: "sidebar.projects.collapsed")
         groupUnreads = defaults.bool(forKey: "sidebar.groupUnreads")
@@ -190,7 +214,7 @@ final class WorkbenchState {
 
     func selectSession(_ id: String) {
         pick()
-        step(["type": "select", "id": id])
+        step(["type": "select", "id": .string(id)])
     }
 
     func keepShown() {
@@ -245,7 +269,7 @@ final class WorkbenchState {
     }
 
     func hasRoom(for id: String) -> Bool {
-        !step(showing(id), dry: true).contains { $0["type"] as? String == "full" }
+        !step(showing(id), dry: true).contains { $0.type == .full }
     }
 
     /// Only a session that the person picked takes the keyboard from the box they write in.
@@ -262,42 +286,43 @@ final class WorkbenchState {
         } else {
             picks += 1
         }
-        return step(showing(id)).first { $0["type"] as? String == "madeRoom" }?["id"] as? String
+        return step(showing(id)).first { $0.type == .madeRoom }?.id
     }
 
-    private func showing(_ id: String) -> [String: Any] {
-        ["type": "show", "id": id, "origin": origin(of: id), "showsCanvas": session(id).map(canvas.showsSomething) == true]
+    private func showing(_ id: String) -> JSONValue {
+        ["type": "show", "id": .string(id), "origin": origin(of: id),
+         "showsCanvas": .bool(session(id).map(canvas.showsSomething) == true)]
     }
 
-    private func origin(of id: String) -> [String: Any] {
-        ["owner": session(id)?.ownerUserId as Any? ?? NSNull(), "host": session(id)?.hostDeviceId as Any? ?? NSNull()]
+    private func origin(of id: String) -> JSONValue {
+        ["owner": session(id)?.ownerUserId.map(JSONValue.string), "host": session(id)?.hostDeviceId.map(JSONValue.string)]
     }
 
     func dismissSession(_ id: String) {
-        step(["type": "dismiss", "id": id])
+        step(["type": "dismiss", "id": .string(id)])
     }
 
     func selectAdjacentSession(offset: Int) {
         guard !stagedSessionIds.isEmpty else { return }
         pick()
-        step(["type": "step", "offset": offset])
+        step(["type": "step", "offset": .int(Int64(offset))])
     }
 
     func setStageLayout(_ layout: StageLayout) {
-        step(["type": "layout", "layout": layout.rawValue])
+        step(["type": "layout", "layout": .string(layout.rawValue)])
     }
 
     func toggleFocus(_ id: String) {
         pick()
-        step(["type": "focus", "id": id])
+        step(["type": "focus", "id": .string(id)])
     }
 
     func noteClosing(_ id: String) {
-        step(["type": "closing", "id": id])
+        step(["type": "closing", "id": .string(id)])
     }
 
     func cancelClosing(_ id: String) {
-        step(["type": "notClosing", "id": id])
+        step(["type": "notClosing", "id": .string(id)])
     }
 
     func closeOverlays() {
@@ -310,13 +335,14 @@ final class WorkbenchState {
         accountKey = nil
         known = [:]
         listed = nil
+        let origins = defaults.dictionary(forKey: key + ".origins") as? [String: [String: String]] ?? [:]
         step([
-            "type": "account", "terminals": defaults.stringArray(forKey: key) ?? [],
-            "selected": defaults.string(forKey: key + ".selected") as Any? ?? NSNull(),
-            "canvasOpen": defaults.bool(forKey: key + ".canvasOpen"),
-            "origins": defaults.dictionary(forKey: key + ".origins") as? [String: [String: String]] ?? [:],
-            "pins": defaults.stringArray(forKey: key + ".pins") ?? [],
-            "folderOrder": defaults.stringArray(forKey: key + ".folders") ?? [],
+            "type": "account", "terminals": .strings(defaults.stringArray(forKey: key) ?? []),
+            "selected": defaults.string(forKey: key + ".selected").map(JSONValue.string),
+            "canvasOpen": .bool(defaults.bool(forKey: key + ".canvasOpen")),
+            "origins": .object(origins.mapValues { .object($0.mapValues(JSONValue.string)) }),
+            "pins": .strings(defaults.stringArray(forKey: key + ".pins") ?? []),
+            "folderOrder": .strings(defaults.stringArray(forKey: key + ".folders") ?? []),
         ])
         accountKey = key
         closeOverlays()
@@ -364,21 +390,6 @@ final class WorkbenchState {
         }
     }
 
-    private struct Listed: Encodable, Equatable {
-        let id: String
-        let owner: String?
-        let host: String?
-        let local: Bool
-        let hidden: Bool
-        let restoredFrom: String?
-        let showsCanvas: Bool
-    }
-
-    private struct Listing: Encodable {
-        let type = "sessions"
-        let sessions: [Listed]
-    }
-
     func setGroupUnreads(_ enabled: Bool, sessions: [RuntimeSession]) {
         guard groupUnreads != enabled else { return }
         groupUnreads = enabled
@@ -391,20 +402,23 @@ final class WorkbenchState {
     }
 
     func updateUnreads(_ ids: [String], viewing: String?) {
-        step(["type": "unreads", "ids": ids, "viewing": viewing as Any? ?? NSNull()])
+        step(["type": "unreads", "ids": .strings(ids), "viewing": viewing.map(JSONValue.string)])
     }
 
+    /// Follows the list of sessions. Answers with those that came back to the stage.
     func reconcile(_ sessions: [RuntimeSession]) -> [String] {
-        let next = sessions.map {
-            Listed(id: $0.id, owner: $0.ownerUserId, host: $0.hostDeviceId, local: $0.kind == .local,
-                   hidden: $0.hidden, restoredFrom: $0.restoredFrom, showsCanvas: canvas.showsSomething($0))
-        }
-        guard listed != next, let data = try? JSONEncoder().encode(Listing(sessions: next)) else { return [] }
-        let effects = apply(data, listing: next)
+        let next = JSONValue.array(sessions.map {
+            ["id": .string($0.id), "owner": $0.ownerUserId.map(JSONValue.string), "host": $0.hostDeviceId.map(JSONValue.string),
+             "local": .bool($0.kind == .local), "hidden": .bool($0.hidden), "restoredFrom": $0.restoredFrom.map(JSONValue.string),
+             "showsCanvas": .bool(canvas.showsSomething($0))]
+        })
+        guard listed != next else { return [] }
+        let effects = step(["type": "sessions", "sessions": next])
+        listed = next
         notedOutside.formIntersection(known.keys)
         dismissedNotes = dismissedNotes.filter { known[$0.key] != nil }
         closeOverlay { known[$0] == nil }
-        return effects.first { $0["type"] as? String == "arrived" }?["ids"] as? [String] ?? []
+        return effects.first { $0.type == .arrived }?.ids ?? []
     }
 
     func isPinned(_ id: String) -> Bool {
@@ -412,115 +426,89 @@ final class WorkbenchState {
     }
 
     func togglePin(_ id: String) {
-        step(["type": "pin", "id": id, "origin": origin(of: id)])
+        step(["type": "pin", "id": .string(id), "origin": origin(of: id)])
     }
 
     func arrangePins(_ ids: [String]) {
-        step(["type": "arrangePins", "ids": ids])
+        step(["type": "arrangePins", "ids": .strings(ids)])
     }
 
     func arrangeFolders(_ keys: [String]) {
-        step(["type": "arrangeFolders", "keys": keys])
+        step(["type": "arrangeFolders", "keys": .strings(keys)])
     }
 
-    @ObservationIgnored var stageStep: @MainActor (Data, Data) -> Data? = WorkbenchState.runtimeStageStep
+    private struct Step: Decodable {
+        struct Effect: Decodable {
+            enum Kind: String, Decodable { case madeRoom, arrived, canvasClosed, full }
 
-    private static func runtimeStageStep(_ before: Data, _ action: Data) -> Data? {
-        runtimeAnswer(first: 16384) { out, capacity in
-            before.withUnsafeBytes { before in
-                action.withUnsafeBytes { asked in
-                    kodosi_stage_step(before.bindMemory(to: UInt8.self).baseAddress, UInt(before.count),
-                                      asked.bindMemory(to: UInt8.self).baseAddress, UInt(asked.count), out, capacity)
-                }
-            }
+            let type: Kind
+            let id: String?
+            let ids: [String]?
         }
+
+        let stage: Stage
+        let effects: [Effect]
+        let saved: Saved
     }
+
+    /// What the next start of the app needs of the stage.
+    private struct Saved: Decodable, Equatable {
+        var terminals: [String] = []
+        var origins: [String: [String: String]] = [:]
+        var selected: String?
+        var canvasOpen = false
+        var pins: [String] = []
+        var folderOrder: [String] = []
+    }
+
+    /// The runtime's rule for the stage (`runtime/src/stage.rs`).
+    @ObservationIgnored var stageStep = runtimeRule(kodosi_stage_step)
 
     @discardableResult
-    private func step(_ asked: [String: Any], dry: Bool = false) -> [[String: Any]] {
-        guard let action = try? JSONSerialization.data(withJSONObject: asked) else { return [] }
-        return apply(action, dry: dry, keeping: asked["type"] as? String == "keepShown")
+    private func step(_ asked: JSONValue, dry: Bool = false) -> [Step.Effect] {
+        guard let step = rule.take(asked, by: stageStep, dry: dry) else { return [] }
+        guard !dry else { return step.effects }
+        keptShown = asked["type"] == "keepShown"
+        show(step.stage)
+        for effect in step.effects where effect.type == .canvasClosed {
+            effect.id.map(canvas.closeCanvas)
+        }
+        save(step.saved)
+        return step.effects
     }
 
-    private func apply(_ action: Data, dry: Bool = false, keeping: Bool = false, listing: [Listed]? = nil) -> [[String: Any]] {
-        guard let raw = stageStep(stage, action),
-              let reply = try? JSONSerialization.jsonObject(with: raw) as? [String: Any],
-              let next = reply["stage"] as? [String: Any], let stepped = try? JSONSerialization.data(withJSONObject: next)
-        else { return [] }
-        let effects = reply["effects"] as? [[String: Any]] ?? []
-        guard !dry else { return effects }
-        stage = stepped
-        if let listing {
-            listed = listing
+    private func show(_ next: Stage) {
+        let before = stage
+        guard before != next else { return }
+        stage = next
+        if before.layout != next.layout {
+            defaults.set(next.layout.rawValue, forKey: "stage.layout")
         }
-        keptShown = keeping
-        show(next)
-        for effect in effects where effect["type"] as? String == "canvasClosed" {
-            (effect["id"] as? String).map(canvas.closeCanvas)
-        }
-        if let saved = reply["saved"] as? [String: Any] {
-            save(saved)
-        }
-        return effects
-    }
-
-    private func show(_ next: [String: Any]) {
-        let staged = next["staged"] as? [String] ?? []
-        let left = stagedSessionIds.filter { !staged.contains($0) }
-        if stagedSessionIds != staged {
-            stagedSessionIds = staged
-        }
-        let layout = (next["layout"] as? String).flatMap(StageLayout.init) ?? .single
-        if stageLayout != layout {
-            stageLayout = layout
-            defaults.set(layout.rawValue, forKey: "stage.layout")
-        }
-        let (selected, focused, open) = (next["selected"] as? String, next["focused"] as? String, next["canvas"] as? String)
-        if selectedSessionId != selected {
-            selectedSessionId = selected
-        }
-        if focusedSessionId != focused {
-            focusedSessionId = focused
-        }
-        if canvasSessionId != open {
-            canvasSessionId = open
-        }
-        if open == nil, canvasWide {
+        if next.canvas == nil {
             canvasWide = false
         }
-        let unreads = Set(next["unreads"] as? [String] ?? [])
-        if unreadSection != unreads {
-            unreadSection = unreads
-        }
-        let pins = next["pins"] as? [String] ?? []
-        if pinnedSessionIds != pins {
-            pinnedSessionIds = pins
-        }
-        let folders = next["folderOrder"] as? [String] ?? []
-        if folderOrder != folders {
-            folderOrder = folders
-        }
-        closeOverlay(where: left.contains)
+        closeOverlay { before.staged.contains($0) && !next.staged.contains($0) }
+        if before.selected != next.selected { moved() }
+        if before.staged != next.staged || before.focused != next.focused { restaged() }
     }
 
-    private func save(_ saved: [String: Any]) {
-        let before = self.saved
-        self.saved = saved as NSDictionary
-        guard let accountKey else { return }
-        for (field, suffix) in [
-            ("terminals", ""), ("pins", ".pins"), ("folderOrder", ".folders"),
-            ("origins", ".origins"), ("selected", ".selected"), ("canvasOpen", ".canvasOpen"),
-        ] {
-            guard let value = self.saved[field] as? NSObject, !value.isEqual(before[field]) else { continue }
-            defaults.set(value is NSNull ? nil : value, forKey: accountKey + suffix)
-        }
+    private func save(_ next: Saved) {
+        guard saved != next else { return }
+        saved = next
+        guard let key = accountKey else { return }
+        defaults.set(next.terminals, forKey: key)
+        defaults.set(next.origins, forKey: key + ".origins")
+        defaults.set(next.selected, forKey: key + ".selected")
+        defaults.set(next.canvasOpen, forKey: key + ".canvasOpen")
+        defaults.set(next.pins, forKey: key + ".pins")
+        defaults.set(next.folderOrder, forKey: key + ".folders")
     }
 }
 
 extension WorkbenchState {
     func moveStaged(_ id: String, to target: String) {
         pick()
-        step(["type": "move", "id": id, "target": target])
+        step(["type": "move", "id": .string(id), "target": .string(target)])
     }
 
     func openCanvas(_ id: String, at section: CanvasSection? = nil) {
@@ -532,7 +520,7 @@ extension WorkbenchState {
 
     func showCanvas(_ id: String) {
         if let canvasSessionId, canvasSessionId != id { canvas.stopWatching(canvasSessionId) }
-        step(["type": "canvas", "id": id, "showsCanvas": session(id).map(canvas.showsSomething) == true])
+        step(["type": "canvas", "id": .string(id), "showsCanvas": .bool(session(id).map(canvas.showsSomething) == true)])
     }
 
     func hideCanvas() {

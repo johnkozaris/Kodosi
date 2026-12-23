@@ -94,7 +94,7 @@ extension AppDependencies {
         case .fullScreen: AppWindow.main.window?.toggleFullScreen(nil)
         case .minimize, .zoom, .details: performOnSelected(action)
         case .share: share()
-        case .findInChat: workbench.findRequest = findTarget
+        case .findInChat: workbench.request = findTarget.map { .find($0) }
         case .recordMeeting: workbench.overlay = meetingInFront.map(WorkbenchState.Overlay.meeting)
         case .face: switchFace()
         case .canvas: showCanvas(at: nil)
@@ -197,7 +197,7 @@ extension AppDependencies {
         if window === main, workbench.section == .sessions, let selected = workbench.selectedSessionId,
            workbench.stagedSessionIds.contains(selected)
         {
-            workbench.closeRequest = selected
+            workbench.request = .close(selected)
         } else {
             window?.performClose(nil)
         }

@@ -109,7 +109,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private func warnWhenUpdatesCannotInstall() {
         let path = Bundle.main.bundlePath
         if path.hasPrefix("/Volumes/") || path.contains("/AppTranslocation/") {
-            dependencies.errorMessage = String(localized: "Move Kodosi to Applications and open it again. Kodosi cannot update itself here.")
+            dependencies.show(String(localized: "Move Kodosi to Applications and open it again. Kodosi cannot update itself here."))
         }
     }
 

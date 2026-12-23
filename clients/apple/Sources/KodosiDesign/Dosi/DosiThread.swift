@@ -236,6 +236,7 @@ public struct DosiThread: View {
                 }
                 .environment(\.chatFindHit, hit)
                 .environment(\.lastDosiReply, lastReply)
+                .environment(\.messageBox, place.dosi)
                 .followsEnd($following, position: $position, holding: $finding, marker: proxy) {
                     if restoringEarlier { restoringEarlier = false }
                 }
@@ -338,9 +339,7 @@ private struct DosiRowView: View, Equatable {
         case let .footer(text, itemId):
             if lastReply == itemId {
                 DosiTurnRow(turn: "", starts: false, live: live) {
-                    MessageKeys(text: text, row: itemId, scope: "dosi") { words in
-                        place.dosi.ask(about: words.components(separatedBy: .newlines).map { "> " + $0 }.joined(separator: "\n") + "\n\n")
-                    }
+                    MessageKeys(text: text, row: itemId, scope: "dosi")
                 }
             }
         }
@@ -376,31 +375,15 @@ struct DosiItemContent: View {
     @Environment(DosiPlace.self) private var place
     @Environment(\.chatFindTarget) private var findTarget
     @Environment(\.lastDosiReply) private var lastReply
-    @State private var quoting = false
 
     var body: some View {
         switch item.body {
         case let .text(text, live):
             VStack(alignment: .leading, spacing: 2) {
                 AgentProse(text: text, live: live, writing: place.dosi.writing(item.id))
-                    .contextMenu {
-                        if !live {
-                            Button { Pasteboard.copy(text) } label: { Text("Copy", bundle: .module) }
-                            Button { quoting = true } label: { Text("Quote selection", bundle: .module) }
-                            Button { place.dosi.ask(about: text) } label: { Text("Add to draft", bundle: .module) }
-                            Divider()
-                            if MessageReader.shared.reading == text {
-                                Button { MessageReader.shared.stop() } label: { Text("Stop reading", bundle: .module) }
-                            } else {
-                                Button { MessageReader.shared.read(text) } label: { Text("Read aloud", bundle: .module) }
-                            }
-                            Divider()
-                            Button(action: find) { Text("Find in chat", bundle: .module) }
-                        }
-                    }
-                    .sheet(isPresented: $quoting) { SelectableTextSheet(text: text, quote: quote) }
+                    .copiesMessage(live ? nil : text, find: find)
                 if !live, !text.isEmpty, !deferFooter, lastReply == item.id {
-                    MessageKeys(text: text, row: item.id, scope: "dosi", insertQuote: quote)
+                    MessageKeys(text: text, row: item.id, scope: "dosi")
                 }
             }
         case let .reasoning(text, live, seconds):
@@ -415,10 +398,6 @@ struct DosiItemContent: View {
         case .person, .tool:
             EmptyView()
         }
-    }
-
-    private func quote(_ words: String) {
-        place.dosi.ask(about: words.components(separatedBy: .newlines).map { "> " + $0 }.joined(separator: "\n") + "\n\n")
     }
 }
 

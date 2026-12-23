@@ -325,11 +325,7 @@ public final class SessionChat {
         guard !text.isEmpty || quote != nil || !attachments.isEmpty, attachments.preparing == 0,
               let link else { return false }
         let sentQuote = quote
-        let words = if let sentQuote {
-            sentQuote.components(separatedBy: .newlines).map { "> " + $0 }.joined(separator: "\n") + (text.isEmpty ? "" : "\n\n" + text)
-        } else {
-            text
-        }
+        let words = [sentQuote?.quoted, text].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: "\n\n")
         let submitted = message
         let typed = submitted.text
         let sentPictures = attachments.pictures
@@ -798,6 +794,13 @@ public final class SessionChat {
     private func renew() {
         closeLink()
         reopenIfNeeded()
+    }
+}
+
+public extension String {
+    /// The words as a quote in a message.
+    var quoted: String {
+        components(separatedBy: .newlines).map { "> " + $0 }.joined(separator: "\n")
     }
 }
 

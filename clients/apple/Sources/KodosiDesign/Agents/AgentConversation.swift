@@ -7,6 +7,81 @@ extension EnvironmentValues {
     @Entry var proseShown: [String] = []
     @Entry var measuresProseBlocks = false
     @Entry var messageMenu = false
+    @Entry var messageBox: any MessageBox?
+}
+
+/// The message box beside a conversation, which also takes words from its messages.
+@MainActor
+protocol MessageBox: AnyObject {
+    /// The conversation that the box writes to, while it takes words.
+    var conversation: String? { get }
+    func add(_ words: String)
+    func cite(_ words: String)
+}
+
+extension MessageBox {
+    var messageDraft: MessageDraft? {
+        conversation.map { MessageDraft(box: self, id: $0) }
+    }
+}
+
+/// The box of one conversation. Words that a person chose there never reach another one that opened meanwhile.
+@MainActor
+struct MessageDraft: Identifiable {
+    fileprivate let box: any MessageBox
+    let id: String
+
+    func write(_ words: String) {
+        if box.conversation == id { box.add(words) }
+    }
+
+    func quote(_ words: String) {
+        if !words.isEmpty, box.conversation == id { box.cite(words) }
+    }
+}
+
+extension SessionChat: MessageBox {
+    var conversation: String? { canWriteMessage ? destination : nil }
+
+    func add(_ words: String) {
+        write(words)
+    }
+
+    func cite(_ words: String) {
+        quote = words
+        drafted += 1
+    }
+}
+
+extension DosiStore: MessageBox {
+    var conversation: String? { snapshot?.conversation?.id ?? "" }
+
+    func add(_ words: String) {
+        ask(about: words)
+    }
+
+    func cite(_ words: String) {
+        ask(about: words.quoted + "\n\n")
+    }
+}
+
+/// The words of a message that a person looks at to copy or quote some of them.
+private struct MessageSelection: Identifiable {
+    let id = UUID()
+    let draft: MessageDraft?
+}
+
+private struct SelectsWords: ViewModifier {
+    @Environment(\.messageBox) private var box
+    let text: String
+    @Binding var selection: MessageSelection?
+
+    func body(content: Content) -> some View {
+        content.sheet(item: $selection) { selection in
+            let draft = selection.draft?.id == box?.conversation ? selection.draft : nil
+            SelectableTextSheet(text: text, quote: draft?.quote)
+        }
+    }
 }
 
 extension View {
@@ -16,11 +91,12 @@ extension View {
 }
 
 public extension View {
+    /// What a person can do with the text of a message. `find` looks for words in the whole conversation.
     func copiesMessage(
-        _ text: String?, beside: Bool = false,
+        _ text: String?, beside: Bool = false, find: (() -> Void)? = nil,
         preview: some Shape = RoundedRectangle(cornerRadius: Radius.md, style: .continuous),
     ) -> some View {
-        modifier(MessageCopy(text: text, beside: beside, preview: AnyShape(preview)))
+        modifier(MessageCopy(text: text, beside: beside, find: find, preview: AnyShape(preview)))
     }
 }
 
@@ -38,100 +114,84 @@ private struct MessageTextSelection: ViewModifier {
 
 private struct MessageCopy: ViewModifier {
     @Environment(\.theme) private var theme
-    @Environment(\.chatDraft) private var draft
+    @Environment(\.messageBox) private var box
     let text: String?
     let beside: Bool
+    let find: (() -> Void)?
     let preview: AnyShape
+    @State private var selection: MessageSelection?
     #if os(macOS)
         @State private var hovered = false
-        @State private var quoting: ChatMessageDraft?
         private static let room: CGFloat = 28
-    #else
-        @State private var selecting = false
     #endif
 
     func body(content: Content) -> some View {
-        #if os(macOS)
-            Group {
-                if beside, let text {
-                    content
-                        .padding(.leading, Self.room)
-                        .contentShape(Rectangle())
-                        .overlay(alignment: .bottomLeading) {
-                            CopyKey(text: text, identifier: "chat.message.copy", size: 22)
-                                .padding(.bottom, 5)
-                                .opacity(hovered ? 1 : 0)
-                                .allowsHitTesting(hovered)
-                                .accessibilityHidden(true)
-                        }
-                        .onHover { hovered = $0 }
-                        .padding(.leading, -Self.room)
-                        .animation(theme.motion.hover, value: hovered)
-                        .accessibilityActions { copyAction }
-                } else {
-                    content.accessibilityActions { copyAction }
-                }
-            }
+        face(content)
             .contextMenu {
-                if let text {
-                    Button { Pasteboard.copy(text) } label: { Text("Copy", bundle: .module) }
-                    if let draft = draft?.messageDraft {
-                        Button { quoting = draft } label: { Text("Quote selection", bundle: .module) }
-                        Button { draft.write(text) } label: { Text("Add to draft", bundle: .module) }
-                    }
-                    Divider()
-                    if MessageReader.shared.reading == text {
-                        Button { MessageReader.shared.stop() } label: { Text("Stop reading", bundle: .module) }
-                    } else {
-                        Button { MessageReader.shared.read(text) } label: { Text("Read aloud", bundle: .module) }
-                    }
-                }
+                if let text { menu(text) }
             }
-            .sheet(item: $quoting) { target in
-                SelectableTextSheet(text: text ?? "", quote: target.quote)
-                    .onChange(of: draft?.messageDraft?.id, initial: true) { _, current in
-                        if current != target.id {
-                            quoting = nil
-                        }
+            .modifier(SelectsWords(text: text ?? "", selection: $selection))
+            .accessibilityActions {
+                if let text { key("Copy", .copy) { Pasteboard.copy(text) } }
+            }
+    }
+
+    @ContentBuilder private func face(_ content: Content) -> some View {
+        #if os(macOS)
+            if beside, let text {
+                content
+                    .padding(.leading, Self.room)
+                    .contentShape(Rectangle())
+                    .overlay(alignment: .bottomLeading) {
+                        CopyKey(text: text, identifier: "chat.message.copy", size: 22)
+                            .padding(.bottom, 5)
+                            .opacity(hovered ? 1 : 0)
+                            .allowsHitTesting(hovered)
+                            .accessibilityHidden(true)
                     }
+                    .onHover { hovered = $0 }
+                    .padding(.leading, -Self.room)
+                    .animation(theme.motion.hover, value: hovered)
+            } else {
+                content
             }
         #else
-            content
-                .environment(\.messageMenu, true)
-                .contentShape(.contextMenuPreview, preview)
-                .contextMenu {
-                    if let text {
-                        Button { Pasteboard.copy(text) } label: {
-                            Label { Text("Copy", bundle: .module) } icon: { Image(icon: .copy) }
-                        }
-                        Button { selecting = true } label: {
-                            Label { Text("Select text", bundle: .module) } icon: { Image(icon: .focus) }
-                        }
-                        if let draft = draft?.messageDraft {
-                            Button { draft.write(text) } label: { Text("Add to draft", bundle: .module) }
-                        }
-                        if MessageReader.shared.reading == text {
-                            Button { MessageReader.shared.stop() } label: {
-                                Label { Text("Stop reading", bundle: .module) } icon: { Image(icon: .stop.fill) }
-                            }
-                        } else {
-                            Button { MessageReader.shared.read(text) } label: {
-                                Label { Text("Read aloud", bundle: .module) } icon: { Image(icon: .speaker) }
-                            }
-                        }
-                    }
-                }
-                .sheet(isPresented: $selecting) {
-                    SelectableTextSheet(text: text ?? "", quote: draft?.messageDraft?.quote)
-                }
-                .accessibilityActions { copyAction }
+            content.environment(\.messageMenu, true).contentShape(.contextMenuPreview, preview)
         #endif
     }
 
-    @ContentBuilder
-    private var copyAction: some View {
-        if let text {
-            Button { Pasteboard.copy(text) } label: { Text("Copy", bundle: .module) }
+    @ContentBuilder private func menu(_ text: String) -> some View {
+        let draft = box?.messageDraft
+        key("Copy", .copy) { Pasteboard.copy(text) }
+        #if os(macOS)
+            if draft != nil {
+                key("Quote selection", .quote) { selection = MessageSelection(draft: draft) }
+            }
+        #else
+            key("Select text", .focus) { selection = MessageSelection(draft: draft) }
+        #endif
+        if let draft {
+            key("Add to draft", .textAppend) { draft.write(text) }
+        }
+        Divider()
+        if MessageReader.shared.reading == text {
+            key("Stop reading", .stop.fill) { MessageReader.shared.stop() }
+        } else {
+            key("Read aloud", .speaker) { MessageReader.shared.read(text) }
+        }
+        if let find {
+            Divider()
+            key("Find in chat", .search, action: find)
+        }
+    }
+
+    private func key(_ title: LocalizedStringKey, _ icon: KodosiIcon, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            #if os(macOS)
+                Text(title, bundle: .module)
+            #else
+                Label { Text(title, bundle: .module) } icon: { Image(icon: icon) }
+            #endif
         }
     }
 }
@@ -174,12 +234,11 @@ struct CopyKey: View {
 }
 
 struct MessageKeys: View {
-    @Environment(\.chatDraft) private var draft
+    @Environment(\.messageBox) private var box
     let text: String
     let row: String
     var scope = "chat"
-    var insertQuote: ((String) -> Void)?
-    @State private var quoting = false
+    @State private var selection: MessageSelection?
     #if os(iOS)
         private static let size: CGFloat = 30
     #else
@@ -189,11 +248,10 @@ struct MessageKeys: View {
     var body: some View {
         HStack(spacing: 2) {
             CopyKey(text: text, identifier: "\(scope).message.copy.\(row)", size: Self.size)
-            if let quote {
+            if let draft = box?.messageDraft {
                 IconButton(title: "Quote selection", bundle: .module, symbol: .quote, identifier: "\(scope).message.quote.\(row)", size: Self.size) {
-                    quoting = true
+                    selection = MessageSelection(draft: draft)
                 }
-                .sheet(isPresented: $quoting) { SelectableTextSheet(text: text, quote: quote) }
             }
             let reading = MessageReader.shared.reading == text
             IconButton(
@@ -208,15 +266,7 @@ struct MessageKeys: View {
             }
         }
         .padding(.leading, -Self.size * 0.28)
-        .onChange(of: quote == nil) { _, unavailable in
-            if unavailable {
-                quoting = false
-            }
-        }
-    }
-
-    private var quote: ((String) -> Void)? {
-        insertQuote ?? draft?.messageDraft?.quote
+        .modifier(SelectsWords(text: text, selection: $selection))
     }
 }
 

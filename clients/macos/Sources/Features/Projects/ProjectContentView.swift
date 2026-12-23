@@ -224,14 +224,14 @@ private struct ProjectSessions: View {
         .help("Add a session").accessibilityLabel(Text("Add session")).accessibilityIdentifier("project.terminal.add")
         .kodosiPopover(isPresented: $adding, arrowEdge: .bottom, alignment: .leading) {
             VStack(alignment: .leading, spacing: 2) {
-                PanelMenuRow(Text("New session"), icon: .symbol(.add), identifier: "project.terminal.add.new") {
+                PanelMenuRow(Text("New session"), icon: .add, identifier: "project.terminal.add.new") {
                     deps.openLauncher(projectId: projectId)
                 }
                 if !mine.isEmpty {
                     PanelMenuDivider()
                     PanelMenuHeader(title: "Share one of mine")
                     ForEach(mine) { session in
-                        PanelMenuRow(Text(session.name), icon: .agent(AgentKind(program: session.program)),
+                        PanelMenuRow(Text(session.name), icon: .terminal, agent: AgentKind(program: session.program),
                                      identifier: "project.terminal.add.\(AccessibilityIdentifier.token(session.id))")
                         {
                             share(session)

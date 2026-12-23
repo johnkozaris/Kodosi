@@ -9,42 +9,22 @@ struct ChatTasks: View {
     var body: some View {
         let done = tasks.count { $0.state == .done }
         let current = tasks.first { $0.state == .working } ?? tasks.first { $0.state == .pending }
-        VStack(alignment: .leading, spacing: 4) {
-            Button { open.toggle() } label: {
-                HStack(spacing: 7) {
-                    Image(icon: .tasks).font(mac: 10, ios: .caption, weight: .semibold).foregroundStyle(theme.colors.inkMuted)
-                    Text(verbatim: "\(done)/\(tasks.count)").font(mac: 11, ios: .caption, design: .monospaced).monospacedDigit()
-                        .foregroundStyle(theme.colors.inkMuted)
-                    ZStack(alignment: .leading) {
-                        if !open, let current {
-                            Text(verbatim: current.text).appTextStyle(.footnote).foregroundStyle(theme.colors.ink)
-                                .lineLimit(1).truncationMode(.tail)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    Image(icon: .disclosure).font(mac: 8, ios: .caption2, weight: .bold)
-                        .rotationEffect(.degrees(open ? 90 : 0)).foregroundStyle(theme.colors.inkFaint)
+        DockFold(symbol: .tasks, hint: open ? Text("Hide the tasks", bundle: .module) : Text("Show the tasks", bundle: .module),
+                 identifier: "chat.tasks", open: $open)
+        {
+            HStack(spacing: 7) {
+                Text(verbatim: "\(done)/\(tasks.count)").font(mac: 11, ios: .caption, design: .monospaced).monospacedDigit()
+                if !open, let current {
+                    Text(verbatim: current.text).foregroundStyle(theme.colors.ink)
                 }
-                .controlHeight(22).touchTarget(Rectangle())
             }
-            .buttonStyle(.plain)
-            .help(open ? Text("Hide the tasks", bundle: .module) : Text("Show the tasks", bundle: .module))
+            .accessibilityElement()
             .accessibilityLabel(Text("Tasks: \(done) of \(tasks.count) done", bundle: .module))
-            .accessibilityHint(open ? Text("Hide the tasks", bundle: .module) : Text("Show the tasks", bundle: .module))
-            .accessibilityIdentifier("chat.tasks")
-            if open {
-                VStack(alignment: .leading, spacing: 3) {
-                    ForEach(tasks.indices, id: \.self) { index in
-                        ChatTaskLine(task: tasks[index])
-                    }
-                }
-                .padding(.leading, 2).padding(.bottom, 4)
-                .transition(AnyTransition.unfold)
+        } rows: {
+            VStack(alignment: .leading, spacing: 3) {
+                ForEach(tasks.indices, id: \.self) { ChatTaskLine(task: tasks[$0]) }
             }
         }
-        .padding(.horizontal, 10).padding(.vertical, 2)
-        .background { BezelBackground(shape: RoundedRectangle(cornerRadius: 13, style: .continuous), fill: theme.colors.raised, bezel: .quiet) }
-        .animation(theme.motion.snappy, value: open)
         .animation(theme.motion.snappy, value: done)
     }
 }

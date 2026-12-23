@@ -11,7 +11,6 @@ import UIKit
 
 @Observable
 final class AppModel: AppCore {
-    let notices = NoticeCenter()
     let lock: AppLock
     let visits: SessionVisits
     let dosiTalk: DosiTalk
@@ -68,20 +67,12 @@ final class AppModel: AppCore {
             self?.settleNotifications()
         }
         sessions.refreshed = { [weak self] in self?.settleNotifications() }
-        dosiTalk.notify = { [notices] message in notices.show(message) }
+        dosiTalk.notify = { [weak self] in self?.show($0) }
         dosiTalk.changed = { [weak self] in self?.reportLifecycle() }
     }
 
     isolated deinit {
         if shareSignal >= 0 { notify_cancel(shareSignal) }
-    }
-
-    override func show(_ message: String) {
-        notices.show(message)
-    }
-
-    override func confirm(_ message: String) {
-        notices.confirm(message)
     }
 
     override func start() {
@@ -96,8 +87,10 @@ final class AppModel: AppCore {
     }
 
     override var inFront: Bool {
-        scene == .active && !lock.locked
+        scene == .active && !locked
     }
+
+    override var locked: Bool { lock.locked }
 
     func sceneChanged(to scenePhase: ScenePhase) {
         lock.sceneChanged(to: scenePhase)
@@ -190,6 +183,22 @@ final class AppModel: AppCore {
     override var preferredPlace: NewSession.Place? {
         let online = account.computers.map(\.deviceId)
         return (online.first { $0 == lastComputer } ?? online.first).map(NewSession.Place.computer)
+    }
+
+    override var dosiComputer: DosiComputer? {
+        if let current = dosiTalk.computer {
+            return current
+        }
+        if let dosiDevice {
+            return trustedDosiComputer(dosiDevice)
+        }
+        let computers = dosiComputers
+        return computers.first { $0.device == dosi.snapshot?.last?.device } ?? computers.first
+    }
+
+    override func reachesDosi(on computer: DosiComputer?, withFiles: Bool) -> Bool {
+        guard let computer, !lock.locked, dosiConnected, trustedDosiComputer(computer.device) != nil else { return false }
+        return !withFiles || dosiTakesFiles(on: computer)
     }
 
     func refreshLaunchers() async {

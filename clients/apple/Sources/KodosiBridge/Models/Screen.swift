@@ -224,24 +224,18 @@ struct ScreenState: Decodable, Sendable {
     let copied: String?
 }
 
-public struct ScreenSharing: Equatable, Sendable {
+public struct ScreenSharing: Decodable, Equatable, Sendable {
     public let allowed: Bool
     public let available: Bool
     public let access: ScreenAccess?
-
-    init(_ event: RuntimeEvent) throws {
-        allowed = try event.value("allowed")
-        available = try event.value("available")
-        access = try? event.value("access", as: ScreenAccess.self)
-    }
 }
 
 public extension CommandSink {
     func screenSharing() async throws -> ScreenSharing {
-        try await ScreenSharing(request("screen.status"))
+        try await request("screen.status").decoded()
     }
 
     func shareScreen(_ allowed: Bool) async throws -> ScreenSharing {
-        try await ScreenSharing(request("screen.allow", ["allowed": .bool(allowed)]))
+        try await request("screen.allow", ["allowed": .bool(allowed)]).decoded()
     }
 }

@@ -29,18 +29,6 @@ extension AppDependencies {
         }
     }
 
-    func openBrowser(of session: RuntimeSession) {
-        commands.attempt { [self] in
-            try await canvas.openBrowser(of: session)
-        }
-    }
-
-    func openScreen(of session: RuntimeSession) {
-        commands.attempt { [self] in
-            try await canvas.openScreen(of: session)
-        }
-    }
-
     func addFile(to session: RuntimeSession) -> Bool {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = true

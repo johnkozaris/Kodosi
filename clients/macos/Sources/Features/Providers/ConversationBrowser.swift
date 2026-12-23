@@ -40,23 +40,16 @@ final class ConversationBrowser {
             nextCursor = nil
             clearPreview()
         }
-        var fields: JSONValue = [
-            "provider": .string(provider.rawValue),
-            "limit": .int(50), "maxBytes": .int(131_072),
+        let fields: JSONValue = [
+            "provider": .string(provider.rawValue), "workingDirectory": directory.isEmpty ? nil : .string(directory),
+            "cursor": nextCursor.map(JSONValue.string), "limit": .int(50), "maxBytes": .int(131_072),
         ]
-        if !directory.isEmpty {
-            fields["workingDirectory"] = .string(directory)
-        }
-        if let nextCursor {
-            fields["cursor"] = .string(nextCursor)
-        }
         message = nil
         task = Task { [weak self, commands] in
             defer { if !Task.isCancelled { self?.task = nil } }
             do {
-                let reply = try await commands.request("provider.discoverConversations", fields)
+                let page: ProviderConversationPage = try await commands.request("provider.discoverConversations", fields).value("result")
                 guard let self, !Task.isCancelled else { return }
-                let page: ProviderConversationPage = try reply.value("result")
                 var seen = Set(conversations.map(\.id))
                 conversations.append(contentsOf: page.items.filter { seen.insert($0.id).inserted })
                 if conversations.count > 1000 || (conversations.count == 1000 && page.nextCursor != nil) {
@@ -94,21 +87,16 @@ final class ConversationBrowser {
         case .latest:
             end = nil
         }
-        var fields: JSONValue = [
-            "provider": .string(selected.provider.rawValue),
-            "workingDirectory": .string(selected.workingDirectory),
-            "nativeConversationId": .string(selected.nativeConversationId),
+        let fields: JSONValue = [
+            "provider": .string(selected.provider.rawValue), "workingDirectory": .string(selected.workingDirectory),
+            "nativeConversationId": .string(selected.nativeConversationId), "beforeByte": end.map(JSONValue.uint),
             "limit": .int(50), "maxBytes": .int(131_072),
         ]
-        if let end {
-            fields["beforeByte"] = .uint(end)
-        }
         readTask = Task { [weak self, commands] in
             defer { if !Task.isCancelled { self?.readTask = nil } }
             do {
-                let reply = try await commands.request("provider.readConversation", fields)
+                let page: ConversationPage = try await commands.request("provider.readConversation", fields).value("result")
                 guard let self, !Task.isCancelled else { return }
-                let page: ConversationPage = try reply.value("result")
                 switch direction {
                 case .older: pageEnds.append(end)
                 case .newer: pageEnds.removeLast()

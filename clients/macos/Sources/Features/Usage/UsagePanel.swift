@@ -3,48 +3,20 @@ import KodosiDesign
 import SwiftUI
 
 struct UsageMenuRow: View {
-    @Environment(\.theme) private var theme
     let launcher: LauncherState
     @Binding var open: Bool
-    @State private var hovered = false
-
-    private var nearest: UsageLimit? {
-        UsageLimit.nearest(of: launcher.usageAccounts.flatMap { launcher.usage(of: $0.info.agent, account: $0.account.name)?.limits ?? [] })
-    }
 
     var body: some View {
-        let lit = hovered || open
-        Button { open.toggle() } label: {
-            HStack(spacing: 9) {
-                UsageRing(limit: nearest, lineWidth: 1.75, loading: launcher.loadingUsage)
-                    .frame(width: 14, height: 14)
-                    .frame(width: 18)
-                Text("Usage").font(scaled: 13, weight: .medium).foregroundStyle(theme.colors.ink)
-                Spacer(minLength: 8)
-                Image(icon: .chevronRight)
-                    .font(scaled: 9, weight: .bold)
-                    .foregroundStyle(lit ? theme.colors.inkMuted : theme.colors.inkFaint)
-            }
-            .padding(.horizontal, 8).frame(height: 30)
-            .background {
-                RoundedRectangle(cornerRadius: Radius.sm, style: .continuous)
-                    .fill(lit ? theme.colors.raised.mix(with: theme.colors.ink, by: 0.06) : .clear)
-            }
-            .contentShape(Rectangle())
+        let nearest = UsageLimit.nearest(of: launcher.usageAccounts.flatMap {
+            launcher.usage(of: $0.info.agent, account: $0.account.name)?.limits ?? []
+        })
+        FlyoutRow(title: Text("Usage"), value: nearest.map { String(localized: "Up to \($0.used)% used") }
+            ?? (launcher.loadingUsage ? String(localized: "Loading") : ""), identifier: "sidebar.usage", open: $open)
+        { _ in
+            UsageRing(limit: nearest, lineWidth: 1.75, loading: launcher.loadingUsage).frame(width: 14, height: 14)
+        } trailing: {
+            EmptyView()
         }
-        .buttonStyle(.plain)
-        .onHover { inside in
-            hovered = inside
-            if inside {
-                open = true
-            }
-        }
-        .animation(theme.motion.hover, value: lit)
-        .accessibilityLabel(Text("Usage"))
-        .accessibilityValue(Text(verbatim: nearest.map { String(localized: "Up to \($0.used)% used") }
-                ?? (launcher.loadingUsage ? String(localized: "Loading") : "")))
-        .accessibilityAddTraits(open ? .isSelected : [])
-        .accessibilityIdentifier("sidebar.usage")
     }
 }
 
@@ -220,15 +192,10 @@ private struct UsageAccountRow: View {
             .opacity(usage?.stale == true ? 0.55 : 1)
             .padding(.horizontal, 8).padding(.vertical, grouped ? 6 : 0)
             .frame(minHeight: windows.isEmpty ? 38 : 50)
-            .background {
-                RoundedRectangle(cornerRadius: Radius.sm, style: .continuous)
-                    .fill(hovered ? theme.colors.raised.mix(with: theme.colors.ink, by: 0.06) : .clear)
-            }
-            .contentShape(Rectangle())
+            .menuRowFace(lit: hovered)
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
-        .animation(theme.motion.hover, value: hovered)
         .tip(verbatim: account.identity ?? title)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: ([title, info.kind.label] + (usage?.limits.map(\.spokenWithReset) ?? [])).joined(separator: ", ")))

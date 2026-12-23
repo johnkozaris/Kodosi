@@ -99,7 +99,6 @@ struct CanvasScreen: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.theme) private var theme
     let sessionId: String
-    @State private var frames = CanvasFrames()
     @State private var typing = false
     @State private var addingFile = false
     @State private var copy: CanvasCopy?
@@ -111,54 +110,16 @@ struct CanvasScreen: View {
     var body: some View {
         let session = model.canvasSession(sessionId)
         let current = session.flatMap(store.current)
-        let shelf = current?.section == .files && store.showsShelf(sessionId)
         let shows = session.map(store.showsSomething) == true || store.isOpening(sessionId)
         NavigationStack {
-            VStack(spacing: 0) {
-                if let session, current?.section == .files {
-                    CanvasFilesBar(session: session, store: store, chosen: current?.key,
-                                   add: session.canControl ? { addingFile = true } : nil)
-                    { key in
-                        store.pick(key, in: session.id)
-                    } remove: { item in
-                        remove([item.key], from: session)
-                    } actions: { item in
-                        actions(item, in: session)
-                    }
-                    Rectangle().fill(theme.colors.hairline.opacity(0.6)).frame(height: 0.5)
+            Group {
+                if let session {
+                    CanvasContent(session: session, typing: typing && !model.locked, add: { addingFile = true },
+                                  show: { model.show($0, of: session) }, save: { copy = CanvasCopy(name: $0, data: $1) },
+                                  asked: { dismiss() }, close: { dismiss() })
+                } else {
+                    Color.clear
                 }
-                ZStack {
-                    if let session, store.watchingWindow(session), !model.lock.locked {
-                        DesktopWatch(DesktopTools(session, store: store)) { dismiss() }
-                    } else if let session, store.showsEmptyFiles(sessionId) {
-                        CanvasFilesEmpty(add: session.canControl ? { addingFile = true } : nil)
-                    } else if let session, shelf {
-                        CanvasShelf(session: session, store: store) { key in
-                            store.pick(key, in: session.id)
-                        } remove: { item in
-                            remove([item.key], from: session)
-                        } actions: { item in
-                            actions(item, in: session)
-                        }
-                    } else if let session, let current {
-                        CanvasItemView(session: session, shown: current, store: store, frames: frames, pages: model.sessions.documentPages,
-                                       typing: typing && !model.lock.locked, ask: ask(current, in: session))
-                            .id(current.key)
-                    } else if store.isOpening(sessionId) {
-                        Spinner(size: 22)
-                    } else if let session, session.isDosi {
-                        DosiCanvasEmpty(canvas: session)
-                    } else if session?.canvas == nil {
-                        EmptyState(title: "The canvas shows nothing.") {
-                            IconTile(symbol: .canvas, tint: TileTint.graphite, size: 52)
-                        } actions: {
-                            EmptyView()
-                        }
-                    }
-                }
-                .transaction(value: current?.key) { $0.animation = nil }
-                .transaction(value: shelf) { $0.animation = nil }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .background(theme.colors.sheet)
             .navigationBarTitleDisplayMode(.inline)
@@ -173,7 +134,7 @@ struct CanvasScreen: View {
                 if let session {
                     ToolbarItem(placement: .principal) {
                         CanvasSwitch(session: session, store: store, chosen: current?.section, named: true, identifier: "canvas.key") {
-                            show($0, in: session)
+                            model.show($0, of: session)
                         }
                         .frame(minHeight: 44)
                     }
@@ -192,11 +153,6 @@ struct CanvasScreen: View {
         .modifier(CanvasFilePicker(isPresented: $addingFile, session: session) {})
         .fileExporter(isPresented: Binding { copy != nil } set: { _ in copy = nil }, item: copy?.data, contentTypes: [.data],
                       defaultFilename: copy?.name) { _ in copy = nil }
-        .onChange(of: current, initial: true) { _, current in
-            if let current {
-                store.saw(current, in: sessionId)
-            }
-        }
         .onChange(of: shows) { _, shows in
             if !shows {
                 dismiss()
@@ -208,88 +164,5 @@ struct CanvasScreen: View {
                 dismiss()
             }
         }
-    }
-
-    @ContentBuilder
-    private func actions(_ item: CanvasItem, in session: RuntimeSession) -> some View {
-        if !item.missing {
-            Button("Save a Copy…", icon: .save) { save(item, from: session) }
-        }
-        if session.asks {
-            Button(session.askTitle, icon: .messageAgent) { ask(about: .item(item), words: nil, in: session) }
-        }
-        Divider()
-        Button("Remove from Canvas", icon: .close, role: .destructive) { remove([item.key], from: session) }
-        if (session.canvas?.files.count ?? 0) > 1 {
-            Button("Remove All from Canvas", icon: .close, role: .destructive) {
-                model.commands.attempt { try await store.removeAll(in: session.id) }
-            }
-        }
-        if !item.missing {
-            Divider()
-            Button("Move to Trash", icon: .trash, role: .destructive) {
-                model.commands.attempt { try await store.trash(item, in: session.id) }
-            }
-        }
-    }
-
-    private func ask(_ current: CanvasShown, in session: RuntimeSession) -> CanvasAsk? {
-        guard session.asks else { return nil }
-        return CanvasAsk(title: session.askTitle, agent: session.asked) { words in
-            ask(about: current, words: words, in: session)
-        }
-    }
-
-    private func ask(about shown: CanvasShown, words: String?, in session: RuntimeSession) {
-        Task {
-            let words: String? = if let words {
-                words
-            } else if case let .item(item) = shown {
-                await selectedWords(of: item, in: session)
-            } else {
-                nil
-            }
-            let question = shown.question(about: words)
-            if session.isDosi {
-                model.dosi.ask(about: question)
-                dismiss()
-                return
-            }
-            do {
-                if session.shownFace == .chat, session.face != nil {
-                    model.sessions.chats.chat(session.id).write(question)
-                } else {
-                    try await model.sessions.mutate("session.input", session: session, fields: ["text": .string(question)])
-                }
-                dismiss()
-            } catch { model.commands.report(error) }
-        }
-    }
-
-    private func selectedWords(of item: CanvasItem, in session: RuntimeSession) async -> String? {
-        if let words = await frames.selectedWords(of: item.key) {
-            return words
-        }
-        return await model.sessions.documentPages.selectedWords(of: item.key, in: session.id)
-    }
-
-    private func save(_ item: CanvasItem, from session: RuntimeSession) {
-        model.commands.attempt {
-            let data = try await store.source(of: item, in: session.id)
-            copy = CanvasCopy(name: item.name, data: data)
-        }
-    }
-
-    private func show(_ section: CanvasSection, in session: RuntimeSession) {
-        let held = session.canvas?.sections.contains(section) == true
-        switch section {
-        case .browser where !held: model.commands.attempt { try await store.openBrowser(of: session) }
-        case .screen where !held: model.commands.attempt { try await store.openScreen(of: session) }
-        default: store.show(section, in: session)
-        }
-    }
-
-    private func remove(_ keys: [String], from session: RuntimeSession) {
-        model.commands.attempt { try await store.remove(keys, in: session.id) }
     }
 }

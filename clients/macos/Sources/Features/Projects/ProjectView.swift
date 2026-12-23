@@ -167,20 +167,20 @@ struct ProjectHeader: View {
             .kodosiPopover(isPresented: $workspace.optionsVisible, arrowEdge: .bottom, alignment: .trailing) {
                 VStack(alignment: .leading, spacing: 2) {
                     if isOwner {
-                        PanelMenuRow(Text("Rename"), icon: .symbol(.edit), identifier: "project.options.rename") {
+                        PanelMenuRow(Text("Rename"), icon: .edit, identifier: "project.options.rename") {
                             name = detail.project.name; workspace.renaming = true
                         }
                     }
-                    PanelMenuRow(Text("Refresh"), icon: .symbol(.refresh), identifier: "project.options.refresh") {
+                    PanelMenuRow(Text("Refresh"), icon: .refresh, identifier: "project.options.refresh") {
                         Task { await deps.projects.read(projectId) }
                     }
                     PanelMenuDivider()
                     if isOwner {
-                        PanelMenuRow(Text("Delete project…"), icon: .symbol(.trash), identifier: "project.options.delete", destructive: true) {
+                        PanelMenuRow(Text("Delete project…"), icon: .trash, identifier: "project.options.delete", destructive: true) {
                             confirmDelete = true
                         }
                     } else {
-                        PanelMenuRow(Text("Leave project…"), icon: .symbol(.leave),
+                        PanelMenuRow(Text("Leave project…"), icon: .leave,
                                      identifier: "project.options.leave", destructive: true)
                         {
                             confirmLeave = true

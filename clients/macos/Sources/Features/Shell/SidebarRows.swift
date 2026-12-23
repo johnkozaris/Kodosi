@@ -297,18 +297,11 @@ struct SidebarSessionRow: View {
     let pill: Namespace.ID
     var showsOwner = true
     @State private var hovered = false
-    @State private var confirmingClose = false
-    @State private var choosingOffline = false
+    @State private var closing = false
     @State private var renaming = false
-    @State private var draft = ""
-    @FocusState private var nameFocused: Bool
 
     private var staged: Bool {
         deps.workbench.stagedSessionIds.contains(session.id)
-    }
-
-    private var troubled: Bool {
-        session.isTroubled
     }
 
     private var sharing: String? {
@@ -359,30 +352,13 @@ struct SidebarSessionRow: View {
         }
         .hoverRow(selected: selected)
         .onHover { hovered = $0 }
-        .task(id: renaming) {
-            if renaming {
-                nameFocused = true
-            }
-        }
         .animation(theme.motion.hover, value: hovered)
         .animation(theme.motion.snappy, value: session.sign)
         .animation(theme.motion.snappy, value: session.workingHelpers > 0)
-        .help(session.isConnected && !troubled ? (staged ? "" : String(localized: "Minimized")) : session.statusLabel(online: deps.account.online))
+        .help(session.isConnected && !session.isTroubled ? (staged ? "" : String(localized: "Minimized")) : session.statusLabel(online: deps.account.online))
         .contextMenu { menu }
         .sessionDrag(session, fromSidebar: true)
-        .confirmationDialog("Close \(session.name)?", isPresented: $confirmingClose, titleVisibility: .visible) {
-            Button("Close", role: .destructive) { Task { await deps.close(session) } }
-            Button("Cancel", role: .cancel) {}
-        } message: { Text("Its programs stop.") }
-        .offlineChoice($choosingOffline, for: [session])
-    }
-
-    private func askToClose() {
-        if session.hostOffline {
-            choosingOffline = true
-        } else {
-            confirmingClose = true
-        }
+        .asksToClose(session, $closing) { Task { await deps.close(session) } }
     }
 
     private var label: some View {
@@ -398,15 +374,7 @@ struct SidebarSessionRow: View {
                 .fold(.session(session.id), at: .row)
             VStack(alignment: .leading, spacing: 1) {
                 if renaming {
-                    TextField("Name", text: $draft)
-                        .textFieldStyle(.plain).appTextStyle(.body).focused($nameFocused)
-                        .onSubmit { deps.sessions.rename(session, to: draft); renaming = false }
-                        .onExitCommand { renaming = false }
-                        .onChange(of: nameFocused) { _, focused in
-                            if !focused {
-                                renaming = false
-                            }
-                        }
+                    SessionNameField(session: session, renaming: $renaming).appTextStyle(.body)
                         .accessibilityIdentifier("\(AccessibilityIdentifier.sidebarSession(session.id)).name")
                 } else {
                     Text(session.leadingSummary(summaryFirst) ?? session.name).appTextStyle(.body).fontWeight(selected ? .medium : .regular)
@@ -450,7 +418,7 @@ struct SidebarSessionRow: View {
             IconButton(title: "Close session", symbol: .close,
                        identifier: "\(AccessibilityIdentifier.sidebarSession(session.id)).close", size: 22, destructive: true)
             {
-                askToClose()
+                closing = true
             }.disabled(!session.canClose)
         }
     }
@@ -466,8 +434,8 @@ struct SidebarSessionRow: View {
             }
             if let sign = session.sign {
                 StatusSign(form: sign).transition(AnyTransition.pop)
-            } else if troubled {
-                Circle().fill(theme.colors.caution).frame(width: 6, height: 6)
+            } else if session.isTroubled {
+                CautionDot()
             }
             if showsOwner, !session.isOwner, let owner = session.ownerName {
                 PersonAvatar(name: owner, key: session.ownerUserId, size: 15).help(String(localized: "Shared by \(owner)"))
@@ -488,7 +456,7 @@ struct SidebarSessionRow: View {
         }
         Button(session.unseen ? "Mark as read" : "Mark as unread") { deps.sessions.markUnread(session, !session.unseen) }
         if session.isOwner {
-            Button("Rename…") { draft = session.name; renaming = true }
+            Button("Rename…") { renaming = true }
         }
         Divider()
         if session.canControl, session.canOpen {
@@ -512,6 +480,6 @@ struct SidebarSessionRow: View {
         }
         Button("Details") { deps.workbench.overlay = .details(session.id) }
         Divider()
-        Button("Close session", role: .destructive) { askToClose() }.disabled(!session.canClose)
+        Button("Close session", role: .destructive) { closing = true }.disabled(!session.canClose)
     }
 }

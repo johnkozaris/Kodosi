@@ -18,6 +18,7 @@ open class AppCore {
     public var updateNoticeDismissed = false
     public private(set) var accountKnown = false
     public private(set) var accountEpoch: UInt64 = 0
+    public private(set) var notice: Notice?
 
     public let commands: CommandSink
     public let runtime: RuntimeHandle
@@ -51,14 +52,30 @@ open class AppCore {
 
     open var inFront: Bool { true }
 
+    /// The app waits for its owner, and shows nothing of a computer until then.
+    open var locked: Bool { false }
+
     /// The runtime hears of a new network now, or at the next `reportNetwork`.
     open var followsNetwork: Bool { true }
 
     /// Tells the person what went wrong.
-    open func show(_: String) {}
+    public func show(_ problem: String) {
+        notice = Notice(message: problem, done: false, epoch: accountKnown ? accountEpoch : nil)
+    }
 
     /// Tells the person that something they asked for is done.
-    open func confirm(_: String) {}
+    public func confirm(_ message: String) {
+        notice = Notice(message: message, done: true, epoch: accountKnown ? accountEpoch : nil)
+    }
+
+    public func dismiss(_ notice: Notice) {
+        if self.notice == notice { self.notice = nil }
+    }
+
+    /// The person went on, so a problem that they were told of is past.
+    public func dismissProblem() {
+        if notice?.done == false { notice = nil }
+    }
 
     open func accountChanged(from _: (userId: String?, epoch: UInt64)?, by _: RuntimeEvent) {}
 
@@ -90,6 +107,7 @@ open class AppCore {
 
     open func retry() {
         phase = .launching
+        dismissProblem()
         shutdown { [weak self] in
             guard let self else { return }
             accountKnown = false
@@ -149,6 +167,7 @@ open class AppCore {
         if !accountKnown || event.accountEpoch > accountEpoch {
             guard ["auth.ready", "auth.required", "system.ready"].contains(event.type) else { return false }
             let before = accountKnown ? (account.userId, accountEpoch) : nil
+            if let before, notice?.epoch == before.1 { notice = nil }
             resetStores(userId: event.accountUserId)
             accountKnown = true
             accountEpoch = event.accountEpoch
@@ -206,6 +225,17 @@ open class AppCore {
 
     open func start(_ session: SessionStart) async throws -> String? {
         try await sessions.start(session)
+    }
+
+    /// What the person looks at while they write to Dosi.
+    open var dosiContext: DosiContext { DosiContext() }
+
+    /// The computer whose Dosi answers here. Nil on a computer, which has its own.
+    open var dosiComputer: DosiComputer? { nil }
+
+    /// A message for Dosi can go out now.
+    open func reachesDosi(on _: DosiComputer?, withFiles _: Bool) -> Bool {
+        dosi.canSend
     }
 
     public final func receive(_ event: RuntimeEvent) throws {

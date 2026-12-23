@@ -32,8 +32,7 @@ struct SessionTileView: View, Equatable {
     let isFocused: Bool
     var projectEmbedded = false
     @State private var surfaceId = UUID()
-    @State private var confirmingClose = false
-    @State private var choosingOffline = false
+    @State private var askingToClose = false
     @State private var isClosing = false
     @State private var finding = false
     @State private var hover = TileHover()
@@ -68,7 +67,7 @@ struct SessionTileView: View, Equatable {
                 session: session, isFocused: isFocused, projectEmbedded: projectEmbedded, inTitleBar: inTitleBar,
                 hover: hover, lit: lit, viewers: viewers, fill: headerFill, isClosing: isClosing,
                 renaming: $renaming, find: showsChat && !session.showsChatProgress ? { finding.toggle() } : nil,
-                select: select, close: askToClose,
+                select: select, close: { askingToClose = true },
             )
             .background {
                 if !joinsCanvas {
@@ -99,31 +98,20 @@ struct SessionTileView: View, Equatable {
                 canvasPlace.hide()
             }
         }
-        .onChange(of: deps.workbench.closeRequest) { _, id in
-            guard id == session.id,
-                  projectEmbedded ? deps.workbench.section == .projects : deps.workbench.section == .sessions
-            else { return }
-            deps.workbench.closeRequest = nil
-            askToClose()
-        }
-        .onChange(of: deps.workbench.findRequest) { _, target in
-            guard target == .session(session.id),
-                  projectEmbedded ? deps.workbench.section == .projects : deps.workbench.section == .sessions
-            else { return }
-            deps.workbench.findRequest = nil
-            if showsChat, !session.showsChatProgress { finding.toggle() }
+        .onChange(of: deps.workbench.request) { _, request in
+            guard deps.workbench.section == (projectEmbedded ? .projects : .sessions) else { return }
+            switch request {
+            case .close(session.id): askingToClose = true
+            case .find(.session(session.id)): if showsChat, !session.showsChatProgress { finding.toggle() }
+            default: return
+            }
+            deps.workbench.request = nil
         }
         .onAppear {
             lit = isSelected
         }
         .onDisappear { deps.sessions.live[session.id]?.unfocus(by: surfaceId) }
-        .confirmationDialog("Close \(session.name)?", isPresented: $confirmingClose, titleVisibility: .visible) {
-            Button("Close", role: .destructive) { closeSession() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Its programs stop.")
-        }
-        .offlineChoice($choosingOffline, for: [session])
+        .asksToClose(session, $askingToClose, close: closeSession)
     }
 
     @ContentBuilder
@@ -226,15 +214,8 @@ struct SessionTileView: View, Equatable {
         VStack(spacing: 0) {
             surface(live)
             if let message = live.inputError {
-                HStack(spacing: 8) {
-                    Circle().fill(theme.colors.caution).frame(width: 6, height: 6)
-                    Text(message).appTextStyle(.footnote).foregroundStyle(theme.colors.ink)
-                    Spacer()
-                    Button("Dismiss") { live.inputError = nil }.buttonStyle(.kodosi(.ghost, size: .small))
-                }
-                .padding(.leading, 12).padding(.trailing, 4).frame(height: 34)
-                .raised(Radius.sm, fill: theme.colors.raised)
-                .padding(.top, 5)
+                CautionNote(message: message, identifier: "\(AccessibilityIdentifier.stageSession(session.id)).input") { live.inputError = nil }
+                    .padding(.top, 5)
             }
             let outside = session.programOutside == true && session.kind == .local && !deps.workbench.notedOutside.contains(session.id)
             let programNote = !outside && session.kind == .local && session.face == nil
@@ -245,7 +226,6 @@ struct SessionTileView: View, Equatable {
                     text: Text("\(session.agent.label) started by hand doesn't see Kodosi. Start it from Kodosi next time."),
                     identifier: "\(AccessibilityIdentifier.stageSession(session.id)).outside",
                     lineLimit: 2,
-                    selectable: false,
                 ) {
                     deps.workbench.notedOutside.insert(session.id)
                 }
@@ -255,7 +235,6 @@ struct SessionTileView: View, Equatable {
                     text: Text(verbatim: note),
                     identifier: "\(AccessibilityIdentifier.stageSession(session.id)).note",
                     lineLimit: 3,
-                    selectable: true,
                 ) {
                     deps.workbench.dismissedNotes[session.id] = note
                 }
@@ -335,14 +314,6 @@ struct SessionTileView: View, Equatable {
 
     private func select() {
         deps.workbench.selectSession(session.id)
-    }
-
-    private func askToClose() {
-        if session.hostOffline {
-            choosingOffline = true
-        } else {
-            confirmingClose = true
-        }
     }
 
     private func closeSession() {
@@ -436,17 +407,11 @@ private struct SessionNote: View {
     let text: Text
     let identifier: String
     let lineLimit: Int
-    let selectable: Bool
     let dismiss: () -> Void
 
     var body: some View {
         HStack(spacing: 8) {
-            if selectable {
-                text.appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted).lineLimit(lineLimit)
-                    .textSelection(.enabled)
-            } else {
-                text.appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted).lineLimit(lineLimit)
-            }
+            text.appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted).lineLimit(lineLimit).textSelection(.enabled)
             Spacer(minLength: 4)
             IconButton(title: "Dismiss", symbol: .close, identifier: "\(identifier).dismiss",
                        size: 22, action: dismiss)

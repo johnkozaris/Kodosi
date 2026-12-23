@@ -5,7 +5,6 @@ import SwiftUI
 struct AppShell: View {
     @Environment(AppDependencies.self) private var deps
     @Environment(\.theme) private var theme
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @State private var picture: ChatPictureViewing?
 
     var body: some View {
@@ -70,8 +69,8 @@ struct AppShell: View {
         }
         .ignoresSafeArea()
         .overlay(alignment: .top) {
-            if sheet == .opened(.machines), let error = deps.errorMessage {
-                errorNotice(error)
+            if sheet == .opened(.machines) {
+                NoticeBanner().padding(.top, Metrics.frameInset + 10)
             }
         }
         .environment(\.meetingUsesMicrophone, deps.listener.busy)
@@ -92,19 +91,6 @@ struct AppShell: View {
         })
         .asksBeforeBlocking($workbench.blocking)
         .environment(\.personActions, PersonActions(block: { workbench.blocking = $0 }, report: { workbench.overlay = .report($0) }))
-        .onChange(of: workbench.stagedSessionIds) { _, _ in
-            Task { @MainActor in deps.reconcileTerminals() }
-        }
-        .onChange(of: workbench.focusedSessionId) { _, _ in
-            Task { @MainActor in deps.reconcileTerminals() }
-        }
-        .onChange(of: workbench.section) { _, _ in deps.errorMessage = nil }
-        .onChange(of: workbench.selectedSessionId) { _, _ in deps.errorMessage = nil }
-        .onChange(of: deps.doneMessage) { _, done in
-            if done != nil {
-                deps.errorMessage = nil
-            }
-        }
         .background(VisibleReporter())
         .onChange(of: terminalsInteractive, initial: true) { _, open in workbench.keyboard.stageTakesKeys = open }
     }
@@ -174,51 +160,19 @@ struct AppShell: View {
     }
 
     private var notice: some View {
-        ZStack {
+        NoticeBanner {
             if deps.updateRequired, !deps.updateNoticeDismissed {
                 NoticePill(message: String(localized: "This version of Kodosi is too old for the server. Update Kodosi."),
                            identifier: "shell.update", action: deps.updater.started ? { deps.updater.restart() } : nil,
                            actionTitle: Text(verbatim: deps.updater.actionTitle), dismiss: { deps.updateNoticeDismissed = true })
-                    .padding(.top, Metrics.frameInset + 10)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-            } else if let done = deps.doneMessage {
-                NoticePill(message: done, identifier: "shell.done", sign: .status(.done)) { deps.doneMessage = nil }
-                    .padding(.top, Metrics.frameInset + 10)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-                    .task(id: done) {
-                        AccessibilityNotification.Announcement(done).post()
-                        try? await Task.sleep(for: .seconds(6))
-                        if !Task.isCancelled, deps.doneMessage == done {
-                            deps.doneMessage = nil
-                        }
-                    }
-            } else if let error = deps.errorMessage {
-                errorNotice(error)
             } else if let device = deps.deviceNotice {
                 NoticePill(message: device.message, identifier: "shell.devices", sign: .status(.hand), action: deps.openDeviceNotice,
                            actionTitle: Text(device.actionTitle), dismiss: deps.dismissDeviceNotice)
-                    .padding(.top, Metrics.frameInset + 10)
-                    .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
-        .animation(theme.motion.spring, value: deps.errorMessage)
-        .animation(theme.motion.spring, value: deps.doneMessage)
+        .padding(.top, Metrics.frameInset + 10)
         .animation(theme.motion.spring, value: deps.updateRequired && !deps.updateNoticeDismissed)
         .animation(theme.motion.spring, value: deps.deviceNotice)
-    }
-
-    private func errorNotice(_ error: String) -> some View {
-        NoticePill(message: error, identifier: "shell.error") { deps.errorMessage = nil }
-            .padding(.top, Metrics.frameInset + 10)
-            .transition(.move(edge: .top).combined(with: .opacity))
-            .task(id: error) {
-                AccessibilityNotification.Announcement(error).post()
-                guard !voiceOver else { return }
-                try? await Task.sleep(for: .seconds(8))
-                if !Task.isCancelled, deps.errorMessage == error {
-                    deps.errorMessage = nil
-                }
-            }
     }
 }
 

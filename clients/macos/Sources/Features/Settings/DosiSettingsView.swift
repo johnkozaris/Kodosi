@@ -8,7 +8,6 @@ struct DosiSettingsView: View {
     @Environment(AppDependencies.self) private var deps
     @Environment(\.theme) private var theme
     @State private var renewing = false
-    @State private var message: String?
     @State private var saves = 0
     @State private var saved = false
 
@@ -114,9 +113,6 @@ struct DosiSettingsView: View {
             }
             ListRow(String(localized: "Full access"), subtitle: String(localized: "Dosi uses all its agent's tools without asking."))
         }
-        if let message {
-            ErrorNote(message: message)
-        }
     }
 
     private func turn(_ on: Bool) {
@@ -141,7 +137,7 @@ struct DosiSettingsView: View {
                 ListRow(title: info?.kind.label ?? AgentKind(program: agent).label, subtitle: String(localized: "Account")) {
                     AgentMark(kind: AgentKind(program: agent), size: 28, activity: .awake)
                 } trailing: {
-                    MenuPicker(title: "Account", selection: Binding(get: { setup.account }, set: { pick(account: $0) }),
+                    MenuPicker(title: "Account", selection: Binding(get: { setup.account }, set: { account in pick { $0.account = account } }),
                                values: [nil] + (info?.accounts.map(\.name) ?? []).filter { $0 != "default" },
                                label: { name in
                                    name.flatMap { name in info?.accounts.first { $0.name == name }?.title(program: info?.program ?? agent) }
@@ -149,7 +145,7 @@ struct DosiSettingsView: View {
                                }, identifier: "settings.dosi.account")
                 }
                 ListRow(String(localized: "Model")) {
-                    MenuPicker(title: "Model", selection: Binding(get: { setup.model }, set: { pick(model: $0) }),
+                    MenuPicker(title: "Model", selection: Binding(get: { setup.model }, set: { model in pick { $0.model = model } }),
                                values: [nil] + (models?.models.map(\.id) ?? []),
                                label: { id in
                                    id.flatMap { id in models?.models.first { $0.id == id }?.label } ?? String(localized: "The agent's choice")
@@ -157,7 +153,7 @@ struct DosiSettingsView: View {
                 }
                 if !efforts.isEmpty {
                     ListRow(String(localized: "Effort")) {
-                        MenuPicker(title: "Effort", selection: Binding(get: { setup.effort }, set: { pick(effort: $0) }),
+                        MenuPicker(title: "Effort", selection: Binding(get: { setup.effort }, set: { effort in pick { $0.effort = effort } }),
                                    values: [nil] + efforts.map(\.id),
                                    label: { id in
                                        id.flatMap { id in efforts.first { $0.id == id }?.label } ?? String(localized: "The agent's choice")
@@ -179,31 +175,21 @@ struct DosiSettingsView: View {
         }
     }
 
-    private func pick(account: String?? = .none, model: String?? = .none, effort: String?? = .none) {
+    private func pick(_ change: (inout AgentPick) -> Void) {
         guard let agent else { return }
         var next = choice.pick(agent)
-        if let account {
-            next.account = account
-        }
-        if let model {
-            next.model = model
-            if let efforts = deps.launcher.models[agent]?.efforts(for: model), !efforts.contains(where: { $0.id == next.effort }) {
-                next.effort = nil
-            }
-        }
-        if let effort {
-            next.effort = effort
+        change(&next)
+        // Another model can lack the effort that was chosen.
+        if let efforts = deps.launcher.models[agent]?.efforts(for: next.model), !efforts.contains(where: { $0.id == next.effort }) {
+            next.effort = nil
         }
         choose(.pick(next))
     }
 
     private func choose(_ change: AgentChoiceChange) {
-        Task {
-            do {
-                try await deps.dosi.choose(change)
-                message = nil
-                saves += 1
-            } catch { message = error.localizedDescription }
+        deps.commands.attempt {
+            try await deps.dosi.choose(change)
+            saves += 1
         }
     }
 }

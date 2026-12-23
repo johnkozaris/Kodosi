@@ -109,11 +109,7 @@ struct AgentSettingsView: View {
                     ListRow(file.label, subtitle: file.path, monoSubtitle: true) {
                         if file.exists {
                             Button(file.editable ? String(localized: "Open") : String(localized: "View")) {
-                                do {
-                                    try NativeFiles.open(file.path)
-                                } catch {
-                                    message = error.localizedDescription
-                                }
+                                deps.commands.attempt { try NativeFiles.open(file.path) }
                             }.buttonStyle(.kodosi(.secondary, size: .small))
                         } else {
                             Tag(text: String(localized: "Not made yet"))
@@ -129,23 +125,16 @@ struct AgentSettingsView: View {
         message = nil
         loading = provider != nil
         guard let provider else { return }
-        defer {
-            if !Task.isCancelled {
-                loading = false
-            }
-        }
-        var fields: JSONValue = ["provider": .string(provider.rawValue)]
-        if let directory {
-            fields["workingDirectory"] = .string(directory)
-        }
         do {
-            let reply = try await deps.commands.request("provider.inspect", fields)
+            let found: ProviderConfiguration = try await deps.commands.request("provider.inspect", [
+                "provider": .string(provider.rawValue), "workingDirectory": directory.map(JSONValue.string),
+            ]).value("result")
             guard !Task.isCancelled else { return }
-            configuration = try reply.value("result")
+            configuration = found
         } catch {
-            if !Task.isCancelled {
-                message = error.localizedDescription
-            }
+            guard !Task.isCancelled else { return }
+            message = error.localizedDescription
         }
+        loading = false
     }
 }

@@ -20,8 +20,8 @@ struct DosiHome: View {
         let model = model
         return DosiPlace(
             dosi: model.dosi,
-            terminal: { referred($0, in: model.sessions.entries, id: \.id, name: \.name) },
-            project: { referred($0, in: model.projects.entries, id: \.id, name: \.name) },
+            terminal: { model.terminal(named: $0) },
+            project: { model.project(named: $0) },
             sessions: { model.sessions.entries.filter { !$0.hidden } },
             projects: { model.projects.entries },
             open: open,
@@ -35,25 +35,13 @@ struct DosiHome: View {
     }
 
     private func open(_ target: DosiTarget) {
-        switch target.kind {
-        case .terminal:
-            if let session = referred(target.value, in: model.sessions.entries, id: \.id, name: \.name) {
-                openRoute(SessionRoute(sessionId: session.id))
-            }
-        case .project:
-            if let project = referred(target.value, in: model.projects.entries, id: \.id, name: \.name) {
-                openRoute(ProjectRoute(projectId: project.id))
-            }
-        case .terminals:
-            showTab(.sessions)
-        case .projects:
-            showTab(.projects)
-        case .url:
-            if let url = URL(string: target.value), ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
-                openURL(url)
-            }
-        case .agent, .file, .query, .command, .tool:
-            break
+        switch model.link(to: target) {
+        case let .session(session): openRoute(SessionRoute(sessionId: session.id))
+        case let .project(project): openRoute(ProjectRoute(projectId: project.id))
+        case .sessions: showTab(.sessions)
+        case .projects: showTab(.projects)
+        case let .page(url): openURL(url)
+        case nil: break
         }
     }
 }

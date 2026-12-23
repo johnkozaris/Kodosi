@@ -515,3 +515,26 @@ public struct TogetherArt: View {
         .accessibilityHidden(true)
     }
 }
+
+/// Points down while what it stands for is open.
+struct FoldChevron: View {
+    @Environment(\.theme) private var theme
+    let open: Bool
+
+    var body: some View {
+        Image(icon: .disclosure).font(mac: 8, ios: .caption2, weight: .bold)
+            .rotationEffect(.degrees(open ? 90 : 0)).foregroundStyle(theme.colors.inkFaint)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Stands beside words that say what is wrong.
+public struct CautionDot: View {
+    @Environment(\.theme) private var theme
+
+    public init() {}
+
+    public var body: some View {
+        Circle().fill(theme.colors.caution).frame(width: 6, height: 6).accessibilityHidden(true)
+    }
+}

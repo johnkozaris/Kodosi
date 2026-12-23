@@ -1,29 +1,27 @@
 import KodosiDesign
 import SwiftUI
 
-enum PanelMenuIcon {
-    case symbol(KodosiIcon)
-    case agent(AgentKind)
-}
-
 struct PanelMenuRow<Trailing: View>: View {
     @Environment(\.theme) private var theme
     @Environment(\.closePanel) private var close
     @Environment(\.isEnabled) private var isEnabled
     @State private var hovered = false
     let title: Text
-    let icon: PanelMenuIcon
+    let icon: KodosiIcon
+    let agent: AgentKind?
     let identifier: String
-    var destructive = false
+    let destructive: Bool
     let action: () -> Void
     @ContentBuilder let trailing: () -> Trailing
 
+    /// The mark of an `agent` takes the place of the icon.
     init(
-        _ title: Text, icon: PanelMenuIcon, identifier: String, destructive: Bool = false, action: @escaping () -> Void,
-        @ContentBuilder trailing: @escaping () -> Trailing,
+        _ title: Text, icon: KodosiIcon, agent: AgentKind? = nil, identifier: String, destructive: Bool = false,
+        action: @escaping () -> Void, @ContentBuilder trailing: @escaping () -> Trailing = { EmptyView() },
     ) {
         self.title = title
         self.icon = icon
+        self.agent = agent
         self.identifier = identifier
         self.destructive = destructive
         self.action = action
@@ -38,16 +36,15 @@ struct PanelMenuRow<Trailing: View>: View {
         } label: {
             HStack(spacing: 9) {
                 Group {
-                    switch icon {
-                    case let .symbol(symbol):
-                        Image(icon: symbol).font(scaled: 12.5, weight: .semibold)
-                            .foregroundStyle(iconColor(lit: lit))
-                    case let .agent(kind):
-                        AgentMark(kind: kind, size: 18, activity: .awake)
+                    if let agent {
+                        AgentMark(kind: agent, size: 18, activity: .awake)
+                    } else {
+                        Image(icon: icon).font(scaled: 12.5, weight: .semibold)
+                            .foregroundStyle(lit && !destructive ? theme.colors.ink : ink ?? theme.colors.inkMuted)
                     }
                 }
                 .frame(width: 18)
-                title.font(scaled: 13, weight: .medium).foregroundStyle(titleColor).lineLimit(1)
+                title.font(scaled: 13, weight: .medium).foregroundStyle(ink ?? theme.colors.ink).lineLimit(1)
                 Spacer(minLength: 8)
                 trailing()
             }
@@ -59,27 +56,46 @@ struct PanelMenuRow<Trailing: View>: View {
         .accessibilityIdentifier(identifier)
     }
 
-    private var titleColor: Color {
-        if !isEnabled {
-            return theme.colors.inkFaint
-        }
-        return destructive ? theme.colors.danger : theme.colors.ink
-    }
-
-    private func iconColor(lit: Bool) -> Color {
-        if !isEnabled {
-            return theme.colors.inkFaint
-        }
-        if destructive {
-            return theme.colors.danger
-        }
-        return lit ? theme.colors.ink : theme.colors.inkMuted
+    /// The colour of a row that is not an ordinary one.
+    private var ink: Color? {
+        isEnabled ? destructive ? theme.colors.danger : nil : theme.colors.inkFaint
     }
 }
 
-extension PanelMenuRow where Trailing == EmptyView {
-    init(_ title: Text, icon: PanelMenuIcon, identifier: String, destructive: Bool = false, action: @escaping () -> Void) {
-        self.init(title, icon: icon, identifier: identifier, destructive: destructive, action: action) { EmptyView() }
+/// A row that opens a panel beside the menu, also when the pointer reaches it.
+struct FlyoutRow<Icon: View, Trailing: View>: View {
+    @Environment(\.theme) private var theme
+    let title: Text
+    let value: String
+    let identifier: String
+    @Binding var open: Bool
+    @ContentBuilder let icon: (_ lit: Bool) -> Icon
+    @ContentBuilder let trailing: () -> Trailing
+    @State private var hovered = false
+
+    var body: some View {
+        let lit = hovered || open
+        Button { open.toggle() } label: {
+            HStack(spacing: 9) {
+                icon(lit).frame(width: 18)
+                title.font(scaled: 13, weight: .medium).foregroundStyle(theme.colors.ink).lineLimit(1).layoutPriority(1)
+                Spacer(minLength: 12)
+                trailing()
+                Image(icon: .chevronRight).font(scaled: 9, weight: .bold)
+                    .foregroundStyle(lit ? theme.colors.inkMuted : theme.colors.inkFaint)
+            }
+            .padding(.horizontal, 8).frame(height: 30)
+            .menuRowFace(lit: lit)
+        }
+        .buttonStyle(.plain)
+        .onHover { inside in
+            hovered = inside
+            if inside { open = true }
+        }
+        .accessibilityLabel(title)
+        .accessibilityValue(Text(verbatim: value))
+        .accessibilityAddTraits(open ? .isSelected : [])
+        .accessibilityIdentifier(identifier)
     }
 }
 

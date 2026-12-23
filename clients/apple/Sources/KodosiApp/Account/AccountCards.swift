@@ -25,16 +25,7 @@ public struct AccountCard: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .raised(Radius.xl)
-        .confirmationDialog("Sign out?", isPresented: $signingOut, titleVisibility: .visible) {
-            Button("Sign out", role: .destructive) { app.account.signOut() }
-                .accessibilityIdentifier("settings.account.confirmSignOut")
-        } message: {
-            #if os(macOS)
-                Text("Sharing ends. Sessions on this Mac keep running.")
-            #else
-                Text("Sessions on your computers keep running. Sign in again to use them here.")
-            #endif
-        }
+        .asksToSignOut($signingOut)
     }
 
     private var identity: some View {
@@ -192,4 +183,28 @@ public struct AccountDeletion: View {
     #else
         private static let sessions = String(localized: "Sessions on your computers keep running. You cannot undo this.")
     #endif
+}
+
+private struct SignOutQuestion: ViewModifier {
+    @Environment(AppCore.self) private var app
+    @Binding var asking: Bool
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog("Sign out?", isPresented: $asking, titleVisibility: .visible) {
+            Button("Sign out", role: .destructive) { app.account.signOut() }
+                .accessibilityIdentifier("settings.account.confirmSignOut")
+        } message: {
+            #if os(macOS)
+                Text("Sharing ends. Sessions on this Mac keep running.")
+            #else
+                Text("Sessions on your computers keep running. Sign in again to use them here.")
+            #endif
+        }
+    }
+}
+
+public extension View {
+    func asksToSignOut(_ asking: Binding<Bool>) -> some View {
+        modifier(SignOutQuestion(asking: asking))
+    }
 }

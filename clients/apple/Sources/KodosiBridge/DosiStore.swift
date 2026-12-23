@@ -59,6 +59,16 @@ public final class DosiStore {
         state == .working || state == .stopping
     }
 
+    /// There is something in the box.
+    public var typed: Bool {
+        draft.contains { !$0.isWhitespace } || !attachments.isEmpty
+    }
+
+    /// What is in the box can go.
+    public var complete: Bool {
+        typed && !sending && attachments.preparing == 0
+    }
+
     public var workingHere: Bool {
         snapshot?.workingHere == true
     }
@@ -233,8 +243,7 @@ public final class DosiStore {
     @discardableResult
     public func submit(context: DosiContext, to computer: DosiComputer? = nil) async throws -> Bool {
         let attachments = attachments
-        guard !sending, attachments.preparing == 0,
-              !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty else { return false }
+        guard complete else { return false }
         let typed = draft
         let pictures = attachments.pictures
         let files = attachments.files

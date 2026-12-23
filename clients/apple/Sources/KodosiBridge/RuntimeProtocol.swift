@@ -48,6 +48,11 @@ public struct RuntimeEvent: Decodable, Sendable {
         }
         return try value.decode(as: type)
     }
+
+    /// All its fields as one value.
+    public func decoded<T: Decodable>(as type: T.Type = T.self) throws -> T {
+        try JSONValue.object(payload).decode(as: type)
+    }
 }
 
 public enum RuntimeError: LocalizedError, Equatable {

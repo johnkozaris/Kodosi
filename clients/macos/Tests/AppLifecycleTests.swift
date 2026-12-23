@@ -10,7 +10,8 @@ private func testApp(prefix: String) throws -> AppDependencies {
     let app = AppDependencies(defaults: defaults, storageBootstrap: bootstrap)
     app.canvas.viewStep = { _, _ in nil }
     app.workbench.stageStep = { before, action in
-        var state = (try? JSONSerialization.jsonObject(with: before) as? [String: Any]) ?? [:]
+        let empty: [String: Any] = ["staged": [], "layout": "single", "unreads": [], "pins": [], "folderOrder": []]
+        var state = empty.merging((try? JSONSerialization.jsonObject(with: before) as? [String: Any]) ?? [:]) { _, kept in kept }
         guard let asked = try? JSONSerialization.jsonObject(with: action) as? [String: Any],
               let type = asked["type"] as? String
         else { return nil }
@@ -22,11 +23,12 @@ private func testApp(prefix: String) throws -> AppDependencies {
                 state["focused"] = id
             }
         case "account":
-            state = ["staged": [], "layout": "single"]
+            state = empty
         default:
             break
         }
-        return try? JSONSerialization.data(withJSONObject: ["stage": state, "effects": []])
+        let saved: [String: Any] = ["terminals": [], "origins": [:], "canvasOpen": false, "pins": [], "folderOrder": []]
+        return try? JSONSerialization.data(withJSONObject: ["stage": state, "effects": [], "saved": saved])
     }
     return app
 }
@@ -198,7 +200,7 @@ private func `a late remote open cannot take the stage back from a newer choice`
     try app.receive(runtimeEvent("session.error", epoch: 101, fields: [
         "operation": "session.restore", "requestId": first, "message": "The session or the account changed. Try again.",
     ]))
-    #expect(app.errorMessage == nil)
+    #expect(app.notice == nil)
     try app.receive(runtimeReady(epoch: 101))
     try app.receive(runtimeEvent("auth.ready", epoch: 101, fields: ["userId": "owner"]))
     try app.receive(runtimeReady(epoch: 500, userId: nil))
@@ -251,7 +253,7 @@ private func `a late remote open cannot take the stage back from a newer choice`
     }
     app.perform(.close)
     #expect(closedNotes == 1)
-    #expect(app.workbench.closeRequest == nil)
+    #expect(app.workbench.request == nil)
     app.perform(.settings)
     #expect(shown.main == 1)
     #expect(app.workbench.section == .settings)

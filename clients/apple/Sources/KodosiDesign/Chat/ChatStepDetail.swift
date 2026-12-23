@@ -46,10 +46,10 @@ struct ChatStepDetail: View {
                 ForEach(Array(files.enumerated()), id: \.offset) { _, file in
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 6) {
-                            Text(verbatim: HostPath.folderName(file.path)).appTextStyle(.monoCaption).foregroundStyle(theme.colors.inkMuted).lineLimit(1)
-                            Text(verbatim: "+\(file.added)").appTextStyle(.monoCaption).foregroundStyle(theme.colors.ready)
-                            Text(verbatim: "−\(file.removed)").appTextStyle(.monoCaption).foregroundStyle(theme.colors.danger)
+                            Text(verbatim: HostPath.folderName(file.path)).foregroundStyle(theme.colors.inkMuted).lineLimit(1)
+                            ChangeCount(added: file.added, removed: file.removed)
                         }
+                        .appTextStyle(.monoCaption)
                         .help(file.path)
                         ChangeLines(lines: file.lines, most: ChangedFileEntry.maxShownLines)
                     }

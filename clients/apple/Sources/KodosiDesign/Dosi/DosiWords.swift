@@ -1,5 +1,17 @@
 import KodosiBridge
 
+extension DosiTool {
+    var symbol: KodosiIcon {
+        switch target?.kind {
+        case .url: .web
+        case .file: .doc
+        case .query: .search
+        case .command: .prompt
+        default: action.symbol
+        }
+    }
+}
+
 extension DosiTool.Action {
     var symbol: KodosiIcon {
         switch self {

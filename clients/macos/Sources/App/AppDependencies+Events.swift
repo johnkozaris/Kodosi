@@ -30,7 +30,7 @@ extension AppDependencies {
             showAsked()
             openProject(id: id)
         case "session.notice":
-            errorMessage = event.string("message")
+            event.string("message").map(show)
         case "term.attention", "term.notification":
             receiveCue(event)
         default:
@@ -238,9 +238,5 @@ extension AppDependencies {
             return workspace.shownSection == 0 && workspace.selectedTerminal == id
         case .people, .settings: return false
         }
-    }
-
-    func reconcileTerminals() {
-        sessions.live.reconcile(with: sessions.entries)
     }
 }

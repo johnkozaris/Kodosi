@@ -35,7 +35,6 @@ struct SessionTileHeader: View {
     var find: (() -> Void)?
     let select: () -> Void
     let close: () -> Void
-    @State private var draft = ""
 
     private var showsActions: Bool {
         hover.inside || lit
@@ -79,7 +78,7 @@ struct SessionTileHeader: View {
             } else {
                 HStack(spacing: 9) {
                     AgentMark(session: session, size: 20, activity: session.mark(rested: .awake))
-                    SessionName(session: session, renaming: $renaming, draft: $draft, select: select, identifier: "\(stageId).name")
+                    SessionName(session: session, renaming: $renaming, select: select, identifier: "\(stageId).name")
                 }
                 .sessionHeaderHandle(session, draggable: draggable, select: select)
                 .layoutPriority(3)
@@ -291,37 +290,49 @@ private struct HeaderActivity: View {
     }
 }
 
-private struct SessionName: View {
+/// Takes a new name for a session in place of the old one. Leaving the field gives it up.
+struct SessionNameField: View {
     @Environment(AppDependencies.self) private var deps
-    @Environment(\.theme) private var theme
     let session: RuntimeSession
     @Binding var renaming: Bool
-    @Binding var draft: String
-    let select: () -> Void
-    let identifier: String
-    @State private var hovered = false
+    @State private var draft = ""
     @FocusState private var focused: Bool
 
     var body: some View {
+        TextField("Name", text: $draft)
+            .textFieldStyle(.plain)
+            .focused($focused)
+            .onAppear { draft = session.name }
+            .task { focused = true }
+            .onSubmit {
+                deps.sessions.rename(session, to: draft)
+                renaming = false
+            }
+            .onExitCommand { renaming = false }
+            .onChange(of: focused) { _, focused in
+                if !focused { renaming = false }
+            }
+    }
+}
+
+private struct SessionName: View {
+    @Environment(\.theme) private var theme
+    let session: RuntimeSession
+    @Binding var renaming: Bool
+    let select: () -> Void
+    let identifier: String
+    @State private var hovered = false
+
+    var body: some View {
         if renaming {
-            TextField("Name", text: $draft)
-                .textFieldStyle(.plain).appTextStyle(.subhead).foregroundStyle(theme.colors.ink)
+            SessionNameField(session: session, renaming: $renaming)
+                .appTextStyle(.subhead).foregroundStyle(theme.colors.ink)
                 .padding(.horizontal, 6).frame(minWidth: 120, maxWidth: 260).controlHeight(24)
                 .background(theme.colors.well, in: RoundedRectangle(cornerRadius: Radius.xs, style: .continuous))
-                .focused($focused)
-                .task { focused = true }
-                .onSubmit { deps.sessions.rename(session, to: draft); renaming = false }
-                .onExitCommand { renaming = false }
-                .onChange(of: focused) { _, now in
-                    if !now {
-                        renaming = false
-                    }
-                }
                 .accessibilityIdentifier(identifier)
         } else if session.isOwner {
             Button {
                 select()
-                draft = session.name
                 renaming = true
             } label: {
                 GhostKeyFace(lit: hovered) { name }
@@ -385,44 +396,44 @@ private struct SessionActions: View {
     private var menu: some View {
         VStack(alignment: .leading, spacing: 2) {
             if let find {
-                PanelMenuRow(Text("Find in chat"), icon: .symbol(.search), identifier: "\(stageId).find", action: find)
+                PanelMenuRow(Text("Find in chat"), icon: .search, identifier: "\(stageId).find", action: find)
             }
             if session.changes != nil {
-                PanelMenuRow(Text(BranchChangesKey.title), icon: .symbol(.diff), identifier: "\(stageId).showChanges") {
+                PanelMenuRow(Text(BranchChangesKey.title), icon: .diff, identifier: "\(stageId).showChanges") {
                     canvasPlace.showChanges(of: session, using: deps)
                 }
             }
             if find != nil || session.changes != nil {
                 PanelMenuDivider()
             }
-            PanelMenuRow(Text("Minimize"), icon: .symbol(.minimize), identifier: "\(stageId).minimize") {
+            PanelMenuRow(Text("Minimize"), icon: .minimize, identifier: "\(stageId).minimize") {
                 deps.dismissSession(session.id)
             }
             if !projectEmbedded {
                 PanelMenuRow(Text(isFocused ? "Show all" : "Zoom"),
-                             icon: .symbol(isFocused ? .shrink : .expand),
+                             icon: isFocused ? .shrink : .expand,
                              identifier: "\(stageId).focus")
                 {
                     deps.workbench.toggleFocus(session.id)
                 }
             }
             if let widen {
-                PanelMenuRow(Text(canvasWide ? "Side by side" : "More room for the canvas"), icon: .symbol(.canvas),
+                PanelMenuRow(Text(canvasWide ? "Side by side" : "More room for the canvas"), icon: .canvas,
                              identifier: "\(stageId).canvasWide")
                 {
                     widen(!canvasWide)
                 }
             }
             if session.isOwner {
-                PanelMenuRow(Text("Share…"), icon: .symbol(.share), identifier: "\(stageId).share") {
+                PanelMenuRow(Text("Share…"), icon: .share, identifier: "\(stageId).share") {
                     deps.workbench.overlay = .share(session.id)
                 }
             }
-            PanelMenuRow(Text("Details"), icon: .symbol(.info), identifier: "\(stageId).details") {
+            PanelMenuRow(Text("Details"), icon: .info, identifier: "\(stageId).details") {
                 deps.workbench.overlay = .details(session.id)
             }
             if session.isOwner, session.projectId != nil {
-                PanelMenuRow(Text("Remove from project"), icon: .symbol(.leave),
+                PanelMenuRow(Text("Remove from project"), icon: .leave,
                              identifier: "\(stageId).removeFromProject", destructive: true)
                 {
                     deps.commands.attempt {

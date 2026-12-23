@@ -85,7 +85,7 @@ extension AppDependencies {
         case "meeting.state":
             listener.follow(event.string("call"))
         case "meeting.notice":
-            errorMessage = event.string("message")
+            event.string("message").map(show)
         case "meeting.request":
             let ticket: String = try event.value("ticket")
             let target: MeetingTarget? = try event.value("target")

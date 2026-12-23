@@ -125,21 +125,35 @@ private struct RailAccount: View {
             .tip(verbatim: prompt).accessibilityLabel(Text(verbatim: prompt))
             .accessibilityIdentifier("header.signIn")
         } else {
-            Button { deps.workbench.showAccount() } label: {
-                PersonAvatar(name: deps.account.selfName, size: 26, isSelf: true)
-                    .overlay(alignment: .topTrailing) {
-                        if !deps.account.deviceRequests.isEmpty || deps.account.otherDeviceReset != nil {
-                            StatusSign(form: .hand, size: 9, backing: theme.colors.ground).offset(x: 5, y: -5)
-                                .transition(AnyTransition.pop)
-                        }
-                    }
-                    .animation(theme.motion.snappy, value: deps.account.deviceRequests.isEmpty && deps.account.otherDeviceReset == nil)
-                    .frame(width: 40, height: 40)
-                    .hoverRow(radius: Radius.lg)
-            }
-            .buttonStyle(PressScaleStyle())
-            .tip(verbatim: deps.account.selfName).accessibilityLabel(Text("Account"))
-            .accessibilityIdentifier("sidebar.account")
+            SelfKey(size: 26, room: 40, radius: Radius.lg)
         }
+    }
+}
+
+/// Opens the person's account. A hand calls while one of their devices waits for them.
+struct SelfKey: View {
+    @Environment(AppDependencies.self) private var deps
+    @Environment(\.theme) private var theme
+    let size: CGFloat
+    let room: CGFloat
+    let radius: CGFloat
+
+    var body: some View {
+        let calls = !deps.account.deviceRequests.isEmpty || deps.account.otherDeviceReset != nil
+        Button { deps.workbench.showAccount() } label: {
+            PersonAvatar(name: deps.account.selfName, size: size, isSelf: true)
+                .overlay(alignment: .topTrailing) {
+                    if calls {
+                        StatusSign(form: .hand, size: 9, backing: theme.colors.ground).offset(x: 5, y: -5)
+                            .transition(AnyTransition.pop)
+                    }
+                }
+                .animation(theme.motion.snappy, value: calls)
+                .frame(width: room, height: room)
+                .hoverRow(radius: radius)
+        }
+        .buttonStyle(PressScaleStyle())
+        .tip(verbatim: deps.account.selfName).accessibilityLabel(Text("Account"))
+        .accessibilityIdentifier("sidebar.account")
     }
 }

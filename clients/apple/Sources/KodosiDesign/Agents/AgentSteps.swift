@@ -1,25 +1,95 @@
 import SwiftUI
 
-struct TrailHeader<Label: View>: View {
+/// What the person opened in a stretch of work.
+struct TrailFolds: Equatable {
+    var open = false
+    var rail = false
+    var thought = false
+    var decisions = false
+    var files = false
+    /// The step that shows with its details.
+    var step: String?
+
+    mutating func show(step: String?) {
+        self.step = step
+        rail = true
+    }
+}
+
+/// A stretch of work: a line that opens, chips for what stands out in it, what the chips show, and every step on a rail.
+struct Trail<Summary: View, Below: View, Chips: View, Details: View, Steps: View>: View {
     @Environment(\.theme) private var theme
-    @Binding var open: Bool
+    @Binding var folds: TrailFolds
     let failed: Int
     let duration: String?
+    let steps: Int
+    let thoughts: [String]
+    var foundThought = false
+    let hasChips: Bool
+    let firstFailed: () -> String?
     let hold: () -> Void
-    @ContentBuilder let label: Label
+    @ContentBuilder let summary: Summary
+    @ContentBuilder let below: Below
+    @ContentBuilder let chips: () -> Chips
+    @ContentBuilder let details: () -> Details
+    @ContentBuilder let rail: () -> Steps
 
     var body: some View {
-        let hint = open ? Text("Hide the steps", bundle: .module) : Text("Show the steps", bundle: .module)
-        Button {
+        // Without a chip there is nothing to choose, so the line opens on what it holds.
+        let chipped = hasChips || (failed > 0 || !thoughts.isEmpty) && steps > 0
+        VStack(alignment: .leading, spacing: 6) {
+            header
+            below
+            if folds.open {
+                VStack(alignment: .leading, spacing: 8) {
+                    if chipped {
+                        FlowLayout(spacing: 5) {
+                            if failed > 0 {
+                                TrailChip(active: false, caution: true) {
+                                    hold()
+                                    folds.show(step: firstFailed())
+                                } label: {
+                                    CautionDot()
+                                    Text("\(failed) failed", bundle: .module)
+                                }
+                            }
+                            if !thoughts.isEmpty {
+                                TrailChip(active: folds.thought) {
+                                    hold()
+                                    folds.thought.toggle()
+                                } label: {
+                                    Text("Thought", bundle: .module)
+                                }
+                            }
+                            chips()
+                            AllStepsButton(open: $folds.rail, count: steps, hold: hold)
+                        }
+                    }
+                    if folds.thought || !chipped, !thoughts.isEmpty {
+                        ReasoningBox(texts: thoughts).chatFindOutline(foundThought).transition(.opacity)
+                    }
+                    details()
+                    if folds.rail || !chipped, steps > 0 {
+                        StepRail { rail() }
+                    }
+                }
+                .transition(.opacity)
+            }
+        }
+        .animation(theme.motion.snappy, value: folds)
+    }
+
+    private var header: some View {
+        let hint = folds.open ? Text("Hide the steps", bundle: .module) : Text("Show the steps", bundle: .module)
+        return Button {
             hold()
-            open.toggle()
+            folds.open.toggle()
         } label: {
             HStack(spacing: 6) {
-                Image(icon: .disclosure).font(mac: 8, ios: .caption2, weight: .bold)
-                    .rotationEffect(.degrees(open ? 90 : 0)).foregroundStyle(theme.colors.inkFaint)
-                label
+                FoldChevron(open: folds.open)
+                summary
                 if failed > 0 {
-                    Circle().fill(theme.colors.caution).frame(width: 6, height: 6).accessibilityHidden(true)
+                    CautionDot()
                     Text("\(failed) failed", bundle: .module)
                         .appTextStyle(.footnote).foregroundStyle(theme.colors.caution).fixedSize()
                 }
@@ -32,9 +102,79 @@ struct TrailHeader<Label: View>: View {
             .controlHeight(26).touchTarget(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityValue(open ? Text("Expanded", bundle: .module) : Text("Collapsed", bundle: .module))
+        .accessibilityValue(folds.open ? Text("Expanded", bundle: .module) : Text("Collapsed", bundle: .module))
         .help(hint)
         .accessibilityHint(hint)
+    }
+}
+
+/// One step on the rail, with what came out of it once the person opens it.
+struct StepRow<Badge: View, Status: View, Detail: View>: View {
+    @Environment(\.theme) private var theme
+    let words: String
+    let help: String
+    let code: Bool
+    let strong: Bool
+    let failed: Bool
+    let opens: Bool
+    let reveal: Bool
+    /// Goes to what the step was about. A step without a detail does that as a whole.
+    var go: (() -> Void)?
+    let hold: () -> Void
+    @ContentBuilder let badge: Badge
+    @ContentBuilder let status: Status
+    @ContentBuilder let detail: () -> Detail
+    @State private var open = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                if opens {
+                    Button {
+                        hold()
+                        open.toggle()
+                    } label: {
+                        line
+                    }
+                    .buttonStyle(.plain)
+                } else if let go {
+                    Button(action: go) { line }.buttonStyle(.plain)
+                } else {
+                    line
+                }
+                if let go {
+                    Button(action: go) {
+                        Image(icon: .open).font(mac: 10, ios: .caption)
+                            .foregroundStyle(theme.colors.inkFaint)
+                            .frame(width: 22).controlHeight(24).touchTarget(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .help(help)
+            if open {
+                detail().padding(.leading, 18).padding(.bottom, 6).transition(AnyTransition.unfold)
+            }
+        }
+        .animation(theme.motion.snappy, value: open)
+        .onChange(of: reveal, initial: true) { _, show in
+            if show, opens { open = true }
+        }
+    }
+
+    private var line: some View {
+        HStack(spacing: 8) {
+            badge
+            Text(verbatim: words)
+                .font(mac: code ? 11.5 : 12.5, ios: .footnote, design: code ? .monospaced : .default)
+                .foregroundStyle(strong || failed ? theme.colors.ink : theme.colors.inkMuted)
+                .lineLimit(1).truncationMode(.middle)
+            Spacer(minLength: 4)
+            status
+            if failed { CautionDot() }
+            if opens { FoldChevron(open: open) }
+        }
+        .stepLineTarget()
     }
 }
 
@@ -77,8 +217,7 @@ struct AllStepsButton: View {
                     Text(open ? String(localized: "Hide steps", bundle: .module)
                         : String(localized: "All \(count) steps", bundle: .module))
                         .appTextStyle(.caption)
-                    Image(icon: .disclosure).font(mac: 7.5, ios: .caption2, weight: .bold)
-                        .rotationEffect(.degrees(open ? 90 : 0))
+                    FoldChevron(open: open)
                 }
                 .foregroundStyle(theme.colors.inkFaint)
                 .padding(.horizontal, 8).controlHeight(26).touchTarget(Rectangle())

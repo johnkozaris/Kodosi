@@ -23,7 +23,7 @@ extension AppDependencies {
         guard !typeAhead.isHolding else { return }
         workbench.overlay = nil
         guard workbench.hasRoom(for: UUID().uuidString) else {
-            errorMessage = stageFullMessage
+            show(stageFullMessage)
             return
         }
         let request = typeAhead.hold()

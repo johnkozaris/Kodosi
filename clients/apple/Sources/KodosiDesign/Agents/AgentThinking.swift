@@ -39,8 +39,7 @@ struct ThinkingDisclosure: View {
                 onToggle?(expanded)
             } label: {
                 HStack(spacing: 6) {
-                    Image(icon: .disclosure).font(mac: 8, ios: .caption2, weight: .bold)
-                        .rotationEffect(.degrees(shown ? 90 : 0))
+                    FoldChevron(open: shown)
                     if live {
                         WorkingLabel(text: Text("Thinking", bundle: .module))
                     } else if let seconds {

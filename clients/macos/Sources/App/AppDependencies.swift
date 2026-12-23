@@ -44,19 +44,6 @@ final class AppDependencies: AppCore {
     var bringToFront: () -> Void = { AppWindow.main.bringToFront() }
     var askAttention: () -> Void = { _ = NSApp.requestUserAttention(.informationalRequest) }
     var openedSignInPage: URL?
-    private var noticeError: (message: String, epoch: UInt64?)?
-    var errorMessage: String? {
-        get { noticeError?.message }
-        set { noticeError = newValue.map { ($0, accountKnown ? accountEpoch : nil) } }
-    }
-
-    func discardError(from epoch: UInt64) {
-        if noticeError?.epoch == epoch {
-            noticeError = nil
-        }
-    }
-
-    var doneMessage: String?
     let updater: AppUpdater
     var restartStops = 0
     var commandLink: String?
@@ -137,6 +124,8 @@ final class AppDependencies: AppCore {
         super.init(commands: commands, runtime: runtime, sessions: sessions, dosi: dosi, browser: "system")
         sessions.changed = { [weak self] before in self?.indexSessions(from: before) }
         sessions.settled = { [weak self] before in self?.sessionsSettled(from: before) }
+        workbench.restaged = { [weak self] in self?.sessions.live.reconcile(with: self?.sessions.entries ?? []) }
+        workbench.moved = { [weak self] in self?.dismissProblem() }
         listener.started = { [weak self] target in
             guard let self else { return }
             if let target {
@@ -148,14 +137,6 @@ final class AppDependencies: AppCore {
     }
 
     override var inFront: Bool { isFront() && !notesFront }
-
-    override func show(_ message: String) {
-        errorMessage = message
-    }
-
-    override func confirm(_ message: String) {
-        doneMessage = message
-    }
 
     override func start() {
         guard !runtime.active else { return }
@@ -181,7 +162,7 @@ final class AppDependencies: AppCore {
         stop(in: .hostOutdated(failure))
         outdatedHostBusy = outdatedHostBusy && failure.hostTerminals == 0
         if outdatedHostBusy {
-            errorMessage = String(localized: "The earlier Kodosi did not stop.")
+            show(String(localized: "The earlier Kodosi did not stop."))
         }
         if failure.restartsWithoutAsking, !outdatedHostRestarted {
             outdatedHostRestarted = true
@@ -191,7 +172,7 @@ final class AppDependencies: AppCore {
 
     func restartOutdatedHost() {
         guard case let .hostOutdated(failure) = phase else { return }
-        errorMessage = nil
+        dismissProblem()
         phase = .launching
         // Only the explicit “end its sessions” action, or a request after a refusal, may force a stop.
         let force = failure.hostTerminals > 0 || outdatedHostBusy
@@ -207,18 +188,13 @@ final class AppDependencies: AppCore {
                 outdatedHostBusy = true
                 retry()
             case .refused:
-                errorMessage = String(localized: "The earlier Kodosi did not stop.")
+                show(String(localized: "The earlier Kodosi did not stop."))
                 stop(in: .hostOutdated(failure))
             case .failed:
-                errorMessage = String(localized: "Kodosi could not reach the earlier Kodosi.")
+                show(String(localized: "Kodosi could not reach the earlier Kodosi."))
                 stop(in: .hostOutdated(failure))
             }
         }
-    }
-
-    override func retry() {
-        errorMessage = nil
-        super.retry()
     }
 
     override func resetStores(userId: String?) {
@@ -247,10 +223,7 @@ final class AppDependencies: AppCore {
         super.shutdown(completion: completion)
     }
 
-    override func accountChanged(from before: (userId: String?, epoch: UInt64)?, by event: RuntimeEvent) {
-        if let before {
-            discardError(from: before.epoch)
-        }
+    override func accountChanged(from _: (userId: String?, epoch: UInt64)?, by event: RuntimeEvent) {
         if event.type == "system.ready" {
             restoreAsked = false
         }
@@ -331,12 +304,12 @@ final class AppDependencies: AppCore {
     func activateSession(_ id: String, inProject projectId: String? = nil, picked: Bool = true) -> Bool {
         deferredSelection = nil
         guard workbench.hasRoom(for: id) else {
-            errorMessage = stageFullMessage
+            show(stageFullMessage)
             return false
         }
         if let current = session(id) {
             guard current.canOpen else {
-                errorMessage = String(localized: "This session is not available. Check that its computer is on.")
+                show(String(localized: "This session is not available. Check that its computer is on."))
                 return false
             }
             stage(id, inProject: projectId, picked: picked)
@@ -397,11 +370,7 @@ final class AppDependencies: AppCore {
 
     override var lastComputer: String? {
         get { settings.lastComputer }
-        set {
-            guard settings.lastComputer != newValue else { return }
-            settings.lastComputer = newValue
-            settings.save()
-        }
+        set { settings.lastComputer = newValue }
     }
 
     override var preferredPlace: NewSession.Place? {
@@ -413,6 +382,22 @@ final class AppDependencies: AppCore {
     }
 
     override var installsAgents: Bool { true }
+
+    override var dosiContext: DosiContext {
+        switch workbench.section {
+        case .sessions:
+            return DosiContext(terminal: workbench.focusedSessionId ?? workbench.selectedSessionId)
+        case .projects:
+            guard let project = workbench.selectedProjectId else { return DosiContext() }
+            return DosiContext(terminal: projectWorkspace(project).selectedTerminal, project: project)
+        case .people, .settings:
+            return DosiContext()
+        }
+    }
+
+    override func reachesDosi(on _: DosiComputer?, withFiles _: Bool) -> Bool {
+        canAskDosi
+    }
 
     override func start(_ session: SessionStart) async throws -> String? {
         var session = session
@@ -426,7 +411,6 @@ final class AppDependencies: AppCore {
         let id = try await super.start(session)
         if session.computer == nil {
             settings.lastWorkingDir = session.directory
-            settings.save()
         }
         return id
     }
@@ -499,7 +483,7 @@ extension AppDependencies {
                    workbench.selectedProjectId == choice.selectedProject
                 {
                     if let failure {
-                        errorMessage = failure
+                        show(failure)
                     } else if session(id)?.canOpen == true {
                         stage(id, inProject: choice.project, picked: false)
                     }

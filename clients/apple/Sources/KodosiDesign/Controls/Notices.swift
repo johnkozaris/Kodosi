@@ -112,7 +112,7 @@ public struct ErrorNote: View {
 
     public var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Circle().fill(theme.colors.caution).frame(width: 6, height: 6).offset(y: -1).accessibilityHidden(true)
+            CautionDot().offset(y: -1)
             Text(message).appTextStyle(.footnote).foregroundStyle(theme.colors.ink).textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -185,7 +185,7 @@ public struct NoticePill: View {
         HStack(spacing: 10) {
             switch sign {
             case .caution:
-                Circle().fill(theme.colors.caution).frame(width: 7, height: 7).accessibilityHidden(true)
+                CautionDot()
             case let .status(form):
                 StatusSign(form: form, size: 12)
             }
@@ -215,6 +215,7 @@ public struct NoticePill: View {
         #endif
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier(identifier)
+            .transition(.move(edge: .top).combined(with: .opacity))
     }
 }
 

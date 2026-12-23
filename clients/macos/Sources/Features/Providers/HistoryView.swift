@@ -96,12 +96,12 @@ struct HistoryView: View {
         }
         .kodosiPopover(isPresented: $foldersOpen, alignment: .trailing) {
             VStack(alignment: .leading, spacing: 2) {
-                PanelMenuRow(Text("All folders"), icon: .symbol(.folder), identifier: "panel.resume.allProjects") {
+                PanelMenuRow(Text("All folders"), icon: .folder, identifier: "panel.resume.allProjects") {
                     browser.directory = ""
                     browser.load()
                 }
                 .disabled(browser.directory.isEmpty)
-                PanelMenuRow(Text("Choose a folder…"), icon: .symbol(.folder.fill), identifier: "panel.resume.chooseFolder") {
+                PanelMenuRow(Text("Choose a folder…"), icon: .folder.fill, identifier: "panel.resume.chooseFolder") {
                     Task {
                         if let directory = await pickWorkingDirectory(initialDirectory: browser.directory) {
                             browser.directory = directory

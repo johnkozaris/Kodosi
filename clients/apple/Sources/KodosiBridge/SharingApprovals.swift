@@ -37,7 +37,7 @@ public final class SharingApprovals {
     public func receive(_ event: RuntimeEvent) throws {
         switch event.type {
         case "sharing.approval":
-            let approval = try JSONValue.object(event.payload).decode(as: SharingApproval.self)
+            let approval = try event.decoded(as: SharingApproval.self)
             guard !answering.contains(approval.id), !waiting.contains(where: { $0.id == approval.id }) else { return }
             waiting.append(approval)
         case "sharing.approvalEnded":

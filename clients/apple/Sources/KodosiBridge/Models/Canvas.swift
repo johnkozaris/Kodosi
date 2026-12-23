@@ -32,15 +32,12 @@ public struct Canvas: Decodable, Equatable, Sendable {
     }
 
     /// What the runtime's canvas view reads of a canvas.
-    var held: [String: Any] {
-        func mark(_ mark: CanvasOpen) -> [String: Any] {
-            ["key": mark.key, "at": mark.at]
+    var held: JSONValue {
+        func mark(_ mark: CanvasOpen) -> JSONValue {
+            ["key": .string(mark.key), "at": .uint(mark.at)]
         }
-        var held: [String: Any] = ["files": items.map { ["key": $0.key, "changed": $0.changed] }, "screen": screen != nil]
-        held["browser"] = browser?.changed
-        held["open"] = open.map(mark)
-        held["change"] = change.map(mark)
-        return held
+        return ["files": .array(items.map { ["key": .string($0.key), "changed": .uint($0.changed)] }), "screen": .bool(screen != nil),
+                "browser": browser.map { JSONValue.uint($0.changed) }, "open": open.map(mark), "change": change.map(mark)]
     }
 
     public func shown(by tool: DosiTool) -> CanvasShown? {
