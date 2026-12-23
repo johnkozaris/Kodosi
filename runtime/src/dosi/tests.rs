@@ -33,7 +33,15 @@ fn preparing_a_workspace_preserves_user_instructions() {
     }
 }
 
+#[cfg(unix)]
+mod copilot;
+#[cfg(unix)]
+mod files;
 mod history;
+#[cfg(unix)]
+mod requests;
+#[cfg(unix)]
+mod rig;
 #[cfg(unix)]
 mod turns;
 
