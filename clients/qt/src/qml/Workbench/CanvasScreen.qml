@@ -318,10 +318,11 @@ Item {
     KMenu {
         id: sources
 
-        Instantiator {
+        MenuItems {
+            menu: sources
             model: video.displays
 
-            delegate: KMenuItem {
+            KMenuItem {
                 required property var modelData
                 required property int index
 
@@ -329,21 +330,19 @@ Item {
                 iconName: "display"
                 onTriggered: video.show("display", modelData.id)
             }
-            onObjectAdded: (index, item) => sources.insertItem(index, item)
-            onObjectRemoved: (index, item) => sources.removeItem(item)
         }
-        Instantiator {
+        MenuItems {
+            menu: sources
+            after: video.displays.length
             model: video.windows
 
-            delegate: KMenuItem {
+            KMenuItem {
                 required property var modelData
 
                 text: modelData.title ? modelData.title + " – " + modelData.app : modelData.app
                 iconName: "window"
                 onTriggered: video.show("window", modelData.id)
             }
-            onObjectAdded: (index, item) => sources.insertItem(video.displays.length + index, item)
-            onObjectRemoved: (index, item) => sources.removeItem(item)
         }
     }
 }

@@ -553,11 +553,12 @@ Item {
                                                     text: qsTr("Share one of mine")
                                                     font.weight: Font.Medium
                                                 }
-                                                Instantiator {
+                                                MenuItems {
+                                                    menu: addMenu
+                                                    after: 3
                                                     model: root.mine
-                                                    onObjectAdded: (index, item) => addMenu.insertItem(index + 3, item)
-                                                    onObjectRemoved: (index, item) => addMenu.removeItem(item)
-                                                    delegate: KMenuItem {
+
+                                                    KMenuItem {
                                                         required property var modelData
                                                         text: modelData.name
                                                         agent: modelData.program || ""
@@ -663,11 +664,11 @@ Item {
                                     KMenu {
                                         id: mineMenu
 
-                                        Instantiator {
+                                        MenuItems {
+                                            menu: mineMenu
                                             model: root.mine
-                                            onObjectAdded: (index, item) => mineMenu.insertItem(index, item)
-                                            onObjectRemoved: (index, item) => mineMenu.removeItem(item)
-                                            delegate: KMenuItem {
+
+                                            KMenuItem {
                                                 required property var modelData
                                                 text: modelData.name
                                                 iconName: "terminal"

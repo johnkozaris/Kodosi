@@ -14,11 +14,11 @@ KMenu {
 
     minimumWidth: 200
 
-    Instantiator {
+    MenuItems {
+        menu: root
         model: root.options
-        onObjectAdded: (index, item) => root.insertItem(index, item)
-        onObjectRemoved: (index, item) => root.removeItem(item)
-        delegate: KMenuItem {
+
+        KMenuItem {
             required property var modelData
 
             text: modelData.label

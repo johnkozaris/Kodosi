@@ -15,21 +15,21 @@ KButton {
     iconName: "chevrons"
     iconTrailing: true
     text: (values.find(entry => entry.value === current) || values[0] || { label: "" }).label
-    onClicked: menu.popup(picker, 0, picker.height + 4)
+    onClicked: choices.popup(picker, 0, picker.height + 4)
 
     KMenu {
-        id: menu
+        id: choices
 
-        Instantiator {
+        MenuItems {
+            menu: choices
             model: picker.values
-            delegate: KMenuItem {
+
+            KMenuItem {
                 required property var modelData
                 text: modelData.label
                 current: modelData.value === picker.current
                 onTriggered: picker.picked(modelData.value)
             }
-            onObjectAdded: (index, object) => menu.insertItem(index, object)
-            onObjectRemoved: (index, object) => menu.removeItem(object)
         }
     }
 }
