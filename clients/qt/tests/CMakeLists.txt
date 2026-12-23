@@ -32,8 +32,8 @@ kodosi_test(kodosi-terminal-kernel-tests tst_terminal_kernel.cpp)
 target_link_libraries(kodosi-terminal-kernel-tests PRIVATE Kodosi::RustRuntime)
 target_compile_definitions(kodosi-terminal-kernel-tests PRIVATE KODOSI_PICTURE_FIXTURES="${KODOSI_PICTURE_FIXTURES}")
 kodosi_test(kodosi-session-notifications-tests tst_session_notifications.cpp)
-kodosi_test(kodosi-terminal-type-ahead-tests tst_terminal_type_ahead.cpp)
-target_compile_definitions(kodosi-terminal-type-ahead-tests PRIVATE
+kodosi_test(kodosi-type-ahead-tests tst_type_ahead.cpp)
+target_compile_definitions(kodosi-type-ahead-tests PRIVATE
     KODOSI_SHELL_QML="${CMAKE_CURRENT_SOURCE_DIR}/../src/qml/Shell")
 if(WIN32)
     kodosi_test(kodosi-package-update-tests tst_package_update.cpp)

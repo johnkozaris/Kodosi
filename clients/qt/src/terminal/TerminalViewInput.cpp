@@ -129,7 +129,7 @@ bool TerminalView::pressKey(QKeyEvent& event)
     }();
     if (taken)
         m_takenKeys.insert(event.key());
-    if (taken || !m_canSendInput)
+    if (taken || !m_canType)
         return taken;
     auto text = event.text();
     const auto first = std::exchange(m_highSurrogate, {});

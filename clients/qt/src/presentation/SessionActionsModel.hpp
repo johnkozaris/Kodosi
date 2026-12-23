@@ -1,7 +1,7 @@
 #pragma once
 
 #include "presentation/LaunchDraft.hpp"
-#include "presentation/TerminalTypeAhead.hpp"
+#include "presentation/TypeAhead.hpp"
 #include "runtime/CommandSink.hpp"
 
 #include <QDeadlineTimer>
@@ -44,6 +44,8 @@ public:
     Q_INVOKABLE bool activate(const QString& sessionId);
     /// Without a project, the open one shows it.
     Q_INVOKABLE bool activateInProject(const QString& sessionId, const QString& projectId = {});
+    /// Opens the next session on the stage, or the one before.
+    Q_INVOKABLE void activateNext(int offset);
     Q_INVOKABLE bool minimize(const QString& sessionId);
     /// Opens the session of a notification, also when the list that names it is still on its way.
     void openNotified(const QString& sessionId, const QString& activationToken);
@@ -105,7 +107,8 @@ private:
     /// The sessions that the window shows as soon as the list names them, and the project of each.
     QHash<QString, QString> m_awaited;
     LaunchDraft m_draft;
-    TerminalTypeAhead m_typeAhead;
+    TypeAhead m_typeAhead;
+    bool m_startsQuick = false;
     std::function<QJsonObject()> m_startSize;
 
     QString ask(QLatin1StringView type, QJsonObject fields, CommandSink::Answered answered);
@@ -123,6 +126,8 @@ private:
 
     [[nodiscard]] bool opening(const QString& sessionId) const;
     bool show(const QString& sessionId, bool inProject);
+    /// Gives the session the keyboard, and what the person types until it has it.
+    void giveKeyboard(const QString& sessionId);
     void dropRemote(const QString& sessionId);
     void showNotified();
 };

@@ -67,7 +67,7 @@ bool TerminalSurfaceController::bind(TerminalView* view, const QString& sessionI
         binding->sessionId = sessionId;
         binding->runtimeIncarnationId = session ? session->incarnationId : QString {};
     }
-    view->setCanSendInput(session && session->canType());
+    view->setCanType(session && session->canType());
     tryAttach(*binding);
     return true;
 }
@@ -149,7 +149,7 @@ void TerminalSurfaceController::waitForCatalog()
 {
     m_waitingForFreshCatalog = true;
     for (auto& binding : m_bindings) {
-        binding.view->setCanSendInput(false);
+        binding.view->setCanType(false);
         release(binding);
         binding.runtimeIncarnationId.clear();
     }
@@ -165,7 +165,7 @@ void TerminalSurfaceController::reconcile()
             gone.push_back(binding);
             continue;
         }
-        binding.view->setCanSendInput(session->canType());
+        binding.view->setCanType(session->canType());
         const auto connected = !session->connectable() || session->connected();
         if (std::exchange(binding.runtimeConnected, connected) != connected) {
             binding.retryPending = false;

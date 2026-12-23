@@ -60,6 +60,17 @@ Item {
 
     function focusComposer(): void {
         field.forceActiveFocus()
+        giveTypedKeys()
+    }
+    /// What the person typed before the box had the keyboard. It is no answer to a question that they had not seen.
+    function giveTypedKeys(): void {
+        if (!field.activeFocus)
+            return
+        const chat = root.chat
+        const draft = chat.attachments.version
+        Models.SessionActions.giveTypedKeys(root.sessionId, field, () =>
+            field.Window.active && field.enabled && field.visible && chat === root.chat
+            && chat.sessionId === root.sessionId && chat.canWrite && !chat.asking && chat.attachments.version === draft)
     }
     function send(): void {
         if (!root.sendable || root.waits || !root.chat.canWrite)
@@ -416,15 +427,7 @@ Item {
                     bottomPadding: 4
                     leftPadding: 10
                     enabled: root.chat.canWrite && !root.inTerminal
-                    onActiveFocusChanged: {
-                        if (!activeFocus || root.chat.asking)
-                            return
-                        const chat = root.chat
-                        const draft = chat.attachments.version
-                        Models.SessionActions.giveTypedKeys(root.sessionId, field, () =>
-                            field.Window.active && field.enabled && field.visible && chat === root.chat
-                            && chat.sessionId === root.sessionId && chat.canWrite && !chat.asking && chat.attachments.version === draft)
-                    }
+                    onActiveFocusChanged: root.giveTypedKeys()
                     onEdited: words => root.chat.draft = words
                     Keys.onPressed: event => {
                         if (!root.chat.asking && event.matches(StandardKey.Paste))

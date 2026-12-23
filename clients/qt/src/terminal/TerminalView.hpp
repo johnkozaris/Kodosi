@@ -33,6 +33,7 @@ class TerminalView : public QQuickItem {
     Q_PROPERTY(kodosi::TerminalSettings settings MEMBER m_settings WRITE setSettings NOTIFY settingsChanged FINAL)
     Q_PROPERTY(bool dark READ dark WRITE setDark NOTIFY darkChanged FINAL)
     Q_PROPERTY(bool terminalReady READ terminalReady NOTIFY terminalReadyChanged FINAL)
+    Q_PROPERTY(bool canType READ canType NOTIFY canTypeChanged FINAL)
     Q_PROPERTY(bool hasSelection READ hasSelection NOTIFY frameChanged FINAL)
     Q_PROPERTY(bool asksBeforeClipboardRead MEMBER m_asksBeforeClipboardRead NOTIFY asksBeforeClipboardReadChanged FINAL)
     Q_PROPERTY(QString otherComputer MEMBER m_otherComputer NOTIFY otherComputerChanged FINAL)
@@ -49,8 +50,8 @@ public:
     void setSettings(const TerminalSettings& settings);
     [[nodiscard]] bool dark() const { return m_look == TerminalLook::Dark; }
     void setDark(bool dark);
-    [[nodiscard]] bool readOnly() const { return !m_canSendInput; }
-    void setCanSendInput(bool canSendInput);
+    [[nodiscard]] bool canType() const { return m_canType; }
+    void setCanType(bool canType);
     [[nodiscard]] bool terminalReady() const { return m_frame != nullptr; }
     [[nodiscard]] QSizeF terminalCellSize() const;
     /// How much smaller the terminal is drawn, because another view gave it more cells than fit here.
@@ -76,6 +77,7 @@ signals:
     void settingsChanged();
     void darkChanged();
     void terminalReadyChanged();
+    void canTypeChanged();
     void asksBeforeClipboardReadChanged();
     void otherComputerChanged();
     void frameChanged();
@@ -142,7 +144,7 @@ private:
 
     std::shared_ptr<Attachment> m_terminal;
     GhosttyTerminalKernel::Frame m_frame;
-    bool m_canSendInput = false;
+    bool m_canType = false;
     bool m_asksBeforeClipboardRead = true;
     QString m_otherComputer;
 
@@ -190,7 +192,7 @@ private:
     [[nodiscard]] qreal devicePixelRatio() const;
     [[nodiscard]] bool onScreen() const;
     [[nodiscard]] bool interactionAvailable() const;
-    [[nodiscard]] bool takesInput() const { return m_canSendInput && m_terminal && m_frame && interactionAvailable(); }
+    [[nodiscard]] bool takesInput() const { return m_canType && m_terminal && m_frame && interactionAvailable(); }
 
     void takeEvents();
     void present(GhosttyTerminalKernel::Frame frame);

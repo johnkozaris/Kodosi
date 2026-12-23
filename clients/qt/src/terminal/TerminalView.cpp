@@ -191,11 +191,11 @@ void TerminalView::configureKernel()
         show(m_terminal->kernel->configure(kernelSettings()));
 }
 
-void TerminalView::setCanSendInput(bool canSendInput)
+void TerminalView::setCanType(bool canType)
 {
-    if (std::exchange(m_canSendInput, canSendInput) == canSendInput)
+    if (std::exchange(m_canType, canType) == canType)
         return;
-    if (!canSendInput) {
+    if (!canType) {
         endInteraction();
         m_clipboardRead.reset();
     }
@@ -210,6 +210,7 @@ void TerminalView::setCanSendInput(bool canSendInput)
         QAccessible::updateAccessibility(&event);
     }
     update();
+    emit canTypeChanged();
 }
 
 bool TerminalView::attach(TerminalSessionRegistry& registry, TerminalChannel& runtime, const TerminalSubscription& subscription,
@@ -494,7 +495,7 @@ void TerminalView::tellFocus(bool returning)
 {
     if (!m_terminal || !m_terminal->runtime.isRunning())
         return;
-    const bool focused = hasActiveFocus() && m_canSendInput && interactionAvailable();
+    const bool focused = hasActiveFocus() && m_canType && interactionAvailable();
     m_terminal->returning = focused && returning;
     if (focused != m_terminal->focused)
         sendFocus(*m_terminal, focused);
@@ -520,7 +521,7 @@ void TerminalView::sendFocus(Attachment& terminal, bool focused)
 void TerminalView::tellSize()
 {
     const auto cell = terminalCellSize();
-    if (!m_frame || !m_terminal->runtime.isRunning() || !m_canSendInput || !interactionAvailable() || size().isEmpty() || cell.isEmpty())
+    if (!m_frame || !m_terminal->runtime.isRunning() || !m_canType || !interactionAvailable() || size().isEmpty() || cell.isEmpty())
         return;
     const auto grid = gridOfView(size(), cell, devicePixelRatio());
     if (m_terminal->grid == grid)

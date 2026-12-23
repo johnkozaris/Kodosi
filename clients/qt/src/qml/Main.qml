@@ -87,10 +87,6 @@ ApplicationWindow {
         const staged = Models.DesktopState.stagedSessionIds;
         Models.SessionActions.activate(staged[number === 9 ? staged.length - 1 : Math.min(number, staged.length) - 1]);
     }
-    function selectAdjacentSession(offset: int): void {
-        Models.DesktopState.selectAdjacentSession(offset);
-        focusStage();
-    }
     function focusStage(): void {
         (stagePage.item as SessionStage)?.takeKeys();
     }
@@ -165,8 +161,8 @@ ApplicationWindow {
             canvas: () => Models.AppState.canvasOpen(front) ? Models.AppState.closeCanvas(front) : Models.AppState.openCanvas(front),
             canvasFiles: () => Models.AppState.openCanvas(front, "files"),
             canvasBrowser: () => Models.AppState.openCanvas(front, "browser"),
-            previousTerminal: () => window.selectAdjacentSession(-1),
-            nextTerminal: () => window.selectAdjacentSession(1),
+            previousTerminal: () => Models.SessionActions.activateNext(-1),
+            nextTerminal: () => Models.SessionActions.activateNext(1),
             leftTerminal: () => window.openTerminalBeside("left"),
             rightTerminal: () => window.openTerminalBeside("right"),
             upTerminal: () => window.openTerminalBeside("up"),

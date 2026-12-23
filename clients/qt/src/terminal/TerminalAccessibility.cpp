@@ -65,8 +65,8 @@ public:
             state.focusable = true;
             state.focused = view->hasActiveFocus();
             state.active = view->hasActiveFocus();
-            state.readOnly = view->readOnly();
-            state.editable = !view->readOnly();
+            state.readOnly = !view->canType();
+            state.editable = view->canType();
             state.multiLine = true;
             state.selectableText = true;
         }

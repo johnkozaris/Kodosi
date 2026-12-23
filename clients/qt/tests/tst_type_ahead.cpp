@@ -1,4 +1,4 @@
-#include "presentation/TerminalTypeAhead.hpp"
+#include "presentation/TypeAhead.hpp"
 
 #include <QInputMethodEvent>
 #include <QKeyEvent>
@@ -16,6 +16,7 @@ namespace {
 class KeyWindow final : public QWindow {
 public:
     QString typed;
+    bool ready = true;
     QObject* focus = this;
     QObject* focusObject() const override { return focus; }
 
@@ -27,7 +28,11 @@ protected:
         typed += static_cast<QInputMethodEvent*>(event)->commitString();
         return true;
     }
-    void keyPressEvent(QKeyEvent* event) override { typed += event->text(); }
+    void keyPressEvent(QKeyEvent* event) override
+    {
+        if (ready)
+            typed += event->text();
+    }
 };
 
 void type(QWindow* window, const QByteArray& text)
@@ -36,13 +41,13 @@ void type(QWindow* window, const QByteArray& text)
         QTest::keyClick(window, key);
 }
 
-void settle(kodosi::TerminalTypeAhead& typeAhead)
+void settle(kodosi::TypeAhead& typeAhead)
 {
     QCoreApplication::sendPostedEvents(&typeAhead, QEvent::MetaCall);
 }
 }
 
-class TerminalTypeAheadTests final : public QObject {
+class TypeAheadTests final : public QObject {
     Q_OBJECT
 
 private slots:
@@ -53,17 +58,17 @@ private slots:
         notes.show();
         notes.requestActivate();
         QVERIFY(QTest::qWaitForWindowActive(&notes));
-        kodosi::TerminalTypeAhead typeAhead;
-        const auto dropped = typeAhead.hold(&window);
+        kodosi::TypeAhead typeAhead;
+        typeAhead.hold(&window, u"other"_s);
         type(&window, "rm");
-        const auto keys = typeAhead.hold(&window);
+        typeAhead.hold(&window, u"started"_s);
         type(&notes, "l");
         type(&window, "s");
-        typeAhead.expect(dropped, u"old"_s);
-        typeAhead.expect(keys, u"new"_s);
+        typeAhead.follow(u"other"_s, u"old"_s);
+        typeAhead.follow(u"started"_s, u"new"_s);
         typeAhead.deliver(u"old"_s, &window);
         settle(typeAhead);
-        QVERIFY(typeAhead.holding() && window.typed.isEmpty() && notes.typed.isEmpty());
+        QVERIFY(typeAhead.holdsFor(u"new"_s) && window.typed.isEmpty() && notes.typed.isEmpty());
         typeAhead.deliver(u"new"_s, &window);
         QInputMethodEvent commit;
         commit.setCommitString(u"文"_s);
@@ -71,7 +76,31 @@ private slots:
         QVERIFY(window.typed.isEmpty());
         settle(typeAhead);
         QCOMPARE(window.typed, u"ls文"_s);
-        QVERIFY(notes.typed.isEmpty() && !typeAhead.holding());
+        QVERIFY(notes.typed.isEmpty() && !typeAhead.holdsFor(u"new"_s));
+    }
+
+    void aLineWhoseBeginningWentNowhereDoesNotGoInWithItsEnd()
+    {
+        KeyWindow window;
+        bool welcome = true;
+        kodosi::TypeAhead typeAhead;
+        const auto line = [&](const QByteArray& before, const QByteArray& after) {
+            window.typed.clear();
+            window.ready = false;
+            typeAhead.hold(&window, u"slow"_s);
+            type(&window, before);
+            window.ready = true;
+            typeAhead.deliver(u"slow"_s, &window, [&] { return welcome; });
+            settle(typeAhead);
+            type(&window, after);
+            return window.typed;
+        };
+        // The session took too long, or it asks something by then that the person has not seen.
+        QCOMPARE(line(QByteArray(600, 'x'), "rm -r build\rls"), u"ls"_s);
+        welcome = false;
+        QCOMPARE(line("echo do", " not\rls"), u"ls"_s);
+        welcome = true;
+        QCOMPARE(line("echo ", "a\r"), u"echo a\r"_s);
     }
 
     void whatIsTypedForASessionReachesNothingElse()
@@ -79,21 +108,21 @@ private slots:
         KeyWindow window;
         KeyWindow other;
         bool asking = false;
-        const auto held = [&](const std::function<void(kodosi::TerminalTypeAhead&)>& meanwhile) {
+        const auto held = [&](const std::function<void(kodosi::TypeAhead&)>& meanwhile) {
             asking = false;
             window.focus = &window;
-            kodosi::TerminalTypeAhead typeAhead;
-            const auto keys = typeAhead.hold(&window);
+            kodosi::TypeAhead typeAhead;
+            typeAhead.hold(&window, u"new"_s);
             type(&window, "private");
-            typeAhead.expect(keys, u"new"_s);
             typeAhead.deliver(u"new"_s, &window, [&] { return !asking; });
             meanwhile(typeAhead);
             settle(typeAhead);
+            typeAhead.drop();
             return window.typed + other.typed;
         };
-        QVERIFY(held([](kodosi::TerminalTypeAhead& typeAhead) { typeAhead.drop(); }).isEmpty());
-        QVERIFY(held([&](kodosi::TerminalTypeAhead&) { window.focus = &other; }).isEmpty());
-        QVERIFY(held([&](kodosi::TerminalTypeAhead&) { asking = true; }).isEmpty());
+        QVERIFY(held([](kodosi::TypeAhead& typeAhead) { typeAhead.drop(); }).isEmpty());
+        QVERIFY(held([&](kodosi::TypeAhead&) { window.focus = &other; }).isEmpty());
+        QVERIFY(held([&](kodosi::TypeAhead&) { asking = true; }).isEmpty());
     }
 
     void aBoxThatOpensGetsTheKeyboardAndNotTheSessionBesideIt()
@@ -132,5 +161,5 @@ private slots:
     }
 };
 
-QTEST_MAIN(TerminalTypeAheadTests)
-#include "tst_terminal_type_ahead.moc"
+QTEST_MAIN(TypeAheadTests)
+#include "tst_type_ahead.moc"

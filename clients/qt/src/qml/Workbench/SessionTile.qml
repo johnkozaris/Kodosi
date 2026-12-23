@@ -18,7 +18,7 @@ Item {
     property bool componentReady: false
     readonly property bool shown: componentReady && visible && Window.visibility !== Window.Minimized
         && Window.visibility !== Window.Hidden
-    readonly property bool takesKeys: terminal.activeFocus && terminal.terminalReady
+    readonly property bool takesKeys: terminal.activeFocus && terminal.terminalReady && terminal.canType
     property string shownId: ""
     property bool zoomed: false
     required property string sessionId
@@ -54,12 +54,22 @@ Item {
     function forceTerminalFocus(): void {
         if (!visible || !enabled || !interactionEnabled || header.renaming || (!active && !projectEmbedded))
             return;
-        if (!chatting)
+        if (!chatting) {
             terminal.forceActiveFocus(Qt.ShortcutFocusReason);
-        else if (chatWritable)
+            giveTypedKeys();
+        } else if (chatWritable) {
             (chatView.item as SessionChatView)?.focusComposer();
-        else
+        } else {
             root.forceActiveFocus(Qt.ShortcutFocusReason);
+        }
+    }
+    /// What the person typed before the terminal had the keyboard.
+    function giveTypedKeys(): void {
+        if (!takesKeys)
+            return;
+        const id = sessionId;
+        Models.SessionActions.giveTypedKeys(id, terminal, () =>
+            root.Window.active && root.sessionId === id && root.takesKeys && terminal.visible && terminal.enabled);
     }
     /// For a session that comes by itself. Someone who writes elsewhere keeps the keyboard.
     function offerKeys(): void {
@@ -140,13 +150,7 @@ Item {
         reportShown();
     }
     onShownChanged: reportShown()
-    onTakesKeysChanged: {
-        if (!takesKeys)
-            return;
-        const id = sessionId;
-        Models.SessionActions.giveTypedKeys(id, terminal, () =>
-            root.Window.active && root.sessionId === id && root.takesKeys && terminal.visible && terminal.enabled);
-    }
+    onTakesKeysChanged: giveTypedKeys()
 
     Connections {
         function onChanged() {

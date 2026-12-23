@@ -93,7 +93,7 @@ public:
     [[nodiscard]] StageLayoutMode stageLayoutMode() const { return m_mode; }
     Q_INVOKABLE void setStageLayoutMode(StageLayoutMode mode);
     Q_INVOKABLE bool selectSession(const QString& id);
-    Q_INVOKABLE void selectAdjacentSession(int offset);
+    void selectAdjacentSession(int offset);
     Q_INVOKABLE void toggleFocusForSelectedSession();
     Q_INVOKABLE bool moveStaged(const QString& id, const QString& target);
     bool stageSession(const QString& id, bool revealStage = true);

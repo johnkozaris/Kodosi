@@ -104,7 +104,7 @@ struct Terminal {
         window.resize(800, 500);
         place.setSize(QSizeF(800, 500));
         view.setSize(place.size());
-        view.setCanSendInput(canType);
+        view.setCanType(canType);
         window.show();
         attach(u"session"_s, 1);
     }
@@ -230,15 +230,15 @@ private slots:
         t.paste(u"denied"_s);
         t.view.setWidth(700);
         QCoreApplication::processEvents();
-        QVERIFY(t.channel.input.isEmpty() && t.channel.commands.isEmpty() && t.view.readOnly());
-        t.view.setCanSendInput(true);
+        QVERIFY(t.channel.input.isEmpty() && t.channel.commands.isEmpty() && !t.view.canType());
+        t.view.setCanType(true);
         QCoreApplication::processEvents();
         QVERIFY(t.channel.types().contains(u"session.focus"_s) && t.channel.types().contains(u"session.resize"_s));
         t.channel.busy = 1;
         t.type(Qt::Key_B, u"b"_s);
-        t.view.setCanSendInput(false);
+        t.view.setCanType(false);
         QCOMPARE(t.channel.types().last(), u"session.blur"_s);
-        t.view.setCanSendInput(true);
+        t.view.setCanType(true);
         t.type(Qt::Key_C, u"c"_s);
         QCOMPARE(t.channel.input, (QList<QByteArray> { "b", "c" }));
         QCOMPARE(t.channel.inputFor.last(), u"session session-run"_s);
@@ -304,8 +304,8 @@ private slots:
         };
         paste([&] { t.attach(u"another"_s, 2); });
         paste([&] {
-            t.view.setCanSendInput(false);
-            t.view.setCanSendInput(true);
+            t.view.setCanType(false);
+            t.view.setCanType(true);
         });
         QVERIFY(pasted.isEmpty());
         paste([] { });

@@ -249,7 +249,7 @@ bool TerminalView::opensLinks(Qt::KeyboardModifiers modifiers) const
             return false;
         modifiers.setFlag(Qt::ShiftModifier, false);
     }
-    return m_canSendInput && modifiers == Qt::ControlModifier;
+    return m_canType && modifiers == Qt::ControlModifier;
 }
 
 void TerminalView::openLink(const QString& link)
@@ -285,7 +285,7 @@ void TerminalView::showTerminalPointer()
     if (!m_frame)
         unsetCursor();
     else
-        setCursor(m_frame->programPointer.value_or(m_frame->mouseTracking && m_canSendInput ? Qt::ArrowCursor : Qt::IBeamCursor));
+        setCursor(m_frame->programPointer.value_or(m_frame->mouseTracking && m_canType ? Qt::ArrowCursor : Qt::IBeamCursor));
 }
 
 }

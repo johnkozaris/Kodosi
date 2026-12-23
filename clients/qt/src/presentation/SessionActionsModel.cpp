@@ -92,8 +92,20 @@ bool SessionActionsModel::activate(const QString& id)
 {
     const bool shown = show(id, false);
     if (shown)
-        emit activated(id);
+        giveKeyboard(id);
     return shown;
+}
+
+void SessionActionsModel::activateNext(int offset)
+{
+    m_desktop.selectAdjacentSession(offset);
+    giveKeyboard(m_desktop.selectedSessionId());
+}
+
+void SessionActionsModel::giveKeyboard(const QString& id)
+{
+    m_typeAhead.hold(m_desktop.window(), id);
+    emit activated(id);
 }
 
 bool SessionActionsModel::show(const QString& id, bool inProject)
@@ -167,7 +179,7 @@ bool SessionActionsModel::activateInProject(const QString& id, const QString& pr
     m_projects.setPresentation(u"terminal"_s, id);
     m_projects.setPresentation(u"section"_s, 0);
     m_desktop.setActiveView(DesktopStateModel::Projects);
-    emit activated(id);
+    giveKeyboard(id);
     return true;
 }
 
@@ -281,16 +293,21 @@ bool SessionActionsModel::createSameAgent()
 // What the person types before the session is there goes to it, or nowhere.
 bool SessionActionsModel::openQuick(const QString& like)
 {
-    if (m_typeAhead.holding() || !m_desktop.roomFor(CommandSink::newId()))
+    const auto started = CommandSink::newId();
+    if (m_startsQuick || !m_desktop.roomFor(started))
         return false;
     const auto* selected = m_sessions.session(m_desktop.selectedSessionId());
     const auto folder = selected && selected->local() ? selected->workingDirectory : QString();
-    const auto keys = m_typeAhead.hold(m_desktop.window());
-    return !start({ { u"like"_s, like },
-                      { u"workingDir"_s, QFileInfo(folder).isDir() ? folder : m_settings.workingDirectory() } },
-        [this, keys](const CommandSink::Answer& answer) {
-            m_typeAhead.expect(keys, answer ? answer->value("sessionId"_L1).toString() : QString {});
+    m_typeAhead.hold(m_desktop.window(), started);
+    m_startsQuick = !start({ { u"like"_s, like },
+                               { u"workingDir"_s, QFileInfo(folder).isDir() ? folder : m_settings.workingDirectory() } },
+        [this, started](const CommandSink::Answer& answer) {
+            m_startsQuick = false;
+            m_typeAhead.follow(started, answer ? answer->value("sessionId"_L1).toString() : QString {});
         }).isEmpty();
+    if (!m_startsQuick)
+        m_typeAhead.drop();
+    return m_startsQuick;
 }
 
 void SessionActionsModel::giveTypedKeys(const QString& id, QObject* target, const QJSValue& accepts)
