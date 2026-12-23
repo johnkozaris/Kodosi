@@ -20,9 +20,8 @@ export function areaOf(element: Element): Area {
   };
 }
 
-export async function settled(pause = 0): Promise<void> {
+export async function settled(): Promise<void> {
   await document.fonts.ready;
-  if (pause > 0) await new Promise((done) => setTimeout(done, pause));
   await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
 }
 

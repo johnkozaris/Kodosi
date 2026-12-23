@@ -47,7 +47,6 @@ interface Cell {
 
 /** Changes of the file for which the grid has to open it again. */
 const WHOLE = new Set(["dateSystem", "styles", "workbook"]);
-const PAUSE_MS = 150;
 
 class XlsxEditor implements Editor, Pictures, Hand {
   readonly status: Status;
@@ -268,7 +267,7 @@ class XlsxEditor implements Editor, Pictures, Hand {
     const sheet = this.grid?.workbook?.getSheets()[index];
     if (!sheet) throw new Error(`There is no sheet ${index + 1}.`);
     this.grid?.choose({ sheet: sheet.getSheetId() });
-    await settled(PAUSE_MS);
+    await settled();
     return areaOf(this.canvas);
   }
 

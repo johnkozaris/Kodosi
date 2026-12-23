@@ -27,6 +27,7 @@ import {
   undoKey,
   wellOf,
 } from "@documents/bar";
+import { element } from "@documents/client";
 import { say } from "@documents/words";
 import {
   ALargeSmall,
@@ -303,12 +304,11 @@ export class XlsxBar {
   }
 
   private deletePanel(control: SheetControl, target: SheetName): HTMLElement {
-    const line = document.createElement("span");
-    line.textContent = say("This deletes {name} and its cells. Undo brings them back.", {
+    const words = say("This deletes {name} and its cells. Undo brings them back.", {
       name: target.name,
     });
     return panelOf(
-      [[say("Delete"), line]],
+      [[say("Delete"), element("span", "", words)]],
       footOf([
         { label: say("Delete sheet"), icon: Trash, press: () => control.removeSheet(target) },
       ]),
