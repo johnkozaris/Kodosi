@@ -336,19 +336,34 @@ impl Reader<'_> {
         Ok(())
     }
 
-    fn link_mark(&self, element: Xml<'_, '_>) -> Result<Option<Mark>, text::Failed> {
+    fn link_mark(&mut self, element: Xml<'_, '_>) -> Result<Option<Mark>, text::Failed> {
         let Some(id) = relation_id(element, "id") else {
             return Ok(None);
         };
         let Some(relation) = self.relations.get(id) else {
             return Ok(None);
         };
-        Mark::named(
-            schema(),
-            "link",
-            Some(&json!({ "href": relation.target, "relation": id })),
-        )
-        .map(Some)
+        // What else the link says, such as the words that show over it.
+        let xml = element.document().input_text();
+        let more: String = element
+            .attributes()
+            .filter(|attribute| attribute.name() != "id")
+            .map(|attribute| format!(" {}", &xml[attribute.range()]))
+            .collect();
+        let raw = (!more.is_empty()).then(|| self.pieces.keep(&more));
+        let href = address_of(&relation.target, element);
+        let attrs = json!({ "href": href, "relation": id, "raw": raw });
+        Mark::named(schema(), "link", Some(&attrs)).map(Some)
+    }
+
+    /// What a row says of itself, and where it differs from its table.
+    fn row_props(&mut self, row: Xml<'_, '_>) -> Option<String> {
+        let props: String = ["tblPrEx", "trPr"]
+            .into_iter()
+            .filter_map(|name| word_child(row, name))
+            .map(xml_of)
+            .collect();
+        (!props.is_empty()).then(|| self.pieces.keep(&props))
     }
 
     fn opaque_inline(
@@ -513,7 +528,7 @@ impl Reader<'_> {
             }
             rows.push(node(
                 "tableRow",
-                json!({ "props": self.keep_child(row, "trPr") }),
+                json!({ "props": self.row_props(row) }),
                 cells,
             )?);
         }
@@ -571,6 +586,14 @@ fn simple_table(element: Xml<'_, '_>) -> bool {
         }
     }
     rows > 0
+}
+
+/// Word keeps the place within a page apart from the address of the page.
+pub(crate) fn address_of(page: &str, link: Xml<'_, '_>) -> String {
+    match word_attribute(link, "anchor") {
+        Some(place) => format!("{page}#{place}"),
+        None => page.to_owned(),
+    }
 }
 
 fn change_mark(name: &str, element: Xml<'_, '_>) -> Result<Mark, text::Failed> {

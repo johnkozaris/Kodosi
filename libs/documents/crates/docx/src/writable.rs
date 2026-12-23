@@ -65,6 +65,7 @@ fn writable(node: &Node, pieces: &Pieces, assets: &Assets) -> Result<(), String>
             "link" if mark.text_attr("href").is_none() => {
                 return Err("A link needs an address.".to_owned());
             }
+            "link" => pieces.check_if_named("link", mark.attrs().get("raw"))?,
             _ => {}
         }
     }

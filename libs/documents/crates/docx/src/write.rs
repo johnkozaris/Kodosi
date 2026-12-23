@@ -18,7 +18,7 @@ use text::{Mark, Node, RunLook};
 use crate::{
     model::{Model, schema},
     read::{
-        MAIN_PART, ParagraphLook, is_word, paragraph_look, picture_relation, run_look,
+        MAIN_PART, ParagraphLook, address_of, is_word, paragraph_look, picture_relation, run_look,
         word_attribute, word_child,
     },
 };
@@ -295,7 +295,7 @@ impl Out<'_> {
             runs.push_str(&self.inline(node, deleted)?);
         }
         if let Some(link) = &wrappers.link {
-            let open = self.link_open(link);
+            let open = self.link_open(link)?;
             runs = format!("{open}{runs}</w:hyperlink>");
         }
         if let Some(deletion) = &wrappers.deletion {
@@ -327,21 +327,34 @@ impl Out<'_> {
         attributes
     }
 
-    fn link_open(&mut self, link: &Mark) -> String {
-        let wanted = Relation {
+    fn link_open(&mut self, link: &Mark) -> Result<String, String> {
+        let href = link.text_attr("href").unwrap_or_default();
+        let known = link
+            .text_attr("relation")
+            .and_then(|id| Some((id.to_owned(), self.relations.get(id)?.clone())))
+            .filter(|(_, relation)| relation.external && relation.kind.ends_with("/hyperlink"));
+        if let Some((id, relation)) = known {
+            let more = match link.text_attr("raw") {
+                Some(raw) => self.model.pieces.xml(raw)?,
+                None => "",
+            };
+            let own = format!(r#"<w:hyperlink xmlns:r="{RELATIONSHIPS}" r:id="{id}"{more}"#);
+            let stays = self.parse_piece(&format!("{own}/>"), |link| {
+                address_of(&relation.target, link) == href
+            })?;
+            if stays {
+                return Ok(format!("{own}>"));
+            }
+        }
+        let id = self.relation_to(Relation {
             kind: HYPERLINK_KIND.to_owned(),
-            target: link.text_attr("href").unwrap_or_default().to_owned(),
+            target: href.to_owned(),
             external: true,
-        };
-        let own = link.text_attr("relation");
-        let id = match own.filter(|id| self.relations.get(*id) == Some(&wanted)) {
-            Some(id) => id.to_owned(),
-            None => self.relation_to(wanted),
-        };
-        format!(
+        });
+        Ok(format!(
             r#"<w:hyperlink xmlns:r="{RELATIONSHIPS}" r:id="{}">"#,
             escape(&id)
-        )
+        ))
     }
 
     fn relation_to(&mut self, relation: Relation) -> String {

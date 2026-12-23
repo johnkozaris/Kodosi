@@ -221,7 +221,7 @@ const MERGED: &str = concat!(
     r#"<w:tr><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/><w:vMerge w:val="restart"/></w:tcPr><w:p/></w:tc><w:tc><w:p/></w:tc></w:tr>"#,
     r#"<w:tr><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/><w:vMerge/></w:tcPr><w:p/></w:tc><w:tc><w:p/></w:tc></w:tr>"#,
     r#"<w:tr><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/><w:vMerge/></w:tcPr><w:p/></w:tc><w:tc><w:p/></w:tc></w:tr>"#,
-    r#"<w:tr><w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr><w:p/></w:tc></w:tr></w:tbl><w:p/>"#,
+    r#"<w:tr><w:tblPrEx><w:jc w:val="center"/></w:tblPrEx><w:trPr><w:cantSplit/></w:trPr><w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr><w:p/></w:tc></w:tr></w:tbl><w:p/>"#,
 );
 
 #[test]
@@ -248,7 +248,7 @@ fn a_table_that_lost_a_row_and_got_a_column_still_fits_together() {
         &*format!("<w:tblGrid>{width}</w:tblGrid><w:tr><w:tc>"),
         r#"<w:tr><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/><w:vMerge w:val="restart"/></w:tcPr>"#,
         r#"<w:tr><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/><w:vMerge/></w:tcPr>"#,
-        r#"<w:tr><w:tc><w:tcPr><w:gridSpan w:val="3"/></w:tcPr>"#,
+        r#"<w:tr><w:tblPrEx><w:jc w:val="center"/></w:tblPrEx><w:trPr><w:cantSplit/></w:trPr><w:tc><w:tcPr><w:gridSpan w:val="3"/></w:tcPr>"#,
     ] {
         assert!(xml.contains(expected), "{xml}");
     }
@@ -269,6 +269,33 @@ fn a_link_leads_to_its_own_address() {
     let mark = &tree(&read(&new))["content"][0]["content"][0]["marks"][0]["attrs"];
     assert_eq!(mark["href"], "https://example.com/");
     assert_ne!(mark["relation"], "rId9");
+
+    // Word keeps the place within a page and more beside the address. A new address goes without them.
+    let id = mark["relation"].as_str().unwrap();
+    let start = format!(r#"<w:hyperlink xmlns:r="{RELATIONSHIPS}" r:id="{id}""#);
+    let more = r#" w:anchor="part" w:tooltip="Read &quot;it&quot;" w:history="1">"#;
+    let xml = part(&new, MAIN);
+    assert!(xml.contains(&format!("{start}>")), "{xml}");
+    let file = with(
+        &new,
+        &[(
+            MAIN,
+            &xml.replace(&start, &format!("{start}{}", more.trim_end_matches('>'))),
+        )],
+    );
+    let mut open = Open::<Docx>::new(&file);
+    open.edit(steps(json!([put(2, text("new "))])));
+    let new = open.save(&file);
+    assert!(part(&new, MAIN).contains(&format!("{start}{more}")));
+    let mark = &tree(&read(&new))["content"][0]["content"][0]["marks"][0];
+    assert_eq!(mark["attrs"]["href"], "https://example.com/#part");
+    let mut other = mark.clone();
+    other["attrs"]["href"] = json!("https://example.com/other");
+    open.edit(steps(json!([
+        { "stepType": "addMark", "from": 1, "to": 10, "mark": other },
+    ])));
+    let xml = part(&open.save(&new), MAIN);
+    assert!(!xml.contains("tooltip"), "{xml}");
 }
 
 #[test]
