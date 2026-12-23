@@ -1,36 +1,25 @@
 import {
-  type Artwork,
-  type FileMeta,
   type Kind,
-  MOST_FILE_BYTES,
   MOST_NAME_CHARS,
   MOST_PAGES,
   type PageEntry,
-  type Reach,
-  type Stroke,
   type ToNotes,
   type ToView,
 } from "@notes/contract";
-import { language, say } from "@notes/words";
-import {
-  base64ToBytes,
-  bytesToBase64,
-  type PickedFile,
-  type PreparedAttachment,
-  prepareAttachment,
-} from "./attachments";
+import { say } from "@notes/words";
 import { Book } from "./book";
 import { type ContextAction, ContextMenu } from "./contextmenu";
-import { dateOf, dayOf, formatFullDateTime, formatShortTime, later, mondayOf } from "./dates";
+import { dayOf, formatFullDateTime, formatShortTime, mondayOf } from "./dates";
 import { button, composingKey, dropZone, isOpen, make } from "./dom";
 import { Editor } from "./editor";
-import { Gallery, isSketch } from "./gallery";
+import { Gallery } from "./gallery";
 import { Handover, type InkHost } from "./handover";
 import { Head } from "./head";
-import { inkImage } from "./ink-image";
-import { blocks, countWords, parse, parseImportedMarkdown, plainTextOf } from "./lines";
+import { Incoming, type Source } from "./incoming";
+import { blocks, countWords, parse, plainTextOf } from "./lines";
 import { Margin } from "./margin";
-import { readSketch } from "./pencil";
+import { Outgoing, type Sink } from "./outgoing";
+import { Said } from "./said";
 import { type SharePayload, SharePopover, type ShareTarget } from "./share";
 import { type RailMode, Sidebar } from "./sidebar";
 import { listenForTaps } from "./taps";
@@ -38,33 +27,14 @@ import { BLOCKS, EditorChrome, type InsertAction, SelectionBubble, SlashMenu } f
 import { Toolbox } from "./toolbox";
 import { Week } from "./week";
 
-interface ImportedMarkdown {
-  readonly name: string;
-  readonly text: string;
-}
-
-export interface Host {
-  readonly close?: (() => void) | undefined;
+export interface Host extends Source, Sink {
   readonly overlay?: ((open: boolean) => void) | undefined;
-  copy(text: string): Promise<void>;
   readonly ink?: InkHost | undefined;
-  readonly send?:
-    | ((targetId: string, payload: SharePayload) => Promise<boolean> | boolean | void)
-    | undefined;
   readonly newSession?: (() => void) | undefined;
   readonly share?: ((payload: SharePayload) => void) | undefined;
-  readonly pickFile?: (() => Promise<readonly PickedFile[] | undefined>) | undefined;
-  readonly readClipboardImage?: (() => Promise<PickedFile | null | undefined>) | undefined;
-  readonly importMarkdown?: (() => Promise<readonly ImportedMarkdown[] | undefined>) | undefined;
-  readonly saveFile?: ((file: { name: string; mime: string; data: string }) => void) | undefined;
-  readonly showFile?: ((path: string) => Promise<boolean> | boolean | void) | undefined;
   readonly openUrl?: ((url: string) => void) | undefined;
 }
 
-const SAID_FOR = 2200;
-const ACTS_FOR = 7000;
-const COPIED_FOR = 1200;
-const LOWERS_AFTER = 320;
 const LATE_AFTER = 2500;
 const SIDEBAR_REFRESH = 120;
 const TURNS_FOR = 160;
@@ -73,33 +43,9 @@ const TURN: KeyframeAnimationOptions = {
   easing: "cubic-bezier(.23, 1, .32, 1)",
 };
 
-function download(name: string, blob: Blob): void {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
 function narrowLayout(penPaper: boolean): boolean {
   const em = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
   return window.innerWidth < Math.max(680, (penPaper ? 33 : 37) * em);
-}
-
-function held(reach: Reach | undefined): string {
-  switch (reach) {
-    case "offline":
-      return say("Saved on this device. Your notes sync when Kodosi has connected.");
-    case "signIn":
-      return say("Saved on this device. Sign in to sync your notes.");
-    case "approval":
-      return say("Saved on this device. Your notes sync when you approve this device.");
-    case "update":
-      return say("Saved on this device. Update Kodosi to sync your notes.");
-    default:
-      return "";
-  }
 }
 
 export class Sheet {
@@ -125,14 +71,13 @@ export class Sheet {
   private readonly scroll = make("div", "scroll");
   private readonly sheetInner = make("div", "sheet-inner");
   private readonly head: Head;
-  private readonly said = make("p", "said");
+  private readonly said: Said;
+  private readonly incoming: Incoming;
+  private readonly outgoing: Outgoing;
   private readonly dropOverlay = make("div", "drop-overlay");
-  private readonly fileInput = document.createElement("input");
-  private readonly mdInput = document.createElement("input");
   private readonly fine = matchMedia("(pointer: fine)");
   private readonly touch = matchMedia("(pointer: coarse)");
   private readonly still = matchMedia("(prefers-reduced-motion: reduce)");
-  private readonly copied = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>();
 
   private today = dayOf(new Date());
   private mode: RailMode = "notes";
@@ -152,12 +97,9 @@ export class Sheet {
   private formatOpen = false;
   private drawMode = false;
   private toolsAtBottom = false;
-  private savingInk = false;
   private stylusSeen = false;
   private targets: readonly ShareTarget[] | undefined;
   private rightClickSelection = "";
-  private silence: ReturnType<typeof setTimeout> | undefined;
-  private lowering: ReturnType<typeof setTimeout> | undefined;
   private waiting: ReturnType<typeof setTimeout> | undefined;
   private midnight: ReturnType<typeof setTimeout> | undefined;
   private sidebarRefresh: ReturnType<typeof setTimeout> | undefined;
@@ -177,11 +119,18 @@ export class Sheet {
         if (this.isDayLeaf() && mondayOf(this.activeDay()) === monday) this.showLeaf();
         this.drawSidebar();
       },
-      lost: () => this.tell(say("That attachment is no longer available to restore.")),
-      standing: () => this.rest(),
+      lost: () => this.said.tell(say("That attachment is no longer available to restore.")),
+      standing: () => this.said.rest(),
       fileLoaded: (id) => this.editor.refreshFile(id),
       artwork: (message) => this.gallery.take(message),
       searched: (query, leaves) => this.sidebar.searchResult(query, leaves),
+    });
+    this.said = new Said(this.book, {
+      leaf: () => this.activeLeaf,
+      late: () => this.late,
+      copy: () => void this.outgoing.toClipboard(this.outgoing.buildPayload("note").text),
+      discarded: () => this.showLeaf(),
+      changed: () => this.pen?.update(),
     });
 
     this.editor = new Editor({
@@ -191,15 +140,15 @@ export class Sheet {
         else this.book.drafts.release();
       },
       erased: () => this.toolbox.erased(),
-      saveInk: (strokes) => void this.saveInk(strokes),
-      copied: (line) => void this.copy(this.thing(line)),
+      saveInk: (strokes) => void this.outgoing.saveInk(strokes),
+      copied: (line) => void this.outgoing.copy(this.thing(line)),
       getFile: (id) => this.book.files.get(id),
-      saveFile: (id, meta) => this.saveAttachment(id, meta),
-      showFile: this.host.showFile ? (path) => void this.showAttachment(path) : undefined,
-      attachFiles: (files) => void this.book.transfer(this.attachBrowserFiles(files)),
+      saveFile: (id, meta) => this.outgoing.saveAttachment(id, meta),
+      showFile: this.host.showFile ? (path) => void this.outgoing.showAttachment(path) : undefined,
+      attachFiles: (files) => void this.book.transfer(this.incoming.attachBrowserFiles(files)),
       linkClicked: (url) => {
         if (this.host.openUrl) this.host.openUrl(url);
-        else void this.copy(url);
+        else void this.outgoing.copy(url);
       },
       surfacesChanged: () => this.overlayChanged(),
       selectionChanged: () => this.updateSelectionUI(),
@@ -210,9 +159,21 @@ export class Sheet {
       },
     });
 
+    this.incoming = new Incoming(this.book, this.editor, host, {
+      tell: (words) => this.said.tell(words),
+      category: () => this.sidebar.activeCategory,
+      changed: (leaf) => this.changed(leaf),
+      imported: (leaf) => {
+        if (!this.shell.inert && this.book.page(leaf)) this.selectLeaf(leaf, false);
+      },
+    });
+    this.outgoing = new Outgoing(this.book, this.editor, this.paper, host, (words) =>
+      this.said.tell(words),
+    );
+
     this.margin = new Margin(this.editor, {
       toggled: (line) => this.editor.toggle(line),
-      copied: (text, key) => void this.copy(text, key),
+      copied: (text, key) => void this.outgoing.copy(text, key),
     });
 
     this.sidebar = new Sidebar({
@@ -224,8 +185,8 @@ export class Sheet {
       removed: (id) => void this.removePage(id),
       addCategory: (name) => this.addCategory(name),
       removeCategory: (name) => this.removeCategory(name),
-      importMarkdown: () => void this.book.transfer(this.triggerImportMarkdown()),
-      droppedMarkdown: (files) => void this.book.transfer(this.importMarkdownFiles(files)),
+      importMarkdown: () => void this.book.transfer(this.incoming.triggerImportMarkdown()),
+      droppedMarkdown: (files) => void this.book.transfer(this.incoming.importMarkdownFiles(files)),
       contextMenu: (leaf, x, y, source) => this.openSidebarContextMenu(leaf, x, y, source),
       searched: (query) => this.book.search(query),
       queryChanged: (query) => this.editor.setSearchQuery(query),
@@ -243,7 +204,7 @@ export class Sheet {
           this.toolsAtBottom = !this.toolsAtBottom;
           this.syncLayout();
         },
-        attachFile: () => void this.book.transfer(this.triggerFilePick()),
+        attachFile: () => void this.book.transfer(this.incoming.triggerFilePick()),
         togglePin: () => {
           const page = this.activePage();
           if (page) this.togglePin(page.id);
@@ -266,7 +227,7 @@ export class Sheet {
       () => {
         const text = this.editor.caret.selectedText();
         this.bubble.hide();
-        if (text) void this.copy(text);
+        if (text) void this.outgoing.copy(text);
       },
       () => {
         this.bubble.hide();
@@ -277,17 +238,17 @@ export class Sheet {
     this.slash = new SlashMenu((action) => this.runBlockAction(action, true));
 
     this.sharePopover = new SharePopover({
-      getPayload: (scope) => this.buildPayload(scope),
-      hasSelection: () => this.currentSelectedText().trim() !== "",
+      getPayload: (scope) => this.outgoing.buildPayload(scope),
+      hasSelection: () => this.outgoing.currentSelectedText().trim() !== "",
       targets: () => this.targets,
       newSession: host.newSession,
       hasInk: () => this.editor.writing.ink.strokes.length > 0,
       inkOnly: () => this.inkOnly,
-      saveInk: () => void this.saveInk(this.editor.writing.ink.strokes),
-      sendToTarget: (target, payload) => void this.sendToTarget(target, payload),
-      copyMarkdown: (payload) => void this.copy(payload.text),
-      copyPlain: (payload) => void this.copy(payload.plainText),
-      exportMarkdown: (payload) => this.exportPayload(payload),
+      saveInk: () => void this.outgoing.saveInk(this.editor.writing.ink.strokes),
+      sendToTarget: (target, payload) => void this.outgoing.sendToTarget(target, payload),
+      copyMarkdown: (payload) => void this.outgoing.copy(payload.text),
+      copyPlain: (payload) => void this.outgoing.copy(payload.plainText),
+      exportMarkdown: (payload) => this.outgoing.exportPayload(payload),
       ...(host.share ? { systemShare: (payload) => host.share?.(payload) } : {}),
     });
 
@@ -299,17 +260,17 @@ export class Sheet {
         return { surface, replace: !!(surface && this.editor.inks[surface]?.sketch) };
       },
       request: (number, id) => this.book.artwork(number, id),
-      place: (surface, item, data) => this.fromCanvas(surface, item, data),
+      place: (surface, item, data) => this.incoming.fromCanvas(surface, item, data),
       remove: (surface) => this.editor.illustrate(surface, undefined),
-      selectedText: () => this.currentSelectedText().trim(),
-      noteText: () => this.buildPayload("note").plainText,
+      selectedText: () => this.outgoing.currentSelectedText().trim(),
+      noteText: () => this.outgoing.buildPayload("note").plainText,
       targets: () => this.targets ?? [],
       newSession: host.newSession,
       reference: () => {
         const selection = this.editor.hand.selectedStrokes();
         const strokes = selection.length ? selection : this.editor.writing.ink.strokes;
         if (!strokes.length) return;
-        return { selected: selection.length > 0, load: () => this.inkData(strokes) };
+        return { selected: selection.length > 0, load: () => this.outgoing.inkData(strokes) };
       },
       draft: host.send
         ? async (target, payload) => {
@@ -361,7 +322,7 @@ export class Sheet {
       ? new Handover(host.ink, {
           editor: this.editor,
           scroll: this.scroll,
-          said: this.said,
+          said: this.said.root,
           covered: () => this.covered,
         })
       : undefined;
@@ -389,7 +350,7 @@ export class Sheet {
   }
 
   show(): void {
-    clearTimeout(this.lowering);
+    this.outgoing.stay();
     const today = dayOf(new Date());
     if (today !== this.today) {
       if (this.activeLeaf === `day:${this.today}`) this.activeLeaf = `day:${today}`;
@@ -402,12 +363,12 @@ export class Sheet {
     this.overlayChanged();
     this.wantsFocus = this.fine.matches && !this.penFirst;
     this.late = false;
-    this.rest();
+    this.said.rest();
     this.draw();
     clearTimeout(this.waiting);
     this.waiting = setTimeout(() => {
       this.late = !this.book.ready;
-      this.rest();
+      this.said.rest();
     }, LATE_AFTER);
     this.awaitMidnight();
   }
@@ -469,7 +430,6 @@ export class Sheet {
 
   private build(): void {
     const column = make("div", "column");
-    this.said.setAttribute("role", "status");
     this.week.root.setAttribute("aria-label", say("Days"));
     column.append(
       this.editor.writing.background,
@@ -486,20 +446,6 @@ export class Sheet {
     this.dropOverlay.hidden = true;
     this.dropOverlay.append(make("span", "drop-label", say("Drop files or images to attach")));
 
-    this.fileInput.type = "file";
-    this.fileInput.multiple = true;
-    this.fileInput.hidden = true;
-
-    this.mdInput.type = "file";
-    this.mdInput.accept = ".md,.markdown,.txt,text/markdown,text/plain";
-    this.mdInput.multiple = true;
-    this.mdInput.hidden = true;
-    this.mdInput.addEventListener("change", () => {
-      const files = this.mdInput.files ? [...this.mdInput.files] : [];
-      this.mdInput.value = "";
-      if (files.length) void this.book.transfer(this.importMarkdownFiles(files));
-    });
-
     this.paper.append(
       this.chrome.topBar,
       this.chrome.formatBar,
@@ -510,7 +456,7 @@ export class Sheet {
       this.bubble.root,
       this.slash.root,
       this.dropOverlay,
-      this.said,
+      this.said.root,
     );
 
     this.dismissSidebar.setAttribute("aria-label", say("Close"));
@@ -522,8 +468,8 @@ export class Sheet {
       popover.addEventListener("toggle", () => this.overlayChanged());
     document.body.append(
       this.shell,
-      this.fileInput,
-      this.mdInput,
+      this.incoming.fileInput,
+      this.incoming.mdInput,
       ...this.popovers,
       this.contextMenu.root,
     );
@@ -533,7 +479,7 @@ export class Sheet {
       "pointerdown",
       (event) => {
         if (event.button === 2) {
-          this.rightClickSelection = this.currentSelectedText();
+          this.rightClickSelection = this.outgoing.currentSelectedText();
         }
       },
       true,
@@ -543,7 +489,7 @@ export class Sheet {
       if (this.editor.input === "handwriting" && event.pointerType === "touch") return;
       this.openEditorContextMenu(event.clientX, event.clientY);
     });
-    document.addEventListener("paste", (event) => this.onDocumentPaste(event));
+    document.addEventListener("paste", (event) => this.incoming.onDocumentPaste(event));
     document.addEventListener("visibilitychange", () => this.turnDay());
     addEventListener("focus", () => this.turnDay());
     addEventListener("resize", () => {
@@ -558,7 +504,7 @@ export class Sheet {
         this.dropOverlay.hidden = !over;
       },
       (files) => {
-        if (files.length) void this.book.transfer(this.attachBrowserFiles(files));
+        if (files.length) void this.book.transfer(this.incoming.attachBrowserFiles(files));
         return files.length > 0;
       },
     );
@@ -867,8 +813,8 @@ export class Sheet {
     if (replaced) {
       this.contextMenu.hide(false);
       this.openPicker?.hidePopover();
-      this.quiet();
-    } else this.rest();
+      this.said.quiet();
+    } else this.said.rest();
     if (!this.openedOnce || (!this.isDayLeaf() && !this.activePage())) {
       this.openedOnce = true;
       const first = this.book.pages[0];
@@ -964,7 +910,7 @@ export class Sheet {
     this.drawWeek();
     this.settled();
     this.pen?.update();
-    this.rest();
+    this.said.rest();
     if (here && this.wantsFocus) this.focus();
   }
 
@@ -1055,7 +1001,7 @@ export class Sheet {
   private createNote(kind: Kind, category = ""): void {
     const { pages } = this.book;
     if (pages.length >= MOST_PAGES) {
-      this.tell(
+      this.said.tell(
         say(
           "Your notebook has the most pages that it can have ({most}). Remove a page to make a new one.",
           { most: MOST_PAGES },
@@ -1205,7 +1151,7 @@ export class Sheet {
     const at = this.book.pages.findIndex((other) => other.id === id);
     if (at < 0 || this.shell.inert) return;
     if (!whole) {
-      this.tell(say("Could not load the note. Try again."));
+      this.said.tell(say("Could not load the note. Try again."));
       return;
     }
     const removed = this.book.pages[at]!;
@@ -1217,7 +1163,7 @@ export class Sheet {
       this.activeLeaf = next ? `page:${next.id}` : `day:${this.today}`;
     }
     this.draw();
-    this.tell(say("Note removed"), {
+    this.said.tell(say("Note removed"), {
       label: say("Undo"),
       run: () => {
         const restored = { ...removed, id: crypto.randomUUID() };
@@ -1231,7 +1177,7 @@ export class Sheet {
   private runBlockAction(action: InsertAction, stripSlash: boolean): void {
     if (action === "file" || action === "ink") {
       if (stripSlash) this.editor.applyBlock(action, true);
-      if (action === "file") void this.book.transfer(this.triggerFilePick());
+      if (action === "file") void this.book.transfer(this.incoming.triggerFilePick());
       else this.setDrawMode(true);
       return;
     }
@@ -1250,314 +1196,8 @@ export class Sheet {
     }
   }
 
-  private async triggerImportMarkdown(): Promise<void> {
-    if (this.host.importMarkdown) {
-      const docs = await this.host.importMarkdown();
-      if (docs?.length) await this.importMarkdownDocs(docs);
-      return;
-    }
-    this.mdInput.click();
-  }
-
-  private async importMarkdownFiles(files: readonly File[]): Promise<void> {
-    const MAX_MD_BYTES = 256 * 1024;
-    let budget = 2 * 1024 * 1024;
-    const docs: ImportedMarkdown[] = [];
-    for (const file of files.slice(0, 20)) {
-      if (file.size > MAX_MD_BYTES || file.size > budget) {
-        this.tell(say("Could not import {name}", { name: file.name }));
-        continue;
-      }
-      try {
-        const text = await file.text();
-        budget -= file.size;
-        docs.push({ name: file.name, text });
-      } catch {
-        this.tell(say("Could not import {name}", { name: file.name }));
-      }
-    }
-    if (docs.length) await this.importMarkdownDocs(docs);
-  }
-
-  private async importMarkdownDocs(docs: readonly ImportedMarkdown[]): Promise<void> {
-    const category = this.sidebar.activeCategory;
-    const now = Date.now();
-    const added: { entry: PageEntry; body: string }[] = [];
-    let failed = 0;
-    for (const doc of docs) {
-      if (this.book.pages.length + added.length >= MOST_PAGES) {
-        this.tell(
-          say(
-            "Your notebook has the most pages that it can have ({most}). Remove a page to make a new one.",
-            { most: MOST_PAGES },
-          ),
-        );
-        break;
-      }
-      const parsed = parseImportedMarkdown(doc.name, doc.text);
-      added.push({
-        entry: {
-          id: crypto.randomUUID(),
-          name: [...parsed.title].slice(0, MOST_NAME_CHARS).join(""),
-          kind: "notes",
-          createdAt: now,
-          updatedAt: now,
-          pinned: false,
-          category,
-        },
-        body: parsed.body,
-      });
-    }
-    if (!added.length) return;
-    if (!this.book.add(added.map(({ entry }) => entry))) return;
-    const selected = this.activeLeaf;
-    const results = await Promise.all(
-      added.map(({ entry, body }) => {
-        const leaf = `page:${entry.id}`;
-        this.book.edited(leaf, { text: body, ink: {}, files: {} });
-        return this.book.drafts.saved(leaf);
-      }),
-    );
-    const succeeded = added.filter((_, index) => results[index]);
-    const rejectedIds = new Set<string>();
-    for (const [index, item] of added.entries()) {
-      if (results[index]) continue;
-      failed += 1;
-      const name = item.entry.name || say("Note");
-      // Nobody knows about a page that was not answered, so it stays.
-      if (results[index] === undefined) {
-        this.tell(say("Still saving {name}…", { name }));
-      } else {
-        rejectedIds.add(item.entry.id);
-        this.tell(say("Could not import {name}", { name }));
-      }
-    }
-    if (rejectedIds.size > 0) {
-      this.book.list(this.book.pages.filter((p) => !rejectedIds.has(p.id)));
-      this.drawSidebar();
-    }
-    const first = succeeded[0];
-    if (
-      first &&
-      selected === this.activeLeaf &&
-      !this.shell.inert &&
-      this.book.pages.some((page) => page.id === first.entry.id)
-    ) {
-      this.selectLeaf(`page:${first.entry.id}`, false);
-    }
-    if (succeeded.length > 0 && failed === 0) {
-      this.tell(
-        succeeded.length === 1
-          ? say("Imported {name}", { name: first?.entry.name || say("Note") })
-          : say("Imported {count} notes", { count: succeeded.length }),
-      );
-    }
-  }
-
-  /** Puts something on a page at once. What has no room there goes again, unless somebody wrote on. */
-  private async place(leaf: string, put: () => void): Promise<void> {
-    const before = this.book.body(leaf);
-    put();
-    const after = this.book.body(leaf);
-    if (after === before || (await this.book.drafts.saved(leaf)) !== false) return;
-    if (this.book.body(leaf) === after) {
-      this.book.edited(leaf, before);
-      this.changed(leaf);
-    }
-    this.tell(say("This page is full."));
-  }
-
-  private putSketch(name: string, source: string, surface?: string): void {
-    const sketch = readSketch(source);
-    if (!sketch) {
-      this.tell(say("Could not import {name}", { name }));
-      return;
-    }
-    void this.place(this.editor.leaf, () => {
-      if (surface) this.editor.illustrate(surface, sketch);
-      else this.editor.insertSketch(sketch);
-    });
-  }
-
-  private fromCanvas(surface: string | undefined, item: Artwork, data: string | null): void {
-    if (!this.editor.writable || (surface && !this.editor.inks[surface])) return;
-    const { name } = item;
-    try {
-      if (data) {
-        const bytes = base64ToBytes(data);
-        if (isSketch(name)) {
-          this.putSketch(name, new TextDecoder().decode(bytes), surface);
-          return;
-        }
-        const ext = name.split(".").at(-1)?.toLowerCase();
-        const mime = ext === "svg" ? "image/svg+xml" : `image/${ext === "jpg" ? "jpeg" : ext}`;
-        const file = new File([bytes], name, { type: mime });
-        void this.book.transfer(this.attachBrowserFiles([file], surface));
-        return;
-      }
-    } catch {
-      // An incomplete transfer must not replace the current sketch.
-    }
-    this.tell(say("Could not import {name}", { name }));
-  }
-
-  private async triggerFilePick(): Promise<void> {
-    const targetLeaf = this.activeLeaf;
-    if (this.host.pickFile) {
-      const picked = await this.host.pickFile();
-      if (!picked?.length) return;
-      for (const item of picked.slice(0, 20)) {
-        if (isSketch(item.name) && item.data && this.activeLeaf === targetLeaf) {
-          this.putSketch(item.name, new TextDecoder().decode(base64ToBytes(item.data)));
-          continue;
-        }
-        const prepared = await prepareAttachment(item);
-        await this.commitAttachment(targetLeaf, prepared);
-      }
-      return;
-    }
-    const input = this.fileInput;
-    input.onchange = () => {
-      const files = Array.from(input.files ?? []);
-      input.value = "";
-      if (files.length)
-        void this.book.transfer(this.attachBrowserFiles(files, undefined, targetLeaf));
-    };
-    input.click();
-  }
-
-  private async attachBrowserFiles(
-    files: readonly File[],
-    surface?: string,
-    targetLeaf = this.activeLeaf,
-  ): Promise<void> {
-    let budget = 30 * 1024 * 1024;
-    for (const file of files.slice(0, 20)) {
-      const isImage = file.type.startsWith("image/") || isSketch(file.name);
-      const maxRead = isImage ? 25 * 1024 * 1024 : MOST_FILE_BYTES;
-      if (file.size > maxRead || file.size > budget) {
-        this.tell(say("Could not attach {name}", { name: file.name }));
-        continue;
-      }
-      budget -= file.size;
-      if (isSketch(file.name)) {
-        const source = await file.text();
-        if (this.activeLeaf === targetLeaf) this.putSketch(file.name, source, surface);
-        continue;
-      }
-      const prepared = await prepareAttachment(file);
-      await this.commitAttachment(targetLeaf, prepared, surface);
-    }
-  }
-
-  private async pasteHostClipboardImage(): Promise<void> {
-    const targetLeaf = this.activeLeaf;
-    const picked = await this.host.readClipboardImage?.();
-    if (!picked) return;
-    const prepared = await prepareAttachment(picked);
-    await this.commitAttachment(targetLeaf, prepared);
-  }
-
-  private onDocumentPaste(event: ClipboardEvent): void {
-    if (event.defaultPrevented || !this.editor.writable) return;
-    const target = event.target;
-    if (
-      (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) &&
-      !this.editor.root.contains(target)
-    ) {
-      return;
-    }
-    const files: File[] = [];
-    const seen = new Set<string>();
-    const add = (file: File | null) => {
-      if (!file) return;
-      const key = `${file.name}:${file.size}:${file.type}`;
-      if (seen.has(key)) return;
-      seen.add(key);
-      files.push(file);
-    };
-    if (event.clipboardData?.files?.length) {
-      for (const f of event.clipboardData.files) add(f);
-    }
-    if (event.clipboardData?.items?.length) {
-      for (const item of event.clipboardData.items) {
-        if (item.kind === "file") add(item.getAsFile());
-      }
-    }
-    if (files.length) {
-      event.preventDefault();
-      void this.book.transfer(this.attachBrowserFiles(files));
-      return;
-    }
-    const text = event.clipboardData?.getData("text/plain") ?? "";
-    if (!text && this.host.readClipboardImage) {
-      event.preventDefault();
-      void this.book.transfer(this.pasteHostClipboardImage());
-    }
-  }
-
-  private async commitAttachment(
-    targetLeaf: string,
-    prepared: PreparedAttachment,
-    surface?: string,
-  ): Promise<void> {
-    if (!prepared.synced && !prepared.meta.localPath) {
-      this.tell(say("Could not attach {name}", { name: prepared.meta.name }));
-      return;
-    }
-    const { id, meta, data } = prepared;
-    const here = this.editor.leaf === targetLeaf;
-    if (targetLeaf.startsWith("page:") && !this.book.page(targetLeaf)) return;
-    if (surface && !(here && this.editor.inks[surface])) return;
-    this.book.files.keep({ id, name: meta.name, mime: meta.mime, size: meta.size, data });
-    await this.place(targetLeaf, () => {
-      if (here) {
-        this.editor.insertAttachment(id, meta, surface);
-        return;
-      }
-      const { text, ink, files } = this.book.body(targetLeaf);
-      const line = `![](file:${id})`;
-      this.book.edited(targetLeaf, {
-        text: text.trim() ? `${text}\n${line}` : line,
-        ink,
-        files: { ...files, [id]: meta },
-      });
-    });
-  }
-
-  private async showAttachment(path: string): Promise<void> {
-    if ((await this.host.showFile?.(path)) === false) {
-      this.tell(say("This file is not on this computer."));
-    }
-  }
-
-  private saveAttachment(id: string, meta: FileMeta): void {
-    const loaded = this.book.files.get(id);
-    if (!loaded?.data) return;
-    if (this.host.saveFile) {
-      this.host.saveFile({ name: meta.name, mime: meta.mime, data: loaded.data });
-      return;
-    }
-    download(meta.name, new Blob([base64ToBytes(loaded.data)], { type: meta.mime }));
-  }
-
-  private currentSelectedText(): string {
-    const editorSel = this.editor.caret.selectedText();
-    if (editorSel.trim()) return editorSel;
-    const native = getSelection();
-    if (
-      native &&
-      !native.isCollapsed &&
-      native.anchorNode &&
-      this.scroll.contains(native.anchorNode)
-    ) {
-      return native.toString();
-    }
-    return "";
-  }
-
   private openEditorContextMenu(x: number, y: number): void {
-    const selected = (this.currentSelectedText() || this.rightClickSelection).trim();
+    const selected = (this.outgoing.currentSelectedText() || this.rightClickSelection).trim();
     this.rightClickSelection = "";
     this.bubble.hide();
     if (selected) {
@@ -1571,9 +1211,10 @@ export class Sheet {
         y,
         heading: say("Send selection to agent"),
         targets: this.targets,
-        onSend: (target, immediate) => void this.sendToTarget(target, { ...payload, immediate }),
+        onSend: (target, immediate) =>
+          void this.outgoing.sendToTarget(target, { ...payload, immediate }),
         actions: [
-          { icon: "copy", label: say("Copy"), run: () => void this.copy(selected) },
+          { icon: "copy", label: say("Copy"), run: () => void this.outgoing.copy(selected) },
           { icon: "format", label: say("Bold"), run: () => this.editor.applyInline("bold") },
           { icon: "format", label: say("Italic"), run: () => this.editor.applyInline("italic") },
           { icon: "code", label: say("Inline code"), run: () => this.editor.applyInline("code") },
@@ -1582,7 +1223,7 @@ export class Sheet {
       return;
     }
 
-    const payload = this.buildPayload("note");
+    const payload = this.outgoing.buildPayload("note");
     const blocks = (["open", "table", "code", "ink", "file"] as const).map((action) => ({
       icon: BLOCKS[action].icon,
       label: BLOCKS[action].title(),
@@ -1593,21 +1234,17 @@ export class Sheet {
       y,
       heading: say("Send note to agent"),
       targets: this.targets,
-      onSend: (target, immediate) => void this.sendToTarget(target, { ...payload, immediate }),
+      onSend: (target, immediate) =>
+        void this.outgoing.sendToTarget(target, { ...payload, immediate }),
       actions: [
-        { icon: "copy", label: say("Copy as Markdown"), run: () => void this.copy(payload.text) },
+        {
+          icon: "copy",
+          label: say("Copy as Markdown"),
+          run: () => void this.outgoing.copy(payload.text),
+        },
         ...blocks,
       ],
     });
-  }
-
-  private async buildLeafPayload(leaf: string): Promise<SharePayload | undefined> {
-    if (await this.book.read(leaf)) {
-      const payload = this.buildPayload("note", leaf);
-      if (payload.text) return payload;
-    }
-    this.tell(say("Nothing to send"));
-    return undefined;
   }
 
   private openSidebarContextMenu(leaf: string, x: number, y: number, source?: HTMLElement): void {
@@ -1619,8 +1256,8 @@ export class Sheet {
         icon: "copy",
         label: say("Copy as Markdown"),
         run: async () => {
-          const loaded = await this.buildLeafPayload(leaf);
-          if (loaded) await this.copy(loaded.text);
+          const loaded = await this.outgoing.buildLeafPayload(leaf);
+          if (loaded) await this.outgoing.copy(loaded.text);
         },
       },
     ];
@@ -1646,95 +1283,15 @@ export class Sheet {
       source,
       targets: this.targets,
       onSend: async (target, immediate) => {
-        const loaded = await this.buildLeafPayload(leaf);
-        if (loaded) await this.sendToTarget(target, { ...loaded, immediate });
+        const loaded = await this.outgoing.buildLeafPayload(leaf);
+        if (loaded) await this.outgoing.sendToTarget(target, { ...loaded, immediate });
       },
       actions,
     });
   }
 
-  private buildPayload(scope: "note" | "selection", leaf = this.activeLeaf): SharePayload {
-    const page = leaf.startsWith("page:")
-      ? this.book.pages.find((p) => p.id === leaf.slice(5))
-      : undefined;
-    const title = page
-      ? page.name.trim() || say("Note")
-      : `${say("Daily note")} (${leaf.slice(4)})`;
-    const bodyText =
-      scope === "selection" ? this.currentSelectedText().trim() : this.book.body(leaf).text.trim();
-    const fullMarkdown =
-      scope === "selection" ? bodyText : page?.name.trim() ? `# ${title}\n\n${bodyText}` : bodyText;
-    return {
-      title,
-      text: fullMarkdown.trim(),
-      plainText: plainTextOf(fullMarkdown),
-    };
-  }
-
-  private async sendToTarget(target: ShareTarget, payload: SharePayload): Promise<void> {
-    if (!payload.text.trim()) {
-      this.tell(say("Nothing to send"));
-      return;
-    }
-    if (!this.host.send) {
-      await this.copy(payload.text);
-      return;
-    }
-    try {
-      const ok = await this.host.send(target.id, payload);
-      if (ok === false) {
-        this.tell(say("Could not send to {name}", { name: target.name }));
-      } else if (payload.immediate) {
-        this.tell(say("Sent to {name}", { name: target.name }));
-      }
-    } catch {
-      this.tell(say("Could not send to {name}", { name: target.name }));
-    }
-  }
-
-  private exportPayload(payload: SharePayload): void {
-    const safeName =
-      payload.title
-        .replace(/[^a-zA-Z0-9._ -]+/g, "")
-        .trim()
-        .slice(0, 60) || "note";
-    const filename = safeName.endsWith(".md") ? safeName : `${safeName}.md`;
-    if (this.host.saveFile) {
-      const data = bytesToBase64(new TextEncoder().encode(payload.text));
-      this.host.saveFile({ name: filename, mime: "text/markdown", data });
-      return;
-    }
-    download(filename, new Blob([payload.text], { type: "text/markdown;charset=utf-8" }));
-    this.tell(say("Exported {name}", { name: filename }));
-  }
-
   private get inkOnly(): boolean {
     return this.editor.writing.ink.strokes.length > 0 && !this.editor.markdown.trim();
-  }
-
-  private async inkData(strokes: readonly Stroke[]): Promise<string> {
-    const blob = await inkImage(strokes, this.paper);
-    if (!blob) throw new Error();
-    return bytesToBase64(new Uint8Array(await blob.arrayBuffer()));
-  }
-
-  private async saveInk(strokes: readonly Stroke[]): Promise<void> {
-    if (!strokes.length || this.savingInk) return;
-    this.savingInk = true;
-    const name = `${(this.activePage()?.name || this.activeDay()).replace(/[/\\:]/g, "-")}.png`;
-    try {
-      if (this.host.saveFile) {
-        this.host.saveFile({ name, mime: "image/png", data: await this.inkData(strokes) });
-      } else {
-        const blob = await inkImage(strokes, this.paper);
-        if (!blob) throw new Error();
-        download(name, blob);
-      }
-    } catch {
-      this.tell(say("Could not save the drawing."));
-    } finally {
-      this.savingInk = false;
-    }
   }
 
   private placeWeekArrows(): void {
@@ -1766,107 +1323,5 @@ export class Sheet {
   private thing(line: number): string {
     if (this.kind() !== "copy") return this.editor.wordsOf(line);
     return blocks(this.editor.lines).findLast((block) => block.name <= line)?.text ?? "";
-  }
-
-  private async copy(text: string, key?: HTMLElement): Promise<void> {
-    if (!(await this.toClipboard(text, key))) return;
-    const { close } = this.host;
-    if (close) {
-      clearTimeout(this.lowering);
-      this.lowering = setTimeout(close, LOWERS_AFTER);
-    }
-  }
-
-  private async toClipboard(text: string, key?: HTMLElement): Promise<boolean> {
-    if (!text.trim()) return false;
-    try {
-      await this.host.copy(text);
-    } catch {
-      this.tell(say("Could not copy"));
-      return false;
-    }
-    this.tell(say("Copied"));
-    if (key) {
-      key.dataset.copied = "";
-      clearTimeout(this.copied.get(key));
-      this.copied.set(
-        key,
-        setTimeout(() => delete key.dataset.copied, COPIED_FOR),
-      );
-    }
-    return true;
-  }
-
-  private tell(words: string, action?: { label: string; run(): void }): void {
-    clearTimeout(this.silence);
-    delete this.said.dataset.quiet;
-    this.said.replaceChildren(words);
-    if (action) {
-      const key = button("act", action.label);
-      key.addEventListener("click", () => {
-        this.quiet();
-        action.run();
-      });
-      this.said.append(key);
-    }
-    this.silence = setTimeout(() => this.quiet(), action ? ACTS_FOR : SAID_FOR);
-    this.pen?.update();
-  }
-
-  private quiet(): void {
-    clearTimeout(this.silence);
-    this.silence = undefined;
-    this.rest();
-    this.pen?.update();
-  }
-
-  private rest(): void {
-    if (this.silence !== undefined) return;
-    const trouble = this.book.drafts.trouble(this.activeLeaf);
-    if (trouble) {
-      delete this.said.dataset.quiet;
-      const ink = Object.keys(this.book.body(this.activeLeaf).ink).length > 0;
-      const recover = button("act", ink ? say("Retry save") : say("Copy"));
-      recover.addEventListener("click", () => {
-        if (ink) this.book.drafts.retry(this.activeLeaf);
-        else void this.toClipboard(this.buildPayload("note").text);
-      });
-      const discardKey = button("act", say("Discard edits"));
-      discardKey.addEventListener("click", () => {
-        this.book.drafts.drop(this.activeLeaf);
-        this.showLeaf();
-      });
-      const why =
-        trouble === "full" ? say("This page is full.") : say("This note could not be saved.");
-      this.said.replaceChildren(why, recover, discardKey);
-      this.pen?.update();
-      return;
-    }
-    const asks = this.late
-      ? say("Your notes open when Kodosi has connected.")
-      : this.book.full
-        ? say("Saved on this device. Sync storage is full.")
-        : this.oversizedNote();
-    const words = asks || held(this.book.held);
-    this.said.toggleAttribute("data-quiet", asks === "");
-    if (this.said.textContent !== words) this.said.replaceChildren(words);
-  }
-
-  private oversizedNote(): string {
-    const unit = this.book.oversized;
-    if (!unit) return "";
-    let name = say("All notes");
-    if (unit.startsWith("week:")) {
-      const monday = unit.slice(5);
-      name = new Intl.DateTimeFormat(language(), { dateStyle: "medium" }).formatRange(
-        dateOf(monday),
-        dateOf(later(monday, 6)),
-      );
-    } else if (unit.startsWith("page:")) {
-      name = this.book.pages.find((page) => page.id === unit.slice(5))?.name || say("Note");
-    } else if (unit.startsWith("file:")) {
-      name = say("Attachment");
-    }
-    return say("Saved only on this device: {name}. Make it smaller to sync.", { name });
   }
 }
