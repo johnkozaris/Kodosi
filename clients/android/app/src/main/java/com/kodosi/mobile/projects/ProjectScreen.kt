@@ -270,7 +270,7 @@ private fun ProjectChat(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             items(displayed.asReversed(), key = { it.id }) { message ->
-                val itemMotion = moving()
+                val itemMotion = Modifier.moving(this)
                 if (message.deleted) {
                     DeletedMessage(message.isOwn(account.userId), itemMotion)
                 } else {
@@ -546,7 +546,7 @@ private fun ProjectSessions(model: AppModel, projectId: String, terminal: (Strin
                 member.name,
                 asked = people.outgoing.any { it.userId == member.userId },
                 add = { model.act { model.people.act("friends.befriend", member.handle) } },
-                modifier = moving().fillMaxWidth().padding(vertical = 5.dp)
+                modifier = Modifier.moving(this).fillMaxWidth().padding(vertical = 5.dp)
             )
         }
         items(sessions, key = { it.id }) { session ->
@@ -555,7 +555,7 @@ private fun ProjectSessions(model: AppModel, projectId: String, terminal: (Strin
                 account.online,
                 summaryFirst = preferences.summaryFirst,
                 onClick = { terminal(session.id) },
-                modifier = moving().padding(vertical = 5.dp)
+                modifier = Modifier.moving(this).padding(vertical = 5.dp)
             )
         }
         emptyRow(sessions.isEmpty()) {

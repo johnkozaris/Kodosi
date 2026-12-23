@@ -102,14 +102,14 @@ private fun PillWords(words: String, ink: Color) = OneLine(
     Modifier.clearAndSetSemantics {}
 )
 
-/** Keys side by side in a well, with a raised face under the chosen one. */
+/** Keys side by side in a well, with a raised face under the chosen one. [modifier] is for each key. */
 @Composable
 private fun PillTrack(
     titles: List<String>,
     selection: Int,
     select: (Int) -> Unit,
     faceHeight: Dp,
-    key: Modifier = Modifier,
+    modifier: Modifier = Modifier,
     content: @Composable BoxScope.(index: Int, selected: Boolean) -> Unit
 ) {
     val colors = KodosiTheme.colors
@@ -123,7 +123,7 @@ private fun PillTrack(
                 titles.forEachIndexed { index, title ->
                     val selected = index == selection
                     Box(
-                        Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).then(key)
+                        Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).then(modifier)
                             .selectable(selected, null, null, role = Role.Tab) {
                                 if (!selected) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                                 select(index)

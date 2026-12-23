@@ -278,17 +278,19 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** The motion of a row that comes, goes or gets another place. */
+/** The motion of a [row] of a list that comes, goes or gets another place. */
 @Composable
-fun LazyItemScope.moving(): Modifier = Modifier.animateItem(fade(), snappy(), fade())
+fun Modifier.moving(row: LazyItemScope): Modifier = with(row) { animateItem(fade(), snappy(), fade()) }
 
 fun LazyListScope.loadingRow(shown: Boolean) {
-    if (shown) item("loading") { ProgressCaption(stringResource(R.string.loading), moving().padding(24.dp)) }
+    if (shown) {
+        item("loading") { ProgressCaption(stringResource(R.string.loading), Modifier.moving(this).padding(24.dp)) }
+    }
 }
 
 /** What stands in a list that has nothing. */
 fun LazyListScope.emptyRow(shown: Boolean, content: @Composable () -> Unit) {
-    if (shown) item("empty") { Box(moving()) { content() } }
+    if (shown) item("empty") { Box(Modifier.moving(this)) { content() } }
 }
 
 object TileTint {

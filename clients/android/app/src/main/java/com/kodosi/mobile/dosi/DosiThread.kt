@@ -107,7 +107,7 @@ internal fun DosiThread(
         }
         if (state.snapshot != null && state.items.isEmpty()) {
             item(key = "empty") {
-                Box(Modifier.fillParentMaxSize().then(moving()), Alignment.Center) { welcome() }
+                Box(Modifier.fillParentMaxSize().moving(this), Alignment.Center) { welcome() }
             }
         }
         itemsIndexed(rows, key = { _, row -> row.key }) { index, row ->
@@ -116,7 +116,7 @@ internal fun DosiThread(
             val hit = find.hit(index)
             val hold = { following.on = false }
             LinksOf(first?.computer) {
-                Column(moving().matchMark(hit != null)) {
+                Column(Modifier.moving(this).matchMark(hit != null)) {
                     if (row.startsTurn && said == null && first != null) {
                         val live = state.busy && first.turn == state.items.lastOrNull()?.turn
                         TurnHead(if (live) state.mood() else DosiMood.RESTING, first.at)
@@ -184,7 +184,7 @@ internal fun DosiThread(
         }
         if (state.thinks) {
             item(key = "thinking") {
-                WorkingLabel(stringResource(R.string.thinking), moving())
+                WorkingLabel(stringResource(R.string.thinking), Modifier.moving(this))
             }
         }
         item(key = "tail") { Spacer(Modifier.height(1.dp)) }
