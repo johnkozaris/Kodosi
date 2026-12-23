@@ -1,12 +1,12 @@
 //! `SOUL.md` and `MEMORY.md`. Edits of the person come from Settings, from the folder where
 //! Dosi's agent works and from their other computers, and reach the other two places.
-use super::{DosiFile, Engine, PerFile, folder};
+use super::{DosiFile, Engine, PerFile, folder, saves::PendingSave};
 use crate::{
     Error, Result,
     dosi::{
         DosiFileText, DosiLog, MAX_INSTRUCTIONS_BYTES, MAX_MEMORY_BYTES, MAX_MEMORY_LINES,
         SharedText, WorkspaceEdit, WorkspaceResult, WorkspaceWrite, check_memory,
-        files::memory_lines, saves::PendingSave, store::Book,
+        files::memory_lines, store::Book,
     },
     network,
     text::Text,

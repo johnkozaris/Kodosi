@@ -3,7 +3,8 @@
 
 use super::rig::*;
 use crate::dosi::{
-    MAX_MEMORY_BYTES, MAX_MEMORY_LINES, WorkspaceResult, folder::DEFAULT_MEMORY, store::Store,
+    MAX_MEMORY_BYTES, MAX_MEMORY_LINES, WorkspaceResult, engine::folder::DEFAULT_MEMORY,
+    store::Store,
 };
 
 const SOUL: DosiFile = DosiFile::Instructions;

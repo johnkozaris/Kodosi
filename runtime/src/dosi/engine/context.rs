@@ -1,6 +1,8 @@
-use super::{DosiBody, DosiItem, DosiTargetKind, DosiTone, conversation::clip};
+//! What the agent missed of the conversation, for its next message.
+
 use crate::{
     deeds::{place, step},
+    dosi::{DosiAttachment, DosiBody, DosiItem, DosiTargetKind, DosiTone, conversation::clip},
     text::Language,
 };
 
@@ -8,7 +10,7 @@ const MAX_ITEMS: usize = 60;
 const MAX_BYTES: usize = 12 * 1024;
 const MAX_LINE: usize = 1200;
 
-pub(super) fn catch_up(items: &[&DosiItem], whole: bool, now: i64) -> Option<String> {
+pub(in crate::dosi) fn catch_up(items: &[&DosiItem], whole: bool, now: i64) -> Option<String> {
     let mut lines = Vec::new();
     let mut bytes = 0;
     let mut left_out = false;
@@ -45,10 +47,9 @@ pub(super) fn catch_up(items: &[&DosiItem], whole: bool, now: i64) -> Option<Str
 
 fn line(item: &DosiItem, now: i64) -> Option<String> {
     let body = match &item.body {
-        DosiBody::Person { text, attachments } => format!(
-            "The person: {}",
-            super::DosiAttachment::words(text, attachments)
-        ),
+        DosiBody::Person { text, attachments } => {
+            format!("The person: {}", DosiAttachment::words(text, attachments))
+        }
         DosiBody::Text { text, .. } => format!("You: {text}"),
         DosiBody::Reasoning { .. } => return None,
         DosiBody::Tool { .. } => format!("You {}", item.body.deed()?),

@@ -14,11 +14,10 @@ use uuid::Uuid;
 use super::{
     AGENTS, DosiAgent, DosiAttachment, DosiBody, DosiComputer, DosiFile, DosiFound, DosiItem,
     DosiLive, DosiLiveItem, DosiQueued, DosiSnapshot, DosiState, DosiTone, DosiVoice, PerFile,
-    adapters::per_turn,
     attachments,
     chat::{Account, Chat, Heard},
     conversation::{self, Conversation},
-    expression, folder, live,
+    live,
 };
 use crate::{
     Error, Result,
@@ -27,15 +26,24 @@ use crate::{
     text::Text,
 };
 
+pub(super) mod adapters;
+mod context;
+mod expression;
+pub(super) mod folder;
+pub(super) mod process;
 mod provider;
 mod saved;
+mod saves;
 mod turn;
 mod workspace;
 mod writing;
 
+use adapters::per_turn;
+pub(crate) use folder::SKILL;
 use provider::{Key, Process};
 pub(super) use saved::TurnTime;
 use saved::{ProviderConversation, Saved};
+pub(crate) use saves::{WorkspaceEdit, WorkspaceResult, WorkspaceWrite};
 use turn::{Check, Turn, effective_effort};
 pub(super) use writing::Writing;
 

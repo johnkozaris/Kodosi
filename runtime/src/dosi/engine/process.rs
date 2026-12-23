@@ -20,21 +20,21 @@ const LINES: usize = 64;
 const END_GRACE: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Framing {
+pub(in crate::dosi) enum Framing {
     Lines,
     ContentLength,
 }
 
 /// What the agent reads.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum Input {
+pub(in crate::dosi) enum Input {
     /// One text, and nothing after it.
     Whole(String),
     /// A line now, if there is one, and others as long as it runs.
     Lines(Option<String>),
 }
 
-pub(super) struct Spawn<'a> {
+pub(in crate::dosi) struct Spawn<'a> {
     pub program: &'a Path,
     pub arguments: &'a [String],
     pub directory: &'a Path,
@@ -44,13 +44,13 @@ pub(super) struct Spawn<'a> {
     pub input: Input,
 }
 
-pub(super) enum Said {
+pub(in crate::dosi) enum Said {
     Line(String),
     /// With the end of what it said on stderr, if it failed.
     Exited(Option<String>),
 }
 
-pub(super) struct Child {
+pub(in crate::dosi) struct Child {
     group: Option<Arc<Group>>,
     pub identity: Option<Identity>,
     input: mpsc::Sender<String>,
@@ -59,20 +59,20 @@ pub(super) struct Child {
 }
 
 impl Child {
-    pub(super) fn write(&self, line: String) -> bool {
+    pub(in crate::dosi) fn write(&self, line: String) -> bool {
         self.input.try_send(line).is_ok()
     }
 
-    pub(super) async fn hear(&mut self) -> Said {
+    pub(in crate::dosi) async fn hear(&mut self) -> Said {
         self.said.recv().await.unwrap_or(Said::Exited(None))
     }
 
     /// Asks it to end, and ends it if it does not.
-    pub(super) fn end(&self) {
+    pub(in crate::dosi) fn end(&self) {
         self.end.cancel();
     }
 
-    pub(super) fn end_now(&self) {
+    pub(in crate::dosi) fn end_now(&self) {
         if let Some(group) = &self.group {
             group.end(true);
         }
@@ -85,7 +85,7 @@ impl Drop for Child {
     }
 }
 
-pub(super) fn spawn(spawn: Spawn<'_>) -> std::io::Result<Child> {
+pub(in crate::dosi) fn spawn(spawn: Spawn<'_>) -> std::io::Result<Child> {
     let mut command = tokio::process::Command::new(spawn.program);
     command
         .args(spawn.arguments)
@@ -239,7 +239,7 @@ async fn stderr_tail(stderr: Option<ChildStderr>) -> String {
 }
 
 /// The folders of `path`, and the one with the `kodosi` command.
-pub(super) fn with_kodosi(path: OsString) -> OsString {
+pub(in crate::dosi) fn with_kodosi(path: OsString) -> OsString {
     let command = if cfg!(windows) {
         "kodosi.exe"
     } else {

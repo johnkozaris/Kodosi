@@ -5,10 +5,10 @@ use std::{
     time::Instant,
 };
 
+use super::expression::Cues;
 use crate::dosi::{
     DosiBody, DosiItem, DosiToolStatus, DosiVoice,
     conversation::{Conversation, MAX_TEXT_BYTES, append_clipped, clip},
-    expression::Cues,
     live,
     receipt::Shown,
 };

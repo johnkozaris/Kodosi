@@ -5,16 +5,14 @@ use std::ffi::OsString;
 
 use tokio_util::task::AbortOnDropHandle;
 
-use super::*;
+use super::{
+    adapters::{Adapter, Choice, Event, adapter},
+    process::{Child, Said, Spawn},
+    *,
+};
 use crate::{
     agents::Runner,
-    dosi::{
-        TOKEN_VARIABLE,
-        adapters::{Adapter, Choice, Event, adapter, per_turn},
-        context,
-        process::{self, Child, Said, Spawn},
-        receipt,
-    },
+    dosi::{TOKEN_VARIABLE, receipt},
 };
 
 #[derive(Clone, PartialEq, Eq)]

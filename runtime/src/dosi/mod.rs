@@ -1,27 +1,15 @@
 #[cfg(feature = "host")]
-mod adapters;
-#[cfg(feature = "host")]
 pub(crate) mod attachments;
 mod chat;
-#[cfg(feature = "host")]
-mod context;
 mod conversation;
 #[cfg(feature = "host")]
 mod engine;
-#[cfg(feature = "host")]
-mod expression;
 mod files;
-#[cfg(feature = "host")]
-mod folder;
 mod live;
 mod outbox;
 #[cfg(feature = "host")]
-mod process;
-#[cfg(feature = "host")]
 pub(crate) mod receipt;
 pub mod rows;
-#[cfg(feature = "host")]
-mod saves;
 mod shared;
 mod store;
 #[cfg(all(test, feature = "host"))]
@@ -33,16 +21,14 @@ pub(crate) use chat::{Chat, Output};
 #[cfg(feature = "host")]
 pub(crate) use conversation::SEARCH_LIMIT;
 #[cfg(feature = "host")]
-pub(crate) use engine::{Engine, Installed, off_here};
+pub(crate) use engine::{
+    Engine, Installed, SKILL, WorkspaceEdit, WorkspaceResult, WorkspaceWrite, off_here,
+};
 pub(crate) use files::check_memory;
 pub use files::{
     DosiFile, DosiFileText, MAX_INSTRUCTIONS_BYTES, MAX_MEMORY_BYTES, MAX_MEMORY_LINES,
     MemoryUsage, PerFile, SharedText, memory_usage,
 };
-#[cfg(feature = "host")]
-pub(crate) use folder::SKILL;
-#[cfg(feature = "host")]
-pub(crate) use saves::{WorkspaceEdit, WorkspaceResult, WorkspaceWrite};
 
 use serde::{Deserialize, Serialize};
 

@@ -5,11 +5,14 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{
-    DosiFile, MAX_INSTRUCTIONS_BYTES, SharedText,
-    store::{Book, SHARED, Store},
+use crate::{
+    dosi::{
+        DosiFile, MAX_INSTRUCTIONS_BYTES, SharedText,
+        store::{Book, SHARED, Store},
+    },
+    network,
+    text::Text,
 };
-use crate::{network, text::Text};
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct WorkspaceEdit {
@@ -30,7 +33,7 @@ pub(crate) enum WorkspaceResult {
 }
 
 impl WorkspaceWrite {
-    pub(super) fn fingerprint(text: Option<&str>) -> String {
+    pub(in crate::dosi) fn fingerprint(text: Option<&str>) -> String {
         crate::hex::sha256_hex(text.unwrap_or_default().as_bytes())
     }
 
@@ -53,7 +56,7 @@ enum SaveProblem {
     Rejected(Text),
 }
 
-pub(super) struct PendingSave {
+pub(in crate::dosi) struct PendingSave {
     path: PathBuf,
     base: String,
     sending: Option<String>,
@@ -63,7 +66,7 @@ pub(super) struct PendingSave {
 }
 
 impl PendingSave {
-    pub(super) fn open(store: &Store, user: Uuid, file: DosiFile) -> Self {
+    pub(in crate::dosi) fn open(store: &Store, user: Uuid, file: DosiFile) -> Self {
         let path = store.pending_file(user, file);
         let latest = crate::runtime::saver::read_json::<WorkspaceWrite>(
             &path,
@@ -81,7 +84,7 @@ impl PendingSave {
         }
     }
 
-    pub(super) fn stage(
+    pub(in crate::dosi) fn stage(
         &mut self,
         edit: WorkspaceEdit,
         from_settings: bool,
@@ -108,7 +111,7 @@ impl PendingSave {
         Ok(())
     }
 
-    pub(super) fn next(&mut self) -> Option<WorkspaceWrite> {
+    pub(in crate::dosi) fn next(&mut self) -> Option<WorkspaceWrite> {
         if self.sending.is_some() || self.problem.is_some() {
             return None;
         }
@@ -117,7 +120,11 @@ impl PendingSave {
         Some(write.clone())
     }
 
-    pub(super) fn saved(&mut self, edit: &WorkspaceEdit, result: network::Result<WorkspaceResult>) {
+    pub(in crate::dosi) fn saved(
+        &mut self,
+        edit: &WorkspaceEdit,
+        result: network::Result<WorkspaceResult>,
+    ) {
         self.sending = None;
         match result {
             Ok(WorkspaceResult::Confirmed(sequence)) => {
@@ -161,7 +168,11 @@ impl PendingSave {
     }
 
     /// The text of another computer, unless an edit of this one is still on its way.
-    pub(super) fn receive(&mut self, text: SharedText, sequence: u64) -> Option<SharedText> {
+    pub(in crate::dosi) fn receive(
+        &mut self,
+        text: SharedText,
+        sequence: u64,
+    ) -> Option<SharedText> {
         if self.waits() || sequence < self.confirmed {
             return None;
         }
@@ -169,11 +180,11 @@ impl PendingSave {
         Some(text)
     }
 
-    pub(super) const fn waits(&self) -> bool {
+    pub(in crate::dosi) const fn waits(&self) -> bool {
         self.latest.is_some()
     }
 
-    pub(super) fn problem(&self) -> Option<Text> {
+    pub(in crate::dosi) fn problem(&self) -> Option<Text> {
         Some(match self.problem.as_ref()? {
             SaveProblem::Conflict => text!(
                 "This file changed on another computer. Your copy is saved here. Save again to use it everywhere."
@@ -182,14 +193,14 @@ impl PendingSave {
         })
     }
 
-    pub(super) fn reset(&mut self) {
+    pub(in crate::dosi) fn reset(&mut self) {
         self.sending = None;
         self.confirmed = 0;
     }
 }
 
 impl Store {
-    pub(super) fn text_path(&self, book: Book, file: DosiFile) -> PathBuf {
+    pub(in crate::dosi) fn text_path(&self, book: Book, file: DosiFile) -> PathBuf {
         let name = file.name().to_ascii_lowercase();
         match book {
             Book::Local => self.root.join(name),
@@ -197,18 +208,22 @@ impl Store {
         }
     }
 
-    pub(super) fn pending_file(&self, user: Uuid, file: DosiFile) -> PathBuf {
+    pub(in crate::dosi) fn pending_file(&self, user: Uuid, file: DosiFile) -> PathBuf {
         self.text_path(Book::Shared(user), file)
             .with_added_extension("pending")
     }
 
-    pub(super) fn text(&self, book: Book, file: DosiFile) -> Option<String> {
+    pub(in crate::dosi) fn text(&self, book: Book, file: DosiFile) -> Option<String> {
         std::fs::read_to_string(self.text_path(book, file))
             .ok()
             .filter(|text| !text.trim().is_empty())
     }
 
-    pub(super) fn set_text(&self, book: Book, edit: &WorkspaceEdit) -> std::io::Result<()> {
+    pub(in crate::dosi) fn set_text(
+        &self,
+        book: Book,
+        edit: &WorkspaceEdit,
+    ) -> std::io::Result<()> {
         let path = self.text_path(book, edit.file);
         if let Some(text) = &edit.text {
             return kodosi_os::fs::write_private(&path, text.as_bytes());

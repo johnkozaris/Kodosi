@@ -1,9 +1,11 @@
+//! The folder where Dosi's agent works, and what it learns there when it starts.
+
 use std::{
     io::{BufRead as _, BufReader, Read as _},
     path::{Path, PathBuf},
 };
 
-use super::{DosiFile, PerFile, conversation::clip};
+use crate::dosi::{DosiFile, PerFile, conversation::clip};
 
 const READY_SKILLS: &[(&str, &str)] = &[
     ("kodosi", crate::agents::SKILL),
@@ -15,23 +17,23 @@ const READY_SKILLS: &[(&str, &str)] = &[
     ("kodosi-call-notes", crate::agents::MEETING_SKILL),
     (
         "kodosi-end-of-day",
-        include_str!("../../skills/kodosi-dosi/skills/kodosi-end-of-day/SKILL.md"),
+        include_str!("../../../skills/kodosi-dosi/skills/kodosi-end-of-day/SKILL.md"),
     ),
     (
         "kodosi-hand-off",
-        include_str!("../../skills/kodosi-dosi/skills/kodosi-hand-off/SKILL.md"),
+        include_str!("../../../skills/kodosi-dosi/skills/kodosi-hand-off/SKILL.md"),
     ),
     (
         "kodosi-morning-brief",
-        include_str!("../../skills/kodosi-dosi/skills/kodosi-morning-brief/SKILL.md"),
+        include_str!("../../../skills/kodosi-dosi/skills/kodosi-morning-brief/SKILL.md"),
     ),
     (
         "kodosi-review-session",
-        include_str!("../../skills/kodosi-dosi/skills/kodosi-review-session/SKILL.md"),
+        include_str!("../../../skills/kodosi-dosi/skills/kodosi-review-session/SKILL.md"),
     ),
     (
         "kodosi-tidy-up",
-        include_str!("../../skills/kodosi-dosi/skills/kodosi-tidy-up/SKILL.md"),
+        include_str!("../../../skills/kodosi-dosi/skills/kodosi-tidy-up/SKILL.md"),
     ),
 ];
 const MAX_SKILLS: usize = 60;
@@ -40,14 +42,14 @@ const MAX_DESCRIPTION_BYTES: usize = 240;
 const MAX_INLINE_SECTION_BYTES: usize = 8 * 1024;
 const MAX_SYSTEM_PROMPT_BYTES: usize = 24 * 1024;
 
-const BUILTIN: &str = include_str!("../../skills/kodosi-dosi/BUILTIN.md");
-pub(super) const DEFAULT_SOUL: &str = include_str!("../../skills/kodosi-dosi/SOUL.md");
-pub(super) const DEFAULT_MEMORY: &str = "# Memory\n";
-const DEFAULT_AGENTS: &str = include_str!("../../skills/kodosi-dosi/AGENTS.md");
-pub(crate) const SKILL: &str = include_str!("../../skills/kodosi-dosi/SKILL.md");
+const BUILTIN: &str = include_str!("../../../skills/kodosi-dosi/BUILTIN.md");
+pub(in crate::dosi) const DEFAULT_SOUL: &str = include_str!("../../../skills/kodosi-dosi/SOUL.md");
+pub(in crate::dosi) const DEFAULT_MEMORY: &str = "# Memory\n";
+const DEFAULT_AGENTS: &str = include_str!("../../../skills/kodosi-dosi/AGENTS.md");
+pub(crate) const SKILL: &str = include_str!("../../../skills/kodosi-dosi/SKILL.md");
 
 impl DosiFile {
-    pub(super) const fn name(self) -> &'static str {
+    pub(in crate::dosi) const fn name(self) -> &'static str {
         match self {
             Self::Instructions => "SOUL.md",
             Self::Memory => "MEMORY.md",
@@ -55,7 +57,7 @@ impl DosiFile {
     }
 
     /// The words that Dosi comes with.
-    pub(super) const fn original(self) -> &'static str {
+    pub(in crate::dosi) const fn original(self) -> &'static str {
         match self {
             Self::Instructions => DEFAULT_SOUL,
             Self::Memory => DEFAULT_MEMORY,
@@ -63,11 +65,11 @@ impl DosiFile {
     }
 }
 
-pub(super) fn path(home: &Path) -> PathBuf {
+pub(in crate::dosi) fn path(home: &Path) -> PathBuf {
     home.join(".kodosi").join("dosi")
 }
 
-pub(super) fn has_memory_content(text: &str) -> bool {
+pub(in crate::dosi) fn has_memory_content(text: &str) -> bool {
     let trimmed = text.trim();
     let rest = trimmed
         .strip_prefix("# Memory")
@@ -126,7 +128,7 @@ fn description(path: &Path) -> Option<String> {
     (!words.is_empty()).then_some(words)
 }
 
-pub(super) fn skills(folder: &Path) -> String {
+pub(in crate::dosi) fn skills(folder: &Path) -> String {
     let mut paths = std::fs::read_dir(folder.join("skills"))
         .into_iter()
         .flatten()
@@ -153,7 +155,7 @@ pub(super) fn skills(folder: &Path) -> String {
     )
 }
 
-pub(super) fn system_prompt(soul: &str, memory: &str, skills: &str) -> String {
+pub(in crate::dosi) fn system_prompt(soul: &str, memory: &str, skills: &str) -> String {
     let mut parts = Vec::new();
     let soul = inline_section(soul, DosiFile::Instructions);
     if !soul.is_empty() {
@@ -183,7 +185,10 @@ pub(super) fn system_prompt(soul: &str, memory: &str, skills: &str) -> String {
     parts.join("\n\n")
 }
 
-pub(super) fn prepare(folder: &Path, texts: &PerFile<Option<String>>) -> std::io::Result<()> {
+pub(in crate::dosi) fn prepare(
+    folder: &Path,
+    texts: &PerFile<Option<String>>,
+) -> std::io::Result<()> {
     if let Some(parent) = folder.parent() {
         kodosi_os::fs::create_private_dir(parent)?;
     }
