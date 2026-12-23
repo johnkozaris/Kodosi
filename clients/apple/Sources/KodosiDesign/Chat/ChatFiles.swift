@@ -58,17 +58,12 @@ extension DraftAttachments {
     }
 #endif
 
-public struct MessageFiles: View {
+struct MessageFiles: View {
     @Environment(\.theme) private var theme
     let files: [String]
     var size: CGFloat = 26
 
-    public init(files: [String], size: CGFloat = 26) {
-        self.files = files
-        self.size = size
-    }
-
-    public var body: some View {
+    var body: some View {
         FlowLayout(spacing: 4) {
             ForEach(Array(files.enumerated()), id: \.offset) { _, name in
                 HStack(spacing: 5) {

@@ -41,8 +41,8 @@ struct Sheen: Hashable {
     }
 }
 
-public struct LightRim: View {
-    public enum Mode: Hashable, Sendable {
+struct LightRim: View {
+    enum Mode: Hashable, Sendable {
         case working
         case progress(Double)
     }
@@ -52,12 +52,12 @@ public struct LightRim: View {
     static let tileGlow = tileLight.mix(with: tileCore, by: 0.5)
 
     @Environment(\.theme) private var theme
-    public let mode: Mode
-    public var cornerRadius: CGFloat?
-    public var lineWidth: CGFloat
+    let mode: Mode
+    var cornerRadius: CGFloat?
+    var lineWidth: CGFloat
     var onTile = false
 
-    public init(_ mode: Mode, cornerRadius: CGFloat? = nil, lineWidth: CGFloat = 2) {
+    init(_ mode: Mode, cornerRadius: CGFloat? = nil, lineWidth: CGFloat = 2) {
         self.mode = mode
         self.cornerRadius = cornerRadius
         self.lineWidth = lineWidth
@@ -68,7 +68,7 @@ public struct LightRim: View {
         onTile = true
     }
 
-    public var body: some View {
+    var body: some View {
         let light = onTile ? Self.tileLight : theme.colors.accent
         let rim = RimShape(cornerRadius: cornerRadius).inset(by: lineWidth / 2)
         ZStack {

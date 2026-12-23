@@ -123,45 +123,6 @@ struct TickBox: View {
     }
 }
 
-public struct KodosiStepper: View {
-    @Environment(\.theme) private var theme
-    public let title: LocalizedStringKey
-    @Binding public var value: Int
-    public let range: ClosedRange<Int>
-    public var step = 1
-    /// How the value reads, for a value that is not counted in whole numbers.
-    public var label: (Int) -> String
-
-    public init(title: LocalizedStringKey, value: Binding<Int>, range: ClosedRange<Int>, step: Int = 1,
-                label: @escaping (Int) -> String = { $0.formatted() })
-    {
-        self.title = title
-        _value = value
-        self.range = range
-        self.step = step
-        self.label = label
-    }
-
-    public var body: some View {
-        HStack(spacing: 2) {
-            IconButton(title: "Decrease", bundle: .module, symbol: .remove, identifier: "stepper.decrease", size: 26) {
-                value = max(range.lowerBound, value - step)
-            }.disabled(value <= range.lowerBound)
-            Text(label(value)).appTextStyle(.subhead).monospacedDigit()
-                .foregroundStyle(theme.colors.ink)
-                .frame(minWidth: 52)
-            IconButton(title: "Increase", bundle: .module, symbol: .add, identifier: "stepper.increase", size: 26) {
-                value = min(range.upperBound, value + step)
-            }.disabled(value >= range.upperBound)
-        }
-        .padding(3)
-        .wellCapsule()
-        .animation(theme.motion.snappy, value: value)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text(title))
-    }
-}
-
 public struct MenuRow: View {
     @Environment(\.theme) private var theme
     @State private var hovered = false

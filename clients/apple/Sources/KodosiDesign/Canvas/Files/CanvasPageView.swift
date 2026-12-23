@@ -21,7 +21,7 @@ public struct CanvasAsk {
     }
 }
 
-public struct CanvasPageView: View {
+struct CanvasPageView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.onScreen) private var onScreen
     @Environment(\.theme) private var theme
@@ -39,16 +39,7 @@ public struct CanvasPageView: View {
         let revision: UInt64
     }
 
-    public init(key: String, frames: CanvasFrames, content: Data?, revision: UInt64, otherComputer: String?, ask: CanvasAsk? = nil) {
-        self.key = key
-        self.frames = frames
-        self.content = content
-        self.revision = revision
-        self.otherComputer = otherComputer
-        self.ask = ask
-    }
-
-    public var body: some View {
+    var body: some View {
         ZStack {
             if frame?.state == .failed(revision), content != nil {
                 CanvasFailure(retry: load)

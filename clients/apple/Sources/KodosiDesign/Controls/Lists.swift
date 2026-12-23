@@ -265,30 +265,3 @@ public enum TileTint {
     public static let red = hex(0xCF6A62)
     public static let graphite = hex(0x6B6560)
 }
-
-public struct PageHeader<Trailing: View>: View {
-    @Environment(\.theme) private var theme
-    public let title: LocalizedStringKey
-    public var facts: String?
-
-    @ContentBuilder public let trailing: () -> Trailing
-
-    public init(title: LocalizedStringKey, facts: String? = nil, @ContentBuilder trailing: @escaping () -> Trailing) {
-        self.title = title
-        self.facts = facts
-        self.trailing = trailing
-    }
-
-    public var body: some View {
-        HStack(alignment: .lastTextBaseline, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title).appTextStyle(.large).foregroundStyle(theme.colors.ink)
-                if let facts {
-                    Text(facts).appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
-                }
-            }
-            Spacer(minLength: 12)
-            trailing()
-        }
-    }
-}

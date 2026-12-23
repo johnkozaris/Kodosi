@@ -27,18 +27,12 @@ public extension EnvironmentValues {
     @Entry var allowScreen: AllowScreenAction?
 }
 
-public struct CanvasScreenView: View {
+struct CanvasScreenView: View {
     let session: RuntimeSession
     let feed: ScreenFeed
     var typing = false
 
-    public init(session: RuntimeSession, feed: ScreenFeed, typing: Bool = false) {
-        self.session = session
-        self.feed = feed
-        self.typing = typing
-    }
-
-    public var body: some View {
+    var body: some View {
         if session.kind == .local {
             ThisScreen(shared: session.canvas?.screen?.shared ?? false, feed: feed)
         } else {
