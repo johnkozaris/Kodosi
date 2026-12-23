@@ -36,8 +36,7 @@ impl BackendClient {
         credentials
             .device()
             .tell(Method::DELETE, &path, Value::Null)
-            .await?;
-        Ok(())
+            .await
     }
 }
 

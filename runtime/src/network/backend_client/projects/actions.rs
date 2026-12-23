@@ -13,6 +13,15 @@ struct Acted {
     written: Option<u64>,
 }
 
+impl Acted {
+    fn nothing_new(item: String) -> Self {
+        Self {
+            item: Some(item),
+            written: None,
+        }
+    }
+}
+
 impl BackendClient {
     /// New items get the id of the request.
     pub(in super::super) async fn act_in_project(
@@ -32,10 +41,6 @@ impl BackendClient {
         if matches!(action, Action::Read { before: None }) {
             self.sync_linked_issues(&credentials, project, &seen).await;
         }
-        let before = match action {
-            Action::Read { before } => before,
-            _ => None,
-        };
         let client = &self.inner.http.client;
         let write = async |id: &str, expected, payload| {
             let item = named(id)?;
@@ -48,7 +53,14 @@ impl BackendClient {
             })
         };
         let acted = match action {
-            Action::Read { .. } => Acted::default(),
+            Action::Read { before: None } => Acted::default(),
+            Action::Read {
+                before: Some(before),
+            } => {
+                return self
+                    .read_older(&credentials, project, before, refreshed)
+                    .await;
+            }
             Action::Post {
                 text,
                 terminal_id,
@@ -68,10 +80,7 @@ impl BackendClient {
                 let kept = cache.message(project, &message_id).cloned();
                 drop(cache);
                 if kept.as_ref().is_some_and(|message| message.deleted) {
-                    Acted {
-                        item: Some(message_id),
-                        written: None,
-                    }
+                    Acted::nothing_new(message_id)
                 } else {
                     let agent = kept.and_then(|message| message.agent);
                     write(&message_id, 1, Payload::DeletedMessage { agent }).await?
@@ -158,10 +167,7 @@ impl BackendClient {
                 let mut repository = providers::repository(&url, provider.as_deref())?;
                 let same = |known: &&Repository| known.url.eq_ignore_ascii_case(&repository.url);
                 if let Some(existing) = seen.repositories.iter().find(same) {
-                    Acted {
-                        item: Some(existing.id.clone()),
-                        written: None,
-                    }
+                    Acted::nothing_new(existing.id.clone())
                 } else {
                     repository.id = named(request)?.to_string();
                     write(request, 0, Payload::Repository { repository }).await?
@@ -191,10 +197,7 @@ impl BackendClient {
                     linked.is_some_and(|linked| linked.url == issue.url)
                 };
                 if let Some(existing) = seen.tasks.iter().find(same) {
-                    Acted {
-                        item: Some(existing.id.clone()),
-                        written: None,
-                    }
+                    Acted::nothing_new(existing.id.clone())
                 } else {
                     let mut task =
                         new_task(request, String::new(), String::new(), vec![repository_id]);
@@ -207,31 +210,46 @@ impl BackendClient {
             self.sync_project(&credentials, project, acted.written)
                 .await?;
         }
+        let shown = content::project_shown(&credentials, project).await?;
+        let answer = acted.item.map_or(Answered::Done, |item| {
+            Answered::With(Reply::Acted {
+                item_id: Some(item),
+                issues: None,
+                content: None,
+            })
+        });
+        Ok(Done {
+            events: vec![shown.into()],
+            answer,
+        })
+    }
+
+    /// Reads messages from before those that a person sees. `refreshed` says that the project
+    /// itself has news too.
+    async fn read_older(
+        &self,
+        credentials: &Credentials,
+        project: Uuid,
+        before: u64,
+        refreshed: bool,
+    ) -> Result<Done> {
         // A slow history read can overlap another sync or a departure. Build the
         // live snapshot from the current cache only once that read has settled.
-        let page = match before {
-            Some(position) => Some(self.older_messages(&credentials, project, position).await),
-            None => None,
-        };
+        let page = self.older_messages(credentials, project, before).await;
         let mut events = Vec::new();
-        if before.is_none() || refreshed {
-            let shown = content::project_shown(&credentials, project).await?;
-            if matches!(page, Some(Err(_))) {
-                self.emit_as(&credentials, shown);
+        if refreshed {
+            let shown = content::project_shown(credentials, project).await?;
+            if page.is_err() {
+                self.emit_as(credentials, shown);
             } else {
                 events.push(shown.into());
             }
         }
-        let content = page.transpose()?;
-        let answer = if acted.item.is_none() && content.is_none() {
-            Answered::Done
-        } else {
-            Answered::With(Reply::Acted {
-                item_id: acted.item,
-                issues: None,
-                content,
-            })
-        };
+        let answer = Answered::With(Reply::Acted {
+            item_id: None,
+            issues: None,
+            content: Some(page?),
+        });
         Ok(Done { events, answer })
     }
 }

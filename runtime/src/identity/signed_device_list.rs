@@ -38,6 +38,10 @@ pub(crate) struct SignedDeviceList {
 }
 
 impl SignedDeviceList {
+    pub(crate) fn has_ended(&self, now_ms: u64) -> bool {
+        self.expires_at_ms.is_some_and(|end| end <= now_ms)
+    }
+
     pub(crate) fn successor_issued_at(&self, now_ms: u64) -> Result<u64> {
         let issued = self
             .issued_at_ms

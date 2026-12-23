@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use super::{
     device_cert::DeviceCertificate,
     pins::{Root, decode},
+    storage::kept,
     wire_codec::ML_DSA_65_SIGNATURE_LEN,
 };
 use crate::{
@@ -269,11 +270,7 @@ pub(crate) struct FriendLists {
 
 impl FriendLists {
     pub(crate) fn load(path: PathBuf) -> Result<Self> {
-        let lists = match std::fs::read(&path) {
-            Ok(bytes) => serde_json::from_slice(&bytes)?,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => BTreeMap::new(),
-            Err(error) => return Err(error.into()),
-        };
+        let lists = kept(&path, usize::MAX)?;
         Ok(Self { path, lists })
     }
 

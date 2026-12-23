@@ -22,7 +22,8 @@ impl BackendClient {
         if !credentials.enrolled {
             return Err(Error::EnrollmentRequired);
         }
-        let mut verified = self.fetch_identity(&credentials.user_id).await?;
+        let own = &credentials.user_id;
+        let mut verified = self.fetch_identity(&credentials, own).await?;
         let earlier = verified
             .devices
             .keys()
@@ -30,7 +31,7 @@ impl BackendClient {
             .cloned();
         if let Some(earlier) = earlier {
             self.revoke_device(&earlier).await?;
-            verified = self.fetch_identity(&credentials.user_id).await?;
+            verified = self.fetch_identity(&credentials, own).await?;
         }
         let text = recovery::new_text()?;
         let key = RecoveryKey::derive(&text, &credentials.user_id, &verified.root)?;
@@ -67,16 +68,11 @@ impl BackendClient {
         if credentials.enrolled {
             return Err(Error::Text(text!("This device is already approved.")));
         }
-        if self
-            .inner
-            .pins
-            .lock()
-            .map_err(|_| Error::Closed)?
-            .is_revoked(&credentials.user_id, &credentials.keys.device_id)
-        {
+        let (user, device) = (&credentials.user_id, &credentials.keys.device_id);
+        if self.pins()?.is_revoked(user, device) {
             credentials = self.replace_local_keys(credentials).await?;
         }
-        let bundle = self.own_bundle(&credentials).await?;
+        let bundle = credentials.bundle(&credentials.user_id).await?;
         let identity_root = bundle.root()?;
         let key = RecoveryKey::derive(typed, &credentials.user_id, &identity_root)?;
         let known = Pins::without_time(&bundle, &identity_root)?;
@@ -107,7 +103,7 @@ impl BackendClient {
             self.approve_with_recovery_key(&credentials, &key, &known)
                 .await?;
         }
-        let current = self.own_bundle(&credentials).await?;
+        let current = credentials.bundle(&credentials.user_id).await?;
         let verified = self.verify_bundle(&current, Some(identity_root)).await?;
         if !device_identity::device_enrolled(&verified, &credentials) {
             return Err(Error::Trust(text!(
@@ -170,7 +166,6 @@ impl BackendClient {
         credentials
             .person()
             .tell(Method::POST, "api/me/devices/recover", body)
-            .await?;
-        Ok(())
+            .await
     }
 }

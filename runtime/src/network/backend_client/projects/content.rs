@@ -2,21 +2,14 @@
 
 use super::*;
 
-impl BackendClient {
-    pub(super) fn project_payload(
-        cached: &CachedProject,
-        project: Uuid,
-        item: &Item,
-    ) -> Result<Payload> {
-        Self::read_project_payload(cached, project, item, crate::protocol::PROJECT_ITEM_BYTES)
-    }
-
-    pub(super) fn verify_project_content<'a>(
-        cached: &'a CachedProject,
+impl CachedProject {
+    /// The item, still encrypted, when a device of the person that it names signed it.
+    pub(super) fn verify(
+        &self,
         project: Uuid,
         item: &Item,
         limit: usize,
-    ) -> Result<(&'a VerifiedState, project_crypto::Content, usize)> {
+    ) -> Result<(&VerifiedState, project_crypto::Content, usize)> {
         let bytes = identity::pins::decode(&item.body, limit)?;
         let content: project_crypto::Content = serde_json::from_slice(&bytes)?;
         if content.project_id != project
@@ -29,7 +22,7 @@ impl BackendClient {
         {
             return Err(invalid("Project content has inconsistent identity."));
         }
-        let state = cached
+        let state = self
             .states
             .get(&content.key_version)
             .ok_or_else(|| invalid("Project content keys are missing."))?;
@@ -50,20 +43,17 @@ impl BackendClient {
         Ok((state, content, bytes.len()))
     }
 
-    pub(super) fn read_project_payload(
-        cached: &CachedProject,
-        project: Uuid,
-        item: &Item,
-        limit: usize,
-    ) -> Result<Payload> {
-        let (_, content, len) = Self::verify_project_content(cached, project, item, limit)?;
-        let key = cached
+    pub(super) fn payload(&self, project: Uuid, item: &Item, limit: usize) -> Result<Payload> {
+        let (_, content, len) = self.verify(project, item, limit)?;
+        let key = self
             .keys
             .get(&content.epoch)
             .ok_or(Error::ProjectKeysPending)?;
         Ok(serde_json::from_slice(&content.decrypt(key, len)?)?)
     }
+}
 
+impl BackendClient {
     pub(super) async fn read_page(
         &self,
         credentials: &Credentials,

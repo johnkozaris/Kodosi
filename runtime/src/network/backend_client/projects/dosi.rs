@@ -7,6 +7,7 @@ use super::{
 use crate::dosi::{DosiEntry, DosiFile, DosiLog, DosiRecord, PerFile, SharedText};
 #[cfg(feature = "host")]
 use crate::dosi::{WorkspaceResult, WorkspaceWrite};
+use crate::protocol::{DOSI_MESSAGE_BYTES, PROJECT_ITEM_BYTES};
 
 pub(super) const RECORDS: &str = "network/dosi-records.json";
 
@@ -63,15 +64,10 @@ impl ProjectCache {
         let cached = self.projects.get(&project).ok_or(Error::Stale)?;
         if !self.dosi_devices(project).contains(&known.device_id) {
             // A recovered account can verify an old version without having its history key.
-            BackendClient::verify_project_content(
-                cached,
-                project,
-                known,
-                crate::protocol::PROJECT_ITEM_BYTES,
-            )?;
+            cached.verify(project, known, PROJECT_ITEM_BYTES)?;
             return Ok(None);
         }
-        let content = BackendClient::project_payload(cached, project, known)?;
+        let content = cached.payload(project, known, PROJECT_ITEM_BYTES)?;
         let (_, text) = DosiFile::read(content)
             .filter(|(file, _)| *file == write.edit.file)
             .ok_or(Error::Stale)?;
@@ -91,9 +87,9 @@ impl ProjectCache {
                 continue;
             }
             let limit = if item.kind == "message" {
-                crate::protocol::DOSI_MESSAGE_BYTES
+                DOSI_MESSAGE_BYTES
             } else {
-                crate::protocol::PROJECT_ITEM_BYTES
+                PROJECT_ITEM_BYTES
             };
             match cached.synced_payload(project, item, limit)? {
                 Some(Payload::Dosi { record }) if item.kind == "message" => {

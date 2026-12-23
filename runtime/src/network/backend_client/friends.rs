@@ -2,7 +2,7 @@ use serde::Deserialize;
 
 use super::{
     BTreeSet, BackendClient, Credentials, Error, EventBody, IdentityBundle, Method, Result, Uuid,
-    VerifiedIdentity, invalid, json, path_segment, untrusted,
+    json, path_segment,
 };
 use crate::hex::hex;
 use crate::identity::{
@@ -98,14 +98,9 @@ impl BackendClient {
         {
             return Err(broken());
         }
-        let bundle = self.own_bundle(credentials).await?;
+        let bundle = credentials.bundle(user).await?;
         let own = self.verify_bundle(&bundle, None).await?;
-        let removed = self
-            .inner
-            .pins
-            .lock()
-            .map_err(|_| Error::Closed)?
-            .revoked(user);
+        let removed = self.pins()?.revoked(user);
         let mut chain = Chain::new(user, &own.devices, &removed);
         if let Some(kept) = kept {
             chain.anchor(kept)?;
@@ -228,7 +223,7 @@ impl BackendClient {
             return Ok(false);
         }
         let alone = {
-            let pins = self.inner.pins.lock().map_err(|_| Error::Closed)?;
+            let pins = self.pins()?;
             pins.devices(&credentials.user_id)
                 .all(|device| *device == credentials.keys.device_id || is_recovery_device(device))
         };
@@ -242,44 +237,8 @@ impl BackendClient {
         self.inner.config.data_root.join("network/relist-friends")
     }
 
-    async fn friend_bundle(
-        &self,
-        credentials: &Credentials,
-        user_id: &str,
-    ) -> Result<IdentityBundle> {
-        credentials.account.state().identities.remove(user_id);
-        self.tagged_friend_bundle(credentials, user_id, None)
-            .await?
-            .map(|(bundle, _)| bundle)
-            .ok_or_else(|| invalid("The server sent no device identity."))
-    }
-
-    async fn tagged_friend_bundle(
-        &self,
-        credentials: &Credentials,
-        user_id: &str,
-        known: Option<&str>,
-    ) -> Result<Option<(IdentityBundle, String)>> {
-        let fresh: Option<(IdentityBundle, String)> = credentials
-            .device()
-            .changed(
-                &format!("api/users/{}/identity", path_segment(user_id)?),
-                known,
-            )
-            .await?;
-        credentials.check()?;
-        if fresh
-            .as_ref()
-            .is_some_and(|(bundle, _)| bundle.user_id != user_id)
-        {
-            return Err(untrusted(
-                "Returned device identity belongs to another account.",
-            ));
-        }
-        Ok(fresh)
-    }
-
-    async fn recorded_root(
+    /// The identity that this person's list of friends has for a friend, unless it was replaced.
+    pub(super) async fn recorded_root(
         &self,
         credentials: &Credentials,
         user_id: &str,
@@ -292,52 +251,31 @@ impl BackendClient {
             .and_then(|list| list.friends.get(user_id).and_then(Friend::root)))
     }
 
-    pub(super) async fn friend_identity(
+    /// The identity that this person trusts for a friend. The first one that this device sees of a
+    /// friend is fixed for all devices of this person.
+    pub(super) async fn friend_root(
         &self,
         credentials: &Credentials,
         user_id: &str,
-    ) -> Result<VerifiedIdentity> {
-        let recorded = self.recorded_root(credentials, user_id).await?;
-        let kept = credentials
-            .account
-            .kept_identity(user_id)
-            .filter(|kept| recorded == Some(kept.identity.root));
-        let fresh = self
-            .tagged_friend_bundle(
-                credentials,
-                user_id,
-                kept.as_ref().map(|kept| kept.tag.as_str()),
-            )
-            .await?;
-        let (bundle, tag) = match (fresh, kept) {
-            (None, Some(kept)) => {
-                credentials
-                    .account
-                    .keep_identity(user_id, &kept.identity, kept.tag);
-                return self.without_blocked_devices(user_id, kept.identity).await;
-            }
-            (None, None) => return Err(invalid("The server sent no device identity.")),
-            (Some(fresh), _) => fresh,
-        };
-        let root = self.friend_root(credentials, user_id, &bundle).await?;
-        if bundle.root()? != root {
-            let mut state = credentials.account.state();
-            state.identities.remove(user_id);
-            let newly = state.changed_friends.insert(user_id.to_owned());
-            drop(state);
-            if newly {
-                self.inner.friends_changed.notify_one();
-            }
-            return Err(Error::Trust(text!(
-                "This friend has a new identity. Trust it in Friends before you share or connect."
-            )));
+        bundle: &IdentityBundle,
+    ) -> Result<Root> {
+        let root = self.fixed_root(credentials, user_id, bundle).await?;
+        if bundle.root()? == root {
+            return Ok(root);
         }
-        let verified = self.verify_bundle(&bundle, Some(root)).await?;
-        credentials.account.keep_identity(user_id, &verified, tag);
-        self.without_blocked_devices(user_id, verified).await
+        let mut state = credentials.account.state();
+        state.identities.remove(user_id);
+        let newly = state.changed_friends.insert(user_id.to_owned());
+        drop(state);
+        if newly {
+            self.inner.friends_changed.notify_one();
+        }
+        Err(Error::Trust(text!(
+            "This friend has a new identity. Trust it in Friends before you share or connect."
+        )))
     }
 
-    async fn friend_root(
+    async fn fixed_root(
         &self,
         credentials: &Credentials,
         user_id: &str,
@@ -355,12 +293,7 @@ impl BackendClient {
         if let Some(root) = friend.root() {
             return Ok(root);
         }
-        let pinned = self
-            .inner
-            .pins
-            .lock()
-            .map_err(|_| Error::Closed)?
-            .root(user_id);
+        let pinned = self.pins()?.root(user_id);
         let root = match pinned {
             Some(root) => root,
             None => bundle.root()?,
@@ -467,7 +400,7 @@ impl BackendClient {
         let blocked = credentials.device().get("api/friends/blocked").await?;
         let (list, _) = self.sync_friends(&credentials).await?;
         let unfixed = {
-            let pins = self.inner.pins.lock().map_err(|_| Error::Closed)?;
+            let pins = self.pins()?;
             friends
                 .iter()
                 .filter_map(|friend| {
@@ -479,7 +412,7 @@ impl BackendClient {
                 .collect::<Vec<_>>()
         };
         for user in &unfixed {
-            match self.friend_identity(&credentials, user).await {
+            match self.fetch_identity(&credentials, user).await {
                 Ok(_) => {
                     credentials.account.state().changed_friends.remove(user);
                 }
@@ -491,7 +424,7 @@ impl BackendClient {
             .await?
             .unwrap_or_else(|| FriendList::new(&credentials.user_id));
         let replaced = {
-            let pins = self.inner.pins.lock().map_err(|_| Error::Closed)?;
+            let pins = self.pins()?;
             friends
                 .iter()
                 .filter_map(|friend| {

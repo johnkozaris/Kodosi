@@ -66,24 +66,13 @@ impl BackendClient {
         Ok(serde_json::from_value(detail["members"].clone())?)
     }
 
-    async fn member_bundle(&self, credentials: &Credentials, user: &str) -> Result<IdentityBundle> {
-        let bundle: IdentityBundle = credentials
-            .device()
-            .get(&format!("api/users/{user}/identity"))
-            .await?;
-        if bundle.user_id != user {
-            return Err(invalid("The project identity belongs to another user."));
-        }
-        Ok(bundle)
-    }
-
     pub(super) async fn trusted_member(
         &self,
         credentials: &Credentials,
         user: &str,
     ) -> Result<(IdentityBundle, VerifiedIdentity)> {
-        let trusted = self.fetch_identity_with(credentials, user).await?.root;
-        let bundle = self.member_bundle(credentials, user).await?;
+        let trusted = self.fetch_identity(credentials, user).await?.root;
+        let bundle = credentials.bundle(user).await?;
         let identity = self.verify_bundle(&bundle, Some(trusted)).await?;
         Ok((bundle, identity))
     }
@@ -103,7 +92,7 @@ impl BackendClient {
         for (user, known) in &previous.state.members {
             let current = match lookups.bundles.get(user) {
                 Some(current) => Ok(current.clone()),
-                None => self.member_bundle(credentials, user).await,
+                None => credentials.bundle(user).await,
             };
             let current = match current {
                 Ok(current) => {
@@ -237,7 +226,7 @@ impl BackendClient {
             .ok_or_else(|| Error::Text(text!("This person is no longer in the project.")))?
             .root()?;
         if user != credentials.user_id {
-            let friend = self.fetch_identity_with(credentials, user).await?;
+            let friend = self.fetch_identity(credentials, user).await?;
             if friend.root != anchor {
                 return Err(Error::Trust(text!(
                     "This friend has a new identity. Trust it in Friends before you share or connect."
@@ -245,7 +234,7 @@ impl BackendClient {
             }
             return Ok(friend);
         }
-        let bundle = self.member_bundle(credentials, user).await?;
+        let bundle = credentials.bundle(user).await?;
         self.verify_bundle(&bundle, Some(anchor)).await
     }
 }
