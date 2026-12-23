@@ -19,7 +19,7 @@ Item {
     /// The found row is there. A part of it that opens now can still ask for the middle.
     property bool locating: false
     readonly property string foundPart: findBar.matchTarget
-    property alias list: list
+    property alias list: rows
 
     signal draftWritten(string words)
     signal findEnded()
@@ -28,31 +28,31 @@ Item {
         findBar.find();
     }
     function toEnd(): void {
-        list.toEnd();
+        rows.toEnd();
     }
     function open(where: var): void {
         menu.discard();
         if (findBar.visible)
             findBar.close();
-        list.open(where);
+        rows.open(where);
     }
     function showFound(): void {
         if (!findBar.visible || findBar.matchRow < 0)
             return;
-        list.forceLayout();
-        list.positionViewAtIndex(findBar.matchRow, ListView.Center);
+        rows.forceLayout();
+        rows.positionViewAtIndex(findBar.matchRow, ListView.Center);
         locating = true;
     }
     function centre(part: Item): void {
         if (!locating)
             return;
         locating = false;
-        if (list.moving)
+        if (rows.moving)
             return;
-        list.forceLayout();
-        const top = part.mapToItem(list.contentItem, 0, 0).y;
-        const margin = Math.max(8, (list.height - part.height) / 2);
-        list.contentY = Math.max(list.originY, Math.min(top - margin, list.lowest));
+        rows.forceLayout();
+        const top = part.mapToItem(rows.contentItem, 0, 0).y;
+        const margin = Math.max(8, (rows.height - part.height) / 2);
+        rows.contentY = Math.max(rows.originY, Math.min(top - margin, rows.lowest));
     }
 
     Accessible.role: Accessible.List
@@ -69,15 +69,15 @@ Item {
         hitsOf: root.hitsOf
         onClosed: {
             // What the search showed last is what someone reads now.
-            if (!list.following)
-                list.note();
+            if (!rows.following)
+                rows.note();
             root.findEnded();
         }
         onCurrentHitChanged: {
             root.locating = false;
             if (!currentHit)
                 return;
-            list.hold();
+            rows.hold();
             root.reveal(root.thread.value(currentHit.row), currentHit.target);
             Qt.callLater(root.showFound);
         }
@@ -91,7 +91,7 @@ Item {
         onFindRequested: root.find()
     }
     ChatList {
-        id: list
+        id: rows
 
         anchors.fill: parent
         anchors.topMargin: findBar.visible ? findBar.height + 4 : 0
@@ -101,8 +101,8 @@ Item {
         onMenuRequested: (row, words, x, y) => menu.showFor(row, words, x, y)
     }
     LatestKey {
-        shown: !list.following && !list.atYEnd
+        shown: !rows.following && !rows.atYEnd
         terminalLook: root.keyLook
-        onClicked: list.toEnd()
+        onClicked: rows.toEnd()
     }
 }
