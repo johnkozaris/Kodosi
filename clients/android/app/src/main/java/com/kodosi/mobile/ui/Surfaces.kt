@@ -2,12 +2,24 @@ package com.kodosi.mobile.ui
 
 import android.graphics.Bitmap
 import android.graphics.Matrix
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -21,10 +33,16 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import com.kodosi.mobile.R
 
 enum class Elevation { RESTING, LIFTED, FLOATING }
 
@@ -209,4 +227,74 @@ private val groundGrain by lazy {
         0xFF000000.toInt() or (value shl 16) or (value shl 8) or value
     }
     Bitmap.createBitmap(pixels, 128, 128, Bitmap.Config.ARGB_8888).asImageBitmap()
+}
+
+@Composable
+fun KodosiCard(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
+    radius: Dp = Radius.lg,
+    content: @Composable () -> Unit
+) {
+    val colors = KodosiTheme.colors
+    val shape = RoundedCornerShape(radius)
+    val touch = rememberTouch()
+    val lifted = onClick != null && touch.lit
+    val rise by animateFloatAsState(if (lifted && !colors.paper) -1f else 0f, snappy(), label = "card lift")
+    Box(
+        modifier.graphicsLayer { translationY = rise * density }.sinking(touch.pressed, to = 0.98f).raised(
+            colors,
+            shape,
+            fill = when {
+                touch.pressed && colors.paper -> colors.well
+                lifted -> colors.lifted
+                else -> colors.raised
+            },
+            elevation = if (lifted) Elevation.LIFTED else Elevation.RESTING
+        ).ring(touch.focused, shape).clip(shape).then(
+            if (onClick == null) {
+                Modifier
+            } else {
+                Modifier.combinedClickable(
+                    touch.source,
+                    null,
+                    role = Role.Button,
+                    onLongClick = onLongClick,
+                    onClick = onClick
+                )
+            }
+        )
+    ) { content() }
+}
+
+@Composable
+fun UnreadMarkCard(
+    unread: Boolean,
+    markUnread: ((unread: Boolean) -> Unit)?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    radius: Dp = Radius.lg,
+    content: @Composable () -> Unit
+) {
+    if (markUnread == null) {
+        KodosiCard(modifier, onClick, radius = radius, content = content)
+        return
+    }
+    var marking by remember { mutableStateOf(false) }
+    val label = stringResource(if (unread) R.string.mark_read else R.string.mark_unread)
+    val mark = { markUnread(!unread) }
+    KodosiCard(
+        modifier.semantics {
+            customActions = listOf(spokenAction(label, mark))
+        },
+        onClick,
+        onLongClick = { marking = true },
+        radius = radius
+    ) {
+        content()
+        KodosiMenu(marking, { marking = false }) {
+            Item(label, choose = mark)
+        }
+    }
 }

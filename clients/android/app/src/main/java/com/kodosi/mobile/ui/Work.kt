@@ -14,7 +14,43 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.kodosi.mobile.R
 import com.kodosi.mobile.runtime.failureOf
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
+
+/** Something that a person waits for: one at a time, with what went wrong. */
+@Stable
+class Work internal constructor(private val scope: CoroutineScope, private val didNotWork: String) {
+    var busy by mutableStateOf(false)
+        private set
+    var failure by mutableStateOf<String?>(null)
+        private set
+
+    fun forgetFailure() {
+        failure = null
+    }
+
+    /** The first step runs at once, so what it sends is what the person saw when they asked. */
+    fun start(steps: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        failure = null
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                failure = failureOf(didNotWork) { steps() }
+            } finally {
+                busy = false
+            }
+        }
+    }
+}
+
+@Composable
+fun rememberWork(): Work {
+    val scope = rememberCoroutineScope()
+    val didNotWork = stringResource(R.string.did_not_work)
+    return remember { Work(scope, didNotWork) }
+}
 
 /** Something that a page fetches: when it opens, for every new key, and again when a person asks. */
 @Stable
