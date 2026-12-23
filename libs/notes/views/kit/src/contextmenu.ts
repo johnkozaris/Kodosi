@@ -1,4 +1,4 @@
-import { button, composingKey, type IconName, icon, make, moveFocus } from "./dom";
+import { composingKey, type IconName, make, menuKey, moveFocus } from "./dom";
 import { type ShareTarget, targetSection } from "./share";
 
 export interface ContextAction {
@@ -54,6 +54,14 @@ export class ContextMenu {
     this.root.setAttribute("role", "menu");
     this.root.addEventListener("contextmenu", (e) => e.preventDefault());
     this.root.addEventListener("mousedown", (e) => e.preventDefault());
+    // Before the key does its work, so that a menu that this opens stays.
+    this.root.addEventListener(
+      "click",
+      ({ target }) => {
+        if (target instanceof Element && target.closest("button")) this.hide();
+      },
+      true,
+    );
     document.addEventListener("pointerdown", this.onOutside, true);
     document.addEventListener("keydown", this.onKey, true);
     addEventListener("blur", this.onClose);
@@ -71,29 +79,12 @@ export class ContextMenu {
     }
     const parts: HTMLElement[] = [];
 
-    if (req.targets) {
-      parts.push(
-        targetSection(req.heading, req.targets, (target, immediate) => {
-          this.hide();
-          req.onSend(target, immediate);
-        }),
-      );
-      if (req.actions.length > 0) parts.push(make("hr", "rule"));
-    }
-
-    if (req.actions.length > 0) {
-      const actSec = make("div", "pop-section");
-      for (const act of req.actions) {
-        const btn = button(`share-action ${act.danger ? "danger" : ""}`.trim());
-        btn.append(icon(act.icon), make("span", "", act.label));
-        btn.addEventListener("click", () => {
-          this.hide();
-          act.run();
-        });
-        actSec.append(btn);
-      }
-      parts.push(actSec);
-    }
+    if (req.targets)
+      parts.push(targetSection(req.heading, req.targets, req.onSend), make("hr", "rule"));
+    const actions = make("div", "pop-section");
+    for (const { icon, label, danger, run } of req.actions)
+      actions.append(menuKey(icon, label, run, danger ? "danger" : ""));
+    parts.push(actions);
 
     this.source?.setAttribute("aria-expanded", "false");
     this.source = req.source;

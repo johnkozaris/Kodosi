@@ -33,7 +33,7 @@ key=$(shasum -a 256 \
 if [[ $profile == dist || ! -f $stamp || $(<"$stamp") != "$key" ]]; then
     python3 "$kodosi_root/scripts/release/generate-rust-license-inventory.py" \
         --manifest "$kodosi_root/runtime/Cargo.toml" --target aarch64-linux-android \
-        --no-default-features --features kodosi-ffi-c/talk \
+        --no-default-features --features kodosi-ffi-c/phone \
         --output-dir "$out"
     printf '%s\n' "$key" > "$stamp"
 fi

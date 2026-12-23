@@ -97,7 +97,7 @@ class BrowserFeed(pipes: VideoPipes, session: String, scope: CoroutineScope, dec
         val selection = window.value?.selection ?: return@execute
         if (!watching) return@execute
         val listener = ++nextListener
-        sound.value = BrowserSound.listen(listener, work, context) {
+        sound.value = BrowserSound(context, listener, work) {
             execute { if (sound.value?.stream == listener) mute() }
         }
         post(fields("type" to "listen", "selection" to selection, "stream" to listener.toUInt().toLong()))

@@ -8,6 +8,7 @@ import com.kodosi.mobile.runtime.SentCommands
 import com.kodosi.mobile.runtime.answer
 import com.kodosi.mobile.runtime.event
 import com.kodosi.mobile.runtime.flag
+import com.kodosi.mobile.runtime.refusal
 import com.kodosi.mobile.runtime.string
 import com.kodosi.mobile.runtime.testChatStore
 import java.util.Base64
@@ -129,7 +130,9 @@ class ChatFrameTest {
                 """{"snapshot":{"destination":"$destination","revision":1,"state":"asking","facts":{},
                     "items":[{"id":"a","at":1,"body":{"kind":"text","text":"Hi","live":true}}],"asks":[
                     {"id":"form","body":{"kind":"question","questions":[
-                        {"question":"$title","options":[]},{"question":"Route","optional":true,"options":[{"label":"Rail"}]}
+                        {"question":"$title","options":[]},{
+                            "question":"Route","optional":true,"options":[{"label":"Rail"}]
+                        }
                     ]}}
                 ]}}""".encodeToByteArray()
             )
@@ -186,26 +189,6 @@ class ChatFrameTest {
     }
 
     @Test
-    fun closingBeforeTheFirstSnapshotOffersOneRetryWithoutLosingTheDraft() = runTest {
-        val sent = SentCommands()
-        val store = testChatStore(sent.sink, backgroundScope)
-        val chat = store.chat("session")
-        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { chat.watch() }
-        val old = sent.last("document.open").string("pipe")
-        chat.draft.words.setTextAndPlaceCursorAtEnd("keep this")
-        store.links.receive(event("document.closed", """"pipe":"$old""""))
-        assertTrue(chat.view.value.canReopen)
-        chat.reopen()
-        chat.reopen()
-        val current = sent.last("document.open").string("pipe")
-        sent.reply("document.open")
-        store.links.receive(event("document.closed", """"pipe":"$old""""))
-        assertTrue(current != old && !chat.view.value.canReopen)
-        assertEquals(2, sent.types.count { it == "document.open" })
-        assertEquals("keep this", chat.draft.words.text.toString())
-    }
-
-    @Test
     fun aSendKeepsTheConversationAtSubmitEvenIfThePipeResetsBeforeDispatch() = runTest {
         val sent = SentCommands()
         val chat = openChat(sent)
@@ -225,7 +208,7 @@ class ChatFrameTest {
         assertEquals(first, request.string("destination"))
         val requestId = request.string("requestId")
         sent.sink.receive(
-            answer("chat.error", requestId, "chat.send", """"message":"Conversation changed","cause":"notSent"""")
+            refusal(requestId, "chat.send", "Conversation changed", "notSent")
         )
         testScheduler.runCurrent()
         assertEquals("First", chat.draft.words.text.toString())
@@ -635,55 +618,13 @@ class ChatFrameTest {
     }
 
     @Test
-    fun reconnectKeepsTheLiveRowButAReplacementConversationCannotRewriteIt() = runTest {
-        val chat = testChatStore(SentCommands().sink, backgroundScope).chat("session")
-        fun show(destination: String, words: String) {
-            chat.receive(
-                """{"snapshot":{"destination":"$destination","revision":1,"state":"working","facts":{},"items":[
-                    {"id":"a","at":1,"body":{"kind":"text","text":"$words","live":true}}
-                ]}}""".encodeToByteArray()
-            )
-        }
-        chat.draft.words.setTextAndPlaceCursorAtEnd("Keep my words")
-        show("one", "Here")
-        val old = checkNotNull(chat.writing("a"))
-        show("one", "Here again")
-        assertTrue(chat.writing("a") === old)
-        show("two", "Elsewhere")
-        assertEquals("Here again", old.text)
-        assertEquals("Elsewhere", chat.writing("a")?.text)
-        assertEquals("Keep my words", chat.draft.words.text.toString())
-    }
-
-    @Test
-    fun helpersCanOutliveTheTurnAndLeaveWhenTheConversationChanges() = runTest {
-        val chat = testChatStore(SentCommands().sink, backgroundScope).chat("session")
-        chat.receive(
-            """{"snapshot":{"destination":"01927cb7-97ae-727d-a720-751ee686bbc3","revision":1,"state":"idle","facts":{},"items":[],
-                "helpers":[{"id":"child:a","name":"check","task":"small","steps":0,"said":""}]}}""".encodeToByteArray()
-        )
-        assertEquals(listOf("check"), chat.view.value.helpers.map { it.name })
-        chat.receive(
-            """{"update":{"revision":2,"changes":[{"change":"helpers","helpers":[
-                {"id":"child:b","name":"review","task":"large","steps":1,"said":"Ready"}
-            ]}]}}""".encodeToByteArray()
-        )
-        assertEquals(listOf("Ready"), chat.view.value.helpers.map { it.said })
-        chat.receive(
-            """{"update":{"revision":3,"changes":[
-                {"change":"reset","destination":"01927cb7-97ae-727d-a720-751ee686bbc4"}
-            ]}}""".encodeToByteArray()
-        )
-        assertTrue(chat.view.value.helpers.isEmpty())
-    }
-
-    @Test
     fun commandPreviewAndPlanGrowIndependentlyWithoutSplittingEmoji() {
         val snapshot = RuntimeJson.decodeFromString<ChatFrame>(
             """{"snapshot":{"destination":"01927cb7-97ae-727d-a720-751ee686bbc3","revision":1,"state":"working","facts":{},"items":[
                 {"id":"c","at":1,"body":{"kind":"tool","tool":{"name":"shell","kind":"command","state":"running",
                  "detail":{"kind":"command","command":"list","output":"🙂a middle","background":true}}}},
-                {"id":"p","at":2,"body":{"kind":"tool","tool":{"name":"plan","kind":"plan","state":"running","detail":{"kind":"plan","text":"α"}}}}
+                {"id":"p","at":2,"body":{"kind":"tool","tool":{"name":"plan","kind":"plan","state":"running",
+                 "detail":{"kind":"plan","text":"α"}}}}
             ]}}"""
         ).snapshot!!
         val update = RuntimeJson.decodeFromString<ChatFrame>(
@@ -695,34 +636,6 @@ class ChatFrameTest {
         val tools = requireNotNull(snapshot.applying(update)).items.map { (it.body as ChatBody.Tool).tool.detail }
         assertEquals(ChatToolDetail.Command("list", "🙂a\n…\n🧑β", background = true), tools[0])
         assertEquals(ChatToolDetail.Plan("αβ"), tools[1])
-    }
-
-    @Test
-    fun earlierMessagesDoNotRestartTheStreamingReply() = runTest {
-        val chat = testChatStore(SentCommands().sink, backgroundScope).chat("session")
-        chat.receive(
-            """{"snapshot":{"destination":"one","revision":1,"state":"working","facts":{},"items":[
-                {"id":"b","at":2,"body":{"kind":"text","text":"Here","live":true}}
-            ]}}""".encodeToByteArray()
-        )
-        val writing = checkNotNull(chat.writing("b"))
-        chat.receive(
-            """{"update":{"revision":2,"changes":[
-                {"change":"insert","index":0,"items":[{"id":"a","at":1,"body":{"kind":"text","text":"Checking."}}]},
-                {"change":"text","id":"b","text":" again"}
-            ]}}""".encodeToByteArray()
-        )
-        assertEquals(listOf("a", "b"), chat.view.value.chat?.items?.map { it.id })
-        assertTrue(chat.writing("b") === writing)
-        assertEquals("Here again", writing.text)
-        chat.receive(
-            """{"update":{"revision":3,"changes":[
-                {"change":"insert","index":4,"items":[]},
-                {"change":"text","id":"b","text":" wrong"}
-            ]}}""".encodeToByteArray()
-        )
-        assertTrue(!chat.view.value.linked)
-        assertEquals("Here again", writing.text)
     }
 
     @Test
@@ -746,28 +659,5 @@ class ChatFrameTest {
         val rows = checkNotNull(chat.view.value.chat).rows
         assertEquals(TurnEnd.STOPPED, rows.last().end?.how)
         assertTrue(rows.any { it.work?.failed == 1 })
-    }
-
-    @Test
-    fun interleavedDeltasKeepReasoningSeparateFromAnswers() {
-        val snapshot = RuntimeJson.decodeFromString<ChatFrame>(
-            """{"snapshot":{"destination":"01927cb7-97ae-727d-a720-751ee686bbc3","revision":1,"state":"working","facts":{},"items":[
-                {"id":"r","at":1,"body":{"kind":"reasoning","text":"One","live":true}},
-                {"id":"f","at":2,"body":{"kind":"canvasFile","key":"/shown/report.md","name":"report.md"}},
-                {"id":"a","at":3,"body":{"kind":"text","text":"An","live":true}},
-                {"id":"s","at":4,"body":{"kind":"sources","sources":[{"label":"Docs","url":"https://example.org/"}]}}
-            ]}}"""
-        ).snapshot!!
-        val update = RuntimeJson.decodeFromString<ChatFrame>(
-            """{"update":{"revision":2,"changes":[
-                {"change":"text","id":"r","text":" thought"},{"change":"text","id":"a","text":" answer"},
-                {"change":"state","state":"idle"}
-            ]}}"""
-        ).update!!
-        val bodies = requireNotNull(snapshot.applying(update)).items.associate { it.id to it.body }
-        assertEquals("One thought", (bodies["r"] as ChatBody.Reasoning).text)
-        assertEquals("An answer", (bodies["a"] as ChatBody.Text).text)
-        assertEquals("/shown/report.md", (bodies["f"] as ChatBody.CanvasFile).key)
-        assertEquals("https://example.org/", (bodies["s"] as ChatBody.Sources).sources.single().url)
     }
 }

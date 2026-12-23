@@ -6,7 +6,7 @@ use tokio::{
     process::{ChildStdin, ChildStdout},
 };
 
-use super::{Agent, Runner};
+use super::{Agent, Runner, shell::quiet_command};
 
 const END_GRACE: Duration = Duration::from_secs(2);
 const MAX_MESSAGE: usize = 1024 * 1024;
@@ -95,37 +95,33 @@ impl<R: tokio::io::AsyncRead + Unpin> Lines<R> {
     }
 }
 
+/// A program of an agent that says something over its pipes.
 pub(super) struct Process {
+    agent: Agent,
     helper: kodosi_os::process::Helper,
     input: Option<ChildStdin>,
     output: Lines<ChildStdout>,
+    asked: u64,
 }
 
 impl Process {
+    /// Without `asked`, the program says what it has to say by itself.
     pub(super) fn start(
         agent: Agent,
         runner: &Runner,
         home: &Path,
         arguments: &[&str],
+        asked: bool,
     ) -> Result<Self, String> {
-        let mut command = tokio::process::Command::new(&runner.program);
+        let mut command = quiet_command(&runner.program, runner.path.as_deref());
         command
             .args(arguments)
             .current_dir(home)
-            .env("NO_COLOR", "1")
-            .env("TERM", "dumb")
-            .env("COPILOT_AUTO_UPDATE", "false")
-            .stdin(if agent == Agent::Claude {
-                Stdio::null()
-            } else {
-                Stdio::piped()
-            })
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null());
-        if let Some(path) = &runner.path {
-            command.env("PATH", path);
+            .env("COPILOT_AUTO_UPDATE", "false");
+        if asked {
+            command.stdin(Stdio::piped());
         }
-        if let Some((_, variable)) = agent.home() {
+        if let Some((_, variable)) = agent.known().home {
             command.env_remove(variable);
         }
         for (name, value) in &runner.variables {
@@ -133,15 +129,14 @@ impl Process {
         }
         let mut helper = kodosi_os::process::spawn_helper(&mut command)
             .map_err(|error| format!("{} did not start: {error}", agent.label()))?;
-        let output = helper
-            .child
-            .stdout
-            .take()
-            .ok_or_else(|| format!("{} gave no output.", agent.label()))?;
+        let output = helper.child.stdout.take();
+        let output = output.ok_or_else(|| format!("{} gave no output.", agent.label()))?;
         Ok(Self {
+            agent,
             input: helper.child.stdin.take(),
             helper,
             output: Lines::new(output, MAX_MESSAGE),
+            asked: 0,
         })
     }
 
@@ -150,88 +145,71 @@ impl Process {
         drop(tokio::time::timeout(END_GRACE, self.helper.wait()).await);
     }
 
-    pub(super) async fn request(
-        &mut self,
-        agent: Agent,
-        id: u64,
-        method: &str,
-    ) -> Result<Value, String> {
-        self.request_with(agent, id, method, json!({})).await
-    }
-
-    pub(super) async fn request_with(
-        &mut self,
-        agent: Agent,
-        id: u64,
-        method: &str,
-        params: Value,
-    ) -> Result<Value, String> {
-        let body =
-            json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}).to_string();
-        self.send(encode_frame(&body).as_bytes()).await?;
+    pub(super) async fn request(&mut self, method: &str, params: Value) -> Result<Value, String> {
+        self.asked += 1;
+        let id = self.asked;
+        let body = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+        self.send(&encode_frame(&body.to_string())).await?;
         loop {
             let frame = read_frame(&mut self.output.reader, MAX_MESSAGE)
                 .await
                 .map_err(|error| error.to_string())?
-                .ok_or_else(|| ended(agent))?;
+                .ok_or_else(|| self.ended())?;
             let message = serde_json::from_str(&frame).map_err(|error| error.to_string())?;
-            if let Some(result) = answer(&message, id)? {
-                return Ok(result);
+            if let Some(answer) = answer(message, id) {
+                return answer;
             }
         }
     }
 
-    pub(super) async fn line_answer(&mut self, agent: Agent, id: u64) -> Result<Value, String> {
+    pub(super) async fn line_answer(&mut self, id: u64) -> Result<Value, String> {
         loop {
-            let message = self.line().await.ok_or_else(|| ended(agent))?;
-            if let Some(result) = answer(&message, id)? {
-                return Ok(result);
+            if let Some(answer) = answer(self.line().await?, id) {
+                return answer;
             }
         }
     }
 
-    pub(super) async fn line(&mut self) -> Option<Value> {
-        loop {
-            let line = self.output.next().await?;
+    pub(super) async fn line(&mut self) -> Result<Value, String> {
+        while let Some(line) = self.output.next().await {
             if let Ok(message) = serde_json::from_slice(&line) {
-                return Some(message);
+                return Ok(message);
             }
         }
+        Err(self.ended())
     }
 
     pub(super) async fn send_line(&mut self, message: &Value) -> Result<(), String> {
-        self.send(format!("{message}\n").as_bytes()).await
+        self.send(&format!("{message}\n")).await
     }
 
-    async fn send(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let input = self
-            .input
-            .as_mut()
-            .ok_or_else(|| "The agent takes no input.".to_owned())?;
-        input
-            .write_all(bytes)
-            .await
-            .map_err(|error| error.to_string())?;
-        input.flush().await.map_err(|error| error.to_string())
+    async fn send(&mut self, text: &str) -> Result<(), String> {
+        let input = self.input.as_mut().ok_or("The agent takes no input.")?;
+        let sent = async {
+            input.write_all(text.as_bytes()).await?;
+            input.flush().await
+        };
+        sent.await.map_err(|error: io::Error| error.to_string())
+    }
+
+    fn ended(&self) -> String {
+        format!("{} ended without an answer.", self.agent.label())
     }
 }
 
-pub(super) fn ended(agent: Agent) -> String {
-    format!("{} ended without an answer.", agent.label())
-}
-
-fn answer(message: &Value, id: u64) -> Result<Option<Value>, String> {
-    if message.get("method").is_some() || message.get("id").and_then(Value::as_u64) != Some(id) {
-        return Ok(None);
+fn answer(mut message: Value, id: u64) -> Option<Result<Value, String>> {
+    if message.get("method").is_some() || message["id"] != id {
+        return None;
     }
-    if let Some(error) = message.get("error") {
-        return Err(error
-            .get("message")
-            .and_then(Value::as_str)
-            .unwrap_or("The agent refused the request.")
-            .to_owned());
-    }
-    Ok(Some(message.get("result").cloned().unwrap_or_default()))
+    Some(match message.get("error") {
+        Some(error) => {
+            let reason = error["message"].as_str();
+            Err(reason
+                .unwrap_or("The agent refused the request.")
+                .to_owned())
+        }
+        None => Ok(message["result"].take()),
+    })
 }
 
 #[cfg(test)]

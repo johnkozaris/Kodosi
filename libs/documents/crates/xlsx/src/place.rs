@@ -1,7 +1,7 @@
 use serde_json::{Value as Json, json};
 
 use crate::{
-    formula::{Shift, cell_name},
+    formula::cell_name,
     model::{Change, Model},
 };
 
@@ -16,39 +16,23 @@ pub(crate) fn map(place: &mut Json, change: &Change) {
                 map(place, inner);
             }
         }
-        Change::Rows { sheet, at, count } => {
-            shift(
-                place,
-                sheet,
-                Shift {
-                    at: *at,
-                    count: *count,
-                },
-                ["row", "endRow"],
-            );
-        }
-        Change::Columns { sheet, at, count } => {
-            shift(
-                place,
-                sheet,
-                Shift {
-                    at: *at,
-                    count: *count,
-                },
-                ["column", "endColumn"],
-            );
-        }
-        _ => {}
-    }
-}
-
-fn shift(place: &mut Json, sheet: &str, shift: Shift, keys: [&str; 2]) {
-    if place.get("sheet").and_then(Json::as_str) != Some(sheet) {
-        return;
-    }
-    for key in keys {
-        if let Some(line) = line(place, key) {
-            place[key] = json!(shift.line(line).unwrap_or(shift.at));
+        _ => {
+            let Some((sheet, shift)) = change.shift() else {
+                return;
+            };
+            if place.get("sheet").and_then(Json::as_str) != Some(sheet) {
+                return;
+            }
+            let keys = if shift.rows {
+                ["row", "endRow"]
+            } else {
+                ["column", "endColumn"]
+            };
+            for key in keys {
+                if let Some(line) = line(place, key) {
+                    place[key] = json!(shift.line(line).unwrap_or(shift.at));
+                }
+            }
         }
     }
 }

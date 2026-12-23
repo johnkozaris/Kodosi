@@ -1,7 +1,6 @@
-use std::{
-    ffi::{OsStr, OsString},
-    path::PathBuf,
-};
+//! Programs: who runs, who started them, how they start and how they end.
+
+use std::{ffi::OsStr, path::PathBuf};
 
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod helper;
@@ -16,6 +15,15 @@ use unix as imp;
 mod windows;
 #[cfg(windows)]
 use windows as imp;
+
+pub use imp::{
+    EndRequest, Group, allow_foreground, default_shell, detach, is_running, reset_signals,
+    session_environment, without_terminal,
+};
+#[cfg(unix)]
+pub use unix::{end_group, with_default_signals};
+#[cfg(windows)]
+pub use windows::closing_job;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Identity {
@@ -114,69 +122,6 @@ pub fn find_executables_in<'a>(
         .flatten()
 }
 
-pub fn default_shell() -> PathBuf {
-    imp::default_shell()
-}
-
-pub fn session_environment() -> Option<Vec<(OsString, OsString)>> {
-    imp::session_environment()
-}
-
-pub fn detach(command: &mut std::process::Command) {
-    imp::detach(command);
-}
-
-pub fn without_terminal(command: &mut std::process::Command) {
-    imp::without_terminal(command);
-}
-
-#[cfg(unix)]
-pub fn with_default_signals(command: &mut std::process::Command) {
-    imp::with_default_signals(command);
-}
-
-pub fn reset_signals() {
-    imp::reset_signals();
-}
-
-pub struct EndRequest(imp::EndRequest);
-
-impl EndRequest {
-    pub fn new() -> std::io::Result<Self> {
-        imp::EndRequest::new().map(Self)
-    }
-
-    pub async fn received(&mut self) {
-        self.0.received().await;
-    }
-}
-
-#[cfg(unix)]
-pub fn end_group(leader: u32, force: bool) {
-    imp::end_group(leader, force);
-}
-
-pub struct Group(imp::Group);
-
-impl Group {
-    pub fn of(pid: u32) -> std::io::Result<Self> {
-        imp::Group::of(pid).map(Self)
-    }
-
-    pub fn end(&self, force: bool) {
-        self.0.end(force);
-    }
-}
-
-#[cfg(windows)]
-pub fn closing_job() -> std::io::Result<std::os::windows::io::OwnedHandle> {
-    imp::closing_job()
-}
-
-pub fn is_running(pid: u32) -> bool {
-    pid != 0 && imp::is_running(pid)
-}
-
 pub fn computer_name() -> Option<String> {
     imp::computer_name()
         .map(|name| name.trim().trim_end_matches(".local").to_owned())
@@ -194,10 +139,6 @@ pub fn machine_id() -> Option<String> {
     let id = std::fs::read_to_string("/etc/machine-id").ok()?;
     let id = id.trim();
     (id.len() == 32 && id.bytes().all(|byte| byte.is_ascii_hexdigit())).then(|| id.to_owned())
-}
-
-pub fn allow_foreground(pid: u32) {
-    imp::allow_foreground(pid);
 }
 
 #[cfg(all(test, any(target_os = "macos", target_os = "linux", windows)))]

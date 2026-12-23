@@ -3,7 +3,6 @@ package com.kodosi.mobile.chat
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -50,7 +49,9 @@ import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.LocalLinkOpener
+import com.kodosi.mobile.ui.OneLine
 import com.kodosi.mobile.ui.SelectableWords
+import com.kodosi.mobile.ui.SpacedRow
 import java.net.URI
 
 @Composable
@@ -68,19 +69,14 @@ internal fun Reasoning(
     LaunchedEffect(reveal) { if (reveal) userOpen = true }
     val open = userOpen ?: live
     Column {
-        Row(
+        SpacedRow(
+            7.dp,
             Modifier.toggleable(value = open, role = Role.Button) {
                 hold()
                 userOpen = !open
-            }.heightIn(min = 48.dp),
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
-            verticalAlignment = Alignment.CenterVertically
+            }.heightIn(min = 48.dp)
         ) {
-            AppIcon(
-                AppSymbol.DISCLOSURE,
-                Modifier.size(10.dp).graphicsLayer { rotationZ = if (open) 90f else 0f },
-                tint = colors.inkFaint
-            )
+            WorkChevron(open, 10.dp)
             if (live) {
                 WorkingLabel(stringResource(R.string.thinking))
             } else {
@@ -173,25 +169,23 @@ internal fun CanvasResult(
     var expanded by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(reveal) { if (reveal && outputs.isNotEmpty()) expanded = true }
     Column {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(
+        SpacedRow(12.dp) {
+            SpacedRow(
+                7.dp,
                 Modifier.weight(1f, fill = false).heightIn(min = 48.dp)
-                    .then(if (available) Modifier.clickable(role = Role.Button, onClick = open) else Modifier),
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .then(if (available) Modifier.clickable(role = Role.Button, onClick = open) else Modifier)
             ) {
                 Image(
                     painterResource(R.drawable.kodosi_mark),
                     contentDescription = null,
                     modifier = Modifier.size(16.dp)
                 )
-                Text(
+                OneLine(
                     name,
-                    modifier = Modifier.weight(1f, fill = false),
-                    style = KodosiType.footnote,
-                    color = if (available) colors.ink else colors.inkMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.MiddleEllipsis
+                    KodosiType.footnote,
+                    if (available) colors.ink else colors.inkMuted,
+                    Modifier.weight(1f, fill = false),
+                    cut = TextOverflow.MiddleEllipsis
                 )
                 if (available) AppIcon(AppSymbol.OPEN, Modifier.size(11.dp), tint = colors.inkMuted)
             }
@@ -224,13 +218,12 @@ internal fun Sources(id: String, sources: List<ChatSource>, hold: () -> Unit = {
     var open by rememberSaveable(id) { mutableStateOf(false) }
     LaunchedEffect(reveal) { if (reveal) open = true }
     Column {
-        Row(
+        SpacedRow(
+            6.dp,
             Modifier.toggleable(value = open, role = Role.Button) {
                 hold()
                 open = !open
-            }.heightIn(min = 48.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
+            }.heightIn(min = 48.dp)
         ) {
             AppIcon(AppSymbol.WEB, Modifier.size(12.dp), tint = colors.inkFaint)
             Text(
@@ -238,11 +231,7 @@ internal fun Sources(id: String, sources: List<ChatSource>, hold: () -> Unit = {
                 style = KodosiType.footnote,
                 color = colors.inkFaint
             )
-            AppIcon(
-                AppSymbol.DISCLOSURE,
-                Modifier.size(9.dp).graphicsLayer { rotationZ = if (open) 90f else 0f },
-                tint = colors.inkFaint
-            )
+            WorkChevron(open, 9.dp)
         }
         if (open) {
             val hairline = colors.hairline
@@ -261,13 +250,11 @@ internal fun Sources(id: String, sources: List<ChatSource>, hold: () -> Unit = {
                             .heightIn(min = 44.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
+                        OneLine(
                             source.label.ifBlank { source.url },
-                            style = KodosiType.footnote,
-                            color = if (web) colors.ink else colors.inkMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
+                            KodosiType.footnote,
+                            if (web) colors.ink else colors.inkMuted,
+                            Modifier.weight(1f)
                         )
                         if (host.isNotEmpty()) {
                             Spacer(Modifier.width(8.dp))

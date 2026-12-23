@@ -42,5 +42,5 @@ for target in x86_64-unknown-linux-gnu aarch64-apple-darwin x86_64-pc-windows-ms
 done
 
 for target in aarch64-apple-ios aarch64-linux-android; do
-    inventory "$target" runtime --no-default-features --features kodosi-ffi-c/talk
+    inventory "$target" runtime --no-default-features --features kodosi-ffi-c/phone
 done

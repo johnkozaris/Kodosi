@@ -10,6 +10,7 @@ using Kodosi.Push;
 using Kodosi.Security;
 using Kodosi.Sessions;
 using Kodosi.TerminalConnections;
+using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -93,6 +94,8 @@ app.MapGet("/health/ready", async (KodosiDbContext db, ConnectionLease lease, Ca
     lease.Held && await db.Database.CanConnectAsync(ct) ? Results.Ok(ContractVersions.Report()) : Results.StatusCode(StatusCodes.Status503ServiceUnavailable))
     .DisableRateLimiting();
 var api = app.MapGroup("").AddEndpointFilter<AdmissionFilter>();
+// An endpoint that has nothing to say answers 204.
+api.AddEndpointFilter(async (context, next) => await next(context) is { } answer and not EmptyHttpResult ? answer : Results.NoContent());
 api.MapAccounts(); api.MapDevices(); api.MapFriends(); api.MapSessions(); api.MapProjects(); api.MapPush();
 app.MapTerminalConnections();
 app.Run();

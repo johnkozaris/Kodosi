@@ -1,20 +1,17 @@
-use super::{
-    Arc, CString, Gate, KODOSI_FFI_BUSY, KODOSI_FFI_DESER_FAILED, KODOSI_FFI_OK,
-    KODOSI_FFI_RUNTIME_STOPPED, KODOSI_FFI_SESSION_NOT_FOUND, KODOSI_FFI_STALE_SUBSCRIPTION,
-    MAX_SUBSCRIPTIONS, Mutex, SubscriptionState, Uuid, c_char, c_void, lock, named_id, payload,
-    text, with_instance,
-};
+//! The calls with which the app opens a view of a terminal, types into it and closes it.
 
-struct Address<'a> {
-    session: Uuid,
-    name: &'a str,
-    id: &'a str,
-}
+use super::*;
 
-unsafe fn address<'a>(session: *const c_char, subscription: *const c_char) -> Option<Address<'a>> {
-    let (session, name) = unsafe { named_id(session) }?;
-    let id = unsafe { text(subscription) }?;
-    Some(Address { session, name, id })
+/// The view that the app means, as long as it is open.
+unsafe fn view(
+    instance: &Instance,
+    session: *const c_char,
+    id: *const c_char,
+    generation: u64,
+) -> Result<(Uuid, Arc<SubscriptionState>), i32> {
+    let ((session, _), id) = unsafe { (named_id(session)?, name(id)?) };
+    let view = instance.state.subscription(session, id, generation)?;
+    Ok((session, view))
 }
 
 #[unsafe(no_mangle)]
@@ -27,34 +24,18 @@ pub unsafe extern "C" fn kodosi_terminal_input(
     bytes: *const u8,
     len: usize,
 ) -> i32 {
-    with_instance(handle, |instance| {
-        let Some(Address { session, id, .. }) = (unsafe { address(session_id, subscription_id) })
-        else {
-            return KODOSI_FFI_DESER_FAILED;
-        };
-        let Some((incarnation, _)) = (unsafe { named_id(expected_runtime_incarnation_id) }) else {
-            return KODOSI_FFI_DESER_FAILED;
-        };
-        let bytes = match unsafe { payload(bytes, len) } {
-            Ok(value) => value,
-            Err(error) => return error,
-        };
-        let Some(subscription) = instance
-            .state
-            .subscription(session, id, subscription_generation)
-        else {
-            return KODOSI_FFI_STALE_SUBSCRIPTION;
-        };
-        let guard = lock(&subscription.connected);
-        let Some(connected) = guard.as_ref() else {
-            return KODOSI_FFI_SESSION_NOT_FOUND;
-        };
-        if incarnation != connected.incarnation {
-            return KODOSI_FFI_STALE_SUBSCRIPTION;
-        }
-        let result = connected.input(&instance, session, bytes);
-        drop(guard);
-        result
+    with_instance(handle, |instance| unsafe {
+        let (session, view) = view(
+            instance,
+            session_id,
+            subscription_id,
+            subscription_generation,
+        )?;
+        let (incarnation, _) = named_id(expected_runtime_incarnation_id)?;
+        let bytes = payload(bytes, len)?;
+        view.showing(incarnation, |connected| {
+            connected.input(instance, session, bytes)
+        })
     })
 }
 
@@ -66,64 +47,34 @@ pub unsafe extern "C" fn kodosi_terminal_connect(
     generation: u64,
 ) -> i32 {
     with_instance(handle, |instance| {
-        let Some(Address { session, id, name }) = (unsafe { address(session_id, subscription_id) })
-        else {
-            return KODOSI_FFI_DESER_FAILED;
-        };
+        let ((session, name), id) = unsafe { (named_id(session_id)?, name(subscription_id)?) };
         if id.is_empty() {
-            return KODOSI_FFI_DESER_FAILED;
+            return Err(KODOSI_FFI_DESER_FAILED);
         }
         if generation == 0 {
-            return KODOSI_FFI_STALE_SUBSCRIPTION;
+            return Err(KODOSI_FFI_STALE_SUBSCRIPTION);
         }
-        let (Ok(session_string), Ok(id)) = (CString::new(name), CString::new(id)) else {
-            return KODOSI_FFI_DESER_FAILED;
-        };
-        let subscription = Arc::new(SubscriptionState {
-            session: session_string,
-            id,
-            generation,
-            cancel: instance.state.cancel.child_token(),
-            refresh: tokio::sync::Notify::new(),
-            gate: Gate::default(),
-            serial: Mutex::new(()),
-            connected: Mutex::new(None),
-        });
+        let state = &instance.state;
+        let cancel = state.cancel.child_token();
+        let view = Arc::new(SubscriptionState::new(name, id, generation, cancel)?);
         let prior = {
-            let mut registry = lock(&instance.state.subscriptions);
-            if instance.state.cancel.is_cancelled() {
-                return KODOSI_FFI_RUNTIME_STOPPED;
+            let mut views = lock(&state.subscriptions);
+            if state.cancel.is_cancelled() {
+                return Err(KODOSI_FFI_RUNTIME_STOPPED);
             }
-            if !registry.sessions.contains(&session) {
-                return KODOSI_FFI_SESSION_NOT_FOUND;
-            }
-            if registry
-                .generations
-                .get(&session)
-                .is_some_and(|last| generation <= *last)
-            {
-                return KODOSI_FFI_STALE_SUBSCRIPTION;
-            }
-            if !registry.generations.contains_key(&session)
-                && registry.generations.len() >= MAX_SUBSCRIPTIONS
-            {
-                return KODOSI_FFI_BUSY;
-            }
-            registry.generations.insert(session, generation);
-            registry.entries.insert(session, Arc::clone(&subscription))
+            views.open(session, &view)?
         };
         if let Some(prior) = prior {
             prior.retire();
         }
-        if !instance
+        let connecting = instance
             .link
-            .connect_terminal(&instance, session, Arc::clone(&subscription))
-        {
-            subscription.retire();
-            instance.state.remove(session, &subscription);
-            return KODOSI_FFI_RUNTIME_STOPPED;
+            .connect_terminal(instance, session, Arc::clone(&view));
+        if connecting.is_err() {
+            view.retire();
+            state.remove(session, &view);
         }
-        KODOSI_FFI_OK
+        connecting
     })
 }
 
@@ -135,15 +86,9 @@ pub unsafe extern "C" fn kodosi_terminal_refresh(
     generation: u64,
 ) -> i32 {
     with_instance(handle, |instance| {
-        let Some(Address { session, id, .. }) = (unsafe { address(session_id, subscription_id) })
-        else {
-            return KODOSI_FFI_DESER_FAILED;
-        };
-        let Some(entry) = instance.state.subscription(session, id, generation) else {
-            return KODOSI_FFI_STALE_SUBSCRIPTION;
-        };
-        entry.refresh.notify_one();
-        KODOSI_FFI_OK
+        let (_, view) = unsafe { view(instance, session_id, subscription_id, generation) }?;
+        view.refresh.notify_one();
+        Ok(())
     })
 }
 
@@ -155,16 +100,11 @@ pub unsafe extern "C" fn kodosi_terminal_disconnect(
     generation: u64,
 ) -> i32 {
     with_instance(handle, |instance| {
-        let Some(Address { session, id, .. }) = (unsafe { address(session_id, subscription_id) })
-        else {
-            return KODOSI_FFI_DESER_FAILED;
-        };
-        let entry = lock(&instance.state.subscriptions)
-            .remove_if(session, |entry| entry.matches(id, generation));
-        let Some(entry) = entry else {
-            return KODOSI_FFI_STALE_SUBSCRIPTION;
-        };
-        entry.retire();
-        KODOSI_FFI_OK
+        let ((session, _), id) = unsafe { (named_id(session_id)?, name(subscription_id)?) };
+        let view = lock(&instance.state.subscriptions)
+            .remove_if(session, |view| view.matches(id, generation))
+            .ok_or(KODOSI_FFI_STALE_SUBSCRIPTION)?;
+        view.retire();
+        Ok(())
     })
 }

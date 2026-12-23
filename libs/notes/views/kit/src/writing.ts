@@ -47,14 +47,13 @@ export function reanchor(ink: Ink, before: readonly Line[], after: readonly Line
 }
 
 function calendar(day: string): HTMLElement {
-  const date = dateOf(day);
-  const [year, month] = [date.getFullYear(), date.getMonth()];
+  const month = dateOf(day);
   const grid = make("div", "month-paper");
-  grid.append(make("b", "", monthLabel(year, month)));
-  for (const weekday of weekdayLetters()) grid.append(make("span", "", weekday));
-  for (const cell of monthGrid(year, month)) {
-    grid.append(make("i", "", cell.inMonth ? String(cell.num) : ""));
-  }
+  grid.append(
+    make("b", "", monthLabel(month)),
+    ...weekdayLetters().map((weekday) => make("span", "", weekday)),
+    ...monthGrid(month).map(({ num, inMonth }) => make("i", "", inMonth ? String(num) : "")),
+  );
   return grid;
 }
 

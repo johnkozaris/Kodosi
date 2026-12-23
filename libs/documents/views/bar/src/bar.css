@@ -122,7 +122,6 @@
 }
 
 .bar-key[aria-expanded="true"],
-.bar-key[aria-pressed="true"],
 .bar-toggle[aria-pressed="true"],
 .bar-thumb {
   background: var(--raised);
@@ -130,7 +129,6 @@
   box-shadow: var(--raised-rim), var(--resting);
 }
 
-.bar-key[aria-pressed="true"],
 .bar-toggle[aria-pressed="true"],
 .bar-segment[aria-checked="true"] {
   color: var(--accent);
@@ -382,13 +380,6 @@
   height: 1px;
   margin: 5px 8px;
   background: var(--line);
-}
-
-.bar-menu-heading {
-  padding: 8px 10px 4px;
-  color: var(--ink-faint);
-  font-size: 11px;
-  font-weight: 600;
 }
 
 .bar-panel-rows {

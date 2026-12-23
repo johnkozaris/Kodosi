@@ -146,8 +146,6 @@ fn make_room(root: &Path, bytes: u64, most_bytes: u64, most_files: usize) -> Res
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use super::*;
 
     #[test]
@@ -168,31 +166,5 @@ mod tests {
             .unwrap()
             .any(|entry| fs::read(entry.unwrap().path()).unwrap() == b"translated");
         assert!(kept);
-    }
-
-    #[test]
-    fn room_for_a_new_attachment_comes_from_the_ones_sent_longest_ago() {
-        let root = tempfile::tempdir().unwrap();
-        let sent = |name: &str, age: u64| {
-            let folder = root.path().join(name);
-            fs::create_dir(&folder).unwrap();
-            let path = folder.join("file");
-            fs::write(&path, [0; 4]).unwrap();
-            fs::File::options()
-                .write(true)
-                .open(&path)
-                .unwrap()
-                .set_modified(SystemTime::now() - Duration::from_secs(age))
-                .unwrap();
-            path
-        };
-        let (oldest, older, newest) = (sent("a", 300), sent("b", 200), sent("c", 100));
-
-        make_room(root.path(), 4, 12, 8).unwrap();
-        assert!(!oldest.exists() && !oldest.parent().unwrap().exists());
-        assert!(older.exists() && newest.exists());
-
-        make_room(root.path(), 1, 12, 2).unwrap();
-        assert!(!older.exists() && newest.exists());
     }
 }

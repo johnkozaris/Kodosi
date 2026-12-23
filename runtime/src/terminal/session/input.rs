@@ -2,32 +2,15 @@
 
 use super::*;
 
-pub(super) enum InputCompletion {
-    Local(Reply<()>),
-    Remote(oneshot::Sender<std::result::Result<serde_json::Value, Text>>),
-}
-
-impl InputCompletion {
-    fn send(self, result: Result<()>) {
-        match self {
-            Self::Local(reply) => drop(reply.send(result)),
-            Self::Remote(reply) => drop(
-                reply.send(
-                    result
-                        .map(|()| serde_json::json!({"accepted": true}))
-                        .map_err(|error| error.text()),
-                ),
-            ),
-        }
-    }
-}
+/// Hears once what became of input: all of it was written, or why not.
+pub(super) type Done = Box<dyn FnOnce(Result<()>) + Send>;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Line {
     delivery: Uuid,
     pub(super) connection: Option<Uuid>,
     group: u32,
-    agent: crate::agents::Agent,
+    agent: Agent,
 }
 
 pub(super) struct PendingWrite {
@@ -35,17 +18,15 @@ pub(super) struct PendingWrite {
     offset: usize,
     recipient: Option<Line>,
     authorization: Option<CancellationToken>,
-    pub(super) completion: Option<InputCompletion>,
+    pub(super) done: Option<Done>,
     budget: OwnedSemaphorePermit,
 }
 
 impl Drop for PendingWrite {
     fn drop(&mut self) {
-        if let Some(completion) = self.completion.take() {
-            completion.send(Err(Error::Other(
-                "Input delivery was interrupted; do not retry automatically.".to_owned(),
-            )));
-        }
+        self.finish(Err(Error::Other(
+            "Input delivery was interrupted; do not retry automatically.".to_owned(),
+        )));
     }
 }
 
@@ -61,7 +42,7 @@ impl PendingWrite {
             offset: 0,
             recipient: None,
             authorization,
-            completion: None,
+            done: None,
         })
     }
 
@@ -71,9 +52,9 @@ impl PendingWrite {
             .is_some_and(CancellationToken::is_cancelled)
     }
 
-    fn complete(&mut self) {
-        if let Some(completion) = self.completion.take() {
-            completion.send(Ok(()));
+    fn finish(&mut self, result: Result<()>) {
+        if let Some(done) = self.done.take() {
+            done(result);
         }
     }
 }
@@ -160,7 +141,7 @@ impl LocalActor {
             {
                 self.queue.pop_front();
             } else if write.offset == write.bytes.len() {
-                write.complete();
+                write.finish(Ok(()));
                 self.queue.pop_front();
             } else {
                 return Some(write.bytes.slice(write.offset..));
@@ -176,7 +157,7 @@ impl LocalActor {
                 if write.recipient.is_some() && write.bytes.as_ref() == b"\r" {
                     self.line = None;
                 }
-                write.complete();
+                write.finish(Ok(()));
                 self.queue.pop_front();
             }
         }
@@ -218,35 +199,87 @@ impl LocalActor {
     }
 
     fn line_ended(&mut self) {
-        if self
-            .changes
-            .try_send(SessionChange::LineEnded { id: self.id })
-            .is_err()
-        {
+        if self.send(Said::LineEnded).is_err() {
             self.typed_line = Some(TypedLine::now());
         }
     }
 
-    pub(super) async fn accept_input(
-        &mut self,
-        connection: Uuid,
-        mut write: PendingWrite,
-    ) -> Option<Text> {
-        let Ok(authorization) = self.subscribers.authorization(connection) else {
-            if let Some(completion) = write.completion.take() {
-                completion.send(Err(Error::Stale));
-            }
-            return None;
+    /// What a person types in a view, which also brings its size.
+    pub(super) async fn take_typing(&mut self, connection: Uuid, mut write: PendingWrite) {
+        let lifetime = match self.subscribers.authorization(connection) {
+            Ok(lifetime) => lifetime,
+            Err(error) => return write.finish(Err(error)),
         };
-        let taken = self
-            .acted(Controller::Local(connection), authorization.clone())
+        self.acted(Controller::Local(connection), lifetime.clone())
             .await;
-        write.authorization = Some(authorization);
+        write.authorization = Some(lifetime);
         self.type_keys(write);
-        taken.err().map(|error| {
-            tracing::warn!(id = %self.id, %error, "typing did not bring the view's size");
-            size_not_applied()
-        })
+    }
+
+    /// The keys of a command, which wait for nobody and disturb nobody who types.
+    pub(super) fn take_keys(&mut self, write: PendingWrite) {
+        let allowed = if self.typing() {
+            Err(Error::Text(someone_typing()))
+        } else {
+            self.line = None;
+            self.goes_on();
+            Ok(())
+        };
+        self.queue_if(allowed, write);
+    }
+
+    pub(super) async fn take_message(
+        &mut self,
+        mut write: PendingWrite,
+        delivery: Uuid,
+        connection: Option<Uuid>,
+        expected: Option<Agent>,
+    ) {
+        let allowed = self
+            .prepare_message(&mut write, delivery, connection, expected, false)
+            .await;
+        if allowed.is_ok() {
+            self.goes_on();
+        }
+        self.queue_if(allowed, write);
+    }
+
+    /// The line that lets a restored agent continue.
+    pub(super) async fn take_resume(&mut self, mut write: PendingWrite, delivery: Uuid) {
+        let rests = self
+            .status
+            .summary()
+            .is_some_and(|status| matches!(status.state, ProgramState::Idle | ProgramState::Done));
+        let allowed = if write.is_cancelled() || !rests {
+            Err(Error::Stale)
+        } else {
+            self.prepare_message(&mut write, delivery, None, None, true)
+                .await
+        };
+        self.queue_if(allowed, write);
+    }
+
+    /// Somebody else gave the session something to do.
+    fn goes_on(&mut self) {
+        self.set_stopped(false);
+        self.resume = None;
+    }
+
+    fn queue_if(&mut self, allowed: Result<()>, mut write: PendingWrite) {
+        match allowed {
+            Ok(()) => self.queue.push_back(write),
+            Err(error) => write.finish(Err(error)),
+        }
+    }
+
+    pub(super) fn run_line(&mut self, line: &str) -> Result<()> {
+        if !self.at_prompt(self.live_program().as_deref()) {
+            return Err(Error::Refused(text!("This session runs a program.")));
+        }
+        self.enqueue(Bytes::from(format!("{}{line}\r", self.clear_line)), None)?;
+        self.resume = None;
+        self.typed_line = Some(TypedLine::now());
+        Ok(())
     }
 
     async fn prepare_message(
@@ -254,7 +287,7 @@ impl LocalActor {
         write: &mut PendingWrite,
         delivery: Uuid,
         connection: Option<Uuid>,
-        expected: Option<crate::agents::Agent>,
+        expected: Option<Agent>,
         resume: bool,
     ) -> Result<()> {
         let (group, agent) = self.takes_message(expected)?;
@@ -287,7 +320,7 @@ impl LocalActor {
         Ok(())
     }
 
-    async fn encode_message(&self, write: &mut PendingWrite) -> Result<()> {
+    async fn encode_message(&mut self, write: &mut PendingWrite) -> Result<()> {
         let text = std::str::from_utf8(&write.bytes)
             .map_err(|_| Error::Invalid("A message must be text.".to_owned()))?
             .to_owned();
@@ -304,51 +337,7 @@ impl LocalActor {
         Ok(())
     }
 
-    pub(super) async fn accept_command_input(&mut self, mut write: PendingWrite, kind: InputKind) {
-        let allowed = match kind {
-            InputKind::Message {
-                delivery,
-                connection,
-                expected,
-            } => {
-                self.prepare_message(&mut write, delivery, connection, expected, false)
-                    .await
-            }
-            InputKind::Resume(delivery) => {
-                if write.is_cancelled()
-                    || !self.status.summary().is_some_and(|status| {
-                        matches!(status.state, ProgramState::Idle | ProgramState::Done)
-                    })
-                {
-                    Err(Error::Stale)
-                } else {
-                    self.prepare_message(&mut write, delivery, None, None, true)
-                        .await
-                }
-            }
-            InputKind::Keys if self.typing() => Err(Error::Text(someone_typing())),
-            InputKind::Keys => {
-                self.line = None;
-                Ok(())
-            }
-        };
-        if let Err(error) = allowed {
-            if let Some(completion) = write.completion.take() {
-                completion.send(Err(error));
-            }
-            return;
-        }
-        if !matches!(kind, InputKind::Resume(_)) {
-            self.set_stopped(false);
-            self.resume = None;
-        }
-        self.queue.push_back(write);
-    }
-
-    fn takes_message(
-        &self,
-        expected: Option<crate::agents::Agent>,
-    ) -> Result<(u32, crate::agents::Agent)> {
+    fn takes_message(&self, expected: Option<Agent>) -> Result<(u32, Agent)> {
         if self.typing() {
             return Err(Error::Text(someone_typing()));
         }
@@ -358,7 +347,7 @@ impl LocalActor {
         }
         let Some(agent) = self
             .program_in(Some(group))
-            .and_then(|program| crate::agents::Agent::named(&program))
+            .and_then(|program| Agent::named(&program))
         else {
             return Err(Error::Invalid(NO_AGENT.to_owned()));
         };
@@ -386,7 +375,7 @@ impl LocalActor {
         authorization: Option<CancellationToken>,
         paths: Vec<PathBuf>,
         text: String,
-        completion: InputCompletion,
+        done: Done,
     ) {
         let mut paste =
             crate::terminal::paste_text(&self.shell, paths.iter().map(PathBuf::as_path));
@@ -394,51 +383,24 @@ impl LocalActor {
             paste.push(' ');
         }
         paste.push_str(&text);
-        let write = if authorization
+        let gone = authorization
             .as_ref()
-            .is_some_and(CancellationToken::is_cancelled)
-        {
+            .is_some_and(CancellationToken::is_cancelled);
+        let write = if gone {
             Err(Error::Stale)
         } else {
-            self.emulator
-                .ask(move |terminal| terminal.paste(&paste))
-                .await
-                .and_then(|bytes| {
-                    PendingWrite::new(Bytes::from(bytes), &self.input_budget, authorization)
-                })
+            let pasted = self.emulator.ask(move |terminal| terminal.paste(&paste));
+            pasted.await.and_then(|bytes| {
+                PendingWrite::new(Bytes::from(bytes), &self.input_budget, authorization)
+            })
         };
         match write {
             Ok(mut write) => {
-                write.completion = Some(completion);
+                write.done = Some(done);
                 self.type_keys(write);
             }
-            // Only a failure before enqueue proves that no input reached the terminal.
-            Err(error) => match completion {
-                InputCompletion::Remote(reply) => {
-                    drop(reply.send(Ok(serde_json::json!({"refused": error.text()}))));
-                }
-                InputCompletion::Local(reply) => {
-                    drop(reply.send(Err(Error::Refused(error.text()))))
-                }
-            },
-        }
-    }
-
-    pub(super) fn remote_write(
-        &self,
-        bytes: Bytes,
-        authorization: CancellationToken,
-        reply: oneshot::Sender<std::result::Result<serde_json::Value, Text>>,
-    ) -> Option<PendingWrite> {
-        match PendingWrite::new(bytes, &self.input_budget, Some(authorization)) {
-            Ok(mut write) => {
-                write.completion = Some(InputCompletion::Remote(reply));
-                Some(write)
-            }
-            Err(error) => {
-                drop(reply.send(Err(error.text())));
-                None
-            }
+            // Only a refusal proves that no input reached the terminal.
+            Err(error) => done(Err(Error::Refused(error.text()))),
         }
     }
 }

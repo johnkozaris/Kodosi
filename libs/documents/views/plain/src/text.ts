@@ -1,5 +1,5 @@
-import { Fragment, type Node as ProseNode, Slice } from "@tiptap/pm/model";
-import type { Command, EditorState } from "@tiptap/pm/state";
+import { Fragment, type Node as ProseNode, Slice } from "prosemirror-model";
+import type { Command, EditorState } from "prosemirror-state";
 import { schema } from "./schema";
 
 const MOST_GUESSED = 2000;

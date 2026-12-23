@@ -1,4 +1,3 @@
-use document::{Guide, guide_field as field, guide_op as op};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -187,66 +186,5 @@ pub(crate) fn cut(line: &str) -> String {
     match line.char_indices().nth(MOST_LINE) {
         Some((at, _)) => format!("{}…", &line[..at]),
         None => line.to_owned(),
-    }
-}
-
-pub(crate) fn guide() -> Guide {
-    let from = || {
-        field(
-            "from",
-            "line number",
-            true,
-            "The first line, as the read numbered it",
-        )
-    };
-    let to = || {
-        field(
-            "to",
-            "line number",
-            false,
-            "The last line. Without it, only the first",
-        )
-    };
-    Guide {
-        format: "text".to_owned(),
-        ops: vec![
-            op(
-                "replaceText",
-                "Replaces text, which may span lines",
-                vec![
-                    field(
-                        "find",
-                        "text",
-                        true,
-                        "The exact text, found in one place unless all is set",
-                    ),
-                    field("with", "text", true, "The new text"),
-                    field("all", "boolean", false, "Replaces each place"),
-                ],
-            ),
-            op(
-                "insertLines",
-                "Adds lines",
-                vec![
-                    field("text", "text", true, "The lines, split at line feeds"),
-                    field(
-                        "after",
-                        "line number",
-                        false,
-                        "Goes after this line, or at the top with 0. Without it, at the end",
-                    ),
-                ],
-            ),
-            op(
-                "replaceLines",
-                "Puts new lines in place of lines",
-                vec![
-                    from(),
-                    to(),
-                    field("text", "text", true, "The new lines, split at line feeds"),
-                ],
-            ),
-            op("deleteLines", "Removes lines", vec![from(), to()]),
-        ],
     }
 }

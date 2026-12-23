@@ -580,12 +580,6 @@ pub struct ChatQueued {
     pub pictures: Vec<ChatPicture>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<ChatFile>,
-    #[serde(skip)]
-    pub said: String,
-    #[serde(skip)]
-    pub(crate) literal: bool,
-    #[serde(skip)]
-    pub pictured: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by: Option<ChatPerson>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -766,9 +760,11 @@ pub struct ChatFacts {
 }
 
 #[cfg(feature = "host")]
-fn draft_key(agent: &str, conversation: &str) -> Option<String> {
-    (!conversation.is_empty())
-        .then(|| crate::hex::sha256_hex(format!("{agent}\0{conversation}").as_bytes()))
+fn draft_key(agent: &str, conversation: Option<&str>) -> Option<String> {
+    let conversation = conversation.filter(|name| !name.is_empty())?;
+    Some(crate::hex::sha256_hex(
+        format!("{agent}\0{conversation}").as_bytes(),
+    ))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, specta::Type)]

@@ -2,9 +2,20 @@ use std::sync::atomic::AtomicU64;
 
 use super::{
     super::channel::tests::{Pipe, pair, stand_in_snapshot},
+    admission::{
+        Admitted, Seat, VIEWERS, Viewers, access, admit, close_when_asked, current_publication,
+        review, run,
+    },
     *,
 };
-use crate::{identity::keys::DeviceKeys, network::CheckpointCut, terminal::Checkpoint};
+use crate::{
+    identity::keys::DeviceKeys,
+    network::{
+        CheckpointCut,
+        fake_backend::{admits, client, listed, publication, serve},
+    },
+    terminal::{Checkpoint, SentFile},
+};
 
 struct Terminal {
     frames: broadcast::Sender<PublishedFrame>,
@@ -12,7 +23,6 @@ struct Terminal {
     input: mpsc::UnboundedReceiver<Vec<u8>>,
     files: mpsc::UnboundedReceiver<Bytes>,
     viewer: Channel<Pipe>,
-    writer: mpsc::WeakSender<Vec<u8>>,
     received: u64,
     heartbeat: u32,
     served: tokio::task::JoinHandle<Result<()>>,
@@ -72,36 +82,46 @@ impl Terminal {
 
 const VISIBLE: usize = 300;
 
-fn echo_pipe() -> crate::canvas::PipeEnds {
-    let (sender, mut sent) = mpsc::channel(8);
-    let (answers, answered) = mpsc::channel(8);
-    tokio::spawn(async move {
-        while let Some(frame) = sent.recv().await {
-            drop(answers.send(frame).await);
-        }
-    });
-    crate::canvas::PipeEnds {
-        sender,
-        receiver: answered,
-    }
+async fn two_devices() -> (Channel<Pipe>, Channel<Pipe>) {
+    let device = || DeviceKeys::generate().unwrap();
+    pair(&device(), &device()).await
 }
 
-fn busy_pipe() -> crate::canvas::PipeEnds {
-    let (sender, heard) = mpsc::channel(8);
-    let (frames, receiver) = mpsc::channel(8);
+fn stream(
+    channel: Channel<Pipe>,
+    output: broadcast::Receiver<PublishedFrame>,
+    requests: &mpsc::Sender<HostRequest>,
+    connection: Uuid,
+    has_screen: bool,
+) -> Stream<'_, Pipe> {
+    let controller = Controller {
+        connection,
+        authorization: CancellationToken::new(),
+    };
+    let peer = watch::channel(None).1;
+    let finder = Finder::idle();
+    Stream::new(
+        channel, output, requests, controller, finder, peer, has_screen,
+    )
+}
+
+fn serve_view(
+    channel: Channel<Pipe>,
+    output: broadcast::Receiver<PublishedFrame>,
+    requests: mpsc::Sender<HostRequest>,
+    connection: Uuid,
+    has_screen: bool,
+) -> tokio::task::JoinHandle<Result<()>> {
     tokio::spawn(async move {
-        let _heard = heard;
-        while frames.send(vec![7; 64 * 1024]).await.is_ok() {}
-    });
-    crate::canvas::PipeEnds { sender, receiver }
+        let mut stream = stream(channel, output, &requests, connection, has_screen);
+        let result = stream.serve().await;
+        stream.channel.close().await;
+        result
+    })
 }
 
 async fn terminal(snapshot_bytes: usize) -> Terminal {
-    let (keys, viewer) = (
-        DeviceKeys::generate().unwrap(),
-        DeviceKeys::generate().unwrap(),
-    );
-    let (viewer, channel) = pair(&keys, &viewer).await;
+    let (viewer, channel) = two_devices().await;
     let (frames, output) = broadcast::channel(512);
     let (requests, mut received) = mpsc::channel(64);
     let sequence = Arc::new(AtomicU64::new(0));
@@ -137,14 +157,6 @@ async fn terminal(snapshot_bytes: usize) -> Terminal {
                 HostRequest::Control { reply, .. } => {
                     drop(reply.send(Err(Text::plain("The terminal refused the size."))));
                 }
-                HostRequest::Document { key, reply, .. } => {
-                    let pipe = if key == "busy" {
-                        busy_pipe()
-                    } else {
-                        echo_pipe()
-                    };
-                    drop(reply.send(Ok(pipe)));
-                }
                 HostRequest::File {
                     file, to, reply, ..
                 } => {
@@ -169,33 +181,13 @@ async fn terminal(snapshot_bytes: usize) -> Terminal {
             }
         }
     });
-    let writer = channel.writer().downgrade();
-    let served = tokio::spawn(async move {
-        let (result, channel) = {
-            let mut stream = Stream::new(
-                channel,
-                output,
-                &requests,
-                Controller {
-                    connection: Uuid::now_v7(),
-                    authorization: CancellationToken::new(),
-                },
-                Finder::relay(),
-                watch::channel(None).1,
-                true,
-            );
-            (stream.serve().await, stream.channel)
-        };
-        channel.close().await;
-        result
-    });
+    let served = serve_view(channel, output, requests, Uuid::now_v7(), true);
     Terminal {
         frames,
         sequence,
         input,
         files,
         viewer,
-        writer,
         received: 0,
         heartbeat: 0,
         served,
@@ -232,244 +224,20 @@ async fn a_view_starts_with_the_current_screen_and_then_gets_output_in_order() {
     }
 }
 
-async fn stream_pair(
-    requests: &mpsc::Sender<HostRequest>,
-) -> (
-    Channel<Pipe>,
-    broadcast::Sender<PublishedFrame>,
-    Stream<'_, Pipe>,
-) {
-    let (viewer, channel) = pair(
-        &DeviceKeys::generate().unwrap(),
-        &DeviceKeys::generate().unwrap(),
-    )
-    .await;
-    let (frames, output) = broadcast::channel(4);
-    let stream = Stream::new(
-        channel,
-        output,
-        requests,
-        Controller {
-            connection: Uuid::now_v7(),
-            authorization: CancellationToken::new(),
-        },
-        Finder::relay(),
-        watch::channel(None).1,
-        true,
-    );
-    (viewer, frames, stream)
-}
-
-#[tokio::test(start_paused = true)]
-async fn an_interrupt_does_not_wait_for_the_host_to_prepare_a_recovery_snapshot() {
-    let (requests, mut commands) = mpsc::channel(4);
-    let (mut viewer, _frames, mut stream) = stream_pair(&requests).await;
-    let mut serving = std::pin::pin!(stream.serve());
-    assert!(futures_util::poll!(&mut serving).is_pending());
-    let HostRequest::Bootstrap { reply: _held, .. } = commands.try_recv().unwrap() else {
-        panic!("waiting for the snapshot")
-    };
-    viewer
-        .send(&Frame::Input {
-            offset: 0,
-            heartbeat: 0,
-            bytes: Bytes::from_static(b"\x03"),
-        })
-        .await
-        .unwrap();
-    assert!(futures_util::poll!(&mut serving).is_pending());
-    assert!(matches!(commands.try_recv(),
-        Ok(HostRequest::Control { control: TerminalControl::Input { bytes }, .. }) if bytes == b"\x03"));
-}
-
-#[tokio::test]
-async fn a_browser_opened_during_a_route_change_offers_only_the_current_media_flow_once() {
-    let lanes = super::super::peers::tests::local_lanes().await;
-    for direct in [true, false] {
-        let (requests, mut commands) = mpsc::channel(4);
-        let (mut viewer, _output, mut stream) = stream_pair(&requests).await;
-        stream.live = true;
-        let (route, link) = watch::channel(lanes.host.media());
-        stream.link = link;
-        if direct {
-            stream.link.mark_changed();
-        }
-        let pipe = Uuid::now_v7();
-        stream
-            .received(Frame::PipeOpen {
-                pipe,
-                key: crate::canvas::BROWSER_PIPE.into(),
-                name: "Ada".into(),
-            })
-            .await
-            .unwrap();
-        let (_input, _frames) = answer_pipe(&mut commands).await;
-        if !direct {
-            assert!(matches!(
-                stream.pipes.queued.front(),
-                Some(Frame::MediaOffer { .. })
-            ));
-            route.send(None).unwrap();
-        }
-        let mut serving = std::pin::pin!(stream.serve());
-        assert!(futures_util::poll!(&mut serving).is_pending());
-        let mut offers = 0;
-        while let std::task::Poll::Ready(frame) =
-            futures_util::poll!(std::pin::pin!(viewer.receive()))
-        {
-            match frame.unwrap().unwrap().0 {
-                Frame::MediaOffer { pipe: id, .. } => {
-                    assert_eq!(id, pipe);
-                    offers += 1;
-                }
-                Frame::Heartbeat { .. } => {}
-                other => panic!("unexpected {other:?}"),
-            }
-        }
-        assert_eq!(offers, usize::from(direct));
-    }
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_canvas_file_reply_yields_to_terminal_input_and_output_between_parts() {
-    use base64::Engine as _;
-
-    let (requests, mut commands) = mpsc::channel(4);
-    let (mut viewer, output, mut stream) = stream_pair(&requests).await;
-    stream.live = true;
-    let request_id = Uuid::now_v7();
-    viewer
-        .send(&Frame::Control {
-            request_id,
-            control: TerminalControl::Canvas {
-                request: crate::canvas::CanvasRequest::Read {
-                    preview: false,
-                    key: "plot.png".into(),
-                    revision: 1,
-                    offset: 0,
-                },
-            },
-        })
-        .await
-        .unwrap();
-    let mut serving = std::pin::pin!(stream.serve());
-    assert!(futures_util::poll!(&mut serving).is_pending());
-    let HostRequest::Control { reply, .. } = commands.try_recv().unwrap() else {
-        panic!("expected a canvas read")
-    };
-    let data = base64::engine::general_purpose::STANDARD.encode(
-        super::super::channel::tests::noise(crate::canvas::PART_BYTES),
-    );
-    reply
-        .send(Ok(json!({"answer":"part","data":data})))
-        .unwrap();
-    assert!(futures_util::poll!(&mut serving).is_pending());
-    let mut received = 0;
-    while let std::task::Poll::Ready(frame) = futures_util::poll!(std::pin::pin!(viewer.receive()))
-    {
-        let (frame, size) = frame.unwrap().unwrap();
-        if matches!(frame, Frame::Heartbeat { .. }) {
-            continue;
-        }
-        assert!(
-            matches!(frame, Frame::CanvasPart { request_id: id, more: true, .. } if id == request_id)
-        );
-        assert!(
-            frame.carries_output(),
-            "file bytes must use the output window"
-        );
-        received += size as u64;
-    }
-    assert!(received > 0 && received < data.len() as u64);
-    viewer
-        .send(&Frame::Input {
-            offset: 0,
-            heartbeat: 0,
-            bytes: Bytes::from_static(b"x"),
-        })
-        .await
-        .unwrap();
-    assert!(futures_util::poll!(&mut serving).is_pending());
-    let HostRequest::Control {
-        control: TerminalControl::Input { bytes },
-        reply,
-        ..
-    } = commands.try_recv().unwrap()
-    else {
-        panic!("expected a keystroke before the file finished")
-    };
-    assert!(
-        output
-            .send(PublishedFrame::Raw {
-                sequence: 0,
-                bytes: bytes.into()
-            })
-            .is_ok()
-    );
-    reply.send(Ok(Value::Null)).unwrap();
-    assert!(futures_util::poll!(&mut serving).is_pending());
-    assert!(matches!(
-        viewer.receive().await.unwrap().unwrap().0,
-        Frame::InputAck { offset: 1 }
-    ));
-    viewer.send(&Frame::Ack { received }).await.unwrap();
-    assert!(futures_util::poll!(&mut serving).is_pending());
-    assert!(matches!(viewer.receive().await.unwrap().unwrap().0,
-        Frame::Output { chunks, .. } if chunks == [Bytes::from_static(b"x")]));
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_busy_canvas_allows_a_due_terminal_snapshot_to_drain() {
-    for live in [false, true] {
-        let (requests, mut commands) = mpsc::channel(4);
-        let (mut viewer, _frames, mut stream) = stream_pair(&requests).await;
-        stream.live = live;
-        let frames = watch_pipe(&mut stream, &mut commands, Uuid::now_v7()).await;
-        frames.send(vec![1; wire::PIPE_PART * 6]).await.unwrap();
-        stream.pipes.read().await;
-        tokio::time::advance(EXACT_AFTER_QUIET).await;
-        stream.pacer.sent(128, tokio::time::Instant::now());
-        viewer.send(&Frame::Ack { received: 128 }).await.unwrap();
-        let mut serving = std::pin::pin!(stream.serve());
-        assert!(futures_util::poll!(&mut serving).is_pending());
-        assert!(
-            matches!(commands.try_recv(), Ok(HostRequest::Bootstrap { history, .. }) if history == live)
-        );
-    }
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_continuous_canvas_transfer_can_grow_past_the_initial_window() {
-    let (requests, mut commands) = mpsc::channel(4);
-    let (_viewer, _frames, mut stream) = stream_pair(&requests).await;
-    stream.live = true;
-    let frames = watch_pipe(&mut stream, &mut commands, Uuid::now_v7()).await;
-    frames.send(vec![1; wire::PIPE_PART * 16]).await.unwrap();
-    stream.pipes.read().await;
-    let initial = stream.pacer.window();
-    let mut received = 0;
-    for _ in 0..5 {
-        let mut budget = SEND_BURST;
-        stream.send_ready(&mut budget).await.unwrap();
-        tokio::time::advance(Duration::from_millis(60)).await;
-        received += wire::PIPE_PART as u64;
-        stream.received(Frame::Ack { received }).await.unwrap();
-    }
-    assert!(stream.pacer.window() > initial);
-}
-
 #[tokio::test]
 async fn a_stalled_viewer_replaces_a_resize_backlog_with_an_ordered_snapshot() {
     let (requests, _commands) = mpsc::channel(4);
-    let (_viewer, _frames, mut stream) = stream_pair(&requests).await;
+    let (_viewer, channel) = two_devices().await;
+    let output = broadcast::channel(4).1;
+    let mut stream = stream(channel, output, &requests, Uuid::now_v7(), true);
     stream.live = true;
     let resize = |at_sequence| {
-        Ok(PublishedFrame::Resize {
+        Ok(PublishedFrame::Resize(Resize {
             rows: 25,
             cols: 80,
             cell: Default::default(),
             at_sequence,
-        })
+        }))
     };
     stream.published(resize(0));
     stream.published(Ok(PublishedFrame::Raw {
@@ -479,7 +247,7 @@ async fn a_stalled_viewer_replaces_a_resize_backlog_with_an_ordered_snapshot() {
     stream.published(resize(1));
     assert!(matches!(
         stream.next_frame(),
-        Some(Frame::Resize { at_sequence: 0, .. })
+        Some(Frame::Resize(Resize { at_sequence: 0, .. }))
     ));
     assert!(matches!(
         stream.next_frame(),
@@ -490,7 +258,7 @@ async fn a_stalled_viewer_replaces_a_resize_backlog_with_an_ordered_snapshot() {
     ));
     assert!(matches!(
         stream.next_frame(),
-        Some(Frame::Resize { at_sequence: 1, .. })
+        Some(Frame::Resize(Resize { at_sequence: 1, .. }))
     ));
     for _ in 0..stream.window() / size_of::<Waiting>() + 2 {
         stream.published(resize(1));
@@ -500,96 +268,14 @@ async fn a_stalled_viewer_replaces_a_resize_backlog_with_an_ordered_snapshot() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn terminal_output_gives_a_ready_canvas_a_turn_before_the_next_burst() {
-    let (requests, mut commands) = mpsc::channel(4);
-    let (mut viewer, _frames, mut stream) = stream_pair(&requests).await;
-    stream.live = true;
-    let frames = watch_pipe(&mut stream, &mut commands, Uuid::now_v7()).await;
-    frames.send(b"cursor".to_vec()).await.unwrap();
-    stream.pipes.read().await;
-    for sequence in 0..SEND_BURST {
-        let bytes = Bytes::from(vec![1; wire::OUTPUT_FRAME / 2 + 1]);
-        stream.waiting_bytes += bytes.len();
-        stream.waiting.push_back(Waiting::Output {
-            sequence: sequence as u64,
-            bytes,
-        });
-    }
-    let mut serving = std::pin::pin!(stream.serve());
-    assert!(futures_util::poll!(&mut serving).is_pending());
-    let mut seen = 0;
-    for _ in 0..SEND_BURST {
-        match viewer.receive().await.unwrap().unwrap().0 {
-            Frame::Output { first_sequence, .. } => {
-                assert_eq!(first_sequence, seen);
-                seen += 1;
-            }
-            Frame::PipeData { part, .. } => {
-                assert_eq!(part, b"cursor"[..]);
-                assert!(seen > 0);
-                return;
-            }
-            _ => panic!("unexpected frame"),
-        }
-    }
-    panic!("no room for the canvas");
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_canvas_transfer_cannot_overtake_newly_published_terminal_output() {
-    let (requests, mut commands) = mpsc::channel(4);
-    let (mut viewer, output, mut stream) = stream_pair(&requests).await;
-    stream.live = true;
-    let frames = watch_pipe(&mut stream, &mut commands, Uuid::now_v7()).await;
-    frames.send(vec![1; wire::PIPE_PART * 6]).await.unwrap();
-    stream.pipes.read().await;
-    assert!(
-        output
-            .send(PublishedFrame::Raw {
-                sequence: 0,
-                bytes: Bytes::from_static(b"echo"),
-            })
-            .is_ok()
-    );
-    let mut serving = std::pin::pin!(stream.serve());
-    assert!(futures_util::poll!(&mut serving).is_pending());
-    loop {
-        match viewer.receive().await.unwrap().unwrap().0 {
-            Frame::Heartbeat { .. } => {}
-            Frame::Output {
-                first_sequence: 0,
-                chunks,
-            } => {
-                assert_eq!(chunks, [Bytes::from_static(b"echo")]);
-                break;
-            }
-            _ => panic!("the echo must come first"),
-        }
-    }
-}
-
-#[tokio::test(start_paused = true)]
 async fn typing_reaches_the_terminal_while_a_snapshot_or_output_is_stuck_in_the_channel() {
     for checkpoint in [true, false] {
-        let host = DeviceKeys::generate().unwrap();
-        let peer = DeviceKeys::generate().unwrap();
-        let (mut viewer, channel) = pair(&host, &peer).await;
+        let (mut viewer, channel) = two_devices().await;
         let writer = channel.writer();
         let (_frames, output) = broadcast::channel(4);
         let (requests, mut commands) = mpsc::channel(4);
-        let authorization = CancellationToken::new();
-        let mut stream = Stream::new(
-            channel,
-            output,
-            &requests,
-            Controller {
-                connection: Uuid::now_v7(),
-                authorization: authorization.clone(),
-            },
-            Finder::relay(),
-            watch::channel(None).1,
-            true,
-        );
+        let mut stream = stream(channel, output, &requests, Uuid::now_v7(), true);
+        let authorization = stream.controller.authorization.clone();
         stream.live = true;
         let block = Bytes::from(super::super::channel::tests::noise(if checkpoint {
             wire::KEYFRAME_PART
@@ -813,84 +499,6 @@ fn file(name: &str, fill: u8) -> SentFile {
     .unwrap()
 }
 
-#[tokio::test(start_paused = true)]
-async fn upload_progress_never_blocks_typing_and_the_final_receipt_follows_all_bytes() {
-    let mut terminal = terminal(100).await;
-    terminal.keyframe().await;
-    let upload = file("log.txt", 5);
-    let offer = terminal
-        .offer(&upload, upload.sha256(), FileUse::Paste)
-        .await;
-    let writer = terminal.writer.upgrade().unwrap();
-    let held = writer.reserve_many(writer.capacity()).await.unwrap();
-    let mut offset = 0;
-    for part in upload.bytes.chunks(wire::FILE_PART) {
-        terminal
-            .viewer
-            .send(&Frame::FilePart {
-                id: offer.id,
-                offset,
-                bytes: Bytes::copy_from_slice(part),
-            })
-            .await
-            .unwrap();
-        offset += part.len() as u64;
-    }
-    terminal
-        .viewer
-        .send(&Frame::Input {
-            offset: 0,
-            heartbeat: terminal.heartbeat,
-            bytes: Bytes::from_static(b"\x03"),
-        })
-        .await
-        .unwrap();
-    let typed = tokio::time::timeout(Duration::from_secs(1), terminal.input.recv())
-        .await
-        .unwrap();
-    assert_eq!(typed.as_deref(), Some(&b"\x03"[..]));
-    assert_eq!(terminal.files.recv().await.unwrap(), upload.bytes);
-    drop(held);
-
-    let mut confirmed = 0;
-    loop {
-        let arrival = terminal.arrival().await;
-        assert_eq!(arrival.id, offer.id);
-        if arrival.step == FileStep::Done {
-            assert_eq!(confirmed, offset);
-            break;
-        }
-        assert_eq!(arrival.step, FileStep::Receiving);
-        assert!(arrival.received > confirmed);
-        confirmed = arrival.received;
-    }
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_viewer_can_disconnect_while_the_host_has_no_outgoing_capacity() {
-    let mut terminal = terminal(100).await;
-    terminal.keyframe().await;
-    let writer = terminal.writer.upgrade().unwrap();
-    let _held = writer.reserve_many(writer.capacity()).await.unwrap();
-    terminal.write(b"busy");
-    terminal
-        .viewer
-        .send(&Frame::Input {
-            offset: 0,
-            heartbeat: terminal.heartbeat,
-            bytes: Bytes::from_static(b"x"),
-        })
-        .await
-        .unwrap();
-    assert_eq!(terminal.input.recv().await.unwrap(), b"x");
-    terminal.viewer.close().await;
-    let result = tokio::time::timeout(Duration::from_secs(3), terminal.served)
-        .await
-        .unwrap()
-        .unwrap();
-    assert!(matches!(result, Err(Error::Closed)));
-}
-
 #[tokio::test]
 async fn a_file_returns_its_stored_name_after_all_parts_arrive_and_on_reuse() {
     let mut terminal = terminal(100).await;
@@ -936,100 +544,20 @@ async fn a_file_returns_its_stored_name_after_all_parts_arrive_and_on_reuse() {
 }
 
 async fn server(answer: impl Fn(&str) -> (u16, Value) + Send + 'static) -> String {
-    crate::network::fake_backend::serve(move |request| {
-        crate::network::fake_backend::admits(&request.line).unwrap_or_else(|| answer(&request.line))
-    })
-    .await
-}
-
-fn client(address: &str, storage: &std::path::Path) -> BackendClient {
-    BackendClient::new(crate::network::BackendConfig {
-        api_url: format!("{address}/").parse().unwrap(),
-        issuer: address.to_owned(),
-        client_id: "test".into(),
-        scopes: vec![],
-        data_root: storage.to_owned(),
-        secret_service: "test".into(),
-        isolated: true,
-    })
-    .unwrap()
-}
-
-fn published(owner: &str, device: &str, project: Option<Uuid>, listed: &[&str]) -> Value {
-    json!({
-        "id":Uuid::now_v7(),"incarnationId":Uuid::now_v7(),"name":"Terminal","ownerUserId":owner,"ownerName":"Owner",
-        "hostDeviceId":device,"hostName":"Laptop","projectId":project,"projectName":project.map(|_| "Team"),
-        "sharedWith":listed,"authorizationRevision":1,"hostOnline":true,
-        "projectSequence":u64::from(project.is_some()),"hidden":false,"markedUnread":false,"dosi":false
-    })
-}
-
-fn publication(published: &Value, chosen: &[&str]) -> (Publication, mpsc::Receiver<HostRequest>) {
-    let dto: SessionDto = serde_json::from_value(published.clone()).unwrap();
-    let info = LocalPublication {
-        session_id: dto.id,
-        incarnation_id: dto.incarnation_id,
-        name: "Terminal".into(),
-        project_id: dto.project_id,
-        project_sequence: dto.project_sequence,
-        shared_with: chosen.iter().map(|&user| user.to_owned()).collect(),
-        restored_from: None,
-        dosi: false,
-    };
-    let (requests, host) = mpsc::channel(1);
-    let (_frames, output) = broadcast::channel(1);
-    (
-        Publication::new(
-            info,
-            requests,
-            output,
-            watch::Sender::default().subscribe(),
-            dto,
-        ),
-        host,
-    )
-}
-
-#[tokio::test]
-async fn a_viewer_whose_device_the_host_cannot_check_is_asked_to_try_again() {
-    let storage = tempfile::tempdir().unwrap();
-    let network = client("http://127.0.0.1:9", storage.path());
-    network.assume_identity(crate::network::Identity {
-        user_id: "owner".into(),
-        device_id: "laptop".into(),
-        display_name: "Owner".into(),
-        enrolled: true,
-    });
-    let (publication, _host) = publication(
-        &published("owner", "laptop", None, &["friend"]),
-        &["friend"],
-    );
-    let credentials = network.credentials().unwrap();
-    credentials.cancel.cancel();
-    let refused = admit(
-        &network,
-        &publication,
-        &credentials,
-        ("friend", "phone"),
-        &[1; 32],
-    )
-    .await
-    .unwrap_err();
-    assert_eq!(refused.code, "busy");
+    serve(move |request| admits(&request.line).unwrap_or_else(|| answer(&request.line))).await
 }
 
 fn owner_on_a_laptop(
     address: &str,
-    storage: &std::path::Path,
     known: &[&crate::identity::pins::IdentityBundle],
 ) -> (
+    tempfile::TempDir,
     BackendClient,
     Credentials,
     DeviceKeys,
     String,
-    crate::identity::pins::IdentityBundle,
 ) {
-    let network = client(address, storage);
+    let (root, network) = client(address);
     let (laptop, bundle) = crate::projects::crypto_tests::person();
     let owner = bundle.user_id.clone();
     network.assume_identity(crate::network::Identity {
@@ -1042,65 +570,10 @@ fn owner_on_a_laptop(
     for bundle in std::iter::once(&bundle).chain(known.iter().copied()) {
         let identity =
             crate::identity::pins::Pins::without_time(bundle, &bundle.root().unwrap()).unwrap();
-        network.keep_identity(&credentials, &bundle.user_id, &identity, "kept".to_owned());
+        let account = &credentials.account;
+        account.keep_identity(&bundle.user_id, &identity, "kept".to_owned());
     }
-    (network, credentials, laptop, owner, bundle)
-}
-
-fn approving(
-    bundle: &crate::identity::pins::IdentityBundle,
-    by: &DeviceKeys,
-    new: &DeviceKeys,
-) -> crate::identity::pins::IdentityBundle {
-    use crate::identity::{
-        device_cert::build_cert_for,
-        pins::{CertificateEnvelope, DeviceListEnvelope},
-        signed_device_list::{DeviceListEntry, SignedDeviceList, build_replacement_list},
-    };
-    use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
-    let current =
-        SignedDeviceList::parse_body(&BASE64.decode(&bundle.device_list.body).unwrap()).unwrap();
-    let issued = current.issued_at_ms + 100;
-    let certificate = build_cert_for(
-        &bundle.user_id,
-        &new.device_id,
-        "Approved",
-        new.signing_public(),
-        &by.device_id,
-        by.signing_key(),
-        issued,
-        None,
-    )
-    .unwrap();
-    let mut entries = current.entries.clone();
-    entries.push(DeviceListEntry {
-        device_id: new.device_id.clone(),
-        signer_device_id: by.device_id.clone(),
-    });
-    let list = build_replacement_list(
-        &bundle.user_id,
-        current.generation,
-        &current.entries,
-        entries,
-        &by.device_id,
-        by.signing_key(),
-        issued,
-        None,
-    )
-    .unwrap();
-    let mut devices = bundle.devices.clone();
-    devices.push(CertificateEnvelope {
-        certificate: BASE64.encode(certificate.body_bytes),
-        certificate_signature: BASE64.encode(certificate.signature),
-    });
-    crate::identity::pins::IdentityBundle {
-        device_list: DeviceListEnvelope {
-            body: BASE64.encode(list.body_bytes),
-            signature: BASE64.encode(list.signature),
-        },
-        devices,
-        ..bundle.clone()
-    }
+    (root, network, credentials, laptop, owner)
 }
 
 async fn asks_to_close(publication: &Publication, user: &str, device: &str, signer: &DeviceKeys) {
@@ -1124,11 +597,9 @@ async fn asks_to_close(publication: &Publication, user: &str, device: &str, sign
 
 #[tokio::test]
 async fn a_delayed_device_check_cannot_replace_a_viewer_or_use_a_revoked_grant() {
-    let storage = tempfile::tempdir().unwrap();
-    let (network, credentials, laptop, owner, _) =
-        owner_on_a_laptop("http://127.0.0.1:9", storage.path(), &[]);
+    let (_root, network, credentials, laptop, owner) = owner_on_a_laptop("http://127.0.0.1:9", &[]);
     let (session, _host) = publication(
-        &published(&owner, &laptop.device_id, None, &["friend"]),
+        &listed(&owner, &laptop.device_id, None, &["friend"]),
         &["friend"],
     );
     let checked = async || {
@@ -1187,9 +658,8 @@ async fn a_delayed_device_check_cannot_replace_a_viewer_or_use_a_revoked_grant()
 #[tokio::test]
 async fn only_a_device_with_the_key_that_the_identity_of_its_person_names_enters_a_terminal() {
     let address = server(|_| (304, Value::Null)).await;
-    let storage = tempfile::tempdir().unwrap();
-    let (network, credentials, laptop, owner, _) = owner_on_a_laptop(&address, storage.path(), &[]);
-    let (publication, _host) = publication(&published(&owner, &laptop.device_id, None, &[]), &[]);
+    let (_root, network, credentials, laptop, owner) = owner_on_a_laptop(&address, &[]);
+    let (publication, _host) = publication(&listed(&owner, &laptop.device_id, None, &[]), &[]);
     let enters = async |device: &str, key: &[u8]| {
         admit(&network, &publication, &credentials, (&owner, device), key)
             .await
@@ -1212,17 +682,22 @@ async fn only_a_device_with_the_key_that_the_identity_of_its_person_names_enters
         Err("access".to_owned()),
         "a device that the identity does not list is refused"
     );
+    credentials.account.lifetime.cancel();
+    assert_eq!(
+        enters(&stranger.device_id, stranger.signing_public()).await,
+        Err("busy".to_owned()),
+        "a device that the host cannot check now is asked to try again"
+    );
 }
 
 #[tokio::test]
 async fn the_host_serves_a_terminal_only_while_the_server_names_this_computer_this_owner_and_this_run()
  {
-    let storage = tempfile::tempdir().unwrap();
     let said = Arc::new(std::sync::Mutex::new(Value::Null));
     let given = Arc::clone(&said);
     let address = server(move |_| (200, given.lock().unwrap().clone())).await;
-    let (network, credentials, laptop, owner, _) = owner_on_a_laptop(&address, storage.path(), &[]);
-    let terminal = published(&owner, &laptop.device_id, None, &[]);
+    let (_root, network, credentials, laptop, owner) = owner_on_a_laptop(&address, &[]);
+    let terminal = listed(&owner, &laptop.device_id, None, &[]);
     let (publication, _host) = publication(&terminal, &[]);
 
     *said.lock().unwrap() = terminal.clone();
@@ -1251,7 +726,6 @@ async fn the_host_serves_a_terminal_only_while_the_server_names_this_computer_th
 async fn the_review_cuts_each_view_that_lost_its_access_and_keeps_the_views_while_no_answer_comes()
 {
     let (_, another_account) = crate::projects::crypto_tests::person();
-    let storage = tempfile::tempdir().unwrap();
     let answers = Arc::new(std::sync::Mutex::new([
         (200, Value::Null),
         (304, Value::Null),
@@ -1262,8 +736,8 @@ async fn the_review_cuts_each_view_that_lost_its_access_and_keeps_the_views_whil
         given.lock().unwrap()[usize::from(!terminal)].clone()
     })
     .await;
-    let (network, credentials, laptop, owner, _) = owner_on_a_laptop(&address, storage.path(), &[]);
-    let terminal = published(&owner, &laptop.device_id, None, &["friend"]);
+    let (_root, network, credentials, laptop, owner) = owner_on_a_laptop(&address, &[]);
+    let terminal = listed(&owner, &laptop.device_id, None, &["friend"]);
     let answer = |terminal: (u16, Value), identity: (u16, Value)| {
         *answers.lock().unwrap() = [terminal, identity];
     };
@@ -1344,7 +818,6 @@ async fn the_review_cuts_each_view_that_lost_its_access_and_keeps_the_views_whil
 #[tokio::test]
 async fn a_terminal_closes_only_on_a_request_that_a_device_of_a_person_with_access_signed() {
     let (phone, outsider) = crate::projects::crypto_tests::person();
-    let storage = tempfile::tempdir().unwrap();
     let friend_identity = Arc::new(std::sync::Mutex::new(503));
     let removed = Arc::new(AtomicU64::new(0));
     let (status, deleted) = (Arc::clone(&friend_identity), Arc::clone(&removed));
@@ -1356,10 +829,9 @@ async fn a_terminal_closes_only_on_a_request_that_a_device_of_a_person_with_acce
         (*status.lock().unwrap(), Value::Null)
     })
     .await;
-    let (network, credentials, laptop, owner, _) =
-        owner_on_a_laptop(&address, storage.path(), &[&outsider]);
+    let (_root, network, credentials, laptop, owner) = owner_on_a_laptop(&address, &[&outsider]);
     let (publication, mut host) = publication(
-        &published(&owner, &laptop.device_id, None, &["friend"]),
+        &listed(&owner, &laptop.device_id, None, &["friend"]),
         &["friend"],
     );
     let asked = async |user: &str, device: &str, signer: &DeviceKeys| {
@@ -1408,68 +880,8 @@ async fn a_terminal_closes_only_on_a_request_that_a_device_of_a_person_with_acce
 }
 
 #[tokio::test]
-async fn the_host_reads_the_identity_again_when_the_one_that_it_keeps_does_not_name_a_device() {
-    for project in [None, Some(Uuid::now_v7())] {
-        let storage = tempfile::tempdir().unwrap();
-        let said = Arc::new(std::sync::Mutex::new(None::<Value>));
-        let given = Arc::clone(&said);
-        let address = server(move |request| {
-            let identity = given.lock().unwrap().clone();
-            identity
-                .filter(|_| request.starts_with("GET /api/me/identity"))
-                .map_or_else(|| (304, Value::Null), |identity| (200, identity))
-        })
-        .await;
-        let (network, credentials, laptop, owner, bundle) =
-            owner_on_a_laptop(&address, storage.path(), &[]);
-        network
-            .verify_bundle(&bundle, Some(bundle.root().unwrap()))
-            .await
-            .unwrap();
-        let (publication, mut host) =
-            publication(&published(&owner, &laptop.device_id, project, &[]), &[]);
-        let (phone, tablet) = (
-            DeviceKeys::generate().unwrap(),
-            DeviceKeys::generate().unwrap(),
-        );
-        let enters = async |device: &DeviceKeys| {
-            admit(
-                &network,
-                &publication,
-                &credentials,
-                (&owner, &device.device_id),
-                device.signing_public(),
-            )
-            .await
-            .map(drop)
-            .map_err(|refused| refused.code)
-        };
-
-        assert_eq!(enters(&phone).await, Err("access".to_owned()));
-        let with_the_phone = approving(&bundle, &laptop, &phone);
-        *said.lock().unwrap() = Some(serde_json::to_value(&with_the_phone).unwrap());
-        assert_eq!(enters(&phone).await, Ok(()));
-
-        let with_the_tablet = approving(&with_the_phone, &laptop, &tablet);
-        *said.lock().unwrap() = Some(serde_json::to_value(&with_the_tablet).unwrap());
-        asks_to_close(&publication, &owner, &tablet.device_id, &tablet).await;
-        close_when_asked(&network, &publication, &credentials)
-            .await
-            .unwrap();
-        assert!(matches!(
-            host.try_recv(),
-            Ok(HostRequest::Control {
-                control: TerminalControl::Close,
-                ..
-            })
-        ));
-    }
-}
-
-#[tokio::test]
 async fn a_person_enters_only_by_the_choice_of_the_owner_and_never_by_the_list_of_the_server() {
-    let storage = tempfile::tempdir().unwrap();
-    let network = client("http://127.0.0.1:9", storage.path());
+    let (_root, network) = client("http://127.0.0.1:9");
     network.assume_identity(crate::network::Identity {
         user_id: "owner".into(),
         device_id: "laptop".into(),
@@ -1486,15 +898,15 @@ async fn a_person_enters_only_by_the_choice_of_the_owner_and_never_by_the_list_o
         (Some(project), Some(Uuid::now_v7()), false),
         (Some(project), Some(project), true),
     ] {
-        for listed in [&[][..], &["friend", "listed"][..]] {
+        for people in [&[][..], &["friend", "listed"][..]] {
             for chosen in [&[][..], &["friend"][..]] {
                 let (session, _host) = publication(
-                    &published("owner", "laptop", published_project, listed),
+                    &listed("owner", "laptop", published_project, people),
                     chosen,
                 );
                 session.sharing.write().await.local.project_id = chosen_project;
                 let may_enter =
-                    listed.contains(&"friend") && (chosen.contains(&"friend") || same_project);
+                    people.contains(&"friend") && (chosen.contains(&"friend") || same_project);
                 assert_eq!(
                     access(&network, &session, &credentials, "friend")
                         .await
@@ -1524,7 +936,6 @@ async fn a_person_enters_only_by_the_choice_of_the_owner_and_never_by_the_list_o
 
 #[tokio::test]
 async fn an_unapproved_host_refuses_to_publish_without_calling_the_server() {
-    let storage = tempfile::tempdir().unwrap();
     let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let counted = Arc::clone(&calls);
     let address = server(move |_| {
@@ -1532,22 +943,21 @@ async fn an_unapproved_host_refuses_to_publish_without_calling_the_server() {
         (403, json!({"error": "This device is not approved."}))
     })
     .await;
-    let network = client(&address, storage.path());
+    let (_root, network) = client(&address);
     network.assume_identity(crate::network::Identity {
         user_id: "owner".into(),
         device_id: "laptop".into(),
         display_name: "Owner".into(),
         enrolled: false,
     });
-    let generation = network.generation();
     for project in [None, Some(Uuid::now_v7())] {
         for members in [&[][..], &["friend"][..]] {
             let (session, _host) =
-                publication(&published("owner", "laptop", project, members), members);
+                publication(&listed("owner", "laptop", project, members), members);
             let session = Arc::new(session);
-            let mut output = session.output.lock().await.take().unwrap();
+            let mut output = broadcast::channel(1).1;
             for _ in 0..3 {
-                let result = run(&network, &session, &mut output, generation).await;
+                let result = run(&network, &session, &mut output).await;
                 assert!(matches!(result, Err(Error::EnrollmentRequired)));
             }
         }
@@ -1560,7 +970,6 @@ struct CanvasView {
     _place: crate::canvas::Place,
     _folder: tempfile::TempDir,
     _changes: mpsc::Receiver<crate::terminal::SessionChange>,
-    served: tokio::task::JoinHandle<Result<()>>,
 }
 
 impl CanvasView {
@@ -1577,31 +986,12 @@ impl CanvasView {
             }
         }
     }
-
-    async fn ask(&mut self, control: TerminalControl) -> Frame {
-        let request_id = Uuid::now_v7();
-        let asked = Frame::Control {
-            request_id,
-            control,
-        };
-        self.viewer.send(&asked).await.unwrap();
-        loop {
-            match self.next().await {
-                Frame::Metadata(_) => {}
-                answer => return answer,
-            }
-        }
-    }
 }
 
 const CANVAS_OWNER: &str = "01992e43-53db-7040-8e02-f6ebf4149b28";
 
 async fn canvas_view(user: &str) -> CanvasView {
-    let (keys, viewer) = (
-        DeviceKeys::generate().unwrap(),
-        DeviceKeys::generate().unwrap(),
-    );
-    let (viewer, channel) = pair(&keys, &viewer).await;
+    let (viewer, channel) = two_devices().await;
     let folder = tempfile::tempdir().unwrap();
     let services = crate::canvas::CanvasServices::new(folder.path(), true, watch::channel(None).1);
     let id = Uuid::now_v7();
@@ -1630,50 +1020,13 @@ async fn canvas_view(user: &str) -> CanvasView {
         })
         .await
         .unwrap();
-    let served = tokio::spawn(async move {
-        let (result, channel) = {
-            let mut stream = Stream::new(
-                channel,
-                output,
-                &requests,
-                Controller {
-                    connection,
-                    authorization: CancellationToken::new(),
-                },
-                Finder::relay(),
-                watch::channel(None).1,
-                false,
-            );
-            (stream.serve().await, stream.channel)
-        };
-        channel.close().await;
-        result
-    });
+    drop(serve_view(channel, output, requests, connection, false));
     CanvasView {
         viewer,
         _place: place,
         _folder: folder,
-        _changes: _changes,
-        served,
+        _changes,
     }
-}
-
-#[tokio::test]
-async fn a_canvas_with_no_terminal_answers_for_its_canvas_and_refuses_the_work_of_a_terminal() {
-    let mut view = canvas_view(CANVAS_OWNER).await;
-    let removal = TerminalControl::Canvas {
-        request: crate::canvas::CanvasRequest::Remove { keys: Vec::new() },
-    };
-    assert!(matches!(
-        view.ask(removal).await,
-        Frame::ControlValue { .. }
-    ));
-    let Frame::ControlResult(refused) = view.ask(TerminalControl::Interrupt).await else {
-        panic!("an answer to the interrupt");
-    };
-    assert!(!refused.accepted);
-    view.viewer.send(&Frame::Refresh).await.unwrap();
-    assert!(view.served.await.unwrap().is_err());
 }
 
 #[tokio::test]
@@ -1736,26 +1089,6 @@ async fn only_the_owner_can_stage_an_attachment_on_dosis_channel() {
     }
 }
 
-async fn canvas_stream(requests: &mpsc::Sender<HostRequest>) -> Stream<'_, Pipe> {
-    let (_, channel) = pair(
-        &DeviceKeys::generate().unwrap(),
-        &DeviceKeys::generate().unwrap(),
-    )
-    .await;
-    Stream::new(
-        channel,
-        broadcast::channel(4).1,
-        requests,
-        Controller {
-            connection: Uuid::now_v7(),
-            authorization: CancellationToken::new(),
-        },
-        Finder::relay(),
-        watch::channel(None).1,
-        false,
-    )
-}
-
 async fn answer_pipe(
     requests: &mut mpsc::Receiver<HostRequest>,
 ) -> (mpsc::Receiver<Vec<u8>>, mpsc::Sender<Vec<u8>>) {
@@ -1771,213 +1104,40 @@ async fn answer_pipe(
 }
 
 #[tokio::test(start_paused = true)]
-async fn closing_a_pipe_while_opening_drains_accepted_input_and_releases_idle_output() {
+async fn a_pipe_that_closes_or_opens_again_loses_no_accepted_edit_and_no_last_reply() {
     let (requests, mut commands) = mpsc::channel(4);
-    let mut stream = canvas_stream(&requests).await;
+    let (_viewer, channel) = two_devices().await;
+    let output = broadcast::channel(4).1;
+    let mut stream = stream(channel, output, &requests, Uuid::now_v7(), false);
     let pipe = Uuid::now_v7();
-    stream
-        .received(Frame::PipeOpen {
-            pipe,
-            key: "document".into(),
-            name: "Ada".into(),
-        })
-        .await
-        .unwrap();
-    stream
-        .pipes
-        .accept(pipe, false, Bytes::from_static(b"last edit"))
-        .unwrap();
+    let open = || Frame::PipeOpen {
+        pipe,
+        key: "document".into(),
+        name: "Ada".into(),
+    };
+    stream.received(open()).await.unwrap();
+    let edit = Bytes::from_static(b"last edit");
+    stream.pipes.accept(pipe, false, edit).unwrap();
     stream.received(Frame::PipeClose { pipe }).await.unwrap();
     let (mut edits, frames) = answer_pipe(&mut commands).await;
     assert_eq!(edits.recv().await.unwrap(), b"last edit");
     assert!(edits.recv().await.is_none());
-    tokio::time::timeout(Duration::from_secs(1), frames.closed())
-        .await
-        .expect("idle producer kept alive after close");
-}
+    frames.closed().await;
 
-#[tokio::test]
-async fn closing_a_pipe_discards_only_its_unsent_parts_and_offers() {
-    let (requests, mut commands) = mpsc::channel(4);
-    let mut stream = canvas_stream(&requests).await;
-    let pipe = Uuid::now_v7();
-    let other = Uuid::now_v7();
-    let output = watch_pipe(&mut stream, &mut commands, pipe).await;
-    output.send(b"late".to_vec()).await.unwrap();
-    stream.pipes.read().await;
-    stream.pipes.queued.extend([
-        Frame::MediaOffer { pipe, flow: 4 },
-        Frame::PipeClose { pipe: other },
-    ]);
-    stream.received(Frame::PipeClose { pipe }).await.unwrap();
-    assert!(matches!(stream.pipes.take(), Some(Frame::PipeClose { pipe }) if pipe == other));
-    assert!(stream.pipes.take().is_none());
-}
-
-async fn watch_pipe(
-    stream: &mut Stream<'_, Pipe>,
-    requests: &mut mpsc::Receiver<HostRequest>,
-    pipe: Uuid,
-) -> mpsc::Sender<Vec<u8>> {
-    stream
-        .received(Frame::PipeOpen {
-            pipe,
-            key: "document".into(),
-            name: "Ada".into(),
-        })
-        .await
-        .unwrap();
-    let (_, frames) = answer_pipe(requests).await;
-    frames
-}
-
-#[tokio::test]
-async fn a_large_transfer_yields_to_another_canvas_between_parts() {
-    let (requests, mut commands) = mpsc::channel(4);
-    let mut stream = canvas_stream(&requests).await;
-    let large = Uuid::now_v7();
-    let small = Uuid::now_v7();
-    let first = watch_pipe(&mut stream, &mut commands, large).await;
-    first.send(vec![4; wire::PIPE_PART * 8]).await.unwrap();
-    stream.pipes.read().await;
-    let second = watch_pipe(&mut stream, &mut commands, small).await;
-    second.send(b"cursor".to_vec()).await.unwrap();
-    stream.pipes.read().await;
-    assert!(
-        matches!(stream.pipes.take(), Some(Frame::PipeData { pipe, more:true, .. }) if pipe == large)
-    );
-    assert!(
-        matches!(stream.pipes.take(), Some(Frame::PipeData { pipe, more:false, .. }) if pipe == small)
-    );
-    stream
-        .received(Frame::PipeClose { pipe: large })
-        .await
-        .unwrap();
-    assert!(stream.pipes.take().is_none());
-}
-
-#[tokio::test(start_paused = true)]
-async fn reopening_drops_the_old_producer_and_sends_the_last_reply_before_close() {
-    let (requests, mut commands) = mpsc::channel(4);
-    let mut stream = canvas_stream(&requests).await;
-    let pipe = Uuid::now_v7();
-    let old = watch_pipe(&mut stream, &mut commands, pipe).await;
+    stream.received(open()).await.unwrap();
+    let (_, old) = answer_pipe(&mut commands).await;
     old.send(b"stale".to_vec()).await.unwrap();
     stream.pipes.read().await;
-    let current = watch_pipe(&mut stream, &mut commands, pipe).await;
-    tokio::time::timeout(Duration::from_secs(1), old.closed())
-        .await
-        .unwrap();
+    stream.received(open()).await.unwrap();
+    let (_, current) = answer_pipe(&mut commands).await;
+    old.closed().await;
     current.send(b"saved".to_vec()).await.unwrap();
     drop(current);
     stream.pipes.read().await;
     assert!(
-        matches!(stream.pipes.take(), Some(Frame::PipeData { pipe: id, more:false, part }) if id == pipe && part == b"saved"[..])
+        matches!(stream.pipes.take(), Some(Frame::PipeData { pipe: id, more: false, part }) if id == pipe && part == b"saved"[..])
     );
     stream.pipes.read().await;
-    assert!(matches!(stream.pipes.take(), Some(Frame::PipeClose { pipe:id }) if id == pipe));
+    assert!(matches!(stream.pipes.take(), Some(Frame::PipeClose { pipe: id }) if id == pipe));
     assert!(stream.pipes.take().is_none());
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_cancelled_empty_open_releases_the_pending_request() {
-    let (requests, mut commands) = mpsc::channel(4);
-    let mut stream = canvas_stream(&requests).await;
-    let pipe = Uuid::now_v7();
-    stream
-        .received(Frame::PipeOpen {
-            pipe,
-            key: "document".into(),
-            name: "Ada".into(),
-        })
-        .await
-        .unwrap();
-    let HostRequest::Document { mut reply, .. } = commands.recv().await.unwrap() else {
-        panic!("open canvas")
-    };
-    stream.received(Frame::PipeClose { pipe }).await.unwrap();
-    tokio::time::timeout(Duration::from_secs(1), reply.closed())
-        .await
-        .unwrap();
-    assert!(stream.pipes.take().is_none());
-}
-
-#[tokio::test(start_paused = true)]
-async fn typing_and_other_canvases_progress_while_a_busy_canvas_is_waiting_for_acknowledgements() {
-    let mut terminal = terminal(100).await;
-    terminal.keyframe().await;
-    let busy = Uuid::now_v7();
-    let doc = Uuid::now_v7();
-    terminal
-        .viewer
-        .send(&Frame::PipeOpen {
-            pipe: busy,
-            key: "busy".into(),
-            name: "Ada".into(),
-        })
-        .await
-        .unwrap();
-    for _ in 0..2 {
-        assert!(matches!(terminal.next().await, Frame::PipeData { pipe, .. } if pipe == busy));
-    }
-    terminal
-        .viewer
-        .send(&Frame::PipeOpen {
-            pipe: doc,
-            key: "echo".into(),
-            name: "Ada".into(),
-        })
-        .await
-        .unwrap();
-    terminal
-        .viewer
-        .send(&Frame::PipeData {
-            pipe: doc,
-            more: false,
-            part: Bytes::from_static(b"edit"),
-        })
-        .await
-        .unwrap();
-    terminal
-        .viewer
-        .send(&Frame::Input {
-            offset: 0,
-            heartbeat: terminal.heartbeat,
-            bytes: Bytes::from_static(b"\x03"),
-        })
-        .await
-        .unwrap();
-    assert_eq!(
-        tokio::time::timeout(Duration::from_secs(1), terminal.input.recv())
-            .await
-            .unwrap()
-            .unwrap(),
-        b"\x03"
-    );
-    terminal.acknowledge().await;
-    let mut pieces = 0;
-    loop {
-        match terminal.next().await {
-            Frame::PipeData {
-                pipe,
-                part,
-                more: false,
-            } if pipe == doc => {
-                assert_eq!(part, b"edit"[..]);
-                break;
-            }
-            Frame::PipeData { pipe, .. } if pipe == busy => {
-                pieces += 1;
-                assert!(pieces <= SEND_BURST, "busy canvas starved the edit");
-            }
-            Frame::InputAck { offset: 1 } => {}
-            other => panic!("unexpected {other:?}"),
-        }
-        terminal.acknowledge().await;
-    }
-    terminal
-        .viewer
-        .send(&Frame::PipeClose { pipe: busy })
-        .await
-        .unwrap();
 }

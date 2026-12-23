@@ -1,215 +1,141 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use documents::{Documents, Viewer};
 use serde_json::{Value, json};
 
-use crate::{Agents, ApplyArguments, Command, Failed, ReadArguments, formats};
+use crate::{
+    Agents, ApplyArguments, Command, Failed, FileArguments, NewArguments, ReadArguments, formats,
+};
 
 struct Rig {
     folder: tempfile::TempDir,
+    file: PathBuf,
     agents: Agents,
-    agent: Viewer,
 }
 
-fn rig() -> Rig {
+fn rig(text: &str) -> Rig {
     let folder = tempfile::tempdir().unwrap();
-    let documents = Documents::new(folder.path().join("state"), formats());
+    let file = folder.path().join("notes.txt");
+    std::fs::write(&file, text).unwrap();
+    let agents = Agents::new(Documents::new(folder.path().join("state"), formats()));
     Rig {
-        agents: Agents::new(documents),
         folder,
-        agent: Viewer {
-            id: "agent".to_owned(),
-            name: "Agent".to_owned(),
-            can_edit: true,
-        },
+        file,
+        agents,
+    }
+}
+
+fn agent(name: &str) -> Viewer {
+    Viewer {
+        id: name.to_owned(),
+        name: name.to_owned(),
+        can_edit: true,
     }
 }
 
 impl Rig {
-    fn path(&self, name: &str) -> PathBuf {
-        self.folder.path().join(name)
-    }
-
-    async fn run(&self, command: Command) -> Result<Value, Failed> {
-        let text = self.agents.run(&self.agent, command).await?;
+    async fn run(&self, agent: &Viewer, command: Command) -> Result<Value, Failed> {
+        let text = self.agents.run(agent, command).await?;
         Ok(serde_json::from_str(&text).unwrap_or(Value::String(text)))
     }
 
-    async fn read(&self, file: &Path) -> Value {
-        self.run(Command::Read(ReadArguments {
-            file: file.to_owned(),
-            place: None,
-        }))
-        .await
-        .unwrap()
+    async fn read(&self, agent: &Viewer, place: Option<&str>) -> Value {
+        let arguments = ReadArguments {
+            file: self.file.clone(),
+            place: place.map(str::to_owned),
+        };
+        self.run(agent, Command::Read(arguments)).await.unwrap()
     }
 
-    async fn apply(&self, file: &Path, base: String, ops: Value) -> Result<Value, Failed> {
-        self.run(Command::Apply(ApplyArguments {
-            file: file.to_owned(),
-            ops: ops.to_string(),
-            base,
+    async fn apply(&self, agent: &Viewer, read: &Value, op: Value) -> Result<Value, Failed> {
+        let arguments = ApplyArguments {
+            file: self.file.clone(),
+            ops: op.to_string(),
+            base: read["rev"].as_str().unwrap().to_owned(),
             track: false,
-        }))
-        .await
+        };
+        self.run(agent, Command::Apply(arguments)).await
     }
 }
 
-fn rev_of(read: &Value) -> String {
-    read["rev"].as_str().unwrap().to_owned()
+fn zero_on_top() -> Value {
+    json!({ "op": "insertLines", "text": "zero", "after": 0 })
+}
+
+fn without_line(line: usize) -> Value {
+    json!({ "op": "deleteLines", "from": line })
 }
 
 #[tokio::test]
-async fn an_agent_waits_for_its_own_answer_and_not_for_a_change_of_the_same_number() {
-    let rig = rig();
-    let file = rig.path("notes.txt");
-    std::fs::write(&file, "one\ntwo\n").unwrap();
-    let base = rev_of(&rig.read(&file).await);
-    let other = Viewer {
-        id: "other".to_owned(),
-        name: "Other".to_owned(),
-        can_edit: true,
-    };
-    rig.agents
-        .run(
-            &other,
-            Command::Apply(ApplyArguments {
-                file: file.clone(),
-                ops: json!([{ "op": "insertLines", "text": "zero", "after": 0 }]).to_string(),
-                base: base.clone(),
-                track: false,
-            }),
-        )
-        .await
-        .unwrap();
-    let late = rig
-        .apply(&file, base, json!([{ "op": "deleteLines", "from": 2 }]))
-        .await;
+async fn an_agent_hears_its_own_answer_and_a_late_edit_of_a_line_is_refused() {
+    let rig = rig("one\ntwo\n");
+    let (ana, ben) = (agent("ana"), agent("ben"));
+    let read = rig.read(&ana, None).await;
+    rig.apply(&ben, &read, zero_on_top()).await.unwrap();
+    let late = rig.apply(&ana, &read, without_line(2)).await;
     assert!(
-        matches!(&late, Err(Failed::Refused(detail)) if detail.contains("Other")),
+        matches!(&late, Err(Failed::Refused(detail)) if detail.contains("ben")),
         "{late:?}"
     );
 }
 
 #[tokio::test]
-async fn a_reopened_file_at_the_same_revision_refuses_the_previous_edit() {
-    let mut rig = rig();
-    let file = rig.path("notes.txt");
-    std::fs::write(&file, "old\n").unwrap();
-    let base = rev_of(&rig.read(&file).await);
+async fn a_revision_of_an_earlier_opening_is_refused() {
+    let mut rig = rig("old\n");
+    let ana = agent("ana");
+    let read = rig.read(&ana, None).await;
     rig.agents.documents.close().await;
-    std::fs::write(&file, "replacement\n").unwrap();
-    rig.agents = Agents::new(Documents::new(rig.path("state"), formats()));
-    let edit = rig
-        .apply(&file, base, json!([{ "op": "deleteLines", "from": 1 }]))
-        .await;
+    std::fs::write(&rig.file, "replacement\n").unwrap();
+    rig.agents = Agents::new(Documents::new(rig.folder.path().join("state"), formats()));
+    let edit = rig.apply(&ana, &read, without_line(1)).await;
     rig.agents.documents.close().await;
     assert!(matches!(edit, Err(Failed::Refused(_))), "{edit:?}");
-    assert_eq!(std::fs::read_to_string(file).unwrap(), "replacement\n");
+    assert_eq!(std::fs::read_to_string(rig.file).unwrap(), "replacement\n");
 }
 
 #[tokio::test]
-async fn a_scoped_read_shows_the_agent_on_the_right_line_after_unicode_text() {
-    let rig = rig();
-    let file = rig.path("unicode.txt");
-    std::fs::write(&file, "🌍\nsecond 🎵\nthird").unwrap();
-    rig.run(Command::Read(ReadArguments {
-        file: file.clone(),
-        place: Some("2".into()),
-    }))
-    .await
-    .unwrap();
-    let other = Viewer {
-        id: "reader".into(),
-        name: "Reader".into(),
-        can_edit: false,
-    };
-    let ask = || Command::Selection(crate::FileArguments { file: file.clone() });
-    let selection = rig.agents.run(&other, ask()).await.unwrap();
-    let people: Value = serde_json::from_str(&selection).unwrap();
-    assert_eq!(people["people"][0]["place"]["lines"], "2");
-    assert_eq!(people["people"][0]["place"]["selected"], "second 🎵");
-    rig.read(&file).await;
-    let selection = rig.agents.run(&other, ask()).await.unwrap();
-    let people: Value = serde_json::from_str(&selection).unwrap();
-    assert!(people["people"][0]["place"].is_null());
+async fn an_agent_finds_the_line_that_someone_points_at_after_lines_moved() {
+    let rig = rig("🌍\nsecond 🎵\nthird");
+    let (ana, ben) = (agent("ana"), agent("ben"));
+    let read = rig.read(&ana, Some("2")).await;
+    rig.apply(&ben, &read, zero_on_top()).await.unwrap();
+    let file = rig.file.clone();
+    let asked = Command::Selection(FileArguments { file });
+    let answer = rig.run(&ben, asked).await.unwrap();
+    assert_eq!(
+        answer["people"][0]["place"],
+        json!({ "lines": "3", "column": 1, "selected": "second 🎵" })
+    );
 }
 
 #[tokio::test]
-async fn concurrent_commands_share_one_client_for_a_document() {
-    let rig = rig();
-    let file = rig.path("notes.txt");
-    std::fs::write(&file, "one\ntwo\n").unwrap();
-    let client = || async {
-        let seat = rig.agents.seat(&rig.agent, &file).await.unwrap();
-        seat.client.clone()
-    };
-    let (one, two) = tokio::join!(client(), client());
-    assert_eq!(one, two);
-    rig.agents.documents.close().await;
-}
-
-#[tokio::test]
-async fn a_rejoining_viewer_uses_the_current_edit_permission() {
-    let mut rig = rig();
-    let file = rig.path("notes.txt");
-    std::fs::write(&file, "one\ntwo\n").unwrap();
-    let initial = rig.read(&file).await;
-    rig.agent.can_edit = false;
-    let read = rig.read(&file).await;
+async fn an_agent_that_may_only_read_cannot_go_on_editing() {
+    let rig = rig("one\n");
+    let mut ana = agent("ana");
+    rig.read(&ana, None).await;
+    ana.can_edit = false;
+    let read = rig.read(&ana, None).await;
     assert_eq!(read["readOnly"], true);
+    let edit = rig.apply(&ana, &read, without_line(1)).await;
     assert!(
-        rig.apply(
-            &file,
-            rev_of(&initial),
-            json!([{ "op": "deleteLines", "from": 1 }])
-        )
-        .await
-        .is_err()
+        matches!(&edit, Err(Failed::Refused(detail)) if detail.contains("only read")),
+        "{edit:?}"
     );
-    rig.agents.documents.close().await;
-    assert_eq!(std::fs::read_to_string(&file).unwrap(), "one\ntwo\n");
 }
 
 #[tokio::test]
-async fn a_second_writer_cannot_replace_the_first_document() {
-    let rig = rig();
-    let file = rig.path("result.docx");
-    let source = rig.path("source.md");
-    std::fs::write(&source, "First writer").unwrap();
-    rig.run(Command::New(crate::NewArguments {
+async fn a_new_document_never_takes_the_place_of_a_file() {
+    let rig = rig("First writer");
+    let file = rig.folder.path().join("result.docx");
+    let new = Command::New(NewArguments {
         file: file.clone(),
-        from: Some(source),
-    }))
-    .await
-    .unwrap();
+        from: Some(rig.file.clone()),
+    });
+    rig.run(&agent("ana"), new.clone()).await.unwrap();
     let first = std::fs::read(&file).unwrap();
-    let conflict = crate::publish_new(&file, b"second").unwrap_err();
-    assert_eq!(conflict.kind(), std::io::ErrorKind::AlreadyExists);
+    assert!(rig.run(&agent("ben"), new).await.is_err());
+    // The file can also appear after the first look.
+    let late = crate::publish_new(&file, b"second").unwrap_err();
+    assert_eq!(late.kind(), std::io::ErrorKind::AlreadyExists);
     assert_eq!(std::fs::read(&file).unwrap(), first);
-    assert!(rig.read(&file).await.to_string().contains("First writer"));
-    rig.agents.documents.close().await;
-}
-
-#[tokio::test]
-async fn a_file_of_operations_and_an_inline_edit_produce_the_same_change() {
-    let rig = rig();
-    let file = rig.path("ops.json");
-    let op = json!({ "op": "insertLines", "text": "Ω", "after": 1 });
-    std::fs::write(&file, op.to_string()).unwrap();
-    let from_file = crate::parse_ops(file.display().to_string()).await.unwrap();
-    let inline = crate::parse_ops(json!([op]).to_string()).await.unwrap();
-    assert_eq!(from_file, inline);
-    assert_eq!(
-        crate::ops_change("docx", from_file, true, "Agent"),
-        json!({
-            "kind": "ops", "ops": [op], "track": true, "author": "Agent"
-        })
-    );
-    assert_eq!(
-        crate::ops_change("txt", inline, false, ""),
-        json!({
-            "kind": "ops", "ops": [op]
-        })
-    );
 }

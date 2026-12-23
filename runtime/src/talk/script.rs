@@ -1,3 +1,5 @@
+//! The sentences of an answer, and which of them the person heard.
+
 use std::collections::VecDeque;
 
 use crate::speech::Emotion;
@@ -33,9 +35,10 @@ impl Script {
         });
     }
 
+    /// Its sentences again, under new names. What the voice still says of the old ones does not count.
     pub(super) fn reschedule(
         &mut self,
-        next: &mut u64,
+        last: &mut u64,
         include_played: bool,
     ) -> VecDeque<(u64, String, Option<Emotion>)> {
         self.lines
@@ -43,8 +46,8 @@ impl Script {
             .filter(|line| include_played || !line.played)
             .map(|line| {
                 line.played = false;
-                line.id = *next;
-                *next += 1;
+                *last += 1;
+                line.id = *last;
                 (line.id, line.said.clone(), line.emotion)
             })
             .collect()

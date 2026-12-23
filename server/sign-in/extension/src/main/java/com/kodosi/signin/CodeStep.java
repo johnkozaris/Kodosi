@@ -24,6 +24,7 @@ import org.keycloak.models.SingleUseObjectProvider;
 import org.keycloak.models.UserModel;
 import org.keycloak.models.light.LightweightUserAdapter;
 import org.keycloak.models.utils.FormMessage;
+import org.keycloak.services.messages.Messages;
 import org.keycloak.services.validation.Validation;
 import org.keycloak.sessions.AuthenticationSessionModel;
 
@@ -41,7 +42,7 @@ final class CodeStep {
     }
 
     static final String CONFIRMED = "kodosi.code.confirmed";
-    static final String STARTED = "kodosi.code.started";
+    private static final String STARTED = "kodosi.code.started";
     private static final String ADDRESS = "kodosi.code.address";
     private static final String EDITING = "kodosi.code.editing";
     private static final int LONGEST_ADDRESS = 254;
@@ -76,13 +77,15 @@ final class CodeStep {
         }, Time.currentTimeSeconds(), realm.getActionTokenGeneratedByUserLifespan());
     }
 
-    Response start() {
-        if (kind == Kind.SIGN_UP) return show();
+    /** The first visit sends a code, unless the address is not known yet. Later ones show the page again. */
+    Response open() {
+        if (kind == Kind.SIGN_UP || authSession.getAuthNote(STARTED) != null) return show();
+        authSession.setAuthNote(STARTED, "true");
         if (kind == Kind.ACCOUNT) authSession.setAuthNote(ADDRESS, normal(account.getEmail()));
         return send(false);
     }
 
-    Response show() {
+    private Response show() {
         if (kind != Kind.RESET && (address() == null || authSession.getAuthNote(EDITING) != null)) {
             return emailPage(address(), null);
         }
@@ -115,7 +118,7 @@ final class CodeStep {
     private Response choose(String typed) {
         String address = normal(typed);
         if (address == null || address.length() > LONGEST_ADDRESS || !Validation.isEmailValid(address)) {
-            return emailPage(typed, "kdsBadEmail");
+            return emailPage(typed, Messages.INVALID_EMAIL);
         }
         if (codes.tooOften()) return emailPage(typed, "kdsCodeLater");
         authSession.removeAuthNote(EDITING);

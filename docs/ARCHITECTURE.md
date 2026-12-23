@@ -20,9 +20,15 @@ apps and the `kodosi` command are equal clients of the host over a local connect
 starts first starts the host, every client sees each change at once, and a client that falls behind
 takes a fresh snapshot instead of stalling.
 
-The iPhone, iPad, and Android apps embed the runtime's viewer build, which hosts no sessions. It
+The iPhone, iPad, and Android apps embed the runtime's phone build, which hosts no sessions. It
 closes its connections soon after the app leaves the screen and relies on push notifications until
 the app returns.
+
+The Android app has one `AppModel` for as long as its process lives. It owns a store for each part,
+gives every event to the store that it belongs to, and empties the stores when the account changes.
+Pages draw a store's state and keep only what belongs to the page itself. What a person asks for goes
+on when they leave the page, and its answer is handled where it was asked. `Pages` knows where the
+person is, `Home` draws the places, and `ui/` holds one of each control.
 
 Clients draw what the runtime decides. Rules that must behave the same in every app, such as the
 layout of the main stage, what a device shows of a session's canvas, the view a session opens in,
@@ -33,6 +39,36 @@ or calls its C interface.
 The backend is a single ASP.NET Core service with PostgreSQL. It stores accounts, metadata, and
 ciphertext, connects devices, and relays their encrypted traffic. It reads each session's name,
 agent type and reported state, never terminal text.
+
+### Inside the runtime
+
+Everything that changes belongs to one task: the runtime itself, each session, each canvas, each
+connection. A task owns its state alone. Others hand it steps, which run one at a time in the order
+they arrive. Work that takes time runs beside the task and comes back to it as a step, so what
+follows from the work stands where the work starts ([steps.rs](../runtime/src/steps.rs)). The
+identity of what was asked travels with the work, and an answer for something that was replaced
+meanwhile goes nowhere.
+
+There are two builds. `host` is a computer: it runs sessions, agents and the canvas, and serves the
+apps and commands on it. `phone` only views other computers, and talks with Dosi. What only one of
+them has stands in [computer](../runtime/src/runtime/computer) or
+[phone](../runtime/src/runtime/phone); everything else is the same code. A session has one interface
+([terminal/mod.rs](../runtime/src/terminal/mod.rs)), wherever it runs. What this device knows of a
+session on another computer comes from three sources: the server's list, what the session said last,
+and the view that follows it. Its entry in the list is worked out from them each time.
+
+Clients send commands and hear events. Both are typed in the runtime
+([protocol](../runtime/src/protocol)), and their contract file is written from these types. A command
+ends in one of three ways: it worked, it worked and brought something back, or it failed with words
+for the person and what the failure means. News go to every client, an answer only to the one who
+asked.
+
+What belongs to a sign-in is one object
+([account.rs](../runtime/src/network/backend_client/account.rs)): its tokens, whether this device is
+approved, the identities and projects that it read, the sessions that it shares and the views that
+it opened. A sign-out ends this object and puts a new one in its place, so what still runs for the
+old account writes into an object that nobody reads. Only what this device trusts stays, saved for
+each account: the identities of people and the signed friend list.
 
 ## Sessions
 
@@ -70,11 +106,11 @@ record goes to viewers on other devices. The terminal only says that the record 
 ### Remote host calls
 
 A device can open the same kind of encrypted channel to the host of another computer of the same
-person: to list, install, and update its agents, list its folders, start sessions, change sharing, follow what its Dosi writes
-while it answers, and put the computer to sleep. The host accepts these calls only from the person's
-own approved devices. A wake signal must come from the sleeping computer's own network, so each
-computer learns while awake how it wakes, and the person's devices ask one of their awake computers
-on that network to send it.
+person: to list, install, and update its agents, list its folders, start sessions, change sharing,
+follow what its Dosi writes while it answers, and put the computer to sleep. The host accepts these
+calls only from the person's own approved devices. A wake signal must come from the sleeping
+computer's own network, so each computer learns while awake how it wakes, and the person's devices
+ask one of their awake computers on that network to send it.
 
 ## Agents and chat
 
@@ -83,6 +119,14 @@ types an agent's command into a shell, gives it a short note and the `kodosi` sk
 execution, permissions, settings, and conversations with the provider. Whatever Kodosi changes in an
 agent's own folders while it runs, it restores when it stops.
 
+What a computer knows about an agent stands in one description for each agent
+([known](../runtime/src/agents/host/known)): how it is installed and updated, the words that start it
+in each mode and how to read them back, the lines that change it while it runs, its models, its plan,
+and how it gets the note. The [launcher](../runtime/src/agents/host/launch.rs) is the only part that
+asks the agents' programs and the shell. It keeps each answer until the answer is old or the program
+changed, and everybody who asks at the same time gets the same one. A new agent is one more
+description, beside its names in `Agent` and what it lets change in `AgentLive`.
+
 The chat is a second view of a session. Each supported agent reports structured events through its
 native interface (a plugin, an extension, an app server, or the Agent Client Protocol), and
 messages, answers, and stops go back the same way. Kodosi never reads the terminal screen or types
@@ -90,16 +134,19 @@ keystrokes for the chat, and keeps no copy of a conversation: when a chat links 
 interface reads the agent's own record back. Pictures and files travel with messages and stay on the
 session's computer, and pictures lose their metadata before they leave a device.
 
-Each provider reads its own history and live events. The host turns both into an ordered view.
-Dialogue and step previews have separate limits. When previews fill their byte allowance,
-the host releases old optional output before removing steps. An empty preview costs no bytes.
-The step count has its own limit. References stay with their parent. A provider can supply
-less history than the view holds.
-Only the newest history page can recover an active turn. Older pages belong to the same live
-destination and cannot reopen an approval or send input.
+One task owns the chat of a session. The agent's link, the people who look at it, and the runtime
+hand it steps, which run in the order they arrive. An adapter for each agent only translates. A
+question holds what the agent hears for each answer, so it is answered once and closes with its
+conversation. A message waits in one queue until the agent has read it. If the agent leaves in
+between, the message returns to its sender as unconfirmed and does not go out again. The host knows
+what the viewers have, and derives each update from that and from the chat as it is.
 
-The host decides which items belong together, where each answer ends and which steps need attention. The layout refers to items in the same revision. As a reply grows, the
-host sends just the new words, not the steps that came before it. A gap requires a fresh snapshot.
+The host turns an agent's history and its live events into one ordered view, and decides which items
+belong together, where each answer ends and which steps need attention. Dialogue and the previews of
+steps have separate limits: when the previews fill theirs, the host lets go of old output before it
+removes a step. Only the newest page of the history can recover an active turn. Older pages cannot
+reopen an approval or send input. As a reply grows, the host sends just the new words. After a gap
+the viewer takes a fresh snapshot.
 
 Each client owns its scroll position, expanded details and editor. A provider question has a
 separate reply, not a replacement for the message draft. If the question is still open after
@@ -114,9 +161,35 @@ leaves the previous saved copy in place. These limits apply to recovery on that 
 Words from agents and people can come from anyone, so the runtime reads them into the blocks and
 runs that clients draw, finds links, paths, and mentions in them, and bounds what a client gets.
 
-## Talking with Dosi
+## Dosi
 
-The runtime groups Dosi’s work, replies, unanswered questions and canvas files for all viewers.
+Dosi's chat ([chat.rs](../runtime/src/dosi/chat.rs)) and a talk
+([talk/mod.rs](../runtime/src/talk/mod.rs)) have no task of their own. What happens changes them,
+and they say what they want done: tell the apps, write to the log, read it, speak. The runtime does
+that in one place after each of its steps. A request to another computer is an item of the chat that
+knows how far it got. On a computer the engine ([engine.rs](../runtime/src/dosi/engine.rs)) owns the
+chat, the one turn that runs and the one agent that works on it. Their deadlines are theirs, so
+nothing that was replaced can end or answer what came after it.
+
+Dosi's conversation, `SOUL.md` and `MEMORY.md` sync through an encrypted, owner-only project.
+The backend cannot read them. The runtime rejects memory from devices that have left the
+account and limits memory to 200 lines and 12 KB. It supplies both files and the skill index
+to the agent at startup.
+
+Only the server retires a Dosi project left by a previous identity. A failed verification
+on a client never authorizes replacing it. When the server reports that a pinned project
+is gone, the device looks up the current destination once more and verifies it as usual.
+
+When the destination changes or its history moves backwards, the device keeps one previous
+private log for that account. It remains readable while the new history loads, even across
+a restart. Only the new log can supply context to a new turn. A cached conversation doesn't
+hide a sync failure or prevent the person from queuing a message offline.
+
+Each host starts a fresh provider conversation on the next turn after eight hours without
+provider work or after 4 a.m. local time. It carries over memory and recent messages. An
+answer in progress finishes first. Sleeping through several nights causes a single restart.
+
+The runtime groups Dosi's work, replies, unanswered questions and canvas files for all viewers.
 A viewer resolves files on its own available canvases and passes only item metadata to the
 grouping function. The result refers to the original items by position, so search, live text and
 file actions keep their identities. Date labels, menus and other presentation stay native.
@@ -124,15 +197,16 @@ file actions keep their identities. Date labels, menus and other presentation st
 Dosi attachments travel on the selected computer's owner-only encrypted canvas channel. The
 computer keeps the file under the owner's attachment directory and acknowledges its content hash.
 Pictures lose their photo metadata, as in chat; other files keep their bytes. Only the name and
-hash enter the conversation log; the receiving computer resolves
-its own path when it starts the turn. No sender-side path or attachment bytes are replayed from
-the synced log.
+hash enter the conversation log, never a path of the sender or the bytes. The receiving computer
+finds its own path when it starts the turn.
 
 The sending device keeps typed requests for another computer in a private outbox for the
 current account. On restart it checks the shared conversation and the current devices before
 sending queued messages. If a request might already have reached the computer, Dosi keeps the
 text visible for review until it can confirm delivery. Failed messages stay out of the agent's
 context. Spoken requests belong to the live talk and are never replayed on restart.
+
+### A talk
 
 On a phone or tablet, a person can talk with Dosi, their own agent on one of their computers. The
 device's runtime runs the whole talk, so that every app takes turns, lets the person cut in, and
@@ -147,10 +221,11 @@ carries and [TalkModels.lock](../clients/assets/talk/TalkModels.lock) pins. The 
 runtime microphone audio and the system recognizer's words, then plays the sound it gets back
 with system echo cancellation.
 
-With on-device speech no audio leaves the device. The person's words go to Dosi as messages, like the ones that they type,
-with a mark that makes the host start Dosi's agent with low effort (unless already lower) and point
-it to the part of its instructions on answers for the ear. A talk needs no look at the screen: sounds
-and spoken lines say what the screen shows, and the app keeps the talk going with the screen off.
+With on-device speech no audio leaves the device. The person's words go to Dosi as messages, like
+the ones that they type, with a mark that makes the host start Dosi's agent with low effort (unless
+already lower) and point it to the part of its instructions on answers for the ear. A talk needs no
+look at the screen: sounds and spoken lines say what the screen shows, and the app keeps the talk
+going with the screen off.
 
 ### Optional Soniox speech
 
@@ -175,20 +250,22 @@ audio immediately. The runtime cancels the synthesis stream and waits for
 
 ### Listening to a call
 
-The Mac app's engine
-([Listen](../clients/macos/Listen)) hears the call: a Core Audio tap takes the sound that one app,
-or every app but Kodosi, plays, and the microphone is the person's own side. A recognizer on each
-side turns the sound into words with their times, between the pauses of the speech, and a speaker
-model follows the voices of the other people on the Neural Engine and gives each of their words a
-number. In a meeting of one room, the microphone hears everyone, so it is the only side, the other
-people's, and the speaker model numbers every voice on it. Both sides count the time of the call from one moment, and silence fills a time in which a
-device gave no sound, as while it changes, so that the words of both sides agree in time. The models
-are a download at fixed versions, from Hugging Face, into Kodosi's folder, which starts when the
-person opens Listen; for languages that they write badly, the engine takes the system's own
-recognizer, whose speech assets the same download installs. A Soniox meeting skips these downloads.
-The same capture and clock feed a single diarized stream in a room or separate microphone and call
-streams. Only the call side needs speaker labels. Final words and the confirmed audio position go
-to the same ordered transcript writer. A failed stream suppresses automatic notes.
+The Mac app's engine ([Listen](../clients/macos/Listen)) hears a call on two sides. A Core Audio tap
+takes the sound that one app, or every app but Kodosi, plays. The microphone is the person's own
+side. In a meeting of one room the microphone hears everyone, so it is the only side. Both sides
+count the time of the call from one moment, and silence fills a time in which a device gave no
+sound, as while it changes, so their words agree in time.
+
+A recognizer on each side turns the sound into words with their times, between the pauses of the
+speech. On the side with the other people, a speaker model follows the voices on the Neural Engine
+and gives each word the number of its speaker. The models are a download at fixed versions, from
+Hugging Face, into Kodosi's folder, which starts when the person opens Listen. For languages that
+they write badly, the engine takes the system's own recognizer, whose speech assets the same
+download installs.
+
+A Soniox meeting skips these downloads. The same capture and clock feed one stream per side, and
+only the side with the other people asks for speaker labels. Final words and the confirmed audio
+position go to the same ordered transcript writer. A failed stream suppresses automatic notes.
 
 The runtime routes meeting controls from a local agent to the Mac app. Only the recording app
 feeds words into its transcript. The runtime interleaves speakers by timestamp, removes speaker
@@ -211,23 +288,9 @@ files, a shared browser and its host's screen. Dosi has one canvas per enabled c
 session has no terminal, is visible only to the owner's devices and appears with the Dosi
 conversation. The backend excludes it from sharing, projects and the session count.
 
-Dosi's conversation, `SOUL.md` and `MEMORY.md` sync through an encrypted, owner-only project.
-The backend cannot read them. The runtime rejects memory from devices that have left the
-account and limits memory to 200 lines and 12 KB. It supplies both files and the skill index
-to the agent at startup.
-
-Only the server retires a Dosi project left by a previous identity. A failed verification
-on a client never authorizes replacing it. When the server reports that a pinned project
-is gone, the device looks up the current destination once more and verifies it as usual.
-
-When the destination changes or its history moves backwards, the device keeps one previous
-private log for that account. It remains readable while the new history loads, even across
-a restart. Only the new log can supply context to a new turn. A cached conversation doesn't
-hide a sync failure or prevent the person from queuing a message offline.
-
-Each host starts a fresh provider conversation on the next turn after eight hours without
-provider work or after 4 a.m. local time. It carries over memory and recent messages. An
-answer in progress finishes first. Sleeping through several nights causes a single restart.
+[One task](../runtime/src/canvas/host/task.rs) owns the files, the mark on the screen and the browser's
+state. What takes longer, such as an agent's browser command, runs in the future of who asked, with
+the window that the task gave out for it.
 
 ### Live documents
 
@@ -236,12 +299,16 @@ applies a batch at most once. Clients rebase edits that cross and resubmit them.
 accepts outside changes together. If the host cannot safely merge or validate a change,
 the file stays untouched and the pending work stays in the journal.
 
+Each format has a crate that reads, edits and writes it, and an editor page. Text and Office
+packages are shared. A save changes only the edited places in the file that is on the disk. What
+the editor does not understand stays there and goes along with what it belongs to.
+
 The editor loads a bundled page without network access. The page treats document text as data.
 Agents use the same host task through `kodosi doc`.
 
 ### Shared browser
 
-[The browser host](../libs/browser/) runs one offscreen Chromium instance per session
+[The browser host](../libs/browser/) runs one offscreen Chromium instance per profile
 using prebuilt CEF. A signed feed supplies the engine for the local protocol version.
 On macOS a local view composites the browser layer directly. On Linux and Windows it reads
 two BGRA buffers from an anonymous mapping. Only local views receive process and mapping
@@ -249,7 +316,9 @@ identifiers. Remote views and local views without a usable layer share one video
 
 The host and the browser talk over two private connections that a one-time token opens. One of
 them carries Chromium's DevTools, which run over a pipe inside the browser's process. There is no
-debugging port, because every program on the computer could use it.
+debugging port, because every program on the computer could use it. Every command goes out once and
+in order. The browser takes each at once, so one that leaves its commands waiting hangs, and the
+host ends it.
 
 The agent uses `agent-browser` to control its session's tabs. Private sessions share one
 profile and the computer's ad-blocker settings. Each shared session gets a disposable
@@ -261,6 +330,11 @@ The [`kodosi-screen` helper](../libs/screen/) captures the screen and receives v
 from the host over pipes. It lives in `Contents/Helpers/` on macOS and beside `kodosi` on
 Linux and Windows. The host checks [screen access](PRODUCT.md#canvas) for each viewer.
 
+[One session](../libs/screen/crates/helper/src/session.rs) in the helper has the rules for every
+desktop: who may type, when a capture runs, what is copied, and what the host knows. macOS,
+Windows, Wayland and X11 answer the same few questions, such as where an input lands.
+Input is played once or not at all. What still waits when someone loses control is dropped.
+
 ### Native app tools
 
 The [session host](../runtime/src/desktop/) matches `kodosi desktop` to the running terminal
@@ -271,7 +345,7 @@ canvas carries a revision, not the window list, tool results or video.
 The calling agent chooses the destination. `desktop spaces` lists online computers on the
 same account. `windows` and `use` accept `--computer`; without it they use the active target's
 computer or, before selection, the session host. There is no saved destination.
-A [window route](../runtime/src/desktop/host/remote.rs) binds the caller
+A [window route](../runtime/src/desktop/host/route.rs) binds the caller
 and viewer to an authenticated device call. The destination resolves the window and
 checks each operation. A separate call for video must match the
 control link's device and run. Both pass through the session host. Neither a lost link nor an
@@ -331,6 +405,16 @@ reference once, within eight seconds.
 The screen helper and browser engine use [the same encoders and flow control](../libs/stream/).
 A stream uses HEVC while every viewer can decode it in hardware and H.264 otherwise. The
 viewer's runtime orders frames. The native app decodes and displays them.
+
+One worker owns each screen, app window or browser window. Viewers, the helper process and the app
+hand it steps, and it takes one after the other. A viewer joins through a
+[pipe](../libs/stream/crates/stream/src/pipe.rs) that ends in a mailbox. There newer news replace
+older ones, so a slow viewer gets less and holds up nobody.
+
+One [flow](../libs/stream/crates/stream/src/flow.rs) per encoder follows which pictures each viewer
+has. From the receipts it derives what the next picture may refer to, who needs a key frame and
+every command to the encoder. The rate is what the network measured for the viewer in control, or
+else for the slowest one.
 
 When a viewer requests exact color, the sender tracks stationary areas separately from motion.
 On a Mac, Metal compares screen captures and leased browser surfaces during conversion.
@@ -400,3 +484,7 @@ Sign-in pages, the account page, and emails live in [server/sign-in/](../server/
 The runtime, clients, and backend share the schemas in [protocol/](../protocol/) and the runtime's C
 header; change them together. The backend advertises the versions that it supports, so an outdated
 app asks to be updated and a newer one says that the server needs an upgrade.
+
+A field of a command or of a message from another computer says its limits where it is declared, with
+[these rules](../runtime/src/protocol/check.rs). What several fields owe each other stands in
+[validate.rs](../runtime/src/protocol/validate.rs).

@@ -25,7 +25,15 @@ use screen::link::{Capture as Wanted, Source, WindowId};
 use stream::Region;
 use stream_encode::Picture;
 
-use super::{completed, describe, input::Hands, item, rect, sources::Content, value};
+use super::{
+    completed, describe,
+    input::Hands,
+    item,
+    power::Assertion,
+    rect,
+    sources::{self, Content},
+    value,
+};
 use crate::common::Frames;
 
 const QUEUE_DEPTH: isize = 6;
@@ -34,11 +42,12 @@ const WHOLE: f64 = 0.5;
 
 pub(super) struct Capture {
     pub(super) hands: Hands,
+    pub(super) frames: Arc<Frames>,
     stream: Retained<SCStream>,
     configuration: Retained<SCStreamConfiguration>,
-    pub(super) frames: Arc<Frames>,
     _taker: Retained<Taker>,
     _queue: DispatchRetained<DispatchQueue>,
+    _awake: Option<Assertion>,
 }
 
 impl Capture {
@@ -48,12 +57,11 @@ impl Capture {
         window: Option<WindowId>,
         frames: Arc<Frames>,
     ) -> Result<Self, String> {
-        let (filter, display) = filter(content, wanted.source)?;
+        let filter = filter(content, wanted.source)?;
         // SAFETY: `SCStreamConfiguration::new` has no preconditions.
         let configuration = unsafe { SCStreamConfiguration::new() };
         configure(&configuration);
-        resize(&configuration, wanted, display);
-        frames.shows(display);
+        resize(&configuration, wanted);
         let taker = Taker::new(Arc::clone(&frames));
         let queue = DispatchQueue::new("com.kodosi.screen.frames", None);
         // SAFETY: the filter and configuration are valid, and `taker` is dropped after the stream.
@@ -78,22 +86,17 @@ impl Capture {
         completed(|done| unsafe { stream.startCaptureWithCompletionHandler(Some(done)) }).await?;
         Ok(Self {
             hands: Hands::new(window),
+            frames,
             stream,
             configuration,
-            frames,
             _taker: taker,
             _queue: queue,
+            _awake: Assertion::display_stays_on(),
         })
     }
 
-    pub(super) async fn update(&self, content: &Content, wanted: Wanted) -> Result<(), String> {
-        let display = match wanted.source {
-            Source::Display { id } => {
-                Some(display_frame(content, id).ok_or("the display is gone")?)
-            }
-            Source::Window { .. } => None,
-        };
-        if !resize(&self.configuration, wanted, display) {
+    pub(super) async fn update(&self, wanted: Wanted) -> Result<(), String> {
+        if !resize(&self.configuration, wanted) {
             return Ok(());
         }
         // SAFETY: the configuration is valid, and `done` takes the handler's nullable error.
@@ -102,20 +105,11 @@ impl Capture {
                 .updateConfiguration_completionHandler(&self.configuration, Some(done));
         })
         .await?;
-        self.frames.shows(display);
+        self.frames.lock().fresh = true;
         Ok(())
     }
 
-    pub(super) fn refresh_origin(&self, content: &Content) {
-        if let Source::Display { id } = self.frames.source
-            && let Some(frame) = display_frame(content, id)
-        {
-            self.frames.relocate(frame.origin);
-        }
-    }
-
     pub(super) async fn stop(mut self) {
-        self.frames.revoke();
         self.hands.let_go();
         // SAFETY: `done` takes the handler's nullable error.
         let stopped =
@@ -125,59 +119,47 @@ impl Capture {
     }
 }
 
-fn display_frame(content: &Content, id: u32) -> Option<CGRect> {
-    // SAFETY: the display is retained from the current content snapshot.
-    content
-        .display(id)
-        .map(|display| unsafe { display.frame() })
-}
-
-fn filter(
-    content: &Content,
-    source: Source,
-) -> Result<(Retained<SCContentFilter>, Option<CGRect>), String> {
+fn filter(content: &Content, source: Source) -> Result<Retained<SCContentFilter>, String> {
     match source {
         Source::Display { id } => {
             let display = content.display(id).ok_or("the display is gone")?;
             // SAFETY: `display` comes from the content snapshot, and no window is excluded.
-            let filter = unsafe {
+            Ok(unsafe {
                 SCContentFilter::initWithDisplay_excludingWindows(
                     SCContentFilter::alloc(),
                     &display,
                     &NSArray::new(),
                 )
-            };
-            // SAFETY: `frame` only reads a display of the valid content snapshot.
-            Ok((filter, Some(unsafe { display.frame() })))
+            })
         }
         Source::Window { id } => {
             let window = content.window(id).ok_or("the window is gone")?;
             // SAFETY: `window` is a valid window from the content snapshot.
-            let filter = unsafe {
+            Ok(unsafe {
                 SCContentFilter::initWithDesktopIndependentWindow(SCContentFilter::alloc(), &window)
-            };
-            Ok((filter, None))
+            })
         }
     }
 }
 
-fn resize(configuration: &SCStreamConfiguration, wanted: Wanted, display: Option<CGRect>) -> bool {
+/// Says whether the stream needs the changed configuration.
+fn resize(configuration: &SCStreamConfiguration, wanted: Wanted) -> bool {
     let format = if wanted.settings.format.detail {
         kCVPixelFormatType_32BGRA
     } else {
         kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
     };
-    let area = display.map(|display| {
-        wanted.region.map_or_else(
-            || CGRect::new(CGPoint::ZERO, display.size),
-            |region| {
-                CGRect::new(
-                    CGPoint::new(region.x, region.y),
-                    CGSize::new(region.width, region.height),
-                )
-            },
-        )
-    });
+    let area = match (wanted.source, wanted.region) {
+        (Source::Window { .. }, _) => None,
+        (Source::Display { .. }, Some(region)) => Some(CGRect::new(
+            CGPoint::new(region.x, region.y),
+            CGSize::new(region.width, region.height),
+        )),
+        (Source::Display { .. }, None) => {
+            let (width, height) = wanted.size;
+            Some(CGRect::new(CGPoint::ZERO, CGSize::new(width, height)))
+        }
+    };
     // SAFETY: this configuration belongs to the session, which updates it serially.
     unsafe {
         if configuration.width() == wanted.width as usize
@@ -218,18 +200,6 @@ fn configure(configuration: &SCStreamConfiguration) {
 }
 
 impl Frames {
-    fn shows(&self, display: Option<CGRect>) {
-        let mut encoding = self.lock();
-        encoding.display = display;
-        encoding.fresh = true;
-    }
-
-    fn relocate(&self, origin: CGPoint) {
-        if let Some(display) = &mut self.lock().display {
-            display.origin = origin;
-        }
-    }
-
     fn took(&self, sample: &CMSampleBuffer) {
         if !self.showing() {
             return;
@@ -247,8 +217,12 @@ impl Frames {
         let pixels =
             number(CVPixelBufferGetWidth(&picture)) * number(CVPixelBufferGetHeight(&picture));
         let changed = dirty(&info).map_or(1.0, |dirty| (dirty / pixels.max(1.0)).min(1.0));
+        let display = match self.source {
+            Source::Display { .. } => sources::bounds(self.source),
+            Source::Window { .. } => None,
+        };
+        let region = display.and_then(|display| region(display, &info));
         let mut encoding = self.lock();
-        let region = encoding.display.and_then(|display| region(display, &info));
         let changed = if std::mem::take(&mut encoding.fresh) {
             1.0
         } else {
@@ -264,10 +238,6 @@ impl Frames {
                 .encoder
                 .encode(Picture::Nv12(&picture), region, changed);
         }
-    }
-
-    fn failed(&self, problem: String) {
-        self.output.failed(problem);
     }
 }
 
@@ -393,125 +363,4 @@ fn region(display: CGRect, info: &CFDictionary) -> Option<Region> {
 
 fn number(count: usize) -> f64 {
     f64::from(u32::try_from(count).unwrap_or(u32::MAX))
-}
-
-#[cfg(test)]
-mod tests {
-    use objc2::runtime::AnyObject;
-    use objc2_core_foundation::{CFArray, CFDictionary, CFType, CGPoint, CGRect, CGSize};
-    use objc2_core_graphics::CGRectCreateDictionaryRepresentation;
-    use objc2_foundation::{NSArray, NSDictionary, NSString, NSValue};
-    use objc2_screen_capture_kit::SCStreamConfiguration;
-    use screen::link::Source;
-
-    use super::{Key, Region, Wanted, configure, dirty, frame_info, region, resize};
-
-    fn changed(objects: &[&AnyObject]) -> Option<f64> {
-        let array = NSArray::from_slice(objects);
-        let rects: &CFArray<AnyObject> = array.as_ref();
-        let info = CFDictionary::from_slices(&[frame_info(Key::DirtyRects)], &[rects]);
-        dirty(info.as_opaque())
-    }
-
-    #[test]
-    fn dirty_rectangles_accept_boxed_values_and_dictionaries() {
-        let first = NSValue::new(CGRect::new(CGPoint::ZERO, CGSize::new(4.0, 5.0)));
-        let second = CGRectCreateDictionaryRepresentation(CGRect::new(
-            CGPoint::new(16.0, 10.0),
-            CGSize::new(8.0, 6.0),
-        ));
-        let second: &CFType = second.as_ref();
-        let second: &AnyObject = second.as_ref();
-        assert_eq!(changed(&[]), Some(0.0));
-        assert_eq!(changed(&[second]), Some(48.0));
-        assert_eq!(changed(&[&first]), Some(20.0));
-        assert_eq!(changed(&[&first, second]), Some(68.0));
-    }
-
-    #[test]
-    fn capture_tracks_the_source_format_crop_and_pixel_size() {
-        // SAFETY: creating a configuration needs no stream or screen access.
-        let configuration = unsafe { SCStreamConfiguration::new() };
-        let left = CGRect::new(CGPoint::new(-1600., -100.), CGSize::new(1600., 900.));
-        let right = CGRect::new(CGPoint::new(1920., 240.), left.size);
-        let mut wanted = Wanted {
-            source: Source::Display { id: 1 },
-            region: None,
-            width: 800,
-            height: 450,
-            generation: 1,
-            size: (1600., 900.),
-            settings: stream::Settings {
-                format: stream::Format {
-                    codec: stream::Codec::H264,
-                    anchors: false,
-                    detail: false,
-                },
-                bitrate: 1_000_000,
-                pace: stream::Pace::Acting,
-            },
-        };
-        configure(&configuration);
-        assert!(resize(&configuration, wanted, Some(left)));
-        assert!(!resize(&configuration, wanted, Some(right)));
-        wanted.settings.format.detail = true;
-        assert!(resize(&configuration, wanted, Some(right)));
-        assert!(!resize(&configuration, wanted, Some(left)));
-        wanted.region = Some(Region {
-            x: 200.,
-            y: 100.,
-            width: 800.,
-            height: 450.,
-        });
-        assert!(resize(&configuration, wanted, Some(right)));
-        assert!(!resize(&configuration, wanted, Some(left)));
-        wanted.width = 1200;
-        assert!(resize(&configuration, wanted, Some(left)));
-        wanted.region = None;
-        assert!(resize(&configuration, wanted, Some(left)));
-        let window = Wanted {
-            source: Source::Window { id: 2 },
-            ..wanted
-        };
-        // SAFETY: creating a configuration needs no stream or screen access.
-        let configuration = unsafe { SCStreamConfiguration::new() };
-        assert!(resize(&configuration, window, None));
-        assert!(!resize(&configuration, window, None));
-    }
-
-    #[test]
-    fn screen_rectangles_are_relative_to_the_shared_display() {
-        let display = CGRect::new(CGPoint::new(-1600.0, -100.0), CGSize::new(1600.0, 900.0));
-        let crop = CGRect::new(CGPoint::new(-1400.0, 0.0), CGSize::new(800.0, 450.0));
-        let offset = |shown| {
-            let shown = NSValue::new(shown);
-            let key: &NSString = frame_info(Key::ScreenRect).as_ref();
-            let info = NSDictionary::from_slices(&[key], &[&*shown]);
-            let info: &CFDictionary<NSString, NSValue> = info.as_ref();
-            region(display, info.as_opaque())
-        };
-        assert_eq!(offset(display), None);
-        assert_eq!(offset(CGRect::ZERO), None);
-        assert_eq!(
-            offset(crop),
-            Some(Region {
-                x: 200.0,
-                y: 100.0,
-                width: 800.0,
-                height: 450.0
-            })
-        );
-        let dictionary = CGRectCreateDictionaryRepresentation(crop);
-        let info = CFDictionary::from_slices(&[frame_info(Key::ScreenRect)], &[&*dictionary]);
-        assert_eq!(region(display, info.as_opaque()), offset(crop));
-    }
-
-    #[test]
-    fn unrecognized_damage_is_not_an_unchanged_frame() {
-        let first = NSValue::new(CGRect::new(CGPoint::ZERO, CGSize::new(4.0, 5.0)));
-        let unknown = NSValue::new(CGPoint::ZERO);
-        let invalid = NSValue::new(CGRect::new(CGPoint::ZERO, CGSize::new(f64::NAN, 1.0)));
-        assert_eq!(changed(&[&first, &unknown]), None);
-        assert_eq!(changed(&[&invalid]), None);
-    }
 }

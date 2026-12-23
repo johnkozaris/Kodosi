@@ -125,10 +125,10 @@ function rules(look: StyleLook): string {
 export function styleSheet(view: DocxView): string {
   const page = view.page;
   const sheet = [
-    `.docx-page .tiptap{width:${page?.width ?? PAGE_WIDTH}pt;` +
+    `.docx-page .docx-text{width:${page?.width ?? PAGE_WIDTH}pt;` +
       `padding:${page?.top ?? PAGE_MARGIN}pt ${page?.right ?? PAGE_MARGIN}pt 0 ` +
       `${page?.left ?? PAGE_MARGIN}pt;}`,
-    `.docx-page .tiptap{${rules(view.styles?.defaults ?? {})}}`,
+    `.docx-page .docx-text{${rules(view.styles?.defaults ?? {})}}`,
     `.docx-page p{${rules(view.styles?.defaults ?? {})}}`,
   ];
   const fallback = view.styles?.defaultParagraph;

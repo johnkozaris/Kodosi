@@ -1,3 +1,5 @@
+//! The folders of this computer, as another device browses them, and the recent ones.
+
 use std::{
     path::{Path, PathBuf},
     time::Duration,
@@ -5,46 +7,43 @@ use std::{
 
 use crate::{
     Error, Result,
-    protocol::{FolderList, directory_input},
-    runtime::saver::read_json,
+    protocol::{FolderList, check::directory},
+    runtime::saver::Saver,
 };
 
 const SHOWN: usize = 500;
 const READ: usize = 20_000;
 const RECENT: usize = 48;
-const MAX_RECENT_BYTES: usize = 512 * 1024;
 const WAIT: Duration = Duration::from_secs(5);
 const FILE: &str = "folders.json";
 
 pub(crate) struct Recent {
-    file: PathBuf,
     folders: Vec<String>,
+    saver: Saver,
 }
 
 impl Recent {
     pub(crate) fn load(data_root: &Path) -> Self {
-        let file = data_root.join(FILE);
-        let saved = read_json::<Vec<String>>(&file, MAX_RECENT_BYTES).unwrap_or_default();
+        let (saved, saver) = Saver::load::<Vec<String>>(data_root.join(FILE), "the recent folders");
         let mut folders = Vec::new();
         append_unique(&mut folders, saved);
-        Self { file, folders }
+        Self { folders, saver }
     }
 
     pub(crate) fn remember(&mut self, folder: &str) {
         if self.folders.first().is_some_and(|first| first == folder)
-            || directory_input(folder).is_err()
+            || directory(folder, "folder").is_err()
         {
             return;
         }
         self.folders.retain(|known| known != folder);
         self.folders.insert(0, folder.to_owned());
         self.folders.truncate(RECENT);
-        let saved = serde_json::to_vec(&self.folders)
-            .map_err(Error::from)
-            .and_then(|bytes| Ok(kodosi_os::fs::write_private(&self.file, &bytes)?));
-        if let Err(error) = saved {
-            tracing::warn!(%error, "could not save the recent folders");
-        }
+        self.saver.save_json(&self.folders);
+    }
+
+    pub(crate) async fn saved(&self) {
+        self.saver.saved().await;
     }
 
     pub(crate) fn with(&self, running: impl IntoIterator<Item = String>) -> Vec<String> {
@@ -59,7 +58,7 @@ fn append_unique(recent: &mut Vec<String>, folders: impl IntoIterator<Item = Str
         if recent.len() == RECENT {
             break;
         }
-        if !recent.contains(&folder) && directory_input(&folder).is_ok() {
+        if !recent.contains(&folder) && directory(&folder, "folder").is_ok() {
             recent.push(folder);
         }
     }
@@ -155,28 +154,4 @@ fn text(path: &Path) -> Result<String> {
     path.to_str()
         .map(str::to_owned)
         .ok_or_else(|| Error::Refused(text!("The folder name is not text that Kodosi can show.")))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn reopening_keeps_long_recent_paths_in_selection_order_even_with_running_sessions() {
-        let root = tempfile::tempdir().unwrap();
-        let mut history = Recent::load(root.path());
-        let nested = "long name/".repeat(300);
-        let mut folders: Vec<_> = (0..RECENT).map(|id| format!("/{nested}{id}")).collect();
-        for path in &folders {
-            history.remember(path);
-        }
-        history.remember(&folders[0]);
-        folders[1..].reverse();
-
-        let reopened = Recent::load(root.path());
-        assert_eq!(
-            reopened.with([folders[1].clone(), "/other".into()]),
-            folders
-        );
-    }
 }

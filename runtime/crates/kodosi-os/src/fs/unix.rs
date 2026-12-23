@@ -18,11 +18,11 @@ use super::invalid;
     clippy::disallowed_methods,
     reason = "kodosi_os::fs::canonicalize owns path canonicalization"
 )]
-pub(super) fn canonicalize(path: &Path) -> io::Result<PathBuf> {
+pub fn canonicalize(path: &Path) -> io::Result<PathBuf> {
     fs::canonicalize(path)
 }
 
-pub(super) fn default_data_root() -> io::Result<PathBuf> {
+pub fn default_data_root() -> io::Result<PathBuf> {
     directories::BaseDirs::new()
         .map(|dirs| dirs.config_dir().join("kodosi"))
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "cannot find the home folder"))
@@ -111,7 +111,7 @@ pub(super) fn sync_dir(path: &Path) -> io::Result<()> {
     File::open(path)?.sync_all()
 }
 
-pub(super) fn open_private(path: &Path) -> io::Result<File> {
+pub fn open_private(path: &Path) -> io::Result<File> {
     match fs::symlink_metadata(path) {
         Ok(metadata)
             if !owned(&metadata)
@@ -141,7 +141,7 @@ pub(super) fn open_private(path: &Path) -> io::Result<File> {
     Ok(file)
 }
 
-pub(super) fn read_private(path: &Path) -> io::Result<Option<zeroize::Zeroizing<Vec<u8>>>> {
+pub fn read_private(path: &Path) -> io::Result<Option<zeroize::Zeroizing<Vec<u8>>>> {
     let mut file = match OpenOptions::new()
         .read(true)
         .custom_flags(OFlags::NOFOLLOW.bits().cast_signed())
@@ -160,7 +160,7 @@ pub(super) fn read_private(path: &Path) -> io::Result<Option<zeroize::Zeroizing<
     Ok(Some(bytes))
 }
 
-pub(super) fn append_private(path: &Path) -> io::Result<File> {
+pub fn append_private(path: &Path) -> io::Result<File> {
     OpenOptions::new()
         .create(true)
         .append(true)
@@ -169,7 +169,7 @@ pub(super) fn append_private(path: &Path) -> io::Result<File> {
         .open(path)
 }
 
-pub(super) fn open_dir(path: &Path) -> io::Result<File> {
+pub fn open_dir(path: &Path) -> io::Result<File> {
     File::open(path)
 }
 
@@ -182,7 +182,7 @@ pub(super) fn open_beneath(parent: &File, name: &str, directory: bool) -> io::Re
     Ok(File::from(openat(parent, name, flags, Mode::empty())?))
 }
 
-pub(super) fn path_from_file_url(host: &str, path: &str) -> Option<PathBuf> {
+pub fn path_from_file_url(host: &str, path: &str) -> Option<PathBuf> {
     (host.is_empty()
         || host.eq_ignore_ascii_case("localhost")
         || crate::process::host_name().is_some_and(|name| name.eq_ignore_ascii_case(host)))
@@ -195,14 +195,14 @@ const EFFECTIVE_IDS: AtFlags = AtFlags::EACCESS;
 #[cfg(target_os = "android")]
 const EFFECTIVE_IDS: AtFlags = AtFlags::empty();
 
-pub(super) fn can_read(path: &Path) -> bool {
+pub fn can_read(path: &Path) -> bool {
     accessat(CWD, path, Access::READ_OK, EFFECTIVE_IDS).is_ok()
 }
 
-pub(super) fn can_write(path: &Path) -> bool {
+pub fn can_write(path: &Path) -> bool {
     accessat(CWD, path, Access::WRITE_OK, EFFECTIVE_IDS).is_ok()
 }
 
-pub(super) fn is_executable(path: &Path) -> bool {
-    accessat(CWD, path, Access::EXEC_OK, EFFECTIVE_IDS).is_ok()
+pub(crate) fn is_executable(path: &Path) -> bool {
+    path.is_file() && accessat(CWD, path, Access::EXEC_OK, EFFECTIVE_IDS).is_ok()
 }

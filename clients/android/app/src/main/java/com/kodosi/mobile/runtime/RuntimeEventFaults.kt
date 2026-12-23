@@ -2,7 +2,7 @@ package com.kodosi.mobile.runtime
 
 import android.util.Log
 
-class RuntimeEventFaults {
+object RuntimeEventFaults {
     private var last: String? = null
 
     fun unreadable(type: String?, reason: String) =
@@ -31,7 +31,5 @@ class RuntimeEventFaults {
         NativeRuntime.log(level, line.encodeToByteArray())
     }
 
-    private companion object {
-        const val TAG = "Kodosi"
-    }
+    private const val TAG = "Kodosi"
 }

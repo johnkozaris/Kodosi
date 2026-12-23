@@ -41,7 +41,7 @@ impl Codex {
 
     pub(super) fn activity(&mut self, chat: &mut Chat, item: &Value, at: u64) {
         let id = text(item, "agentThreadId");
-        if id.is_empty() || id.len() > MOST_TARGET {
+        if !is_name(id) {
             return;
         }
         let state = match text(item, "kind") {
@@ -69,16 +69,10 @@ impl Codex {
         if launch {
             let tool = ChatTool {
                 target: shown.name.clone(),
-                detail: Some(delegation(String::new(), vec![shown])),
+                detail: Some(delegation("", vec![shown])),
                 ..ChatTool::new("subAgentActivity", ToolKind::Agent, ToolState::Done)
             };
-            let row = chat.push(
-                at,
-                ChatBody::Tool {
-                    tool: Box::new(tool),
-                },
-            );
-            remember(&mut self.items, chat, text(item, "id"), row);
+            self.items.show(chat, text(item, "id"), at, tool);
         } else {
             refresh_children(chat, &[shown]);
         }
@@ -137,7 +131,7 @@ impl Codex {
             )
             .chain(previous.iter().map(|child| child.id.as_str()))
         {
-            if id.is_empty() || id.len() > MOST_TARGET || ids.contains(&id) {
+            if !is_name(id) || ids.contains(&id) {
                 continue;
             }
             ids.push(id);
@@ -157,11 +151,7 @@ impl Codex {
                 "interrupted" | "shutdown" => child.update(ToolState::Stopped),
                 _ => {}
             }
-            if let Some(message) = reported
-                .get("message")
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
-            {
+            if let Some(message) = reported["message"].as_str().filter(|s| !s.is_empty()) {
                 start_of(message, MOST_TARGET * 2).clone_into(&mut child.text);
             }
             if let Some(shown) = child.shown(id) {
@@ -172,18 +162,16 @@ impl Codex {
             }
         }
         refresh_children(chat, &children);
-        delegation(words(item, "tool").unwrap_or_default(), children)
+        delegation(text(item, "tool"), children)
     }
 }
 
-fn delegation(name: String, children: Vec<ChatChild>) -> ToolDetail {
-    ToolDetail::Agent {
-        name,
-        steps: 0,
-        doing: None,
-        said: String::new(),
-        children,
+fn delegation(name: &str, latest: Vec<ChatChild>) -> ToolDetail {
+    let mut detail = ToolDetail::helper(name);
+    if let ToolDetail::Agent { children, .. } = &mut detail {
+        *children = latest;
     }
+    detail
 }
 
 pub(super) fn refresh_children(chat: &mut Chat, latest: &[ChatChild]) {
@@ -191,9 +179,8 @@ pub(super) fn refresh_children(chat: &mut Chat, latest: &[ChatChild]) {
         return;
     }
     chat.change_children(|child| {
-        latest
-            .iter()
-            .find(|new| new.id == child.id && *new != child)
-            .cloned()
+        if let Some(new) = latest.iter().find(|new| new.id == child.id) {
+            child.clone_from(new);
+        }
     });
 }

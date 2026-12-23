@@ -1,3 +1,5 @@
+//! Which conversation a running Codex shows, by the files that it holds.
+
 use std::{
     collections::HashSet,
     io::{BufRead as _, BufReader, Read as _},
@@ -21,53 +23,34 @@ struct Thread {
 
 pub(super) fn conversation(root: &Path, group: u32, folder: Option<&Path>) -> Option<String> {
     let root = kodosi_os::fs::canonicalize(root).ok()?;
-    shown(
-        &root,
-        kodosi_pty::open_files(group).unwrap_or_default(),
-        folder,
-    )
-}
-
-fn shown(root: &Path, held: Vec<PathBuf>, folder: Option<&Path>) -> Option<String> {
     let (sessions, locks) = (root.join(SESSIONS), root.join(WRITER_LOCKS));
-    let held = held
-        .into_iter()
-        .filter(|file| file.starts_with(&sessions) || file.starts_with(&locks))
-        .collect::<Vec<_>>();
+    let mut held = kodosi_pty::open_files(group).unwrap_or_default();
+    held.retain(|file| file.starts_with(&sessions) || file.starts_with(&locks));
     if held.is_empty() {
-        return live_conversation(root, folder?);
+        return live_conversation(&root, folder?);
     }
-    held.iter()
-        .filter_map(|file| thread(file))
-        .max_by_key(|thread| thread.written)
-        .map(|thread| thread.id)
+    let threads = held.iter().filter_map(|file| thread(file));
+    let newest = threads.max_by_key(|thread| thread.written)?;
+    Some(newest.id)
 }
 
+/// The conversation in this folder that some Codex writes, when there is only one.
 fn live_conversation(root: &Path, folder: &Path) -> Option<String> {
     let folder = kodosi_os::fs::canonicalize(folder).ok()?;
-    let live = std::fs::read_dir(root.join(WRITER_LOCKS))
-        .ok()?
-        .take(storage::MAX_DIRECTORY_ENTRIES)
-        .filter_map(Result::ok)
-        .filter_map(|lock| {
-            storage::conversation_id(lock.file_name().to_str()?.strip_suffix(".lock")?).ok()
-        })
-        .collect::<HashSet<_>>();
-    let mut shown = rollouts(&root.join(SESSIONS), live)
-        .iter()
-        .filter_map(|file| thread(file))
-        .filter(|thread| {
-            thread
-                .cwd
-                .as_deref()
-                .and_then(|cwd| kodosi_os::fs::canonicalize(Path::new(cwd)).ok())
-                .is_some_and(|cwd| cwd == folder)
-        })
-        .map(|thread| thread.id)
-        .collect::<HashSet<_>>()
-        .into_iter();
-    let id = shown.next()?;
-    shown.next().is_none().then_some(id)
+    let live = storage::listed(&root.join(WRITER_LOCKS)).filter_map(|lock| {
+        storage::conversation_id(lock.file_name().to_str()?.strip_suffix(".lock")?).ok()
+    });
+    let is_here = |thread: &Thread| {
+        let cwd = thread.cwd.as_deref().map(Path::new);
+        let cwd = cwd.and_then(|cwd| kodosi_os::fs::canonicalize(cwd).ok());
+        cwd.is_some_and(|cwd| cwd == folder)
+    };
+    let files = rollouts(&root.join(SESSIONS), live.collect());
+    let threads = files.iter().filter_map(|file| thread(file)).filter(is_here);
+    let ids: HashSet<_> = threads.map(|thread| thread.id).collect();
+    let mut ids = ids.into_iter();
+    let id = ids.next()?;
+    ids.next().is_none().then_some(id)
 }
 
 fn rollouts(sessions: &Path, mut ids: HashSet<String>) -> Vec<PathBuf> {
@@ -80,42 +63,30 @@ fn rollouts(sessions: &Path, mut ids: HashSet<String>) -> Vec<PathBuf> {
         if ids.is_empty() {
             break;
         }
-        let rollouts = std::fs::read_dir(day)
-            .into_iter()
-            .flatten()
-            .take(storage::MAX_DIRECTORY_ENTRIES)
-            .filter_map(Result::ok)
-            .map(|entry| entry.path())
-            .filter(|path| rollout_thread(path).is_some_and(|id| ids.contains(id)))
-            .collect::<Vec<_>>();
-        for rollout in rollouts {
-            if let Some(id) = rollout_thread(&rollout) {
-                ids.remove(id);
-            }
-            found.push(rollout);
+        let files = storage::listed(&day).map(|entry| entry.path());
+        let of_those =
+            |path: &PathBuf| rollout_thread(path).is_some_and(|thread| ids.contains(thread));
+        let rollouts: Vec<_> = files.filter(of_those).collect();
+        for id in rollouts.iter().filter_map(|path| rollout_thread(path)) {
+            ids.remove(id);
         }
+        found.extend(rollouts);
     }
     found
 }
 
 fn folders(parent: &Path) -> Vec<PathBuf> {
-    let mut folders = std::fs::read_dir(parent)
-        .into_iter()
-        .flatten()
-        .take(storage::MAX_DIRECTORY_ENTRIES)
-        .filter_map(Result::ok)
+    let folders = storage::listed(parent)
         .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
-        .map(|entry| entry.path())
-        .collect::<Vec<_>>();
+        .map(|entry| entry.path());
+    let mut folders: Vec<_> = folders.collect();
     folders.sort_unstable_by(|left, right| right.cmp(left));
     folders
 }
 
 fn rollout_thread(path: &Path) -> Option<&str> {
-    let name = path
-        .file_name()?
-        .to_str()?
-        .strip_circumfix("rollout-", ".jsonl")?;
+    let name = path.file_name()?.to_str()?;
+    let name = name.strip_circumfix("rollout-", ".jsonl")?;
     let ids = name.get(19..)?.strip_prefix('-')?;
     Some(ids.split_once('_').map_or(ids, |(thread, _)| thread))
 }
@@ -129,20 +100,15 @@ fn thread(path: &Path) -> Option<Thread> {
     BufReader::new(file.take(MAX_RECORD_BYTES))
         .read_until(b'\n', &mut first)
         .ok()?;
-    let record = serde_json::from_slice::<Value>(&first).ok()?;
-    let meta = record
-        .get("payload")
-        .filter(|_| record.get("type").and_then(Value::as_str) == Some("session_meta"))?;
-    if meta
-        .get("parent_thread_id")
-        .is_some_and(|parent| !parent.is_null())
-        || meta.get("source").is_some_and(|source| !source.is_string())
-    {
+    let record = storage::record(&first).filter(|record| record["type"] == "session_meta")?;
+    let meta = &record["payload"];
+    // A thread that another one started names it, or has a source of its own form.
+    if !meta["parent_thread_id"].is_null() || !meta.get("source").is_none_or(Value::is_string) {
         return None;
     }
     Some(Thread {
-        id: storage::conversation_id(meta.get("id")?.as_str()?).ok()?,
-        cwd: meta.get("cwd").and_then(Value::as_str).map(str::to_owned),
+        id: storage::conversation_id(meta["id"].as_str()?).ok()?,
+        cwd: meta["cwd"].as_str().map(str::to_owned),
         written,
     })
 }

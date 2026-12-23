@@ -1,0 +1,369 @@
+//! What this device asks of a session on another computer, one control after the other.
+
+use super::*;
+
+const MOST_QUEUED: usize = 64;
+const MERGED_INPUT_BYTES: usize = 64 * 1024;
+
+/// A control that waits for its turn.
+pub(super) struct Queued {
+    pub(super) view: Option<Uuid>,
+    pub(super) control: TerminalControl,
+    pub(super) reply: Option<Reply<Value>>,
+    /// The room that its input takes until the other computer has it.
+    pub(super) budget: Option<OwnedSemaphorePermit>,
+    /// The view was focused all the time, only its app was away.
+    pub(super) returning: bool,
+    /// Its answer comes when the input arrived, not when it went out.
+    pub(super) confirm: bool,
+}
+
+impl Queued {
+    pub(super) const fn new(view: Option<Uuid>, control: TerminalControl) -> Self {
+        Self {
+            view,
+            control,
+            reply: None,
+            budget: None,
+            returning: false,
+            confirm: false,
+        }
+    }
+
+    fn answer(self, result: Result<Value>) {
+        if let Some(reply) = self.reply {
+            drop(reply.send(result));
+        }
+    }
+
+    /// Says that it was not sent.
+    pub(super) fn refuse(self, error: Error) {
+        let input = matches!(
+            self.control,
+            TerminalControl::Paste { .. } | TerminalControl::Input { .. }
+        );
+        self.answer(Err(if input { error.before_send() } else { error }));
+    }
+
+    fn is_abandoned(&self) -> bool {
+        self.reply.as_ref().is_some_and(oneshot::Sender::is_closed)
+    }
+}
+
+/// What follows once the other computer did it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum After {
+    Nothing,
+    Typed,
+    Focused(bool),
+    Sized(Uuid),
+}
+
+struct Sent {
+    answer: BoxFuture<'static, crate::network::Result<Value>>,
+    after: After,
+    replies: Vec<Reply<Value>>,
+    confirm: bool,
+    _budgets: Vec<OwnedSemaphorePermit>,
+}
+
+#[derive(Default)]
+pub(super) struct Controls {
+    queue: VecDeque<Queued>,
+    sent: Option<Sent>,
+    views: Views<Uuid>,
+    /// Whether the other computer knows that a view here has the focus.
+    focused: bool,
+    /// A focused view that gets the size as soon as it says which one it wants.
+    claiming: Option<Uuid>,
+    /// Views that lost the focus with the connection and take no size when they get it back.
+    returning: HashSet<Uuid>,
+    typed: Option<Instant>,
+}
+
+impl Controls {
+    pub(super) fn is_idle(&self) -> bool {
+        self.queue.is_empty() && self.sent.is_none()
+    }
+
+    pub(super) fn has_waiting(&self) -> bool {
+        !self.queue.is_empty()
+    }
+
+    pub(super) fn queue(&mut self, queued: Queued, screen: &Screen, lost: bool) {
+        if self.queue.len() >= MOST_QUEUED {
+            return queued.refuse(Error::Busy);
+        }
+        match (queued.view, &queued.control) {
+            (Some(view), TerminalControl::Input { .. }) => {
+                self.typed = Some(Instant::now());
+                if !self.has_size_of(view, screen) && !self.claims(view) {
+                    self.queue.extend(self.claim(view));
+                }
+            }
+            (Some(view), &TerminalControl::Focus { focused }) => {
+                let returning = queued.returning;
+                self.queue.push_back(queued);
+                return self.focus(view, focused, returning, lost);
+            }
+            (_, TerminalControl::Paste { .. }) if lost => {
+                return queued.refuse(Error::Text(reconnecting()));
+            }
+            (None, TerminalControl::Input { .. } | TerminalControl::Paste { .. })
+                if self.typed.is_some_and(|at| at.elapsed() < TYPING) =>
+            {
+                return queued.refuse(Error::Text(someone_typing()));
+            }
+            _ => {}
+        }
+        self.queue.push_back(queued);
+    }
+
+    fn focus(&mut self, view: Uuid, focused: bool, returning: bool, lost: bool) {
+        if !focused {
+            if lost {
+                self.returning.insert(view);
+            }
+            self.claiming.take_if(|claiming| *claiming == view);
+        } else if !self.returning.remove(&view) && !returning {
+            match self.claim(view) {
+                Some(claim) => self.queue.push_back(claim),
+                None => self.claiming = Some(view),
+            }
+        }
+    }
+
+    fn claim(&self, view: Uuid) -> Option<Queued> {
+        let size = self.views.wanted(view)?;
+        let control = TerminalControl::Resize { size, claim: true };
+        Some(Queued::new(Some(view), control))
+    }
+
+    fn has_size_of(&self, view: Uuid, screen: &Screen) -> bool {
+        self.views.wanted(view).map(|wanted| wanted.grid) == screen.size()
+    }
+
+    fn claims(&self, view: Uuid) -> bool {
+        self.queue.iter().any(|queued| {
+            queued.view == Some(view)
+                && matches!(queued.control, TerminalControl::Resize { claim: true, .. })
+        }) || self
+            .sent
+            .as_ref()
+            .is_some_and(|sent| sent.after == After::Sized(view))
+    }
+
+    /// Sends the next control when the one before it has its answer.
+    pub(super) fn send_next(&mut self, screen: &Screen, host: &RemoteControl) {
+        if self.sent.is_some() || !screen.is_there() {
+            return;
+        }
+        self.forget_gone(screen);
+        let focused = self.views.focused();
+        if focused != self.focused {
+            let control = Queued::new(None, TerminalControl::Focus { focused });
+            return self.send(control, After::Focused(focused), host);
+        }
+        while let Some(mut queued) = self.queue.pop_front() {
+            if queued.is_abandoned() {
+                continue;
+            }
+            match self.prepare(&mut queued, screen) {
+                Ok(Some(after)) => return self.send(queued, after, host),
+                Ok(None) => queued.answer(Ok(Value::Null)),
+                Err(error) => queued.answer(Err(error)),
+            }
+        }
+    }
+
+    fn forget_gone(&mut self, screen: &Screen) {
+        for view in self.views.gone() {
+            if self.views.size_holder() == Some(view) {
+                self.give_size_back(view, screen);
+            }
+            self.views.remove(view);
+        }
+        let there = |view: &Uuid| screen.views.contains(*view);
+        self.returning.retain(there);
+        self.claiming.take_if(|view| !there(view));
+    }
+
+    fn give_size_back(&mut self, owner: Uuid, screen: &Screen) {
+        if screen.size().is_none() || !self.has_size_of(owner, screen) {
+            return;
+        }
+        let next = self.views.next_holder();
+        let Some((view, size)) = next.and_then(|(id, view)| Some((id, view.wanted?))) else {
+            return;
+        };
+        let resizes = |queued: &Queued| {
+            queued.view == Some(view) && matches!(queued.control, TerminalControl::Resize { .. })
+        };
+        if !self.queue.iter().any(resizes) {
+            let control = TerminalControl::Resize { size, claim: false };
+            self.queue.push_back(Queued::new(Some(view), control));
+        }
+    }
+
+    /// What will follow from a control, or nothing when the other computer need not hear it.
+    fn prepare(&mut self, queued: &mut Queued, screen: &Screen) -> Result<Option<After>> {
+        let lifetime = match queued.view {
+            Some(view) => Some((view, screen.views.authorization(view)?)),
+            None => None,
+        };
+        Ok(Some(match &mut queued.control {
+            TerminalControl::Focus { focused } => {
+                let (view, lifetime) = lifetime.ok_or(Error::Stale)?;
+                self.views.entry(view, &lifetime).focused = *focused;
+                *focused = self.views.focused();
+                if *focused == self.focused {
+                    return Ok(None);
+                }
+                After::Focused(*focused)
+            }
+            TerminalControl::Resize { size, claim } => {
+                let (view, lifetime) = lifetime.ok_or(Error::Stale)?;
+                self.views.entry(view, &lifetime).wanted = Some(*size);
+                *claim = *claim || self.claiming == Some(view);
+                self.views.may_resize(view, *claim)?;
+                self.claiming.take_if(|claiming| *claiming == view);
+                After::Sized(view)
+            }
+            TerminalControl::Input { .. } => After::Typed,
+            _ => After::Nothing,
+        }))
+    }
+
+    fn send(&mut self, queued: Queued, after: After, host: &RemoteControl) {
+        let Queued {
+            view,
+            mut control,
+            reply,
+            budget,
+            confirm,
+            ..
+        } = queued;
+        let mut replies = Vec::from_iter(reply);
+        let mut budgets = Vec::from_iter(budget);
+        if let TerminalControl::Input { bytes } = &mut control {
+            while let Some(next) = self.more_input(view, confirm, bytes.len()) {
+                if next.is_abandoned() {
+                    continue;
+                }
+                if let TerminalControl::Input { bytes: more } = next.control {
+                    bytes.extend(more);
+                }
+                replies.extend(next.reply);
+                budgets.extend(next.budget);
+            }
+        }
+        let host = host.clone();
+        self.sent = Some(Sent {
+            answer: Box::pin(async move { host.send_control(control).await }),
+            after,
+            replies,
+            confirm,
+            _budgets: budgets,
+        });
+    }
+
+    /// Input of the same kind that waits right behind goes out together.
+    fn more_input(&mut self, view: Option<Uuid>, confirm: bool, length: usize) -> Option<Queued> {
+        self.queue.pop_front_if(|next| {
+            next.view == view
+                && next.confirm == confirm
+                && matches!(&next.control, TerminalControl::Input { bytes }
+                    if length + bytes.len() <= MERGED_INPUT_BYTES)
+        })
+    }
+
+    pub(super) async fn answer(&mut self) -> crate::network::Result<Value> {
+        match &mut self.sent {
+            Some(sent) => sent.answer.as_mut().await,
+            None => std::future::pending().await,
+        }
+    }
+
+    /// The answer that is already here, when the connection ends.
+    pub(super) fn last_answer(&mut self) -> Option<crate::network::Result<Value>> {
+        self.sent.as_mut()?.answer.as_mut().now_or_never()
+    }
+
+    /// Gives back who waits until the input arrived. After an error nobody knows what the other
+    /// computer has, so the connection must start over.
+    pub(super) fn answered(
+        &mut self,
+        answer: crate::network::Result<Value>,
+    ) -> Result<Vec<Reply<Value>>> {
+        let sent = self.sent.take().ok_or(Error::Stopped)?;
+        let error = match answer {
+            Ok(_) if sent.confirm => return Ok(sent.replies),
+            Ok(answer) => {
+                match sent.after {
+                    After::Focused(focused) => self.focused = focused,
+                    After::Sized(view) => self.views.take_size(view),
+                    After::Nothing | After::Typed => {}
+                }
+                for reply in sent.replies {
+                    drop(reply.send(Ok(answer.clone())));
+                }
+                return Ok(Vec::new());
+            }
+            Err(error) => error,
+        };
+        let unsure = matches!(sent.after, After::Typed | After::Focused(_))
+            || matches!(
+                error,
+                crate::network::Error::Closed | crate::network::Error::Stale
+            );
+        let words = error.text();
+        let mut replies = sent.replies.into_iter();
+        if let Some(first) = replies.next() {
+            drop(first.send(Err(error.into())));
+        }
+        for reply in replies {
+            drop(reply.send(Err(Error::Text(words.clone()))));
+        }
+        if unsure {
+            return Err(Error::Text(text!(
+                "The session's computer did not confirm the control ({error}), and Kodosi did not send it again.",
+                error = words
+            )));
+        }
+        Ok(Vec::new())
+    }
+
+    /// The connection is gone. What was sent has no answer, and a paste must not wait.
+    pub(super) fn interrupted(&mut self, reason: &Text) {
+        self.refuse_sent(reason);
+        for queued in std::mem::take(&mut self.queue) {
+            if matches!(queued.control, TerminalControl::Paste { .. }) {
+                queued.refuse(Error::Text(reconnecting()));
+            } else {
+                self.queue.push_back(queued);
+            }
+        }
+    }
+
+    pub(super) const fn disconnected(&mut self) {
+        self.focused = false;
+        self.views.free_size();
+    }
+
+    fn refuse_sent(&mut self, reason: &Text) {
+        for reply in self.sent.take().into_iter().flat_map(|sent| sent.replies) {
+            drop(reply.send(Err(Error::Text(reason.clone()))));
+        }
+    }
+
+    pub(super) fn refuse_waiting(&mut self, reason: &Text) {
+        for queued in self.queue.drain(..) {
+            queued.refuse(Error::Text(reason.clone()));
+        }
+    }
+
+    pub(super) fn close(&mut self, reason: &Text) {
+        self.refuse_waiting(reason);
+        self.refuse_sent(reason);
+    }
+}

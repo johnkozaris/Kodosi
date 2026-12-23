@@ -4,6 +4,24 @@
   "workspaces": {
     "": {
       "name": "documents-views",
+      "dependencies": {
+        "@univerjs/preset-sheets-core": "1.6.3",
+        "@univerjs/presets": "1.6.3",
+        "konva": "10.14.0",
+        "lucide": "1.92.0",
+        "pdfjs-dist": "6.5.438",
+        "prosemirror-collab": "1.3.1",
+        "prosemirror-commands": "1.7.2",
+        "prosemirror-history": "1.5.3",
+        "prosemirror-keymap": "1.2.3",
+        "prosemirror-model": "1.25.13",
+        "prosemirror-state": "1.4.4",
+        "prosemirror-transform": "1.13.0",
+        "prosemirror-view": "1.44.4",
+        "react": "19.3.1",
+        "react-dom": "19.3.1",
+        "rxjs": "7.8.2",
+      },
       "devDependencies": {
         "@biomejs/biome": "2.6.11",
         "@types/bun": "1.4.5",
@@ -11,151 +29,9 @@
         "vite": "8.4.4",
       },
     },
-    "bar": {
-      "name": "@documents/bar",
-      "version": "0.1.0",
-      "dependencies": {
-        "@documents/client": "workspace:*",
-        "@documents/words": "workspace:*",
-        "lucide": "catalog:",
-      },
-    },
-    "client": {
-      "name": "@documents/client",
-      "version": "0.1.0",
-      "dependencies": {
-        "@documents/contract": "workspace:*",
-        "@documents/words": "workspace:*",
-      },
-      "devDependencies": {
-        "@tiptap/pm": "catalog:",
-      },
-    },
-    "contract": {
-      "name": "@documents/contract",
-      "version": "0.1.0",
-    },
-    "docx": {
-      "name": "@documents/docx",
-      "version": "0.1.0",
-      "dependencies": {
-        "@documents/bar": "workspace:*",
-        "@documents/client": "workspace:*",
-        "@documents/peers": "workspace:*",
-        "@documents/words": "workspace:*",
-        "@tiptap/core": "catalog:",
-        "@tiptap/pm": "catalog:",
-        "lucide": "catalog:",
-      },
-    },
-    "kit": {
-      "name": "@documents/kit",
-      "version": "0.1.0",
-      "dependencies": {
-        "@documents/client": "workspace:*",
-        "@documents/docx": "workspace:*",
-        "@documents/pdf": "workspace:*",
-        "@documents/plain": "workspace:*",
-        "@documents/pptx": "workspace:*",
-        "@documents/words": "workspace:*",
-        "@documents/xlsx": "workspace:*",
-      },
-    },
-    "pdf": {
-      "name": "@documents/pdf",
-      "version": "0.1.0",
-      "dependencies": {
-        "@documents/bar": "workspace:*",
-        "@documents/client": "workspace:*",
-        "@documents/contract": "workspace:*",
-        "@documents/words": "workspace:*",
-        "lucide": "catalog:",
-        "pdfjs-dist": "6.5.438",
-      },
-    },
-    "peers": {
-      "name": "@documents/peers",
-      "version": "0.1.0",
-      "dependencies": {
-        "@documents/client": "workspace:*",
-        "@documents/contract": "workspace:*",
-        "@tiptap/pm": "catalog:",
-        "prosemirror-collab": "catalog:",
-      },
-    },
-    "plain": {
-      "name": "@documents/plain",
-      "version": "0.1.0",
-      "dependencies": {
-        "@documents/bar": "workspace:*",
-        "@documents/client": "workspace:*",
-        "@documents/peers": "workspace:*",
-        "@documents/words": "workspace:*",
-        "@tiptap/pm": "catalog:",
-        "lucide": "catalog:",
-      },
-    },
-    "pptx": {
-      "name": "@documents/pptx",
-      "version": "0.1.0",
-      "dependencies": {
-        "@documents/bar": "workspace:*",
-        "@documents/client": "workspace:*",
-        "@documents/contract": "workspace:*",
-        "@documents/words": "workspace:*",
-        "@tiptap/pm": "catalog:",
-        "konva": "10.14.0",
-        "lucide": "catalog:",
-        "prosemirror-collab": "catalog:",
-      },
-    },
-    "text-parity": {
-      "name": "@documents/text-parity",
-      "version": "0.1.0",
-      "dependencies": {
-        "prosemirror-model": "catalog:",
-        "prosemirror-schema-basic": "catalog:",
-        "prosemirror-schema-list": "catalog:",
-        "prosemirror-transform": "catalog:",
-      },
-    },
-    "words": {
-      "name": "@documents/words",
-      "version": "0.1.0",
-    },
-    "xlsx": {
-      "name": "@documents/xlsx",
-      "version": "0.1.0",
-      "dependencies": {
-        "@documents/bar": "workspace:*",
-        "@documents/client": "workspace:*",
-        "@documents/contract": "workspace:*",
-        "@documents/words": "workspace:*",
-        "@univerjs/preset-sheets-core": "1.6.3",
-        "@univerjs/presets": "1.6.3",
-        "lucide": "catalog:",
-        "react": "19.3.1",
-        "react-dom": "19.3.1",
-        "rxjs": "7.8.2",
-      },
-    },
   },
   "patchedDependencies": {
     "pdfjs-dist@6.5.438": "patches/pdfjs-dist@6.5.438.patch",
-  },
-  "overrides": {
-    "prosemirror-model": "catalog:",
-    "prosemirror-transform": "catalog:",
-  },
-  "catalog": {
-    "@tiptap/core": "3.35.2",
-    "@tiptap/pm": "3.35.2",
-    "lucide": "1.92.0",
-    "prosemirror-collab": "1.3.1",
-    "prosemirror-model": "1.25.13",
-    "prosemirror-schema-basic": "1.2.5",
-    "prosemirror-schema-list": "1.6.1",
-    "prosemirror-transform": "1.13.0",
   },
   "packages": {
     "@biomejs/biome": ["@biomejs/biome@2.6.11", "", { "optionalDependencies": { "@biomejs/cli-android-arm64": "2.6.11", "@biomejs/cli-android-x64": "2.6.11", "@biomejs/cli-darwin-arm64": "2.6.11", "@biomejs/cli-darwin-x64": "2.6.11", "@biomejs/cli-linux-arm64": "2.6.11", "@biomejs/cli-linux-arm64-musl": "2.6.11", "@biomejs/cli-linux-x64": "2.6.11", "@biomejs/cli-linux-x64-musl": "2.6.11", "@biomejs/cli-win32-arm64": "2.6.11", "@biomejs/cli-win32-x64": "2.6.11" }, "bin": { "biome": "bin/biome" } }, "sha512-wq+B0OXvf8+cCQZmkkxA86PGQnzoDnfi5H3fKGMxVSR01eM9ujMHddkTbxGjt1uiUey/H7R6+7NJo7Z6HMY3uA=="],
@@ -179,30 +55,6 @@
     "@biomejs/cli-win32-arm64": ["@biomejs/cli-win32-arm64@2.6.11", "", { "os": "win32", "cpu": "arm64" }, "sha512-Ihg71B52msrK8ioEQFGtnlRl5h0UFqaJCyJ/sbfzm2WgKVyg9oLQjHvDkKIhy+2okRWhwpWxwi485PbhO5wh0g=="],
 
     "@biomejs/cli-win32-x64": ["@biomejs/cli-win32-x64@2.6.11", "", { "os": "win32", "cpu": "x64" }, "sha512-437Nx3EftvyX0c6HwOPmtehmgjLR5sROsNEilp7sb+6rUmYPTjItsC6AG+Cuhp/xbgi0deMQ9+lyo1CKvxwHJQ=="],
-
-    "@documents/bar": ["@documents/bar@workspace:bar"],
-
-    "@documents/client": ["@documents/client@workspace:client"],
-
-    "@documents/contract": ["@documents/contract@workspace:contract"],
-
-    "@documents/docx": ["@documents/docx@workspace:docx"],
-
-    "@documents/kit": ["@documents/kit@workspace:kit"],
-
-    "@documents/pdf": ["@documents/pdf@workspace:pdf"],
-
-    "@documents/peers": ["@documents/peers@workspace:peers"],
-
-    "@documents/plain": ["@documents/plain@workspace:plain"],
-
-    "@documents/pptx": ["@documents/pptx@workspace:pptx"],
-
-    "@documents/text-parity": ["@documents/text-parity@workspace:text-parity"],
-
-    "@documents/words": ["@documents/words@workspace:words"],
-
-    "@documents/xlsx": ["@documents/xlsx@workspace:xlsx"],
 
     "@flatten-js/interval-tree": ["@flatten-js/interval-tree@1.1.3", "", {}, "sha512-xhFWUBoHJFF77cJO1D6REjdgJEMRf2Y2Z+eKEPav8evGKcLSnj1ud5pLXQSbGuxF3VSvT1rWhMfVpXEKJLTL+A=="],
 
@@ -355,10 +207,6 @@
     "@rolldown/binding-win32-x64-msvc": ["@rolldown/binding-win32-x64-msvc@1.5.0", "", { "os": "win32", "cpu": "x64" }, "sha512-K4ETC5HlCFoQDsjSMSvOivUhOMT77y6AAj97kdFDfvNwZGhmtR2AUwib6ZaNtARMOTegEMfqLk7tjolf71F/Uw=="],
 
     "@rolldown/pluginutils": ["@rolldown/pluginutils@1.1.2", "", {}, "sha512-9r1cDtD0TxNBF9lVoW3Xj29xy+K+6581w4SN++wpqCDp+PG7i6hL1iU6H3pxy0ULkApALahn4s8uvN/AsKAIWA=="],
-
-    "@tiptap/core": ["@tiptap/core@3.35.2", "", { "peerDependencies": { "@tiptap/pm": "3.35.2" } }, "sha512-6Fndv0Pz1pEMneVUzwtf+RpwrU+6YzjR9Ic7JOdSJzHsI+Q6LJwT7Q/hTvkmYdYQLr9FnG4F4VSUO7Gznqalqw=="],
-
-    "@tiptap/pm": ["@tiptap/pm@3.35.2", "", { "dependencies": { "prosemirror-changeset": "^2.4.4", "prosemirror-commands": "^1.7.2", "prosemirror-dropcursor": "^1.8.4", "prosemirror-gapcursor": "^1.4.1", "prosemirror-history": "^1.5.1", "prosemirror-inputrules": "^1.5.1", "prosemirror-keymap": "^1.2.3", "prosemirror-model": "^1.25.12", "prosemirror-schema-list": "^1.5.1", "prosemirror-state": "^1.4.4", "prosemirror-tables": "^1.8.5", "prosemirror-transform": "^1.12.2", "prosemirror-view": "^1.42.6" } }, "sha512-7lCaZ79YKAOeRpIiVu6gboTNRsV3AMmD5y7z1WAwmudd7rup0bK7lo+gkRh5IBz1/MCRr8QLBlop5QllpKZ6Pw=="],
 
     "@types/bun": ["@types/bun@1.4.5", "", { "dependencies": { "bun-types": "1.4.5" } }, "sha512-DpgwNI9z0L1S0gtb45QLCWgwCUcMLnsHYMJHQvpNj7erGiCGBvpggltAIeARrtobNMKMuy0UP7i56tKKgwFs/Q=="],
 
@@ -550,31 +398,17 @@
 
     "postcss": ["postcss@8.5.35", "", { "dependencies": { "nanoid": "^3.3.20", "picocolors": "^1.1.1", "source-map-js": "^1.3.0" } }, "sha512-BcO2AITrmcLMT9E6ePMePF2b8zIO3bDQrwcojnCZFncJ0V5cdITS09TOST7mj1wm/lCCMPmwkYUX3kY5zdLifA=="],
 
-    "prosemirror-changeset": ["prosemirror-changeset@2.4.7", "", { "dependencies": { "prosemirror-transform": "^1.0.0" } }, "sha512-wuLDAOplnfuxc6Xo9AOiRdyIol3ccFS3Ys9jv+1u8osnqdMjgmK8BljtT77wDB0m/c7qVN3AOg5Tu0fo7bsfYg=="],
-
     "prosemirror-collab": ["prosemirror-collab@1.3.1", "", { "dependencies": { "prosemirror-state": "^1.0.0" } }, "sha512-4SnynYR9TTYaQVXd/ieUvsVV4PDMBzrq2xPUWutHivDuOshZXqQ5rGbZM84HEaXKbLdItse7weMGOUdDVcLKEQ=="],
 
     "prosemirror-commands": ["prosemirror-commands@1.7.2", "", { "dependencies": { "prosemirror-model": "^1.0.0", "prosemirror-state": "^1.0.0", "prosemirror-transform": "^1.10.2" } }, "sha512-q6Q6szxqdu9Xd6EcdKsqXghu5nQdZTpB4Q9yd04WRc7/jt763e/rT60Owh0L1GYY+T46o5rD+9lEN36dZS43tw=="],
 
-    "prosemirror-dropcursor": ["prosemirror-dropcursor@1.8.4", "", { "dependencies": { "prosemirror-state": "^1.0.0", "prosemirror-transform": "^1.1.0", "prosemirror-view": "^1.1.0" } }, "sha512-VmKxhcA6a+h5oPSYmfF1ZNeQqPbyYaIxqZsKqeYCyTlPtrjUgNaHL3P8vVaO19oqAV0zuaM/axkowZHrB1P3Tg=="],
-
-    "prosemirror-gapcursor": ["prosemirror-gapcursor@1.4.1", "", { "dependencies": { "prosemirror-keymap": "^1.0.0", "prosemirror-model": "^1.0.0", "prosemirror-state": "^1.0.0", "prosemirror-view": "^1.0.0" } }, "sha512-pMdYaEnjNMSwl11yjEGtgTmLkR08m/Vl+Jj443167p9eB3HVQKhYCc4gmHVDsLPODfZfjr/MmirsdyZziXbQKw=="],
-
     "prosemirror-history": ["prosemirror-history@1.5.3", "", { "dependencies": { "prosemirror-state": "^1.2.2", "prosemirror-transform": "^1.0.0", "prosemirror-view": "^1.31.0", "rope-sequence": "^1.3.0" } }, "sha512-eVxyydMxDLDud1kfuLjv6TgNeu0gsjoSSZC88gRlZezUblmfhOjPPBI2Xe26619EwlO/0vdeeyio7DQTXj8GrA=="],
-
-    "prosemirror-inputrules": ["prosemirror-inputrules@1.7.0", "", { "dependencies": { "prosemirror-state": "^1.0.0", "prosemirror-transform": "^1.0.0" } }, "sha512-8osbijqTD9BtFWbtWbrJ47zvwwiC4/+Y993VzCKRYjPw3jK+CixvRlFu7UgT6mExqPnu12WOh+IF9l6921vqhA=="],
 
     "prosemirror-keymap": ["prosemirror-keymap@1.2.3", "", { "dependencies": { "prosemirror-state": "^1.0.0", "w3c-keyname": "^2.2.0" } }, "sha512-4HucRlpiLd1IPQQXNqeo81BGtkY8Ai5smHhKW9jjPKRc2wQIxksg7Hl1tTI2IfT2B/LgX6bfYvXxEpJl7aKYKw=="],
 
     "prosemirror-model": ["prosemirror-model@1.25.13", "", { "dependencies": { "orderedmap": "^2.0.0" } }, "sha512-MlDMWGjYXaYOeCiO17jcybntCOzPnN+97U0809ke2QsgPtxW3n5/sD6ZKyJONUgMw1iP93ohZTjeKjnRJ7L6kQ=="],
 
-    "prosemirror-schema-basic": ["prosemirror-schema-basic@1.2.5", "", { "dependencies": { "prosemirror-model": "^1.25.0" } }, "sha512-McBWhfgOfThyu3Nltbs8SOUbM4t/h0pxteibaaHd1QR4S+F1t0u7M1ETaCE6/cveFoF+2fowTIBNkJOyeZQjNg=="],
-
-    "prosemirror-schema-list": ["prosemirror-schema-list@1.6.1", "", { "dependencies": { "prosemirror-model": "^1.0.0", "prosemirror-state": "^1.0.0", "prosemirror-transform": "^1.7.3" } }, "sha512-QiL/QjgCWr+3Mhukm48E5d3XCC8lVEIanixGkXbWKUyxCUGy4ntVffFapmMwQ4vxhZw+8i7117W2N6FSyqyWfA=="],
-
     "prosemirror-state": ["prosemirror-state@1.4.4", "", { "dependencies": { "prosemirror-model": "^1.0.0", "prosemirror-transform": "^1.0.0", "prosemirror-view": "^1.27.0" } }, "sha512-6jiYHH2CIGbCfnxdHbXZ12gySFY/fz/ulZE333G6bPqIZ4F+TXo9ifiR86nAHpWnfoNjOb3o5ESi7J8Uz1jXHw=="],
-
-    "prosemirror-tables": ["prosemirror-tables@1.8.5", "", { "dependencies": { "prosemirror-keymap": "^1.2.3", "prosemirror-model": "^1.25.4", "prosemirror-state": "^1.4.4", "prosemirror-transform": "^1.10.5", "prosemirror-view": "^1.41.4" } }, "sha512-V/0cDCsHKHe/tfWkeCmthNUcEp1IVO3p6vwN8XtwE9PZQLAZJigbw3QoraAdfJPir4NKJtNvOB8oYGKRl+t0Dw=="],
 
     "prosemirror-transform": ["prosemirror-transform@1.13.0", "", { "dependencies": { "prosemirror-model": "^1.21.0" } }, "sha512-vWI7Z5+bhUhc7Ntx4zLAUKKUMTMBEFtDXLU33fiWqOcyq3TMZhB0TRtQwWVVJPf45rGAB6DRxc26EJa+PaGdAA=="],
 

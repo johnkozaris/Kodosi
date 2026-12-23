@@ -16,8 +16,14 @@ compile_error!(
     "Kodosi supports arm64 macOS, x86_64 Linux GNU, x86_64 or arm64 Windows MSVC, and arm64 iOS and Android"
 );
 
+#[cfg(not(any(feature = "host", feature = "phone")))]
+compile_error!("Build the runtime for a computer (host) or for a phone (phone)");
+#[cfg(all(feature = "host", feature = "phone"))]
+compile_error!("A computer hosts sessions, and a phone has the talk: build one of the two");
 #[cfg(all(any(target_os = "ios", target_os = "android"), feature = "host"))]
-compile_error!("Phones view sessions hosted elsewhere; build it with --no-default-features");
+compile_error!(
+    "Phones view sessions hosted elsewhere: build with --no-default-features --features phone"
+);
 
 #[macro_use]
 pub mod text;
@@ -53,7 +59,8 @@ mod runtime;
 pub mod speech;
 #[cfg(feature = "host")]
 pub mod stage;
-#[cfg(feature = "talk")]
+mod steps;
+#[cfg(feature = "phone")]
 pub mod talk;
 pub mod terminal;
 pub mod video;
@@ -63,7 +70,7 @@ mod worktree;
 pub use config::{Config, HostKind};
 pub use protocol::{Command, CommandEnvelope, Event, EventBody};
 pub use runtime::{RuntimeHandle, start};
-#[cfg(feature = "talk")]
+#[cfg(feature = "phone")]
 pub use runtime::{TalkInput, TalkLine};
 
 pub const PRODUCT_VERSION: &str = env!("KODOSI_VERSION");
@@ -100,6 +107,17 @@ impl Error {
         match self {
             Self::Stopped => Self::Refused(Self::NotFound.text()),
             error => Self::Refused(error.text()),
+        }
+    }
+
+    /// What went wrong with something typed: it did not go out, or nobody knows if it arrived.
+    pub(crate) fn of_input(self) -> Self {
+        match self {
+            Self::Stopped | Self::NotFound => self,
+            error => Self::Input {
+                unconfirmed: !matches!(error, Self::Refused(_) | Self::Busy | Self::Stale),
+                reason: error.text(),
+            },
         }
     }
 

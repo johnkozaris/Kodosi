@@ -1,674 +1,310 @@
-use std::{collections::BTreeMap, io::Write as _};
-
-use document::{Assets, Format, Refused};
-use package::Package;
+use document::{Assets, Format as _, RefusedReason};
+use package::RELATIONSHIPS;
 use serde_json::{Value, json};
 
-use crate::{Change, Model, Op, Pptx, Query, ShapeFields, write::frame_in};
+use self::{
+    office::{changed_parts, part, with},
+    testing::Open,
+};
+use crate::{Pptx, Query, blank::slide_xml};
 
-const DRAWING: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
-const MAIN: &str = "http://schemas.openxmlformats.org/presentationml/2006/main";
-const RELATIONSHIP: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+#[path = "../../package/testing.rs"]
+mod office;
+#[path = "../../document/testing.rs"]
+mod testing;
 
-fn slide_xml(title: &str) -> String {
-    format!(
-        concat!(
-            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:sld xmlns:a="{a}" xmlns:r="{r}" xmlns:p="{p}"><p:cSld><p:spTree>"#,
-            r#"<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>"#,
-            r#"<p:sp><p:nvSpPr><p:cNvPr id="2" name="Title"/><p:cNvSpPr/><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:spPr/>"#,
-            r#"<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US" b="1" dirty="0"/><a:t>{title}</a:t></a:r><a:endParaRPr lang="en-US"/></a:p></p:txBody></p:sp>"#,
-            r#"<p:sp><p:nvSpPr><p:cNvPr id="3" name="Box"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr bwMode="auto"><a:xfrm><a:off x="12700" y="25400"/><a:ext cx="127000" cy="254000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></p:spPr></p:sp>"#,
-            r#"</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>"#,
-        ),
-        a = DRAWING,
-        r = RELATIONSHIP,
-        p = MAIN,
-        title = title,
-    )
-}
+const SLIDE: &str = "ppt/slides/slide1.xml";
+const LINKS: &str = "ppt/slides/_rels/slide1.xml.rels";
+/// A title, a box, a group, a table and a chart as PowerPoint writes them, with things that the editor does
+/// not know.
+const SHAPES: &str = concat!(
+    r#"<p:sp><p:nvSpPr><p:cNvPr id="2" name="Title"/><p:cNvSpPr/><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:spPr/>"#,
+    r#"<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US" b="1" dirty="0"/><a:t>First</a:t></a:r><a:endParaRPr lang="en-US"/></a:p></p:txBody></p:sp>"#,
+    r#"<p:sp><p:nvSpPr><p:cNvPr id="3" name="Box"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr bwMode="auto"><a:xfrm><a:off x="3" y="3"/><a:ext cx="300" cy="300"/></a:xfrm>"#,
+    r#"<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></p:spPr></p:sp>"#,
+    r#"<p:grpSp><p:nvGrpSpPr><p:cNvPr id="5" name="Group"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>"#,
+    r#"<p:grpSpPr><a:xfrm><a:off x="5" y="5"/><a:ext cx="500" cy="500"/><a:chOff x="60" y="60"/><a:chExt cx="500" cy="500"/></a:xfrm></p:grpSpPr>"#,
+    r#"<p:sp><p:nvSpPr><p:cNvPr id="6" name="Inner"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="60" y="60"/><a:ext cx="500" cy="500"/></a:xfrm></p:spPr></p:sp></p:grpSp>"#,
+    r#"<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="7" name="Table"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>"#,
+    r#"<p:xfrm><a:off x="7" y="7"/><a:ext cx="700" cy="700"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table">"#,
+    r#"<a:tbl><a:tblGrid><a:gridCol w="700"/></a:tblGrid><a:tr h="700"><a:tc><a:txBody><a:bodyPr/><a:p><a:r><a:t>cell</a:t></a:r></a:p></a:txBody></a:tc></a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>"#,
+    r#"<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="8" name="Chart"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>"#,
+    r#"<p:xfrm><a:off x="8" y="8"/><a:ext cx="800" cy="800"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">"#,
+    r#"<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId9"/></a:graphicData></a:graphic></p:graphicFrame>"#,
+);
 
+/// Two slides. The first one has the shapes.
 fn deck() -> Vec<u8> {
-    let presentation = format!(
-        r#"<?xml version="1.0"?><p:presentation xmlns:r="{RELATIONSHIP}" xmlns:p="{MAIN}"><p:sldIdLst><p:sldId id="256" r:id="rId1"/><p:sldId id="257" r:id="rId2"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#
+    let file = crate::new_file(Some("# First\n# Second")).unwrap();
+    let chart = format!(
+        r#"<Relationship Id="rId9" Type="{RELATIONSHIPS}/chart" Target="../charts/chart1.xml"/></Relationships>"#
     );
-    let relations = format!(
-        r#"<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{RELATIONSHIP}/slide" Target="slides/slide1.xml"></Relationship><Relationship Id="rId2" Type="{RELATIONSHIP}/slide" Target="slides/slide2.xml"/></Relationships>"#
-    );
-    let layout = format!(
-        r#"<?xml version="1.0"?><p:sldLayout xmlns:a="{DRAWING}" xmlns:p="{MAIN}"><p:cSld><p:spTree><p:nvGrpSpPr/><p:grpSpPr/><p:sp><p:nvSpPr><p:cNvPr id="2" name="Title"/><p:cNvSpPr/><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="100" y="200"/><a:ext cx="300" cy="400"/></a:xfrm></p:spPr></p:sp></p:spTree></p:cSld></p:sldLayout>"#
-    );
-    let layout_relations = format!(
-        r#"<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{RELATIONSHIP}/slideMaster" Target="../slideMasters/slideMaster1.xml"/></Relationships>"#
-    );
-    let master = format!(
-        r#"<?xml version="1.0"?><p:sldMaster xmlns:a="{DRAWING}" xmlns:p="{MAIN}"><p:cSld><p:spTree><p:nvGrpSpPr/><p:grpSpPr/></p:spTree></p:cSld><p:txStyles><p:otherStyle><a:lvl1pPr algn="ctr"><a:defRPr sz="1800"/></a:lvl1pPr></p:otherStyle></p:txStyles></p:sldMaster>"#
-    );
-    let slide_relations = format!(
-        r#"<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{RELATIONSHIP}/slideLayout" Target="../slideLayouts/slideLayout1.xml"/></Relationships>"#
-    );
-    let types = r#"<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName='/ppt/slides/slide1.xml' ContentType="x"/><Override PartName="/ppt/slides/slide2.xml" ContentType="x"/></Types>"#;
-    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    let options = zip::write::SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Deflated);
-    for (name, bytes) in [
-        ("[Content_Types].xml", types.to_owned()),
-        ("ppt/presentation.xml", presentation),
-        ("ppt/_rels/presentation.xml.rels", relations),
-        ("ppt/slides/slide1.xml", slide_xml("First")),
-        ("ppt/slides/slide2.xml", slide_xml("Second")),
-        ("ppt/slides/_rels/slide1.xml.rels", slide_relations.clone()),
-        ("ppt/slides/_rels/slide2.xml.rels", slide_relations),
-        ("ppt/slideLayouts/slideLayout1.xml", layout),
-        (
-            "ppt/slideLayouts/_rels/slideLayout1.xml.rels",
-            layout_relations,
-        ),
-        ("ppt/slideMasters/slideMaster1.xml", master),
-    ] {
-        writer.start_file(name, options).unwrap();
-        writer.write_all(bytes.as_bytes()).unwrap();
+    let links = part(&file, LINKS).replace("</Relationships>", &chart);
+    let parts = [
+        (SLIDE, &*slide_xml(SHAPES)),
+        (LINKS, &links),
+        ("ppt/charts/chart1.xml", "<chart/>"),
+    ];
+    with(&file, &parts)
+}
+
+fn ops(ops: Value) -> Value {
+    json!({ "kind": "ops", "ops": ops })
+}
+
+fn typed(node: Value) -> Value {
+    json!({ "stepType": "replace", "from": 1, "to": 1, "slice": { "content": [node] } })
+}
+
+fn title(steps: Value) -> Value {
+    json!({ "kind": "text", "slide": "256", "shape": "2", "steps": steps })
+}
+
+/// The slides as an agent reads them: their ids and the words of their shapes.
+fn words(open: &Open<Pptx>) -> Vec<(String, Vec<String>)> {
+    let read = Pptx::query(open.model(), Query::Read { slide: None }).0;
+    let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
+    let slides = read["slides"].as_array().unwrap().iter();
+    slides
+        .map(|slide| {
+            let shapes = slide["shapes"].as_array().unwrap().iter();
+            (
+                text(&slide["id"]),
+                shapes.map(|shape| text(&shape["text"])).collect(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn an_edit_changes_its_shapes_and_nothing_else() {
+    let file = deck();
+    let mut open = Open::<Pptx>::new(&file);
+    let unedited = Pptx::write(open.model(), &file, &[], &Assets::default()).unwrap();
+    assert_eq!(unedited, file);
+    let moved = |shape: &str| json!({ "op": "moveShape", "slide": "256", "shape": shape, "x": 1.0, "y": 2.0 });
+    open.edit(ops(json!([
+        moved("3"),
+        moved("5"),
+        moved("7"),
+        moved("8"),
+        { "op": "setFill", "slide": "256", "shape": "3", "color": "00FF00" },
+        { "op": "replaceText", "find": "First", "with": "Opening" },
+    ])));
+    let new = open.save(&file);
+    assert_eq!(changed_parts(&file, &new), [SLIDE]);
+    let mut expected = part(&file, SLIDE)
+        .replace("First", "Opening")
+        .replace("FF0000", "00FF00");
+    for shape in [3, 5, 7, 8] {
+        let place = format!(r#"<a:off x="{shape}" y="{shape}"/>"#);
+        expected = expected.replace(&place, r#"<a:off x="12700" y="25400"/>"#);
     }
-    writer.finish().unwrap().into_inner()
-}
+    assert_eq!(part(&new, SLIDE), expected);
 
-fn with_parts(file: &[u8], parts: &[(&str, &str)]) -> Vec<u8> {
-    let changes = parts
-        .iter()
-        .map(|(name, xml)| ((*name).to_owned(), Some(xml.as_bytes().to_vec())))
-        .collect();
-    package::rewrite(file, &changes).unwrap()
-}
-
-fn read(file: &[u8]) -> Model {
-    Pptx::read(file, &mut Assets::default()).unwrap()
-}
-
-fn apply_ops(model: &mut Model, ops: Vec<Op>) {
-    Pptx::apply(model, Change::Ops { ops }, &[], &mut Assets::default()).unwrap();
-}
-
-fn saved(model: &Model, file: &[u8]) -> Vec<u8> {
-    Pptx::write(model, file, &Assets::default()).unwrap()
-}
-
-fn part(file: &[u8], name: &str) -> String {
-    Package::open(file).unwrap().text(name).unwrap()
-}
-
-fn listing(model: &Model) -> Value {
-    Pptx::query(model, Query::Read { slide: None }).0
-}
-
-#[test]
-fn no_edit_means_the_same_bytes() {
-    let file = deck();
-    assert_eq!(saved(&read(&file), &file), file);
-}
-
-#[test]
-fn a_move_changes_only_the_frame_of_that_shape() {
-    let file = deck();
-    let mut model = read(&file);
-    apply_ops(
-        &mut model,
-        vec![Op::MoveShape {
-            slide: "256".to_owned(),
-            shape: "3".to_owned(),
-            x: Some(10.0),
-            y: None,
-            width: None,
-            height: None,
-        }],
-    );
-    let new_file = saved(&model, &file);
-    let xml = part(&new_file, "ppt/slides/slide1.xml");
-    assert_eq!(frame_in(&xml, "3").map(|frame| frame.x), Some(127_000));
-    assert_eq!(frame_in(&xml, "3").map(|frame| frame.y), Some(25_400));
-    assert!(xml.contains(r#"<p:spPr bwMode="auto">"#));
-    assert_eq!(
-        part(&new_file, "ppt/slides/slide2.xml"),
-        part(&file, "ppt/slides/slide2.xml")
-    );
-}
-
-#[test]
-fn new_text_keeps_the_look_of_the_run() {
-    let file = deck();
-    let mut model = read(&file);
-    apply_ops(
-        &mut model,
-        vec![Op::ReplaceText {
-            find: "First".to_owned(),
-            with: "Opening".to_owned(),
-            slide: None,
-        }],
-    );
-    let xml = part(&saved(&model, &file), "ppt/slides/slide1.xml");
-    assert!(xml.contains(r#"<a:r><a:rPr lang="en-US" b="1" dirty="0"/><a:t>Opening</a:t></a:r>"#));
-    assert!(xml.contains(r#"<a:endParaRPr lang="en-US"/>"#));
-}
-
-#[test]
-fn replacements_in_a_batch_use_the_text_left_by_the_previous_edit() {
-    let file = deck();
-    let mut model = read(&file);
-    let replace = |find: &str, with: &str| Op::ReplaceText {
-        find: find.to_owned(),
-        with: with.to_owned(),
-        slide: Some("256".to_owned()),
-    };
-    let change = Change::Ops {
-        ops: vec![replace("F", "🌿 F"), replace("st", "st!")],
-    };
-    let applied = apply_change(&mut model, change).unwrap();
-    let reopened = read(&saved(&model, &file));
-    assert_eq!(
-        listing(&reopened)["slides"][0]["shapes"][0]["text"],
-        "🌿 First!"
-    );
-    let mut peer = read(&file);
-    apply_change(&mut peer, applied).unwrap();
-    assert_eq!(peer, model);
-}
-
-#[test]
-fn a_replacement_uses_the_words_that_someone_else_just_wrote() {
-    let mut model = read(&deck());
-    let shape = |text: &str| Op::SetText {
-        slide: "256".to_owned(),
-        shape: "2".to_owned(),
-        text: text.to_owned(),
-    };
-    let change = apply_change(
-        &mut model,
-        Change::Ops {
-            ops: vec![shape("First plan for Q3")],
-        },
-    )
-    .unwrap();
-    let since = [document::Ordered {
-        rev: 2,
-        author: "Ana".to_owned(),
-        client: "ana".to_owned(),
-        seq: 1,
-        change,
-    }];
-    let mut agent = |op: Op| {
-        let change = Change::Ops { ops: vec![op] };
-        Pptx::apply(&mut model, change, &since, &mut Assets::default())
-    };
-    let replace = Op::ReplaceText {
-        find: "Q3".to_owned(),
-        with: "Q4".to_owned(),
-        slide: None,
-    };
-    assert!(agent(replace).is_ok());
-    assert!(matches!(agent(shape("Second")), Err(Refused::Behind(_))));
-    assert_eq!(
-        listing(&model)["slides"][0]["shapes"][0]["text"],
-        "First plan for Q4"
-    );
-}
-
-#[test]
-fn an_empty_search_refuses_the_whole_batch() {
-    let file = deck();
-    let mut model = read(&file);
-    let change = Change::Ops {
-        ops: vec![
-            Op::SetText {
-                slide: "256".to_owned(),
-                shape: "2".to_owned(),
-                text: "Updated".to_owned(),
-            },
-            Op::ReplaceText {
-                find: String::new(),
-                with: "x".to_owned(),
-                slide: None,
-            },
-        ],
-    };
-    assert!(matches!(
-        apply_change(&mut model, change),
-        Err(Refused::Invalid(_))
+    // An undo brings a removed group back as it was moved.
+    let group = Pptx::snapshot(open.model()).0["slides"][0]["shapes"][2].clone();
+    open.edit(ops(
+        json!([{ "op": "removeShape", "slide": "256", "shape": "5" }]),
     ));
-    assert_eq!(saved(&model, &file), file);
+    let without = open.save(&new);
+    assert!(!part(&without, SLIDE).contains("grpSp>"));
+    open.edit(json!({ "kind": "addShape", "slide": "256", "shape": group }));
+    let back = part(&open.save(&without), SLIDE);
+    let start = expected.find("<p:nvGrpSpPr><p:cNvPr id=\"5\"").unwrap();
+    let end = expected.find("</p:grpSp>").unwrap();
+    assert!(back.contains(&expected[start..end]), "{back}");
 }
 
 #[test]
-fn slides_can_be_added_moved_and_removed() {
+fn a_new_slide_has_its_parts_and_a_removed_one_leaves_none() {
     let file = deck();
-    let mut model = read(&file);
-    apply_ops(
-        &mut model,
-        vec![
-            Op::AddSlide {
-                after: Some("256".to_owned()),
-            },
-            Op::MoveSlide {
-                slide: "257".to_owned(),
-                after: None,
-            },
-        ],
-    );
-    apply_ops(
-        &mut model,
-        vec![Op::AddTextBox {
-            slide: "258".to_owned(),
-            text: "New words".to_owned(),
-            x: 10.0,
-            y: 10.0,
-            width: 100.0,
-            height: 50.0,
-        }],
-    );
-    let new_file = saved(&model, &file);
-    let again = read(&new_file);
-    let list = listing(&again);
-    let order: Vec<&str> = list["slides"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|slide| slide["id"].as_str().unwrap())
-        .collect();
-    assert_eq!(order, ["257", "256", "258"]);
-    assert_eq!(list["slides"][2]["shapes"][0]["text"], "New words");
-
-    let mut smaller = again;
-    apply_ops(
-        &mut smaller,
-        vec![Op::RemoveSlide {
-            slide: "256".to_owned(),
-        }],
-    );
-    let final_file = saved(&smaller, &new_file);
-    let mut package = Package::open(&final_file).unwrap();
-    assert!(!package.has("ppt/slides/slide1.xml"));
-    assert!(!package.has("ppt/slides/_rels/slide1.xml.rels"));
-    assert!(
-        !package
-            .relations("ppt/presentation.xml")
-            .contains_key("rId1")
-    );
-    let types = part(&final_file, "[Content_Types].xml");
-    assert!(!types.contains("slide1.xml"));
-    assert!(types.contains("slide2.xml"));
+    let mut open = Open::<Pptx>::new(&file);
+    open.edit(ops(json!([
+        { "op": "addSlide", "after": "256" },
+        { "op": "moveSlide", "slide": "257" },
+    ])));
+    open.edit(ops(json!([
+        {
+            "op": "addTextBox", "slide": "258", "text": "By an agent",
+            "x": 1, "y": 1, "width": 9, "height": 9,
+        },
+    ])));
+    // The editor draws a box on a slide of its own.
+    open.edit(json!({ "kind": "addSlide", "slide": "734017113", "position": 9.0 }));
+    let mut drawn = box_of("402193877");
+    drawn["text"]["content"][0]["content"][0]["text"] = json!("By Ana");
+    open.edit(json!({ "kind": "addShape", "slide": "734017113", "shape": drawn }));
+    let new = open.save(&file);
     assert_eq!(
-        listing(&read(&final_file))["slides"]
-            .as_array()
-            .unwrap()
-            .len(),
-        2
+        changed_parts(&file, &new),
+        [
+            "[Content_Types].xml",
+            "ppt/_rels/presentation.xml.rels",
+            "ppt/presentation.xml",
+            "ppt/slides/_rels/slide5.xml.rels",
+            "ppt/slides/_rels/slide6.xml.rels",
+            "ppt/slides/slide5.xml",
+            "ppt/slides/slide6.xml",
+        ]
+    );
+    let read = words(&Open::new(&new));
+    assert_eq!(read, words(&open));
+    let order: Vec<_> = read.iter().map(|(id, _)| id.as_str()).collect();
+    assert_eq!(order, ["257", "256", "258", "734017113"]);
+    assert_eq!(read[2].1, ["By an agent"]);
+    assert_eq!(read[3].1, ["By Ana"]);
+
+    open.edit(ops(json!([{ "op": "removeSlide", "slide": "256" }])));
+    let gone = open.save(&new);
+    assert_eq!(
+        changed_parts(&new, &gone),
+        [
+            "[Content_Types].xml",
+            "ppt/_rels/presentation.xml.rels",
+            "ppt/presentation.xml",
+            LINKS,
+            SLIDE,
+        ]
+    );
+    assert_eq!(words(&Open::new(&gone)), words(&open));
+}
+
+#[test]
+fn a_batch_goes_on_from_its_own_words_and_a_late_one_leaves_newer_words_alone() {
+    let mut open = Open::<Pptx>::new(&deck());
+    let replaced =
+        |find: &str, with: &str| json!({ "op": "replaceText", "find": find, "with": with });
+    let set = |text: &str| json!({ "op": "setText", "slide": "256", "shape": "2", "text": text });
+    open.edit(ops(json!([replaced("F", "🌿 F"), replaced("st", "st!")])));
+    assert_eq!(words(&open)[0].1[0], "🌿 First!");
+    open.edit(ops(json!([set("Plan for Q3")])));
+    let late = open.refused(1, ops(json!([set("Second")])));
+    assert_eq!(late, RefusedReason::Behind);
+    let late = open.refused(
+        1,
+        title(json!([typed(json!({ "type": "text", "text": "x" }))])),
+    );
+    assert_eq!(late, RefusedReason::Behind);
+    assert_eq!(open.change(1, ops(json!([replaced("Q3", "Q4")]))), None);
+    assert_eq!(words(&open)[0].1[0], "Plan for Q4");
+}
+
+#[test]
+fn an_outside_write_brings_what_a_later_edit_needs_to_save() {
+    let file = deck();
+    let mut open = Open::<Pptx>::new(&file);
+    open.edit(ops(
+        json!([{ "op": "moveShape", "slide": "256", "shape": "3", "x": 1.0, "y": 2.0 }]),
+    ));
+    let italic = part(&file, SLIDE).replace(r#"b="1" dirty"#, r#"b="1" i="1" dirty"#);
+    let written = with(&file, &[(SLIDE, &italic)]);
+    assert!(open.outside(&written));
+    open.edit(title(json!([typed(
+        json!({ "type": "text", "text": "The " })
+    )])));
+    let new = open.save(&written);
+    assert_eq!(
+        part(&new, SLIDE),
+        italic
+            .replace(r#"<a:off x="3" y="3"/>"#, r#"<a:off x="12700" y="25400"/>"#)
+            .replace(
+                r#"<a:r><a:rPr lang"#,
+                r#"<a:r><a:t>The </a:t></a:r><a:r><a:rPr lang"#
+            )
     );
 }
 
-fn view_text_box(id: &str) -> Value {
+fn box_of(id: &str) -> Value {
     json!({
         "id": id,
         "name": "Text box",
         "kind": "shape",
-        "x": 1_000_000,
-        "y": 1_000_000,
-        "width": 3_000_000,
-        "height": 900_000,
+        "x": 1000,
+        "y": 1000,
+        "width": 3000,
+        "height": 900,
         "geometry": "rect",
         "text": {
             "type": "doc",
             "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Note" }] }],
         },
-        "order": 0,
     })
 }
 
-fn apply_change(model: &mut Model, change: Change) -> Result<Change, Refused> {
-    Pptx::apply(model, change, &[], &mut Assets::default())
-}
-
 #[test]
-fn a_slide_or_a_shape_takes_only_an_id_that_a_file_can_hold() {
-    let file = deck();
-    let mut model = read(&file);
-    for slide in ["5c1f0d8e-0b6e-4f39-9d3c-1d0e2b7c9a41", "255", "2147483648"] {
-        let change = Change::AddSlide {
-            slide: slide.to_owned(),
-            position: 2.0,
-        };
-        let refused = apply_change(&mut model, change);
-        assert!(matches!(refused, Err(Refused::Invalid(_))), "{slide}");
-    }
-    let change = Change::AddShape {
-        slide: "256".to_owned(),
-        shape: view_text_box("9e0a2c44-77b1-4c63-a1f5-0f6d4e2b8c13"),
-        keep: BTreeMap::new(),
-    };
-    assert!(matches!(
-        apply_change(&mut model, change),
-        Err(Refused::Invalid(_))
-    ));
-    let slide = "734017113".to_owned();
-    let change = Change::AddSlide {
-        slide: slide.clone(),
-        position: 2.0,
-    };
-    apply_change(&mut model, change).unwrap();
-    let change = Change::AddShape {
-        slide: slide.clone(),
-        shape: view_text_box("402193877"),
-        keep: BTreeMap::new(),
-    };
-    apply_change(&mut model, change).unwrap();
-    let with_slide = saved(&model, &file);
-    let changes = Pptx::compare(&model, &read(&with_slide));
-    assert!(changes.is_empty(), "{changes:?}");
-    apply_ops(
-        &mut model,
-        vec![Op::SetText {
-            slide,
-            shape: "402193877".to_owned(),
-            text: "Note by Ana".to_owned(),
-        }],
-    );
-    let again = read(&saved(&model, &with_slide));
-    assert_eq!(
-        listing(&again)["slides"][2]["shapes"][0]["text"],
-        "Note by Ana"
-    );
-    assert_eq!(listing(&again)["slides"].as_array().unwrap().len(), 3);
-}
-
-#[test]
-fn a_change_that_the_file_could_not_save_is_refused_and_changes_nothing() {
-    let mut model = read(&deck());
-    let before = model.clone();
-    let title = |steps: Vec<Value>| Change::Text {
-        slide: "256".to_owned(),
-        shape: "2".to_owned(),
-        steps,
-        keep: BTreeMap::new(),
-    };
-    let typed = |node: Value| {
-        title(vec![json!({
-            "stepType": "replace",
-            "from": 1,
-            "to": 1,
-            "slice": { "content": [node] },
-        })])
-    };
-    let added = |shape: Value| Change::AddShape {
-        slide: "256".to_owned(),
-        shape,
-        keep: BTreeMap::new(),
-    };
+fn a_change_that_the_file_cannot_hold_or_only_the_host_makes_is_refused_as_a_whole() {
+    let mut open = Open::<Pptx>::new(&deck());
     let unknown = "0123456789abcdef";
-    let mut picture = view_text_box("9");
-    picture["kind"] = json!("picture");
-    picture["asset"] = json!("ab".repeat(32));
-    let mut placeholder = view_text_box("10");
-    placeholder["placeholder"] = json!("title:0");
-    let mut stray = view_text_box("11");
+    let run = json!([{ "type": "run", "attrs": { "props": unknown } }]);
+    let nameless = typed(json!({ "type": "inlineOpaque", "attrs": { "raw": null } }));
+    let pieces = json!({ unknown: "<a:rPr/>" });
+    let with_pieces = |mut change: Value| {
+        change["keep"] = pieces.clone();
+        change
+    };
+    let slide = |id: &str| json!({ "kind": "addSlide", "slide": id, "position": 2.0 });
+    let shape = |shape: Value| json!({ "kind": "addShape", "slide": "256", "shape": shape });
+    let other = |field: &str, value: Value| {
+        let mut other = box_of("9");
+        other[field] = value;
+        shape(other)
+    };
+    let mut copied = Pptx::snapshot(open.model()).0["slides"][0]["shapes"][1].clone();
+    copied["id"] = json!("13");
+    let mut stray = box_of("11");
     stray["source"] = json!(unknown);
     stray["geometry"] = json!("ellipse");
-    let mut styled = view_text_box("12");
-    styled["text"]["content"][0]["content"][0]["marks"] =
-        json!([{ "type": "run", "attrs": { "props": unknown } }]);
-    let mut borrowed = Pptx::snapshot(&model).0["slides"][0]["shapes"][1].clone();
-    borrowed["id"] = json!("13");
-    let mut shaped = view_text_box("14");
-    shaped["geometry"] = json!("bogus");
-    let framed = |fields: ShapeFields| Change::Shape {
-        slide: "256".to_owned(),
-        shape: "3".to_owned(),
-        fields,
-    };
+    let mut styled = box_of("12");
+    styled["text"]["content"][0]["content"][0]["marks"] = run.clone();
+    let fields =
+        |fields: Value| json!({ "kind": "shape", "slide": "256", "shape": "3", "fields": fields });
+    let group = |changes: Value| json!({ "kind": "group", "changes": changes });
     for change in [
-        typed(json!({ "type": "inlineOpaque", "attrs": { "raw": null } })),
-        typed(json!({ "type": "inlineOpaque", "attrs": { "raw": unknown } })),
-        typed(json!({
-            "type": "text",
-            "text": "x",
-            "marks": [{ "type": "run", "attrs": { "props": unknown } }],
-        })),
-        title(vec![
-            json!({ "stepType": "attr", "pos": 0, "attr": "props", "value": unknown }),
-        ]),
-        typed(json!({ "type": "video" })),
-        added(picture),
-        added(placeholder),
-        added(stray),
-        added(styled),
-        added(borrowed),
-        added(shaped),
-        framed(ShapeFields {
-            width: Some(-1),
-            ..ShapeFields::default()
-        }),
-        framed(ShapeFields {
-            rotation: Some(3_000_000_000),
-            ..ShapeFields::default()
-        }),
-        Change::Group {
-            changes: vec![
-                framed(ShapeFields {
-                    x: Some(0),
-                    ..ShapeFields::default()
-                }),
-                typed(json!({ "type": "inlineOpaque", "attrs": { "raw": null } })),
-            ],
-        },
+        // Ids and numbers that PowerPoint does not take.
+        slide("5c1f0d8e-0b6e-4f39-9d3c-1d0e2b7c9a41"),
+        slide("255"),
+        slide("2147483648"),
+        shape(box_of("9e0a2c44-77b1-4c63-a1f5-0f6d4e2b8c13")),
+        fields(json!({ "width": -1 })),
+        fields(json!({ "rotation": 3_000_000_000_i64 })),
+        // Pieces of the file that are not there, or that are something else.
+        title(json!([nameless])),
+        title(json!([typed(
+            json!({ "type": "inlineOpaque", "attrs": { "raw": unknown } })
+        )])),
+        title(json!([typed(
+            json!({ "type": "text", "text": "x", "marks": run })
+        )])),
+        title(json!([{ "stepType": "attr", "pos": 0, "attr": "props", "value": unknown }])),
+        title(json!([typed(json!({ "type": "video" }))])),
+        shape(stray),
+        shape(copied),
+        shape(styled),
+        // What a new shape cannot be, and what the file takes no change of.
+        other("asset", json!("ab".repeat(32))),
+        other("placeholder", json!("title:0")),
+        other("geometry", json!("bogus")),
+        other("fill", json!("red")),
+        fields(json!({ "fill": "red" })),
+        fields(json!({ "fill": null })),
+        fields(json!({ "line": "FF0000" })),
+        fields(json!({ "order": 3 })),
+        ops(json!([{ "op": "setFill", "slide": "256", "shape": "3", "color": "red" }])),
+        // Pieces come only with a write of another program.
+        with_pieces(title(json!([]))),
+        with_pieces(shape(box_of("9"))),
+        // The rest of a batch does not go in either.
+        group(json!([fields(json!({ "x": 0 })), title(json!([nameless]))])),
+        group(json!([
+            fields(json!({ "x": 0 })),
+            fields(json!({ "fill": null }))
+        ])),
+        ops(json!([
+            { "op": "setText", "slide": "256", "shape": "2", "text": "Updated" },
+            { "op": "replaceText", "find": "", "with": "x" },
+        ])),
     ] {
-        assert!(
-            matches!(
-                apply_change(&mut model, change.clone()),
-                Err(Refused::Invalid(_))
-            ),
-            "{change:?}"
-        );
-        assert_eq!(model, before);
+        assert_eq!(open.refused(0, change), RefusedReason::Invalid);
     }
-    let off_the_slide = framed(ShapeFields {
-        x: Some(-12_700),
-        width: Some(0),
-        ..ShapeFields::default()
-    });
-    assert!(apply_change(&mut model, off_the_slide).is_ok());
-    let broken = slide_xml("First").replace(r#"cx="127000""#, r#"cx="-127000""#);
-    let mut model = read(&with_parts(&deck(), &[("ppt/slides/slide1.xml", &broken)]));
-    let moved = framed(ShapeFields {
-        x: Some(0),
-        ..ShapeFields::default()
-    });
-    assert!(apply_change(&mut model, moved).is_ok());
-}
-
-#[test]
-fn a_person_or_an_agent_cannot_send_what_the_file_does_not_take() {
-    let mut model = read(&deck());
-    let pieces = BTreeMap::from([("0123456789abcdef".to_owned(), "<a:rPr/>".to_owned())]);
-    let fields = |fields: ShapeFields| Change::Shape {
-        slide: "256".to_owned(),
-        shape: "3".to_owned(),
-        fields,
-    };
-    let fill = |color: Option<&str>| {
-        fields(ShapeFields {
-            fill: Some(color.map(str::to_owned)),
-            ..ShapeFields::default()
-        })
-    };
-    let added = |shape: Value, keep: BTreeMap<String, String>| Change::AddShape {
-        slide: "256".to_owned(),
-        shape,
-        keep,
-    };
-    let mut red = view_text_box("9");
-    red["fill"] = json!("red");
-    for change in [
-        Change::Text {
-            slide: "256".to_owned(),
-            shape: "2".to_owned(),
-            steps: Vec::new(),
-            keep: pieces.clone(),
-        },
-        added(view_text_box("9"), pieces),
-        added(red, BTreeMap::new()),
-        fields(ShapeFields {
-            line: Some(Some("FF0000".to_owned())),
-            ..ShapeFields::default()
-        }),
-        fields(ShapeFields {
-            order: Some(3),
-            ..ShapeFields::default()
-        }),
-        fill(None),
-        fill(Some("red")),
-        Change::Group {
-            changes: vec![fill(Some("00FF00")), fill(None)],
-        },
-    ] {
-        assert!(Pptx::sendable(&model, &change).is_err(), "{change:?}");
-    }
-    for change in [
-        fields(ShapeFields {
-            x: Some(0),
-            y: Some(0),
-            width: Some(9),
-            height: Some(9),
-            rotation: Some(0),
-            ..ShapeFields::default()
-        }),
-        fill(Some("00FF00")),
-        fill(Some("scheme:accent1")),
-        added(view_text_box("9"), BTreeMap::new()),
-    ] {
-        assert!(Pptx::sendable(&model, &change).is_ok(), "{change:?}");
-    }
-    let named = Change::Ops {
-        ops: vec![Op::SetFill {
-            slide: "256".to_owned(),
-            shape: "3".to_owned(),
-            color: "red".to_owned(),
-        }],
-    };
-    assert!(matches!(
-        apply_change(&mut model, named),
-        Err(Refused::Invalid(_))
-    ));
-}
-
-#[test]
-fn a_merge_brings_the_pieces_of_a_write_so_that_later_edits_still_save() {
-    let file = deck();
-    let mut model = read(&file);
-    let italic = slide_xml("First").replace(r#"b="1" dirty="0""#, r#"b="1" i="1" dirty="0""#);
-    let written = with_parts(&file, &[("ppt/slides/slide1.xml", &italic)]);
-    for change in Pptx::compare(&model, &read(&written)) {
-        apply_change(&mut model, change).unwrap();
-    }
-    let typed = Change::Text {
-        slide: "256".to_owned(),
-        shape: "2".to_owned(),
-        steps: vec![json!({
-            "stepType": "replace",
-            "from": 1,
-            "to": 1,
-            "slice": { "content": [{ "type": "text", "text": "The " }] },
-        })],
-        keep: BTreeMap::new(),
-    };
-    apply_change(&mut model, typed).unwrap();
-    let xml = part(&saved(&model, &written), "ppt/slides/slide1.xml");
-    assert!(xml.contains("<a:t>The </a:t>"));
-    assert!(xml.contains(r#"<a:rPr lang="en-US" b="1" i="1" dirty="0"/><a:t>First</a:t>"#));
-}
-
-fn framed_deck() -> Vec<u8> {
-    let group = concat!(
-        r#"<p:grpSp><p:nvGrpSpPr><p:cNvPr id="5" name="Group"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>"#,
-        r#"<p:grpSpPr><a:xfrm><a:off x="1000" y="2000"/><a:ext cx="3000" cy="4000"/>"#,
-        r#"<a:chOff x="1000" y="2000"/><a:chExt cx="3000" cy="4000"/></a:xfrm></p:grpSpPr>"#,
-        r#"<p:sp><p:nvSpPr><p:cNvPr id="6" name="Inner"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>"#,
-        r#"<a:xfrm><a:off x="1000" y="2000"/><a:ext cx="3000" cy="4000"/></a:xfrm>"#,
-        r#"<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:sp></p:grpSp>"#,
-    );
-    let table = concat!(
-        r#"<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="7" name="Table"/><p:cNvGraphicFramePr/>"#,
-        r#"<p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="5000" y="6000"/><a:ext cx="7000" cy="8000"/>"#,
-        r#"</p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table">"#,
-        r#"<a:tbl><a:tblGrid><a:gridCol w="7000"/></a:tblGrid><a:tr h="8000"><a:tc><a:txBody><a:bodyPr/>"#,
-        r#"<a:p><a:r><a:t>cell</a:t></a:r></a:p></a:txBody></a:tc></a:tr></a:tbl></a:graphicData></a:graphic>"#,
-        r#"</p:graphicFrame>"#,
-    );
-    let chart = concat!(
-        r#"<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="8" name="Chart"/><p:cNvGraphicFramePr/>"#,
-        r#"<p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="9000" y="10000"/><a:ext cx="11000" cy="12000"/>"#,
-        r#"</p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">"#,
-        r#"<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId9"/>"#,
-        r#"</a:graphicData></a:graphic></p:graphicFrame>"#,
-    );
-    let slide =
-        slide_xml("First").replace("</p:spTree>", &format!("{group}{table}{chart}</p:spTree>"));
-    with_parts(&deck(), &[("ppt/slides/slide1.xml", &slide)])
-}
-
-#[test]
-fn a_move_of_a_group_a_table_or_a_chart_reaches_the_file_and_comes_back_with_it() {
-    let file = framed_deck();
-    let mut model = read(&file);
-    let moved = |shape: &str| Op::MoveShape {
-        slide: "256".to_owned(),
-        shape: shape.to_owned(),
-        x: Some(1.0),
-        y: Some(2.0),
-        width: None,
-        height: None,
-    };
-    apply_ops(&mut model, vec![moved("5"), moved("7"), moved("8")]);
-    let with_moves = saved(&model, &file);
-    for shape in &read(&with_moves).slides[0].shapes[2..] {
-        assert_eq!((shape.x, shape.y), (12_700, 25_400), "{}", shape.name);
-    }
-    let group = concat!(
-        r#"<a:xfrm><a:off x="12700" y="25400"/><a:ext cx="3000" cy="4000"/>"#,
-        r#"<a:chOff x="1000" y="2000"/><a:chExt cx="3000" cy="4000"/></a:xfrm>"#,
-    );
-    assert!(part(&with_moves, "ppt/slides/slide1.xml").contains(group));
-    let moved_group = Pptx::snapshot(&model).0["slides"][0]["shapes"][2].clone();
-    apply_ops(
-        &mut model,
-        vec![Op::RemoveShape {
-            slide: "256".to_owned(),
-            shape: "5".to_owned(),
-        }],
-    );
-    let without = saved(&model, &with_moves);
-    let back = Change::AddShape {
-        slide: "256".to_owned(),
-        shape: moved_group,
-        keep: BTreeMap::new(),
-    };
-    apply_change(&mut model, back).unwrap();
-    assert!(part(&saved(&model, &without), "ppt/slides/slide1.xml").contains(group));
-}
-
-#[test]
-fn a_removed_shape_leaves_the_peer_on_its_slide_until_that_goes_too() {
-    let place = json!({"slide":"256", "shape":"3"});
-    let shape = Change::RemoveShape {
-        slide: "256".into(),
-        shape: "3".into(),
-    };
-    assert_eq!(Pptx::retarget(&place, &shape), Some(json!({"slide":"256"})));
-    assert_eq!(
-        Pptx::retarget(&json!({"slide":"257","shape":"3"}), &shape),
-        None
-    );
-    let both = Change::Group {
-        changes: vec![
-            shape,
-            Change::RemoveSlide {
-                slide: "256".into(),
-            },
-        ],
-    };
-    assert_eq!(Pptx::retarget(&place, &both), Some(Value::Null));
 }

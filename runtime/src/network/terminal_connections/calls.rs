@@ -6,8 +6,7 @@ use futures_util::stream::FuturesUnordered;
 
 use super::{channel::Channel, link::Pipe, wire::Frame, *};
 #[cfg(feature = "host")]
-use super::{link::Caller, wire::Refuse};
-use crate::text::Text;
+use super::{link::Visitor, wire::Refuse};
 
 #[cfg(feature = "host")]
 mod window;
@@ -94,14 +93,15 @@ async fn run_line(
     mut asks: mpsc::Receiver<Ask>,
 ) {
     let mut waiting = BTreeMap::new();
-    let result = tokio::select! {
-        () = credentials.cancel.cancelled() => Err(Error::Stale),
-        () = network.inner.shutdown.cancelled() => Err(Error::Closed),
-        result = async {
-            let channel = connect(&network, &credentials, &device).await?;
-            exchange(channel, &mut asks, &mut waiting).await
-        } => result,
+    let calling = async {
+        let channel = connect(&network, &credentials, &device).await?;
+        exchange(channel, &mut asks, &mut waiting).await
     };
+    let lifetime = &credentials.account.lifetime;
+    let result = lifetime
+        .run_until_cancelled(calling)
+        .await
+        .unwrap_or(Err(Error::Stale));
     asks.close();
     let error = match result {
         Ok(()) => return,
@@ -167,23 +167,12 @@ async fn exchange(
                         drop(reply.send(Ok(answer)));
                     }
                 }
-                Some((Frame::Refuse(refuse), _)) => return Err(refused(refuse.code.as_str(), refuse.message)),
+                Some((Frame::Refuse(refuse), _)) => return Err(refuse.into()),
                 Some(_) => return Err(invalid("The other computer sent a frame that a call does not use.")),
                 None => return Err(Error::Closed),
             },
             () = tokio::time::sleep(CALLER_IDLE), if open && waiting.is_empty() => asks.close(),
         }
-    }
-}
-
-fn refused(code: &str, message: Text) -> Error {
-    match code {
-        "busy" => Error::Busy,
-        _ => Error::Backend {
-            status: 403,
-            message,
-            limit: None,
-        },
     }
 }
 
@@ -200,7 +189,7 @@ async fn connect(
         .await?
         .ok_or_else(|| Error::Trust(text!("That computer is not an approved device of yours.")))?;
     let pipe = network.inner.link.call(device).await?;
-    Channel::connect(pipe, &*network.channel_keys(credentials)?, device, &key).await
+    Channel::connect(pipe, &network.peers(credentials)?.keys, device, &key).await
 }
 
 #[cfg(feature = "host")]
@@ -226,12 +215,12 @@ pub(crate) fn answer(network: BackendClient, answering: Answering) {
 }
 
 #[cfg(feature = "host")]
-async fn take_call(network: BackendClient, caller: Caller, answering: Answering) {
-    let Caller { pipe, user, device } = caller;
+async fn take_call(network: BackendClient, caller: Visitor, answering: Answering) {
+    let Visitor { pipe, user, device } = caller;
     let result = async {
         let credentials = network.credentials()?;
-        let keys = network.channel_keys(&credentials)?;
-        let mut channel = Channel::accept(pipe, &keys).await?;
+        let peers = network.peers(&credentials)?;
+        let mut channel = Channel::accept(pipe, &peers.keys).await?;
         let key = channel.peer_key()?;
         if let Err(refuse) = admit(&network, &credentials, (&user, &device), &key).await {
             channel.send(&Frame::Refuse(refuse)).await?;
@@ -267,23 +256,17 @@ async fn admit(
     (user, device): (&str, &str),
     key: &[u8],
 ) -> std::result::Result<(), Refuse> {
-    let refuse = |code: &str, message: Text| Refuse {
-        code: code.to_owned(),
-        message,
-    };
     if user != credentials.user_id {
-        return Err(refuse(
-            "access",
-            text!("Only your own devices can use this computer."),
-        ));
+        return Err(Refuse::access(text!(
+            "Only your own devices can use this computer."
+        )));
     }
     match network.device_key(credentials, None, user, device).await {
         Ok(Some(approved)) if approved == key => Ok(()),
-        Err(error) if error.unanswered() => Err(refuse(
-            "busy",
-            text!("The other computer could not check this device. Try again."),
-        )),
-        Ok(_) | Err(_) => Err(refuse("access", text!("This device is not approved."))),
+        Err(error) if error.unanswered() => Err(Refuse::busy(text!(
+            "The other computer could not check this device. Try again."
+        ))),
+        Ok(_) | Err(_) => Err(Refuse::access(text!("This device is not approved."))),
     }
 }
 
@@ -300,7 +283,7 @@ async fn serve(
     let mut first = true;
     loop {
         tokio::select! {
-            () = credentials.cancel.cancelled() => return Err(Error::Stale),
+            () = credentials.account.lifetime.cancelled() => return Err(Error::Stale),
             frame = channel.receive(), if answers.len() < WAITING_ASKS => match frame? {
                 Some((Frame::Request(request), _)) => {
                     first = false;

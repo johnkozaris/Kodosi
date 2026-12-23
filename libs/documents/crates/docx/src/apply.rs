@@ -1,13 +1,14 @@
 use std::collections::{BTreeMap, HashSet};
 
 use document::{Assets, Ordered, Refused};
+use package::Pieces;
 use serde_json::Value;
 use text::{Node, Step};
 
 use crate::{
     model::{Change, Model, Source, schema},
     ops::{self, Op},
-    writable::{Held, writable_change},
+    writable::writable_change,
 };
 
 fn invalid(error: impl std::fmt::Display) -> Refused {
@@ -32,7 +33,7 @@ fn touched_blocks(doc: &Node, from: usize, to: usize) -> Vec<String> {
         .collect()
 }
 
-pub(crate) fn run_steps(doc: &Node, steps: &[Value]) -> Result<(Node, Vec<String>), text::Failed> {
+fn run_steps(doc: &Node, steps: &[Value]) -> Result<(Node, Vec<String>), text::Failed> {
     let mut doc = doc.clone();
     let mut touched = HashSet::new();
     for json in steps {
@@ -75,7 +76,7 @@ pub(crate) fn apply(
                 };
                 let conflict = ops
                     .iter()
-                    .flat_map(Op::targets)
+                    .filter_map(Op::target)
                     .find(|target| touched.iter().any(|block| block == target));
                 if let Some(block) = conflict {
                     return Err(Refused::Behind(format!(
@@ -85,8 +86,8 @@ pub(crate) fn apply(
                 }
             }
             let steps = ops::to_steps(&model.doc, &ops, track.then_some(author.as_str()))
-                .map_err(Refused::Invalid)?;
-            (steps, BTreeMap::new(), BTreeMap::new())
+                .map_err(invalid)?;
+            (steps, Pieces::default(), BTreeMap::new())
         }
         Change::Written(written) => {
             let (steps, sources) = written.steps(&model.doc).map_err(invalid)?;
@@ -94,16 +95,9 @@ pub(crate) fn apply(
         }
     };
     let (doc, touched) = run_steps(&model.doc, &steps).map_err(invalid)?;
-    let held = Held {
-        raws: &model.raws,
-        keep: &keep,
-        assets,
-    };
-    writable_change(&model.doc, &doc, &held).map_err(Refused::Invalid)?;
+    model.pieces.take_in(&keep);
+    writable_change(&model.doc, &doc, &model.pieces, assets).map_err(Refused::Invalid)?;
     model.doc = doc;
-    model
-        .raws
-        .extend(keep.iter().map(|(key, value)| (key.clone(), value.clone())));
     if !sources.is_empty() {
         for node in model.doc.content().children() {
             if let Some(id) = block_id(node)

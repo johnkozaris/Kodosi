@@ -1,7 +1,1 @@
-<#ftl output_format="plainText">
-<#import "../sentences.ftl" as say>
-${subject}
-
-${msg("kdsPermanentLockoutText", say.moment())}
-
-${msg("kdsPermanentLockoutNote")}
+<#include "../html/event-user_disabled_by_permanent_lockout.ftl">

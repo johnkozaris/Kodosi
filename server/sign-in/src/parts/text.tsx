@@ -1,105 +1,81 @@
-import { X } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 
-import { buttonClass } from "./button";
+import { plain, say } from "../login/i18n";
+import { buttonClass, Press } from "./button";
 import { cn } from "./cn";
-import { Avatar } from "./person";
-
-export function plain(html: string): string {
-  return new DOMParser().parseFromString(html, "text/html").body.textContent ?? "";
-}
 
 export const NOTE_ID = "page-note";
 
+const TONES = {
+  error: { text: "text-danger", dot: "bg-danger" },
+  warning: { text: "text-ink", dot: "bg-caution" },
+  info: { text: "text-ink-muted", dot: "bg-ink-faint" },
+  success: { text: "text-ink-muted", dot: "bg-ink-faint" },
+};
+
 export function Note({
-  tone,
+  type = "error",
   text,
   id = NOTE_ID,
 }: {
-  tone: "danger" | "caution" | "plain";
+  type?: keyof typeof TONES;
   text: string;
   id?: string;
 }) {
+  const tone = TONES[type];
   return (
     <p
       id={id}
       className={cn(
         "rise mx-auto mt-3.5 max-w-[44ch] text-center text-footnote text-balance",
-        tone === "danger" ? "text-danger" : tone === "caution" ? "text-ink" : "text-ink-muted",
+        tone.text,
       )}
     >
       <span
         aria-hidden
-        className={cn(
-          "mr-2 inline-block size-1.5 rounded-full align-middle",
-          tone === "danger" ? "bg-danger" : tone === "caution" ? "bg-caution" : "bg-ink-faint",
-        )}
+        className={cn("mr-2 inline-block size-1.5 rounded-full align-middle", tone.dot)}
       />
       {plain(text)}
     </p>
   );
 }
 
-export function IdentityRow({
-  name,
-  restart,
-  restartLabel,
-}: {
-  name: string;
-  restart: string;
-  restartLabel: string;
-}) {
-  return (
-    <div className="relative flex h-12 items-center gap-2.5 pr-2.5 pl-4 after:absolute after:right-0 after:bottom-0 after:left-[54px] after:h-px after:bg-hairline/60">
-      <Avatar name={name} size={28} />
-      <input
-        readOnly
-        tabIndex={-1}
-        aria-label={name}
-        value={name}
-        autoComplete="username"
-        className="min-w-0 flex-1 truncate bg-transparent font-mono text-[14px] text-ink-muted outline-none pointer-coarse:text-[16px]"
-      />
-      <a
-        href={restart}
-        id="reset-login"
-        aria-label={restartLabel}
-        title={restartLabel}
-        className="grid size-8 shrink-0 place-items-center rounded-full text-ink-muted transition-colors duration-200 hover:bg-well/70 hover:text-ink focus-visible:-outline-offset-2 pointer-coarse:size-11"
-      >
-        <X className="size-[15px]" strokeWidth={2.2} />
-      </a>
-    </div>
-  );
-}
-
-export const quietLink =
+const quiet =
   "rounded-md text-footnote font-medium text-accent-strong underline-offset-3 hover:underline disabled:pointer-events-none disabled:opacity-45 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center pointer-coarse:px-2";
 
-export function QuietLink({ className, children, ...props }: ComponentProps<"a">) {
+export function QuietLink({ className, children, ...link }: ComponentProps<"a">) {
   return (
-    <a className={cn(quietLink, className)} {...props}>
+    <a {...link} className={cn(quiet, className)}>
       {children}
     </a>
   );
 }
 
-const way = "h-11 w-full min-w-0 gap-2.5 px-3 text-[14.5px]";
+export function QuietButton({ className, ...button }: ComponentProps<"button">) {
+  return <button type="button" {...button} className={cn(quiet, className)} />;
+}
+
+/** Ends a step that the account page or an app asked for. */
+export function CancelAction({ children = say("kdsCancel"), ...button }: ComponentProps<"button">) {
+  return (
+    <QuietButton type="submit" name="cancel-aia" value="true" {...button}>
+      {children}
+    </QuietButton>
+  );
+}
 
 export function Way({
   icon,
   children,
-  href,
   mark,
-  ...props
-}: {
-  icon?: ReactNode;
-  children: ReactNode;
-  href?: string;
-  mark?: string | undefined;
-} & Omit<ComponentProps<"button">, "children">) {
-  const inside = (
-    <>
+  ...press
+}: { icon?: ReactNode; mark?: string | undefined } & ComponentProps<typeof Press>) {
+  return (
+    <Press
+      type="button"
+      {...press}
+      className={buttonClass("secondary", "md", "h-11 w-full min-w-0 gap-2.5 px-3 text-[14.5px]")}
+    >
       {icon}
       <span className="truncate">{children}</span>
       {mark && (
@@ -107,25 +83,6 @@ export function Way({
           <span className="sr-only">{mark}</span>
         </span>
       )}
-    </>
-  );
-  const look = buttonClass({ variant: "secondary", className: way });
-  if (href) {
-    return (
-      <a
-        href={href}
-        id={props.id}
-        aria-label={props["aria-label"]}
-        onClick={props.onClick as never}
-        className={look}
-      >
-        {inside}
-      </a>
-    );
-  }
-  return (
-    <button type="button" {...props} className={look}>
-      {inside}
-    </button>
+    </Press>
   );
 }

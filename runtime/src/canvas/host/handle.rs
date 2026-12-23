@@ -1,0 +1,495 @@
+//! How the rest of the runtime reaches a canvas. It hands the canvas's task a step, and does work
+//! that takes long itself, with what the task gave out.
+
+use std::{
+    fmt::Write as _,
+    future::ready,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+use documents_cli::Command;
+use futures_util::future::BoxFuture;
+use serde::{Deserialize, Serialize};
+use tokio::sync::{mpsc, oneshot, watch};
+use uuid::Uuid;
+
+use super::{
+    BROWSER_PIPE, BrowserAct, Canvas, CanvasAnswer, CanvasRequest, PipeEnds, SCREEN_PIPE, attach,
+    browser::Opened,
+    browser_agent::{self, AgentBrowser},
+    engine::BrowserHost,
+    files::key_of,
+    pipe, render,
+    screen::{ScreenHost, ScreenState},
+    show::{Show, ShowResult},
+    task::Task,
+    viewers::not_the_owner,
+};
+use crate::desktop::Viewer;
+use crate::documents::{DocumentAction, DocumentHost, RenderArguments};
+use crate::terminal::SentFile;
+use crate::text::Text;
+
+const STEPS: usize = 64;
+
+/// What the task of a canvas does with its own state.
+pub(super) type Step = Box<dyn for<'a> FnOnce(&'a mut Task) -> BoxFuture<'a, ()> + Send>;
+pub(super) type Reply<T> = oneshot::Sender<Result<T, Text>>;
+
+fn done() -> BoxFuture<'static, ()> {
+    Box::pin(ready(()))
+}
+
+#[derive(Clone)]
+pub(crate) struct CanvasServices {
+    pub(super) data_root: PathBuf,
+    pub(crate) documents: DocumentHost,
+    pub(crate) browsers: Arc<BrowserHost>,
+    pub(crate) agent_browser: PathBuf,
+    pub(crate) screen: ScreenHost,
+    pub(crate) desktop: crate::desktop::Desktop,
+}
+
+impl CanvasServices {
+    pub(crate) fn new(
+        data_root: &Path,
+        isolated: bool,
+        screen_owner: watch::Receiver<Option<String>>,
+    ) -> Self {
+        let screen = ScreenHost::new(data_root, screen_owner);
+        Self {
+            data_root: data_root.to_owned(),
+            documents: DocumentHost::new(data_root),
+            browsers: Arc::new(BrowserHost::new(data_root, isolated)),
+            agent_browser: browser_agent::binary(),
+            desktop: crate::desktop::Desktop::new(data_root, screen.clone()),
+            screen,
+        }
+    }
+
+    pub(crate) async fn close(&self) {
+        if let Some(stopped) = self.desktop.revoke() {
+            stopped.cancelled().await;
+        }
+        self.documents.close().await;
+        self.browsers.close().await;
+        self.screen.close().await;
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SavedCanvas {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paths: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preferred: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub browser: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub screen: bool,
+}
+
+#[derive(Clone)]
+pub(crate) struct CanvasHandle {
+    pub(super) id: Uuid,
+    steps: mpsc::Sender<Step>,
+    state: watch::Receiver<Canvas>,
+    pub(super) saved: watch::Sender<SavedCanvas>,
+    folder: watch::Sender<PathBuf>,
+    pub(super) agent: Arc<AgentBrowser>,
+    pub(crate) desktop: crate::desktop::Session,
+    pub(super) services: CanvasServices,
+}
+
+impl CanvasHandle {
+    pub(crate) fn spawn(id: Uuid, pages: &Path, services: CanvasServices) -> Self {
+        let (steps, waiting) = mpsc::channel(STEPS);
+        let (published, state) = watch::channel(Canvas::default());
+        let (folder, current) = watch::channel(PathBuf::new());
+        let handle = Self {
+            id,
+            steps,
+            state,
+            saved: watch::Sender::default(),
+            folder,
+            agent: Arc::new(AgentBrowser::new(
+                &services.data_root,
+                services.agent_browser.clone(),
+                id,
+            )),
+            desktop: services.desktop.session(),
+            services,
+        };
+        let task = Task::new(&handle, pages, waiting, published, current);
+        tokio::spawn(task.run());
+        handle
+    }
+
+    /// Hands the task a step as soon as it has room. Nobody waits for what comes of it.
+    pub(super) async fn step(&self, step: impl FnOnce(&mut Task) + Send + 'static) {
+        let step: Step = Box::new(|canvas| {
+            step(canvas);
+            done()
+        });
+        drop(self.steps.send(step).await);
+    }
+
+    async fn answered<T>(&self, step: impl FnOnce(Reply<T>) -> Step) -> Result<T, Text> {
+        let (reply, answer) = oneshot::channel();
+        self.steps.try_send(step(reply)).map_err(|_| {
+            tracing::warn!("the queue of a canvas is full, so it refuses a step");
+            text!("The canvas is busy. Try again in a moment.")
+        })?;
+        answer
+            .await
+            .unwrap_or_else(|_| Err(text!("The session of this canvas closed.")))
+    }
+
+    pub(super) async fn ask<T: Send + 'static>(
+        &self,
+        step: impl for<'a> FnOnce(&'a mut Task) -> BoxFuture<'a, Result<T, Text>> + Send + 'static,
+    ) -> Result<T, Text> {
+        self.answered(|reply| {
+            Box::new(|canvas| {
+                Box::pin(async move {
+                    drop(reply.send(step(canvas).await));
+                })
+            })
+        })
+        .await
+    }
+
+    /// The window of the browser, as soon as it is open. Who `uses` the browser also starts it, and
+    /// opens it again after a problem. `browser` is the one that the window has to belong to.
+    pub(super) async fn window(&self, browser: Option<Uuid>, uses: bool) -> Result<Opened, Text> {
+        self.answered(|reply| {
+            Box::new(move |canvas| {
+                canvas.window(browser, uses, reply);
+                done()
+            })
+        })
+        .await
+    }
+
+    pub(crate) fn set_shared(&self, shared: bool) {
+        self.desktop.set_shared(shared);
+    }
+
+    pub(crate) fn moved_to(&self, folder: PathBuf) {
+        self.folder.send_replace(folder);
+    }
+
+    pub(crate) fn state(&self) -> watch::Receiver<Canvas> {
+        self.state.clone()
+    }
+
+    pub(crate) fn screen_state(&self) -> watch::Receiver<ScreenState> {
+        self.services.screen.state()
+    }
+
+    pub(crate) fn current(&self) -> Option<Canvas> {
+        Some(self.state.borrow().clone()).filter(|canvas| !canvas.is_empty())
+    }
+
+    pub(crate) fn saved(&self) -> SavedCanvas {
+        self.saved.borrow().clone()
+    }
+
+    pub(crate) fn shows(&self, file: &Path) -> bool {
+        let saved = self.saved.borrow();
+        saved.paths.iter().any(|path| Path::new(path) == file)
+    }
+
+    pub(crate) async fn show(&self, show: Show) -> Result<ShowResult, Text> {
+        let (folder, session) = (show.folder.clone(), show.session.clone());
+        let agent = show.agent.clone();
+        let mut shown = self.ask(move |canvas| Box::pin(canvas.show(show))).await?;
+        let mut code = 0;
+        for (index, address) in shown.addresses.into_iter().enumerate() {
+            let arguments: &[_] = if index == 0 {
+                &["open".to_owned(), address]
+            } else {
+                &["tab".to_owned(), "new".to_owned(), address]
+            };
+            let opened = self.drive(false, folder.clone(), arguments, &session, agent.clone());
+            if let CanvasAnswer::Text { text, code: run } = opened.await? {
+                shown.lines.push(text.trim_end().to_owned());
+                code = code.max(run);
+            }
+        }
+        shown.lines.retain(|line| !line.is_empty());
+        Ok(ShowResult {
+            answer: CanvasAnswer::Text {
+                text: shown.lines.join("\n"),
+                code,
+            },
+            files: shown.files,
+        })
+    }
+
+    pub(crate) async fn take_off(&self, file: &Path) -> Result<CanvasAnswer, Text> {
+        let keys = vec![key_of(file)];
+        self.request(CanvasRequest::Remove { keys }).await
+    }
+
+    /// `owner` says where the owner of this computer asks from. Anyone else has none.
+    pub(crate) async fn document(
+        &self,
+        key: &str,
+        view: String,
+        person: String,
+        name: String,
+        owner: Option<Viewer>,
+    ) -> Result<PipeEnds, Text> {
+        let local = matches!(owner, Some(Viewer::Local));
+        let viewer = |local| shared_browser::Viewer {
+            id: view,
+            person: person.clone(),
+            name: name.clone(),
+            local,
+        };
+        match key {
+            crate::desktop::WINDOW_PIPE => {
+                let owner = owner.ok_or_else(not_the_owner)?;
+                self.desktop.watch(owner, person, name).await
+            }
+            SCREEN_PIPE if local => Err(text!(
+                "Only the other devices of this computer's owner watch its screen."
+            )),
+            SCREEN_PIPE => {
+                owner.ok_or_else(not_the_owner)?;
+                if self.state.borrow().screen.is_none() {
+                    return Err(text!("This computer's screen is not on the canvas."));
+                }
+                self.services.screen.watch(viewer(false)).await
+            }
+            BROWSER_PIPE => {
+                let window = self.window(None, false).await?.window;
+                let watching = window.watch(viewer(local)).await;
+                watching
+                    .map(pipe::carry)
+                    .map_err(|problem| Text::plain(problem.to_string()))
+            }
+            file => {
+                let shown = |canvas: &Canvas| {
+                    let mut items = canvas.items.iter();
+                    items.any(|item| item.key == file && item.view.is_some())
+                };
+                if !shown(&self.state.borrow()) {
+                    return Err(text!("This file is not on the canvas."));
+                }
+                let viewer = documents::Viewer {
+                    id: person,
+                    name,
+                    can_edit: true,
+                };
+                self.services.documents.open(Path::new(file), viewer).await
+            }
+        }
+    }
+
+    pub(crate) async fn document_command(
+        &self,
+        agent: Option<String>,
+        session: String,
+        folder: PathBuf,
+        arguments: Vec<String>,
+    ) -> CanvasAnswer {
+        let name = agent.unwrap_or_else(|| "Agent".to_owned());
+        let viewer = documents::Viewer {
+            id: format!("agent-{session}-{name}"),
+            name,
+            can_edit: true,
+        };
+        let command = match crate::documents::parse(arguments) {
+            Ok(DocumentAction::Edit(command)) => command.rooted(&folder),
+            Ok(DocumentAction::Render(parsed)) => {
+                return self.render(viewer, &folder, parsed).await;
+            }
+            Err(usage) => {
+                return CanvasAnswer::Text {
+                    text: usage.render().to_string(),
+                    code: usage.exit_code(),
+                };
+            }
+        };
+        let (mut created, mut edited) = (None, None);
+        match &command {
+            Command::New(new) => created = Some((new.file.clone(), new.from.clone())),
+            Command::Apply(apply) => edited = Some(apply.file.clone()),
+            _ => {}
+        }
+        let mut answer = self.services.documents.run(&viewer, command).await;
+        if let CanvasAnswer::Text { text, code: 0 } = &mut answer {
+            if let Some((file, from)) = created {
+                self.say_how_to_show(text, &folder, &file, from);
+            }
+            if let Some(file) = edited {
+                self.step(move |canvas| canvas.edited(file)).await;
+            }
+        }
+        answer
+    }
+
+    fn say_how_to_show(
+        &self,
+        text: &mut String,
+        folder: &Path,
+        file: &Path,
+        from: Option<PathBuf>,
+    ) {
+        let shown = file.strip_prefix(folder).unwrap_or(file).display();
+        if !text.ends_with('\n') {
+            text.push('\n');
+        }
+        let _ = write!(text, "Run `kodosi show {shown}` to open it on the canvas.");
+        let source = from.map(|from| key_of(&kodosi_os::fs::canonicalize(&from).unwrap_or(from)));
+        let canvas = self.state.borrow();
+        if let Some(item) = canvas
+            .items
+            .iter()
+            .find(|item| Some(&item.key) == source.as_ref())
+        {
+            let _ = write!(text, " ({} is still on the canvas.)", item.name);
+        }
+        text.push('\n');
+    }
+
+    async fn render(
+        &self,
+        viewer: documents::Viewer,
+        folder: &Path,
+        parsed: RenderArguments,
+    ) -> CanvasAnswer {
+        let file = folder.join(parsed.file);
+        let own = pictures(&self.services.data_root, self.id);
+        let out = parsed.out.map_or(own, |out| folder.join(out));
+        let viewer = documents::Viewer {
+            can_edit: false,
+            ..viewer
+        };
+        let shared = *self.desktop.sharing().borrow();
+        let drawn = async {
+            // The browser of a shared session has the profile that this drawing uses too.
+            if shared
+                && let Some(leaving) = self
+                    .ask(|canvas| Box::pin(ready(Ok(canvas.leaving.clone()))))
+                    .await?
+            {
+                leaving.cancelled().await;
+            }
+            let profile = shared.then(|| self.id.to_string());
+            let CanvasServices {
+                browsers,
+                documents,
+                ..
+            } = &self.services;
+            render::render(browsers, profile, documents, viewer, &file, &out).await
+        };
+        drawn.await.unwrap_or_else(|problem| CanvasAnswer::Text {
+            text: format!("{problem}\n"),
+            code: 1,
+        })
+    }
+
+    pub(crate) async fn request(&self, request: CanvasRequest) -> Result<CanvasAnswer, Text> {
+        self.request_from(Some(Viewer::Local), request).await
+    }
+
+    pub(crate) async fn request_from(
+        &self,
+        owner: Option<Viewer>,
+        request: CanvasRequest,
+    ) -> Result<CanvasAnswer, Text> {
+        match (request, owner) {
+            (CanvasRequest::Desktop { .. } | CanvasRequest::ShowScreen, None) => {
+                Err(not_the_owner())
+            }
+            (CanvasRequest::Desktop { intent }, Some(owner)) => {
+                Ok(self.desktop.owner(owner, intent).await)
+            }
+            (CanvasRequest::ShowScreen, _) => {
+                self.services.screen.offered().await?;
+                self.ask(|canvas| Box::pin(ready(Ok(canvas.show_offered_screen()))))
+                    .await
+            }
+            (
+                CanvasRequest::Act {
+                    action: BrowserAct::Wake,
+                },
+                _,
+            ) => self.window(None, true).await.map(|_| CanvasAnswer::Done),
+            (
+                CanvasRequest::Read {
+                    key,
+                    preview,
+                    revision,
+                    offset,
+                },
+                _,
+            ) => {
+                self.ask(move |canvas| Box::pin(canvas.read(key, revision, offset, preview)))
+                    .await
+            }
+            (CanvasRequest::Remove { keys }, _) => {
+                self.ask(|canvas| Box::pin(canvas.remove(keys))).await
+            }
+            (CanvasRequest::Trash { key }, _) => {
+                self.ask(|canvas| Box::pin(canvas.trash(key))).await
+            }
+        }
+    }
+
+    pub(crate) async fn attach(&self, file: SentFile, page: bool) -> Result<String, Text> {
+        if !page && super::kind_of(Path::new(&file.name)).is_none() {
+            return Err(text!(
+                "The canvas shows pages (HTML, Markdown, text), pictures, documents, sheets, presentations and PDFs."
+            ));
+        }
+        let window = if page {
+            Some(self.ask(|canvas| Box::pin(ready(canvas.page()))).await?)
+        } else {
+            None
+        };
+        let folder = self.folder.borrow().clone();
+        let path = attach::place(&folder, &file)
+            .await
+            .map_err(|_| text!("{name} could not be saved.", name = &file.name))?;
+        if let Some(window) = window {
+            return window
+                .page_file(path)
+                .await
+                .ok_or_else(|| text!("The canvas did not take the file."));
+        }
+        self.ask(|canvas| Box::pin(canvas.show_attached(path)))
+            .await
+    }
+
+    pub(crate) fn restore(&self, saved: SavedCanvas, from: Uuid) {
+        self.saved.send_replace(saved.clone());
+        let restore: Step = Box::new(move |canvas| Box::pin(canvas.restore(saved, from)));
+        drop(self.steps.try_send(restore));
+    }
+
+    /// Ends the canvas. `remove` also removes what it keeps for this session.
+    pub(crate) fn end(&self, remove: bool) -> impl Future<Output = ()> + use<> {
+        self.desktop.close();
+        let steps = self.steps.clone();
+        async move {
+            let (ended, end) = oneshot::channel();
+            let step: Step = Box::new(move |canvas| {
+                canvas.ends = Some((remove, ended));
+                done()
+            });
+            if steps.send(step).await.is_ok() {
+                drop(end.await);
+            }
+        }
+    }
+}
+
+pub(super) fn pictures(data_root: &Path, id: Uuid) -> PathBuf {
+    data_root.join("render").join(id.to_string())
+}

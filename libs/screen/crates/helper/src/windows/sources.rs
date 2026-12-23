@@ -21,16 +21,29 @@ use windows::core::BOOL;
 
 const POINT_DPI: f64 = 96.0;
 
-#[derive(Debug, Clone, PartialEq)]
 pub(super) struct Screen {
     pub(super) id: u32,
     pub(super) device: String,
-    pub(super) bounds: RECT,
-    pub(super) scale: f64,
+    pub(super) placed: Placed,
     primary: bool,
 }
 
-impl Screen {
+/// Where a screen or a window lies on the desktop, and how many pixels it has to a point.
+#[derive(Clone, Copy)]
+pub(super) struct Placed {
+    pub(super) bounds: RECT,
+    pub(super) scale: f64,
+}
+
+impl Placed {
+    fn width(&self) -> f64 {
+        f64::from(self.bounds.right - self.bounds.left) / self.scale
+    }
+
+    fn height(&self) -> f64 {
+        f64::from(self.bounds.bottom - self.bounds.top) / self.scale
+    }
+
     pub(super) fn pixel(&self, x: f64, y: f64) -> (f64, f64) {
         let bounds = self.bounds;
         let place = |start: i32, end: i32, at: f64| {
@@ -60,9 +73,9 @@ pub(super) fn sources(screens: &[Screen], previous: &[Window], next: &mut u32) -
             .iter()
             .map(|screen| Display {
                 id: screen.id,
-                width: f64::from(screen.bounds.right - screen.bounds.left) / screen.scale,
-                height: f64::from(screen.bounds.bottom - screen.bounds.top) / screen.scale,
-                scale: screen.scale,
+                width: screen.placed.width(),
+                height: screen.placed.height(),
+                scale: screen.placed.scale,
             })
             .collect(),
         windows: windows(previous, next),
@@ -148,7 +161,10 @@ fn describe_window(handle: HWND) -> Option<Window> {
     if n <= 0 || m <= 0 || pid == 0 || pid == std::process::id() || dpi == 0 {
         return None;
     }
-    let scale = f64::from(dpi) / POINT_DPI;
+    let placed = Placed {
+        bounds: rect,
+        scale: f64::from(dpi) / POINT_DPI,
+    };
     Some(Window {
         id: 0,
         native: u64::try_from(handle.0 as usize).ok()?,
@@ -157,9 +173,9 @@ fn describe_window(handle: HWND) -> Option<Window> {
         app: String::from_utf16_lossy(&class[..usize::try_from(m).ok()?]),
         x: f64::from(rect.left),
         y: f64::from(rect.top),
-        width: f64::from(rect.right - rect.left) / scale,
-        height: f64::from(rect.bottom - rect.top) / scale,
-        scale,
+        width: placed.width(),
+        height: placed.height(),
+        scale: placed.scale,
     })
 }
 
@@ -188,41 +204,27 @@ pub(super) fn raise(target: WindowId) -> Option<()> {
     Some(())
 }
 
-pub(super) fn window_input(target: WindowId, input: &Input) -> Option<Screen> {
+pub(super) fn window_input(target: WindowId, input: &Input) -> Option<Placed> {
     let window = handle(target)?;
-    let rect = bounds(window)?;
-    let screen = Screen {
-        id: target.id,
-        device: String::new(),
-        bounds: rect,
+    let placed = Placed {
+        bounds: bounds(window)?,
         // SAFETY: GetDpiForWindow returns zero if the handle has expired.
         scale: f64::from(unsafe { GetDpiForWindow(window) }) / POINT_DPI,
-        primary: false,
     };
-    if screen.scale <= 0.0 {
-        return None;
-    }
-    if let Input::Mouse { x, y, .. } = input {
-        let (across, down) = (x * screen.scale, y * screen.scale);
-        if !(0.0..f64::from(rect.right - rect.left)).contains(&across)
-            || !(0.0..f64::from(rect.bottom - rect.top)).contains(&down)
-        {
-            return None;
+    let reached = match input {
+        Input::Mouse { x, y, .. } => {
+            let (across, down) = placed.pixel(*x, *y);
+            let at = POINT {
+                x: across as i32,
+                y: down as i32,
+            };
+            (0.0..placed.width()).contains(x)
+                && (0.0..placed.height()).contains(y)
+                && under(target, at)
         }
-        let (x, y) = screen.pixel(*x, *y);
-        if !under(
-            target,
-            POINT {
-                x: x as i32,
-                y: y as i32,
-            },
-        ) {
-            return None;
-        }
-    } else if !active(target) {
-        return None;
-    }
-    Some(screen)
+        Input::Key { .. } | Input::Text { .. } => active(target),
+    };
+    (placed.scale > 0.0 && reached).then_some(placed)
 }
 
 pub(super) fn outputs() -> Vec<(IDXGIAdapter1, IDXGIOutput)> {
@@ -279,8 +281,10 @@ fn screen(output: &IDXGIOutput) -> Option<Screen> {
     Some(Screen {
         id: number(&device)?,
         device,
-        bounds: described.DesktopCoordinates,
-        scale: scale(described.Monitor),
+        placed: Placed {
+            bounds: described.DesktopCoordinates,
+            scale: scale(described.Monitor),
+        },
         primary,
     })
 }

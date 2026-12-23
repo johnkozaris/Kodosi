@@ -76,7 +76,7 @@ internal class Takeover(
     private val cancelWord = context.getString(R.string.cancel)
     private var last: DesktopState.Control? = null
 
-    private fun available() = !ended && model.isInFront && !model.lock.locked.value && control.canDirect(grant) &&
+    private fun available() = !ended && model.inFront && !model.lock.locked.value && control.canDirect(grant) &&
         feed.live.value && feed.picture.value && feed.away.value == null &&
         feed.access.value?.screen != false && feed.access.value?.input != false
 
@@ -100,7 +100,6 @@ internal class Takeover(
                 delay(60)
                 val now = SystemClock.uptimeMillis()
                 if (now - lastWord >= if (listening) 120_000L else 15_000L) break
-                hearing.tick(now)
                 tick(now)
             }
         } catch (cancelled: CancellationException) {

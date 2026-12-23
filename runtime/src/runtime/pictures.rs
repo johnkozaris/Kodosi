@@ -3,14 +3,14 @@ use std::{
     time::Duration,
 };
 
-use serde_json::json;
 use tokio::time::Instant;
 use uuid::Uuid;
 
-use super::{Runtime, completion::Completion};
+use super::Runtime;
 use crate::{
     Command, Error, Result,
     chat::{ChatRequest, PicturePart},
+    protocol::Reply,
     terminal::{MOST_FILE_BYTES, PictureFormat},
 };
 
@@ -181,19 +181,19 @@ impl Runtime {
         let bytes = std::mem::take(bytes);
         fetch.stage = Stage::Saving(ticket);
         let folder = self.coming.folder.clone();
-        self.spawn(async move {
-            let file = tokio::task::spawn_blocking(move || {
-                keep(&folder, &wanted.name, wanted.small, &bytes)
-            })
-            .await
-            .unwrap_or_else(|error| {
-                Err(Error::Other(format!("The picture was not kept: {error}")))
-            });
-            Completion::ChatPicture { ticket, file }
+        let saving = async move {
+            tokio::task::spawn_blocking(move || keep(&folder, &wanted.name, wanted.small, &bytes))
+                .await
+                .unwrap_or_else(|error| {
+                    Err(Error::Other(format!("The picture was not kept: {error}")))
+                })
+        };
+        self.spawn(saving, move |runtime, file, current| {
+            runtime.picture_saved(ticket, if current { file } else { Err(Error::Stale) });
         });
     }
 
-    pub(super) fn picture_saved(&mut self, ticket: Uuid, file: Result<PathBuf>) {
+    fn picture_saved(&mut self, ticket: Uuid, file: Result<PathBuf>) {
         if let Some(index) = self
             .coming
             .pictures
@@ -211,13 +211,14 @@ impl Runtime {
         self.ask_for_pictures();
     }
 
-    fn picture_answered(&self, command: &Command, file: &Result<PathBuf>) {
+    fn picture_answered(&mut self, command: &Command, file: &Result<PathBuf>) {
         match file {
-            Ok(file) => {
-                let mut value = super::events::answer(command, Ok(()));
-                value["file"] = json!(file);
-                self.emit(value);
-            }
+            Ok(file) => self.reply(
+                command,
+                Reply::Picture {
+                    file: file.to_string_lossy().into_owned(),
+                },
+            ),
             Err(error) => self.error(command, error),
         }
     }

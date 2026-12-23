@@ -7,34 +7,10 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class ProgramStatus(val state: State, val kind: Kind? = null) {
     @Serializable
-    enum class State {
-        @SerialName("idle")
-        IDLE,
-
-        @SerialName("working")
-        WORKING,
-
-        @SerialName("done")
-        DONE,
-
-        @SerialName("blocked")
-        BLOCKED,
-
-        @SerialName("error")
-        ERROR
-    }
+    enum class State { IDLE, WORKING, DONE, BLOCKED, ERROR }
 
     @Serializable
-    enum class Kind {
-        @SerialName("permission")
-        PERMISSION,
-
-        @SerialName("question")
-        QUESTION,
-
-        @SerialName("auth")
-        AUTH
-    }
+    enum class Kind { PERMISSION, QUESTION, AUTH }
 }
 
 @Serializable
@@ -88,46 +64,13 @@ data class RuntimeSession(
     val dosi: Boolean = false
 ) {
     @Serializable
-    enum class Kind {
-        @SerialName("local")
-        LOCAL,
-
-        @SerialName("remote")
-        REMOTE
-    }
+    enum class Kind { LOCAL, REMOTE }
 
     @Serializable
-    enum class Status {
-        @SerialName("running")
-        RUNNING,
-
-        @SerialName("reconnecting")
-        RECONNECTING,
-
-        @SerialName("offline")
-        OFFLINE,
-
-        @SerialName("closing")
-        CLOSING
-    }
+    enum class Status { RUNNING, RECONNECTING, OFFLINE, CLOSING }
 
     @Serializable
-    enum class Connection {
-        @SerialName("local")
-        LOCAL,
-
-        @SerialName("connecting")
-        CONNECTING,
-
-        @SerialName("connected")
-        CONNECTED,
-
-        @SerialName("offline")
-        OFFLINE,
-
-        @SerialName("blocked")
-        BLOCKED
-    }
+    enum class Connection { LOCAL, CONNECTING, CONNECTED, OFFLINE, BLOCKED }
 
     val isConnected: Boolean get() = connectionState == Connection.LOCAL || connectionState == Connection.CONNECTED
     val canControl: Boolean get() = isConnected && status == Status.RUNNING
@@ -155,22 +98,10 @@ fun lastName(path: String): String =
     path.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\').ifEmpty { path }
 
 @Serializable
-enum class SessionFace {
-    @SerialName("terminal")
-    TERMINAL,
-
-    @SerialName("chat")
-    CHAT
-}
+enum class SessionFace { TERMINAL, CHAT }
 
 @Serializable
-enum class TerminalLook {
-    @SerialName("dark")
-    DARK,
-
-    @SerialName("light")
-    LIGHT
-}
+enum class TerminalLook { DARK, LIGHT }
 
 enum class AgentKind {
     CLAUDE,

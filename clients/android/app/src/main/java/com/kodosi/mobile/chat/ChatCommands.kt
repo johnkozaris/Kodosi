@@ -33,7 +33,9 @@ import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
+import com.kodosi.mobile.ui.OneLine
 import com.kodosi.mobile.ui.Radius
+import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.raised
 
 internal object ChatCommandMatch {
@@ -72,30 +74,19 @@ internal fun ChatCommandList(
                     .clickable(role = Role.Button) { choose(command) }.padding(horizontal = 10.dp),
                 verticalArrangement = Arrangement.Center
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
+                SpacedRow(8.dp) {
+                    OneLine(
                         "/${command.name}" + command.hint?.let { " $it" }.orEmpty(),
-                        modifier = Modifier.weight(1f, fill = false),
-                        style = ChatType.mono,
-                        color = colors.ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        ChatType.mono,
+                        colors.ink,
+                        Modifier.weight(1f, fill = false)
                     )
                     if (command.terminal) NeedsTerminalView()
                 }
                 val detail = listOfNotNull(command.origin, command.description)
                     .filter(String::isNotBlank).joinToString("  ")
                 if (detail.isNotEmpty()) {
-                    Text(
-                        detail,
-                        style = KodosiType.caption,
-                        color = colors.inkMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    OneLine(detail, KodosiType.caption, colors.inkMuted)
                 }
             }
         }

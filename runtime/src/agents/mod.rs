@@ -30,41 +30,32 @@ impl Agent {
         Self::Antigravity,
     ];
 
-    pub const fn name(self) -> &'static str {
+    /// Its name in Kodosi, its program, and its name for people.
+    const fn names(self) -> [&'static str; 3] {
         match self {
-            Self::Claude => "claude",
-            Self::Codex => "codex",
-            Self::Copilot => "copilot",
-            Self::Cursor => "cursor",
-            Self::Opencode => "opencode",
-            Self::Antigravity => "antigravity",
+            Self::Claude => ["claude", "claude", "Claude Code"],
+            Self::Codex => ["codex", "codex", "Codex"],
+            Self::Copilot => ["copilot", "copilot", "Copilot CLI"],
+            Self::Cursor => ["cursor", "cursor-agent", "Cursor"],
+            Self::Opencode => ["opencode", "opencode", "OpenCode"],
+            Self::Antigravity => ["antigravity", "agy", "Antigravity CLI"],
         }
+    }
+
+    pub const fn name(self) -> &'static str {
+        self.names()[0]
+    }
+
+    pub const fn program(self) -> &'static str {
+        self.names()[1]
+    }
+
+    pub const fn label(self) -> &'static str {
+        self.names()[2]
     }
 
     pub(crate) fn named(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|agent| agent.name() == name)
-    }
-
-    pub const fn program(self) -> &'static str {
-        match self {
-            Self::Claude => "claude",
-            Self::Codex => "codex",
-            Self::Copilot => "copilot",
-            Self::Cursor => "cursor-agent",
-            Self::Opencode => "opencode",
-            Self::Antigravity => "agy",
-        }
-    }
-
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Claude => "Claude Code",
-            Self::Codex => "Codex",
-            Self::Copilot => "Copilot CLI",
-            Self::Cursor => "Cursor",
-            Self::Opencode => "OpenCode",
-            Self::Antigravity => "Antigravity CLI",
-        }
     }
 }
 
@@ -72,7 +63,7 @@ pub(crate) fn is_agent_name(name: &str) -> bool {
     Agent::named(name).is_some()
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentCatalog {
     pub agents: Vec<AgentInfo>,
@@ -203,7 +194,7 @@ pub struct AgentAccount {
     pub folder: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentModels {
     pub models: Vec<AgentModel>,

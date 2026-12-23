@@ -1,26 +1,27 @@
 use std::{sync::Arc, time::Duration};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
+use futures_util::future::BoxFuture;
 use reqwest::{Client, Method, RequestBuilder, Url};
-use serde::de::DeserializeOwned;
-use serde_json::Value;
+use serde::de::{DeserializeOwned, IgnoredAny};
+use serde_json::{Value, json};
+use tokio::sync::Mutex;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use super::{Error, Result, crypto, invalid};
+use super::{Error, Identity, Result, backend_client::Account, crypto, invalid};
 use crate::identity::{
     keys::DeviceKeys,
     oidc::{read_bounded, validate_url},
 };
 use crate::text::Text;
 
-#[derive(Clone)]
 pub(crate) struct Http {
     pub(crate) client: Client,
     pub(crate) websocket_tls: Arc<rustls::ClientConfig>,
     base: Url,
-    compatibility: Arc<tokio::sync::Mutex<Option<tokio::time::Instant>>>,
-    device_session: Arc<tokio::sync::Mutex<Option<DeviceSession>>>,
+    compatibility: Mutex<Option<tokio::time::Instant>>,
+    device_session: Mutex<Option<DeviceSession>>,
 }
 
 struct DeviceSession {
@@ -29,16 +30,31 @@ struct DeviceSession {
     token: Zeroizing<String>,
 }
 
+/// The account and the device that work goes on for, as they were when it began.
 #[derive(Clone)]
 pub(crate) struct Credentials {
+    pub(crate) http: Arc<Http>,
+    pub(crate) account: Arc<Account>,
     pub(crate) user_id: String,
     pub(crate) display_name: String,
     pub(crate) token: Zeroizing<String>,
     pub(crate) keys: Arc<DeviceKeys>,
     pub(crate) enrolled: bool,
     pub(crate) notice: Option<Text>,
-    pub(crate) generation: u64,
-    pub(crate) cancel: tokio_util::sync::CancellationToken,
+}
+
+/// Who asks the server.
+#[derive(Clone, Copy)]
+pub(crate) struct Asker<'a> {
+    credentials: &'a Credentials,
+    role: Role,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Role {
+    Person,
+    Device,
+    Leaving,
 }
 
 impl Http {
@@ -63,8 +79,8 @@ impl Http {
             client,
             websocket_tls: Arc::new(websocket_tls),
             base,
-            compatibility: Arc::new(tokio::sync::Mutex::new(None)),
-            device_session: Arc::new(tokio::sync::Mutex::new(None)),
+            compatibility: Mutex::new(None),
+            device_session: Mutex::new(None),
         })
     }
 
@@ -101,7 +117,7 @@ impl Http {
             .timeout(Duration::from_secs(5))
             .send()
             .await?;
-        let value: Value = decode(response).await?;
+        let value: Value = parse(&read(response).await?)?;
         *checked = None;
         let reported = |name: &str| {
             value
@@ -126,125 +142,78 @@ impl Http {
         Ok(())
     }
 
+    fn request(&self, method: Method, path: &str, body: &Value) -> Result<RequestBuilder> {
+        let request = self.client.request(method, self.url(path)?);
+        Ok(if body.is_null() {
+            request
+        } else {
+            request.json(body)
+        })
+    }
+
+    /// What someone asks who has this token, before Kodosi knows who they are.
     pub(crate) async fn bearer<T: DeserializeOwned>(
         &self,
         method: Method,
         path: &str,
         token: &str,
-        body: Option<Value>,
+        body: Value,
     ) -> Result<T> {
         self.compatible().await?;
-        let mut request = self
-            .client
-            .request(method, self.url(path)?)
-            .bearer_auth(token);
-        if let Some(body) = body {
-            request = request.json(&body);
-        }
-        decode(request.send().await?).await
+        let request = self.request(method, path, &body)?.bearer_auth(token);
+        parse(&read(request.send().await?).await?)
+    }
+}
+
+impl Credentials {
+    /// This approved device. Its requests carry its own session and end with the sign-in.
+    pub(crate) const fn device(&self) -> Asker<'_> {
+        self.asks_as(Role::Device)
     }
 
-    pub(crate) async fn tagged<T: DeserializeOwned>(
-        &self,
-        path: &str,
-        credentials: &Credentials,
-        device: bool,
-        known: Option<&str>,
-    ) -> Result<Option<(T, String)>> {
-        let mut request = self.client.get(self.url(path)?);
-        if let Some(known) = known {
-            request = request.header(reqwest::header::IF_NONE_MATCH, known);
-        }
-        let response = self.send(request, credentials, device).await?;
-        if response.status() == reqwest::StatusCode::NOT_MODIFIED {
-            return Ok(None);
-        }
-        let tag = response
-            .headers()
-            .get(reqwest::header::ETAG)
-            .and_then(|tag| tag.to_str().ok())
-            .unwrap_or_default()
-            .to_owned();
-        Ok(Some((decode(response).await?, tag)))
+    /// The person, also before this device is approved.
+    pub(crate) const fn person(&self) -> Asker<'_> {
+        self.asks_as(Role::Person)
     }
 
-    pub(crate) async fn device<T: DeserializeOwned>(
-        &self,
-        method: Method,
-        path: &str,
-        credentials: &Credentials,
-        body: Option<Value>,
-    ) -> Result<T> {
-        if credentials.cancel.is_cancelled() {
-            return Err(Error::Stale);
-        }
-        tokio::select! {
-            biased;
-            () = credentials.cancel.cancelled() => Err(Error::Stale),
-            result = self.device_request(method, path, credentials, body) => result,
+    /// This device, which takes back what it gave the server after its person signed out.
+    pub(crate) const fn leaving(&self) -> Asker<'_> {
+        self.asks_as(Role::Leaving)
+    }
+
+    const fn asks_as(&self, role: Role) -> Asker<'_> {
+        Asker {
+            credentials: self,
+            role,
         }
     }
 
-    async fn device_request<T: DeserializeOwned>(
-        &self,
-        method: Method,
-        path: &str,
-        credentials: &Credentials,
-        body: Option<Value>,
-    ) -> Result<T> {
-        if !credentials.enrolled {
-            return Err(Error::EnrollmentRequired);
-        }
-        let mut request = self.client.request(method, self.url(path)?);
-        if let Some(body) = &body {
-            request = request.json(body);
-        }
-        decode(self.send(request, credentials, true).await?).await
+    pub(crate) fn check(&self) -> Result<()> {
+        self.account.check()
     }
 
-    /// Sends a request of this account, or of this device when `device` says so. A session that
-    /// the server no longer knows opens again once.
-    async fn send(
-        &self,
-        request: RequestBuilder,
-        credentials: &Credentials,
-        device: bool,
-    ) -> Result<reqwest::Response> {
-        self.compatible().await?;
-        let request = request.bearer_auth(credentials.token.as_str());
-        if !device {
-            return Ok(request.send().await?);
+    pub(crate) fn identity(&self) -> Identity {
+        Identity {
+            user_id: self.user_id.clone(),
+            device_id: self.keys.device_id.clone(),
+            display_name: self.display_name.clone(),
+            enrolled: self.enrolled,
         }
-        let again = request.try_clone();
-        let session = self.device_session(credentials).await?;
-        let response = in_session(request, credentials, &session).send().await?;
-        let Some(again) = again.filter(|_| response.status().as_u16() == 428) else {
-            return Ok(response);
-        };
-        self.forget_device_session(&session).await;
-        let session = self.device_session(credentials).await?;
-        Ok(in_session(again, credentials, &session).send().await?)
     }
 
-    pub(crate) async fn device_session(
-        &self,
-        credentials: &Credentials,
-    ) -> Result<Zeroizing<String>> {
-        let mut held = self.device_session.lock().await;
+    pub(crate) async fn device_session(&self) -> Result<Zeroizing<String>> {
+        let mut held = self.http.device_session.lock().await;
         if let Some(session) = held.as_ref().filter(|session| {
-            session.user_id == credentials.user_id
-                && session.device_id == credentials.keys.device_id
+            session.user_id == self.user_id && session.device_id == self.keys.device_id
         }) {
             return Ok(session.token.clone());
         }
-        let challenge: Value = self
-            .bearer(
-                Method::POST,
-                "api/me/devices/challenge",
-                &credentials.token,
-                None,
-            )
-            .await?;
+        let ask = async |path, body| -> Result<Value> {
+            self.http
+                .bearer(Method::POST, path, &self.token, body)
+                .await
+        };
+        let challenge = ask("api/me/devices/challenge", Value::Null).await?;
         let challenge_id = challenge
             .get("challengeId")
             .and_then(Value::as_str)
@@ -256,24 +225,18 @@ impl Http {
             .and_then(|bytes| BASE64.decode(bytes).ok())
             .ok_or_else(|| invalid("Backend device challenge is absent."))?;
         let preimage = crypto::device_session_proof_preimage(
-            &credentials.user_id,
-            &credentials.keys.device_id,
+            &self.user_id,
+            &self.keys.device_id,
             &challenge_id,
             &challenge_bytes,
         )?;
-        let signature = crypto::sign(credentials.keys.signing_key(), &preimage)?;
-        let opened: Value = self
-            .bearer(
-                Method::POST,
-                "api/me/device-sessions",
-                &credentials.token,
-                Some(serde_json::json!({
-                    "deviceId": credentials.keys.device_id,
-                    "challengeId": challenge_id,
-                    "signature": BASE64.encode(signature),
-                })),
-            )
-            .await?;
+        let signature = crypto::sign(self.keys.signing_key(), &preimage)?;
+        let proof = json!({
+            "deviceId": self.keys.device_id,
+            "challengeId": challenge_id,
+            "signature": BASE64.encode(signature),
+        });
+        let opened = ask("api/me/device-sessions", proof).await?;
         let token = Zeroizing::new(
             opened
                 .get("session")
@@ -282,8 +245,8 @@ impl Http {
                 .to_owned(),
         );
         *held = Some(DeviceSession {
-            user_id: credentials.user_id.clone(),
-            device_id: credentials.keys.device_id.clone(),
+            user_id: self.user_id.clone(),
+            device_id: self.keys.device_id.clone(),
             token: token.clone(),
         });
         drop(held);
@@ -291,23 +254,108 @@ impl Http {
     }
 
     pub(crate) async fn forget_device_session(&self, token: &str) {
-        let mut held = self.device_session.lock().await;
-        if held
-            .as_ref()
-            .is_some_and(|session| session.token.as_str() == token)
-        {
-            *held = None;
-        }
+        let mut held = self.http.device_session.lock().await;
+        held.take_if(|session| session.token.as_str() == token);
     }
 }
 
-fn in_session(request: RequestBuilder, credentials: &Credentials, session: &str) -> RequestBuilder {
-    request
-        .header("X-Kodosi-Device-Id", &credentials.keys.device_id)
-        .header("X-Kodosi-Device-Session", session)
+impl<'a> Asker<'a> {
+    pub(crate) async fn get<T: DeserializeOwned>(self, path: &str) -> Result<T> {
+        self.ask(Method::GET, path, Value::Null).await
+    }
+
+    /// `Value::Null` sends no body.
+    pub(crate) async fn ask<T: DeserializeOwned>(
+        self,
+        method: Method,
+        path: &str,
+        body: Value,
+    ) -> Result<T> {
+        let request = self.credentials.http.request(method, path, &body)?;
+        let answer = self.answer(request).await?;
+        let (body, _) = answer.ok_or_else(|| invalid("The server sent no answer."))?;
+        parse(&body)
+    }
+
+    pub(crate) async fn tell(self, method: Method, path: &str, body: Value) -> Result<()> {
+        let IgnoredAny = self.ask(method, path, body).await?;
+        Ok(())
+    }
+
+    /// The answer with its tag, or nothing when the server still has the one that is known.
+    pub(crate) async fn changed<T: DeserializeOwned>(
+        self,
+        path: &str,
+        known: Option<&str>,
+    ) -> Result<Option<(T, String)>> {
+        let http = &self.credentials.http;
+        let mut request = http.request(Method::GET, path, &Value::Null)?;
+        if let Some(known) = known {
+            request = request.header(reqwest::header::IF_NONE_MATCH, known);
+        }
+        let answer = self.answer(request).await?;
+        answer
+            .map(|(body, tag)| Ok((parse(&body)?, tag)))
+            .transpose()
+    }
+
+    /// The body of the answer and its tag, or nothing when it did not change.
+    fn answer(self, request: RequestBuilder) -> BoxFuture<'a, Result<Option<(Vec<u8>, String)>>> {
+        Box::pin(async move {
+            let answering = async {
+                if self.role != Role::Person && !self.credentials.enrolled {
+                    return Err(Error::EnrollmentRequired);
+                }
+                let response = self.send(request).await?;
+                if response.status() == reqwest::StatusCode::NOT_MODIFIED {
+                    return Ok(None);
+                }
+                let tag = response
+                    .headers()
+                    .get(reqwest::header::ETAG)
+                    .and_then(|tag| tag.to_str().ok())
+                    .unwrap_or_default()
+                    .to_owned();
+                Ok(Some((read(response).await?, tag)))
+            };
+            if self.role != Role::Device {
+                return answering.await;
+            }
+            let lifetime = &self.credentials.account.lifetime;
+            lifetime
+                .run_until_cancelled(answering)
+                .await
+                .ok_or(Error::Stale)?
+        })
+    }
+
+    /// A session that the server no longer knows opens again once.
+    async fn send(self, request: RequestBuilder) -> Result<reqwest::Response> {
+        let credentials = self.credentials;
+        credentials.http.compatible().await?;
+        let request = request.bearer_auth(credentials.token.as_str());
+        if self.role == Role::Person {
+            return Ok(request.send().await?);
+        }
+        let in_session = |request: RequestBuilder, session: &str| {
+            request
+                .header("X-Kodosi-Device-Id", &credentials.keys.device_id)
+                .header("X-Kodosi-Device-Session", session)
+                .send()
+        };
+        let again = request.try_clone();
+        let session = credentials.device_session().await?;
+        let response = in_session(request, &session).await?;
+        let Some(again) = again.filter(|_| response.status().as_u16() == 428) else {
+            return Ok(response);
+        };
+        credentials.forget_device_session(&session).await;
+        let session = credentials.device_session().await?;
+        Ok(in_session(again, &session).await?)
+    }
 }
 
-async fn decode<T: DeserializeOwned>(response: reqwest::Response) -> Result<T> {
+async fn read(response: reqwest::Response) -> Result<Vec<u8>> {
     let status = response.status();
     let bytes = read_bounded(
         response,
@@ -332,10 +380,12 @@ async fn decode<T: DeserializeOwned>(response: reqwest::Response) -> Result<T> {
             limit: body.get("limit").and_then(Value::as_str).map(str::to_owned),
         });
     }
-    if bytes.is_empty() {
-        return serde_json::from_value(Value::Null).map_err(Error::from);
-    }
-    serde_json::from_slice(&bytes).map_err(Error::from)
+    Ok(bytes)
+}
+
+fn parse<T: DeserializeOwned>(body: &[u8]) -> Result<T> {
+    let body = if body.is_empty() { b"null" } else { body };
+    Ok(serde_json::from_slice(body)?)
 }
 
 pub(crate) fn supported(own: u32, oldest: u64, current: u64) -> Result<()> {

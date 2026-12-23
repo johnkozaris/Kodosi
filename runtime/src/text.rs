@@ -1,3 +1,5 @@
+//! What Kodosi says to a person, in the language of the device that shows it.
+
 use std::{
     borrow::Cow,
     collections::HashMap,
@@ -25,42 +27,37 @@ macro_rules! text {
 #[repr(u8)]
 pub enum Language {
     #[default]
-    English = 0,
-    German = 1,
-    Greek = 2,
-    Spanish = 3,
-    French = 4,
-    Italian = 5,
-    Japanese = 6,
-    Korean = 7,
-    Chinese = 8,
+    English,
+    German,
+    Greek,
+    Spanish,
+    French,
+    Italian,
+    Japanese,
+    Korean,
+    Chinese,
 }
 
-impl Language {
-    pub const ALL: [Self; 9] = [
-        Self::English,
-        Self::German,
-        Self::Greek,
-        Self::Spanish,
-        Self::French,
-        Self::Italian,
-        Self::Japanese,
-        Self::Korean,
-        Self::Chinese,
-    ];
+/// Each language with its tag and its words, in the order of `Language`. The code itself is English.
+const LANGUAGES: [(Language, &str, &str); 9] = [
+    (Language::English, "en", "{}"),
+    (Language::German, "de", include_str!("../texts/de.json")),
+    (Language::Greek, "el", include_str!("../texts/el.json")),
+    (Language::Spanish, "es", include_str!("../texts/es.json")),
+    (Language::French, "fr", include_str!("../texts/fr.json")),
+    (Language::Italian, "it", include_str!("../texts/it.json")),
+    (Language::Japanese, "ja", include_str!("../texts/ja.json")),
+    (Language::Korean, "ko", include_str!("../texts/ko.json")),
+    (
+        Language::Chinese,
+        "zh-Hans",
+        include_str!("../texts/zh-Hans.json"),
+    ),
+];
 
+impl Language {
     pub const fn tag(self) -> &'static str {
-        match self {
-            Self::English => "en",
-            Self::German => "de",
-            Self::Greek => "el",
-            Self::Spanish => "es",
-            Self::French => "fr",
-            Self::Italian => "it",
-            Self::Japanese => "ja",
-            Self::Korean => "ko",
-            Self::Chinese => "zh-Hans",
-        }
+        LANGUAGES[self as usize].1
     }
 
     pub fn of(tag: &str) -> Self {
@@ -75,36 +72,17 @@ impl Language {
         if primary.eq_ignore_ascii_case("zh") && !is(&["Hans"]) && is(&["Hant", "TW", "HK", "MO"]) {
             return Self::English;
         }
-        Self::ALL
-            .into_iter()
-            .find(|language| {
-                language
-                    .tag()
-                    .split('-')
-                    .next()
-                    .is_some_and(|own| own.eq_ignore_ascii_case(primary))
-            })
-            .unwrap_or_default()
+        let known = LANGUAGES.iter().find(|(_, tag, _)| {
+            let own = tag.split('-').next();
+            own.is_some_and(|own| own.eq_ignore_ascii_case(primary))
+        });
+        known.map_or_default(|(language, ..)| *language)
     }
 
-    fn table(self) -> Option<&'static HashMap<String, String>> {
+    fn table(self) -> &'static HashMap<String, String> {
         static TABLES: [OnceLock<HashMap<String, String>>; 9] = [const { OnceLock::new() }; 9];
-        let source = self.source()?;
-        Some(TABLES[self as usize].get_or_init(|| serde_json::from_str(source).unwrap_or_default()))
-    }
-
-    fn source(self) -> Option<&'static str> {
-        Some(match self {
-            Self::English => return None,
-            Self::German => include_str!("../texts/de.json"),
-            Self::Greek => include_str!("../texts/el.json"),
-            Self::Spanish => include_str!("../texts/es.json"),
-            Self::French => include_str!("../texts/fr.json"),
-            Self::Italian => include_str!("../texts/it.json"),
-            Self::Japanese => include_str!("../texts/ja.json"),
-            Self::Korean => include_str!("../texts/ko.json"),
-            Self::Chinese => include_str!("../texts/zh-Hans.json"),
-        })
+        let (_, _, words) = LANGUAGES[self as usize];
+        TABLES[self as usize].get_or_init(|| serde_json::from_str(words).unwrap_or_default())
     }
 }
 
@@ -115,7 +93,7 @@ pub fn set_language(language: Language) {
 }
 
 pub fn language() -> Language {
-    Language::ALL[usize::from(LANGUAGE.load(Ordering::Relaxed))]
+    LANGUAGES[usize::from(LANGUAGE.load(Ordering::Relaxed))].0
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -171,39 +149,32 @@ impl Text {
                 ),
             };
         }
-        let words = language
-            .table()
-            .and_then(|table| table.get(self.words.as_ref()))
-            .map_or_else(|| self.words.as_ref(), String::as_str);
+        let words = language.table().get(self.words.as_ref());
+        let words = words.map_or(self.words.as_ref(), String::as_str);
         fill(words, &self.args, language)
     }
 
-    fn from_value(value: Value) -> Option<Self> {
-        match value {
-            Value::String(words) => Some(Self::plain(words)),
-            Value::Object(mut object) => {
-                if let Some(Value::String(words)) = object.remove("$fault") {
-                    return Some(Self::plain(words));
-                }
-                let Some(Value::String(words)) = object.remove("$text") else {
-                    return None;
-                };
-                let args = match object.remove("args") {
-                    None => Vec::new(),
-                    Some(Value::Object(args)) => args
-                        .into_iter()
-                        .map(|(name, value)| Some((Cow::Owned(name), Arg::from_value(value)?)))
-                        .collect::<Option<_>>()?,
-                    Some(_) => return None,
-                };
-                Some(Self {
-                    words: Cow::Owned(words),
-                    args,
-                    translated: true,
-                })
-            }
-            _ => None,
+    /// Reads what `serialize` writes, and nothing that only looks like it.
+    fn from_object(object: &Map<String, Value>) -> Option<Self> {
+        let words = |key: &str| object.get(key)?.as_str().map(str::to_owned);
+        if object.len() == 1
+            && let Some(fault) = words("$fault")
+        {
+            return Some(Self::plain(fault));
         }
+        let args = match object.get("args") {
+            None if object.len() == 1 => Vec::new(),
+            Some(Value::Object(args)) if object.len() == 2 => args
+                .iter()
+                .map(|(name, value)| Some((Cow::Owned(name.clone()), Arg::from_value(value)?)))
+                .collect::<Option<_>>()?,
+            _ => return None,
+        };
+        Some(Self {
+            words: Cow::Owned(words("$text")?),
+            args,
+            translated: true,
+        })
     }
 }
 
@@ -294,12 +265,10 @@ pub(crate) fn escape_html(words: &str) -> String {
 
 pub fn render(value: &mut Value, language: Language) {
     match value {
-        Value::Object(object) if is_text(object) => {
-            if let Some(text) = Text::from_value(value.clone()) {
-                *value = Value::String(text.in_language(language));
-            }
-        }
-        Value::Object(object) => object.values_mut().for_each(|item| render(item, language)),
+        Value::Object(object) => match Text::from_object(object) {
+            Some(text) => *value = Value::String(text.in_language(language)),
+            None => object.values_mut().for_each(|item| render(item, language)),
+        },
         Value::Array(items) => items.iter_mut().for_each(|item| render(item, language)),
         _ => {}
     }
@@ -312,27 +281,22 @@ pub fn rendered(frame: &str, language: Language) -> String {
     let mut shown = String::with_capacity(frame.len());
     let mut rest = frame;
     while let Some(key) = rest.find(KEY) {
-        let Some(start) = rest[..key].rfind('{') else {
-            break;
-        };
-        let mut texts = serde_json::Deserializer::from_str(&rest[start..]).into_iter::<Text>();
-        let Some(Ok(text)) = texts.next() else {
-            break;
-        };
-        shown.push_str(&rest[..start]);
-        shown.push_str(&Value::String(text.in_language(language)).to_string());
-        rest = &rest[start + texts.byte_offset()..];
+        let text = rest[..key].rfind('{').and_then(|start| {
+            let mut texts = serde_json::Deserializer::from_str(&rest[start..]).into_iter::<Text>();
+            let words = texts.next()?.ok()?.in_language(language);
+            Some((start, words, start + texts.byte_offset()))
+        });
+        if let Some((start, words, end)) = text {
+            shown.push_str(&rest[..start]);
+            shown.push_str(&Value::String(words).to_string());
+            rest = &rest[end..];
+        } else {
+            let (look_alike, after) = rest.split_at(key + KEY.len());
+            shown.push_str(look_alike);
+            rest = after;
+        }
     }
     shown + rest
-}
-
-fn is_text(object: &Map<String, Value>) -> bool {
-    let words = |key| object.get(key).is_some_and(Value::is_string);
-    match object.len() {
-        1 => words("$fault") || words("$text"),
-        2 => words("$text") && object.get("args").is_some_and(Value::is_object),
-        _ => false,
-    }
 }
 
 impl fmt::Display for Text {
@@ -342,10 +306,11 @@ impl fmt::Display for Text {
 }
 
 impl Arg {
-    fn from_value(value: Value) -> Option<Self> {
+    fn from_value(value: &Value) -> Option<Self> {
         match value {
-            Value::String(words) => Some(Self::Words(words)),
-            value => Text::from_value(value).map(Self::Text),
+            Value::String(words) => Some(Self::Words(words.clone())),
+            Value::Object(object) => Text::from_object(object).map(Self::Text),
+            _ => None,
         }
     }
 }
@@ -362,40 +327,16 @@ impl From<&Text> for Arg {
     }
 }
 
-impl From<String> for Arg {
-    fn from(words: String) -> Self {
-        Self::Words(words)
-    }
-}
-
-impl From<&String> for Arg {
-    fn from(words: &String) -> Self {
-        Self::Words(words.clone())
-    }
-}
-
-impl From<&str> for Arg {
-    fn from(words: &str) -> Self {
-        Self::Words(words.to_owned())
-    }
-}
-
-impl From<&&str> for Arg {
-    fn from(words: &&str) -> Self {
-        Self::Words((*words).to_owned())
-    }
-}
-
-macro_rules! numbers {
-    ($($number:ty),*) => {$(
-        impl From<$number> for Arg {
-            fn from(number: $number) -> Self {
-                Self::Words(number.to_string())
+macro_rules! words {
+    ($($value:ty),*) => {$(
+        impl From<$value> for Arg {
+            fn from(value: $value) -> Self {
+                Self::Words(value.to_string())
             }
         }
     )*};
 }
-numbers!(u16, u64, usize);
+words!(String, &String, &str, &&str, u16, u64, usize);
 
 impl Serialize for Text {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -424,8 +365,12 @@ impl Serialize for Text {
 
 impl<'de> Deserialize<'de> for Text {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        Self::from_value(Value::deserialize(deserializer)?)
-            .ok_or_else(|| D::Error::custom("words must be text"))
+        let text = match Value::deserialize(deserializer)? {
+            Value::String(words) => Some(Self::plain(words)),
+            Value::Object(object) => Self::from_object(&object),
+            _ => None,
+        };
+        text.ok_or_else(|| D::Error::custom("words must be text"))
     }
 }
 
@@ -456,7 +401,10 @@ mod tests {
     fn a_chat_says_its_steps_in_the_language_of_the_device_and_keeps_every_other_word() {
         let said = r#"{"$text":"ran {what}","args":{"what":"ls"}} "$text" Größe"#;
         let command = text!("ran {what}", what = "echo \"{$text}\"");
-        let frame = serde_json::json!({"items":[{"text":said},{"words":command,"output":said},{"words":text!("ran")}]});
+        let frame = serde_json::json!({
+            "cell":{"$text":"A1","style":"bold"},
+            "items":[{"text":said},{"words":command,"output":said},{"words":text!("ran")}],
+        });
         for json in [
             frame.to_string(),
             serde_json::to_string_pretty(&frame).unwrap(),

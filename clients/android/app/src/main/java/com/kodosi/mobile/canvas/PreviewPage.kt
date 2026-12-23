@@ -1,6 +1,5 @@
 package com.kodosi.mobile.canvas
 
-import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
@@ -37,16 +36,17 @@ import androidx.core.content.FileProvider
 import androidx.core.graphics.createBitmap
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.kodosi.mobile.R
-import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.ui.EmptyState
 import com.kodosi.mobile.ui.KodosiTextButton
 import com.kodosi.mobile.ui.LocalLinkOpener
 import com.kodosi.mobile.ui.denied
 import com.kodosi.mobile.ui.launchExternal
+import com.kodosi.mobile.ui.rememberLoading
+import com.kodosi.mobile.ui.sealedWeb
+import com.kodosi.mobile.ui.words
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -60,7 +60,7 @@ fun PreviewPage(content: ByteArray, modifier: Modifier, selection: (suspend () -
     var generation by remember { mutableIntStateOf(0) }
     if (failed) {
         EmptyState(stringResource(R.string.file_unavailable)) {
-            KodosiTextButton(onClick = { failed = false }) { Text(stringResource(R.string.try_again)) }
+            KodosiTextButton(stringResource(R.string.try_again)) { failed = false }
         }
     } else {
         key(generation) {
@@ -72,7 +72,6 @@ fun PreviewPage(content: ByteArray, modifier: Modifier, selection: (suspend () -
     }
 }
 
-@SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun Page(
     content: ByteArray,
@@ -83,15 +82,7 @@ private fun Page(
     val context = LocalContext.current
     val links = LocalLinkOpener.current
     val lifetime = remember { Job() }
-    val web = remember {
-        WebView(context).apply {
-            settings.javaScriptEnabled = true
-            settings.allowFileAccess = false
-            settings.allowContentAccess = false
-            settings.domStorageEnabled = false
-            settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
-        }
-    }
+    val web = remember { sealedWeb(context) }
     fun close() {
         if (lifetime.isActive) {
             lifetime.cancel()
@@ -100,18 +91,7 @@ private fun Page(
         }
     }
     DisposableEffect(web) {
-        selection {
-            lifetime.ensureActive()
-            val words = CompletableDeferred<String?>(lifetime)
-            try {
-                web.evaluateJavascript("getSelection().toString().slice(0,2000)") {
-                    words.complete(runCatching { RuntimeJson.decodeFromString<String>(it) }.getOrNull())
-                }
-                words.await()
-            } finally {
-                words.cancel()
-            }
-        }
+        selection { web.words("getSelection().toString().slice(0,2000)", lifetime) }
         onDispose {
             selection { null }
             close()
@@ -194,7 +174,7 @@ fun NativeFile(content: ByteArray, name: String, kind: String, modifier: Modifie
             if (refused) stringResource(R.string.file_unavailable) else name,
             symbol = com.kodosi.mobile.ui.AppSymbol.FILE
         ) {
-            KodosiTextButton(onClick = {
+            KodosiTextButton(stringResource(R.string.open_in_app)) {
                 val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", current)
                 val type = android.webkit.MimeTypeMap.getSingleton()
                     .getMimeTypeFromExtension(current.extension.lowercase()) ?: "application/octet-stream"
@@ -202,55 +182,48 @@ fun NativeFile(content: ByteArray, name: String, kind: String, modifier: Modifie
                     .setDataAndType(uri, type)
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 refused = !context.launchExternal(Intent.createChooser(intent, null))
-            }) { Text(stringResource(R.string.open_in_app)) }
+            }
         }
     }
 }
 
 @Composable
 private fun PdfPages(file: File, modifier: Modifier) {
-    var page by remember { mutableIntStateOf(0) }
-    var count by remember { mutableIntStateOf(0) }
-    var bitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var failed by remember { mutableStateOf(false) }
-    LaunchedEffect(file, page) {
-        val rendered = withContext(Dispatchers.IO) {
-            runCatching {
-                ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
-                    PdfRenderer(fd).use { renderer ->
-                        renderer.openPage(page.coerceIn(0, renderer.pageCount - 1)).use { opened ->
-                            val scale = minOf(2f, 3000f / maxOf(opened.width, opened.height))
-                            createBitmap(
-                                (opened.width * scale).toInt(),
-                                (opened.height * scale).toInt()
-                            ).also {
-                                it.eraseColor(android.graphics.Color.WHITE)
-                                opened.render(it, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                            } to renderer.pageCount
-                        }
-                    }
-                }
-            }.getOrNull()
-        }
-        bitmap = rendered?.first
-        count = rendered?.second ?: 0
-        failed = rendered == null
-        page = page.coerceIn(0, maxOf(0, count - 1))
+    var page by remember(file) { mutableIntStateOf(0) }
+    val drawn = rememberLoading(file, page) {
+        withContext(Dispatchers.IO) { checkNotNull(pdfPage(file, page, side = 3000f)) }
     }
+    val count = drawn.value?.second ?: 0
     Column(modifier) {
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-            bitmap?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize()) }
-            if (failed) EmptyState(stringResource(R.string.file_unavailable))
+            drawn.value?.let { (picture) -> Image(picture.asImageBitmap(), null, Modifier.fillMaxSize()) }
+            if (drawn.failure != null) EmptyState(stringResource(R.string.file_unavailable))
         }
         Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            KodosiTextButton(onClick = { page-- }, enabled = page > 0) { Text(stringResource(R.string.previous_page)) }
+            KodosiTextButton(stringResource(R.string.previous_page), enabled = page > 0) { page-- }
             Text("${if (count == 0) 0 else page + 1} / $count", Modifier.weight(1f))
-            KodosiTextButton(onClick = {
-                page++
-            }, enabled = page + 1 < count) { Text(stringResource(R.string.next_page)) }
+            KodosiTextButton(stringResource(R.string.next_page), enabled = page + 1 < count) { page++ }
         }
     }
 }
+
+/** One page of a PDF as a picture, and how many it has. Null when the file cannot be read. */
+internal fun pdfPage(file: File, index: Int, side: Float): Pair<Bitmap, Int>? = runCatching {
+    ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
+        PdfRenderer(descriptor).use { pdf ->
+            pdf.openPage(index).use { page ->
+                val scale = minOf(2f, side / maxOf(page.width, page.height))
+                val picture = createBitmap(
+                    (page.width * scale).toInt().coerceAtLeast(1),
+                    (page.height * scale).toInt().coerceAtLeast(1)
+                )
+                picture.eraseColor(android.graphics.Color.WHITE)
+                page.render(picture, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                picture to pdf.pageCount
+            }
+        }
+    }
+}.getOrNull()
 
 private const val PREVIEW = "https://canvas.kodosi.invalid/item"
 private const val POLICY =

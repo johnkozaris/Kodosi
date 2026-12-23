@@ -1,0 +1,662 @@
+//! A desktop on an X server without a display, for a computer where nobody signed in.
+
+use std::{
+    collections::{BTreeMap, HashMap},
+    ffi::OsString,
+    fmt::Write as _,
+    fs::DirBuilder,
+    io::{self, Write as _},
+    os::unix::fs::{DirBuilderExt, FileTypeExt, OpenOptionsExt, PermissionsExt},
+    path::{Path, PathBuf},
+    process::Stdio,
+    sync::Arc,
+    time::Duration,
+};
+
+use rustix::{io::Errno, net::SocketAddrUnix};
+use tokio::{
+    io::{AsyncBufReadExt as _, BufReader},
+    process::{Child, ChildStdin, Command},
+    sync::watch,
+    task::JoinHandle,
+};
+
+use super::{Desktop, Places, VIRTUAL_SCREEN, X11_SOCKETS, marked, reach, x_server};
+
+const FIRST_NUMBER: u32 = 100;
+
+const SERVER_START: Duration = Duration::from_secs(10);
+
+const XSESSIONS: [&str; 2] = ["/etc/X11/Xsession", "/etc/X11/xinit/Xsession"];
+
+const HEAVY: [&str; 2] = ["GNOME", "KDE"];
+
+const STAYS: Duration = Duration::from_mins(10);
+
+const VIRTUAL_SCREEN_SCRIPT: &str = r#"
+xvfb=$1 display=$2 runtime=$3 session=$4
+shift 4
+authority=$runtime/xauth
+exec 3<&0 4>&1 </dev/null >/dev/null 2>&1
+server= watcher= unit= desktop=
+end() {
+  trap '' TERM HUP INT
+  [ -z "$watcher" ] || kill "$watcher"
+  [ -z "$unit" ] || systemctl --user stop "$unit"
+  if [ -n "$desktop" ]; then
+    kill "$desktop"
+    wait "$desktop"
+    [ -z "$unit" ] || systemctl --user stop "$unit"
+  fi
+  if [ -n "$server" ]; then
+    kill "$server"
+    wait "$server"
+  fi
+  for mount in $(awk -v runtime="$runtime/" 'index($2, runtime) == 1 { print $2 }' /proc/self/mounts); do
+    fusermount3 -u -z "$mount" || fusermount -u -z "$mount"
+  done
+  rm -rf "$runtime"
+  exit
+}
+trap end TERM HUP INT
+# An X server that starts with SIGUSR1 ignored sends its parent SIGUSR1 once it takes clients. The
+# signal can come before the shell waits for it, so the shell waits a second at a time.
+ready=
+trap 'ready=1' USR1
+(trap '' USR1; exec "$xvfb" "$display" -screen 0 1920x1080x24 -nolisten tcp -noreset -auth "$authority" 3<&- 4>&-) &
+server=$!
+(read -r _ <&3; kill "$server") 4>&- &
+watcher=$!
+while [ -z "$ready" ] && kill -0 "$server"; do
+  sleep 1 3<&- 4>&- &
+  wait $!
+done
+trap '' USR1
+if [ -n "$ready" ]; then
+  kill "$watcher"
+  identity="WAYLAND_DISPLAY XDG_MENU_PREFIX XDG_SEAT XDG_SEAT_PATH XDG_SESSION_CLASS XDG_SESSION_ID XDG_SESSION_PATH XDG_VTNR"
+  [ -n "${XDG_CURRENT_DESKTOP-}" ] || identity="$identity XDG_CURRENT_DESKTOP"
+  [ -n "$session" ] || identity="$identity DESKTOP_SESSION XDG_SESSION_DESKTOP"
+  export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+  unit=kodosi-screen-$$.service
+  set -- dbus-run-session -- "$@"
+  [ -z "${XDG_CURRENT_DESKTOP-}" ] || set -- --setenv=XDG_CURRENT_DESKTOP="$XDG_CURRENT_DESKTOP" "$@"
+  [ -z "$session" ] || set -- --setenv=DESKTOP_SESSION="$session" --setenv=XDG_SESSION_DESKTOP="$session" "$@"
+  systemd-run --user --quiet --wait --collect --unit="$unit" --property=TimeoutStopSec=5 \
+    --property=WorkingDirectory=-"$HOME" --property=UnsetEnvironment="$identity" \
+    --setenv=HOME="$HOME" --setenv=XDG_RUNTIME_DIR="$runtime" --setenv=DISPLAY="$DISPLAY" \
+    --setenv=XAUTHORITY="$authority" --setenv=XDG_SESSION_TYPE=x11 "$@" 3<&- 4>&- &
+  desktop=$!
+  (read -r _ <&3; kill -TERM $$) 4>&- &
+  watcher=$!
+  echo ready >&4
+  exec 4>&-
+  wait "$desktop"
+fi
+end
+"#;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstalledDesktop {
+    start: Start,
+    wrapper: Option<PathBuf>,
+    server: PathBuf,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Start {
+    Own {
+        file: PathBuf,
+        program: bool,
+    },
+    Session {
+        name: String,
+        exec: String,
+        names: Option<String>,
+    },
+}
+
+impl Start {
+    fn of_file(name: &str, file: &str) -> Option<Self> {
+        let entry = group(file, "Desktop Entry");
+        let exec = entry.get("Exec")?;
+        if *exec == "default"
+            || ["Hidden", "NoDisplay"]
+                .into_iter()
+                .any(|key| entry.get(key) == Some(&"true"))
+        {
+            return None;
+        }
+        if let Some(try_exec) = entry.get("TryExec") {
+            installed(try_exec)?;
+        }
+        Some(Self::Session {
+            name: name.to_owned(),
+            exec: (*exec).to_owned(),
+            names: entry
+                .get("DesktopNames")
+                .map(|names| names.trim_end_matches(';').replace(';', ":")),
+        })
+    }
+
+    fn line(&self) -> OsString {
+        match self {
+            Self::Own {
+                file,
+                program: true,
+            } => file.clone().into_os_string(),
+            Self::Own {
+                file,
+                program: false,
+            } => {
+                let mut line = OsString::from("sh ");
+                line.push(file);
+                line
+            }
+            Self::Session { exec, .. } => OsString::from(exec),
+        }
+    }
+
+    fn heavy(&self) -> bool {
+        matches!(self, Self::Session { names: Some(names), .. }
+            if names.split(':').any(|name| HEAVY.contains(&name)))
+    }
+}
+
+impl InstalledDesktop {
+    pub(super) fn find() -> Option<Self> {
+        let server = installed("Xvfb")?;
+        installed("dbus-run-session")?;
+        installed("systemd-run")?;
+        let runtime = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?);
+        if !["bus", "systemd/private"].into_iter().all(|socket| {
+            std::fs::metadata(runtime.join(socket)).is_ok_and(|file| file.file_type().is_socket())
+        }) {
+            return None;
+        }
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let dmrc = home
+            .as_ref()
+            .and_then(|home| std::fs::read_to_string(home.join(".dmrc")).ok());
+        let chosen = dmrc
+            .as_deref()
+            .and_then(|dmrc| group(dmrc, "Desktop").get("Session").copied());
+        let own = home.map(|home| home.join(".xsession"));
+        let start = choose(chosen, own.as_deref(), &x11_desktops())?;
+        let wrapper = XSESSIONS
+            .into_iter()
+            .map(PathBuf::from)
+            .find(|wrapper| executable(wrapper));
+        Some(Self {
+            start,
+            wrapper,
+            server,
+        })
+    }
+
+    fn names(&self) -> Option<&str> {
+        match &self.start {
+            Start::Session { names, .. } => names.as_deref(),
+            Start::Own { .. } => None,
+        }
+    }
+
+    fn session(&self) -> Option<&str> {
+        match &self.start {
+            Start::Session { name, .. } => Some(name),
+            Start::Own { .. } => None,
+        }
+    }
+
+    fn command(&self) -> Vec<OsString> {
+        match (&self.wrapper, &self.start) {
+            (Some(wrapper), start) => vec![wrapper.clone().into_os_string(), start.line()],
+            (None, Start::Session { exec, .. }) => {
+                ["/bin/sh", "-c", exec].map(OsString::from).to_vec()
+            }
+            (
+                None,
+                Start::Own {
+                    file,
+                    program: true,
+                },
+            ) => vec![file.clone().into_os_string()],
+            (
+                None,
+                Start::Own {
+                    file,
+                    program: false,
+                },
+            ) => vec![OsString::from("/bin/sh"), file.clone().into_os_string()],
+        }
+    }
+}
+
+fn choose(
+    chosen: Option<&str>,
+    own: Option<&Path>,
+    desktops: &[(String, String)],
+) -> Option<Start> {
+    let sessions: Vec<Start> = desktops
+        .iter()
+        .filter_map(|(name, file)| Start::of_file(name, file))
+        .collect();
+    if let Some(start) = chosen.and_then(|chosen| {
+        sessions
+            .iter()
+            .find(|start| matches!(start, Start::Session { name, .. } if name == chosen))
+    }) {
+        return Some(start.clone());
+    }
+    if let Some(own) = own
+        && let Ok(file) = std::fs::metadata(own)
+        && file.is_file()
+        && file.len() > 0
+    {
+        return Some(Start::Own {
+            file: own.to_owned(),
+            program: file.permissions().mode() & 0o111 != 0,
+        });
+    }
+    sessions
+        .iter()
+        .find(|start| !start.heavy())
+        .or_else(|| sessions.first())
+        .cloned()
+}
+
+struct VirtualScreen {
+    desktop: Desktop,
+    unit: String,
+    _lifeline: ChildStdin,
+    script: Child,
+}
+
+impl VirtualScreen {
+    async fn start(installed: &InstalledDesktop) -> io::Result<Self> {
+        let folder = std::env::var_os("XDG_RUNTIME_DIR")
+            .map(PathBuf::from)
+            .ok_or_else(|| io::Error::other("the account has no runtime folder"))?;
+        for number in (FIRST_NUMBER..).filter(|number| free(*number)).take(4) {
+            let mut random = [0_u8; 24];
+            getrandom::fill(&mut random)?;
+            let (cookie, name) = random.split_at(16);
+            let mut runtime = String::from("kodosi-screen-");
+            for byte in name {
+                write!(runtime, "{byte:02x}").map_err(io::Error::other)?;
+            }
+            let runtime = folder.join(runtime);
+            DirBuilder::new().mode(0o700).create(&runtime)?;
+            let authority = runtime.join("xauth");
+            if let Err(error) = write_authority(&authority, number, cookie) {
+                drop(std::fs::remove_dir_all(&runtime));
+                return Err(error);
+            }
+            let mut desktop = Desktop::of_virtual_screen(number, &authority, installed.names());
+            let mut script = Command::new("/bin/sh");
+            script
+                .args(["-c", VIRTUAL_SCREEN_SCRIPT, "sh"])
+                .arg(&installed.server)
+                .arg(format!(":{number}"))
+                .arg(&runtime)
+                .arg(installed.session().unwrap_or_default())
+                .args(installed.command());
+            desktop.enter(&mut script);
+            let mut script = match script
+                .env(VIRTUAL_SCREEN, "1")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+            {
+                Ok(script) => script,
+                Err(error) => {
+                    drop(std::fs::remove_dir_all(&runtime));
+                    return Err(error);
+                }
+            };
+            let unit = format!("kodosi-screen-{}.service", script.id().unwrap_or_default());
+            let (Some(lifeline), Some(said)) = (script.stdin.take(), script.stdout.take()) else {
+                return Err(io::Error::other("the virtual screen has no pipes"));
+            };
+            let mut line = String::new();
+            tokio::time::timeout(SERVER_START, BufReader::new(said).read_line(&mut line))
+                .await
+                .map_err(|_| {
+                    io::Error::other("the X server of the virtual screen did not answer")
+                })??;
+            if line == "ready\n" {
+                let places = Places::computer();
+                desktop.x11 = Some(
+                    x_server(&places.sockets, number)
+                        .filter(|server| {
+                            server.uid == rustix::process::getuid()
+                                && marked(&places.processes, server.pid)
+                        })
+                        .ok_or_else(|| {
+                            io::Error::other("another X server took the virtual screen's display")
+                        })?,
+                );
+                return Ok(Self {
+                    desktop,
+                    unit,
+                    _lifeline: lifeline,
+                    script,
+                });
+            }
+        }
+        Err(io::Error::other(
+            "no X server of a virtual screen started; Xvfb run by hand says why",
+        ))
+    }
+
+    async fn ended(&mut self) {
+        drop(self.script.wait().await);
+    }
+}
+
+pub(crate) struct Kept {
+    desktop: Desktop,
+    shown: watch::Sender<usize>,
+    ended: watch::Receiver<bool>,
+    task: JoinHandle<()>,
+}
+
+impl Kept {
+    pub(crate) async fn start(
+        installed: &InstalledDesktop,
+        problem: Arc<dyn Fn(&str) + Send + Sync>,
+    ) -> io::Result<Self> {
+        let screen = VirtualScreen::start(installed).await?;
+        let desktop = screen.desktop.clone();
+        let (shown, showing) = watch::channel(0);
+        let (ending, ended) = watch::channel(false);
+        let task = tokio::spawn(keep(screen, showing, ending, problem));
+        Ok(Self {
+            desktop,
+            shown,
+            ended,
+            task,
+        })
+    }
+
+    pub(crate) const fn desktop(&self) -> &Desktop {
+        &self.desktop
+    }
+
+    pub(crate) fn runs(&self) -> bool {
+        !*self.ended.borrow()
+    }
+
+    pub(crate) fn show(&self) -> Showing {
+        self.shown.send_modify(|count| *count += 1);
+        Showing {
+            shown: self.shown.clone(),
+            ended: self.ended.clone(),
+        }
+    }
+}
+
+impl Drop for Kept {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+pub(crate) struct Showing {
+    shown: watch::Sender<usize>,
+    ended: watch::Receiver<bool>,
+}
+
+impl Showing {
+    pub(crate) async fn ended(&mut self) {
+        drop(self.ended.wait_for(|ended| *ended).await);
+    }
+}
+
+impl Drop for Showing {
+    fn drop(&mut self) {
+        self.shown
+            .send_modify(|count| *count = count.saturating_sub(1));
+    }
+}
+
+async fn keep(
+    mut screen: VirtualScreen,
+    mut shown: watch::Receiver<usize>,
+    ending: watch::Sender<bool>,
+    problem: Arc<dyn Fn(&str) + Send + Sync>,
+) {
+    tokio::select! {
+        () = screen.ended() => problem(&format!(
+            "the desktop on the virtual screen ended; journalctl --user --unit {} has its log",
+            screen.unit
+        )),
+        () = unshown(&mut shown) => {}
+    }
+    drop(screen);
+    ending.send_replace(true);
+}
+
+async fn unshown(shown: &mut watch::Receiver<usize>) {
+    loop {
+        if shown.wait_for(|count| *count == 0).await.is_err() {
+            return;
+        }
+        tokio::select! {
+            () = tokio::time::sleep(STAYS) => return,
+            _ = shown.wait_for(|count| *count > 0) => {}
+        }
+    }
+}
+
+fn free(number: u32) -> bool {
+    let socket = format!("{X11_SOCKETS}/X{number}");
+    !Path::new(&format!("/tmp/.X{number}-lock")).exists()
+        && !Path::new(&socket).exists()
+        && SocketAddrUnix::new_abstract_name(socket.as_bytes())
+            .is_ok_and(|name| reach(&name).is_err_and(|error| error != Errno::AGAIN))
+}
+
+fn write_authority(path: &Path, number: u32, cookie: &[u8]) -> io::Result<()> {
+    let number = number.to_string();
+    let mut entry = 0xffff_u16.to_be_bytes().to_vec();
+    for field in [&b""[..], number.as_bytes(), b"MIT-MAGIC-COOKIE-1", cookie] {
+        entry.extend_from_slice(
+            &u16::try_from(field.len())
+                .map_err(io::Error::other)?
+                .to_be_bytes(),
+        );
+        entry.extend_from_slice(field);
+    }
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)?
+        .write_all(&entry)
+}
+
+fn installed(program: &str) -> Option<PathBuf> {
+    if program.contains('/') {
+        return Path::new(program).is_file().then(|| PathBuf::from(program));
+    }
+    std::env::split_paths(&std::env::var_os("PATH")?)
+        .map(|folder| folder.join(program))
+        .find(|path| executable(path))
+}
+
+fn executable(path: &Path) -> bool {
+    std::fs::metadata(path)
+        .is_ok_and(|file| file.is_file() && file.permissions().mode() & 0o111 != 0)
+}
+
+fn x11_desktops() -> Vec<(String, String)> {
+    let folders = std::env::var("XDG_DATA_DIRS")
+        .ok()
+        .filter(|folders| !folders.is_empty())
+        .unwrap_or_else(|| "/usr/local/share:/usr/share".to_owned());
+    let mut desktops = BTreeMap::new();
+    for file in folders
+        .split(':')
+        .filter_map(|folder| std::fs::read_dir(Path::new(folder).join("xsessions")).ok())
+        .flat_map(Iterator::flatten)
+    {
+        if let Ok(name) = file.file_name().into_string()
+            && let Some(name) = name.strip_suffix(".desktop")
+            && !desktops.contains_key(name)
+            && let Ok(contents) = std::fs::read_to_string(file.path())
+        {
+            desktops.insert(name.to_owned(), contents);
+        }
+    }
+    desktops.into_iter().collect()
+}
+
+fn group<'a>(file: &'a str, name: &str) -> HashMap<&'a str, &'a str> {
+    let header = format!("[{name}]");
+    file.lines()
+        .skip_while(|line| line.trim() != header)
+        .skip(1)
+        .take_while(|line| !line.trim_start().starts_with('['))
+        .filter_map(|line| {
+            let (key, value) = line.split_once('=')?;
+            Some((key.trim(), value.trim()))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        fs::Permissions,
+        io::{BufRead as _, BufReader},
+        os::unix::fs::PermissionsExt,
+        path::{Path, PathBuf},
+        process::Stdio,
+        time::{Duration, Instant},
+    };
+
+    use rustix::process::{Pid, Signal};
+
+    use super::VIRTUAL_SCREEN_SCRIPT;
+
+    fn stand_in(folder: &Path, name: &str, script: &str) -> PathBuf {
+        let path = folder.join(name);
+        std::fs::write(&path, format!("#!/bin/sh\n{script}")).unwrap();
+        std::fs::set_permissions(&path, Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+
+    fn written(file: &Path) -> u32 {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            if let Ok(id) = std::fs::read_to_string(file)
+                && let Some(id) = id.strip_suffix('\n')
+            {
+                return id.parse().unwrap();
+            }
+            assert!(
+                Instant::now() < deadline,
+                "{} was not written",
+                file.display()
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn ends(id: u32) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < deadline {
+            let state = std::fs::read_to_string(format!("/proc/{id}/stat")).ok();
+            if state.is_none_or(|state| {
+                state
+                    .rsplit(')')
+                    .next()
+                    .and_then(|rest| rest.split_whitespace().next())
+                    == Some("Z")
+            }) {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        false
+    }
+
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    enum Ending {
+        LogOut,
+        HostGoes,
+        ServiceStops,
+    }
+
+    #[test]
+    fn a_virtual_screen_ends_its_desktop_and_its_x_server_and_leaves_nothing_behind() {
+        for ending in [Ending::LogOut, Ending::HostGoes, Ending::ServiceStops] {
+            let folder = tempfile::tempdir().unwrap();
+            let folder = folder.path();
+            let xvfb = stand_in(
+                folder,
+                "Xvfb",
+                "echo $$ >\"$0.pid\"\nkill -USR1 \"$PPID\"\nexec sleep 30\n",
+            );
+            stand_in(
+                folder,
+                "systemd-run",
+                if ending == Ending::LogOut {
+                    "exit 0\n"
+                } else {
+                    "echo $$ >\"$0.pid\"\nexec sleep 30\n"
+                },
+            );
+            stand_in(
+                folder,
+                "systemctl",
+                "kill \"$(cat \"${0%/*}/systemd-run.pid\")\"\n",
+            );
+            let runtime = folder.join("runtime");
+            std::fs::create_dir(&runtime).unwrap();
+            std::fs::write(runtime.join("xauth"), b"").unwrap();
+            let path = std::env::var_os("PATH").unwrap_or_default();
+            let mut paths = vec![folder.to_owned()];
+            paths.extend(std::env::split_paths(&path));
+            let mut script = std::process::Command::new("/bin/sh")
+                .args(["-c", VIRTUAL_SCREEN_SCRIPT, "sh"])
+                .arg(&xvfb)
+                .arg(":7")
+                .arg(&runtime)
+                .arg("xfce")
+                .arg("startxfce4")
+                .env("PATH", std::env::join_paths(paths).unwrap())
+                .env("HOME", folder)
+                .env("XDG_RUNTIME_DIR", folder)
+                .env("DISPLAY", ":7")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap();
+            let lifeline = script.stdin.take();
+            let mut said = String::new();
+            BufReader::new(script.stdout.take().unwrap())
+                .read_line(&mut said)
+                .unwrap();
+            assert_eq!(said, "ready\n", "{ending:?}");
+            let server = written(&folder.join("Xvfb.pid"));
+            let desktop =
+                (ending != Ending::LogOut).then(|| written(&folder.join("systemd-run.pid")));
+            match ending {
+                Ending::LogOut => {}
+                Ending::HostGoes => drop(lifeline),
+                Ending::ServiceStops => rustix::process::kill_process(
+                    Pid::from_raw(i32::try_from(script.id()).unwrap()).unwrap(),
+                    Signal::TERM,
+                )
+                .unwrap(),
+            }
+            script.wait().unwrap();
+            assert!(ends(server), "the X server, {ending:?}");
+            assert!(desktop.is_none_or(ends), "the desktop, {ending:?}");
+            assert!(!runtime.exists(), "the runtime folder, {ending:?}");
+        }
+    }
+}

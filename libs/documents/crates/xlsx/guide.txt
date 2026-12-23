@@ -1,0 +1,50 @@
+setCell: Sets a cell's value or formula
+  {"op": "setCell", "sheet": …, "cell": …}
+  sheet (sheet name, required): The sheet
+  cell (cell name, required): Such as B2
+  value (number, text or boolean, optional): Its value
+  formula (formula, optional): Its formula, such as =SUM(A1:A9)
+setRange: Sets the values of a block of cells
+  {"op": "setRange", "sheet": …, "start": …, "rows": …}
+  sheet (sheet name, required): The sheet
+  start (cell name, required): The top left cell
+  rows (rows of values, required): One list for each row
+clearRange: Empties cells
+  {"op": "clearRange", "sheet": …, "range": …}
+  sheet (sheet name, required): The sheet
+  range (range, required): Such as A1:C9
+formatRange: Formats whole columns (B1:B1048576) or up to 1048576 individual cells per edit
+  {"op": "formatRange", "sheet": …, "range": …, "look": …}
+  sheet (sheet name, required): The sheet
+  range (range, required): Such as A1:C9
+  look (look, required): Any of bold, italic, underline, strike, color, size, font, fill, numberFormat, align, vertical, wrap
+insertRows: Adds rows
+  {"op": "insertRows", "sheet": …, "at": …, "count": …}
+  sheet (sheet name, required): The sheet
+  at (number, required): The first line, from 0
+  count (number, required): How many
+deleteRows: Removes rows
+  {"op": "deleteRows", "sheet": …, "at": …, "count": …}
+  sheet (sheet name, required): The sheet
+  at (number, required): The first line, from 0
+  count (number, required): How many
+insertColumns: Adds columns
+  {"op": "insertColumns", "sheet": …, "at": …, "count": …}
+  sheet (sheet name, required): The sheet
+  at (number, required): The first line, from 0
+  count (number, required): How many
+deleteColumns: Removes columns
+  {"op": "deleteColumns", "sheet": …, "at": …, "count": …}
+  sheet (sheet name, required): The sheet
+  at (number, required): The first line, from 0
+  count (number, required): How many
+addSheet: Adds a sheet
+  {"op": "addSheet", "name": …}
+  name (text, required): Its name
+renameSheet: Gives a sheet a new name
+  {"op": "renameSheet", "sheet": …, "name": …}
+  sheet (sheet name, required): The sheet
+  name (text, required): Its new name
+removeSheet: Removes a sheet
+  {"op": "removeSheet", "sheet": …}
+  sheet (sheet name, required): The sheet

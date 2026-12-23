@@ -25,8 +25,7 @@ jobs:
           rustup toolchain install
           choco install nasm --version=3.2.0 --no-progress --yes
           echo 'C:\Program Files\NASM' >> "$GITHUB_PATH"
-      - id: qt-tools
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: clients/qt/.tools
           key: qt-tools-windows-${{ hashFiles('clients/qt/dependencies.lock.json') }}
@@ -37,19 +36,8 @@ jobs:
             libs/desktop/worker
           key: desktop-${{ hashFiles('third_party/CuaDriver.*', 'libs/desktop/worker/Cargo.lock', 'scripts/dev/build-desktop-helper.py') }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - id: agent-browser
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .tools/agent-browser
           key: agent-browser-windows-${{ hashFiles('third_party/AgentBrowser.lock', 'rust-toolchain.toml', 'scripts/dev/build-agent-browser.py', 'scripts/dev/worktree.py') }}
       - run: clients/qt/scripts/build/check-windows.sh
-      - if: ${{ github.ref == 'refs/heads/main' && steps.qt-tools.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: clients/qt/.tools
-          key: ${{ steps.qt-tools.outputs.cache-primary-key }}
-      - if: ${{ github.ref == 'refs/heads/main' && steps.agent-browser.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .tools/agent-browser
-          key: ${{ steps.agent-browser.outputs.cache-primary-key }}

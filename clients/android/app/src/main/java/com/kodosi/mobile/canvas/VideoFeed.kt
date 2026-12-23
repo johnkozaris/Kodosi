@@ -12,6 +12,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.nanoseconds
 import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -200,7 +201,7 @@ abstract class VideoFeed(
         }
 
         private fun publish() {
-            if (pipes.paced) presented = pipes.time.markNow()
+            if (pipes.paced) presented = TimeSource.Monotonic.markNow()
             shown.value = latest
         }
     }
@@ -342,8 +343,7 @@ abstract class VideoFeed(
             } else {
                 fields("type" to "windowInput", "generation" to generation, "input" to value)
             },
-            motion =
-                kind == "mouse" && (action == "move" || action == "wheel")
+            motion = kind == "mouse" && (action == "move" || action == "wheel")
         )
         if (kind == "cancelInput") holding = false
         if (kind == "mouse") {

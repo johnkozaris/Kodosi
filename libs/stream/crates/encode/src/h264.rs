@@ -225,12 +225,13 @@ fn set_option(encoder: &mut H264, option: ENCODER_OPTION, layer: LAYER_NUM, bitr
     unsafe { encoder.raw_api().set_option(option, (&raw mut info).cast()) == cmResultSuccess }
 }
 
-pub(crate) fn work(bitrate: u32, pace: Pace, output: &dyn Output, shared: &Shared) {
+pub(crate) fn work(output: &dyn Output, shared: &Shared) {
+    let settings = pixels::lock(shared).settings;
     let mut worker = Worker {
         output,
         shared,
-        bitrate,
-        pace,
+        bitrate: settings.bitrate,
+        pace: settings.pace,
         pictured_at: None,
         encoder: None,
         planes: Planes::default(),
@@ -255,7 +256,7 @@ struct Work {
     picture: Option<Pixels>,
     changed: f64,
     asked: bool,
-    bitrate: Option<u32>,
+    bitrate: u32,
     again: bool,
     pass: bool,
 }
@@ -287,9 +288,7 @@ impl Worker<'_> {
             if slot.stop {
                 return None;
             }
-            if let Some(pace) = slot.pace.take() {
-                self.pace = pace;
-            }
+            self.pace = slot.settings.pace;
             let now = Instant::now();
             let wake = if slot.picture.is_some() {
                 match due(self.pace, self.pictured_at, now) {
@@ -325,17 +324,14 @@ impl Worker<'_> {
             picture,
             changed: std::mem::take(&mut slot.changed),
             asked: std::mem::take(&mut slot.key),
-            bitrate: slot.bitrate.take(),
+            bitrate: slot.settings.bitrate,
             again,
             pass,
         })
     }
 
     fn code(&mut self, work: Work) -> bool {
-        let previous = self.bitrate;
-        if let Some(bitrate) = work.bitrate {
-            self.bitrate = bitrate;
-        }
+        let previous = std::mem::replace(&mut self.bitrate, work.bitrate);
         let mut key = work.asked || self.lost;
         let fresh = work.picture.is_some();
         match work.picture {
@@ -407,7 +403,6 @@ impl Worker<'_> {
             return;
         };
         if !encoder.bitrate(previous, bitrate) {
-            pixels::lock(self.shared).bitrate.get_or_insert(bitrate);
             self.bitrate = previous;
         }
     }

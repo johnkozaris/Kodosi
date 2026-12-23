@@ -6,13 +6,18 @@ import android.content.Intent
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
 import android.graphics.drawable.Icon
+import androidx.annotation.MainThread
 import androidx.annotation.WorkerThread
+import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.MainActivity
 import com.kodosi.mobile.R
+import com.kodosi.mobile.dosi.computer
 import com.kodosi.mobile.sessions.RuntimeSession
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.withContext
 
 internal val RuntimeSession.shareable: Boolean
     get() = !hidden && !dosi && !startingChat && canOpen && status != RuntimeSession.Status.OFFLINE
@@ -23,41 +28,42 @@ internal object ShareShortcuts {
     private const val CATEGORY = "com.kodosi.mobile.category.SHARE_TARGET"
     private const val MAX_SESSIONS = 3
 
-    private val oneAtATime = Dispatchers.IO.limitedParallelism(1)
-    private var published: List<Pair<String, String>>? = null
+    /** Keeps Dosi and a few sessions in the system's share sheet, for as long as the app runs. */
+    suspend fun follow(context: Context, model: AppModel) {
+        merge(model.account.state, model.sessions.state, model.dosi.state, model.preferences.state)
+            .mapNotNull { wanted(context, model) }.distinctUntilChanged()
+            .collect { withContext(Dispatchers.IO) { publish(context, it) } }
+    }
 
-    fun update(
-        context: Context,
-        scope: CoroutineScope,
-        signedIn: Boolean,
-        locked: Boolean,
-        dosiAvailable: Boolean,
-        sessions: List<RuntimeSession>
-    ) {
-        val wanted = buildList {
-            if (signedIn && !locked) {
-                if (dosiAvailable) {
-                    add(DOSI to context.getString(R.string.dosi))
-                }
-                sessions
-                    .filter { it.shareable && it.name.isNotBlank() }
-                    .sortedWith(
-                        compareByDescending<RuntimeSession> { it.isOwner }
-                            .thenByDescending { it.needsUser }
-                            .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
-                    )
-                    .take(MAX_SESSIONS)
-                    .forEach { session ->
-                        val folder = session.folderName?.takeIf { it.isNotBlank() && it != session.name }
-                        val label = if (folder == null) session.name else "$folder · ${session.name}"
-                        add(SESSION_PREFIX + session.id to label)
-                    }
+    /** What the share sheet offers now. Null as long as nobody knows the sessions of this account. */
+    @MainThread
+    private fun wanted(context: Context, model: AppModel): List<Pair<String, String>>? {
+        val account = model.account.state.value
+        val sessions = model.sessions.state.value
+        return when {
+            !account.authResolved || (account.isReady && !sessions.loaded) -> null
+
+            !account.isReady || model.preferences.state.value.lock -> emptyList()
+
+            else -> {
+                val dosi = listOf(DOSI to context.getString(R.string.dosi))
+                dosi.takeIf { model.dosi.state.value.computer(account) != null }.orEmpty() + targets(sessions.sessions)
             }
         }
-        if (wanted == published) return
-        published = wanted
-        scope.launch(oneAtATime) { publish(context, wanted) }
     }
+
+    private fun targets(sessions: List<RuntimeSession>): List<Pair<String, String>> = sessions
+        .filter { it.shareable && it.name.isNotBlank() }
+        .sortedWith(
+            compareByDescending<RuntimeSession> { it.isOwner }
+                .thenByDescending { it.needsUser }
+                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
+        )
+        .take(MAX_SESSIONS)
+        .map { session ->
+            val folder = session.folderName?.takeIf { it.isNotBlank() && it != session.name }
+            SESSION_PREFIX + session.id to (if (folder == null) session.name else "$folder \u00b7 ${session.name}")
+        }
 
     @WorkerThread
     private fun publish(context: Context, wanted: List<Pair<String, String>>) {

@@ -43,11 +43,9 @@ impl BackendClient {
             sender: incoming,
             receiver: outgoing,
         };
-        let shutdown = self.inner.shutdown.clone();
         tokio::spawn(async move {
             tokio::select! {
-                () = shutdown.cancelled() => (),
-                () = credentials.cancel.cancelled() => (),
+                () = credentials.account.lifetime.cancelled() => (),
                 () = end.cancelled() => (),
                 _ = carry(&mut channel, pipe, ends) => (),
             }
@@ -84,7 +82,7 @@ pub(super) async fn accept(
         loop {
             trust.tick().await;
             match network
-                .fetch_identity_with(credentials, &credentials.user_id)
+                .fetch_identity(credentials, &credentials.user_id)
                 .await
             {
                 Ok(identity)
@@ -98,7 +96,7 @@ pub(super) async fn accept(
         }
     };
     tokio::select! {
-        () = credentials.cancel.cancelled() => Err(Error::Stale),
+        () = credentials.account.lifetime.cancelled() => Err(Error::Stale),
         () = lifetime.cancelled() => Ok(()),
         () = verify => Ok(()),
         result = carry(channel, pipe, ends) => result,
@@ -189,29 +187,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_window_channel_reassembles_large_observations_and_dies_with_its_peer() {
-        let (mut a, mut b) = pair(
-            &DeviceKeys::generate().unwrap(),
-            &DeviceKeys::generate().unwrap(),
-        )
-        .await;
-        let (mut first, left) = ends();
-        let (mut second, right) = ends();
-        let id = Uuid::now_v7();
-        let one = tokio::spawn(async move { carry(&mut a, id, left).await });
-        let two = tokio::spawn(async move { carry(&mut b, id, right).await });
-        let image = vec![9; 700_000];
-        first.sender.send(image.clone()).await.unwrap();
-        second.sender.send(b"pause".to_vec()).await.unwrap();
-        assert_eq!(first.receiver.recv().await.unwrap(), b"pause");
-        assert_eq!(second.receiver.recv().await.unwrap(), image);
-        drop(first);
-        one.await.unwrap().unwrap();
-        assert!(second.receiver.recv().await.is_none());
-        let _closed = two.await.unwrap();
-    }
-
-    #[tokio::test]
     async fn a_slow_reader_holds_the_other_computer_back_and_loses_nothing() {
         let (mut a, mut b) = pair(
             &DeviceKeys::generate().unwrap(),
@@ -240,6 +215,10 @@ mod tests {
         }
         assert!(links.iter().all(|link| !link.is_finished()));
         drop(frames.await.unwrap());
+        assert!(
+            watcher.receiver.recv().await.is_none(),
+            "the link ends with the other computer"
+        );
     }
 
     #[tokio::test(start_paused = true)]

@@ -1,6 +1,7 @@
 package com.kodosi.mobile.ui
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -10,15 +11,14 @@ import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -26,6 +26,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.kodosi.mobile.AppPreferences
 import com.kodosi.mobile.KodosiApplication
 import com.kodosi.mobile.R
+import kotlinx.coroutines.launch
 
 private const val SILENT_REJECT_MILLIS = 500L
 
@@ -46,185 +47,145 @@ internal fun notificationSettingsIntent(context: Context, channelId: String? = n
 internal fun appPreferences(context: Context): AppPreferences =
     (context.applicationContext as? KodosiApplication)?.preferences ?: AppPreferences(context)
 
+/** Something that the system guards. Whoever asks says in the same place what follows the answer. */
 @Stable
 internal class RuntimePermission(
-    granted: Boolean,
-    rationale: Boolean,
-    blocked: Boolean,
-    private val launch: (Boolean) -> Unit,
-    private val settings: () -> Unit
+    private val permission: String,
+    private val context: Context,
+    private val activity: Activity?,
+    private val preferences: AppPreferences,
+    private val settings: (Context) -> Intent
 ) {
-    var granted by mutableStateOf(granted)
-        internal set
-    var rationale by mutableStateOf(rationale)
-        internal set
-    var blocked by mutableStateOf(blocked)
-        internal set
+    private enum class Access { GRANTED, WANTS_REASON, UNDECIDED, BLOCKED }
 
-    val shouldExplain: Boolean
-        get() = !granted && rationale
-
-    val permanentlyDenied: Boolean
-        get() = !granted && blocked && !rationale
-
-    fun request(openSettingsOnSilentReject: Boolean = false) {
-        launch(openSettingsOnSilentReject)
+    private class Question(val reasoned: Boolean, val opensSettings: Boolean, val answered: (Boolean) -> Unit) {
+        val askedAt = SystemClock.elapsedRealtime()
     }
 
-    fun openSettings() {
-        settings()
+    internal lateinit var launcher: ActivityResultLauncher<String>
+    private var question: Question? = null
+    private var access by mutableStateOf(read())
+
+    val granted: Boolean get() = access == Access.GRANTED
+
+    /** The person said No once. The system asks again, after a reason. */
+    val shouldExplain: Boolean get() = access == Access.WANTS_REASON
+
+    /** The system does not ask again. Only its settings help. */
+    val permanentlyDenied: Boolean get() = access == Access.BLOCKED
+
+    private val wantsReason: Boolean get() = activity?.shouldShowRequestPermissionRationale(permission) == true
+
+    private fun read(): Access {
+        val access = when {
+            context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED -> Access.GRANTED
+            wantsReason -> Access.WANTS_REASON
+            preferences.permissionBlocked(permission) -> return Access.BLOCKED
+            else -> return Access.UNDECIDED
+        }
+        preferences.setPermissionBlocked(permission, false)
+        return access
     }
+
+    internal fun refresh() {
+        access = read()
+    }
+
+    /** [opensSettings] when the system refuses without a word, as it does after a second No. */
+    fun request(opensSettings: Boolean = false, answered: (Boolean) -> Unit = {}) {
+        refresh()
+        if (granted) return answered(true)
+        question = Question(shouldExplain, opensSettings, answered)
+        launcher.launch(permission)
+    }
+
+    internal fun answer(allowed: Boolean) {
+        val question = question ?: return refresh()
+        this.question = null
+        val refused = !allowed && !wantsReason
+        val silent = refused && !question.reasoned &&
+            SystemClock.elapsedRealtime() - question.askedAt < SILENT_REJECT_MILLIS
+        preferences.setPermissionBlocked(permission, refused && (question.reasoned || silent))
+        refresh()
+        question.answered(allowed)
+        if (silent && question.opensSettings) openSettings()
+    }
+
+    fun openSettings() = context.startActivity(settings(context))
 }
 
 @Composable
 internal fun rememberRuntimePermission(
     permission: String,
     preferences: AppPreferences,
-    settings: (Context) -> Intent = ::appSettingsIntent,
-    onResult: (Boolean) -> Unit = {}
+    settings: (Context) -> Intent = ::appSettingsIntent
 ): RuntimePermission {
     val context = LocalContext.current
     val activity = LocalActivity.current
-    val currentSettings by rememberUpdatedState(settings)
-    val currentResult by rememberUpdatedState(onResult)
-    var launchedAt by remember { mutableLongStateOf(0L) }
-    var hadRationale by remember { mutableStateOf(false) }
-    var openOnSilentReject by remember { mutableStateOf(false) }
-
-    fun isGranted(): Boolean = context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
-
-    fun showsRationale(): Boolean = activity?.shouldShowRequestPermissionRationale(permission) == true
-
-    lateinit var state: RuntimePermission
-
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
-        val explains = !allowed && showsRationale()
-        val silentReject = !allowed &&
-            !hadRationale &&
-            !explains &&
-            SystemClock.elapsedRealtime() - launchedAt < SILENT_REJECT_MILLIS
-        val fixed = !allowed && !explains && (hadRationale || silentReject)
-        state.granted = allowed
-        state.rationale = explains
-        state.blocked = fixed
-        preferences.setPermissionBlocked(permission, fixed)
-        currentResult(allowed)
-        val openSettings = openOnSilentReject && silentReject
-        openOnSilentReject = false
-        if (openSettings) {
-            context.startActivity(currentSettings(context))
-        }
+    val state = remember(permission, preferences, context) {
+        RuntimePermission(permission, context, activity, preferences, settings)
     }
-
-    state = remember(permission, preferences) {
-        val allowed = isGranted()
-        val explains = !allowed && showsRationale()
-        if (allowed || explains) preferences.setPermissionBlocked(permission, false)
-        RuntimePermission(
-            granted = allowed,
-            rationale = explains,
-            blocked = !allowed && !explains && preferences.permissionBlocked(permission),
-            launch = { openIfSilent ->
-                if (isGranted()) {
-                    state.granted = true
-                    state.rationale = false
-                    state.blocked = false
-                    preferences.setPermissionBlocked(permission, false)
-                    currentResult(true)
-                } else {
-                    hadRationale = showsRationale()
-                    launchedAt = SystemClock.elapsedRealtime()
-                    openOnSilentReject = openIfSilent
-                    launcher.launch(permission)
-                }
-            },
-            settings = { context.startActivity(currentSettings(context)) }
-        )
-    }
-
-    LifecycleResumeEffect(permission, preferences) {
-        val allowed = isGranted()
-        val explains = !allowed && showsRationale()
-        state.granted = allowed
-        state.rationale = explains
-        if (allowed || explains) {
-            state.blocked = false
-            preferences.setPermissionBlocked(permission, false)
-        } else {
-            state.blocked = preferences.permissionBlocked(permission)
-        }
+    state.launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission(), state::answer)
+    LifecycleResumeEffect(state) {
+        state.refresh()
         onPauseOrDispose {}
     }
-
     return state
 }
 
-@Stable
-internal class LocalNetworkGate(val permission: RuntimePermission?, private val gate: (() -> Unit) -> Unit) {
-    fun run(action: () -> Unit) = gate(action)
-}
+/** Null where the system does not guard the local network. */
+@Composable
+internal fun rememberLocalNetworkPermission(preferences: AppPreferences): RuntimePermission? =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
+        rememberRuntimePermission(Manifest.permission.ACCESS_LOCAL_NETWORK, preferences)
+    } else {
+        null
+    }
 
+/** Says once why the app looks into the local network, and goes on whatever the answer is. */
 @Composable
 internal fun rememberLocalNetworkGate(
     preferences: AppPreferences,
     @StringRes title: Int,
     @StringRes reason: Int,
-    rememberDecline: Boolean = true,
-    onResult: (Boolean) -> Unit = {}
-): LocalNetworkGate {
-    val currentResult by rememberUpdatedState(onResult)
-    var asking by remember { mutableStateOf(false) }
-    var declined by remember { mutableStateOf(false) }
-    var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
-    val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
-        rememberRuntimePermission(Manifest.permission.ACCESS_LOCAL_NETWORK, preferences) { granted ->
-            val action = pending
-            pending = null
-            if (action != null) {
-                action()
-            } else {
-                currentResult(granted)
-            }
-        }
-    } else {
-        null
-    }
-    if (asking) {
+    permission: RuntimePermission? = rememberLocalNetworkPermission(preferences),
+    declined: () -> Unit = preferences::localNetworkAsked
+): (() -> Unit) -> Unit {
+    var waiting by remember { mutableStateOf<(() -> Unit)?>(null) }
+    waiting?.let { action ->
         ConfirmDialog(
             stringResource(title),
             stringResource(reason),
             stringResource(R.string.local_network_continue),
-            {
-                asking = false
-                if (rememberDecline) preferences.localNetworkAsked() else declined = true
-                val action = pending
-                pending = null
-                action?.invoke()
-            },
-            {
-                asking = false
-                if (permission != null) {
-                    preferences.localNetworkAsked()
-                    permission.request()
-                } else {
-                    val action = pending
-                    pending = null
-                    action?.invoke()
-                }
+            { waiting = null },
+            decline = {
+                declined()
+                action()
             }
-        )
-    }
-    return LocalNetworkGate(permission) { action ->
-        if (permission != null &&
-            !permission.granted &&
-            !permission.permanentlyDenied &&
-            !preferences.localNetworkAsked &&
-            !declined
         ) {
-            pending = action
-            asking = true
-        } else {
-            action()
+            preferences.localNetworkAsked()
+            permission?.request { action() }
         }
     }
+    return { action ->
+        val settled = permission == null || permission.granted || permission.permanentlyDenied ||
+            preferences.localNetworkAsked
+        if (settled) action() else waiting = action
+    }
+}
+
+/** The gate for waking a computer. A No counts for this page only: without it, waking rarely works. */
+@Composable
+internal fun rememberWakeGate(
+    preferences: AppPreferences,
+    permission: RuntimePermission? = rememberLocalNetworkPermission(preferences)
+): (() -> Unit) -> Unit {
+    var declined by remember { mutableStateOf(false) }
+    val gate = rememberLocalNetworkGate(
+        preferences,
+        R.string.local_network_wake_title,
+        R.string.local_network_wake_reason,
+        permission
+    ) { declined = true }
+    return { action -> if (declined) action() else gate(action) }
 }

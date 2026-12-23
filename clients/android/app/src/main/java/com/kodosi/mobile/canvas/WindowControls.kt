@@ -1,9 +1,7 @@
 package com.kodosi.mobile.canvas
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -18,7 +16,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.res.stringResource
@@ -43,6 +40,7 @@ import com.kodosi.mobile.ui.KodosiButton
 import com.kodosi.mobile.ui.KodosiTextButton
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
+import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.bezel
 import kotlinx.coroutines.delay
 
@@ -75,7 +73,7 @@ internal fun WindowControls(model: AppModel, session: RuntimeSession, microphone
 private fun WindowFailure(message: String, control: DesktopControl) {
     if (control.needsState) {
         ErrorNote(message) {
-            KodosiTextButton(onClick = control::retryState) { Text(stringResource(R.string.try_again)) }
+            KodosiTextButton(stringResource(R.string.try_again), onClick = control::retryState)
         }
     } else {
         Text(message, style = KodosiType.footnote, color = KodosiTheme.colors.caution)
@@ -98,11 +96,7 @@ private fun WindowActions(
         TakeoverBar(model, control, active, feed, microphoneBusy)
         return
     }
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    SpacedRow(6.dp, Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
         if (feed != null) ActionIcon(AppSymbol.CLOSE, R.string.close, control::hide)
         if (state.phase == "human" || state.phase == "live") {
             AppIcon(AppSymbol.PERSON, Modifier.size(18.dp), tint = KodosiTheme.colors.inkMuted)
@@ -223,7 +217,8 @@ internal fun WindowPointer(
     ) {
         if (directed) return@CanvasPointer
         val caption = marker.note != null || marker.verified
-        Row(
+        SpacedRow(
+            5.dp,
             Modifier.widthIn(max = 212.dp)
                 .then(
                     if (caption) {
@@ -232,9 +227,7 @@ internal fun WindowPointer(
                         Modifier
                     }
                 )
-                .padding(3.dp).padding(end = if (caption) 5.dp else 0.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                .padding(3.dp).padding(end = if (caption) 5.dp else 0.dp)
         ) {
             DesktopMark(session)
             if (marker.note != null) {

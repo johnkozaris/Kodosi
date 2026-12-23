@@ -1,8 +1,8 @@
-import { MOST_NAME_CHARS } from "@notes/contract";
+import { MOST_NAME_CHARS, type PageEntry } from "@notes/contract";
 import { say } from "@notes/words";
 import { categoryForm } from "./category";
 import { formatDayHeading } from "./dates";
-import { button, composingKey, icon, label, make } from "./dom";
+import { button, composingKey, icon, isOpen, label, make, menuKey, popover } from "./dom";
 
 interface Hooks {
   renamed(name: string): void;
@@ -12,7 +12,12 @@ interface Hooks {
 
 export class Head {
   readonly root = make("div", "head");
-  readonly categoryPopover = make("div", "popover cat-popover");
+  readonly categoryPopover = popover(
+    "note-category",
+    say("Category"),
+    () => this.drawCategories(),
+    "cat-popover",
+  );
   private readonly hooks: Hooks;
   private readonly name = make("div", "name");
   private readonly catBtn = button("head-cat");
@@ -44,14 +49,7 @@ export class Head {
     });
     this.name.addEventListener("compositionend", () => this.rename());
 
-    this.categoryPopover.id = "note-category";
-    this.categoryPopover.popover = "auto";
-    this.categoryPopover.setAttribute("role", "dialog");
-    this.categoryPopover.setAttribute("aria-label", say("Category"));
     this.catBtn.setAttribute("popovertarget", this.categoryPopover.id);
-    this.categoryPopover.addEventListener("beforetoggle", (event) => {
-      if (event.newState === "open") this.renderCategoryPopover();
-    });
   }
 
   set editable(enabled: boolean) {
@@ -103,7 +101,7 @@ export class Head {
     this.root.replaceChildren(leaf, words);
   }
 
-  page(id: string, name: string, category: string, categories: readonly string[]): void {
+  page({ id, name, category }: PageEntry, categories: readonly string[]): void {
     this.currentCategory = category;
     this.categories = categories;
     this.root.classList.remove("is-day");
@@ -118,7 +116,7 @@ export class Head {
       this.name.textContent = name;
     }
     this.updateCategoryButton();
-    if (this.categoryPopover.matches(":popover-open")) this.renderCategoryPopover();
+    if (isOpen(this.categoryPopover)) this.drawCategories();
   }
 
   private updateCategoryButton(): void {
@@ -131,32 +129,30 @@ export class Head {
     );
   }
 
-  private renderCategoryPopover(): void {
-    const parts: HTMLElement[] = [make("div", "pop-heading", say("Category"))];
+  private drawCategories(): void {
+    const { currentCategory: current, categories, hooks } = this;
     const list = make("div", "cat-pop-list");
-
-    const addOpt = (labelText: string, value: string) => {
-      const btn = button("share-action");
-      const selected = this.currentCategory === value;
-      btn.setAttribute("aria-current", selected ? "true" : "false");
-      btn.classList.toggle("is-chosen", selected);
-      btn.append(icon(selected ? "check" : "tag"), make("span", "", labelText));
-      btn.addEventListener("click", () => {
-        this.categoryPopover.hidePopover();
-        this.hooks.setCategory(value);
-      });
-      list.append(btn);
-    };
-
-    if (this.currentCategory) addOpt(say("No category"), "");
-    for (const cat of this.categories) addOpt(cat, cat);
+    for (const category of current ? ["", ...categories] : categories) {
+      const chosen = category === current;
+      const key = menuKey(
+        chosen ? "check" : "tag",
+        category || say("No category"),
+        () => hooks.setCategory(category),
+        chosen ? "is-chosen" : "",
+      );
+      key.setAttribute("aria-current", String(chosen));
+      list.append(key);
+    }
     const form = categoryForm((name) => {
       this.categoryPopover.hidePopover();
-      this.hooks.setCategory(name);
+      hooks.setCategory(name);
     });
-    parts.push(list, make("hr", "rule"), form);
-
-    this.categoryPopover.replaceChildren(...parts);
+    this.categoryPopover.replaceChildren(
+      make("div", "pop-heading", say("Category")),
+      list,
+      make("hr", "rule"),
+      form,
+    );
   }
 
   focusEmptyName(): boolean {

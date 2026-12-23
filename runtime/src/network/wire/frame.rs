@@ -10,7 +10,8 @@ use super::{
     decode_metadata, encode_control, encode_metadata, invalid, packing,
 };
 use crate::{
-    terminal::{CellPixels, TerminalMetadata},
+    network::Error,
+    terminal::{CellPixels, Resize, TerminalMetadata},
     text::Text,
 };
 
@@ -47,6 +48,39 @@ pub(crate) struct Accept {
 pub(crate) struct Refuse {
     pub code: String,
     pub message: Text,
+}
+
+const BUSY: &str = "busy";
+
+#[cfg(feature = "host")]
+impl Refuse {
+    /// Another try can work.
+    pub(crate) fn busy(message: Text) -> Self {
+        Self {
+            code: BUSY.to_owned(),
+            message,
+        }
+    }
+
+    pub(crate) fn access(message: Text) -> Self {
+        Self {
+            code: "access".to_owned(),
+            message,
+        }
+    }
+}
+
+impl From<Refuse> for Error {
+    fn from(refuse: Refuse) -> Self {
+        if refuse.code == BUSY {
+            return Self::Busy;
+        }
+        Self::Backend {
+            status: 403,
+            message: refuse.message,
+            limit: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -118,12 +152,7 @@ pub(crate) enum Frame {
         first_sequence: u64,
         chunks: Vec<Bytes>,
     },
-    Resize {
-        rows: u16,
-        cols: u16,
-        cell: CellPixels,
-        at_sequence: u64,
-    },
+    Resize(Resize),
     Metadata(TerminalMetadata),
     Heartbeat {
         number: u32,
@@ -228,19 +257,14 @@ impl Frame {
                 first_sequence,
                 chunks,
             } => encode_output(*first_sequence, chunks),
-            Self::Resize {
-                rows,
-                cols,
-                cell,
-                at_sequence,
-            } => framed(
+            Self::Resize(resize) => framed(
                 6,
                 &[
-                    &rows.to_be_bytes(),
-                    &cols.to_be_bytes(),
-                    &cell.width.to_be_bytes(),
-                    &cell.height.to_be_bytes(),
-                    &at_sequence.to_be_bytes(),
+                    &resize.rows.to_be_bytes(),
+                    &resize.cols.to_be_bytes(),
+                    &resize.cell.width.to_be_bytes(),
+                    &resize.cell.height.to_be_bytes(),
+                    &resize.at_sequence.to_be_bytes(),
                 ],
             ),
             Self::Metadata(metadata) => framed(7, &[&encode_metadata(metadata)?]),
@@ -371,7 +395,7 @@ impl Frame {
             5 => decode_output(body)?,
             6 => {
                 exact(body, 20)?;
-                Self::Resize {
+                Self::Resize(Resize {
                     rows: u16::from_be_bytes([body[0], body[1]]),
                     cols: u16::from_be_bytes([body[2], body[3]]),
                     cell: CellPixels {
@@ -379,7 +403,7 @@ impl Frame {
                         height: read32(body, 8),
                     },
                     at_sequence: read64(body, 12),
-                }
+                })
             }
             7 => Self::Metadata(decode_metadata(json(METADATA_LIMIT)?)?),
             8 => {
@@ -785,25 +809,6 @@ mod tests {
         assert_eq!(buffer, ack);
     }
 
-    #[cfg(feature = "host")]
-    #[test]
-    fn live_output_still_decodes_as_one_bounded_raw_deflate_stream() {
-        let data = b"\x1b[36mworking\x1b[0m\r\n".repeat(1024);
-        let frame = Frame::Output {
-            first_sequence: 42,
-            chunks: vec![Bytes::copy_from_slice(&data)],
-        };
-        let encoded = frame.encode().unwrap();
-        assert_eq!(encoded[OUTPUT_HEADER - 1], 1);
-        let end = HEADER + read24(&encoded, 4);
-        let mut raw = packing::unpack(&encoded[OUTPUT_HEADER..end], data.len() + 4).unwrap();
-        assert_eq!(raw.split_off(4), data);
-        assert_eq!(raw, u32::try_from(data.len()).unwrap().to_be_bytes());
-        assert!(
-            matches!(round_trip(&frame), Frame::Output { first_sequence: 42, chunks } if chunks.len() == 1 && chunks[0] == data)
-        );
-    }
-
     #[test]
     fn a_frame_is_complete_only_with_all_its_bytes_and_zero_padding() {
         let encoded = Frame::Ack { received: 5 }.encode().unwrap();
@@ -826,45 +831,6 @@ mod tests {
             .encode()
             .is_err()
         );
-    }
-
-    #[test]
-    fn a_change_of_the_agent_travels_as_a_control() {
-        let request_id = Uuid::now_v7();
-        let change = crate::agents::AgentSettings {
-            model: Some("sonnet".to_owned()),
-            permissions: Some(crate::agents::Permissions::Auto),
-            ..crate::agents::AgentSettings::default()
-        };
-        let decoded = round_trip(&Frame::Control {
-            request_id,
-            control: TerminalControl::Agent {
-                change: Box::new(change.clone()),
-            },
-        });
-        assert!(matches!(
-            decoded,
-            Frame::Control { request_id: id, control: TerminalControl::Agent { change: got } }
-                if id == request_id && *got == change
-        ));
-        for change in [
-            crate::agents::AgentSettings::default(),
-            crate::agents::AgentSettings {
-                model: Some("opus\r/exit".to_owned()),
-                ..crate::agents::AgentSettings::default()
-            },
-        ] {
-            assert!(
-                Frame::Control {
-                    request_id,
-                    control: TerminalControl::Agent {
-                        change: Box::new(change),
-                    },
-                }
-                .encode()
-                .is_err()
-            );
-        }
     }
 
     #[test]

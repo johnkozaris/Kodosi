@@ -1,20 +1,13 @@
 use std::collections::HashMap;
 
-use roxmltree::{Document, Node as Xml};
+use package::Xml;
+use roxmltree::Document;
 use serde_json::{Map, Value, json};
 
-use crate::read::{is_word, word_attribute};
-
-fn child<'a, 'input>(node: Xml<'a, 'input>, name: &str) -> Option<Xml<'a, 'input>> {
-    node.children().find(|child| is_word(*child, name))
-}
+use crate::read::{is_set, is_word, word_attribute, word_child as child};
 
 fn value<'a>(node: Xml<'a, '_>, name: &str) -> Option<&'a str> {
     child(node, name).and_then(|child| word_attribute(child, "val"))
-}
-
-fn on(node: Xml<'_, '_>, name: &str) -> Option<bool> {
-    child(node, name).map(|child| !matches!(word_attribute(child, "val"), Some("0" | "false")))
 }
 
 fn number(text: Option<&str>) -> Option<f64> {
@@ -28,10 +21,10 @@ struct Look {
 }
 
 fn run_look(properties: Xml<'_, '_>, values: &mut Map<String, Value>) {
-    if let Some(bold) = on(properties, "b") {
+    if let Some(bold) = is_set(properties, "b") {
         values.insert("bold".to_owned(), json!(bold));
     }
-    if let Some(italic) = on(properties, "i") {
+    if let Some(italic) = is_set(properties, "i") {
         values.insert("italic".to_owned(), json!(italic));
     }
     if let Some(size) = number(value(properties, "sz")) {
@@ -48,7 +41,7 @@ fn run_look(properties: Xml<'_, '_>, values: &mut Map<String, Value>) {
 
 fn paragraph_look(properties: Xml<'_, '_>, values: &mut Map<String, Value>) {
     for (name, key) in [("keepNext", "keepNext"), ("pageBreakBefore", "pageBreak")] {
-        if let Some(set) = on(properties, name) {
+        if let Some(set) = is_set(properties, name) {
             values.insert(key.to_owned(), json!(set));
         }
     }

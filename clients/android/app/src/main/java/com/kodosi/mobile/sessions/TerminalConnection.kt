@@ -13,6 +13,8 @@ import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.runtime.TerminalLink
 import com.kodosi.mobile.runtime.TerminalRuntime
 import com.kodosi.mobile.runtime.UuidV7
+import com.kodosi.mobile.runtime.Words
+import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.runtime.number
 import com.kodosi.mobile.runtime.string
 import java.nio.ByteBuffer
@@ -27,18 +29,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 
 data class Viewport(val cols: Int, val rows: Int, val cellWidth: Int, val cellHeight: Int)
-
-interface TerminalWords {
-    val fellBehind: String
-    val inputTooLarge: String
-    val couldNotConnect: String
-    val invalidControl: String
-}
 
 // This isn't a composer draft. Even ordinary terminal text can be a password.
 internal class InterruptedTyping {
@@ -81,7 +74,7 @@ class TerminalConnection(
     private val commands: CommandSink,
     private val store: SessionStore,
     private val scope: CoroutineScope,
-    private val words: TerminalWords
+    private val words: Words
 ) {
     sealed interface State {
         data object Connecting : State
@@ -437,11 +430,8 @@ class TerminalConnection(
         val request = UuidV7.generate()
         focus = request
         focusReturning = !acted
-        val returning = if (focusReturning) mapOf("returning" to JsonPrimitive(true)) else emptyMap()
-        val result = commands.send(
-            "session.focus",
-            identity(current) + mapOf("requestId" to JsonPrimitive(request)) + returning
-        )
+        val returning = if (focusReturning) fields("returning" to true) else emptyMap()
+        val result = commands.send("session.focus", identity(current) + fields("requestId" to request) + returning)
         if (result != Ffi.OK) focus = null
     }
 
@@ -455,11 +445,11 @@ class TerminalConnection(
         commands.send("session.blur", identity(current))
     }
 
-    private fun identity(current: Link): Map<String, JsonElement> = mapOf(
-        "sessionId" to JsonPrimitive(sessionId),
-        "clientId" to JsonPrimitive(current.subscriptionId),
-        "subscriptionGeneration" to JsonPrimitive(current.generation),
-        "expectedRuntimeIncarnationId" to JsonPrimitive(incarnation)
+    private fun identity(current: Link) = fields(
+        "sessionId" to sessionId,
+        "clientId" to current.subscriptionId,
+        "subscriptionGeneration" to current.generation,
+        "expectedRuntimeIncarnationId" to incarnation
     )
 
     private fun scheduleResize() {
@@ -477,18 +467,18 @@ class TerminalConnection(
         sizedTo = size
         commands.send(
             "session.resize",
-            mapOf(
-                "sessionId" to JsonPrimitive(sessionId),
-                "cols" to JsonPrimitive(size.cols),
-                "rows" to JsonPrimitive(size.rows),
-                "widthPixels" to JsonPrimitive(size.cols * size.cellWidth),
-                "heightPixels" to JsonPrimitive(size.rows * size.cellHeight),
-                "cellWidthPixels" to JsonPrimitive(size.cellWidth),
-                "cellHeightPixels" to JsonPrimitive(size.cellHeight),
-                "surfaceGeneration" to JsonPrimitive(surfaceGeneration),
-                "expectedRuntimeIncarnationId" to JsonPrimitive(incarnation),
-                "subscriptionId" to JsonPrimitive(current.subscriptionId),
-                "subscriptionGeneration" to JsonPrimitive(current.generation)
+            fields(
+                "sessionId" to sessionId,
+                "cols" to size.cols,
+                "rows" to size.rows,
+                "widthPixels" to size.cols * size.cellWidth,
+                "heightPixels" to size.rows * size.cellHeight,
+                "cellWidthPixels" to size.cellWidth,
+                "cellHeightPixels" to size.cellHeight,
+                "surfaceGeneration" to surfaceGeneration,
+                "expectedRuntimeIncarnationId" to incarnation,
+                "subscriptionId" to current.subscriptionId,
+                "subscriptionGeneration" to current.generation
             )
         )
     }

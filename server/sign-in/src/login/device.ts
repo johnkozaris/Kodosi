@@ -44,3 +44,8 @@ export function dropCode() {
     sessionStorage.removeItem(KEY);
   } catch {}
 }
+
+/** Whether this program shows a person the code of its sign-in. */
+export function showsCodes(client: { attributes: Record<string, string> } | undefined): boolean {
+  return client?.attributes["oauth2.device.authorization.grant.enabled"] === "true";
+}

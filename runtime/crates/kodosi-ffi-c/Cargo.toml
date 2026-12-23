@@ -13,7 +13,7 @@ path = "src/lib.rs"
 [features]
 default = ["host"]
 host = ["kodosi-runtime/host"]
-talk = ["kodosi-runtime/talk"]
+phone = ["kodosi-runtime/phone"]
 
 [dependencies]
 kodosi-runtime = {path = "../..", default-features = false}

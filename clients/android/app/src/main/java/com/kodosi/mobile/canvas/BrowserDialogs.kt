@@ -1,11 +1,8 @@
 package com.kodosi.mobile.canvas
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -33,54 +30,47 @@ internal fun BrowserMenu(
     val context = LocalContext.current
     val choose = { choice: Int? -> send(fields("kind" to "choose", "menu" to menu.id, "choice" to choice)) }
     val pointed = menu.context
-    KodosiDialog(
-        onDismissRequest = { choose(null) },
-        title = { Text(stringResource(R.string.browser_menu)) },
-        text = {
-            Column {
-                if (pointed == null) {
-                    menu.items.forEachIndexed { index, item ->
-                        KodosiTextButton(onClick = { choose(index) }, enabled = item.enabled) { Text(item.label) }
+    KodosiDialog(stringResource(R.string.browser_menu), { choose(null) }, keys = {
+        KodosiTextButton(stringResource(R.string.cancel)) { choose(null) }
+    }) {
+        Column {
+            if (pointed == null) {
+                menu.items.forEachIndexed { index, item ->
+                    KodosiTextButton(item.label, enabled = item.enabled) { choose(index) }
+                }
+            } else {
+                val selection = pointed.selection
+                val link = pointed.link
+                KodosiTextButton(stringResource(R.string.copy), enabled = selection.isNotEmpty()) { choose(0) }
+                if (link != null) {
+                    KodosiTextButton(stringResource(R.string.copy_link)) { choose(1) }
+                }
+                KodosiTextButton(stringResource(R.string.paste)) {
+                    val text = context.copiedText()?.takeIf { canPaste(it, pasteTooLarge) }
+                    if (text == null) {
+                        choose(null)
+                    } else {
+                        send(fields("kind" to "paste", "menu" to menu.id, "text" to text))
                     }
-                } else {
-                    val selection = pointed.selection
-                    val link = pointed.link
-                    KodosiTextButton(onClick = { choose(0) }, enabled = selection.isNotEmpty()) {
-                        Text(stringResource(R.string.copy))
+                }
+                if (ask != null) {
+                    KodosiTextButton(stringResource(R.string.ask_about_this)) {
+                        choose(null)
+                        ask(selection.ifEmpty { link })
                     }
-                    if (link != null) {
-                        KodosiTextButton(onClick = { choose(1) }) { Text(stringResource(R.string.copy_link)) }
-                    }
+                }
+                if (save != null) {
                     KodosiTextButton(onClick = {
-                        val text = context.copiedText()?.takeIf { canPaste(it, pasteTooLarge) }
-                        if (text == null) {
-                            choose(null)
-                        } else {
-                            send(fields("kind" to "paste", "menu" to menu.id, "text" to text))
-                        }
-                    }) { Text(stringResource(R.string.paste)) }
-                    if (ask != null) {
-                        KodosiTextButton(onClick = {
-                            choose(null)
-                            ask(selection.ifEmpty { link })
-                        }) { Text(stringResource(R.string.ask_about_this)) }
-                    }
-                    if (save != null) {
-                        KodosiTextButton(onClick = {
-                            choose(null)
-                            save(selection)
-                        }, enabled = selection.isNotEmpty()) {
-                            AppIcon(AppSymbol.NOTES, Modifier.padding(end = 6.dp))
-                            Text(stringResource(R.string.save_to_notes))
-                        }
+                        choose(null)
+                        save(selection)
+                    }, enabled = selection.isNotEmpty()) {
+                        AppIcon(AppSymbol.NOTES, Modifier.padding(end = 6.dp))
+                        Text(stringResource(R.string.save_to_notes))
                     }
                 }
             }
-        },
-        confirmButton = {
-            KodosiTextButton(onClick = { choose(null) }) { Text(stringResource(R.string.cancel)) }
         }
-    )
+    }
 }
 
 @Composable
@@ -90,28 +80,18 @@ internal fun BrowserFileDialog(
     send: (JsonObject) -> Unit,
     pick: () -> Unit
 ) {
-    KodosiDialog(
-        onDismissRequest = { files.cancel(chooser, send) },
-        title = { Text(stringResource(R.string.choose_file)) },
-        confirmButton = {
-            KodosiTextButton(onClick = { if (files.begin(chooser)) pick() }) {
-                Text(stringResource(R.string.choose_file))
-            }
-        },
-        dismissButton = {
-            KodosiTextButton(onClick = { files.cancel(chooser, send) }) { Text(stringResource(R.string.cancel)) }
-        }
-    )
+    val cancel = { files.cancel(chooser, send) }
+    KodosiDialog(stringResource(R.string.choose_file), cancel, keys = {
+        KodosiTextButton(stringResource(R.string.cancel), onClick = cancel)
+        KodosiTextButton(stringResource(R.string.choose_file)) { if (files.begin(chooser)) pick() }
+    })
 }
 
 @Composable
-internal fun BrowserHelp(title: String, words: String, dismiss: () -> Unit) {
-    KodosiDialog(
-        onDismissRequest = dismiss,
-        title = { Text(title) },
-        text = { Text(words) },
-        confirmButton = { KodosiTextButton(onClick = dismiss) { Text(stringResource(R.string.ok)) } }
-    )
+internal fun BrowserHelp(title: String, words: String, close: () -> Unit) {
+    KodosiDialog(title, close, keys = {
+        KodosiTextButton(stringResource(R.string.ok), onClick = close)
+    }) { Text(words) }
 }
 
 @Composable
@@ -122,19 +102,13 @@ internal fun BrowserPrompt(dialog: BrowserWindow.Dialog, send: (JsonObject) -> U
         val text = if (accept && kind == "prompt") answer.text.toString() else null
         send(fields("kind" to "dialog", "id" to dialog.id, "accept" to accept, "text" to text))
     }
-    KodosiDialog(
-        onDismissRequest = { reply(kind == "alert") },
-        title = { Text(dialog.origin.ifEmpty { stringResource(R.string.browser_dialog) }) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                // Chromium asks to leave in English.
-                Text(if (kind == "beforeunload") stringResource(R.string.browser_leave) else dialog.message)
-                if (kind == "prompt") KodosiField(answer)
-            }
-        },
-        confirmButton = { KodosiTextButton(onClick = { reply(true) }) { Text(stringResource(R.string.ok)) } },
-        dismissButton = {
-            if (kind != "alert") KodosiTextButton(onClick = { reply(false) }) { Text(stringResource(R.string.cancel)) }
-        }
-    )
+    val title = dialog.origin.ifEmpty { stringResource(R.string.browser_dialog) }
+    KodosiDialog(title, { reply(kind == "alert") }, keys = {
+        if (kind != "alert") KodosiTextButton(stringResource(R.string.cancel)) { reply(false) }
+        KodosiTextButton(stringResource(R.string.ok)) { reply(true) }
+    }) {
+        // Chromium asks to leave in English.
+        Text(if (kind == "beforeunload") stringResource(R.string.browser_leave) else dialog.message)
+        if (kind == "prompt") KodosiField(answer)
+    }
 }

@@ -80,8 +80,7 @@ fun LinkActions(content: @Composable () -> Unit) {
                     if (review.asks) {
                         pending = review.address to review
                     } else if (!launch(context, review.address)) {
-                        pending =
-                            review.address to LinkReview.Invalid
+                        pending = review.address to LinkReview.Invalid
                     }
                 }
 
@@ -91,36 +90,29 @@ fun LinkActions(content: @Composable () -> Unit) {
     }
     CompositionLocalProvider(LocalLinkOpener provides opener, content = content)
     pending?.let { (address, review) ->
-        KodosiDialog(
-            onDismissRequest = { pending = null },
-            title = {
-                Text(stringResource(if (review is LinkReview.Open) R.string.open_app_link else R.string.open_link))
-            },
-            text = {
-                Text(
-                    when (review) {
-                        is LinkReview.OnComputer -> stringResource(R.string.link_on_computer, review.name)
-                        is LinkReview.Open -> address
-                        LinkReview.Invalid -> stringResource(R.string.invalid_link)
-                    }
-                )
-            },
-            confirmButton = {
-                if (review is LinkReview.Open) {
-                    KodosiTextButton(onClick = {
-                        pending = if (launch(context, address)) null else address to LinkReview.Invalid
-                    }) {
-                        Text(stringResource(R.string.open_link))
-                    }
-                } else {
-                    KodosiTextButton(onClick = {
-                        context.copyText(address)
-                        pending = null
-                    }) { Text(stringResource(R.string.copy)) }
+        val opens = review is LinkReview.Open
+        val title = stringResource(if (opens) R.string.open_app_link else R.string.open_link)
+        KodosiDialog(title, { pending = null }, keys = {
+            KodosiTextButton(stringResource(R.string.cancel)) { pending = null }
+            if (opens) {
+                KodosiTextButton(stringResource(R.string.open_link)) {
+                    pending = if (launch(context, address)) null else address to LinkReview.Invalid
                 }
-            },
-            dismissButton = { KodosiTextButton(onClick = { pending = null }) { Text(stringResource(R.string.cancel)) } }
-        )
+            } else {
+                KodosiTextButton(stringResource(R.string.copy)) {
+                    context.copyText(address)
+                    pending = null
+                }
+            }
+        }) {
+            Text(
+                when (review) {
+                    is LinkReview.OnComputer -> stringResource(R.string.link_on_computer, review.name)
+                    is LinkReview.Open -> address
+                    LinkReview.Invalid -> stringResource(R.string.invalid_link)
+                }
+            )
+        }
     }
 }
 

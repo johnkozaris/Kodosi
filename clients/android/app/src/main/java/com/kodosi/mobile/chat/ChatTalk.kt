@@ -3,6 +3,8 @@ package com.kodosi.mobile.chat
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.speech.SpeechRecognizer
 import androidx.compose.runtime.Composable
@@ -21,10 +23,9 @@ import com.kodosi.mobile.sessions.agentLabel
 import com.kodosi.mobile.ui.RuntimePermission
 import com.kodosi.mobile.ui.appPreferences
 import com.kodosi.mobile.ui.rememberRuntimePermission
-import kotlinx.coroutines.delay
 
-private const val TICK_MILLIS = 100L
 private const val PAUSE_MILLIS = 6_000L
+
 private const val IDLE_MILLIS = 30_000L
 
 // A recognizer still holds the last words when someone is done.
@@ -66,6 +67,8 @@ internal class ChatTalk(private val context: Context, private val keep: (String)
     private var lastWord = 0L
     private var patience = START_MILLIS
     private var finishBy: Long? = null
+    private val clock = Handler(Looper.getMainLooper())
+    private val silent = Runnable { finish(if (listening || finishBy != null) null else TalkNote.FAILED) }
     private val hearing = SpeechHearing(context, Heard())
     private var cloud: SonioxHearing? = null
     val usingSoniox: Boolean get() = cloud != null
@@ -81,6 +84,7 @@ internal class ChatTalk(private val context: Context, private val keep: (String)
         lastWord = SystemClock.uptimeMillis()
         lastSound = lastWord
         patience = START_MILLIS
+        awaitMore()
         val speech = context.speechAccount
         val revision = speech.active
         if (revision == null) {
@@ -95,6 +99,7 @@ internal class ChatTalk(private val context: Context, private val keep: (String)
     fun done() {
         if (!listening || finishBy != null) return finish()
         finishBy = SystemClock.uptimeMillis() + LAST_WORDS_MILLIS
+        awaitMore()
         cloud?.flush() ?: hearing.flush()
     }
 
@@ -102,16 +107,11 @@ internal class ChatTalk(private val context: Context, private val keep: (String)
 
     fun cancel() = finish(keepWords = false)
 
-    fun tick() {
-        if (!on) return
-        val now = SystemClock.uptimeMillis()
-        if (cloud == null) hearing.tick(now)
-        if (!on) return
-        if (finishBy?.let { now >= it } == true) return finish()
-        val paused = !words.isEmpty && now - lastSound >= PAUSE_MILLIS
-        if (paused || now - lastWord >= patience) {
-            finish(if (listening) null else TalkNote.FAILED)
-        }
+    /** Ends the talk when nothing more comes. */
+    private fun awaitMore() {
+        clock.removeCallbacks(silent)
+        val pause = if (words.isEmpty) Long.MAX_VALUE else lastSound + PAUSE_MILLIS
+        clock.postAtTime(silent, minOf(finishBy ?: Long.MAX_VALUE, pause, lastWord + patience))
     }
 
     private fun heard(next: HeardWords) {
@@ -121,10 +121,12 @@ internal class ChatTalk(private val context: Context, private val keep: (String)
             lastSound = lastWord
         }
         words = next
+        awaitMore()
     }
 
     private fun finish(why: TalkNote? = null, keepWords: Boolean = true) {
         if (!on) return
+        clock.removeCallbacks(silent)
         on = false
         listening = false
         finishBy = null
@@ -144,13 +146,16 @@ internal class ChatTalk(private val context: Context, private val keep: (String)
             if (!listens) return
             lastWord = SystemClock.uptimeMillis()
             patience = IDLE_MILLIS
+            awaitMore()
         }
 
         override fun level(rmsdB: Float) {
             if (!on) return
             level = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
             val now = SystemClock.uptimeMillis()
-            if (voice.hears(rmsdB.fullScaleDecibels(), now)) lastSound = now
+            if (!voice.hears(rmsdB.fullScaleDecibels(), now)) return
+            lastSound = now
+            awaitMore()
         }
 
         override fun quiet() {
@@ -193,12 +198,6 @@ internal fun rememberChatTalk(chat: SessionChat, session: RuntimeSession, view: 
     LaunchedEffect(talk, talk.on) { if (talk.on) chat.watch() }
     val writable = view.canCompose
     SideEffect(talk, writable) { if (!writable) talk.end() }
-    LaunchedEffect(talk, talk.on) {
-        while (talk.on) {
-            delay(TICK_MILLIS)
-            talk.tick()
-        }
-    }
     return talk
 }
 
@@ -207,13 +206,82 @@ internal class TalkStart(val microphone: RuntimePermission, private val run: () 
 }
 
 @Composable
-internal fun rememberTalkStart(permitted: () -> Boolean, denied: () -> Unit, start: () -> Unit): TalkStart {
+internal fun rememberTalkStart(denied: () -> Unit, start: () -> Unit): TalkStart {
     val context = LocalContext.current
     val preferences = remember(context) { appPreferences(context) }
-    val microphone = rememberRuntimePermission(Manifest.permission.RECORD_AUDIO, preferences) { granted ->
-        if (granted) start() else denied()
-    }
+    val microphone = rememberRuntimePermission(Manifest.permission.RECORD_AUDIO, preferences)
     return TalkStart(microphone) {
-        if (permitted() || microphone.granted) start() else microphone.request()
+        microphone.request { granted -> if (granted) start() else denied() }
+    }
+}
+
+internal data class HeardWords(val settled: String = "", val tentative: String = "") {
+    val message: String get() = joinedWords(settled, tentative)
+
+    val isEmpty: Boolean get() = message.isBlank()
+
+    val spoken: String get() = spokenOf(message)
+
+    fun hearing(words: String): HeardWords = copy(tentative = opening(words))
+
+    fun settling(words: String, requireFinal: Boolean = false): HeardWords {
+        val heard = opening(words).takeIf { spokenOf(it).isNotEmpty() } ?: if (requireFinal) "" else tentative
+        return copy(settled = joinedWords(settled, heard), tentative = "")
+    }
+
+    private fun opening(words: String): String {
+        val trimmed = words.trim()
+        if (settled.isNotEmpty()) return trimmed
+        return trimmed.trimStart { it.isWhitespace() || it.code.isClosingPunctuation() }
+    }
+}
+
+private fun spokenOf(words: String): String = buildString {
+    words.lowercase().codePoints().forEach { if (Character.isLetterOrDigit(it)) appendCodePoint(it) }
+}
+
+internal fun joinedWords(before: String, after: String): String {
+    if (before.isEmpty()) return after
+    if (after.isEmpty()) return before
+    val last = before.codePointBefore(before.length)
+    val first = after.codePointAt(0)
+    val close = Character.isWhitespace(last) || Character.isWhitespace(first) || first.isClosingPunctuation() ||
+        last.writesWithoutSpaces() || first.writesWithoutSpaces()
+    return if (close) before + after else "$before $after"
+}
+
+private fun Int.writesWithoutSpaces(): Boolean = this in 0x3000..0x30FF || this in 0x31F0..0x31FF ||
+    this in 0x3400..0x4DBF || this in 0x4E00..0x9FFF || this in 0xF900..0xFAFF || this in 0xFF00..0xFFEF ||
+    this in 0x20000..0x2FA1F
+
+private fun Int.isClosingPunctuation(): Boolean = when (Character.getType(this).toByte()) {
+    Character.CONNECTOR_PUNCTUATION, Character.DASH_PUNCTUATION, Character.END_PUNCTUATION,
+    Character.FINAL_QUOTE_PUNCTUATION -> true
+
+    Character.OTHER_PUNCTUATION -> this != '¿'.code && this != '¡'.code
+
+    else -> false
+}
+
+internal class TalkVoice {
+    private var floor: Double? = null
+    private var lastSound: Long? = null
+
+    fun hears(decibels: Double, atMillis: Long): Boolean {
+        val elapsed = lastSound?.let { (atMillis - it) / 1000.0 } ?: 0.0
+        lastSound = atMillis
+        val steady = floor
+        if (steady == null) {
+            floor = decibels
+            return false
+        }
+        floor = minOf(decibels, steady + RISE * elapsed)
+        return decibels > maxOf(steady, QUIETEST) + MARGIN
+    }
+
+    private companion object {
+        const val RISE = 3.0
+        const val MARGIN = 12.0
+        const val QUIETEST = -60.0
     }
 }
