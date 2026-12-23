@@ -32,13 +32,6 @@ public struct ChatDraft: Decodable, Sendable {
     let draft: MessageWords
 }
 
-/// What a person wrote for a message. Literal words are no command, although they begin with a slash.
-struct MessageWords: Decodable, Equatable {
-    var text = ""
-    @OrEmpty var literal = false
-    var quote: String?
-}
-
 public struct ChatSnapshot: Decodable, Equatable, Sendable {
     public let destination: String
     public let revision: UInt64

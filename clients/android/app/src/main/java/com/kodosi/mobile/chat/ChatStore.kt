@@ -9,6 +9,7 @@ import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.runtime.Words
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.runtime.string
+import com.kodosi.mobile.sessions.RuntimeSession
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.sync.Semaphore
@@ -30,7 +31,7 @@ class ChatStore(
 
     internal val unavailable get() = words.unavailable
 
-    fun chat(session: String): SessionChat = chats.getOrPut(session) { SessionChat(this, session, scope) }
+    fun chat(session: String): SessionChat = chats.getOrPut(session) { SessionChat(this, session, scope, commands) }
 
     /** Forgets the chats of sessions that are no longer listed. */
     fun keep(sessions: Set<String>) {
@@ -48,52 +49,39 @@ class ChatStore(
         chats.values.forEach(SessionChat::releaseIdleHistory)
     }
 
-    internal fun saveDraft(session: String, key: String, text: String, literal: Boolean) {
-        commands.send(
-            "chat.saveDraft",
-            fields("sessionId" to session, "key" to key, "draft" to fields("text" to text, "literal" to literal))
-        )
-    }
-
-    internal fun acknowledgeDraft(session: String, key: String, text: String, literal: Boolean) {
-        commands.send(
-            "chat.saveDraft",
+    /** [conversation] names whose unsent words these are. */
+    internal suspend fun sendMessage(
+        pipe: String,
+        destination: String,
+        conversation: String?,
+        message: MessageWords,
+        pictures: List<File>,
+        files: List<File>
+    ) {
+        commands.request(
+            "chat.send",
             fields(
-                "sessionId" to session,
-                "key" to key,
-                "draft" to fields("text" to ""),
-                "expected" to fields("text" to text, "literal" to literal)
+                "pipe" to pipe,
+                "destination" to destination,
+                "conversation" to conversation,
+                "draft" to message.json,
+                "pictures" to pictures.map(File::getAbsolutePath),
+                "files" to files.map(File::getAbsolutePath)
             )
         )
     }
 
-    internal fun appendDraft(session: String, key: String, words: String) {
-        commands.send("chat.appendDraft", fields("sessionId" to session, "key" to key, "text" to words))
-    }
-
-    suspend fun sendMessage(
-        pipe: String,
-        destination: String,
-        id: String,
-        text: String,
-        pictures: List<File>,
-        files: List<File>,
-        promptFor: Pair<String, String>? = null,
-        literal: Boolean = false
-    ) {
-        val payload = buildList<Pair<String, Any?>> {
-            add("pipe" to pipe)
-            add("destination" to destination)
-            add("messageId" to id)
-            add("text" to text)
-            add("pictures" to pictures.map(File::getAbsolutePath))
-            add("files" to files.map(File::getAbsolutePath))
-            if (literal) add("literal" to true)
-            if (promptFor != null) {
-                add("promptFor" to fields("agent" to promptFor.first, "incarnationId" to promptFor.second))
-            }
-        }
-        commands.request("chat.send", fields(*payload.toTypedArray()))
+    /** Gives these words to this agent, in this run of the session and nowhere else. */
+    suspend fun prompt(session: RuntimeSession, words: String) {
+        commands.request(
+            "chat.prompt",
+            fields(
+                "sessionId" to session.id,
+                "incarnationId" to session.incarnationId,
+                "agent" to session.agent.name.lowercase(),
+                "text" to words
+            )
+        )
     }
 
     suspend fun picture(pipe: String, name: String, small: Boolean): File = pictureRequests.withPermit {

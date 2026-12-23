@@ -140,7 +140,7 @@ struct DosiComposer: View {
                     .accessibilityIdentifier("dosi.stop")
                     .transition(AnyTransition.pop)
             } else if typed || !deps.dosiDictation.available || !deps.canAskDosi {
-                SendKey(enabled: canSend, action: send)
+                SendKey(enabled: canSend, working: deps.dosi.sending, action: send)
                     .tip("Send").accessibilityLabel(Text("Send")).accessibilityIdentifier("dosi.send")
                     .transition(AnyTransition.pop)
             }

@@ -2,8 +2,8 @@ import Foundation
 import KodosiBridge
 import Observation
 
-/// A session that the person is about to start: its computer, folder, project, agent and first words. The words stay
-/// with the computer that they were written for, and a late answer never takes a newer draft.
+/// A session that the person is about to start: its computer, folder, project, agent and first words.
+/// A late answer never takes a newer draft.
 @MainActor
 @Observable
 public final class NewSession: Identifiable {
@@ -24,7 +24,6 @@ public final class NewSession: Identifiable {
         /// Nil until the person chose a computer, or wrote something for the one that they saw.
         var place: Place?
         var folders: [Place: String] = [:]
-        var prompt = ""
         var command = ""
     }
 
@@ -81,10 +80,10 @@ public final class NewSession: Identifiable {
     }
 
     public var prompt: String {
-        get { draft.prompt }
+        get { app.firstWords.text }
         set {
             stay()
-            draft.prompt = newValue
+            app.firstWords.text = newValue
         }
     }
 
@@ -136,7 +135,7 @@ public final class NewSession: Identifiable {
 
     /// Lets a computer go that is away and has nothing written for it.
     public func settle() {
-        if !available, let place, draft.prompt.isEmpty, draft.command.isEmpty, draft.folders[place] == nil { draft.place = nil }
+        if !available, let place, prompt.isEmpty, draft.command.isEmpty, draft.folders[place] == nil { draft.place = nil }
     }
 
     /// The person left, with their words kept. A session that starts later shows in the list only.
@@ -154,9 +153,9 @@ public final class NewSession: Identifiable {
     /// Starts the session. The answer is nil when it did not start, or when the person did something else meanwhile.
     public func start() async -> String? {
         guard ready, let place else { return nil }
-        let (launcher, agent, sent) = (launcher, agent, draft)
+        let (launcher, agent, sent, first) = (launcher, agent, draft, prompt)
         let choice = launcher.choice
-        let words = (agent == nil ? sent.command : sent.prompt).trimmingCharacters(in: .whitespacesAndNewlines)
+        let words = (agent == nil ? sent.command : first).trimmingCharacters(in: .whitespacesAndNewlines)
         let written = words.isEmpty || chatOnly ? nil : words
         var start = agent.flatMap { LaunchPlan(launcher: launcher, agent: $0.agent).start }
         if chatOnly { start?["chat"] = true }
@@ -169,10 +168,12 @@ public final class NewSession: Identifiable {
                 directory: folder, computer: place.computer, projectId: project,
                 command: agent == nil ? written : start == nil ? agent?.install : nil, agent: start, prompt: start == nil ? nil : written,
             ))
-            guard draft == sent, launcher.choice == choice else { return nil }
+            let changed = draft != sent || prompt != first || launcher.choice != choice
             // An agent that is only being installed has not had the words.
-            if start != nil { draft.prompt = "" } else if agent == nil { draft.command = "" }
-            if start != nil || agent == nil, draft.prompt.isEmpty, draft.command.isEmpty { draft = Draft() }
+            if start != nil { app.firstWords.sent(first) }
+            guard !changed else { return nil }
+            if agent == nil { draft.command = "" }
+            if start != nil || agent == nil, prompt.isEmpty, draft.command.isEmpty { draft = Draft() }
             guard launch == attempt else { return nil }
             project = nil
             return started

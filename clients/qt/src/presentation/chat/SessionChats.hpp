@@ -30,13 +30,14 @@ public:
     Q_INVOKABLE quint32 copyPicture(const QString& sessionId, const QString& name);
     Q_INVOKABLE void cancelPictureCopy(quint32 request);
     Q_INVOKABLE void savePicture(const QString& sessionId, const QString& name);
-    Q_INVOKABLE void sendAlone(const QString& request, const QString& sessionId, const QString& incarnation, const QString& agent,
+    /// Gives these words to this agent, in this run of the session and nowhere else. The request names the answer.
+    Q_INVOKABLE void prompt(const QString& request, const QString& sessionId, const QString& incarnation, const QString& agent,
         const QString& words);
 
 signals:
     void pictureCopied(quint32 request);
     void copyReady(const QString& name, const QByteArray& content);
-    void aloneSent(const QString& request, bool sent);
+    void prompted(const QString& request, bool arrived);
 
 private:
     [[nodiscard]] SessionChat* byPipe(const QString& pipe) const;

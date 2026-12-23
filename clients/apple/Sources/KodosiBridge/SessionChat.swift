@@ -46,7 +46,10 @@ public final class SessionChat {
     public private(set) var linked = false
     public private(set) var failure: String?
     private var replies: [Reply] = []
-    private let unsent = UnsentMessage()
+    private let unsent: UnsentWords
+    /// What the engine kept. It comes just before the conversation that it belongs to.
+    @ObservationIgnored private var kept: ChatDraft?
+    public private(set) var attachments = DraftAttachments()
 
     private var reply: Reply? {
         replies.first { $0.state != .sent }
@@ -62,7 +65,7 @@ public final class SessionChat {
             if let reply, reply.ask.body != .terminal {
                 reply.text = newValue
             } else {
-                unsent.edit(MessageWords(text: newValue, quote: quote))
+                unsent.text = newValue
             }
         }
     }
@@ -76,7 +79,6 @@ public final class SessionChat {
         set { unsent.edit(MessageWords(text: unsent.words.text, literal: literalDraft, quote: newValue)) }
     }
 
-    public var attachments: DraftAttachments { unsent.attachments }
     private var sendingAttachments: DraftAttachments?
     public var sending: Bool { sendingAttachments != nil }
 
@@ -90,15 +92,10 @@ public final class SessionChat {
     @ObservationIgnored private var revision: UInt64 = 0
     let pictureLoads = ChatPictureLoads()
 
-    init(store: ChatStore, session: String) {
+    init(store: ChatStore, session: String, commands: CommandSink) {
         self.store = store
         self.session = session
-        unsent.save = { [weak self] words, key, expected in
-            guard let self else { return }
-            self.store?.draftCommands(for: self)?.send("chat.saveDraft", [
-                "sessionId": .string(session), "key": .string(key), "draft": words.json, "expected": expected?.json,
-            ])
-        }
+        unsent = UnsentWords(commands: commands)
     }
 
     public var items: [ChatItem] { transcript.items }
@@ -150,8 +147,12 @@ public final class SessionChat {
         return ChatTarget(chat: ObjectIdentifier(self), destination: destination, draftKey: facts.draftKey, question: question)
     }
 
+    private func place(of conversation: String?) -> DraftPlace? {
+        conversation.map { .chat(session: session, conversation: $0) }
+    }
+
     private func sameDraft(as target: ChatTarget) -> Bool {
-        if let key = target.draftKey { return key == unsent.key }
+        if let place = place(of: target.draftKey) { return place == unsent.place }
         return target.destination == destination
     }
 
@@ -206,9 +207,15 @@ public final class SessionChat {
         closeLink()
         loaded = false
         clearHistory()
-        unsent.replaceAttachments()
+        unsent.forget()
+        replaceAttachments()
         replies = []
         queued = []
+    }
+
+    private func replaceAttachments() {
+        attachments.discard()
+        attachments = DraftAttachments()
     }
 
     func releaseIdleHistory() {
@@ -278,12 +285,9 @@ public final class SessionChat {
         }
         guard !text.isEmpty || quote != nil || !attachments.isEmpty, attachments.preparing == 0,
               let link else { return false }
-        let words = [quote?.quoted, text].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: "\n\n")
-        let submitted = unsent.words
+        let message = unsent.words
         let sentPictures = attachments.pictures
         let sentFiles = attachments.files
-        let messageId = unsent.id(with: sentPictures.map(\.id) + sentFiles.map(\.id))
-        let literal = literalDraft && words.hasPrefix("/")
         sendingAttachments = attachments
         attachments.holdForSend()
         attach()
@@ -295,40 +299,16 @@ public final class SessionChat {
                 detach()
             }
             do {
-                try await link.sendMessage(messageId, words, destination: target.destination, pictures: sentPictures.map(\.data),
-                                           files: sentFiles.map(\.url), literal: literal)
+                try await link.sendMessage(message, to: target.destination, of: target.draftKey,
+                                           pictures: sentPictures.map(\.data), files: sentFiles.map(\.url))
                 attachments.sent(sentPictures, sentFiles)
-                if attachments === self.attachments, sameDraft(as: target) {
-                    unsent.sent(submitted)
-                } else {
-                    unsent.forget(submitted, of: target.draftKey)
-                }
+                // A chat that has not named its conversation yet can begin anew, and the box still shows this message.
+                if sameDraft(as: target) || (target.draftKey == nil && unsent.place == nil) { unsent.sent(message) }
             } catch {
-                if case RuntimeError.notSent = error { unsent.notSent() }
                 attachments.refusal = .said(error.localizedDescription)
             }
         }
         return true
-    }
-
-    public func sendStandalone(
-        _ words: String,
-        promptFor: (agent: String, incarnation: String),
-    ) async -> Bool {
-        let text = words.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return false }
-        attach()
-        defer { detach() }
-        if link != nil, !linked || facts.agent == nil {
-            await waitUntil(atMost: .seconds(8)) { self.failure != nil || (self.linked && self.facts.agent != nil) }
-        }
-        guard !Task.isCancelled, facts.agent == promptFor.agent, let destination = messageDestination, let link else { return false }
-        do {
-            try await link.sendMessage(UUIDv7.generate(), text, destination: destination, pictures: [], files: [], promptFor: promptFor)
-            return true
-        } catch {
-            return false
-        }
     }
 
     public func sendShared(
@@ -343,8 +323,8 @@ public final class SessionChat {
             sendingAttachments = nil
             detach()
         }
-        try await link.sendMessage(UUIDv7.generate(), text, destination: expected, pictures: attachments.pictures.map(\.data),
-                                   files: attachments.files.map(\.url), literal: true)
+        try await link.sendMessage(MessageWords(text: text, literal: true), to: expected, of: nil,
+                                   pictures: attachments.pictures.map(\.data), files: attachments.files.map(\.url))
         {
             destination == expected && canWriteMessage && stillCurrent()
         }
@@ -352,18 +332,18 @@ public final class SessionChat {
 
     public func write(_ words: String, focus: Bool = true) {
         guard !words.isEmpty else { return }
-        unsent.edit(unsent.words.appending(words))
+        unsent.append(words)
         if focus, question == nil { drafted += 1 }
     }
 
     public func keepDictation(_ words: String, for target: ChatTarget) {
-        guard !words.isEmpty, target.chat == ObjectIdentifier(self), let commands = store?.draftCommands(for: self) else { return }
+        guard !words.isEmpty, target.chat == ObjectIdentifier(self), store != nil else { return }
         if target.question != nil, target == replyTarget {
             draft = TalkWords.joined(draft, words)
+        } else if let place = place(of: target.draftKey) {
+            unsent.append(words, at: place)
         } else if sameDraft(as: target) {
-            write(words, focus: false)
-        } else if let key = target.draftKey {
-            commands.send("chat.appendDraft", ["sessionId": .string(session), "key": .string(key), "text": .string(words)])
+            unsent.append(words)
         }
     }
 
@@ -445,7 +425,7 @@ public final class SessionChat {
             linked = true
             failure = nil
         case let .draft(draft):
-            unsent.kept = draft
+            kept = draft
         case let .answerRejected(id):
             guard !awaitsSnapshot, let reply = replies.first(where: { $0.ask.id == id }), reply.state == .sent else { return }
             reply.state = .unconfirmed
@@ -472,14 +452,23 @@ public final class SessionChat {
         guard destination != next else { return }
         // A provider can rebuild the same conversation. Retire questions against the old draft
         // before following the new key. Never transfer a decision to a replacement question.
-        if unsent.key != nil {
+        if unsent.place != nil {
             updateQuestions([])
         } else {
             replies.removeAll()
-            if !destination.isEmpty { unsent.replaceAttachments() }
+            if !destination.isEmpty { replaceAttachments() }
         }
         destination = next
         transcript.clear()
+    }
+
+    private func follow(_ conversation: String?) {
+        let next = place(of: conversation)
+        guard next != unsent.place else { return }
+        if unsent.place != nil { replaceAttachments() }
+        let words = kept?.key == conversation ? kept?.draft : nil
+        kept = nil
+        unsent.move(to: next, kept: words ?? MessageWords())
     }
 
     private func updateQuestions(_ next: [ChatAsk], snapshot: Bool = false) {
@@ -495,7 +484,7 @@ public final class SessionChat {
 
     private func show(_ snapshot: ChatSnapshot) {
         changeDestination(snapshot.destination)
-        unsent.follow(snapshot.facts.draftKey)
+        follow(snapshot.facts.draftKey)
         updateQuestions(snapshot.asks, snapshot: true)
         revision = snapshot.revision
         put(\.loaded, true)
@@ -537,7 +526,7 @@ public final class SessionChat {
         case let .peers(peers):
             put(\.peers, peers)
         case let .facts(facts):
-            unsent.follow(facts.draftKey)
+            follow(facts.draftKey)
             put(\.facts, facts)
         case let .state(state, now):
             put(\.state, state)
@@ -559,12 +548,5 @@ public final class SessionChat {
     private func renew() {
         closeLink()
         reopenIfNeeded()
-    }
-}
-
-public extension String {
-    /// The words as a quote in a message.
-    var quoted: String {
-        components(separatedBy: .newlines).map { "> " + $0 }.joined(separator: "\n")
     }
 }

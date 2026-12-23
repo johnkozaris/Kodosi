@@ -141,7 +141,7 @@ EditorWebView {
                 return;
             }
             if (now) {
-                Models.Chats.sendAlone(request, session.id, session.incarnationId, session.program, words);
+                Models.Chats.prompt(request, session.id, session.incarnationId, session.program, words);
                 return;
             }
             const chat = Models.Chats.chat(session.id);
@@ -206,8 +206,8 @@ EditorWebView {
         target: Models.Notes
     }
     Connections {
-        function onAloneSent(request: string, sent: bool) {
-            bridge.sendAnswered(request, sent);
+        function onPrompted(request: string, arrived: bool) {
+            bridge.sendAnswered(request, arrived);
         }
 
         target: Models.Chats

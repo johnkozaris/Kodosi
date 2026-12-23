@@ -17,7 +17,6 @@ pub enum Frame<Snapshot, Update> {
     #[serde(rename_all = "camelCase")]
     Sent {
         id: String,
-        destination: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         refusal: Option<crate::text::Text>,
     },

@@ -1,5 +1,6 @@
 //! The chat of a session. Its contract with the apps stands here, and the host's side in `host`.
 
+mod draft;
 mod facts;
 mod frames;
 #[cfg(feature = "host")]
@@ -9,6 +10,7 @@ mod questions;
 mod steps;
 mod transcript;
 
+pub use draft::{DraftAction, joined};
 pub use facts::*;
 pub use frames::*;
 #[cfg(feature = "host")]

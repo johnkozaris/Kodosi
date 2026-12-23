@@ -1,5 +1,7 @@
 #include "presentation/LaunchDraft.hpp"
 
+using namespace Qt::StringLiterals;
+
 namespace kodosi {
 
 void LaunchDraft::selectComputer(const QString& computer)
@@ -17,33 +19,55 @@ void LaunchDraft::setFolder(const QString& computer, const QString& path)
     emit changed();
 }
 
+LaunchDraft::LaunchDraft(CommandSink& runtime)
+    : m_prompt(runtime)
+{
+    connect(&m_prompt, &UnsentWords::changed, this, &LaunchDraft::changed);
+}
+
+LaunchDraft::Words LaunchDraft::words() const
+{
+    auto words = m_words;
+    words.prompt = m_prompt.text();
+    return words;
+}
+
+void LaunchDraft::open()
+{
+    m_prompt.open({ { u"in"_s, u"launcher"_s } });
+}
+
 void LaunchDraft::edit(bool command, const QString& text, const QString& computer, const QString& directory)
 {
-    auto& words = command ? m_words.command : m_words.prompt;
-    if (words == text)
+    if ((command ? m_words.command : m_prompt.text()) == text)
         return;
-    words = text;
+    if (command)
+        m_words.command = text;
+    else
+        m_prompt.setText(text);
     // The default folder and the preferred computer can both change while the person is typing.
     setFolder(computer, directory);
 }
 
 bool LaunchDraft::finish(const Words& sent, Input input)
 {
-    if (m_words != sent)
+    const bool changed = words() != sent;
+    if (input == Input::Prompt)
+        m_prompt.sent({ .text = sent.prompt });
+    if (changed)
         return false;
     if (input == Input::Command)
         m_words.command.clear();
-    if (input == Input::Prompt)
-        m_words.prompt.clear();
-    if (m_words.command.isEmpty() && m_words.prompt.isEmpty())
+    if (m_words.command.isEmpty() && prompt().isEmpty())
         m_words = {};
-    emit changed();
+    emit this->changed();
     return true;
 }
 
 void LaunchDraft::clear()
 {
     m_words = {};
+    m_prompt.forget();
     emit changed();
 }
 

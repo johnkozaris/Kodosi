@@ -209,17 +209,8 @@ impl Delivery {
 
         let pipe = self.pipe;
         let facts = match serde_json::from_slice::<Frame<Snapshot, Update>>(&frame) {
-            Ok(Frame::Sent {
-                id,
-                destination,
-                refusal,
-            }) => {
-                let sent = SessionChange::ChatSent {
-                    pipe,
-                    id,
-                    destination,
-                    refusal,
-                };
+            Ok(Frame::Sent { id, refusal }) => {
+                let sent = SessionChange::ChatSent { pipe, id, refusal };
                 return self.ended.send(sent).await.is_ok();
             }
             Ok(Frame::Picture(part)) => {

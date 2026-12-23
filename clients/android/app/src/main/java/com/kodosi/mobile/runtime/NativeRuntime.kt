@@ -45,6 +45,12 @@ internal object NativeRuntime {
      */
     @JvmStatic external fun canvasQuestion(key: ByteArray, address: ByteArray, words: ByteArray): ByteArray?
 
+    /** What a person has not sent yet, after one action on it. */
+    @JvmStatic external fun draftStep(draft: ByteArray, action: ByteArray): ByteArray?
+
+    /** Two pieces of text as one, with a space between them where their writing has one. */
+    @JvmStatic external fun joinedWords(before: ByteArray, after: ByteArray): ByteArray?
+
     @JvmStatic external fun prose(text: ByteArray, folder: ByteArray, shown: ByteArray): ByteArray?
 
     @JvmStatic external fun proseWritten(text: ByteArray, folder: ByteArray, shown: ByteArray, drawn: Int): ByteArray?
@@ -104,7 +110,7 @@ internal object Limits {
 }
 
 object Ffi {
-    const val ABI_VERSION = 19
+    const val ABI_VERSION = 20
     const val PROTOCOL_VERSION = 162
     const val OK = 0
     const val RUNTIME_STOPPED = 5

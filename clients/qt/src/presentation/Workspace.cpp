@@ -89,6 +89,8 @@ void Workspace::forgetAccount()
     m_sessionActions.reset();
     m_desktop.switchAccount(now.userId);
     m_sessions.reset();
+    if (m_told)
+        m_sessionActions.draft()->open();
     if (!now.userId.isEmpty())
         clearError();
 }
@@ -98,6 +100,7 @@ void Workspace::welcome(const QJsonObject& event)
     m_commands.forget(this, "session.restore"_L1);
     m_told.emplace();
     m_sharing.reset();
+    m_sessionActions.draft()->open();
     reportLook();
     reportVisible();
     emit hostReady(event["awaySeconds"_L1].toInt());

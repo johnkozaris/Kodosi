@@ -81,13 +81,7 @@ struct NotesHostView: View {
         if targetId == NotesTarget.dosi {
             guard model.dosiConnected, let computer = model.dosiComputer else { return false }
             if immediate {
-                do {
-                    try await model.dosi.send(text, context: DosiContext(), to: computer)
-                    return true
-                } catch {
-                    model.commands.report(error)
-                    return false
-                }
+                return await sends { try await model.dosi.send(text, context: DosiContext(), to: computer) }
             }
             if let picture, !model.dosi.attachments.add(picture) { return false }
             model.dosi.ask(about: text)
@@ -100,10 +94,10 @@ struct NotesHostView: View {
         guard let session = NotesTarget.session(for: targetId, in: model.sessions.entries, startedChat: startedChat),
               session.canControl || !immediate
         else { return false }
-        let chat = model.sessions.chats.chat(session.id)
         if immediate {
-            return await chat.sendStandalone(text, promptFor: (session.agent.rawValue, session.incarnationId))
+            return await sends { try await model.chats.prompt(text, for: session.agent.rawValue, in: session) }
         }
+        let chat = model.chats.chat(session.id)
         if let picture, !chat.attachments.add(picture) { return false }
         chat.write(text)
         if inSheet {
@@ -111,5 +105,15 @@ struct NotesHostView: View {
         }
         model.shareRoute = .session(session.id)
         return true
+    }
+
+    private func sends(_ work: () async throws -> Void) async -> Bool {
+        do {
+            try await work()
+            return true
+        } catch {
+            model.commands.report(error)
+            return false
+        }
     }
 }

@@ -14,8 +14,10 @@ import com.kodosi.mobile.canvas.DocumentPages
 import com.kodosi.mobile.canvas.StreamingWifi
 import com.kodosi.mobile.canvas.VideoPipes
 import com.kodosi.mobile.chat.ChatStore
+import com.kodosi.mobile.chat.DraftPlace
 import com.kodosi.mobile.chat.MessageReader
 import com.kodosi.mobile.chat.SpeechAccount
+import com.kodosi.mobile.chat.UnsentWords
 import com.kodosi.mobile.dosi.DosiStore
 import com.kodosi.mobile.dosi.DosiTalk
 import com.kodosi.mobile.dosi.DosiTalkService
@@ -119,6 +121,9 @@ class AppModel(
     internal val documents = DocumentPages(application, links, scope, ::notify)
     internal val notes = NotesPages(application, commands, scope)
     internal val shares = IncomingShares(this, application, scope)
+
+    /** What the person wrote for a session that they have not started. */
+    internal val firstWords = UnsentWords(commands, scope)
     private val launchers = mutableMapOf<String, Launcher>()
 
     /** What a person opened from outside the app. It waits here until the app can show it. */
@@ -329,6 +334,7 @@ class AppModel(
             if (event.type == "system.ready") account.forgetSignIn()
             resetStores(event.accountUserId, restoring)
             commands.setAccount(event.accountUserId, event.accountEpoch)
+            firstWords.open(DraftPlace.launcher)
         }
         return event.accountEpoch == commands.accountEpoch && event.accountUserId == commands.accountUserId
     }
@@ -362,6 +368,7 @@ class AppModel(
         people.reset()
         sharing.reset()
         dosi.reset()
+        firstWords.forget()
         MessageReader.stop()
         documents.reset()
         canvas.reset()

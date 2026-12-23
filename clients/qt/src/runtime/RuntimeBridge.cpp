@@ -11,7 +11,7 @@
 
 using namespace Qt::StringLiterals;
 
-static_assert(KODOSI_FFI_ABI_VERSION == 19, "KodosiQT requires FFI ABI 19");
+static_assert(KODOSI_FFI_ABI_VERSION == 20, "KodosiQT requires FFI ABI 20");
 
 namespace kodosi {
 namespace {

@@ -206,31 +206,36 @@ private slots:
         Fixture f;
         auto& projects = f.workspace.projects();
         const auto project = test::id(11);
-        const auto message = u"message"_s;
-        const auto post = [&](const QString& text) {
-            projects.setPresentation(message, text);
-            projects.act({ { u"type"_s, u"post"_s }, { u"text"_s, text.trimmed() } });
-            return f.commands.values.last();
-        };
         projects.open(project);
+        auto& message = *projects.message();
+        const auto kept = [&] { return f.commands.last(u"draft.save"_s)["draft"_L1]["text"_L1].toString(); };
+        const auto post = [&](const QString& text) {
+            message.setText(text);
+            projects.post();
+            return f.commands.last(u"project.act"_s);
+        };
+        f.commands.answer(f.commands.last(u"draft.read"_s), { { u"draft"_s, QJsonObject { { u"text"_s, u"Kept"_s } } } });
+        QCOMPARE(message.text(), u"Kept"_s);
         const auto first = post(u"First"_s);
-        QVERIFY(projects.presentation().value(message).toString().isEmpty());
+        QVERIFY(message.text().isEmpty());
+        QCOMPARE(kept(), u"First"_s);
         QCOMPARE(projects.messages().size(), 1);
-        projects.setPresentation(message, u"Second"_s);
+        message.setText(u"Second"_s);
         const QJsonObject posted { { u"id"_s, first["requestId"_L1] }, { u"position"_s, 1 }, { u"authorId"_s, ana }, { u"text"_s, u"First"_s } };
         f.commands.say(
             u"project.snapshot"_s, { { u"content"_s, QJsonObject { { u"projectId"_s, project }, { u"messages"_s, QJsonArray { posted } } } } });
         f.commands.refuse(first, u"Late"_s);
         QCOMPARE(projects.messages(), QVariantList { posted.toVariantMap() });
-        QCOMPARE(projects.presentation().value(message).toString(), u"Second"_s);
+        QCOMPARE(message.text(), u"Second"_s);
+        QCOMPARE(kept(), u"Second"_s);
 
         post(u"  Third\nline"_s);
-        projects.setPresentation(message, u"Next"_s);
+        message.setText(u"Next"_s);
+        QCOMPARE(kept(), u"  Third\nline"_s);
         f.commands.lose(u"Unknown"_s);
-        QCOMPARE(projects.presentation().value(message).toString(), u"Next"_s);
         QCOMPARE(projects.messages().size(), 1);
-        projects.resolvePost(true);
-        QCOMPARE(projects.presentation().value(message).toString(), u"  Third\nline\nNext"_s);
+        QCOMPARE(message.text(), u"  Third\nline\nNext"_s);
+        QCOMPARE(kept(), message.text());
     }
 
     void whatAProjectHeldGoesWithTheMembershipButNotTheUnsentWords()
@@ -244,7 +249,7 @@ private slots:
             projects.open(id);
         };
         join();
-        projects.setPresentation(u"message"_s, u"Keep me"_s);
+        projects.message()->setText(u"Keep me"_s);
         f.commands.say(u"project.snapshot"_s, { { u"content"_s, content } });
         projects.act({ { u"type"_s, u"read"_s }, { u"before"_s, 9 } });
         const auto read = f.commands.values.last();
@@ -257,7 +262,7 @@ private slots:
         f.commands.answer(read, { { u"content"_s, content } });
         f.commands.answer(repositories, { { u"repositories"_s, QJsonObject { { u"id"_s, id } } } });
         QVERIFY(projects.content().isEmpty() && projects.repositoryChoices().isEmpty());
-        QCOMPARE(projects.presentation().value(u"message"_s).toString(), u"Keep me"_s);
+        QCOMPARE(projects.message()->text(), u"Keep me"_s);
     }
 
     void eachSharingQuestionWaitsForItsOwnAnswer()

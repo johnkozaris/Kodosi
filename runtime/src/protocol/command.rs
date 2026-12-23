@@ -1,6 +1,6 @@
 use super::{
-    AppLifecycle, BrowserCopyScope, ChatDraft, KeepAwake, ListenSide, ListenWord, MeetingAction,
-    MeetingReport, MeetingTarget, Presence, PromptRecipient, PushEnvironment, PushPlatform,
+    AppLifecycle, BrowserCopyScope, ChatDraft, DraftPlace, KeepAwake, ListenSide, ListenWord,
+    MeetingAction, MeetingReport, MeetingTarget, Presence, PushEnvironment, PushPlatform,
     ResizeIdentity, SignInBrowser, StartSize, WakeDetails, area, check, parse_id,
 };
 use crate::agents::{Agent, AgentChoiceChange, AgentStart};
@@ -556,21 +556,30 @@ pub enum Command {
         request_id: String,
         #[check(id)]
         pipe: String,
-        message_id: String,
         #[check(id)]
         destination: String,
-        text: String,
+        /// Whose unsent words these are. They leave the draft when they arrived.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[check]
-        prompt_for: Option<PromptRecipient>,
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        literal: bool,
+        #[check(conversation_key)]
+        conversation: Option<String>,
+        draft: ChatDraft,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         #[check(files)]
         pictures: Vec<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         #[check(files)]
         files: Vec<String>,
+    },
+    /// Gives these words to this agent, in this run of the session and nowhere else.
+    #[serde(rename = "chat.prompt")]
+    ChatPrompt {
+        request_id: String,
+        session_id: String,
+        #[check(id)]
+        incarnation_id: String,
+        agent: Agent,
+        #[check(writing(crate::chat::MOST_MESSAGE))]
+        text: String,
     },
     #[serde(rename = "chat.picture")]
     ChatPicture {
@@ -582,22 +591,24 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         small: bool,
     },
-    #[serde(rename = "chat.saveDraft")]
+    #[serde(rename = "draft.read")]
+    ReadDraft {
+        request_id: String,
+        #[check]
+        place: DraftPlace,
+    },
+    #[serde(rename = "draft.save")]
     SaveDraft {
         request_id: String,
-        session_id: String,
-        #[check(conversation_key)]
-        key: String,
+        #[check]
+        place: DraftPlace,
         draft: ChatDraft,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        expected: Option<ChatDraft>,
     },
-    #[serde(rename = "chat.appendDraft")]
+    #[serde(rename = "draft.append")]
     AppendDraft {
         request_id: String,
-        session_id: String,
-        #[check(conversation_key)]
-        key: String,
+        #[check]
+        place: DraftPlace,
         text: String,
     },
     #[serde(rename = "notes.send")]
@@ -1070,8 +1081,8 @@ impl Command {
     /// Why neither the `kodosi` command nor another device may send this, if so.
     pub(crate) fn only_from_the_app(&self) -> Option<&'static str> {
         Some(match self {
-            Self::SaveDraft { .. } | Self::AppendDraft { .. } => {
-                "Only the app can access chat drafts."
+            Self::ReadDraft { .. } | Self::SaveDraft { .. } | Self::AppendDraft { .. } => {
+                "Only the app can access unsent words."
             }
             Self::SpeechSave { .. }
             | Self::SpeechOpen { .. }

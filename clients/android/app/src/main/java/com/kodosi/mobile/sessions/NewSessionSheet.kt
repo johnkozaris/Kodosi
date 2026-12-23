@@ -106,7 +106,6 @@ private class NewSession(request: NewSessionRequest) {
             emptyMap()
         }
     )
-    val prompt = TextFieldState()
 }
 
 private enum class FolderPage { RECENTS, BROWSE }
@@ -345,9 +344,12 @@ private fun ProgramStep(
             onClick = {
                 focus.clearFocus()
                 work.start {
-                    launcher.start(agent, folder, draft.prompt.text.toString(), draft.project, draft.chatOnly)?.let {
+                    val first = model.firstWords.now().takeIf { agent != null && !draft.chatOnly }
+                    val session = launcher.start(agent, folder, first?.text, draft.project, draft.chatOnly)
+                    if (first != null) model.firstWords.sent(first)
+                    if (session != null) {
                         model.preferences.launched(launcher.computer, folder)
-                        started(it)
+                        started(session)
                     }
                 }
             },
@@ -426,7 +428,7 @@ private fun ProgramStep(
                 val known = sessions.sessions.firstOrNull { it.hostDeviceId == launcher.computer }
                 SpacedRow(12.dp) {
                     val look = shownLook(known?.look ?: TerminalLook.DARK)
-                    FirstPrompt(draft.prompt, !work.busy, look, Modifier.weight(2f))
+                    FirstPrompt(model.firstWords.box, !work.busy, look, Modifier.weight(2f))
                     if (short) start(Modifier.weight(1f))
                 }
             }

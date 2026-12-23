@@ -5,13 +5,9 @@ import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.account.AccountState
 import com.kodosi.mobile.account.Device
 import com.kodosi.mobile.account.SignIn
-import com.kodosi.mobile.chat.MessageDraft
 import com.kodosi.mobile.runtime.SentCommands
 import com.kodosi.mobile.runtime.event
 import com.kodosi.mobile.runtime.string
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -40,18 +36,6 @@ class DosiLifecycleTest {
         assertEquals("Pending", dosi.state.value.snapshot?.asks?.first()?.cancellation)
         show(second, "")
         assertEquals(listOf("b"), dosi.state.value.items.map { it.id })
-    }
-
-    @Test
-    fun wordsTypedDuringASendStayWithoutTheOnesThatWentOut() = runTest {
-        val accepted = CompletableDeferred<Unit>()
-        val draft = MessageDraft(backgroundScope)
-        draft.words.edit { append("Look at this") }
-        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { draft.send { _, _ -> accepted.await() } }
-        draft.words.edit { append(" and compare it") }
-        accepted.complete(Unit)
-        testScheduler.runCurrent()
-        assertEquals("and compare it", draft.words.text.toString())
     }
 
     @Test

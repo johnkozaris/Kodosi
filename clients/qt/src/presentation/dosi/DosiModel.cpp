@@ -63,7 +63,9 @@ DosiModel::DosiModel(CommandSink& commands, SessionCatalogModel& sessions, Canva
     , m_actions(actions)
     , m_instructions(commands, u"instructions"_s)
     , m_memory(commands, u"memory"_s)
+    , m_unsent(commands)
 {
+    connect(&m_unsent, &UnsentWords::changed, this, &DosiModel::draftChanged);
     commands.hear("dosi.snapshot"_L1, this, [this](const QJsonObject& event) { receive(event["dosi"_L1].toObject()); });
     commands.hear("dosi.item"_L1, this, [this](const QJsonObject& event) { upsert(event["item"_L1].toObject()); });
     connect(&sessions, &SessionCatalogModel::dosiCanvasesChanged, this, &DosiModel::canvasChanged);
@@ -248,12 +250,6 @@ DosiModel::Named DosiModel::named(const QString& kind, const QString& reference)
     return found.size() == 1 ? found.first() : Named {};
 }
 
-void DosiModel::setDraft(const QString& draft)
-{
-    if (std::exchange(m_draft, draft) != draft)
-        emit draftChanged();
-}
-
 void DosiModel::addPicked(const QList<QUrl>& files, quint64 version)
 {
     if (version == m_attachments.version() && !files.isEmpty())
@@ -262,7 +258,7 @@ void DosiModel::addPicked(const QList<QUrl>& files, quint64 version)
 
 void DosiModel::ask(const QString& words)
 {
-    const auto written = m_draft.trimmed();
+    const auto written = draft().trimmed();
     setDraft(written.isEmpty() ? words : written + u'\n' + words);
     m_desktop.openDosi();
     emit asked();
@@ -286,15 +282,14 @@ QJsonObject DosiModel::context() const
 
 void DosiModel::send(const QString& words)
 {
-    const bool draft = words.isEmpty();
-    const auto written = draft ? m_draft : words;
-    const auto said = written.trimmed();
-    if (state() == "unavailable"_L1 || (said.isEmpty() && (!draft || m_attachments.empty())))
+    const bool own = words.isEmpty();
+    const auto said = (own ? draft() : words).trimmed();
+    if (state() == "unavailable"_L1 || (said.isEmpty() && (!own || m_attachments.empty())))
         return;
     QJsonObject message { { u"text"_s, said } };
     if (const auto where = context(); !where.isEmpty())
         message.insert("context"_L1, where);
-    if (!draft) {
+    if (!own) {
         m_commands.perform("dosi.send"_L1, message);
         return;
     }
@@ -306,15 +301,10 @@ void DosiModel::send(const QString& words)
     if (!attached.files.isEmpty())
         message.insert("files"_L1, QJsonArray::fromStringList(attached.files));
     m_attachments.beginSend();
-    m_commands.ask("dosi.send"_L1, message, this, [this, written](const CommandSink::Answer& answer) {
+    m_commands.ask("dosi.send"_L1, message, this, [this, written = m_unsent.words()](const CommandSink::Answer& answer) {
         m_attachments.endSend(answer.has_value());
-        // The words stay in the box until they are received. What someone typed meanwhile stays after that.
-        if (answer && m_draft.startsWith(written)) {
-            auto start = written.size();
-            while (start < m_draft.size() && m_draft.at(start).isSpace())
-                ++start;
-            m_draft = m_draft.sliced(start);
-        }
+        if (answer)
+            m_unsent.sent(written);
         emit draftChanged();
         if (!answer)
             m_commands.report(answer.error());
@@ -434,6 +424,7 @@ void DosiModel::receive(const QJsonObject& snapshot)
     const bool moved = m_snapshot.value("last"_L1) != snapshot["last"_L1];
     m_snapshot = snapshot;
     m_snapshot.remove("items"_L1);
+    m_unsent.open({ { u"in"_s, u"dosi"_s } });
     m_memory.setProblem(text(snapshot, "memoryProblem"));
     m_instructions.setProblem(text(snapshot, "instructionsProblem"));
     if (moved)
@@ -512,7 +503,7 @@ void DosiModel::refreshSeen()
 void DosiModel::reset()
 {
     m_attachments.clear();
-    m_draft.clear();
+    m_unsent.forget();
     m_snapshot = {};
     m_items.clear();
     showRows({});

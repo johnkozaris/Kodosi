@@ -24,13 +24,8 @@ impl Runtime {
                 attempt,
                 carried,
             } => self.pipes.ended(pipe, attempt, carried),
-            SessionChange::ChatSent {
-                pipe,
-                id,
-                destination,
-                refusal,
-            } => {
-                self.message_answered(pipe, &id, &destination, refusal);
+            SessionChange::ChatSent { pipe, id, refusal } => {
+                self.message_answered(pipe, &id, refusal);
             }
             SessionChange::ChatPicture {
                 pipe,

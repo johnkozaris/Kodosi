@@ -1,5 +1,7 @@
 package com.kodosi.mobile.projects
 
+import com.kodosi.mobile.chat.DraftPlace
+import com.kodosi.mobile.chat.UnsentWords
 import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.RuntimeEvent
 import com.kodosi.mobile.runtime.RuntimeFailure
@@ -33,6 +35,7 @@ class ProjectStore(private val commands: CommandSink, private val scope: Corouti
     fun reset(userId: String?) {
         this.userId = userId
         state.value = ProjectsState()
+        drafts.values.forEach { it.unsent.close() }
         drafts.clear()
         memberships.clear()
         reading = null
@@ -167,14 +170,14 @@ class ProjectStore(private val commands: CommandSink, private val scope: Corouti
         act(id, fields("type" to "clearConversation"))
     }
 
-    internal fun draft(id: String, text: String = "", unconfirmed: String? = null): ProjectDraft =
-        drafts.getOrPut(id) { ProjectDraft(text, unconfirmed) }
+    internal fun draft(id: String): ProjectDraft = drafts.getOrPut(id) { ProjectDraft(UnsentWords(commands, scope)) }
+        .also { it.unsent.open(DraftPlace.project(id)) }
 
     fun post(id: String) {
         val author = userId ?: return
         val draft = draft(id)
-        val text = draft.words.text.toString().trim()
-        if (text.isEmpty() || draft.submitted != null) return
+        if (draft.pending != null || draft.words.text.isBlank()) return
+        val text = draft.unsent.lend().trim()
         val request = UuidV7.generate()
         val name = state.value.details[id]?.members?.firstOrNull { it.userId == author }?.name ?: author
         draft.begin(ProjectMessage(request, 0, author, name, text = text, createdAt = Instant.now().toString()))

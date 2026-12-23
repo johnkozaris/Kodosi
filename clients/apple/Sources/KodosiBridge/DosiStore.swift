@@ -9,7 +9,7 @@ public final class DosiStore {
     public private(set) var earlier = false
     public private(set) var loadingEarlier = false
     public private(set) var seenTurn: String?
-    public var draft = ""
+    private let unsent: UnsentWords
     public private(set) var attachments = DraftAttachments()
     public private(set) var sending = false
     public private(set) var openQuestions: [DosiItem] = []
@@ -23,6 +23,12 @@ public final class DosiStore {
 
     public init(commands: CommandSink) {
         self.commands = commands
+        unsent = UnsentWords(commands: commands)
+    }
+
+    public var draft: String {
+        get { unsent.text }
+        set { unsent.text = newValue }
     }
 
     public var items: [DosiItem] {
@@ -61,7 +67,7 @@ public final class DosiStore {
 
     /// There is something in the box.
     public var typed: Bool {
-        draft.contains { !$0.isWhitespace } || !attachments.isEmpty
+        !unsent.isBlank || !attachments.isEmpty
     }
 
     /// What is in the box can go.
@@ -108,7 +114,7 @@ public final class DosiStore {
         loadingEarlier = false
         seenTurn = nil
         primed = false
-        draft = ""
+        unsent.forget()
         attachments.discard()
         attachments = DraftAttachments()
         sending = false
@@ -149,6 +155,11 @@ public final class DosiStore {
         return (session, item)
     }
 
+    /// Adds words that the person said.
+    public func write(_ words: String) {
+        unsent.append(words)
+    }
+
     public func ask(about words: String) {
         let written = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         draft = written.isEmpty ? words : written + "\n" + words
@@ -168,6 +179,7 @@ public final class DosiStore {
         let replaced = next.conversation?.id != snapshot?.conversation?.id
         let wasBusy = busy
         snapshot = next
+        unsent.open(.dosi)
         if wasBusy != busy { invalidateRows() }
         if !replaced, next.earlier, let first = next.items.first, let start = kept.firstIndex(where: { $0.id == first.id }) {
             show(Array(kept[..<start]) + next.items)
@@ -257,9 +269,7 @@ public final class DosiStore {
         }
         try await send(typed, context: context, to: computer, pictures: pictures.map(\.data), files: files.map(\.url))
         guard attachments === self.attachments else { return false }
-        if !typed.isEmpty, draft.hasPrefix(typed) {
-            draft = String(draft.dropFirst(typed.count).drop(while: \.isWhitespace))
-        }
+        unsent.sent(typed)
         attachments.sent(pictures, files)
         return true
     }

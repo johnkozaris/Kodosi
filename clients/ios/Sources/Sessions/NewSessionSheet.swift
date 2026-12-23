@@ -88,7 +88,7 @@ struct NewSessionSheet: View {
         .onDisappear { draft.leave() }
         .presentationDetents([.large])
         .kodosiSheet()
-        .interactiveDismissDisabled(draft.starting || !draft.prompt.isEmpty)
+        .interactiveDismissDisabled(draft.starting)
         .sensoryFeedback(.success, trigger: made)
     }
 

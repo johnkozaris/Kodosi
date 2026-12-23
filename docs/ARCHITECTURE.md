@@ -204,10 +204,18 @@ separate reply, not a replacement for the message draft. If the question is stil
 reconnecting, the person checks the answer before sending again. The client never retries it
 on its own.
 
-A send owns its staged files until the host replies. If the editor changes in the meantime, the
-receipt can clear the original saved draft only if its text, quote and literal flag still match.
-The device keeps up to 32 drafts and 128 KiB of text and quotes in total. An edit above 64 KiB
-leaves the previous saved copy in place. These limits apply to recovery on that device.
+What a person wrote and has not sent has one owner, the runtime of that device. It keeps the words
+for each conversation, each project, Dosi and the first prompt of a new session. A client shows them
+in a text field and hands over every change. The runtime also has the rules: how dictated words join
+the ones that are there, what stays after a send, and when a slash is no command. The device keeps
+up to 32 drafts and 128 KiB of text and quotes in total. An edit above 64 KiB leaves the previous
+saved copy in place.
+
+A message on its way waits in the runtime until the chat says that it has it. If the connection
+falls, the message goes out again over the next one. Its number comes from its words, its files and
+the turn in which it was written, so a second try, also after a restart of the app, is the same
+message, and the host takes it once. The turn ends when a message arrived. Only after a minute
+without a connection does the person hear that it did not go out.
 
 Words from agents and people can come from anyone, so the runtime reads them into the blocks and
 runs that clients draw, finds links, paths, and mentions in them, and bounds what a client gets.

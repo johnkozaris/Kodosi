@@ -4,8 +4,8 @@ use kodosi_protocol_derive::Event;
 use serde::{Deserialize, Serialize};
 
 use super::{
-    Befriended, BrowserSource, EventBody, FolderList, Meeting, MeetingReport, ProjectEntry,
-    ProjectMemberEntry, RepositoryList, SessionDetail, WakeDetails, WakeSignal,
+    Befriended, BrowserSource, ChatDraft, EventBody, FolderList, Meeting, MeetingReport,
+    ProjectEntry, ProjectMemberEntry, RepositoryList, SessionDetail, WakeDetails, WakeSignal,
 };
 use crate::{
     Error, Result,
@@ -65,6 +65,8 @@ pub enum Reply {
     Closes { text: String },
     #[serde(rename = "session.read")]
     Read { text: String },
+    #[serde(rename = "draft.read")]
+    Draft { draft: ChatDraft },
     #[serde(rename = "session.suggestBranch")]
     Branch { branch: String },
     #[serde(rename = "session.details")]

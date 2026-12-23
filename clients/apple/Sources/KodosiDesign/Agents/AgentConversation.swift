@@ -483,3 +483,10 @@ public struct EarlierKey: View {
         .accessibilityIdentifier(identifier)
     }
 }
+
+private extension String {
+    /// The words as a quote in a message.
+    var quoted: String {
+        components(separatedBy: .newlines).map { "> " + $0 }.joined(separator: "\n")
+    }
+}

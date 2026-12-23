@@ -17,8 +17,6 @@ const auto position = u"position"_s;
 const auto clearedPosition = u"clearedPosition"_s;
 const auto replacements = u"replacements"_s;
 const auto pendingPost = u"pendingPost"_s;
-const auto returnedPost = u"returnedPost"_s;
-const auto draftMessage = u"message"_s;
 /// Where someone reads in the chat. Without it the chat shows its end.
 const auto reading = u"reading"_s;
 const auto taskRevision = u"taskRevision"_s;
@@ -95,8 +93,7 @@ void ProjectsModel::retire(const QString& id)
     auto view = m_presentations.take(id);
     view.removeIf([](QVariantMap::iterator entry) {
         const auto& key = entry.key();
-        return key != draftMessage && key != pendingPost && key != returnedPost && !key.startsWith("task"_L1)
-            && !key.startsWith("note."_L1);
+        return key != pendingPost && !key.startsWith("task"_L1) && !key.startsWith("note."_L1);
     });
     if (!view.isEmpty())
         m_presentations.insert(id, std::move(view));
@@ -111,8 +108,6 @@ void ProjectsModel::act(const QVariantMap& action)
     const auto kind = action.value(u"type"_s).toString();
     if (kind == "issues"_L1)
         return loadIssues(action.value(u"repositoryId"_s).toString());
-    if (kind == "post"_L1)
-        return post(action.value(u"text"_s).toString());
     setPresentation(u"failure"_s, QString {});
     if (kind == "read"_L1)
         return read(number(action, u"before"_s));
@@ -158,23 +153,21 @@ void ProjectsModel::submit(const QVariantMap& action, std::function<void(QVarian
 }
 
 // The message stays on the screen until the runtime says that it is posted, and what the person types meanwhile is the next one.
-void ProjectsModel::post(const QString& text)
+void ProjectsModel::post()
 {
-    const auto draft = presentation().value(draftMessage).toString();
-    if (text.trimmed().isEmpty() || presentation().contains(pendingPost) || presentation().contains(returnedPost))
+    auto* words = message();
+    if (!words || words->blank() || presentation().contains(pendingPost))
         return;
     setPresentation(u"failure"_s, QString {});
+    const auto text = words->lend().trimmed();
     const auto id = askAct({ { u"type"_s, u"post"_s }, { u"text"_s, text } },
-        [this, projectId = m_selectedId, draft](const CommandSink::Answer& answer) {
+        [this, projectId = m_selectedId](const CommandSink::Answer& answer) {
             auto& view = m_presentations[projectId];
-            const bool shown = view.remove(pendingPost) > 0;
-            if (!answer && shown && !view.value(draftMessage).toString().isEmpty()) {
-                view.insert(returnedPost, QVariantMap { { u"text"_s, draft }, { u"reason"_s, answer.error().message } });
-            } else if (!answer) {
-                if (shown)
-                    view.insert(draftMessage, draft);
+            view.remove(pendingPost);
+            if (auto* words = m_unsent.value(projectId))
+                words->settle(answer.has_value());
+            if (!answer)
                 view.insert(u"failure"_s, answer.error().message);
-            }
             if (projectId == m_selectedId) {
                 emit presentationChanged();
                 refreshMessages();
@@ -183,7 +176,6 @@ void ProjectsModel::post(const QString& text)
     if (id.isEmpty())
         return;
     auto& view = m_presentations[m_selectedId];
-    view.remove(draftMessage);
     view.remove(u"unread"_s);
     view.remove(reading);
     view.insert(pendingPost, QVariantMap { { u"id"_s, id }, { u"authorId"_s, m_account.userId() },
@@ -192,20 +184,6 @@ void ProjectsModel::post(const QString& text)
     emit presentationChanged();
     refreshMessages();
     readWatched();
-}
-
-void ProjectsModel::resolvePost(bool restore)
-{
-    auto& view = m_presentations[m_selectedId];
-    const auto returned = view.take(returnedPost).toMap();
-    if (returned.isEmpty())
-        return;
-    if (restore) {
-        const auto draft = view.value(draftMessage).toString();
-        const auto original = returned.value(u"text"_s).toString();
-        view.insert(draftMessage, draft.isEmpty() ? original : original + u'\n' + draft);
-    }
-    emit presentationChanged();
 }
 
 void ProjectsModel::read(quint64 before)
@@ -315,6 +293,7 @@ void ProjectsModel::applyContent(const QVariantMap& content, bool earlier)
         // The message is there, so its answer says nothing more.
         if (posted) {
             view.remove(pendingPost);
+            m_unsent.value(projectId)->settle(true);
             m_commands.forget(this, [&pending](const QString&, const QJsonObject& fields) { return fields["requestId"_L1] == pending; });
             emit busyChanged();
         }

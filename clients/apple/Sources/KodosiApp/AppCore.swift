@@ -30,6 +30,8 @@ open class AppCore {
     public let dosi: DosiStore
     public let approvals: SharingApprovals
     public let notes: MyNotes
+    /// What the person wrote for a session that they have not started.
+    let firstWords: UnsentWords
     @ObservationIgnored private var launchers: [String?: LauncherState] = [:]
     @ObservationIgnored private var network: NetworkWatch?
     @ObservationIgnored private var routeChanged = false
@@ -45,6 +47,7 @@ open class AppCore {
         projects = ProjectStore(commands: commands)
         approvals = SharingApprovals(commands: commands)
         notes = MyNotes(commands: commands)
+        firstWords = UnsentWords(commands: commands)
         commands.onFailure = { [weak self] message in self?.show(message) }
         projects.isFront = { [weak self] in self?.inFront == true }
     }
@@ -159,6 +162,7 @@ open class AppCore {
         MessageReader.shared.stop()
         dosi.reset()
         sessions.reset()
+        firstWords.forget()
     }
 
     private func acceptAccount(_ event: RuntimeEvent) -> Bool {
@@ -171,6 +175,7 @@ open class AppCore {
             accountKnown = true
             accountEpoch = event.accountEpoch
             commands.setAccount(userId: event.accountUserId, epoch: event.accountEpoch)
+            firstWords.open(.launcher)
             SpeechAccount.shared.reset(commands)
             accountChanged(from: before, by: event)
         }

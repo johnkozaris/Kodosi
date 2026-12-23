@@ -143,18 +143,16 @@ public final class DocumentLink: Sendable {
     }
 
     @MainActor
-    public func sendMessage(
-        _ id: String, _ text: String, destination: String, pictures: [Data], files: [URL],
-        literal: Bool = false, promptFor: (agent: String, incarnation: String)? = nil,
+    func sendMessage(
+        _ message: MessageWords, to destination: String, of conversation: String?, pictures: [Data], files: [URL],
         stillCurrent: @MainActor @Sendable () -> Bool = { true },
     ) async throws {
         guard let pipe = readyPipe, commands.account == account else { throw RuntimeError.unavailable }
         @MainActor func send(_ written: [URL]) async throws {
             guard readyPipe == pipe, commands.account == account, stillCurrent() else { throw RuntimeError.unavailable }
             _ = try await commands.request("chat.send", [
-                "pipe": .string(pipe), "messageId": .string(id), "text": .string(text), "destination": .string(destination),
-                "pictures": .strings(written.map(\.path)), "files": .strings(files.map(\.path)), "literal": literal ? true : nil,
-                "promptFor": promptFor.map { ["agent": .string($0.agent), "incarnationId": .string($0.incarnation)] },
+                "pipe": .string(pipe), "destination": .string(destination), "conversation": conversation.map(JSONValue.string),
+                "draft": message.json, "pictures": .strings(written.map(\.path)), "files": .strings(files.map(\.path)),
             ])
         }
         if pictures.isEmpty {

@@ -53,7 +53,8 @@ public final class ProjectStore {
         if let state = views[projectId] {
             return state
         }
-        let state = ProjectViewState()
+        let state = ProjectViewState(commands: commands)
+        state.unsent.open(.project(projectId))
         state.startedReading = { [weak self] in self?.see(projectId, looking: true) }
         views[projectId] = state
         return state
@@ -280,7 +281,7 @@ public final class ProjectStore {
                 state.readingMessage = nil
                 state.repositoryFilter = nil
                 state.issues = [:]
-                if state.message.isEmpty, state.notes.isEmpty, state.pendingPost == nil, state.returnedPost == nil {
+                if state.message.isEmpty, state.notes.isEmpty, state.pendingPost == nil {
                     views[project] = nil
                 }
             }

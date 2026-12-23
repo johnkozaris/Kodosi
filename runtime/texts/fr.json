@@ -123,6 +123,7 @@
 "Kodosi did not get your OK in time.": "Kodosi n'a pas reçu votre accord à temps.",
 "Kodosi did not send some of your last input.": "Kodosi n'a pas envoyé une partie de votre dernière saisie.",
 "Kodosi does not know whether the message arrived. Look at the chat before you send it again.": "Kodosi ne sait pas si le message est arrivé. Regardez le chat avant de l'envoyer à nouveau.",
+"Kodosi does not know whether the message arrived. You can send it again. It arrives only once.": "Kodosi ne sait pas si le message est arrivé. Vous pouvez l'envoyer à nouveau. Il n'arrivera qu'une seule fois.",
 "Kodosi had an error.": "Kodosi a rencontré une erreur.",
 "Kodosi has no browser for this computer yet.": "Kodosi n'a pas encore de navigateur pour cet ordinateur.",
 "Kodosi has stopped.": "Kodosi s'est arrêté.",

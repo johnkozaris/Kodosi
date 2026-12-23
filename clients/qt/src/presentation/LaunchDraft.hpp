@@ -1,5 +1,7 @@
 #pragma once
 
+#include "presentation/UnsentWords.hpp"
+
 #include <QObject>
 #include <QString>
 #include <QVariantMap>
@@ -17,6 +19,8 @@ class LaunchDraft : public QObject {
     Q_PROPERTY(QVariantMap folders READ folders NOTIFY changed FINAL)
 
 public:
+    explicit LaunchDraft(CommandSink& runtime);
+
     enum class Input { Command, Prompt, Install };
     struct Words {
         QVariant computer;
@@ -27,16 +31,18 @@ public:
         bool operator==(const Words&) const = default;
     };
 
-    [[nodiscard]] QString prompt() const { return m_words.prompt; }
+    [[nodiscard]] QString prompt() const { return m_prompt.text(); }
     [[nodiscard]] QString command() const { return m_words.command; }
     [[nodiscard]] QVariant computer() const { return m_words.computer; }
     [[nodiscard]] QVariantMap folders() const { return m_words.folders; }
-    [[nodiscard]] const Words& words() const { return m_words; }
+    [[nodiscard]] Words words() const;
+    /// Shows the prompt that the person wrote before, also when the app was closed since then.
+    void open();
 
     Q_INVOKABLE void selectComputer(const QString& computer);
     Q_INVOKABLE void setFolder(const QString& computer, const QString& path);
     Q_INVOKABLE void edit(bool command, const QString& text, const QString& computer, const QString& directory);
-    /// A session started with these words. False when the person changed them meanwhile, and then all of them stay.
+    /// A session started with these words. False when the person changed something meanwhile, and then the rest stays.
     bool finish(const Words& sent, Input input);
     void clear();
 
@@ -44,7 +50,9 @@ signals:
     void changed();
 
 private:
+    /// Everything but the prompt, which the engine keeps.
     Words m_words;
+    UnsentWords m_prompt;
 };
 
 }

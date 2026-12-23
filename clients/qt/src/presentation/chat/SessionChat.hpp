@@ -1,6 +1,7 @@
 #pragma once
 
 #include "presentation/DraftAttachments.hpp"
+#include "presentation/UnsentWords.hpp"
 #include "presentation/chat/ChatPage.hpp"
 #include "presentation/chat/ChatProse.hpp"
 #include "presentation/chat/ChatSnapshot.hpp"
@@ -13,12 +14,9 @@
 #include <QObject>
 #include <QPointer>
 #include <QStringList>
-#include <QTimer>
 #include <QVariantList>
 #include <QVariantMap>
 
-#include <functional>
-#include <memory>
 #include <optional>
 
 namespace kodosi {
@@ -75,7 +73,7 @@ public:
     [[nodiscard]] bool unconfirmed() const;
     [[nodiscard]] QVariantMap picks() const;
     [[nodiscard]] QString draft() const;
-    [[nodiscard]] bool literalDraft() const { return m_draft.literal; }
+    [[nodiscard]] bool literalDraft() const { return m_unsent.words().literal; }
     void setDraft(const QString& draft);
     Q_INVOKABLE void write(const QString& words, bool replace = false);
     [[nodiscard]] DraftAttachments* attachments() { return &m_attachments; }
@@ -89,7 +87,6 @@ public:
     void retire();
     void releaseIdleHistory();
     Q_INVOKABLE bool submit();
-    void sendAlone(const QString& words, const QString& agent, const QString& incarnation, std::function<void(bool)> done);
     Q_INVOKABLE void answer(quint32 version, const QVariantMap& answer);
     Q_INVOKABLE void pick(quint32 version, int index, const QStringList& values);
     Q_INVOKABLE void unqueue(const QString& id);
@@ -136,41 +133,12 @@ private:
 
         [[nodiscard]] bool unsent() const { return words != submitted && !words.trimmed().isEmpty(); }
     };
-    /// Literal words never run a command, although they start with a slash.
-    struct Draft {
-        QString text;
-        bool literal = false;
-
-        bool operator==(const Draft&) const = default;
-        [[nodiscard]] static Draft inserted(const QString& words);
-        [[nodiscard]] static Draft stored(const QJsonObject& value);
-        [[nodiscard]] QJsonObject json() const;
-    };
-    /// The same message keeps its id when it is sent again, so nobody gets it twice.
-    struct Message {
-        QString id;
-        Draft draft;
-        DraftAttachments::Contents attached;
-    };
-    /// Words for one agent, which no box shows.
-    struct Alone {
-        QString words;
-        QString agent;
-        QString incarnation;
-        std::function<void(bool)> done;
-        bool sent = false;
-    };
 
     /// Whether an update only brings more words of what the thread shows already. Then these lines are drawn again.
     [[nodiscard]] bool grows(const QJsonObject& update);
     void unreadable();
     void flushText();
-    void changeDraft(Draft draft, bool save = true);
     void followDraft();
-    void saveDraft();
-    void storeDraft(const QString& key, QJsonObject fields);
-    /// Ends the message that this draft was, in the conversation with this key.
-    void finishSend(const CommandSink::Answer& answer, quint64 version, const Draft& draft, const QString& key);
     void refuse(const QString& reason);
     bool request(const QJsonObject& request);
     bool acceptsWords() const;
@@ -185,8 +153,6 @@ private:
     template <typename Value>
     void show(Value& shown, Value next, void (SessionChat::*changed)());
     void setLinked(bool linked);
-    void deliverAlone();
-    void finishAlone(bool sent);
 
     CommandSink& m_runtime;
     QPointer<CanvasDocuments> m_documents;
@@ -203,14 +169,10 @@ private:
     QString m_failure;
     QList<Reply> m_replies;
     qsizetype m_current = 0;
-    QString m_draftKey;
     /// The unsent message that this computer keeps for the conversation that the next frame names.
-    QJsonObject m_storedDraft;
-    Draft m_draft;
-    Message m_message;
+    QJsonObject m_keptDraft;
+    UnsentWords m_unsent;
     DraftAttachments m_attachments;
-    std::shared_ptr<Alone> m_alone;
-    QTimer m_aloneWait;
     QString m_refusal;
     QHash<QString, ChatPage::Written> m_written;
     QStringList m_shownFiles;

@@ -331,7 +331,7 @@ class Launcher(private val commands: CommandSink, val computer: String) {
     suspend fun start(
         agent: AgentInfo?,
         directory: String?,
-        prompt: String,
+        prompt: String?,
         project: String?,
         chatOnly: Boolean
     ): String? {
@@ -349,7 +349,7 @@ class Launcher(private val commands: CommandSink, val computer: String) {
             "workingDir" to directory,
             "projectId" to project,
             "agent" to plan?.fields(),
-            "prompt" to prompt.trim().takeIf { !chatOnly && plan != null && it.isNotEmpty() }
+            "prompt" to prompt?.trim()?.takeIf { it.isNotEmpty() }
         ).string("sessionId")
     }
 }

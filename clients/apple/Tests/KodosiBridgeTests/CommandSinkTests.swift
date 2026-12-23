@@ -1,9 +1,10 @@
 import Foundation
-import KodosiBridge
+@testable import KodosiBridge
 import Testing
 
 @MainActor
 @Test func `a project post stays one message beside the draft that follows it, whether it arrives or is refused`() throws {
+    UnsentWords.rule = draftRule
     let log = ProjectCommandLog()
     let commands = CommandSink { data in
         RuntimeContract.verify(data)
@@ -15,6 +16,7 @@ import Testing
     projects.reset(userId: "owner")
     let project = UUIDv7.generate()
     let state = projects.view(project)
+    let read = try #require(log.take("draft.read")?["requestId"] as? String)
     func event(_ type: String, _ fields: JSONValue) throws -> RuntimeEvent {
         var fields = fields
         fields["type"] = .string(type)
@@ -36,7 +38,16 @@ import Testing
         ]))
     }
 
+    func kept() -> String? {
+        var last: String?
+        while let saved = log.take("draft.save") { last = (saved["draft"] as? [String: Any])?["text"] as? String }
+        return last
+    }
+
+    try commands.receive(event("command.result", ["operation": "draft.read", "requestId": .string(read), "draft": ["text": "Kept"]]))
+    #expect(state.message == "Kept")
     let first = try post("First\nmessage", next: "Second message")
+    #expect(kept() == "First\nmessage", "the engine keeps a message until it is posted")
     try projects.receive(event("project.snapshot", ["content": [
         "projectId": .string(project), "sequence": .uint(1), "replacements": [], "clearedPosition": .uint(0), "hasOlder": false,
         "historyTrimmed": false, "tasks": [], "repositories": [],
@@ -46,7 +57,7 @@ import Testing
         ]],
     ]]))
     let confirmed = try #require(projects.snapshots[project]).messages
-    #expect(state.displayedMessages(confirmed).map(\.id) == [first] && state.message == "Second message")
+    #expect(state.displayedMessages(confirmed).map(\.id) == [first] && state.message == "Second message" && kept() == "Second message")
     let second = try post(state.message, next: "")
     try answer("command.done", first)
     #expect(state.pendingPost?.id == second)
@@ -56,11 +67,13 @@ import Testing
     #expect(!state.sending && state.message == "Second message" && state.failure == "Offline")
     let third = try post("  Third\nmessage\n", next: "New words")
     try answer("command.error", third)
-    #expect(state.message == "New words" && state.returnedPost?.text == "  Third\nmessage\n" && state.returnedPost?.reason == "Offline")
+    #expect(state.message == "  Third\nmessage\n\nNew words" && state.failure == "Offline")
+    #expect(kept() == state.message)
 }
 
 @MainActor
 @Test(.timeLimit(.minutes(1))) func `dosi composer retains refused files and never attaches them to standalone messages`() async throws {
+    UnsentWords.rule = draftRule
     let log = ProjectCommandLog()
     let commands = CommandSink { data in
         RuntimeContract.verify(data)

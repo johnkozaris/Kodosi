@@ -5,14 +5,13 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.ImageBitmap
 import com.kodosi.mobile.canvas.DocumentLink
+import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.NotSent
 import com.kodosi.mobile.runtime.RuntimeEventFaults
 import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.runtime.RuntimeJson
-import com.kodosi.mobile.runtime.UuidV7
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -32,12 +31,12 @@ import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 class SessionChat internal constructor(
     private val store: ChatStore,
     val session: String,
-    private val parent: CoroutineScope
+    parent: CoroutineScope,
+    commands: CommandSink
 ) {
     internal val view: StateFlow<ChatView>
         field = MutableStateFlow(ChatView())
@@ -48,7 +47,7 @@ class SessionChat internal constructor(
     fun writing(id: String): ChatWriting? = writings[id]
 
     internal val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]))
-    internal val draft = ChatDraft(store, session, parent) { view.value.destination }
+    internal val draft = ChatDraft(commands, session, scope, parent) { view.value.destination }
 
     internal fun field(current: ChatView = view.value): TextFieldState =
         current.reply?.takeUnless { it.ask.body == AskBody.Terminal }?.field ?: draft.words
@@ -65,7 +64,7 @@ class SessionChat internal constructor(
     internal fun keep(words: String, target: ChatTarget?) {
         if (target == null || words.isEmpty() || !scope.isActive) return
         when {
-            !draft.holds(target) -> target.draftKey?.let { store.appendDraft(session, it, words) }
+            !draft.holds(target) -> target.draftKey?.let { draft.append(words, it) }
 
             target.question != null && target == view.value.target -> {
                 val input = field()
@@ -94,12 +93,6 @@ class SessionChat internal constructor(
     private var awaitsSnapshot = true
 
     private val openings = MutableStateFlow(0)
-
-    init {
-        scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            snapshotFlow { draft.words.text.toString() }.collect(draft::changed)
-        }
-    }
 
     suspend fun watch() {
         if (!scope.isActive) return
@@ -191,29 +184,6 @@ class SessionChat internal constructor(
         }
     }
 
-    suspend fun sendStandalone(text: String, promptFor: Pair<String, String>): Boolean {
-        val words = text.trim()
-        if (!scope.isActive || words.isEmpty()) return false
-        watchers += 1
-        try {
-            if (link == null) connect()
-            withTimeoutOrNull(8_000L) {
-                view.first { (it.linked && it.facts.agent != null) || it.failure != null || link == null }
-            }
-            val current = view.value
-            val pipe = link?.pipe ?: return false
-            val destination = current.messageDestination ?: return false
-            // A message on its way goes first, as on the Mac.
-            if (current.facts.agent != promptFor.first || draft.sending) return false
-            store.sendMessage(pipe, destination, UuidV7.generate(), words, emptyList(), emptyList(), promptFor)
-            return true
-        } catch (_: RuntimeFailure) {
-            return false
-        } finally {
-            release()
-        }
-    }
-
     internal suspend fun sendShared(destination: String, text: String, pictures: List<File>, files: List<File>) {
         val pipe = link?.pipe
         if (pipe == null || !scope.isActive || draft.sending || view.value.messageDestination != destination) {
@@ -222,7 +192,7 @@ class SessionChat internal constructor(
         watchers++
         try {
             draft.hold {
-                store.sendMessage(pipe, destination, UuidV7.generate(), text, pictures, files, literal = true)
+                store.sendMessage(pipe, destination, null, MessageWords(text, literal = true), pictures, files)
             }
             submitted.tryEmit(destination)
         } finally {
@@ -254,11 +224,10 @@ class SessionChat internal constructor(
                     store.sendMessage(
                         pipe,
                         destination,
-                        message.id,
-                        message.words,
+                        target.draftKey,
+                        message,
                         attached.filterIsInstance<DraftPicture>().map { it.file },
-                        attached.filterIsInstance<DraftFile>().map { it.file },
-                        literal = message.literal
+                        attached.filterIsInstance<DraftFile>().map { it.file }
                     )
                 }
                 if (sent) submitted.tryEmit(destination)

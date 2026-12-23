@@ -35,7 +35,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -50,7 +49,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -237,14 +235,7 @@ private fun ProjectChat(
     }
     var blocking by remember { mutableStateOf<Person?>(null) }
     var reporting by remember { mutableStateOf<Person?>(null) }
-    val draft = rememberSaveable(
-        projectId,
-        account.userId,
-        saver = listSaver<ProjectDraft, String>(
-            save = { listOf(it.words.text.toString(), it.submitted.orEmpty()) },
-            restore = { (text, sent) -> model.projects.draft(projectId, text, sent.ifEmpty { null }) }
-        )
-    ) { model.projects.draft(projectId) }
+    val draft = remember(projectId, account.userId) { model.projects.draft(projectId) }
     val pending = draft.pending
     var earlier by remember { mutableStateOf(false) }
     val scroll = rememberLazyListState()
@@ -312,41 +303,11 @@ private fun ProjectChat(
                 EmptyState(stringResource(R.string.no_messages))
             }
         }
-        val returned = draft.returned
-        if (returned != null) {
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = 10.dp)
-                    .raised(colors, RoundedCornerShape(Radius.md)).padding(horizontal = 10.dp, vertical = 6.dp)
-            ) {
-                SelectionContainer {
-                    Text(
-                        returned,
-                        style = KodosiType.body,
-                        color = colors.ink,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        draft.failure ?: model.words.outcomeUnknown,
-                        Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
-                        style = KodosiType.footnote,
-                        color = colors.inkMuted,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    KodosiTextButton(stringResource(R.string.add_to_draft)) { draft.resolve(true) }
-                    ActionIcon(AppSymbol.CLOSE, R.string.remove, { draft.resolve(false) })
-                }
-            }
-        } else {
-            Unfolding(draft.failure) { ErrorNote(it, Modifier.padding(horizontal = 12.dp)) }
-        }
+        Unfolding(draft.failure) { ErrorNote(it, Modifier.padding(horizontal = 12.dp)) }
         MessageComposer(
             draft.words,
             busy = pending != null,
-            send = if (returned == null) ({ model.projects.post(projectId) }) else null
+            send = { model.projects.post(projectId) }
         )
     }
     blocking?.let { BlockDialog(model, it, close = { blocking = null }) }

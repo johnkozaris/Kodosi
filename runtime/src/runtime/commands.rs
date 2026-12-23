@@ -149,23 +149,17 @@ impl Runtime {
             Command::ChatPicture {
                 pipe, name, small, ..
             } => self.fetch_picture(command, parse_id(pipe)?, name, *small)?,
-            Command::SaveDraft {
-                session_id,
-                key,
-                draft,
-                expected,
-                ..
-            } => {
-                let key = self.draft_key(session_id, key)?;
-                self.drafts.put(key, draft, expected.as_ref());
+            Command::ChatPrompt { .. } => self.prompt_chat(command)?,
+            Command::ReadDraft { place, .. } => {
+                let draft = self.unsent(place)?;
+                self.finish(command, Some(Reply::Draft { draft }));
             }
-            Command::AppendDraft {
-                session_id,
-                key,
-                text,
-                ..
-            } => {
-                let key = self.draft_key(session_id, key)?;
+            Command::SaveDraft { place, draft, .. } => {
+                let key = self.draft_key(place)?;
+                self.drafts.put(key, draft);
+            }
+            Command::AppendDraft { place, text, .. } => {
+                let key = self.draft_key(place)?;
                 self.drafts.append(key, text);
             }
             Command::NotesSend {
@@ -617,9 +611,10 @@ impl Runtime {
         let command = self.named(&envelope.command);
         let command = command.as_ref();
         let rejected = |error: Error| match command {
-            Command::ChatSend { .. } | Command::DosiSend { .. } | Command::Paste { .. } => {
-                error.before_send()
-            }
+            Command::ChatSend { .. }
+            | Command::ChatPrompt { .. }
+            | Command::DosiSend { .. }
+            | Command::Paste { .. } => error.before_send(),
             _ => error,
         };
         let answered = crate::protocol::answers(command.operation());

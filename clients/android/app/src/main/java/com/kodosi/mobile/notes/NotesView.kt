@@ -352,14 +352,7 @@ internal suspend fun sendFromNotes(
         if (!current.isReady || current.userId != account) return false
         if (targetId == "dosi") {
             val computer = model.dosi.state.value.notesComputer(current) ?: return false
-            if (immediate) {
-                var ok = false
-                model.runAction {
-                    model.dosi.send(clean, computer)
-                    ok = true
-                }
-                return ok
-            }
+            if (immediate) return model.sends { model.dosi.send(clean, computer) }
             if (picture != null && !model.dosi.draft.attachments.add(picture)) return false
             kept = true
             model.dosi.ask(clean)
@@ -369,8 +362,8 @@ internal suspend fun sendFromNotes(
         val session = model.sessions.state.value.sessions.firstOrNull { it.notesTarget(startedChat) == targetId }
             ?: return false
         if (!session.canControl && payload["immediate"] != JsonPrimitive(false)) return false
+        if (immediate) return model.sends { model.chats.prompt(session, clean) }
         val chat = model.chats.chat(session.id)
-        if (immediate) return chat.sendStandalone(clean, session.agent.name.lowercase() to session.incarnationId)
         if (picture != null && !chat.attachments.add(picture)) return false
         kept = true
         chat.write(clean)
@@ -379,6 +372,15 @@ internal suspend fun sendFromNotes(
     } finally {
         if (!kept) picture?.discard()
     }
+}
+
+private suspend fun AppModel.sends(work: suspend () -> Unit): Boolean {
+    var went = false
+    runAction {
+        work()
+        went = true
+    }
+    return went
 }
 
 private fun readBounded(stream: java.io.InputStream, maxBytes: Int): ByteArray? {

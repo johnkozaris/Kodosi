@@ -1,6 +1,5 @@
 package com.kodosi.mobile.dosi
 
-import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -10,7 +9,9 @@ import com.kodosi.mobile.chat.ChatWriting
 import com.kodosi.mobile.chat.DraftAttachment
 import com.kodosi.mobile.chat.DraftFile
 import com.kodosi.mobile.chat.DraftPicture
+import com.kodosi.mobile.chat.DraftPlace
 import com.kodosi.mobile.chat.MessageDraft
+import com.kodosi.mobile.chat.UnsentWords
 import com.kodosi.mobile.chat.Writings
 import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.RuntimeEvent
@@ -123,7 +124,8 @@ private fun DosiItem.saying(words: String): DosiItem = when (body) {
 class DosiStore(private val commands: CommandSink, private val scope: CoroutineScope) {
     val state: StateFlow<DosiState>
         field = MutableStateFlow(DosiState())
-    internal var draft by mutableStateOf(MessageDraft(scope))
+    private val unsent = UnsentWords(commands, scope)
+    internal var draft by mutableStateOf(MessageDraft(scope, unsent))
         private set
 
     private val writings = Writings()
@@ -160,8 +162,8 @@ class DosiStore(private val commands: CommandSink, private val scope: CoroutineS
 
     internal fun clearDraft() {
         draft.replaceAttachments()
-        draft.words.clearText()
-        draft = MessageDraft(scope)
+        unsent.forget()
+        draft = MessageDraft(scope, unsent)
     }
 
     fun pick(device: String) = state.update { it.copy(device = device) }
@@ -179,6 +181,7 @@ class DosiStore(private val commands: CommandSink, private val scope: CoroutineS
 
             "dosi.snapshot" -> {
                 val next = event.value<DosiSnapshot>("dosi")
+                unsent.open(DraftPlace.dosi)
                 val previous = state.value
                 val replaced = next.conversation != previous.snapshot?.conversation
                 val first = next.items.firstOrNull()?.id
@@ -226,7 +229,7 @@ class DosiStore(private val commands: CommandSink, private val scope: CoroutineS
         val message = draft
         if (!message.ready) return
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            message.send { words, attachments -> send(words, computer, attachments) }
+            message.send { words, attachments -> send(words.text, computer, attachments) }
         }
     }
 

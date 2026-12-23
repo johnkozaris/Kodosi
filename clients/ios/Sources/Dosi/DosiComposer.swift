@@ -106,7 +106,7 @@ struct DosiComposer: View {
                     .disabled(dosi.state == .stopping)
                     .transition(AnyTransition.pop)
             } else if dosi.typed || !model.dosiTalk.available || computer == nil {
-                SendKey(enabled: canSend, size: 34, action: send)
+                SendKey(enabled: canSend, working: dosi.sending, size: 34, action: send)
                     .accessibilityLabel(Text("Send"))
                     .accessibilityIdentifier("dosi.send")
                     .transition(AnyTransition.pop)

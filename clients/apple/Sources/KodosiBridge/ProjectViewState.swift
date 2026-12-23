@@ -18,9 +18,8 @@ public enum ProjectPart: Hashable, Sendable {
 @MainActor
 @Observable
 public final class ProjectViewState {
-    public var message = ""
+    let unsent: UnsentWords
     public internal(set) var pendingPost: ProjectMessage?
-    public var returnedPost: (text: String, reason: String)?
     public internal(set) var sent = 0
     public internal(set) var finishedTasks = 0
     public var failure: String?
@@ -54,7 +53,15 @@ public final class ProjectViewState {
     @ObservationIgnored var startedReading: () -> Void = {}
     @ObservationIgnored private var showing: [ProjectPart: Int] = [:]
 
-    init() {}
+    init(commands: CommandSink) {
+        unsent = UnsentWords(commands: commands)
+    }
+
+    /// The message that the person writes.
+    public var message: String {
+        get { unsent.text }
+        set { unsent.text = newValue }
+    }
 
     public func show(_ part: ProjectPart) {
         showing[part, default: 0] += 1
@@ -78,7 +85,7 @@ public final class ProjectViewState {
     }
 
     public var canPost: Bool {
-        !sending && returnedPost == nil && message.contains { !$0.isWhitespace }
+        !sending && !unsent.isBlank
     }
 
     public func canSaveNote(for task: ProjectTask) -> Bool {
@@ -94,6 +101,15 @@ public final class ProjectViewState {
     func confirmPost(_ id: String) {
         guard pendingPost?.id == id else { return }
         pendingPost = nil
+        unsent.settle(arrived: true)
         sent += 1
+    }
+
+    /// The message comes back before what was written since.
+    func returnPost(_ id: String, because reason: String) {
+        guard pendingPost?.id == id else { return }
+        pendingPost = nil
+        unsent.settle(arrived: false)
+        failure = reason
     }
 }

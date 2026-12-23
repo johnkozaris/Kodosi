@@ -12,7 +12,7 @@
 #endif
 
 
-#define KODOSI_FFI_ABI_VERSION 19
+#define KODOSI_FFI_ABI_VERSION 20
 
 #define KODOSI_MAX_FRAME_BYTES 8388608
 
@@ -303,6 +303,24 @@ int64_t kodosi_dosi_rows(const uint8_t *items,
                          bool busy,
                          uint8_t *out,
                          uintptr_t capacity)
+;
+
+
+int64_t kodosi_draft_step(const uint8_t *draft,
+                          uintptr_t draft_length,
+                          const uint8_t *action,
+                          uintptr_t action_length,
+                          uint8_t *out,
+                          uintptr_t capacity)
+;
+
+
+int64_t kodosi_joined_words(const uint8_t *before,
+                            uintptr_t before_length,
+                            const uint8_t *after,
+                            uintptr_t after_length,
+                            uint8_t *out,
+                            uintptr_t capacity)
 ;
 
 

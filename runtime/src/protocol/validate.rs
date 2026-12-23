@@ -110,23 +110,8 @@ impl Command {
                 ..
             } => shown(paths, address.as_deref(), *browser, screen.as_ref())?,
             Self::ChatSend {
-                message_id,
-                prompt_for,
-                pictures,
-                files,
-                ..
-            } => {
-                if prompt_for.is_some() && !(pictures.is_empty() && files.is_empty()) {
-                    return invalid("A saved prompt contains text only.");
-                }
-                if !crate::chat::is_message_id(message_id) {
-                    return invalid(format!(
-                        "A message id has 1 to {} bytes.",
-                        crate::chat::MOST_MESSAGE_ID
-                    ));
-                }
-                message_files(pictures, files)?;
-            }
+                pictures, files, ..
+            } => message_files(pictures, files)?,
             Self::DosiSend {
                 text,
                 pictures,

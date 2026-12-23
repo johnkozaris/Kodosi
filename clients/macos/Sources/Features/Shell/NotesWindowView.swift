@@ -84,30 +84,33 @@ struct NotesWindowView: View {
         if targetId == NotesTarget.dosi {
             guard deps.canAskDosi else { return false }
             if immediate {
-                do {
-                    try await deps.dosi.send(text, context: deps.dosiContext)
-                    return true
-                } catch {
-                    deps.commands.report(error)
-                    return false
-                }
-            } else {
-                if let picture, !deps.dosi.attachments.add(picture) { return false }
-                deps.askDosi(about: text)
-                deps.showWindow()
-                return true
+                return await sends { try await deps.dosi.send(text, context: deps.dosiContext) }
             }
+            if let picture, !deps.dosi.attachments.add(picture) { return false }
+            deps.askDosi(about: text)
+            deps.showWindow()
+            return true
         }
         guard let session = NotesTarget.session(for: targetId, in: deps.sessions.entries) else { return false }
-        let chat = deps.chats.chat(session.id)
         if immediate {
-            return await chat.sendStandalone(text, promptFor: (session.agent.rawValue, session.incarnationId))
+            return await sends { try await deps.chats.prompt(text, for: session.agent.rawValue, in: session) }
         }
+        let chat = deps.chats.chat(session.id)
         guard deps.activateSession(session.id, inProject: session.projectId) else { return false }
         if let picture, !chat.attachments.add(picture) { return false }
         chat.write(text)
         deps.showWindow()
         return true
+    }
+
+    private func sends(_ work: () async throws -> Void) async -> Bool {
+        do {
+            try await work()
+            return true
+        } catch {
+            deps.commands.report(error)
+            return false
+        }
     }
 
     private func shareNative(_ text: String) {

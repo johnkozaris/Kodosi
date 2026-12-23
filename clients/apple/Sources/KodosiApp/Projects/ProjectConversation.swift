@@ -95,7 +95,7 @@ public struct ProjectConversation: View {
         .onChange(of: messages.last?.id) { _, _ in
             guard state.followsLatest else { return }
             // The person's own message moves at once, also when it comes back to them.
-            if state.sending || state.returnedPost != nil || state.failure != nil {
+            if state.sending || state.failure != nil {
                 withTransaction(\.disablesAnimations, true) { position.scrollTo(edge: .bottom) }
             } else {
                 withAnimation(theme.motion.soft) { position.scrollTo(edge: .bottom) }

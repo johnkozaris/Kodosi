@@ -1,4 +1,5 @@
 import Foundation
+import KodosiKit
 
 public struct TalkResult: Equatable, Sendable {
     public let words: String
@@ -36,7 +37,8 @@ public struct TalkWords: Equatable, Sendable {
     @discardableResult
     mutating func hear(_ result: TalkResult) -> Bool {
         let before = Self.spoken(text)
-        var words = settled.isEmpty ? String(result.words.drop { $0.isWhitespace || $0.closesPhrase }) : result.words
+        // A phrase can begin with the punctuation that ended the one before.
+        var words = settled.isEmpty ? String(result.words.drop { $0.isWhitespace || ",.;:!?…、。，．！？".contains($0) }) : result.words
         if result.final {
             if Self.spoken(words).isEmpty {
                 if !tentative.isEmpty { keptTentative = true }
@@ -54,34 +56,13 @@ public struct TalkWords: Equatable, Sendable {
         String(text.lowercased().filter { $0.isLetter || $0.isNumber })
     }
 
+    /// Two pieces of text as one, with a space between them where their writing has one.
     public static func joined(_ left: String, _ right: String) -> String {
-        guard let last = left.last else { return right }
-        guard let first = right.first else { return left }
-        if last.isWhitespace || first.isWhitespace || first.closesPhrase || last.writesWithoutSpaces
-            || first.writesWithoutSpaces
-        {
-            return left + right
+        guard !left.isEmpty, !right.isEmpty else { return left + right }
+        let (before, after) = (Array(left.utf8), Array(right.utf8))
+        let both = runtimeAnswer(first: before.count + after.count + 1) { out, capacity in
+            kodosi_joined_words(before, UInt(before.count), after, UInt(after.count), out, capacity)
         }
-        return left + " " + right
-    }
-}
-
-private extension Character {
-    var closesPhrase: Bool {
-        guard let category = unicodeScalars.first?.properties.generalCategory else { return false }
-        return switch category {
-        case .connectorPunctuation, .dashPunctuation, .closePunctuation, .finalPunctuation: true
-        case .otherPunctuation: self != "¿" && self != "¡"
-        default: false
-        }
-    }
-
-    var writesWithoutSpaces: Bool {
-        guard let scalar = unicodeScalars.first?.value else { return false }
-        return switch scalar {
-        case 0x3000 ... 0x30FF, 0x31F0 ... 0x31FF, 0x3400 ... 0x4DBF, 0x4E00 ... 0x9FFF, 0xF900 ... 0xFAFF,
-             0xFF00 ... 0xFFEF, 0x20000 ... 0x2FA1F: true
-        default: false
-        }
+        return both.map { String(decoding: $0, as: UTF8.self) } ?? left + right
     }
 }

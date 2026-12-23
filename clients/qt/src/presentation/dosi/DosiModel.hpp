@@ -3,6 +3,7 @@
 #include "presentation/chat/ChatProse.hpp"
 #include "presentation/dosi/DosiFile.hpp"
 #include "presentation/DraftAttachments.hpp"
+#include "presentation/UnsentWords.hpp"
 
 #include <QJsonObject>
 #include <QList>
@@ -67,8 +68,8 @@ public:
     [[nodiscard]] QVariantMap details() const;
     [[nodiscard]] DosiFile* instructions() { return &m_instructions; }
     [[nodiscard]] DosiFile* memory() { return &m_memory; }
-    [[nodiscard]] QString draft() const { return m_draft; }
-    void setDraft(const QString& draft);
+    [[nodiscard]] QString draft() const { return m_unsent.text(); }
+    void setDraft(const QString& draft) { m_unsent.setText(draft); }
     [[nodiscard]] DraftAttachments* attachments() { return &m_attachments; }
     [[nodiscard]] bool sending() const { return m_attachments.sending(); }
     void addPicked(const QList<QUrl>& files, quint64 version);
@@ -119,7 +120,7 @@ private:
     DosiFile m_instructions;
     DosiFile m_memory;
     QString m_seenTurn;
-    QString m_draft;
+    UnsentWords m_unsent;
     DraftAttachments m_attachments;
     bool m_primed = false;
     bool m_earlier = false;

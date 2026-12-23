@@ -124,6 +124,8 @@ void ProjectsModel::open(const QString& id)
 {
     const bool changed = m_selectedId != id;
     m_selectedId = id;
+    if (!id.isEmpty() && !message())
+        m_unsent.insert(id, new UnsentWords(m_commands, this));
     if (changed) {
         clearSelection();
         const auto project = std::ranges::find(m_projects, id, idOf);
@@ -147,6 +149,7 @@ void ProjectsModel::open(const QString& id)
             m_desktop.setActiveView(DesktopStateModel::Sessions);
         return;
     }
+    message()->open({ { u"in"_s, u"project"_s }, { u"projectId"_s, id } });
     ask("project.open"_L1, { { u"projectId"_s, id } }, [this, id](const CommandSink::Answer& answer) {
         if (answer) {
             // A project opened directly can be outside the visible portion of a truncated list.
@@ -306,6 +309,8 @@ void ProjectsModel::reset()
     m_sessionIds.clear();
     m_memberships.clear();
     m_presentations.clear();
+    for (auto* words : std::exchange(m_unsent, {}))
+        words->deleteLater();
     m_reading.clear();
     clearSelection();
     refreshMessages();

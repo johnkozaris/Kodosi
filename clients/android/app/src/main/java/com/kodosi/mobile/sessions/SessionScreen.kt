@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
@@ -73,7 +74,6 @@ import com.kodosi.mobile.ui.ReconnectingNotice
 import com.kodosi.mobile.ui.TextEntryDialog
 import com.kodosi.mobile.ui.colors
 import com.kodosi.mobile.ui.compactIme
-import com.kodosi.mobile.ui.dropSent
 import com.kodosi.mobile.ui.rememberHideKeyboard
 import com.kodosi.mobile.ui.rememberWakeGate
 import com.kodosi.mobile.ui.terminalTile
@@ -351,10 +351,12 @@ fun SessionScreen(
                             submitting = true
                             scope.launch {
                                 try {
-                                    val sent = view?.submit(text) == true && draft.dropSent(text)
-                                    if (sent && composing && draft.text.isEmpty()) {
-                                        composerOpen = false
-                                        hideKeyboard()
+                                    if (view?.submit(text) == true) {
+                                        draft.clearText()
+                                        if (composing) {
+                                            composerOpen = false
+                                            hideKeyboard()
+                                        }
                                     }
                                 } finally {
                                     submitting = false

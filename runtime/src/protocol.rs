@@ -1,4 +1,4 @@
-use crate::{Error, Result, agents::Agent, text::Text};
+use crate::{Error, Result, text::Text};
 use kodosi_protocol_derive::Checked;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -39,14 +39,6 @@ pub(crate) fn other_version() -> Text {
     text!("Update Kodosi on both computers.")
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type, Checked)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct PromptRecipient {
-    pub agent: Agent,
-    #[check(id)]
-    pub incarnation_id: String,
-}
-
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ChatDraft {
@@ -55,6 +47,39 @@ pub struct ChatDraft {
     pub literal: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quote: Option<String>,
+}
+
+/// Where a person writes words that are not sent yet.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type, Checked)]
+#[serde(
+    tag = "in",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum DraftPlace {
+    /// A conversation in the chat of a session.
+    Chat {
+        session_id: String,
+        #[check(conversation_key)]
+        conversation: String,
+    },
+    Project {
+        #[check(id)]
+        project_id: String,
+    },
+    Dosi,
+    /// The first words of a new session.
+    Launcher,
+}
+
+impl DraftPlace {
+    pub(crate) fn chat(session: Uuid, conversation: &str) -> Self {
+        Self::Chat {
+            session_id: session.to_string(),
+            conversation: conversation.to_owned(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
@@ -466,8 +491,8 @@ pub fn answers(operation: &str) -> bool {
             | "document.close"
             | "notes.send"
             | "speech.feed"
-            | "chat.saveDraft"
-            | "chat.appendDraft"
+            | "draft.save"
+            | "draft.append"
     )
 }
 

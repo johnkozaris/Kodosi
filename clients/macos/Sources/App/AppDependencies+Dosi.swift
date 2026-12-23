@@ -63,10 +63,7 @@ extension AppDependencies {
         guard canAskDosi, dosiDictation.available, !listener.busy, !talkingToWindow else { return }
         workbench.openDosi()
         let names = ["Dosi"] + listedSessions.map(\.name) + projects.entries.map(\.name)
-        dosiDictation.dictate(names: names) { [weak dosi] words in
-            guard let dosi else { return }
-            dosi.draft = TalkWords.joined(dosi.draft, words)
-        }
+        dosiDictation.dictate(names: names) { [weak dosi] in dosi?.write($0) }
     }
 
     func open(_ target: DosiTarget) {

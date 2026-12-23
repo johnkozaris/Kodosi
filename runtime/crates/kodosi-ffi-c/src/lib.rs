@@ -26,6 +26,7 @@ mod app;
 mod callbacks;
 mod canvas;
 mod dosi_rows;
+mod draft;
 #[cfg_attr(feature = "host", path = "host.rs")]
 #[cfg_attr(feature = "phone", path = "phone.rs")]
 mod here;
@@ -57,7 +58,7 @@ pub use talk::*;
 pub use terminal_bridge::*;
 pub use video::{kodosi_video_restart, kodosi_video_unwatch, kodosi_video_watch};
 
-pub const KODOSI_FFI_ABI_VERSION: u32 = 19;
+pub const KODOSI_FFI_ABI_VERSION: u32 = 20;
 pub const KODOSI_MAX_FRAME_BYTES: usize = 8_388_608;
 pub const KODOSI_TERMINAL_SNAPSHOT_MAX_BYTES: usize = 281_018_368;
 pub const KODOSI_TERMINAL_IMAGE_STORAGE_MAX_BYTES: u64 = 67_108_864;

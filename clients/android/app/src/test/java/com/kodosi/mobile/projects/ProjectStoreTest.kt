@@ -1,12 +1,15 @@
 package com.kodosi.mobile.projects
 
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import com.kodosi.mobile.chat.UnsentWords
 import com.kodosi.mobile.runtime.SentCommands
 import com.kodosi.mobile.runtime.event
 import com.kodosi.mobile.runtime.refusal
 import com.kodosi.mobile.runtime.string
+import com.kodosi.mobile.runtime.testDraftRule
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -68,20 +71,22 @@ class ProjectStoreTest {
 
     @Test
     fun aLostAnswerPreservesBothDraftsAndAnAccountChangeKeepsNeither() = runTest {
+        UnsentWords.rule = ::testDraftRule
         val sent = SentCommands()
         val projects = ProjectStore(sent.sink, backgroundScope)
         projects.reset("owner")
+        fun kept() = (sent.last("draft.save")["draft"] as JsonObject).string("text")
         val draft = projects.draft("team")
-        val original = "  First\nmessage"
-        draft.words.setTextAndPlaceCursorAtEnd(original)
+        sent.reply("draft.read", """"draft":{"text":""}""")
+        testScheduler.runCurrent()
+        draft.words.setTextAndPlaceCursorAtEnd("First")
         projects.post("team")
+        assertEquals("the engine keeps a message until it is posted", "First", kept())
         draft.words.edit { append("Next") }
         sent.sink.abandonPending()
         testScheduler.runCurrent()
-        assertEquals("Next", draft.words.text.toString())
-        assertEquals(original, draft.returned)
-        draft.resolve(restore = true)
-        assertEquals("$original\nNext", draft.words.text.toString())
+        assertEquals("First\nNext", draft.words.text.toString())
+        assertEquals("First\nNext", kept())
         projects.reset("another")
         assertTrue(projects.draft("team").words.text.isEmpty())
     }

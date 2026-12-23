@@ -323,7 +323,7 @@ impl Runtime {
         self.expire_approvals();
         self.advance_lane();
         self.keep_pipes();
-        self.expire_messages();
+        self.tend_outbox();
         self.expire_pictures();
         if self.views.losses_turned() {
             self.publish_catalog();

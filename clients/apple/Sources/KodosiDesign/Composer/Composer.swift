@@ -78,7 +78,9 @@ public struct SendKey: View {
                 }
                 .overlay {
                     if working {
+                        // Most messages are gone before this shows.
                         LightRim(.working, cornerRadius: size / 2 + 4, lineWidth: 2).padding(-4)
+                            .transition(.opacity.animation(theme.motion.fade?.delay(0.5)))
                     }
                 }
                 .touchTarget()

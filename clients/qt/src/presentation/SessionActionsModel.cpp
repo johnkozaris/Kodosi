@@ -34,6 +34,7 @@ SessionActionsModel::SessionActionsModel(CommandSink& commands, SessionCatalogMo
     , m_account(account)
     , m_devices(devices)
     , m_projects(projects)
+    , m_draft(commands)
 {
     commands.hear("session.show"_L1, this, [this](const QJsonObject& event) {
         m_desktop.answerShowRequest();

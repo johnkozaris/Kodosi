@@ -1,25 +1,22 @@
 package com.kodosi.mobile.projects
 
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.kodosi.mobile.chat.UnsentWords
 
-internal class ProjectDraft(text: String, unconfirmed: String?) {
-    val words = TextFieldState(text)
-    var submitted by mutableStateOf(unconfirmed)
-        private set
+/** The message that a person writes in one project, and the one that is being posted. */
+internal class ProjectDraft(val unsent: UnsentWords) {
+    val words: TextFieldState get() = unsent.box
     var pending by mutableStateOf<ProjectMessage?>(null)
         private set
+
+    /** Why the last message came back into the box. */
     var failure by mutableStateOf<String?>(null)
         private set
-    val returned: String? get() = if (pending == null) submitted else null
 
     fun begin(message: ProjectMessage) {
-        submitted = words.text.toString()
-        words.clearText()
         pending = message
         failure = null
     }
@@ -28,20 +25,6 @@ internal class ProjectDraft(text: String, unconfirmed: String?) {
         if (pending?.id != request) return
         pending = null
         failure = error
-        if (error == null) {
-            submitted = null
-        } else if (words.text.isEmpty()) {
-            words.setTextAndPlaceCursorAtEnd(submitted.orEmpty())
-            submitted = null
-        }
-    }
-
-    fun resolve(restore: Boolean) {
-        val original = returned ?: return
-        if (restore) {
-            words.setTextAndPlaceCursorAtEnd(if (words.text.isEmpty()) original else "$original\n${words.text}")
-        }
-        submitted = null
-        failure = null
+        unsent.settle(arrived = error == null)
     }
 }

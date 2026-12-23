@@ -30,7 +30,7 @@ public final class ChatStore {
         if let chat = chats[session] {
             return chat
         }
-        let chat = SessionChat(store: self, session: session)
+        let chat = SessionChat(store: self, session: session, commands: commands)
         chats[session] = chat
         return chat
     }
@@ -54,7 +54,10 @@ public final class ChatStore {
         links.link(to: "chat", of: session)
     }
 
-    func draftCommands(for chat: SessionChat) -> CommandSink? {
-        chats[chat.session] === chat ? commands : nil
+    /// Gives these words to this agent, in this run of the session and nowhere else.
+    public func prompt(_ words: String, for agent: String, in session: RuntimeSession) async throws {
+        _ = try await commands.request("chat.prompt", [
+            "sessionId": .string(session.id), "incarnationId": .string(session.incarnationId), "agent": .string(agent), "text": .string(words),
+        ])
     }
 }

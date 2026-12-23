@@ -76,13 +76,12 @@ impl Room {
             }
             self.taken.push_back(Taken {
                 id: id.clone(),
-                destination: destination.clone(),
+                destination,
                 conversation: self.chat.conversation,
             });
         }
         drop(receipt.send(encoded(&ChatFrame::Sent {
             id,
-            destination,
             refusal: taken.err(),
         })));
     }

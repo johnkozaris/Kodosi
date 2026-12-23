@@ -190,11 +190,11 @@ private slots:
     {
         OpenChat open;
         const auto saved = [&open] {
-            const auto last = open.commands.last(u"chat.saveDraft"_s);
-            return std::pair(last["key"_L1].toString().left(1), last["draft"_L1]["text"_L1].toString());
+            const auto last = open.commands.last(u"draft.save"_s);
+            return std::pair(last["place"_L1]["conversation"_L1].toString().left(1), last["draft"_L1]["text"_L1].toString());
         };
         open.chat->write(u"from Notes"_s);
-        QVERIFY(open.commands.of(u"chat.saveDraft"_s).isEmpty());
+        QVERIFY(open.commands.of(u"draft.save"_s).isEmpty());
         open.showKept(u'a', 1, u"/plan\n  later"_s, true);
         QCOMPARE(open.chat->draft(), u"/plan\n  later from Notes"_s);
         QVERIFY(open.chat->literalDraft());
@@ -362,8 +362,8 @@ private slots:
         open.chat->setDraft(words);
         QVERIFY(open.chat->submit());
         QCOMPARE(open.message()["destination"_L1].toString(), test::id(3));
-        QCOMPARE(open.message()["text"_L1].toString(), words);
-        QVERIFY(open.message()["literal"_L1].toBool());
+        QCOMPARE(open.message()["draft"_L1]["text"_L1].toString(), words);
+        QVERIFY(open.message()["draft"_L1]["literal"_L1].toBool());
         const auto message = open.message();
         open.show(4);
         open.commands.refuse(message, u"The message did not go out."_s);
@@ -371,31 +371,20 @@ private slots:
         QCOMPARE(open.message()["destination"_L1].toString(), test::id(4));
     }
 
-    void aMessageThatFailsKeepsItsWordsPicturesAndId()
+    void aMessageThatFailsKeepsItsWordsAndPictures()
     {
         OpenChat open;
         QTemporaryDir folder;
         open.showKept(u'a', 7);
         open.chat->attachments()->addFiles({ fileWith(folder, u"shot.png"_s, shot()) });
         QVERIFY(open.prepared());
-        const auto fail = [&open](const QString& cause = {}) {
-            open.commands.refuse(open.message(), u"The message did not go out."_s, cause);
-            return open.message()["messageId"_L1].toString();
-        };
         open.reply(u"What is on it?"_s);
+        QCOMPARE(open.message()["conversation"_L1].toString(), QString(64, u'a'));
         QVERIFY(open.chat->sending() && !open.chat->submit());
-        const auto first = fail();
+        open.commands.refuse(open.message(), u"The message did not go out."_s);
         QCOMPARE(open.chat->draft(), u"What is on it?"_s);
         QCOMPARE(open.chat->attachments()->pictures().size(), 1);
         QCOMPARE(open.chat->refusal(), u"The message did not go out."_s);
-        // Nobody knows if the first one went out, so the same message keeps its id. One that surely did not go out is a new one.
-        QVERIFY(open.chat->submit());
-        QCOMPARE(fail(u"notSent"_s), first);
-        QVERIFY(open.chat->submit());
-        const auto second = fail();
-        QVERIFY(second != first);
-        open.reply(u"What is on it now?"_s);
-        QVERIFY(fail() != second);
     }
 
     void aReceiptTakesOnlyTheWordsThatWereSent()
@@ -412,11 +401,15 @@ private slots:
             return open.chat->draft();
         };
         QCOMPARE(send(u"Look and"_s), u"and"_s);
-        QCOMPARE(send(u"Look /review"_s), u"/review"_s);
-        QVERIFY(open.chat->literalDraft());
-        QCOMPARE(send(u"Look\n\tcode"_s), u"\n\tcode"_s);
         QCOMPARE(send(u"A new draft"_s), u"A new draft"_s);
-        QCOMPARE(send(u"Look again"_s, true), u"Look again"_s);
+        QCOMPARE(send(u"Look again"_s, true), u"again"_s);
+
+        open.showKept(u'a', 7);
+        open.reply(u"Look"_s);
+        const auto message = open.message();
+        open.showKept(u'b', 8, u"Look elsewhere"_s);
+        open.commands.answer(message);
+        QCOMPARE(open.chat->draft(), u"Look elsewhere"_s);
     }
 
     void theFilesOfADraftGoWithItOnceAndWithNothingElse()
@@ -431,10 +424,6 @@ private slots:
         open.chat->setDraft(u"Look"_s);
         QVERIFY(!open.chat->submit());
         QVERIFY(open.prepared());
-        open.chat->sendAlone(u"Just words"_s, u"codex"_s, test::id(2), [](bool) { });
-        QCOMPARE(open.commands.count(u"chat.send"_s), 1);
-        QVERIFY(!open.message().contains("pictures"_L1) && !open.message().contains("files"_L1));
-
         open.showKept(u'a', 7, {}, false, { plan(u"a"_s, u"Publish"_s) });
         open.reply(u"Not this way"_s);
         QCOMPARE(open.sent()["do"_L1].toString(), u"answer"_s);

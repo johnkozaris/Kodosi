@@ -15,12 +15,13 @@ use crate::{
 };
 
 mod delivery;
-mod messages;
+mod outbox;
 mod pictures;
+mod prompt;
 mod video;
 
 use delivery::{ChatReader, Delivery, News};
-use messages::Unanswered;
+use outbox::Outbox;
 use pictures::Coming;
 pub(super) use pictures::forget_all as forget_pictures;
 use video::{Outlet, Video};
@@ -31,7 +32,7 @@ const LONGEST_WAIT: Duration = Duration::from_secs(30);
 /// What the apps have open of sessions, and what is on its way over that.
 pub(super) struct Pipes {
     open: HashMap<Uuid, Kept>,
-    messages: HashMap<String, Unanswered>,
+    outbox: Outbox,
     pictures: Coming,
 }
 
@@ -39,7 +40,7 @@ impl Pipes {
     pub(super) fn new(data_root: &Path) -> Self {
         Self {
             open: HashMap::new(),
-            messages: HashMap::new(),
+            outbox: Outbox::default(),
             pictures: Coming::new(data_root),
         }
     }
@@ -139,7 +140,7 @@ impl Pipes {
                 } => Some(at),
                 _ => None,
             })
-            .chain(self.messages.values().map(|message| message.until))
+            .chain(self.outbox.due())
             .min()
     }
 

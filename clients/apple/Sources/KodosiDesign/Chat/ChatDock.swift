@@ -284,7 +284,7 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
                     .accessibilityIdentifier("chat.stop")
                     .transition(AnyTransition.pop)
             } else if chat.unsent || !talk.available {
-                SendKey(enabled: chat.sendable, action: send)
+                SendKey(enabled: chat.sendable, working: chat.sending, action: send)
                     .tip(Text("Send", bundle: .module))
                     .accessibilityLabel(Text("Send", bundle: .module))
                     .accessibilityIdentifier("chat.send")

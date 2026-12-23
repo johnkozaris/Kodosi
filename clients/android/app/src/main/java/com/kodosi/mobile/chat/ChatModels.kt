@@ -19,10 +19,7 @@ internal data class ChatFrame(
 
 /** The unsent message that this phone keeps for the conversation that the next frame names. */
 @Serializable
-internal data class StoredDraft(val key: String, val draft: Message) {
-    @Serializable
-    internal data class Message(val text: String, val literal: Boolean = false)
-}
+internal data class StoredDraft(val key: String, val draft: MessageWords)
 
 @Serializable
 data class ChatSnapshot(

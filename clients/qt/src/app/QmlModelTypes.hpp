@@ -155,6 +155,13 @@ struct LaunchDraftForeign {
     QML_UNCREATABLE("The launcher has one draft.")
 };
 
+struct UnsentWordsForeign {
+    Q_GADGET
+    QML_FOREIGN(kodosi::UnsentWords)
+    QML_NAMED_ELEMENT(UnsentWords)
+    QML_UNCREATABLE("A place has its own words.")
+};
+
 struct DraftAttachmentsForeign {
     Q_GADGET
     QML_FOREIGN(kodosi::DraftAttachments)

@@ -18,11 +18,9 @@ SessionChat::SessionChat(CommandSink& runtime, CanvasDocuments& documents, QStri
     , m_runtime(runtime)
     , m_documents(&documents)
     , m_sessionId(std::move(sessionId))
+    , m_unsent(runtime)
 {
-    m_aloneWait.setSingleShot(true);
-    m_aloneWait.setInterval(8000);
-    connect(&m_aloneWait, &QTimer::timeout, this, [this] { finishAlone(false); });
-    connect(this, &SessionChat::stateChanged, this, &SessionChat::deliverAlone);
+    connect(&m_unsent, &UnsentWords::changed, this, &SessionChat::draftChanged);
     connect(this, &SessionChat::asksChanged, this, &SessionChat::picksChanged);
     connect(&m_attachments, &DraftAttachments::refused, this, &SessionChat::refuse);
 }
@@ -176,14 +174,12 @@ void SessionChat::lose(const QString& reason)
     m_failure = reason;
     setLinked(false);
     emit stateChanged();
-    finishAlone(false);
 }
 
 void SessionChat::pipeClosed()
 {
     m_pipe.clear();
     setLinked(false);
-    finishAlone(false);
 }
 
 void SessionChat::setLinked(bool linked)
@@ -231,7 +227,7 @@ void SessionChat::receive(const QByteArray& frame)
         return;
     }
     if (value.contains(u"draft"_s)) {
-        m_storedDraft = value.value(u"draft"_s).toObject();
+        m_keptDraft = value.value(u"draft"_s).toObject();
         return;
     }
     if (value.contains(u"snapshot"_s)) {

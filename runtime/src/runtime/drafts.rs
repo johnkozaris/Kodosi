@@ -1,3 +1,6 @@
+//! The words that a person wrote on this device and did not send. They come back when the app, the
+//! computer or the session starts again.
+
 use std::{collections::BTreeSet, path::Path, time::Duration};
 
 use serde::{Deserialize, Serialize};
@@ -7,16 +10,30 @@ use uuid::Uuid;
 use super::{Runtime, entry::continues, saver::Saver};
 use crate::{
     Error, Result,
-    protocol::{ChatDraft, ConnectionState, SessionEntry, SessionKind},
+    protocol::{ChatDraft, ConnectionState, DraftPlace, SessionEntry, SessionKind},
 };
 
 const MOST_DRAFTS: usize = 32;
 // Leave room in the settings file for JSON escaping and identities.
 const MOST_TEXT: usize = 128 * 1024;
 
-#[derive(Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub(super) struct Key {
     account: String,
+    place: Place,
+}
+
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+enum Place {
+    Chat(Chat),
+    Project(String),
+    Dosi,
+    Launcher,
+}
+
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
+struct Chat {
     session: String,
     kind: SessionKind,
     owner: Option<String>,
@@ -25,28 +42,57 @@ pub(super) struct Key {
 }
 
 impl Key {
-    fn follows(&self, user: Option<&str>, entry: &SessionEntry) -> bool {
-        self.account == user.unwrap_or_default()
-            && self.kind == entry.kind
-            && continues(
-                entry,
-                &self.session,
-                self.owner.as_deref(),
-                self.host.as_deref(),
-            )
+    fn chat(&self) -> Option<&Chat> {
+        match &self.place {
+            Place::Chat(chat) => Some(chat),
+            _ => None,
+        }
+    }
+
+    fn chat_mut(&mut self) -> Option<&mut Chat> {
+        match &mut self.place {
+            Place::Chat(chat) => Some(chat),
+            _ => None,
+        }
+    }
+
+    /// The session of this chat after its computer started again.
+    fn continued<'a>(&self, user: Option<&str>, entry: &'a SessionEntry) -> Option<&'a str> {
+        let chat = self.chat()?;
+        let (owner, host) = (chat.owner.as_deref(), chat.host.as_deref());
+        let same = self.account == user.unwrap_or_default()
+            && chat.kind == entry.kind
+            && continues(entry, &chat.session, owner, host);
+        same.then_some(&entry.id)
     }
 
     fn has_conversation_of(&self, other: &Self) -> bool {
-        self.conversation == other.conversation
-            && self.account == other.account
-            && self.kind == other.kind
-            && self.owner == other.owner
-            && self.host == other.host
+        let named = |key: &Self| {
+            let mut key = key.clone();
+            key.chat_mut()?.session.clear();
+            Some(key)
+        };
+        named(self).is_some_and(|key| Some(key) == named(other))
     }
 }
 
 impl Runtime {
-    pub(super) fn draft_key(&self, session: &str, conversation: &str) -> Result<Key> {
+    pub(super) fn draft_key(&self, place: &DraftPlace) -> Result<Key> {
+        Ok(Key {
+            account: self.scope.user.clone().unwrap_or_default(),
+            place: match place {
+                DraftPlace::Chat {
+                    session_id,
+                    conversation,
+                } => Place::Chat(self.chat_place(session_id, conversation)?),
+                DraftPlace::Project { project_id } => Place::Project(project_id.clone()),
+                DraftPlace::Dosi => Place::Dosi,
+                DraftPlace::Launcher => Place::Launcher,
+            },
+        })
+    }
+
+    fn chat_place(&self, session: &str, conversation: &str) -> Result<Chat> {
         let entry = self
             .session_entries()
             .find(|entry| {
@@ -59,8 +105,7 @@ impl Runtime {
         if remote && (entry.owner_user_id.is_none() || entry.host_device_id.is_none()) {
             return Err(Error::Stale);
         }
-        Ok(Key {
-            account: self.scope.user.clone().unwrap_or_default(),
+        Ok(Chat {
             session: entry.id.clone(),
             kind: entry.kind,
             owner: entry.owner_user_id.clone().filter(|_| remote),
@@ -69,21 +114,20 @@ impl Runtime {
         })
     }
 
-    pub(super) fn unsent_message(&mut self, pipe: Uuid, conversation: &str) -> ChatDraft {
-        self.pipes
-            .session(pipe)
-            .and_then(|session| self.unsent_in(&session.to_string(), conversation))
-            .unwrap_or_default()
+    pub(super) fn unsent(&mut self, place: &DraftPlace) -> Result<ChatDraft> {
+        let key = self.draft_key(place)?;
+        let entries = self.session_entries();
+        let listed = entries.map(|entry| entry.id.clone()).collect();
+        self.drafts.adopt(&key, &listed);
+        Ok(self.drafts.get(&key).cloned().unwrap_or_default())
     }
 
-    fn unsent_in(&mut self, session: &str, conversation: &str) -> Option<ChatDraft> {
-        let key = self.draft_key(session, conversation).ok()?;
-        let listed = self
-            .session_entries()
-            .map(|entry| entry.id.clone())
-            .collect();
-        self.drafts.adopt(&key, &listed);
-        self.drafts.get(&key).cloned()
+    /// The unsent words of the conversation that this chat shows.
+    pub(super) fn unsent_message(&mut self, pipe: Uuid, conversation: &str) -> ChatDraft {
+        let session = self.pipes.session(pipe).ok_or(Error::NotFound);
+        session
+            .and_then(|session| self.unsent(&DraftPlace::chat(session, conversation)))
+            .unwrap_or_default()
     }
 }
 
@@ -91,6 +135,20 @@ impl Runtime {
 struct Saved {
     key: Key,
     draft: ChatDraft,
+    /// The same words and files that go out again in one turn are the same message. A turn ends
+    /// when a message arrived, and when the person empties the draft.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    turn: Option<Uuid>,
+}
+
+impl Saved {
+    fn size(&self) -> usize {
+        size(&self.draft)
+    }
+
+    fn is_empty(&self) -> bool {
+        self.size() == 0 && self.turn.is_none()
+    }
 }
 
 fn size(draft: &ChatDraft) -> usize {
@@ -105,7 +163,7 @@ pub(super) struct Drafts {
 
 impl Drafts {
     pub(super) fn load(root: &Path) -> Self {
-        let (entries, saver) = Saver::load(root.join("chat-drafts.json"), "unsent chat drafts");
+        let (entries, saver) = Saver::load(root.join("chat-drafts.json"), "unsent words");
         Self {
             entries,
             saver,
@@ -116,52 +174,28 @@ impl Drafts {
     pub(super) fn get(&self, key: &Key) -> Option<&ChatDraft> {
         self.entries
             .iter()
-            .rev()
             .find(|saved| saved.key == *key)
             .map(|saved| &saved.draft)
     }
 
-    // Dictation can finish after the editor has moved on. Only this store still has the
-    // latest text and quote of the old conversation.
-    pub(super) fn append(&mut self, key: Key, words: &str) {
-        if words.is_empty() {
-            return;
-        }
-        let mut draft = self.get(&key).cloned().unwrap_or_default();
-        if !draft.text.is_empty() && !draft.text.ends_with('\n') {
-            draft.text.push('\n');
-        }
-        if size(&draft) + words.len() > crate::chat::MOST_MESSAGE {
-            return;
-        }
-        draft.text.push_str(words);
-        draft.literal |= draft.text.trim_start().starts_with('/');
-        self.put(key, &draft, None);
+    fn take(&mut self, key: Key) -> Saved {
+        let kept = self.entries.iter().position(|saved| saved.key == key);
+        kept.map_or_else(
+            || Saved {
+                key,
+                draft: ChatDraft::default(),
+                turn: None,
+            },
+            |at| self.entries.remove(at),
+        )
     }
 
-    // A receipt that outlives the editor may clear only the draft it submitted.
-    // An oversized edit is not a request to delete the last saved copy.
-    pub(super) fn put(&mut self, key: Key, draft: &ChatDraft, expected: Option<&ChatDraft>) {
-        let saved = self.get(&key);
-        let length = size(draft);
-        if length > crate::chat::MOST_MESSAGE
-            || saved == Some(draft)
-            || (expected.is_some() && saved != expected)
-        {
+    /// Keeps the newest ones.
+    fn keep(&mut self, saved: Saved) {
+        if saved.is_empty() {
             return;
         }
-        let before = self.entries.len();
-        self.entries.retain(|saved| saved.key != key);
-        if length == 0 {
-            if before != self.entries.len() {
-                self.save();
-            }
-            return;
-        }
-        self.entries.push(Saved {
-            key,
-            draft: draft.clone(),
-        });
+        self.entries.push(saved);
         let mut bytes = 0;
         let keep = self
             .entries
@@ -169,24 +203,65 @@ impl Drafts {
             .rev()
             .take(MOST_DRAFTS)
             .take_while(|saved| {
-                bytes += size(&saved.draft);
+                bytes += saved.size();
                 bytes <= MOST_TEXT
             })
             .count();
         self.entries.drain(..self.entries.len() - keep);
-        self.due
-            .get_or_insert_with(|| Instant::now() + Duration::from_millis(350));
+    }
+
+    // Dictation can finish after the editor has moved on. Only this store still has the
+    // latest text and quote of the old conversation.
+    pub(super) fn append(&mut self, key: Key, words: &str) {
+        let draft = self.get(&key).cloned().unwrap_or_default();
+        self.put(key, &draft.append(words));
+    }
+
+    // An oversized edit is not a request to delete the last saved copy.
+    pub(super) fn put(&mut self, key: Key, draft: &ChatDraft) {
+        let before = self.get(&key);
+        if size(draft) > crate::chat::MOST_MESSAGE
+            || before.map_or_else(|| size(draft) == 0, |before| before == draft)
+        {
+            return;
+        }
+        let mut saved = self.take(key);
+        saved.draft = draft.clone();
+        if size(draft) == 0 {
+            saved.turn = None;
+            self.save();
+        } else {
+            self.due
+                .get_or_insert_with(|| Instant::now() + Duration::from_millis(350));
+        }
+        self.keep(saved);
+    }
+
+    pub(super) fn turn(&mut self, key: Key) -> Uuid {
+        let mut saved = self.take(key);
+        let turn = *saved.turn.get_or_insert_with(Uuid::now_v7);
+        self.keep(saved);
+        self.save();
+        turn
+    }
+
+    /// A message arrived. What the person wrote since then stays.
+    pub(super) fn arrived(&mut self, key: Key, sent: &ChatDraft) {
+        let mut saved = self.take(key);
+        saved.turn = None;
+        saved.draft = saved.draft.without(sent);
+        self.keep(saved);
+        self.save();
     }
 
     pub(super) fn follow(&mut self, user: Option<&str>, entries: &[SessionEntry]) {
-        if self.entries.is_empty() {
-            return;
-        }
         let mut changed = false;
         for entry in entries.iter().filter(|entry| entry.restored_from.is_some()) {
             for saved in &mut self.entries {
-                if saved.key.follows(user, entry) {
-                    saved.key.session.clone_from(&entry.id);
+                if let Some(next) = saved.key.continued(user, entry)
+                    && let Some(chat) = saved.key.chat_mut()
+                {
+                    next.clone_into(&mut chat.session);
                     changed = true;
                 }
             }
@@ -203,17 +278,20 @@ impl Drafts {
             return;
         }
         let left = self.entries.iter_mut().rev().find(|saved| {
-            saved.key.has_conversation_of(key) && !listed.contains(&saved.key.session)
+            let gone = |chat: &Chat| !listed.contains(&chat.session);
+            saved.key.has_conversation_of(key) && saved.key.chat().is_some_and(gone)
         });
         if let Some(saved) = left {
-            saved.key.session.clone_from(&key.session);
+            saved.key.clone_from(key);
             self.save();
         }
     }
 
     pub(super) fn forget(&mut self, session: &str) {
         let before = self.entries.len();
-        self.entries.retain(|saved| saved.key.session != session);
+        let of_it = |chat: &Chat| chat.session == session;
+        self.entries
+            .retain(|saved| !saved.key.chat().is_some_and(of_it));
         if before != self.entries.len() {
             self.save();
         }
@@ -267,48 +345,51 @@ mod tests {
         let id = Uuid::now_v7();
         let next = Uuid::now_v7();
         list(&mut runtime, id, None);
-        let key = runtime.draft_key(&id.to_string(), "one").unwrap();
+        let key = |runtime: &Runtime, session: Uuid, conversation: &str| {
+            let place = DraftPlace::chat(session, conversation);
+            runtime.draft_key(&place).unwrap()
+        };
         let mut draft = ChatDraft {
             text: "/review\n  keep this\n".into(),
             literal: true,
             quote: None,
         };
-        runtime.drafts.put(key, &draft, None);
+        let before = key(&runtime, id, "one");
+        runtime.drafts.put(before.clone(), &draft);
+        let turn = runtime.drafts.turn(before);
         runtime.drafts.saved().await;
         let mut again = Drafts::load(&data);
         let mut restart = list(&mut runtime, next, Some(id));
-        let key = runtime.draft_key(&next.to_string(), "one").unwrap();
+        let one = key(&runtime, next, "one");
         again.follow(Some("other"), std::slice::from_ref(&restart));
         restart.host_device_id = Some("elsewhere".into());
         again.follow(None, std::slice::from_ref(&restart));
         restart.host_device_id = Some("studio".into());
         restart.owner_user_id = Some("other".into());
         again.follow(None, std::slice::from_ref(&restart));
-        assert!(again.get(&key).is_none());
+        assert!(again.get(&one).is_none());
         restart.owner_user_id = Some("ana".into());
         again.follow(None, &[restart]);
-        assert_eq!(again.get(&key), Some(&draft));
-        assert!(
-            again
-                .get(&runtime.draft_key(&next.to_string(), "two").unwrap())
-                .is_none()
-        );
-        let current = || runtime.draft_key(&next.to_string(), "one").unwrap();
+        assert_eq!(again.get(&one), Some(&draft));
+        assert!(again.get(&key(&runtime, next, "two")).is_none());
+        assert_eq!(again.turn(one.clone()), turn, "sent before the restart");
+
         let oversize = ChatDraft {
             text: "x".repeat(crate::chat::MOST_MESSAGE - 1),
             quote: Some("ab".into()),
             literal: false,
         };
-        again.put(current(), &oversize, None);
+        again.put(one.clone(), &oversize);
         again.saved().await;
-        assert_eq!(Drafts::load(&data).get(&key), Some(&draft));
+        assert_eq!(Drafts::load(&data).get(&one), Some(&draft));
 
         let sent = draft.clone();
         draft.text.push_str("edited later");
-        again.put(current(), &draft, None);
-        again.put(current(), &ChatDraft::default(), Some(&sent));
-        assert_eq!(again.get(&key), Some(&draft));
-        again.put(key, &ChatDraft::default(), Some(&draft));
+        again.put(one.clone(), &draft);
+        again.arrived(one.clone(), &sent);
+        assert_eq!(again.get(&one).unwrap().text, "edited later");
+        assert_ne!(again.turn(one.clone()), turn, "the next message");
+        again.put(one, &ChatDraft::default());
         again.saved().await;
         assert!(Drafts::load(&data).entries.is_empty());
     }
@@ -323,22 +404,22 @@ mod tests {
             quote: None,
         };
         list(&mut runtime, old, None);
-        let key = runtime.draft_key(&old.to_string(), "one").unwrap();
-        runtime.drafts.put(key, &draft, None);
+        let key = runtime.draft_key(&DraftPlace::chat(old, "one")).unwrap();
+        runtime.drafts.put(key, &draft);
         list(&mut runtime, now, Some(Uuid::now_v7()));
         let unsent = |runtime: &mut Runtime, host: &str, conversation: &str| {
             let remote = runtime.remotes.get_mut(now).unwrap();
             remote.listed.host_device_id = host.into();
-            runtime.unsent_in(&now.to_string(), conversation)
+            runtime
+                .unsent(&DraftPlace::chat(now, conversation))
+                .unwrap()
         };
-        assert_eq!(
-            unsent(&mut runtime, "studio", "one"),
-            None,
-            "its session is there"
-        );
+        let none = ChatDraft::default();
+        let there = unsent(&mut runtime, "studio", "one");
+        assert_eq!(there, none, "its session is there");
         runtime.remotes.forget(old);
-        assert_eq!(unsent(&mut runtime, "elsewhere", "one"), None);
-        assert_eq!(unsent(&mut runtime, "studio", "two"), None);
-        assert_eq!(unsent(&mut runtime, "studio", "one"), Some(draft));
+        assert_eq!(unsent(&mut runtime, "elsewhere", "one"), none);
+        assert_eq!(unsent(&mut runtime, "studio", "two"), none);
+        assert_eq!(unsent(&mut runtime, "studio", "one"), draft);
     }
 }

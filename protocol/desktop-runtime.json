@@ -5,7 +5,7 @@
         {"snapshot":"ChatSnapshot"},
         {"update":"ChatUpdate"},
         {"answerRejected":"string"},
-        {"sent":{"destination":"string","id":"string","refusal?":"string | null"}},
+        {"sent":{"id":"string","refusal?":"string | null"}},
         {"picture":"PicturePart"},
         {"draft":{"draft":"ChatDraft","key":"string"}}
       ]
@@ -72,19 +72,16 @@
         "screen?": "ScreenShown | null",
         "sessionId": "string"
       },
-      "chat.appendDraft": {"key":"string","requestId":"string","sessionId":"string","text":"string"},
       "chat.picture": {"name":"string","pipe":"string","requestId":"string","small?":"boolean"},
-      "chat.saveDraft": {"draft":"ChatDraft","expected?":"ChatDraft | null","key":"string","requestId":"string","sessionId":"string"},
+      "chat.prompt": {"agent":"Agent","incarnationId":"string","requestId":"string","sessionId":"string","text":"string"},
       "chat.send": {
+        "conversation?": "string | null",
         "destination": "string",
+        "draft": "ChatDraft",
         "files?": "[string]",
-        "literal?": "boolean",
-        "messageId": "string",
         "pictures?": "[string]",
         "pipe": "string",
-        "promptFor?": "PromptRecipient | null",
-        "requestId": "string",
-        "text": "string"
+        "requestId": "string"
       },
       "connection.retry": {"requestId":"string"},
       "devices.link.approve": {"code":"string","requestId":"string"},
@@ -132,6 +129,9 @@
       "dosi.unqueue": {"queuedId":"string","requestId":"string"},
       "dosi.use": {"on":"boolean","requestId":"string"},
       "dosi.warm": {"conversation":"string","requestId":"string"},
+      "draft.append": {"place":"DraftPlace","requestId":"string","text":"string"},
+      "draft.read": {"place":"DraftPlace","requestId":"string"},
+      "draft.save": {"draft":"ChatDraft","place":"DraftPlace","requestId":"string"},
       "folders.list": {"path?":"string | null","requestId":"string"},
       "friends.befriend": {"requestId":"string","username":"string"},
       "friends.block": {"requestId":"string","username":"string"},
@@ -395,6 +395,7 @@
           "dosi.live": {"live?":"DosiLive | null","liveVersion":"u64"},
           "dosi.read": {"found":"[DosiFound]"},
           "dosi.search": {"found":"[DosiFound]"},
+          "draft.read": {"draft":"ChatDraft"},
           "folders.list": {"folders":"FolderList"},
           "friends.befriend": {"befriended":"Befriended"},
           "friends.invite": {"qr":"[string]","text":"string"},
@@ -1114,6 +1115,14 @@
     "DosiTone": "'stopped' | 'failed' | 'signIn' | 'fresh' | 'unsent'",
     "DosiVoice": "'local' | 'soniox'",
     "DosiWords": {"said":"string","step":"string"},
+    "DraftPlace": {
+      "by in": {
+        "chat": {"conversation":"string","sessionId":"string"},
+        "dosi": {},
+        "launcher": {},
+        "project": {"projectId":"string"}
+      }
+    },
     "Effect": "'unchanged' | 'sent' | 'verified' | 'not_observed'",
     "Emotion": "'warm' | 'excited' | 'reassuringly' | 'serious' | 'curious' | 'chuckles'",
     "ErrorCause": "'declined' | 'notSent' | 'refresh' | 'timedOut'",
@@ -1219,7 +1228,6 @@
       "projectName": "string"
     },
     "ProjectMemberEntry": {"displayName":"string","friendOnlyTerminals":"u32","handle":"string","isOwner":"boolean","userId":"string"},
-    "PromptRecipient": {"agent":"Agent","incarnationId":"string"},
     "Provider": "'claude' | 'copilot'",
     "ProviderInfo": {"executable":"string | null","files":"[ConfigFile]","message":"string | null","provider":"Provider"},
     "PushEnvironment": "'development' | 'production'",

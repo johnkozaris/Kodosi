@@ -3,6 +3,7 @@ package com.kodosi.mobile.runtime
 import com.kodosi.mobile.canvas.CanvasStore
 import com.kodosi.mobile.canvas.DocumentLinks
 import com.kodosi.mobile.chat.ChatStore
+import com.kodosi.mobile.chat.UnsentWords
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -14,8 +15,25 @@ val TestWords = Words({ "words $it" }, { "rejected $it" })
 fun testCanvasStore(sink: CommandSink, scope: CoroutineScope) =
     CanvasStore(sink, TestWords, scope).apply { viewStep = { _, _ -> null } }
 
-fun testChatStore(sink: CommandSink, scope: CoroutineScope) =
-    ChatStore(sink, TestWords, DocumentLinks(sink, scope), scope)
+fun testChatStore(sink: CommandSink, scope: CoroutineScope): ChatStore {
+    UnsentWords.rule = ::testDraftRule
+    return ChatStore(sink, TestWords, DocumentLinks(sink, scope), scope)
+}
+
+/** The engine's rule for unsent words in short: words come after a space, and what was sent leaves from the front. */
+internal fun testDraftRule(draft: ByteArray, action: ByteArray): ByteArray {
+    val text = RuntimeJson.parseToJsonElement(draft.decodeToString()).jsonObject.string("text")
+    val step = RuntimeJson.parseToJsonElement(action.decodeToString()).jsonObject
+    val words = ((step["kept"] ?: step["draft"])?.jsonObject ?: step).string("text")
+    if (words.isEmpty()) return draft
+    val next = when (step.string("type")) {
+        "append" -> listOf(text, words).filter(String::isNotEmpty).joinToString(" ")
+        "join" -> listOf(words, text).filter(String::isNotEmpty).joinToString(" ")
+        "returned" -> listOf(words, text).filter(String::isNotEmpty).joinToString("\n")
+        else -> text.removePrefix(words).trimStart()
+    }
+    return fields("text" to next, "literal" to next.startsWith("/")).toString().encodeToByteArray()
+}
 
 fun event(json: String): RuntimeEvent = RuntimeEvent.parse(json.encodeToByteArray())
 

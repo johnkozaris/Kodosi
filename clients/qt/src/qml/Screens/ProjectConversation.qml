@@ -14,7 +14,6 @@ Item {
     readonly property var content: Models.Projects.content
     readonly property var messages: Models.Projects.messages
     readonly property var confirmed: content.messages || []
-    readonly property var returned: presentation.returnedPost
     readonly property var sessionsById: {
         const map = {};
         for (const session of Models.Sessions.sessions)
@@ -22,7 +21,7 @@ Item {
         return map;
     }
     readonly property var targets: Mentions.targets(Models.Projects.members, Models.Projects.sessionIds)
-    readonly property bool canSend: !Models.Projects.busy && !returned && field.text.trim().length > 0
+    readonly property bool canSend: !Models.Projects.busy && field.text.trim().length > 0
     property bool copied: false
 
     signal terminalRequested(string sessionId)
@@ -30,7 +29,7 @@ Item {
     signal reportAsked(string handle, string name)
 
     function send(): void {
-        Models.Projects.act({ type: "post", text: field.text.trim() });
+        Models.Projects.post();
         transcript.toEnd();
     }
 
@@ -187,42 +186,6 @@ Item {
                 onClicked: transcript.toEnd()
             }
         }
-        ColumnLayout {
-            visible: !!root.returned
-            Layout.fillWidth: true
-            Layout.leftMargin: 12
-            Layout.rightMargin: 12
-            spacing: 4
-            PlainLabel {
-                text: root.returned?.text || ""
-                wraps: true
-                maximumLineCount: 2
-            }
-            RowLayout {
-                KIcon { name: "warning"; color: KodosiTheme.caution }
-                Footnote {
-                    text: root.returned?.reason || ""
-                    wraps: true
-                    maximumLineCount: 3
-                }
-                KButton {
-                    text: qsTr("Add to draft")
-                    variant: KButton.Tinted
-                    compact: true
-                    onClicked: {
-                        Models.Projects.resolvePost(true);
-                        field.forceActiveFocus();
-                        field.cursorPosition = field.text.length;
-                    }
-                }
-                KIconButton {
-                    Accessible.name: qsTranslate("ChatDock", "Remove")
-                    glyph: "close"
-                    size: 24
-                    onClicked: Models.Projects.resolvePost(false)
-                }
-            }
-        }
         MentionList {
             Layout.fillWidth: true
             Layout.leftMargin: 10
@@ -261,8 +224,11 @@ Item {
 
                     ComposerInput {
                         id: field
-                        draft: root.presentation.message || ""
-                        onEdited: words => Models.Projects.setPresentation("message", words)
+                        draft: Models.Projects.message?.text ?? ""
+                        onEdited: words => {
+                            if (Models.Projects.message)
+                                Models.Projects.message.text = words;
+                        }
                         placeholderText: qsTr("Message the project")
                         font.pixelSize: KodosiTheme.fontCallout
                         topPadding: 6

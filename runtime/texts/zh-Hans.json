@@ -123,6 +123,7 @@
 "Kodosi did not get your OK in time.": "Kodosi 没有及时收到你的确认。",
 "Kodosi did not send some of your last input.": "Kodosi 没有发送你最后输入的一部分。",
 "Kodosi does not know whether the message arrived. Look at the chat before you send it again.": "Kodosi 不知道消息是否已送达。重新发送前请先查看聊天。",
+"Kodosi does not know whether the message arrived. You can send it again. It arrives only once.": "Kodosi 不知道消息是否已送达。可以重新发送，消息只会送达一次。",
 "Kodosi had an error.": "Kodosi 出错了。",
 "Kodosi has no browser for this computer yet.": "Kodosi 尚未为这台电脑准备浏览器。",
 "Kodosi has stopped.": "Kodosi 已停止。",

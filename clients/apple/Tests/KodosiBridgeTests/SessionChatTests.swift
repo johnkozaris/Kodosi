@@ -15,6 +15,7 @@ final class SessionChatTests {
     private var watching: Task<Void, Never>?
 
     init() {
+        UnsentWords.rule = draftRule
         commands.transport = { [log] data in
             RuntimeContract.verify(data)
             log.append(data)
@@ -53,23 +54,16 @@ final class SessionChatTests {
         try chat.receive(JSONSerialization.data(withJSONObject: ["snapshot": snapshot]))
     }
 
-    private func saved() throws -> (key: String, text: String)? {
-        guard let command = log.take("chat.saveDraft") else { return nil }
-        let draft = try #require(command["draft"] as? [String: Any])
-        return try (#require(command["key"] as? String), #require(draft["text"] as? String))
+    private func conversation(of command: [String: Any]) throws -> String {
+        let place = try #require(command["place"] as? [String: Any])
+        #expect(place["in"] as? String == "chat")
+        return try #require(place["conversation"] as? String)
     }
 
-    @Test func `words left by a send stay literal when they begin with a slash`() async throws {
-        try await open()
-        try show(UUIDv7.generate(), key: nil)
-        chat.draft = "Check it"
-        try #require(chat.submit())
-        let sent = try await log.next("chat.send")
-        chat.write("/review")
-        let accepted = try documentEvent("command.done", ["requestId": #require(sent["requestId"]), "operation": "chat.send"])
-        commands.receive(accepted)
-        try await waitForUpdate { !self.chat.sending }
-        #expect(chat.draft == "/review" && chat.literalDraft)
+    private func saved() throws -> (key: String, text: String)? {
+        guard let command = log.take("draft.save") else { return nil }
+        let draft = try #require(command["draft"] as? [String: Any])
+        return try (conversation(of: command), #require(draft["text"] as? String))
     }
 
     @Test func `words from before the chat was open never replace its unsent message`() throws {
@@ -78,7 +72,7 @@ final class SessionChatTests {
         chat.write("from Notes")
         #expect(try saved() == nil)
         try show("one", key: first, draft: ["text": "/plan\n  later", "literal": true, "quote": "original"])
-        #expect(chat.draft == "/plan\n  later from Notes" && chat.literalDraft && chat.quote == "original")
+        #expect(chat.draft == "/plan\n  later from Notes" && chat.quote == "original")
         let joined = try #require(try saved())
         #expect(joined.key == first && joined.text == "/plan\n  later from Notes")
 
@@ -94,7 +88,7 @@ final class SessionChatTests {
         #expect(chat.draft.isEmpty && chat.quote == nil)
         chat.draft = "/compact"
         try show("new", key: second, draft: ["text": ""])
-        #expect(chat.draft == "/compact" && !chat.literalDraft)
+        #expect(chat.draft == "/compact")
         #expect(try saved()?.key == second)
 
         try show("one", key: first, draft: ["text": "Stored"])
@@ -129,13 +123,13 @@ final class SessionChatTests {
         try show("two", key: second)
         chat.draft = "Different conversation"
         chat.keepDictation("Last words", for: resumed)
-        let append = try #require(log.take("chat.appendDraft"))
-        #expect(append["key"] as? String == first)
+        let append = try #require(log.take("draft.append"))
+        #expect(try conversation(of: append) == first)
         #expect(append["text"] as? String == "Last words")
         #expect(chat.draft == "Different conversation")
         chats.keep([])
         chat.keepDictation("After sign-out", for: resumed)
-        #expect(log.take("chat.appendDraft") == nil)
+        #expect(log.take("draft.append") == nil)
         #expect(log.take("chat.send") == nil)
     }
 
@@ -152,8 +146,8 @@ final class SessionChatTests {
         {"update":{"revision":2,"changes":[{"change":"reset","destination":"\(second)"}]}}
         """.utf8))
         let sent = try await log.next("chat.send")
-        #expect(sent["destination"] as? String == first)
-        #expect(sent["literal"] as? Bool == true)
+        #expect(sent["destination"] as? String == first && sent["conversation"] == nil)
+        #expect((sent["draft"] as? [String: Any])?["literal"] as? Bool == true)
         let refusal = try documentEvent("command.error", [
             "requestId": #require(sent["requestId"]), "operation": "chat.send", "message": "Conversation changed", "cause": "notSent",
         ])
@@ -163,8 +157,6 @@ final class SessionChatTests {
         try #require(chat.submit())
         let retry = try await log.next("chat.send")
         #expect(retry["destination"] as? String == second)
-        #expect(retry["messageId"] as? String != sent["messageId"] as? String)
-        #expect(retry["literal"] as? Bool == true)
         chat.draft += "  indented"
         watching?.cancel()
         await watching?.value
@@ -188,13 +180,15 @@ final class SessionChatTests {
         try show(UUIDv7.generate(), key: key, draft: ["text": "plan"])
         #expect(chat.draft == "plan")
         if edit { chat.draft = "planet" }
-        while log.take("chat.saveDraft") != nil {}
+        while log.take("draft.save") != nil {}
+        #expect(sent["conversation"] as? String == key)
         let accepted = try documentEvent("command.done", ["requestId": #require(sent["requestId"]), "operation": "chat.send"])
         commands.receive(accepted)
-        let clear = try await log.next("chat.saveDraft")
-        #expect(clear["key"] as? String == key)
-        #expect((clear["expected"] as? [String: Any])?["text"] as? String == "plan")
-        #expect(chat.draft == (edit ? "planet" : ""))
+        try await waitForUpdate { !self.chat.sending }
+        // What was written behind the sent words since then stays.
+        #expect(chat.draft == (edit ? "et" : ""))
+        let left = try #require(try saved())
+        #expect(left.key == key && left.text == chat.draft)
     }
 
     @Test func `answers go only to the current question and never consume the draft`() async throws {

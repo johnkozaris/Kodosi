@@ -430,6 +430,8 @@ WRITTEN(canvas_link, kodosi_canvas_link(IN(0), IN(1), IN(2), IN(3), out, capacit
 WRITTEN(canvas_step, kodosi_canvas_step(IN(0), IN(1), out, capacity))
 WRITTEN(canvas_question, kodosi_canvas_question(IN(0), IN(1), IN(2), out, capacity))
 WRITTEN(dosi_rows, kodosi_dosi_rows(IN(0), number != 0, out, capacity))
+WRITTEN(draft_step, kodosi_draft_step(IN(0), IN(1), out, capacity))
+WRITTEN(joined_words, kodosi_joined_words(IN(0), IN(1), out, capacity))
 WRITTEN(prose, kodosi_prose(IN(0), IN(1), IN(2), out, capacity))
 WRITTEN(prose_written, kodosi_prose_written(IN(0), IN(1), IN(2), number, out, capacity))
 WRITTEN(prose_inline, kodosi_prose_inline(IN(0), IN(1), out, capacity))
@@ -484,6 +486,14 @@ NATIVE(jbyteArray, canvasQuestion, jbyteArray key, jbyteArray address, jbyteArra
 
 NATIVE(jbyteArray, dosiRows, jbyteArray items, jboolean busy) {
     return call_written(env, dosi_rows, busy, ARRAYS(items));
+}
+
+NATIVE(jbyteArray, draftStep, jbyteArray draft, jbyteArray action) {
+    return call_written(env, draft_step, 0, ARRAYS(draft, action));
+}
+
+NATIVE(jbyteArray, joinedWords, jbyteArray before, jbyteArray after) {
+    return call_written(env, joined_words, 0, ARRAYS(before, after));
 }
 
 NATIVE(jbyteArray, prose, jbyteArray text, jbyteArray folder, jbyteArray shown) {

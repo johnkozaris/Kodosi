@@ -1,5 +1,6 @@
 #pragma once
 
+#include "presentation/UnsentWords.hpp"
 #include "runtime/CommandSink.hpp"
 
 #include <QHash>
@@ -31,6 +32,8 @@ class ProjectsModel final : public QObject {
     Q_PROPERTY(QStringList sessionIds MEMBER m_sessionIds NOTIFY selectionChanged FINAL)
     Q_PROPERTY(QVariantMap content READ content NOTIFY contentChanged FINAL)
     Q_PROPERTY(QVariantList messages READ messages NOTIFY messagesChanged FINAL)
+    /// The message that the person writes in the project that is open.
+    Q_PROPERTY(kodosi::UnsentWords* message READ message NOTIFY selectionChanged FINAL)
     /// What the person left in each project: their drafts, their place and what they have not seen.
     Q_PROPERTY(QVariantMap presentation READ presentation NOTIFY presentationChanged FINAL)
     Q_PROPERTY(QVariantMap issuesByRepository MEMBER m_issuesByRepository NOTIFY issuesChanged FINAL)
@@ -47,6 +50,7 @@ public:
     [[nodiscard]] QStringList sessionIds() const { return m_sessionIds; }
     [[nodiscard]] QVariantMap content() const { return m_memberships.value(m_selectedId).content; }
     [[nodiscard]] QVariantList messages() const { return m_messages; }
+    [[nodiscard]] UnsentWords* message() const { return m_unsent.value(m_selectedId); }
     [[nodiscard]] QVariantMap presentation() const { return m_presentations.value(m_selectedId); }
     [[nodiscard]] QVariantMap repositoryChoices() const { return m_repositoryChoices; }
 
@@ -69,10 +73,10 @@ public:
 
     /// Does something in the project that is open. The type names it, as the runtime does.
     Q_INVOKABLE void act(const QVariantMap& action);
+    /// Posts the message that the person wrote.
+    Q_INVOKABLE void post();
     /// Makes a task of the draft in the Tasks tab.
     Q_INVOKABLE void submitTask(const QVariantMap& action);
-    /// Puts a message that was not posted back into the box, or lets it go.
-    Q_INVOKABLE void resolvePost(bool restore);
     Q_INVOKABLE void listRepositories();
     void reset();
 
@@ -119,6 +123,7 @@ private:
     QVariantMap m_repositoryChoices;
     QHash<QString, Membership> m_memberships;
     QHash<QString, QVariantMap> m_presentations;
+    QHash<QString, UnsentWords*> m_unsent;
     QString m_reading;
 
     [[nodiscard]] static QString idOf(const QVariant& entry);
@@ -131,7 +136,6 @@ private:
     void change(QLatin1StringView type, QJsonObject fields = {}, std::function<void(const QString& projectId)> done = {});
     QString askAct(const QVariantMap& action, CommandSink::Answered answered);
     void submit(const QVariantMap& action, std::function<void(QVariantMap& view)> done);
-    void post(const QString& text);
     void read(quint64 before);
     void loadIssues(const QString& repository);
     void applyCatalog(const QJsonObject& event);

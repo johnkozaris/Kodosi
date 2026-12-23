@@ -23,7 +23,10 @@ fn cause(command: &Command, error: &Error) -> Option<ErrorCause> {
     match (command, error) {
         (_, Error::NotAllowed(_)) => Some(ErrorCause::Declined),
         (
-            Command::ChatSend { .. } | Command::DosiSend { .. } | Command::Paste { .. },
+            Command::ChatSend { .. }
+            | Command::ChatPrompt { .. }
+            | Command::DosiSend { .. }
+            | Command::Paste { .. },
             Error::Refused(_),
         ) => Some(ErrorCause::NotSent),
         (
