@@ -1,0 +1,194 @@
+:root {
+  color-scheme: light dark;
+
+  --surface: light-dark(#f7f2e8, #181411);
+  --well: light-dark(#e8e0d2, #0c0a08);
+  --raised: light-dark(#fefbf5, #251d19);
+  --lifted: light-dark(#fffdf9, #2e241f);
+  --canvas: light-dark(var(--raised), color-mix(in srgb, var(--surface) 58%, var(--raised) 42%));
+  --ink: light-dark(#25160e, #f1e9e3);
+  --ink-soft: light-dark(#5f4838, #c2b0a4);
+  --ink-faint: light-dark(#7c6556, #988578);
+  --line: light-dark(#d9ccba, #3b2f29);
+  --accent: light-dark(#b05320, #db8a62);
+  --accent-soft: light-dark(#f4dec8, #3e281c);
+  --on-accent: light-dark(#fffaf3, #160e0a);
+
+  --done: light-dark(#2f7d54, #7dbb99);
+  --danger: light-dark(#b23a32, #e77a75);
+  --glow-orange: #f08a4b;
+
+  --pen-blue: light-dark(#1f5fbf, #7aa7ff);
+  --pen-red: light-dark(#c4362b, #ff8a7f);
+  --pen-green: light-dark(#2e7d4f, #74cf96);
+  --pen-orange: light-dark(#bf5a12, #f5a45c);
+  --pen-purple: light-dark(#7a3fb5, #c49cf4);
+  --pen-yellow: light-dark(#9a7a00, #f2d14b);
+  --mark-yellow: light-dark(#ffd400, #e6c200);
+  --mark-green: light-dark(#4cd07d, #3fb46b);
+  --mark-blue: light-dark(#59a8ff, #4a90e2);
+  --mark-orange: light-dark(#ff9f40, #e98a2f);
+  --mark-purple: light-dark(#c28cff, #a874e8);
+  --mark-red: light-dark(#ff6b6b, #e05a5a);
+  --marks: 0.4;
+
+  --edge: light-dark(
+    color-mix(in srgb, var(--line) 80%, transparent),
+    color-mix(in srgb, var(--line) 72%, transparent)
+  );
+  --glint: light-dark(rgb(255 255 255 / 0.92), rgb(255 241 220 / 0.08));
+  --dusk: light-dark(rgb(79 48 23 / 0.08), rgb(0 0 0 / 0.34));
+  --bevel: linear-gradient(135deg, var(--glint), transparent 45%, transparent 60%, var(--dusk));
+  --shade-low:
+    1px 2px 6px light-dark(rgb(46 31 15 / 0.11), rgb(0 0 0 / 0.38)),
+    2px 4px 12px light-dark(rgb(46 31 15 / 0.06), rgb(0 0 0 / 0.25));
+  --shade-high:
+    3px 8px 24px light-dark(rgb(46 31 15 / 0.18), rgb(0 0 0 / 0.56)),
+    8px 18px 48px light-dark(rgb(46 31 15 / 0.14), rgb(0 0 0 / 0.44));
+  --well-inset:
+    inset 0 1px 2px light-dark(rgb(46 31 15 / 0.12), rgb(0 0 0 / 0.48)),
+    inset 0 0 0 1px light-dark(rgb(46 31 15 / 0.07), rgb(255 241 220 / 0.05));
+
+  --out: cubic-bezier(0.23, 1, 0.32, 1);
+  --system: system-ui, -apple-system, "Segoe UI", "Inter", sans-serif;
+  --sans: var(--system);
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+
+  --scale: 1;
+  font-size: calc(16px * var(--scale));
+
+  --text: 0.96875rem;
+  --leading: 1.6rem;
+  --lead: 1.03125rem;
+  --title: 1.625rem;
+  --caption: 0.78125rem;
+  --box: 1.375rem;
+  --icon: 1rem;
+  --tap: 48px;
+  --key: 1.875rem;
+  --row: 2.125rem;
+  --margin: 2.125rem;
+  --gap: 0.5rem;
+  --rail-width: 17.5rem;
+
+  --kept-top: env(safe-area-inset-top, 0px);
+  --kept-right: env(safe-area-inset-right, 0px);
+  --kept-bottom: env(safe-area-inset-bottom, 0px);
+  --kept-left: env(safe-area-inset-left, 0px);
+}
+
+:root[data-scheme="light"] {
+  color-scheme: light;
+}
+
+:root[data-scheme="dark"] {
+  color-scheme: dark;
+}
+
+:root[data-typeface="app"] {
+  --sans: "App UI", var(--system);
+  --tracking: normal;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --text: 1.0625rem;
+    --leading: 1.75rem;
+    --title: 1.75rem;
+    --caption: 0.8125rem;
+    --box: max(28px, 1.5rem);
+    --icon: clamp(20px, 1.25rem, 26px);
+    --key: max(var(--tap), 2.75rem);
+    --row: var(--key);
+    --rail-width: max(18rem, 360px);
+    --margin: max(var(--tap), 2.5rem);
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  block-size: 100%;
+  margin: 0;
+}
+
+body {
+  overflow: hidden;
+  background: var(--surface);
+  color: var(--ink);
+  font: 400 0.875rem / 1.4 var(--sans);
+  cursor: default;
+  -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+button,
+input {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--accent) 32%, transparent);
+}
+
+svg {
+  display: block;
+}
+
+[data-icon] {
+  flex: none;
+  inline-size: var(--icon);
+  block-size: var(--icon);
+  fill: currentColor;
+}
+
+[data-icon="redo"] {
+  scale: -1 1;
+}
+
+[data-icon="toolsBottom"] {
+  scale: 1 -1;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    transition: none !important;
+  }
+}
+
+:root[data-motion="reduce"] *,
+:root[data-motion="reduce"] *::before,
+:root[data-motion="reduce"] *::after {
+  animation-duration: 0.001ms !important;
+  transition: none !important;
+}

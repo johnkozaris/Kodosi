@@ -1,0 +1,211 @@
+.md-link {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  text-underline-offset: 2px;
+}
+
+.file-block[data-ink] .file-img {
+  max-block-size: none;
+}
+
+.page-ink {
+  outline: none;
+  contain: layout paint;
+}
+
+.page-ink > .ink-sheet {
+  inline-size: 100%;
+  block-size: auto;
+  overflow: visible;
+}
+
+.page-ink .lasso-actions {
+  pointer-events: auto;
+}
+
+.ln[data-kind="ink"] {
+  padding: 0;
+  margin-inline-start: var(--inset);
+  overflow: hidden;
+  touch-action: pan-y;
+}
+
+.ln[data-kind="ink"]:has(> .sketch) {
+  background-color: light-dark(transparent, #fefbf5);
+}
+
+.ln > .sketch {
+  position: absolute;
+  inset: 0 0 auto;
+  inline-size: 100%;
+  pointer-events: none;
+  contain: paint;
+  /* Android WebView can repeat the sketch below the paper when it shares the scroll layer. */
+  transform: translateZ(0);
+}
+
+.ln > .sketch + .ink-sheet {
+  position: relative;
+  color-scheme: light;
+  contain: paint;
+}
+
+:root[data-draw] .lines,
+:root[data-draw] .ln[data-kind="ink"],
+:root[data-draw] .file-img,
+:root[data-draw] .rest {
+  cursor: crosshair;
+  touch-action: none;
+}
+
+:root[data-draw] .text,
+:root[data-drawing] .text,
+:root[data-draw] .head .name,
+:root[data-drawing] .head .name,
+.shell[data-handwriting] :is(.text, .head .name, .code-body, .md-table) {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+:root:not([data-draw]) .shell[data-handwriting] :is(.text, .rest, .head .name) {
+  cursor: default;
+  touch-action: pan-y;
+}
+
+.ln[data-ink] > .ink-sheet {
+  inline-size: 100%;
+  block-size: auto;
+  overflow: hidden;
+  fill: var(--ink);
+}
+
+.ln[data-kind="ink"]:focus,
+.ln.armed {
+  outline: 1.5px solid color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+.ln[data-ink].choosing:focus {
+  outline: none;
+}
+
+[data-color="blue"] {
+  --pen: var(--pen-blue);
+  --mark: var(--mark-blue);
+}
+
+[data-color="red"] {
+  --pen: var(--pen-red);
+  --mark: var(--mark-red);
+}
+
+[data-color="green"] {
+  --pen: var(--pen-green);
+  --mark: var(--mark-green);
+}
+
+[data-color="orange"] {
+  --pen: var(--pen-orange);
+  --mark: var(--mark-orange);
+}
+
+[data-color="purple"] {
+  --pen: var(--pen-purple);
+  --mark: var(--mark-purple);
+}
+
+[data-color="yellow"] {
+  --pen: var(--pen-yellow);
+  --mark: var(--mark-yellow);
+}
+
+.pens > path {
+  fill: var(--pen, var(--ink));
+}
+
+.marks,
+.probe[data-tool="marker"] {
+  opacity: var(--marks);
+}
+
+.marks > path {
+  fill: var(--mark, var(--mark-yellow));
+}
+
+.marks > [stroke-width] {
+  fill: none;
+  stroke: var(--mark, var(--mark-yellow));
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+[data-ink] .chosen {
+  stroke: color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+[data-ink] .chosen:not([stroke-width]) {
+  stroke-width: 4px;
+  vector-effect: non-scaling-stroke;
+  paint-order: stroke;
+}
+
+.frame,
+.loop {
+  stroke: var(--accent);
+  stroke-width: 1.5px;
+  stroke-dasharray: 5 4;
+}
+
+.frame,
+.loop > polyline {
+  vector-effect: non-scaling-stroke;
+}
+
+.frame {
+  fill: color-mix(in srgb, var(--accent) 6%, transparent);
+  cursor: move;
+  pointer-events: all;
+  touch-action: none;
+}
+
+.loop {
+  fill: none;
+}
+
+.lasso-actions {
+  position: absolute;
+  display: flex;
+  inline-size: max-content;
+  padding: 0.125rem;
+  border-radius: 99px;
+  background: var(--lifted);
+  box-shadow:
+    0 0 0 0.5px var(--edge),
+    var(--shade-low);
+  touch-action: none;
+}
+
+.lasso-actions .danger {
+  color: var(--danger);
+}
+
+.rest {
+  flex: 1;
+  min-block-size: 8rem;
+  cursor: text;
+  touch-action: pan-y;
+}
+
+@media (pointer: fine) {
+  :root[data-pen] .text,
+  :root[data-pen] .ln[data-kind="ink"],
+  :root[data-pen] .file-img,
+  :root[data-pen] .rest {
+    touch-action: none;
+  }
+}
+
+.probe {
+  display: none;
+  color: var(--paint);
+}

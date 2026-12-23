@@ -1,4 +1,4 @@
-import "./base.css";
+import "./styles/index.css";
 import type { ToView } from "@notes/contract";
 import { language, useLanguage } from "@notes/words";
 import type { ShareTarget } from "./share";
