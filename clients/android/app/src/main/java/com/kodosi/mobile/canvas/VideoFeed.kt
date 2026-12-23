@@ -343,8 +343,7 @@ abstract class VideoFeed(
             } else {
                 fields("type" to "windowInput", "generation" to generation, "input" to value)
             },
-            motion =
-                kind == "mouse" && (action == "move" || action == "wheel")
+            motion = kind == "mouse" && (action == "move" || action == "wheel")
         )
         if (kind == "cancelInput") holding = false
         if (kind == "mouse") {

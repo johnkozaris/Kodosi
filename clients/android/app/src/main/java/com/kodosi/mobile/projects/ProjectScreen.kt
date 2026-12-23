@@ -394,8 +394,6 @@ private fun MessageRow(
     modifier: Modifier = Modifier
 ) {
     val colors = KodosiTheme.colors
-    val scope = rememberCoroutineScope()
-    var actions by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         if (own) {

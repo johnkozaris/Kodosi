@@ -25,7 +25,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -79,7 +78,6 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
         catalog.sessions.firstOrNull { it.id == sessionId } ?: dosi.canvases.firstOrNull { it.id == sessionId }
     val canvas = session?.canvas
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val drawn = views[sessionId] ?: CanvasDrawn()
     val part = if (drawn.emptyFiles) "files" else drawn.current?.let(::canvasPart)
     val shownFile = canvas?.items?.firstOrNull { it.key == drawn.current }
@@ -137,14 +135,12 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
         }
     }
     val add = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        scope.launch {
+        model.act {
             working = true
             try {
-                model.runAction {
-                    for (uri in uris) {
-                        SentFiles.withCopy(context, uri) { model.canvas.attach(sessionId, it.absolutePath) }?.let {
-                            model.canvas.reveal(sessionId, it)
-                        }
+                for (uri in uris) {
+                    SentFiles.withCopy(context, uri) { model.canvas.attach(sessionId, it.absolutePath) }?.let {
+                        model.canvas.reveal(sessionId, it)
                     }
                 }
             } finally {
@@ -283,8 +279,7 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
                     item != null && item.view != null && item.view !in preferences.disabledViewers ->
                         key(sessionId, item.key) {
                             DocumentView(model, sessionId, item, Modifier.fillMaxSize(), selection = {
-                                selection =
-                                    it
+                                selection = it
                             })
                         }
 
@@ -381,8 +376,7 @@ private fun Picture(bytes: ByteArray, name: String, modifier: Modifier) {
             Box(
                 Modifier.fillMaxSize().pointerInput(Unit) {
                     detectTransformGestures { _, move, scale, _ ->
-                        zoom =
-                            (zoom * scale).coerceIn(1f, 6f)
+                        zoom = (zoom * scale).coerceIn(1f, 6f)
                         pan = if (zoom == 1f) Offset.Zero else pan + move
                     }
                 }

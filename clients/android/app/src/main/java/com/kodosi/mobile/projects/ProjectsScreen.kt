@@ -25,7 +25,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,7 +72,6 @@ fun ProjectsScreen(model: AppModel, back: (() -> Unit)?, open: (String) -> Unit)
     val account by model.account.state.collectAsStateWithLifecycle()
     val sessions = remember(catalog.sessions) { catalog.sessions.groupBy { it.projectId } }
     var creating by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize()) {
         PageHeader(stringResource(R.string.projects), back, actions = {
             ActionIcon(AppSymbol.REFRESH, R.string.refresh, model.projects::refresh)

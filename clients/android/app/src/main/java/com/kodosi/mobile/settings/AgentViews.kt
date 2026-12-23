@@ -1,7 +1,6 @@
 package com.kodosi.mobile.settings
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.res.stringResource
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
@@ -20,7 +19,6 @@ import com.kodosi.mobile.ui.TileTint
 
 @Composable
 internal fun AgentViews(model: AppModel, launchers: List<Launcher>, states: List<LauncherState>) {
-    val scope = rememberCoroutineScope()
     val view = states.flatMap { it.views }.toSet().singleOrNull()
     val separate = states.firstNotNullOfOrNull { state -> state.agents.firstOrNull { it.chat && it.ownChat } }
     val note = when {

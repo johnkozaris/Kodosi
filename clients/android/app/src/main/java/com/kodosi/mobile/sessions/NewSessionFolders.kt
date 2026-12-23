@@ -29,7 +29,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kodosi.mobile.R
-import com.kodosi.mobile.runtime.failureOf
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.ButtonKind
@@ -46,6 +45,7 @@ import com.kodosi.mobile.ui.OneLine
 import com.kodosi.mobile.ui.RowArrow
 import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.compactIme
+import com.kodosi.mobile.ui.rememberWork
 
 @Composable
 internal fun FolderChoices(
@@ -59,31 +59,21 @@ internal fun FolderChoices(
     var opened by remember { mutableStateOf<FolderList?>(null) }
     val listing = opened ?: places
     var previousChild by remember { mutableStateOf<String?>(null) }
-    var request by remember { mutableStateOf<String?>(null) }
-    var failure by remember { mutableStateOf<String?>(null) }
-    val fallback = stringResource(R.string.did_not_work)
+    val work = rememberWork()
     val focus = LocalFocusManager.current
     val colors = KodosiTheme.colors
     fun navigate(path: String) {
-        if (request != null) return
         focus.clearFocus()
-        request = path
-    }
-
-    LaunchedEffect(request) {
-        val path = request ?: return@LaunchedEffect
-        failure = null
-        failure = failureOf(fallback) {
+        work.start {
             val next = open(path)
             previousChild = if (listing.parent == next.path) lastName(listing.path) else null
             opened = next
         }
-        request = null
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
         val short = compactIme()
-        if (!recent && !short) Location(listing, request == null, ::navigate)
-        failure?.let { ErrorNote(it) }
+        if (!recent && !short) Location(listing, !work.busy, ::navigate)
+        work.failure?.let { ErrorNote(it) }
         key(listing.path) {
             val search = rememberTextFieldState()
             val items = if (recent) places.recent else listing.folders
@@ -120,7 +110,7 @@ internal fun FolderChoices(
                     items(matches, key = { it }) { item ->
                         ListButton(
                             onClick = { if (recent) choose(item) else navigate(listing.child(item)) },
-                            enabled = request == null,
+                            enabled = !work.busy,
                             modifier = Modifier.heightIn(min = 48.dp)
                         ) {
                             ListLine(
@@ -162,12 +152,12 @@ internal fun FolderChoices(
         KodosiButton(
             onClick = { if (recent) browse() else choose(listing.path) },
             kind = if (recent) ButtonKind.SECONDARY else ButtonKind.PRIMARY,
-            enabled = request == null,
+            enabled = !work.busy,
             size = ButtonSize.LARGE,
             modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)
         ) {
             if (!recent) {
-                if (request != null) {
+                if (work.busy) {
                     KodosiSpinner(Modifier.padding(end = 7.dp).size(16.dp))
                 } else {
                     AppIcon(AppSymbol.CHECK, Modifier.padding(end = 7.dp), tint = colors.onAccent)
