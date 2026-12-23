@@ -205,7 +205,7 @@ impl BackendClient {
     }
 
     async fn notification_connection(&self, admitted: &Credentials) -> Result<()> {
-        self.renew_token().await?;
+        self.renew_token(None).await?;
         let credentials = self.credentials()?;
         admitted.check()?;
         let (sender, mut notices) = tokio::sync::mpsc::unbounded_channel::<Notice>();
@@ -260,8 +260,12 @@ impl BackendClient {
             waiting.add(&Change::of("devices"))?;
             self.refresh_waiting(admitted, &mut waiting).await?;
         }
-        if matches!(result, Err(Error::UpdateRequired)) {
-            self.update_required();
+        match &result {
+            Err(Error::UpdateRequired) => self.update_required(),
+            Err(error) if error.refuses_token() => {
+                self.renew_token(Some(&credentials.token)).await?;
+            }
+            _ => {}
         }
         result
     }

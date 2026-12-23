@@ -320,7 +320,7 @@ impl BackendClient {
 
     pub(crate) async fn connect_remote(&self, id: Uuid) -> Result<RemoteConnection> {
         let account = self.account();
-        self.renew_token().await?;
+        self.renew_token(None).await?;
         self.still(&account)?;
         terminal_connections::connect_remote(self.clone(), self.credentials()?, id).await
     }

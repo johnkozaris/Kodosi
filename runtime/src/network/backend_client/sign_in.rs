@@ -90,6 +90,11 @@ impl BackendClient {
             if tokens.expires_at <= identity::now_ms() + 60_000 {
                 tokens = self.inner.oidc.refresh(&tokens).await?;
             }
+            let entered = self.finish_login(account, tokens.clone(), &cancel).await;
+            if !entered.as_ref().is_err_and(Error::refuses_token) {
+                return entered;
+            }
+            let tokens = self.inner.oidc.refresh(&tokens).await?;
             self.finish_login(account, tokens, &cancel).await
         }
         .await;
@@ -301,7 +306,10 @@ impl BackendClient {
                 .run_until_cancelled(self.restore_saved(&before))
                 .await
                 .ok_or(Error::Stale)?;
-            self.sign_in_kept(restored).await?;
+            // The new sign-in takes the place of one that the server refuses.
+            if !restored.as_ref().is_err_and(Error::refuses_token) {
+                self.sign_in_kept(restored).await?;
+            }
             if self.identity().is_some() {
                 return Ok(None);
             }

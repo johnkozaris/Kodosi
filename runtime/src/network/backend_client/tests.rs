@@ -63,6 +63,54 @@ async fn a_sign_in_without_a_network_keeps_the_saved_sign_in() {
 }
 
 #[tokio::test]
+async fn a_saved_sign_in_that_the_server_refuses_is_renewed_and_never_blocks_a_new_one() {
+    let server = Script::start().await;
+    let address = &server.address;
+    let discovery = json!({
+        "issuer": address,
+        "authorization_endpoint": format!("{address}/auth"),
+        "token_endpoint": format!("{address}/token"),
+        "device_authorization_endpoint": format!("{address}/device"),
+    });
+    let renewed =
+        json!({"access_token":"new","refresh_token":"next","expires_in":600,"token_type":"Bearer"});
+    let refused = || (401, json!({}));
+    let (_root, network) = client(address);
+    let saved = json!({"access_token":"old","refresh_token":"refresh","expires_at":identity::now_ms() + 600_000});
+    network
+        .inner
+        .secrets
+        .run(CancellationToken::new(), move |store| {
+            store.store("tokens", &saved.to_string())
+        })
+        .await
+        .unwrap();
+    server.answers([
+        refused(),
+        (200, discovery),
+        (200, renewed.clone()),
+        refused(),
+    ]);
+    let account = network.account();
+    account.state().saved = SavedSignIn::Waits(None);
+    assert!(network.restore_saved(&account).await.is_err());
+    let asked = server.asked();
+    assert_eq!(asked[0], "GET /api/me");
+    assert!(asked[2].starts_with("POST /token ") && asked[2].contains("refresh_token=refresh"));
+    assert_eq!(asked[3], "GET /api/me");
+
+    server.answers([refused(), (200, renewed), refused()]);
+    let reply = network
+        .command("auth.login.start", json!({"browser":"app"}))
+        .await
+        .unwrap();
+    assert!(matches!(
+        reply.events[..],
+        [NetworkEvent::App(EventBody::AuthBrowser { .. })]
+    ));
+}
+
+#[tokio::test]
 async fn quit_retains_saved_signin_but_logout_removes_it() {
     let (_root, network) = fixture();
     network

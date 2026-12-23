@@ -148,6 +148,11 @@ impl Error {
         !matches!(self, Self::Stale | Self::Closed)
     }
 
+    /// The server does not take the token of the sign-in.
+    pub(crate) const fn refuses_token(&self) -> bool {
+        matches!(self, Self::Backend { status: 401, .. })
+    }
+
     pub(crate) fn unanswered(&self) -> bool {
         matches!(
             self,

@@ -206,15 +206,18 @@ impl BackendClient {
             .ok_or(Error::Stale)
     }
 
-    /// Renews the token shortly before it ends. Others who need it wait for the same renewal.
-    pub(super) async fn renew_token(&self) -> Result<()> {
+    /// Renews the token shortly before it ends, and at once when the server refused it. Others who
+    /// need it wait for the same renewal.
+    pub(super) async fn renew_token(&self, refused: Option<&str>) -> Result<()> {
         let account = self.credentials()?.account;
         let mut kept = account.tokens.lock().await;
         account.check()?;
         let Some(kept) = kept.as_mut() else {
             return Ok(());
         };
-        if kept.tokens.expires_at <= identity::now_ms() + RENEW_BEFORE_MS {
+        if kept.tokens.expires_at <= identity::now_ms() + RENEW_BEFORE_MS
+            || refused == Some(&kept.tokens.access_token)
+        {
             let tokens = self.inner.oidc.refresh(&kept.tokens).await?;
             let token = Zeroizing::new(tokens.access_token.clone());
             self.update_credentials(&account, |current| current.token = token)?;
@@ -260,7 +263,7 @@ impl BackendClient {
         if account.tokens.lock().await.is_none() {
             return Ok(());
         }
-        self.renew_token().await?;
+        self.renew_token(None).await?;
         if account.state().renewed {
             let renewed = self.credentials()?;
             if renewed.enrolled {
