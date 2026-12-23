@@ -21,7 +21,7 @@ use tokio::{
     sync::{Mutex, OwnedMutexGuard, watch},
 };
 
-use crate::text::Text;
+use crate::{identity::oidc::read_bounded, text::Text};
 
 const LINK: u32 = shared_browser::link::VERSION;
 const FEEDS: &str = "https://updates.kodosi.com/browser";
@@ -242,21 +242,10 @@ async fn get(client: &reqwest::Client, url: &str) -> Result<Vec<u8>, Text> {
     if response.status() == reqwest::StatusCode::NOT_FOUND {
         return Err(not_for_this_computer());
     }
-    let mut response = response.error_for_status().map_err(|_| no_engine())?;
-    if response
-        .content_length()
-        .is_some_and(|size| size > MOST_FEED as u64)
-    {
-        return Err(no_engine());
-    }
-    let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|_| no_engine())? {
-        if chunk.len() > MOST_FEED - bytes.len() {
-            return Err(no_engine());
-        }
-        bytes.extend_from_slice(&chunk);
-    }
-    Ok(bytes)
+    let response = response.error_for_status().map_err(|_| no_engine())?;
+    read_bounded(response, MOST_FEED)
+        .await
+        .map_err(|_| no_engine())
 }
 
 fn check_signature(feed: &[u8], signature: &str) -> Result<(), Text> {
