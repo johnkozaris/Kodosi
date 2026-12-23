@@ -16,6 +16,8 @@ public final class ProjectStore {
     public var visibleProjectId: String?
 
     @ObservationIgnored public var isFront: () -> Bool = { true }
+    /// Tells of projects that the person is no longer in.
+    @ObservationIgnored public var onDeparture: (Set<String>) -> Void = { _ in }
     @ObservationIgnored public let commands: CommandSink
     @ObservationIgnored private var views: [String: ProjectViewState] = [:]
     /// Rejoining the same project starts a new membership. Earlier reads belong to the old one.
@@ -132,12 +134,6 @@ public final class ProjectStore {
             try receiveList(event)
         case "project.snapshot":
             try receiveSnapshot(event.value("content"))
-        case "project.result":
-            if let id = event.string("projectId"), let operation = event.string("operation"),
-               operation == "project.leave" || operation == "project.delete"
-            {
-                forget([id])
-            }
         default:
             break
         }
@@ -237,7 +233,6 @@ public final class ProjectStore {
         guard let member = membership(projectId) else { throw RuntimeError.unavailable }
         let reply = try await commands.request("project.act", ["projectId": .string(projectId), "action": action])
         guard memberships[projectId] === member else { throw CancellationError() }
-        guard reply.string("projectId") == projectId else { throw RuntimeError.unavailable }
         return reply
     }
 
@@ -269,7 +264,7 @@ public final class ProjectStore {
         }
     }
 
-    private func forget(_ projects: Set<String>) {
+    func forget(_ projects: Set<String>) {
         guard !projects.isEmpty else { return }
         departed.formUnion(projects)
         for project in projects {
@@ -290,6 +285,7 @@ public final class ProjectStore {
                 }
             }
         }
+        onDeparture(projects)
     }
 
     private func receiveSnapshot(_ received: ProjectSnapshot) {

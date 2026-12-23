@@ -70,7 +70,7 @@ public final class SessionStore {
         case "sessions.snapshot":
             try receiveList(event)
         case "session.file":
-            live.receiveFile(event)
+            try live.receiveFile(event)
         case let type where type.hasPrefix("document."):
             links.receive(event)
         default:

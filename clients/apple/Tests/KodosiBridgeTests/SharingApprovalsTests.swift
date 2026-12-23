@@ -36,7 +36,7 @@ struct SharingApprovalsTests {
         #expect(answer["approvalId"] as? String == first && answer["allow"] as? Bool == false)
         try ask(first)
         #expect(approvals.waiting.map(\.id) == [second])
-        try deliver("sharing.result", ["requestId": answer["requestId"] ?? "", "operation": "sharing.answer"])
+        try deliver("command.done", ["requestId": answer["requestId"] ?? "", "operation": "sharing.answer"])
         #expect(log.take("sharing.answer") == nil)
         try deliver("sharing.approvalEnded", ["approvalId": second, "outcome": "expired"])
         #expect(approvals.current == nil)
@@ -46,8 +46,8 @@ struct SharingApprovalsTests {
         let projectId = UUID().uuidString.lowercased()
         let inviting = Task { try await commands.request("project.invite", ["projectId": .string(projectId), "userId": .string("user-2")]) }
         let invite = try await log.next("project.invite")
-        try deliver("project.error", [
-            "requestId": invite["requestId"] ?? "", "operation": "project.invite", "projectId": projectId,
+        try deliver("command.error", [
+            "requestId": invite["requestId"] ?? "", "operation": "project.invite",
             "message": "You did not allow this in Kodosi.", "cause": "declined",
         ])
         await #expect(throws: RuntimeError.declined("You did not allow this in Kodosi.")) { try await inviting.value }

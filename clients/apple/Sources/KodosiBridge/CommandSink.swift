@@ -182,17 +182,16 @@ public final class CommandSink {
     public func receive(_ event: RuntimeEvent) {
         guard let requestId = event.string("requestId"), let operation = event.string("operation"),
               pending[requestId]?.operation == operation else { return }
-        let area = operation.prefix(while: { $0 != "." })
         switch event.type {
-        case area + ".result": finish(requestId, result: .success(event))
-        case area + ".error": finish(requestId, result: .failure(RuntimeError(event)))
+        case "command.done", "command.result": finish(requestId, result: .success(event))
+        case "command.error": finish(requestId, result: .failure(RuntimeError(event)))
         default: break
         }
     }
 
     /// The answers that are still to come do not reach this app anymore.
     public func abandonPending() {
-        cancelPending(RuntimeError.timedOut)
+        cancelPending(RuntimeError.fellBehind)
     }
 
     private func cancelPending(_ error: RuntimeError, where gone: (_ operation: String) -> Bool = { _ in true }) {

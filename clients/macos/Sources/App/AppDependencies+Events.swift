@@ -61,10 +61,6 @@ extension AppDependencies {
             if dosi.state == .off, listener.busy, listener.target == nil { listener.drop() }
         case let type where type.hasPrefix("devices."):
             leaveWhatNeedsAccount()
-        case let type where type.hasPrefix("project"):
-            if let selected = workbench.selectedProjectId, projects.departed.contains(selected) {
-                workbench.selectedProjectId = nil
-            }
         case let type where type.hasPrefix("meeting."):
             try receiveMeeting(event)
         default:

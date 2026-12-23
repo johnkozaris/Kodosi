@@ -97,7 +97,7 @@ public final class LiveTerminals {
         terminals.values.lazy.compactMap(\.renderer.currentViewport).first
     }
 
-    public func receiveFile(_ event: RuntimeEvent) {
-        event.string("sessionId").flatMap { terminals[$0] }?.follow(file: event)
+    public func receiveFile(_ event: RuntimeEvent) throws {
+        try event.string("sessionId").flatMap { terminals[$0] }?.follow(file: event)
     }
 }

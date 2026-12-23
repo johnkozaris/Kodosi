@@ -91,7 +91,7 @@ func canvasFile(_ name: String) throws -> CanvasItem {
         MainActor.assumeIsolated {
             guard let command = try? JSONDecoder().decode([String: JSONValue].self, from: data),
                   let scope = command["scope"], let request = command["requestId"],
-                  let answer = try? canvasEvent("browser.result", fields: ["operation": "browser.copy", "requestId": request, "sites": .uint(1)])
+                  let answer = try? canvasEvent("command.result", fields: ["operation": "browser.copy", "requestId": request, "sites": .uint(1)])
             else { return -1 }
             sent.append(scope)
             commands.receive(answer)
@@ -169,7 +169,7 @@ private struct DesktopRequests {
         for (key, value) in values {
             state[key] = value
         }
-        try rig.commands.receive(canvasEvent("canvas.result", fields: [
+        try rig.commands.receive(canvasEvent("command.result", fields: [
             "operation": "canvas.request", "requestId": .string(id), "answer": ["state": state],
         ]))
     }

@@ -75,7 +75,6 @@ public extension ProjectStore {
         state.issues[repositoryId] = list
         do {
             let reply = try await act(projectId, ["type": "issues", "repositoryId": .string(repositoryId)])
-            guard reply.string("repositoryId") == repositoryId else { throw RuntimeError.unavailable }
             list.entries = try reply.value("issues")
         } catch {
             if !(error is CancellationError) { list.failure = error.localizedDescription }
@@ -132,10 +131,12 @@ public extension ProjectStore {
 
     func delete(_ projectId: String) async throws {
         _ = try await commands.request("project.delete", ["projectId": .string(projectId)])
+        forget([projectId])
     }
 
     func leave(_ projectId: String) async throws {
         _ = try await commands.request("project.leave", ["projectId": .string(projectId)])
+        forget([projectId])
     }
 
     func remove(_ member: ProjectMemberEntry, from projectId: String) async throws {

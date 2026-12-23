@@ -32,7 +32,7 @@ import Testing
     }
     func answer(_ type: String, _ id: String) throws {
         try commands.receive(event(type, [
-            "operation": "project.act", "requestId": .string(id), "itemId": .string(id), "projectId": .string(project), "message": "Offline",
+            "operation": "project.act", "requestId": .string(id), "message": "Offline",
         ]))
     }
 
@@ -48,14 +48,14 @@ import Testing
     let confirmed = try #require(projects.snapshots[project]).messages
     #expect(state.displayedMessages(confirmed).map(\.id) == [first] && state.message == "Second message")
     let second = try post(state.message, next: "")
-    try answer("project.result", first)
+    try answer("command.done", first)
     #expect(state.pendingPost?.id == second)
     #expect(state.displayedMessages(confirmed).map(\.text) == ["First\nmessage", "Second message"])
 
-    try answer("project.error", second)
+    try answer("command.error", second)
     #expect(!state.sending && state.message == "Second message" && state.failure == "Offline")
     let third = try post("  Third\nmessage\n", next: "New words")
-    try answer("project.error", third)
+    try answer("command.error", third)
     #expect(state.message == "New words" && state.returnedPost?.text == "  Third\nmessage\n" && state.returnedPost?.reason == "Offline")
 }
 
@@ -76,7 +76,7 @@ import Testing
     let standalone = try await log.next("dosi.send")
     #expect(standalone["files"] == nil && standalone["pictures"] == nil)
     func reply(to request: [String: Any], error: String? = nil) throws {
-        try commands.receive(documentEvent(error == nil ? "dosi.result" : "dosi.error", [
+        try commands.receive(documentEvent(error == nil ? "command.done" : "command.error", [
             "operation": "dosi.send", "requestId": #require(request["requestId"]), "message": error ?? "",
         ]))
     }
@@ -114,7 +114,7 @@ import Testing
     var current: Result<RuntimeEvent, any Error>?
     commands.request("session.rename", ["requestId": "current"]) { current = $0 }
     for id in ["mine", "current"] {
-        try commands.receive(documentEvent("session.error", ["operation": "session.rename", "requestId": id, "message": id]))
+        try commands.receive(documentEvent("command.error", ["operation": "session.rename", "requestId": id, "message": id]))
     }
     let result = try #require(current)
     #expect(throws: RuntimeError.operation("current")) { try result.get() }

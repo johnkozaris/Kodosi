@@ -176,10 +176,10 @@ public final class ChatTalk {
     }
 
     private func failure(_ error: any Error) -> TalkTrouble {
-        if usingSoniox, case let RuntimeError.operation(message) = error {
-            return .speech(message)
+        switch error {
+        case let RuntimeError.operation(message) where usingSoniox, let RuntimeError.timedOut(message) where usingSoniox: .speech(message)
+        default: .failed
         }
-        return .failed
     }
 
     private func fail(_ trouble: TalkTrouble, attempt: Int) {

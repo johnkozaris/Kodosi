@@ -66,7 +66,7 @@ final class SessionChatTests {
         try #require(chat.submit())
         let sent = try await log.next("chat.send")
         chat.write("/review")
-        let accepted = try documentEvent("chat.result", ["requestId": #require(sent["requestId"]), "operation": "chat.send"])
+        let accepted = try documentEvent("command.done", ["requestId": #require(sent["requestId"]), "operation": "chat.send"])
         commands.receive(accepted)
         try await waitForUpdate { !self.chat.sending }
         #expect(chat.draft == "/review" && chat.literalDraft)
@@ -154,7 +154,7 @@ final class SessionChatTests {
         let sent = try await log.next("chat.send")
         #expect(sent["destination"] as? String == first)
         #expect(sent["literal"] as? Bool == true)
-        let refusal = try documentEvent("chat.error", [
+        let refusal = try documentEvent("command.error", [
             "requestId": #require(sent["requestId"]), "operation": "chat.send", "message": "Conversation changed", "cause": "notSent",
         ])
         commands.receive(refusal)
@@ -169,7 +169,7 @@ final class SessionChatTests {
         watching?.cancel()
         await watching?.value
         #expect(log.take("document.close") == nil)
-        let accepted = try documentEvent("chat.result", ["requestId": #require(retry["requestId"]), "operation": "chat.send"])
+        let accepted = try documentEvent("command.done", ["requestId": #require(retry["requestId"]), "operation": "chat.send"])
         commands.receive(accepted)
         _ = try await log.next("document.close")
         #expect(!chat.sending && chat.draft == "  indented")
@@ -189,7 +189,7 @@ final class SessionChatTests {
         #expect(chat.draft == "plan")
         if edit { chat.draft = "planet" }
         while log.take("chat.saveDraft") != nil {}
-        let accepted = try documentEvent("chat.result", ["requestId": #require(sent["requestId"]), "operation": "chat.send"])
+        let accepted = try documentEvent("command.done", ["requestId": #require(sent["requestId"]), "operation": "chat.send"])
         commands.receive(accepted)
         let clear = try await log.next("chat.saveDraft")
         #expect(clear["key"] as? String == key)

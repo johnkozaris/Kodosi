@@ -24,7 +24,7 @@ func waitForUpdate(_ ready: @escaping @MainActor () -> Bool) async throws {
 @MainActor
 func opened(_ command: [String: Any], on commands: CommandSink, in links: DocumentLinks) throws -> String {
     let pipe = try #require(command["pipe"] as? String)
-    let reply = try documentEvent("document.result", ["operation": "document.open", "requestId": #require(command["requestId"])])
+    let reply = try documentEvent("command.done", ["operation": "document.open", "requestId": #require(command["requestId"])])
     commands.receive(reply)
     try links.receive(documentEvent("document.opened", ["pipe": pipe]))
     return pipe
@@ -210,7 +210,7 @@ func `a rejected part retires the whole pipe before another edit can complete th
     let giving = Task { await feed.give([file], to: first) }
     let attach = try await rig.log.next("canvas.attach")
     let second = try await choose("second")
-    try rig.commands.receive(documentEvent("canvas.result", [
+    try rig.commands.receive(documentEvent("command.result", [
         "operation": "canvas.attach", "requestId": #require(attach["requestId"]), "answer": ["key": "saved"],
     ]))
     await giving.value

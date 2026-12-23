@@ -126,6 +126,9 @@ final class AppDependencies: AppCore {
         sessions.settled = { [weak self] before in self?.sessionsSettled(from: before) }
         workbench.restaged = { [weak self] in self?.sessions.live.reconcile(with: self?.sessions.entries ?? []) }
         workbench.moved = { [weak self] in self?.dismissProblem() }
+        projects.onDeparture = { [weak workbench] projects in
+            if let selected = workbench?.selectedProjectId, projects.contains(selected) { workbench?.selectedProjectId = nil }
+        }
         listener.started = { [weak self] target in
             guard let self else { return }
             if let target {

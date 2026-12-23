@@ -70,8 +70,8 @@ extension LiveTerminal {
     }
 
     /// The runtime copies a pasted file to the session's computer and tells how far it is.
-    func follow(file event: RuntimeEvent) {
-        let name = event.string("name")
+    func follow(file event: RuntimeEvent) throws {
+        let name: String = try event.value("name")
         let total = event.uint("total") ?? 0
         switch event.string("state") {
         case "sending":

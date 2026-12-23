@@ -6,7 +6,7 @@ import Observation
 
 /// How far a file has come on its way to the session's computer.
 public struct TerminalFile: Equatable, Sendable {
-    public let name: String?
+    public let name: String
     public let sent: UInt64
     public let total: UInt64
     public let arrived: Bool

@@ -45,7 +45,7 @@ private func testApp(prefix: String) throws -> AppDependencies {
         return 0
     }
     func answer(_ command: [String: JSONValue]) throws {
-        try app.receive(runtimeEvent("session.result", fields: [
+        try app.receive(runtimeEvent("command.result", fields: [
             "requestId": #require(command["requestId"]), "operation": "session.create", "sessionId": "made",
         ]))
     }
@@ -133,8 +133,8 @@ private func `a late remote open cannot take the stage back from a newer choice`
     for (id, command) in results {
         let opening = try #require(app.activationTasks[id])
         try #require(command["type"] == "session.openRemote")
-        try app.receive(runtimeEvent("session.result", fields: [
-            "requestId": #require(command["requestId"]), "operation": "session.openRemote", "sessionId": .string(id),
+        try app.receive(runtimeEvent("command.done", fields: [
+            "requestId": #require(command["requestId"]), "operation": "session.openRemote",
         ]))
         await opening.value
         if id != selected { #expect(app.workbench.selectedSessionId != id) }
@@ -197,7 +197,7 @@ private func `a late remote open cannot take the stage back from a newer choice`
     #expect(app.phase == .ready)
     let first = try #require(restores.first?["requestId"])
     try app.receive(runtimeEvent("auth.ready", epoch: 101, fields: ["userId": "owner"]))
-    try app.receive(runtimeEvent("session.error", epoch: 101, fields: [
+    try app.receive(runtimeEvent("command.error", epoch: 101, fields: [
         "operation": "session.restore", "requestId": first, "message": "The session or the account changed. Try again.",
     ]))
     #expect(app.notice == nil)
