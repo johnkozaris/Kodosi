@@ -117,30 +117,16 @@ KKey {
                 }
             }
         }
-        KTextField {
+        RenameField {
             Layout.fillWidth: true
             Layout.preferredHeight: 26
             visible: root.renaming
             topPadding: 3
             bottomPadding: 3
-            leftPadding: 8
+            name: root.session.name || ""
             Accessible.name: qsTr("Session name")
-            onVisibleChanged: {
-                if (visible) {
-                    text = root.session.name || ""
-                    forceActiveFocus()
-                    selectAll()
-                }
-            }
-            onAccepted: {
-                Models.SessionActions.rename(root.sessionId, text)
-                root.renameEnded()
-            }
-            onActiveFocusChanged: {
-                if (!activeFocus && root.renaming)
-                    root.renameEnded()
-            }
-            Keys.onEscapePressed: root.renameEnded()
+            onNamed: name => Models.SessionActions.rename(root.sessionId, name)
+            onEnded: root.renameEnded()
         }
         AvatarStack {
             visible: root.viewers.length > 0 && !actions.visible && !root.renaming

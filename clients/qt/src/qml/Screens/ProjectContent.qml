@@ -86,32 +86,17 @@ Item {
                             onDoubleTapped: root.renaming = true
                         }
                     }
-                    KTextField {
+                    RenameField {
                         Layout.fillWidth: true
                         Layout.preferredHeight: 24
                         visible: root.renaming
                         topPadding: 2
                         bottomPadding: 2
-                        leftPadding: 8
                         font.weight: Font.DemiBold
+                        name: root.project.name || ""
                         Accessible.name: qsTr("Project name")
-                        onVisibleChanged: {
-                            if (visible) {
-                                text = root.project.name || "";
-                                forceActiveFocus();
-                                selectAll();
-                            }
-                        }
-                        onAccepted: {
-                            if (text.trim().length > 0 && text.trim() !== root.project.name)
-                                Models.Projects.rename(text);
-                            root.renaming = false;
-                        }
-                        onActiveFocusChanged: {
-                            if (!activeFocus)
-                                root.renaming = false;
-                        }
-                        Keys.onEscapePressed: root.renaming = false
+                        onNamed: name => Models.Projects.rename(name)
+                        onEnded: root.renaming = false
                     }
                     RowLayout {
                         spacing: 5
