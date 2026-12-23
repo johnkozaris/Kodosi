@@ -1,8 +1,7 @@
 import type { Ink } from "@notes/contract";
-import { soon, trackPointer } from "./dom";
+import { painter, trackPointer } from "./dom";
 import {
   inDrawing,
-  inkSheet,
   layer,
   type Nib,
   PAGE,
@@ -16,7 +15,6 @@ import {
   thinned,
   touches,
   unpack,
-  WIDE,
 } from "./ink";
 import { ERASERS, type ShapeKind } from "./pens";
 import { boxOf, meets, scribbledOut, straightened, strokeBox } from "./shapes";
@@ -26,6 +24,16 @@ const SUBUNITS = 64;
 const HOLD_MILLIS = 550;
 const HOLD_STRAY = 3;
 const PIECE = 32;
+const ROUND_STEPS = 36;
+
+/** What a pen draws on: a part of the page, its sheet, and the ink that is there. */
+export interface Surface {
+  readonly element: HTMLElement;
+  readonly svg: SVGSVGElement;
+  readonly ink: Ink;
+}
+
+type Kind = "handwriting" | "drawing" | "shape";
 
 export function tall(reach: number, limit = Infinity): number {
   const rows = Math.max(1, Math.ceil((reach + NEW_DRAWING / 2) / NEW_DRAWING));
@@ -104,28 +112,25 @@ export function erased(
     : undefined;
 }
 
-function captureEraser(
+/** Rubs out what the pen goes over. The drawing hides it until the pen lifts. */
+export function rub(
   down: PointerEvent,
-  element: HTMLElement,
-  svg: SVGSVGElement,
-  ink: Ink,
+  { element, svg, ink }: Surface,
   radius: number,
-  point: (event: PointerEvent) => Point,
   done: (ink: Ink | undefined) => void,
 ): () => void {
+  const view = scaleOf(svg);
+  const point = (event: PointerEvent) => inDrawing(view, event.clientX, event.clientY, 0);
   const removed = new Set<number>();
-  let paths: Map<number, SVGPathElement> | undefined;
-  const hide = (id: number) => {
-    if (!paths) {
-      paths = new Map();
-      for (const path of svg.querySelectorAll<SVGPathElement>("path[data-stroke]")) {
-        paths.set(Number(path.dataset.stroke), path);
-      }
-    }
-    paths.get(id)?.setAttribute("visibility", "hidden");
-  };
+  const paths = new Map(
+    [...svg.querySelectorAll<SVGPathElement>("path[data-stroke]")].map((path) => [
+      Number(path.dataset.stroke),
+      path,
+    ]),
+  );
+  const hide = (id: number) => paths.get(id)?.setAttribute("visibility", "hidden");
   const clear = () => {
-    for (const id of removed) paths?.get(id)?.removeAttribute("visibility");
+    for (const id of removed) paths.get(id)?.removeAttribute("visibility");
   };
   let last = point(down);
   eraseBatch(ink, [last], radius, removed, hide);
@@ -147,72 +152,42 @@ export function tooShort(start: Point, end: Point): boolean {
 }
 
 export function shapePoints(kind: ShapeKind, start: Point, end: Point): Point[] {
-  const p = 0;
-  if (kind === "line") {
-    return [
-      { ...start, p },
-      { ...end, p },
-    ];
-  }
-  if (kind === "arrow") {
-    const dx = end.x - start.x;
-    const dy = end.y - start.y;
-    const len = Math.hypot(dx, dy);
-    if (len < 6) {
-      return [
-        { x: start.x, y: start.y, p },
-        { x: end.x, y: end.y, p },
-      ];
+  const at = (x: number, y: number): Point => ({ x, y, p: 0 });
+  const [dx, dy] = [end.x - start.x, end.y - start.y];
+  const [cx, cy] = [(start.x + end.x) / 2, (start.y + end.y) / 2];
+  const [rx, ry] = [Math.abs(dx) / 2, Math.abs(dy) / 2];
+  const [from, to, top] = [at(start.x, start.y), at(end.x, end.y), at(cx, cy - ry)];
+  switch (kind) {
+    case "line":
+      return [from, to];
+    case "arrow": {
+      const length = Math.hypot(dx, dy);
+      if (length < 6) return [from, to];
+      const angle = Math.atan2(dy, dx);
+      const head = Math.min(28, Math.max(12, length * 0.24));
+      const wing = (turn: number) =>
+        at(end.x - head * Math.cos(angle + turn), end.y - head * Math.sin(angle + turn));
+      return [from, to, wing(-Math.PI / 6), to, wing(Math.PI / 6)];
     }
-    const angle = Math.atan2(dy, dx);
-    const head = Math.min(28, Math.max(12, len * 0.24));
-    const wing = Math.PI / 6;
-    const tip = { x: end.x, y: end.y, p };
-    const left = {
-      x: end.x - head * Math.cos(angle - wing),
-      y: end.y - head * Math.sin(angle - wing),
-      p,
-    };
-    const right = {
-      x: end.x - head * Math.cos(angle + wing),
-      y: end.y - head * Math.sin(angle + wing),
-      p,
-    };
-    return [{ x: start.x, y: start.y, p }, tip, left, tip, right];
+    case "rect":
+      return [from, at(end.x, start.y), to, at(start.x, end.y), from];
+    case "triangle":
+      return [top, at(cx + rx, cy + ry), at(cx - rx, cy + ry), top];
+    case "diamond":
+      return [top, at(cx + rx, cy), at(cx, cy + ry), at(cx - rx, cy), top];
+    case "circle":
+      return Array.from({ length: ROUND_STEPS + 1 }, (_, step) => {
+        const angle = (step / ROUND_STEPS) * Math.PI * 2;
+        return at(cx + Math.cos(angle) * rx, cy + Math.sin(angle) * ry);
+      });
   }
-  if (kind === "rect") {
-    return [
-      { x: start.x, y: start.y, p },
-      { x: end.x, y: start.y, p },
-      { x: end.x, y: end.y, p },
-      { x: start.x, y: end.y, p },
-      { x: start.x, y: start.y, p },
-    ];
-  }
-  const cx = (start.x + end.x) / 2;
-  const cy = (start.y + end.y) / 2;
-  const rx = Math.abs(end.x - start.x) / 2;
-  const ry = Math.abs(end.y - start.y) / 2;
-  if (kind === "triangle" || kind === "diamond") {
-    const top = { x: cx, y: cy - ry, p };
-    if (kind === "triangle")
-      return [top, { x: cx + rx, y: cy + ry, p }, { x: cx - rx, y: cy + ry, p }, top];
-    return [top, { x: cx + rx, y: cy, p }, { x: cx, y: cy + ry, p }, { x: cx - rx, y: cy, p }, top];
-  }
-  const steps = 36;
-  const pts: Point[] = [];
-  for (let i = 0; i <= steps; i += 1) {
-    const a = (i / steps) * Math.PI * 2;
-    pts.push({ x: cx + Math.cos(a) * rx, y: cy + Math.sin(a) * ry, p });
-  }
-  return pts;
 }
 
 export function finished(
   ink: Ink,
   points: readonly Point[],
   nib: Nib,
-  kind: "handwriting" | "drawing" | "shape",
+  kind: Kind,
   limit: number,
 ): Ink {
   if (kind === "drawing" && !nib.tool) {
@@ -231,164 +206,134 @@ export function finished(
   };
 }
 
-export function captureShape(
+/** The line under the pen, on a drawing that grows with it. It goes when the pen lifts. */
+function draft({ element, svg, ink }: Surface, nib: Nib, start: Point, draw: () => void) {
+  const { limit } = scaleOf(svg);
+  const live = preview(pack(0, nib, [start], SUBUNITS));
+  layer(svg, nib.tool).append(live);
+  let { height } = ink;
+  const frame = painter(draw);
+  const reach = (y: number) => {
+    // The page and a picture stay as tall as they are.
+    if (element.dataset.ink !== PAGE) height = Math.max(height, tall(y, limit));
+    resize(svg, { ...ink, height });
+  };
+  reach(start.y);
+  return {
+    live,
+    draw(y: number): void {
+      reach(y);
+      frame.ask();
+    },
+    clear(): void {
+      frame.stop();
+      live.remove();
+      resize(svg, ink);
+    },
+    end: (points: readonly Point[], kind: Kind) =>
+      finished({ ...ink, height }, points, nib, kind, limit),
+  };
+}
+
+export function drawShape(
   down: PointerEvent,
-  element: HTMLElement,
-  ink: Ink,
+  surface: Surface,
   nib: Nib,
   kind: ShapeKind,
   done: (ink: Ink | undefined) => void,
 ): () => void {
-  const svg = inkSheet(element);
-  if (!svg) {
-    done(undefined);
-    return () => {};
-  }
-  const view = scaleOf(svg);
-  const point = (event: PointerEvent): Point => inDrawing(view, event.clientX, event.clientY, 0);
+  const view = scaleOf(surface.svg);
+  const point = (event: PointerEvent) => inDrawing(view, event.clientX, event.clientY, 0);
   const start = point(down);
-  let current = start;
-  let { height } = ink;
-  const grow = (reach: number) => {
-    if (element.dataset.ink === PAGE) return;
-    const next = tall(reach, view.limit);
-    if (next <= height) return;
-    height = next;
-    svg.setAttribute("viewBox", `0 0 ${WIDE} ${height}`);
-  };
-  grow(start.y);
-  const live = preview(pack(0, nib, [start], SUBUNITS));
-  layer(svg, nib.tool).append(live);
-  let waiting: (() => void) | undefined;
-  const draw = () => {
-    waiting = undefined;
-    const pts = shapePoints(kind, start, current);
-    paintPath(live, pts, nib.width);
-  };
+  let end = start;
+  const drawn = draft(surface, nib, start, () =>
+    paintPath(drawn.live, shapePoints(kind, start, end), nib.width),
+  );
   const move = (event: PointerEvent) => {
-    current = point(event);
-    grow(current.y);
-    waiting ??= soon(draw);
+    end = point(event);
+    drawn.draw(end.y);
   };
-  const clear = () => {
-    waiting?.();
-    live.remove();
-    if (height !== ink.height) resize(svg, ink);
-  };
-  return trackPointer(element, down, move, clear, (up) => {
-    if (!up) return done(undefined);
-    current = point(up);
-    if (tooShort(start, current)) return done(undefined);
-    done(finished({ ...ink, height }, shapePoints(kind, start, current), nib, "shape", view.limit));
+  return trackPointer(surface.element, down, move, drawn.clear, (up) => {
+    end = up ? point(up) : start;
+    done(tooShort(start, end) ? undefined : drawn.end(shapePoints(kind, start, end), "shape"));
   });
 }
 
-export function capture(
+export function drawLine(
   down: PointerEvent,
-  element: HTMLElement,
-  ink: Ink,
-  nib: Nib | undefined,
-  eraserRadius: number,
+  surface: Surface,
+  nib: Nib,
+  { pressed, kind }: { pressed: boolean; kind: "handwriting" | "drawing" },
   done: (ink: Ink | undefined) => void,
-  monoline: boolean,
-  kind: "handwriting" | "drawing",
 ): () => void {
-  const svg = inkSheet(element);
-  if (!svg) {
-    done(undefined);
-    return () => {};
-  }
-  const view = scaleOf(svg);
-  const point = (event: PointerEvent): Point =>
-    inDrawing(view, event.clientX, event.clientY, monoline ? 0 : event.pressure);
-  if (!nib) return captureEraser(down, element, svg, ink, eraserRadius, point, done);
-  const points: Point[] = [point(down)];
-  let { height } = ink;
-  const grow = (reach: number) => {
-    if (element.dataset.ink === PAGE) return;
-    const next = tall(reach, view.limit);
-    if (next <= height) return;
-    height = next;
-    svg.setAttribute("viewBox", `0 0 ${WIDE} ${height}`);
-  };
-  grow(points[0]?.y ?? 0);
-  const live = preview(pack(0, nib, points, kind === "handwriting" ? SUBUNITS : 1));
-  layer(svg, nib.tool).append(live);
+  const view = scaleOf(surface.svg);
+  const point = (event: PointerEvent) =>
+    inDrawing(view, event.clientX, event.clientY, pressed ? event.pressure : 0);
+  const points = [point(down)];
   const pieces: SVGPathElement[] = [];
-  let drawn = 0;
+  let painted = 0;
   let ahead: Point[] = [];
-  let waiting: (() => void) | undefined;
   let straight = false;
-  let resting = points[0];
+  let resting = points[0]!;
   let hold: ReturnType<typeof setTimeout> | undefined;
-  const draw = () => {
-    waiting = undefined;
+  const drawn = draft(surface, nib, points[0]!, () => {
     if (straight) {
-      paintPath(live, points, nib.width);
+      paintPath(drawn.live, points, nib.width);
       return;
     }
     const known = points.length;
-    while (known - drawn > PIECE + 1) {
-      const piece = live.cloneNode() as SVGPathElement;
-      paintPath(piece, points, nib.width, drawn, drawn + PIECE + 1);
-      live.before(piece);
+    while (known - painted > PIECE + 1) {
+      const piece = drawn.live.cloneNode() as SVGPathElement;
+      paintPath(piece, points, nib.width, painted, painted + PIECE + 1);
+      drawn.live.before(piece);
       pieces.push(piece);
-      drawn += PIECE;
+      painted += PIECE;
     }
     points.push(...ahead);
-    paintPath(live, points, nib.width, drawn);
+    paintPath(drawn.live, points, nib.width, painted);
     points.length = known;
-  };
+  });
+  // A pen that rests at the end of a straight line wants it straight.
   const straighten = () => {
     const line = straightened(points);
     if (!line) return;
     straight = true;
     points.splice(0, points.length, ...line);
     for (const piece of pieces.splice(0)) piece.remove();
-    drawn = 0;
-    draw();
-  };
-  const rest = (at: Point) => {
-    if (straight || (resting && Math.hypot(at.x - resting.x, at.y - resting.y) <= HOLD_STRAY))
-      return;
-    resting = at;
-    clearTimeout(hold);
-    hold = setTimeout(straighten, HOLD_MILLIS);
+    painted = 0;
+    drawn.draw(points.at(-1)!.y);
   };
   const move = (event: PointerEvent) => {
     const seen = samples(event, point);
-    const last = seen.at(-1);
-    if (straight && last) {
-      points[1] = { ...last, p: points[1]?.p ?? last.p };
-    } else {
-      points.push(...seen);
-      if (kind === "drawing")
-        ahead = (event.getPredictedEvents?.() ?? [])
-          .filter((e) => validSample(e, event))
-          .map(point);
+    const last = seen.at(-1)!;
+    if (straight) points[1] = { ...last, p: points[1]!.p };
+    else points.push(...seen);
+    if (kind === "drawing" && !straight) {
+      ahead = (event.getPredictedEvents?.() ?? [])
+        .filter((sample) => validSample(sample, event))
+        .map(point);
+      if (Math.hypot(last.x - resting.x, last.y - resting.y) > HOLD_STRAY) {
+        resting = last;
+        clearTimeout(hold);
+        hold = setTimeout(straighten, HOLD_MILLIS);
+      }
     }
-    if (last) {
-      grow(last.y);
-      if (kind === "drawing") rest(last);
-    }
-    waiting ??= soon(draw);
+    drawn.draw(last.y);
   };
   const clear = () => {
-    waiting?.();
     clearTimeout(hold);
-    live.remove();
     for (const piece of pieces) piece.remove();
-    if (height !== ink.height) resize(svg, ink);
+    drawn.clear();
   };
-  return trackPointer(element, down, move, clear, (up) => {
+  return trackPointer(surface.element, down, move, clear, (up) => {
     if (!up) return done(undefined);
-    const last = points.at(-1);
+    const last = points.at(-1)!;
     const lift = point(up);
-    if (last && (lift.x !== last.x || lift.y !== last.y)) {
+    if (lift.x !== last.x || lift.y !== last.y) {
       const tip = { ...lift, p: last.p };
       if (straight) points[1] = tip;
       else points.push(tip);
     }
-    done(finished({ ...ink, height }, points, nib, straight ? "shape" : kind, view.limit));
+    done(drawn.end(points, straight ? "shape" : kind));
   });
 }

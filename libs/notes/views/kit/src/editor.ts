@@ -23,7 +23,7 @@ import {
 } from "./lines";
 import { alike, canonicalPage, type Inks, type Page } from "./page";
 import type { Sketch } from "./pencil";
-import { defaultTableLines } from "./table";
+import { printTable } from "./table";
 import type { InlineFormat, InsertAction } from "./toolbar";
 import { Typing, type TypingHooks } from "./typing";
 import { reanchor, Writing } from "./writing";
@@ -251,7 +251,8 @@ export class Editor {
     }
 
     if (action === "table") {
-      const rows = defaultTableLines().map((text): Line => ({ kind: "table", text }));
+      const cells = Array.from({ length: 3 }, () => ["", "", ""]);
+      const rows = printTable(cells).map((text): Line => ({ kind: "table", text }));
       const change = insertBlock(lines, index, ...rows);
       this.apply({ lines: change.lines });
       const table = this.lineAt(change.caret.line - 1);

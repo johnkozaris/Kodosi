@@ -78,9 +78,21 @@ export function trackPointer(
   return stop;
 }
 
-export function soon(draw: () => void): () => void {
-  const frame = requestAnimationFrame(draw);
-  return () => cancelAnimationFrame(frame);
+/** Draws at most once for each picture that the screen shows. */
+export function painter(draw: () => void): { ask(): void; stop(): void } {
+  let frame: number | undefined;
+  return {
+    ask() {
+      frame ??= requestAnimationFrame(() => {
+        frame = undefined;
+        draw();
+      });
+    },
+    stop() {
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      frame = undefined;
+    },
+  };
 }
 
 export function make<K extends keyof HTMLElementTagNameMap>(

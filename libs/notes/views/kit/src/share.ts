@@ -48,8 +48,8 @@ export function targetSection(
     badge.classList.toggle("dosi", dosi);
     badge.append(icon(dosi ? "dosi" : "terminal"));
     const info = make("span", "target-info");
-    info.append(make("span", "target-name", target.name));
-    if (target.subtitle) info.append(make("span", "target-sub", target.subtitle));
+    info.append(make("span", "target-name clip", target.name));
+    if (target.subtitle) info.append(make("span", "target-sub clip", target.subtitle));
     main.append(badge, info);
     if (target.state && target.state !== "idle")
       main.append(make("span", `target-dot ${target.state}`));
@@ -59,7 +59,7 @@ export function targetSection(
     if (options.draftOnly || target.draftOnly) main.append(icon("after"));
     else {
       const send = iconButton(
-        "target-now",
+        "sign target-now",
         "send",
         say("Send now to {name}", { name: target.name }),
       );
@@ -74,8 +74,8 @@ export function targetSection(
     badge.append(icon("plus"));
     const info = make("span", "target-info");
     info.append(
-      make("span", "target-name", say("New session…")),
-      make("span", "target-sub", say("Start an agent in Chat, then choose it here.")),
+      make("span", "target-name clip", say("New session…")),
+      make("span", "target-sub clip", say("Start an agent in Chat, then choose it here.")),
     );
     start.append(badge, info, icon("after"));
     start.addEventListener("click", options.newSession);

@@ -4,7 +4,7 @@ use document::RefusedReason;
 use package::Edits;
 
 use super::*;
-use crate::Query;
+use crate::Part;
 
 #[test]
 fn an_edit_changes_its_cell_and_the_results_that_follow_it_and_nothing_else() {
@@ -104,8 +104,8 @@ fn a_save_without_results_asks_the_program_that_opens_it_for_them() {
         assert_eq!(part(&late, WORKBOOK), workbook(asked));
         assert!(part(&late, SHEET).contains("<f>A1*2</f></c>"));
         // An agent does not get the old result for the new one either.
-        let read = Query::read(Some("Data!B1"));
-        let answer = crate::ops::answer(open.model(), &read, Duration::ZERO);
+        let read = Part::named(Some("Data!B1"));
+        let answer = crate::ops::read_out(open.model(), &read, Duration::ZERO);
         assert!(answer["sheets"][0]["cells"][0]["value"].is_null());
         assert!(answer["problem"].is_string());
         let done = open.save(&late);
@@ -231,8 +231,8 @@ fn the_dates_of_a_workbook_count_from_its_own_year() {
     assert_same(open.model(), &read(&file));
     assert!(open.outside(&from_1904));
     // The editor and an agent have to know it too.
-    let read = Xlsx::query(open.model(), Query::read(None));
-    for shown in [Xlsx::snapshot(open.model()).0, read.0] {
+    let read = Xlsx::read_out(open.model(), &Part::default());
+    for shown in [Xlsx::snapshot(open.model()), read] {
         assert_eq!(shown["date1904"], true);
     }
 }

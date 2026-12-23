@@ -1,5 +1,6 @@
 import { MOST_NAME_CHARS, type PageEntry } from "@notes/contract";
 import { say } from "@notes/words";
+import { leafOf } from "./calendar";
 import { categoryForm } from "./category";
 import { formatDayHeading } from "./dates";
 import { button, composingKey, icon, isOpen, label, make, menuKey, popover } from "./dom";
@@ -89,16 +90,12 @@ export class Head {
     if (this.shows === key) return;
     this.shows = key;
     this.root.classList.add("is-day");
-    const { number, monthShort, weekday, month } = formatDayHeading(day);
-
-    const leaf = make("div", "cal-leaf lg");
-    leaf.append(make("span", "cal-leaf-month", monthShort), make("span", "cal-leaf-day", number));
-
+    const { weekday, month } = formatDayHeading(day);
     const words = make("span", "words");
     const primary = make("b", "", isToday ? `${say("Today")} · ${weekday}` : weekday);
     const secondary = make("i", "", month);
     words.append(primary, secondary);
-    this.root.replaceChildren(leaf, words);
+    this.root.replaceChildren(leafOf(day, "lg"), words);
   }
 
   page({ id, name, category }: PageEntry, categories: readonly string[]): void {

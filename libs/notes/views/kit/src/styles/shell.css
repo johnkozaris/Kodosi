@@ -1,0 +1,145 @@
+.shell {
+  position: relative;
+  display: flex;
+  block-size: 100%;
+  inline-size: 100%;
+  padding: var(--kept-top) var(--kept-right) var(--kept-bottom) var(--kept-left);
+  background: var(--surface);
+  isolation: isolate;
+}
+
+.sidebar {
+  container: rail / inline-size;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  inline-size: var(--rail-width);
+  min-block-size: 0;
+  background: var(--surface);
+  border-inline-end: 1px solid var(--edge);
+  transition:
+    inline-size 220ms var(--out),
+    transform 220ms var(--out),
+    opacity 180ms ease;
+  overflow: hidden;
+  z-index: 4;
+}
+
+.shell[data-resizing="true"] .sidebar {
+  transition: none;
+}
+
+.shell[data-narrow="false"][data-sidebar="closed"] .sidebar {
+  inline-size: 0;
+  border-inline-end-color: transparent;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.shell[data-narrow="true"] {
+  position: fixed;
+  inset: 0;
+}
+
+.shell[data-narrow="true"] .sidebar {
+  position: absolute;
+  inset-block: var(--kept-top) var(--kept-bottom);
+  inset-inline: var(--kept-left) var(--kept-right);
+  inline-size: auto;
+  border-inline-end: 0;
+  transform: translateX(0);
+}
+
+.shell[data-narrow="true"][data-sidebar="closed"] .sidebar {
+  transform: translateX(-100%);
+  pointer-events: none;
+}
+
+.shell[data-narrow="true"] .desktop-only {
+  display: none !important;
+}
+
+.shell[data-narrow="false"] .mobile-only {
+  display: none !important;
+}
+
+.paper {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  min-block-size: 0;
+  background: var(--canvas);
+  container-type: inline-size;
+}
+
+.scroll {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+  overflow: hidden auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+  scroll-padding-block: 1.75rem;
+}
+
+.sheet-inner {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  inline-size: 100%;
+  max-inline-size: 46rem;
+  margin-inline: auto;
+  padding: 1.5rem clamp(1rem, 4cqi, 3rem) 4rem 0.5rem;
+}
+
+@media (pointer: coarse) {
+  .sheet-inner {
+    max-inline-size: 64rem;
+  }
+}
+
+.said {
+  position: absolute;
+  inset-block-end: 1.25rem;
+  inset-inline: 0;
+  z-index: 30;
+  inline-size: fit-content;
+  max-inline-size: min(100% - 2rem, 26rem);
+  margin: 0 auto;
+  padding: 0.4375rem 0.875rem;
+  border-radius: 99px;
+  background: var(--ink);
+  color: var(--canvas);
+  font: 500 0.78125rem / 1.3 var(--sans);
+  text-align: center;
+  box-shadow: var(--shade-high);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms ease;
+}
+
+.said:not(:empty) {
+  opacity: 1;
+}
+
+.shell[data-narrow="true"] .said {
+  inset-block-end: 4rem;
+}
+
+.said[data-quiet] {
+  background: none;
+  box-shadow: none;
+  color: var(--ink-soft);
+  font-weight: 400;
+}
+
+.said .act {
+  margin-inline-start: 0.625rem;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  pointer-events: auto;
+}

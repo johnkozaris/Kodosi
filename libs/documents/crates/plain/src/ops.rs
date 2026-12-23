@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::{
-    Query,
+    Part,
     lines::{Edit, Text, lines_of},
 };
 
@@ -164,22 +164,17 @@ pub(crate) fn edits(text: &Text, ops: &[Op]) -> Result<Vec<Edit>, String> {
     Ok(edits)
 }
 
-pub(crate) fn answer(doc: &text::Node, query: &Query) -> Value {
-    match query {
-        Query::Read { from, to } => {
-            let count = doc.child_count();
-            let first = from.unwrap_or(1).max(1);
-            let last = to
-                .unwrap_or(count)
-                .min(count)
-                .min(first.saturating_add(MOST_READ - 1));
-            let lines: Vec<Value> = (first..=last)
+pub(crate) fn read_out(doc: &text::Node, Part { from, to }: &Part) -> Value {
+    let count = doc.child_count();
+    let first = from.unwrap_or(1).max(1);
+    let last = to
+        .unwrap_or(count)
+        .min(count)
+        .min(first.saturating_add(MOST_READ - 1));
+    let lines: Vec<Value> = (first..=last)
                 .map(|line| json!({ "line": line, "text": cut(&doc.content().children()[line - 1].text_content()) }))
                 .collect();
-            json!({ "count": count, "lines": lines })
-        }
-        Query::Check => json!([]),
-    }
+    json!({ "count": count, "lines": lines })
 }
 
 pub(crate) fn cut(line: &str) -> String {

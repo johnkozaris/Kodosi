@@ -43,18 +43,19 @@ export const TABLE_RULE = /^\s*\|(?:\s*:?-{2,}:?\s*\|)+\s*$/;
 const HR_LINE = /^(?:---+|\*\*\*+|___+)$/;
 const FENCE_LINE = /^```(.*)$/;
 const MAX_INDENT = 4;
+const MARKS: readonly (readonly [LineKind, string])[] = [
+  ["h3", "### "],
+  ["h2", "## "],
+  ["h1", "# "],
+  ["quote", "> "],
+];
 
 export const BLANK: Line = { kind: "text", text: "" };
 
 function leadIndent(raw: string): { indent: number; rest: string } {
-  let spaces = 0;
-  let i = 0;
-  while (i < raw.length && (raw[i] === " " || raw[i] === "\t")) {
-    spaces += raw[i] === "\t" ? 2 : 1;
-    i += 1;
-  }
-  const indent = Math.min(MAX_INDENT, Math.floor(spaces / 2));
-  return { indent, rest: raw.slice(i) };
+  const rest = raw.replace(/^[ \t]+/, "");
+  const lead = raw.slice(0, raw.length - rest.length).replaceAll("\t", "  ");
+  return { indent: Math.min(MAX_INDENT, Math.floor(lead.length / 2)), rest };
 }
 
 function withIndent({ indent: _, ...line }: Line, indent: number): Line {
@@ -79,10 +80,8 @@ function prefixed(raw: string, tasks: boolean, typing: boolean): Line | undefine
       return withIndent({ kind: "ol", text: rest.slice(ol[0].length), ordinal }, indent);
     }
   }
-  if (raw.startsWith("### ")) return { kind: "h3", text: raw.slice(4) };
-  if (raw.startsWith("## ")) return { kind: "h2", text: raw.slice(3) };
-  if (raw.startsWith("# ")) return { kind: "h1", text: raw.slice(2) };
-  if (raw.startsWith("> ")) return { kind: "quote", text: raw.slice(2) };
+  const marked = MARKS.find(([, mark]) => raw.startsWith(mark));
+  return marked && { kind: marked[0], text: raw.slice(marked[1].length) };
 }
 
 function parseSingleLine(raw: string, tasks: boolean): Line {
@@ -106,14 +105,6 @@ export function printSingleLine(line: Line): string {
       return `${pad}- ${line.text}`;
     case "ol":
       return `${pad}${line.ordinal ?? 1}. ${line.text}`;
-    case "h1":
-      return `# ${line.text}`;
-    case "h2":
-      return `## ${line.text}`;
-    case "h3":
-      return `### ${line.text}`;
-    case "quote":
-      return `> ${line.text}`;
     case "hr":
       return "---";
     case "ink":
@@ -123,51 +114,25 @@ export function printSingleLine(line: Line): string {
     case "code":
       return `\`\`\`${line.lang ?? ""}\n${line.text}\n\`\`\``;
     default:
-      return line.text;
+      return (MARKS.find(([kind]) => kind === line.kind)?.[1] ?? "") + line.text;
   }
 }
 
-export function parse(
-  text: string,
-  tasks = true,
-  fileAt?: (id: string, row: number) => void,
-): Line[] {
-  const rawLines = text.split("\n");
-  const out: Line[] = [];
-  let i = 0;
-  while (i < rawLines.length) {
-    const raw = rawLines[i] ?? "";
-    const fence = FENCE_LINE.exec(raw);
-    if (fence) {
-      const lang = (fence[1] ?? "").trim();
-      const body: string[] = [];
-      let j = i + 1;
-      let closed = false;
-      while (j < rawLines.length) {
-        const candidate = rawLines[j] ?? "";
-        if (candidate.trim() === "```") {
-          closed = true;
-          break;
-        }
-        body.push(candidate);
-        j += 1;
-      }
-      if (closed) {
-        out.push(
-          lang
-            ? { kind: "code", text: body.join("\n"), lang }
-            : { kind: "code", text: body.join("\n") },
-        );
-        i = j + 1;
-        continue;
-      }
-    }
-    const line = parseSingleLine(raw, tasks);
-    if (line.kind === "file") fileAt?.(line.text, i);
-    out.push(line);
-    i += 1;
+export function parse(text: string, tasks = true): Line[] {
+  const rows = text.split("\n");
+  const lines: Line[] = [];
+  for (let at = 0; at < rows.length; at++) {
+    const fence = FENCE_LINE.exec(rows[at]!);
+    let end = at + 1;
+    while (fence && end < rows.length && rows[end]!.trim() !== "```") end++;
+    if (fence && end < rows.length) {
+      const lang = fence[1]!.trim();
+      const code = rows.slice(at + 1, end).join("\n");
+      lines.push({ kind: "code", text: code, ...(lang && { lang }) });
+      at = end;
+    } else lines.push(parseSingleLine(rows[at]!, tasks));
   }
-  return out;
+  return lines;
 }
 
 export function print(lines: readonly Line[]): string {
@@ -191,7 +156,7 @@ export function typed(line: Line, tasks = true): Line {
   if (line.text === "---") return { kind: "hr", text: "" };
   if (line.text.startsWith("```") && line.text.endsWith(" ") && line.text.length >= 4) {
     const lang = line.text.slice(3).trim();
-    return lang ? { kind: "code", text: "", lang } : { kind: "code", text: "" };
+    return { kind: "code", text: "", ...(lang && { lang }) };
   }
   return prefixed(line.text, tasks, true) ?? line;
 }
@@ -301,7 +266,7 @@ export function insert(lines: readonly Line[], caret: Place, text: string, tasks
     const below = split(lines, caret);
     return insert(below.lines, below.caret, text, tasks);
   }
-  const normalized = text.replaceAll("\r\n", "\n").replaceAll("\r", "\n");
+  const normalized = text.replace(/\r\n?/g, "\n");
   const head = line.text.slice(0, caret.at);
   const tail = line.text.slice(caret.at);
   const firstBreak = normalized.indexOf("\n");

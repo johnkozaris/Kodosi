@@ -10,12 +10,12 @@ mod tracked;
 mod writable;
 mod write;
 
-use document::{Answer, Assets, Format, Ordered, Refused, Snapshot, Unreadable, Unwritable};
+use document::{Assets, Format, Ordered, Refused, Unreadable, Unwritable};
 use serde_json::{Value, json};
 
 pub use blank::new_file;
 pub use merge::Written;
-pub use model::{Change, Docx, Model, Query};
+pub use model::{Change, Docx, Model, Part};
 pub use ops::Op;
 
 /// Each op with its fields, as an agent reads them.
@@ -24,17 +24,17 @@ pub const GUIDE: &str = include_str!("../guide.txt");
 impl Format for Docx {
     type Model = Model;
     type Change = Change;
-    type Query = Query;
+    type Part = Part;
 
     fn read(file: &[u8], assets: &mut Assets) -> Result<Model, Unreadable> {
         read::read(file, assets)
     }
 
-    fn snapshot(model: &Model) -> Snapshot {
-        Snapshot(json!({
+    fn snapshot(model: &Model) -> Value {
+        json!({
             "doc": model.doc.to_json(model::schema()),
             "view": model.view,
-        }))
+        })
     }
 
     fn sendable(_model: &Model, change: &Change) -> Result<(), String> {
@@ -76,10 +76,8 @@ impl Format for Docx {
         write::write(model, file, assets)
     }
 
-    fn query_place(model: &Model, query: &Query) -> Option<Value> {
-        let Query::Read { block: Some(id) } = query else {
-            return None;
-        };
+    fn place_of(model: &Model, part: &Part) -> Option<Value> {
+        let id = part.block.as_ref()?;
         let mut start = 0;
         for node in model.doc.content().children() {
             if apply::block_id(node) == Some(id) {
@@ -91,8 +89,12 @@ impl Format for Docx {
         None
     }
 
-    fn query(model: &Model, query: Query) -> Answer {
-        Answer(ops::answer(model, &query))
+    fn read_out(model: &Model, part: &Part) -> Value {
+        ops::read_out(model, part)
+    }
+
+    fn check(model: &Model) -> Value {
+        json!({ "trackedChanges": tracked::count(&model.doc) })
     }
 
     fn map_places<'a>(places: impl Iterator<Item = &'a mut Value>, change: &Change) {

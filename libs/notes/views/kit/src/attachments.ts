@@ -149,10 +149,10 @@ export function showLightbox(
   backdrop.setAttribute("aria-label", name);
 
   const bar = make("div", "lightbox-bar");
-  const title = make("span", "lightbox-title", name);
-  const save = iconButton("lightbox-btn", "save", say("Save file"));
+  const title = make("span", "lightbox-title clip", name);
+  const save = iconButton("sign lightbox-btn", "save", say("Save file"));
   save.addEventListener("click", onSave);
-  const close = iconButton("lightbox-btn", "close", say("Close"));
+  const close = iconButton("sign lightbox-btn", "close", say("Close"));
 
   const dismiss = () => {
     document.removeEventListener("keydown", onKey);

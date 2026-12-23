@@ -49,22 +49,18 @@ test("what comes onto a page leaves the words around it as they are", () => {
 
 test("a table keeps every cell, whatever stands in it", () => {
   for (const cell of ["|", "\\", "||", "\\\\", "\\|", "|\\", "\\|\\", "λ|\\|"]) {
-    const table = {
-      headers: [`A${cell}B`, "Path\\Dir"],
-      rows: [
-        [cell, "keep"],
-        ["x|y", cell],
-      ],
-    };
+    const table = [
+      [`A${cell}B`, "Path\\Dir"],
+      [cell, "keep"],
+      ["x|y", cell],
+    ];
     expect(parseTable(printTable(table))).toEqual(table);
   }
   // Rows can be wider than the header.
   const uneven = parseTable(["| Item |", "| --- |", "| Tea | 茶 | note |", "| Short |"]);
-  expect(parseTable(printTable(uneven))).toEqual({
-    headers: ["Item", "", ""],
-    rows: [
-      ["Tea", "茶", "note"],
-      ["Short", "", ""],
-    ],
-  });
+  expect(parseTable(printTable(uneven))).toEqual([
+    ["Item", "", ""],
+    ["Tea", "茶", "note"],
+    ["Short", "", ""],
+  ]);
 });

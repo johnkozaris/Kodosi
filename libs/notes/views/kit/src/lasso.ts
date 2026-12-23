@@ -1,6 +1,7 @@
 import type { Ink, Stroke } from "@notes/contract";
 import { say } from "@notes/words";
-import { iconButton, make, soon, trackPointer } from "./dom";
+import { iconButton, make, painter, trackPointer } from "./dom";
+import type { Surface } from "./drawing";
 import { inDrawing, inkSheet, type Point, scaleOf } from "./ink";
 import { boundsOf, lassoed } from "./shapes";
 
@@ -16,25 +17,17 @@ interface Hooks {
 
 export function loop(
   down: PointerEvent,
-  element: HTMLElement,
-  ink: Ink,
+  { element, svg, ink }: Surface,
   done: (chosen: number[]) => void,
 ): () => void {
-  const svg = inkSheet(element);
-  if (!svg) {
-    done([]);
-    return () => {};
-  }
   const view = scaleOf(svg);
   const point = (event: PointerEvent): Point => inDrawing(view, event.clientX, event.clientY, 0);
   const points: Point[] = [point(down)];
   const line = document.createElementNS(SVG, "g");
   line.classList.add("loop");
   svg.append(line);
-  let waiting: (() => void) | undefined;
   let drawn = 0;
-  const draw = () => {
-    waiting = undefined;
+  const frame = painter(() => {
     const piece = points.slice(Math.max(0, drawn - 1));
     drawn = points.length;
     if (piece.length < 2) return;
@@ -44,14 +37,14 @@ export function loop(
       piece.map((at) => `${Math.round(at.x)},${Math.round(at.y)}`).join(" "),
     );
     line.append(part);
-  };
+  });
   const move = (event: PointerEvent) => {
     const fresh = (event.getCoalescedEvents?.() ?? []).map(point);
     points.push(...(fresh.length ? fresh : [point(event)]));
-    waiting ??= soon(draw);
+    frame.ask();
   };
   const clear = () => {
-    waiting?.();
+    frame.stop();
     line.remove();
   };
   return trackPointer(element, down, move, clear, (up) => {
@@ -147,20 +140,18 @@ export class Chosen {
     const { scale } = scaleOf(this.svg);
     const [x, y] = [down.clientX, down.clientY];
     let [dx, dy] = [0, 0];
-    let waiting: (() => void) | undefined;
-    const place = () => {
-      waiting = undefined;
+    const frame = painter(() => {
       const shift = `translate(${Math.round(dx)} ${Math.round(dy)})`;
       for (const path of this.paths) path.setAttribute("transform", shift);
       this.frame.setAttribute("transform", shift);
-    };
+    });
     const move = (event: PointerEvent) => {
       [dx, dy] = [(event.clientX - x) * scale, (event.clientY - y) * scale];
       this.actions.hidden = true;
-      waiting ??= soon(place);
+      frame.ask();
     };
     const clear = () => {
-      waiting?.();
+      frame.stop();
       this.endDrag = undefined;
       for (const path of this.paths) path.removeAttribute("transform");
       this.frame.removeAttribute("transform");

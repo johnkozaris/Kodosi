@@ -1,5 +1,15 @@
 import type { Color, Ink, Stroke } from "@notes/contract";
-import { capture, captureShape, erased, erases, finished, tall, tooShort } from "./drawing";
+import {
+  drawLine,
+  drawShape,
+  erased,
+  erases,
+  finished,
+  rub,
+  type Surface,
+  tall,
+  tooShort,
+} from "./drawing";
 import type { Editor, Moment } from "./editor";
 import {
   inDrawing,
@@ -98,70 +108,47 @@ export class Hand {
     const allowed = down.pointerType === "pen" || (this.drawWithPointer && down.button === 0);
     if (!surface || !allowed || !this.editor.writable) return;
     if (this.marks?.holds(down.target)) return;
-    const erasing = erases(down) || this.doing === "eraser";
-    const lasso = this.doing === "lasso" && !erasing;
-    const shaping = this.doing === "shape" && !erasing;
-    const monoline = this.doing !== "pen";
     down.preventDefault();
     getSelection()?.removeAllRanges();
     if (this.gesture) return;
     this.unchoose();
-    document.documentElement.dataset.drawing = "";
-    const finishDrawing = () => {
-      delete document.documentElement.dataset.drawing;
-    };
     const before = this.editor.now();
     const drawing = this.startDrawing(surface);
-    if (!drawing) {
-      finishDrawing();
-      return;
-    }
+    if (!drawing) return;
     this.editor.hold();
-    const { id, element, ink } = drawing;
-    let over = false;
-    const cancel = lasso
-      ? loop(down, element, ink, (strokes) => {
-          over = true;
-          this.gesture = undefined;
-          finishDrawing();
-          this.choose(id, strokes);
-          this.editor.free();
-        })
-      : shaping
-        ? captureShape(down, element, ink, this.nib, this.shapeKind, (drawn) => {
-            over = true;
-            this.gesture = undefined;
-            finishDrawing();
-            this.lifted(id, ink, drawn, before);
-          })
-        : capture(
-            down,
-            element,
-            ink,
-            erasing ? undefined : this.nib,
-            this.eraserRadius,
-            (drawn) => {
-              over = true;
-              this.gesture = undefined;
-              finishDrawing();
-              this.lifted(id, ink, drawn, before);
-            },
-            monoline,
-            this.editor.input === "handwriting" ? "handwriting" : "drawing",
-          );
-    if (!over) {
-      this.gesture = {
-        cancel: () => {
-          finishDrawing();
-          cancel();
-        },
-      };
-    } else {
-      finishDrawing();
-    }
+    const root = document.documentElement;
+    root.dataset.drawing = "";
+    const over = () => {
+      this.gesture = undefined;
+      delete root.dataset.drawing;
+    };
+    const lift = (drawn: Ink | undefined) => {
+      over();
+      this.lifted(drawing.id, drawing.ink, drawn, before);
+    };
+    const { doing, nib } = this;
+    const kind = this.editor.input === "handwriting" ? "handwriting" : "drawing";
+    const begin = () => {
+      if (doing === "eraser" || erases(down)) return rub(down, drawing, this.eraserRadius, lift);
+      if (doing === "shape") return drawShape(down, drawing, nib, this.shapeKind, lift);
+      if (doing !== "lasso")
+        return drawLine(down, drawing, nib, { pressed: doing === "pen", kind }, lift);
+      return loop(down, drawing, (strokes) => {
+        over();
+        this.choose(drawing.id, strokes);
+        this.editor.free();
+      });
+    };
+    const cancel = begin();
+    this.gesture = {
+      cancel: () => {
+        over();
+        cancel();
+      },
+    };
   }
 
-  private startDrawing(element: HTMLElement) {
+  private startDrawing(element: HTMLElement): (Surface & { id: string }) | undefined {
     const id = element.dataset.ink;
     const svg = inkSheet(element);
     if (!id || !svg) return;
@@ -364,89 +351,78 @@ export class Hand {
 
   selectedStrokes(): Stroke[] {
     const { chosen } = this;
-    if (!chosen) return [];
-    return (
-      this.visibleInk(chosen.id)?.strokes.filter((stroke) => chosen.strokes.has(stroke.id)) ?? []
-    );
+    const ink = chosen && this.visibleInk(chosen.id);
+    return ink ? ink.strokes.filter((stroke) => chosen.strokes.has(stroke.id)) : [];
   }
 
+  /** Says no when the lasso holds nothing that could take a color. */
   paint(color: Color | undefined): boolean {
-    const { chosen } = this;
-    const ink = chosen && this.visibleInk(chosen.id);
-    if (!chosen || !ink) return false;
-    const kept: number[] = [];
-    const strokes = ink.strokes.map((stroke) => {
-      if (!chosen.strokes.has(stroke.id)) return stroke;
+    return this.remake((stroke) => {
       const next = stroke.tool === "marker" ? (color ?? stroke.color) : color;
-      const painted = next === stroke.color ? stroke : recolored(stroke, next, strokeId());
-      kept.push(painted.id);
-      return painted;
+      return next === stroke.color ? stroke : recolored(stroke, next, strokeId());
     });
-    this.edit(chosen.id, strokes, kept);
-    return true;
   }
 
   discard(): void {
-    const { chosen } = this;
-    const ink = chosen && this.visibleInk(chosen.id);
-    if (!chosen || !ink) return;
-    this.edit(
-      chosen.id,
-      ink.strokes.filter((stroke) => !chosen.strokes.has(stroke.id)),
-      [],
-    );
+    this.remake(() => undefined);
   }
 
   private duplicate(): void {
     const { chosen } = this;
     const ink = chosen && this.visibleInk(chosen.id);
-    if (!chosen || !ink) return;
     const selected = this.selectedStrokes();
     const box = boundsOf(selected);
-    if (!box) return;
+    if (!ink || !box) return;
     const offset = (start: number, end: number, limit: number) =>
       end + 24 <= limit ? 24 : -Math.min(24, Math.max(0, start));
     const dx = offset(box.left, box.right, WIDE);
-    const dy = offset(box.top, box.bottom, chosen.id.startsWith("file:") ? ink.height : Infinity);
+    const dy = offset(box.top, box.bottom, this.bottom(chosen.id, ink));
     const copies = selected.map((stroke) => shifted(stroke, dx, dy, strokeId()));
-    this.edit(
-      chosen.id,
-      [...ink.strokes, ...copies],
-      copies.map((stroke) => stroke.id),
-    );
+    this.edit(chosen.id, [...ink.strokes, ...copies], copies);
   }
 
   private shift(dx: number, dy: number): void {
     const { chosen } = this;
     const ink = chosen && this.visibleInk(chosen.id);
-    if (!chosen || !ink) return;
-    const bounds = boundsOf(ink.strokes.filter((stroke) => chosen.strokes.has(stroke.id)));
-    if (!bounds) return;
-    const x = Math.min(Math.max(dx, Math.min(0, -bounds.left)), Math.max(0, WIDE - bounds.right));
-    const bottom = chosen.id.startsWith("file:") ? ink.height : Infinity;
-    const y = Math.min(Math.max(dy, Math.min(0, -bounds.top)), Math.max(0, bottom - bounds.bottom));
-    if (!Math.round(x) && !Math.round(y)) {
-      this.mark();
-      return;
-    }
-    const kept: number[] = [];
-    const strokes = ink.strokes.map((stroke) => {
-      if (!chosen.strokes.has(stroke.id)) return stroke;
-      const moved = shifted(stroke, x, y, strokeId());
-      kept.push(moved.id);
-      return moved;
-    });
-    this.edit(chosen.id, strokes, kept);
+    const box = boundsOf(this.selectedStrokes());
+    if (!ink || !box) return;
+    const within = (by: number, start: number, end: number, limit: number) =>
+      Math.min(Math.max(by, Math.min(0, -start)), Math.max(0, limit - end));
+    const x = within(dx, box.left, box.right, WIDE);
+    const y = within(dy, box.top, box.bottom, this.bottom(chosen.id, ink));
+    if (Math.round(x) || Math.round(y)) this.remake((stroke) => shifted(stroke, x, y, strokeId()));
+    else this.mark();
   }
 
-  private edit(id: string, strokes: readonly Stroke[], kept: readonly number[]): void {
+  /** A picture has an end. A drawing and the page grow. */
+  private bottom(id: string, ink: Ink): number {
+    return id.startsWith("file:") ? ink.height : Infinity;
+  }
+
+  /** Makes something else of the strokes in the lasso, which then holds that. */
+  private remake(how: (stroke: Stroke) => Stroke | undefined): boolean {
+    const { chosen } = this;
+    const ink = chosen && this.visibleInk(chosen.id);
+    if (!ink) return false;
+    const made: Stroke[] = [];
+    const strokes = ink.strokes.flatMap((stroke) => {
+      if (!chosen.strokes.has(stroke.id)) return stroke;
+      const next = how(stroke);
+      if (next) made.push(next);
+      return next ?? [];
+    });
+    this.edit(chosen.id, strokes, made);
+    return true;
+  }
+
+  private edit(id: string, strokes: readonly Stroke[], held: readonly Stroke[]): void {
     const ink = this.visibleInk(id);
     if (!ink || !this.editor.writable) return;
     const before = this.editor.now();
-    this.chosen = kept.length ? { id, strokes: new Set(kept) } : undefined;
-    const height = id.startsWith("file:")
-      ? ink.height
-      : Math.max(ink.height, tall(lowest(strokes)));
+    this.chosen = held.length
+      ? { id, strokes: new Set(held.map((stroke) => stroke.id)) }
+      : undefined;
+    const height = Math.max(ink.height, tall(lowest(strokes), this.bottom(id, ink)));
     this.drew(id, { ...ink, height, strokes: [...strokes] }, before);
   }
 

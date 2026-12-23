@@ -5,7 +5,7 @@ mod place;
 
 use std::sync::LazyLock;
 
-use document::{Answer, Assets, Format, Ordered, Refused, Snapshot, Unreadable, Unwritable};
+use document::{Assets, Format, Ordered, Refused, Unreadable, Unwritable};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use text::{Node, Schema, Step};
@@ -58,26 +58,18 @@ pub enum Change {
     Written(Written),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(
-    tag = "kind",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase"
-)]
-pub enum Query {
-    Read {
-        #[serde(default)]
-        from: Option<usize>,
-        #[serde(default)]
-        to: Option<usize>,
-    },
-    Check,
+/// Some lines, from the first to the last one that these name.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Part {
+    pub from: Option<usize>,
+    pub to: Option<usize>,
 }
 
 impl Format for Plain {
     type Model = Model;
     type Change = Change;
-    type Query = Query;
+    type Part = Part;
 
     fn opens(file: &[u8]) -> Result<(), Unreadable> {
         let lines = file.split(|byte| *byte == b'\n').count() - usize::from(file.ends_with(b"\n"));
@@ -100,8 +92,8 @@ impl Format for Plain {
         Ok(Model { doc })
     }
 
-    fn snapshot(model: &Model) -> Snapshot {
-        Snapshot(json!({ "doc": model.doc.to_json(schema()) }))
+    fn snapshot(model: &Model) -> Value {
+        json!({ "doc": model.doc.to_json(schema()) })
     }
 
     fn apply(
@@ -198,14 +190,8 @@ impl Format for Plain {
         Ok(written)
     }
 
-    fn query_place(model: &Model, query: &Query) -> Option<Value> {
-        let Query::Read {
-            from: Some(first), ..
-        } = query
-        else {
-            return None;
-        };
-        let line = first.checked_sub(1)?;
+    fn place_of(model: &Model, part: &Part) -> Option<Value> {
+        let line = part.from?.checked_sub(1)?;
         let node = model.doc.maybe_child(line)?;
         let start = model.doc.content().children()[..line]
             .iter()
@@ -214,8 +200,12 @@ impl Format for Plain {
         Some(json!({"from": start + 1, "to": start + 1 + node.content().size()}))
     }
 
-    fn query(model: &Model, query: Query) -> Answer {
-        Answer(ops::answer(&model.doc, &query))
+    fn read_out(model: &Model, part: &Part) -> Value {
+        ops::read_out(&model.doc, part)
+    }
+
+    fn check(_model: &Model) -> Value {
+        json!([])
     }
 
     fn map_places<'a>(places: impl Iterator<Item = &'a mut Value>, change: &Change) {

@@ -439,10 +439,11 @@ notebook, and the runtime syncs it in small units through the backend rather tha
 computer, so a phone syncs while every computer is off. The units are encrypted items of a hidden
 project that only that person belongs to, and a device that loses a race to write one merges and
 tries again, so nothing that either device wrote is lost. The editor is a static page in a
-locked-down web view. On the device it sends changed text ranges, strokes and attachment
-references against a known revision, not the whole page. The notebook saves the edit and its
-receipt together before answering. If it no longer has the revision, it returns the current page
-so the editor can reconcile its draft rather than applying a range to different text.
+locked-down web view. On the device it sends changed text ranges and strokes against a known
+revision, not the whole page, together with the bytes of the attachments that the change brings.
+The notebook saves those first, then the page and the receipt of the edit in one write, and only
+then answers. If it no longer has the revision, it returns the current page and says which edit it
+has seen, so the editor can put its draft on top rather than applying a range to different text.
 
 The pencil module produces a path-only `.ink.svg` preview. When the person picks a drawing from
 their own canvas, the runtime reads that revision and the editor copies its curves and fills into

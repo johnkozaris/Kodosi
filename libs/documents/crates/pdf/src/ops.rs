@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::{
-    model::{Change, Model, Note, PageWork, Pdf, Query},
+    model::{Change, Model, Note, PageWork, Part, Pdf},
     read::pages_of,
     redact, write,
 };
@@ -489,44 +489,36 @@ fn overlay_changes(from: &Model, to: &Model, changes: &mut Vec<Change>) {
     }
 }
 
-pub(crate) fn answer(model: &Model, query: &Query) -> Value {
-    match query {
-        Query::Read { page } => {
-            let document = Document::load_mem(&model.file).ok();
-            let numbers: Vec<u32> = page.map_or_else(
-                || (1..=u32::try_from(model.pages.len()).unwrap_or(0)).collect(),
-                |page| vec![page],
-            );
-            let pages: Vec<Value> = numbers
-                .iter()
-                .map(|number| {
-                    let text = document
-                        .as_ref()
-                        .and_then(|document| document.extract_text(&[*number]).ok())
-                        .unwrap_or_default();
-                    let size = usize::try_from(*number)
-                        .ok()
-                        .and_then(|index| index.checked_sub(1))
-                        .and_then(|index| model.pages.get(index));
-                    size.map_or_else(
-                        || json!({ "page": number, "text": text }),
-                        |page| {
-                            json!({
-                                "page": number,
-                                "width": page.width,
-                                "height": page.height,
-                                "rotation": page.rotation,
-                                "text": text,
-                            })
-                        },
-                    )
-                })
-                .collect();
-            json!({ "pages": pages, "notes": model.notes, "fields": model.fields })
-        }
-        Query::Check => {
-            let notes = model.notes.len();
-            json!({ "pages": model.pages.len(), "openNotes": notes })
-        }
-    }
+pub(crate) fn read_out(model: &Model, Part { page }: &Part) -> Value {
+    let document = Document::load_mem(&model.file).ok();
+    let numbers: Vec<u32> = page.map_or_else(
+        || (1..=u32::try_from(model.pages.len()).unwrap_or(0)).collect(),
+        |page| vec![page],
+    );
+    let pages: Vec<Value> = numbers
+        .iter()
+        .map(|number| {
+            let text = document
+                .as_ref()
+                .and_then(|document| document.extract_text(&[*number]).ok())
+                .unwrap_or_default();
+            let size = usize::try_from(*number)
+                .ok()
+                .and_then(|index| index.checked_sub(1))
+                .and_then(|index| model.pages.get(index));
+            size.map_or_else(
+                || json!({ "page": number, "text": text }),
+                |page| {
+                    json!({
+                        "page": number,
+                        "width": page.width,
+                        "height": page.height,
+                        "rotation": page.rotation,
+                        "text": text,
+                    })
+                },
+            )
+        })
+        .collect();
+    json!({ "pages": pages, "notes": model.notes, "fields": model.fields })
 }

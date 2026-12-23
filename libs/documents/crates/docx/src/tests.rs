@@ -8,7 +8,7 @@ use self::{
     office::{changed_parts, part, with},
     testing::Open,
 };
-use crate::{Docx, Model, Query, model::schema};
+use crate::{Docx, Model, Part, model::schema};
 
 #[path = "../../package/testing.rs"]
 mod office;
@@ -61,8 +61,8 @@ fn read(file: &[u8]) -> Model {
 }
 
 fn blocks(model: &Model) -> Vec<Value> {
-    let answer = Docx::query(model, Query::Read { block: None });
-    answer.0["blocks"].as_array().unwrap().clone()
+    let read = Docx::read_out(model, &Part::default());
+    read["blocks"].as_array().unwrap().clone()
 }
 
 fn words(model: &Model) -> Vec<String> {
