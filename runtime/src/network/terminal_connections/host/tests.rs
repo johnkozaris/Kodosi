@@ -2,6 +2,10 @@ use std::sync::atomic::AtomicU64;
 
 use super::{
     super::channel::tests::{Pipe, pair, stand_in_snapshot},
+    admission::{
+        Admitted, Seat, VIEWERS, Viewers, access, admit, close_when_asked, current_publication,
+        review, run,
+    },
     *,
 };
 use crate::{
@@ -10,7 +14,7 @@ use crate::{
         CheckpointCut,
         fake_backend::{admits, client, listed, publication, serve},
     },
-    terminal::Checkpoint,
+    terminal::{Checkpoint, SentFile},
 };
 
 struct Terminal {
@@ -95,7 +99,7 @@ fn stream(
         authorization: CancellationToken::new(),
     };
     let peer = watch::channel(None).1;
-    let finder = Finder::relay();
+    let finder = Finder::idle();
     Stream::new(
         channel, output, requests, controller, finder, peer, has_screen,
     )
@@ -228,12 +232,12 @@ async fn a_stalled_viewer_replaces_a_resize_backlog_with_an_ordered_snapshot() {
     let mut stream = stream(channel, output, &requests, Uuid::now_v7(), true);
     stream.live = true;
     let resize = |at_sequence| {
-        Ok(PublishedFrame::Resize {
+        Ok(PublishedFrame::Resize(Resize {
             rows: 25,
             cols: 80,
             cell: Default::default(),
             at_sequence,
-        })
+        }))
     };
     stream.published(resize(0));
     stream.published(Ok(PublishedFrame::Raw {
@@ -243,7 +247,7 @@ async fn a_stalled_viewer_replaces_a_resize_backlog_with_an_ordered_snapshot() {
     stream.published(resize(1));
     assert!(matches!(
         stream.next_frame(),
-        Some(Frame::Resize { at_sequence: 0, .. })
+        Some(Frame::Resize(Resize { at_sequence: 0, .. }))
     ));
     assert!(matches!(
         stream.next_frame(),
@@ -254,7 +258,7 @@ async fn a_stalled_viewer_replaces_a_resize_backlog_with_an_ordered_snapshot() {
     ));
     assert!(matches!(
         stream.next_frame(),
-        Some(Frame::Resize { at_sequence: 1, .. })
+        Some(Frame::Resize(Resize { at_sequence: 1, .. }))
     ));
     for _ in 0..stream.window() / size_of::<Waiting>() + 2 {
         stream.published(resize(1));
@@ -566,7 +570,8 @@ fn owner_on_a_laptop(
     for bundle in std::iter::once(&bundle).chain(known.iter().copied()) {
         let identity =
             crate::identity::pins::Pins::without_time(bundle, &bundle.root().unwrap()).unwrap();
-        network.keep_identity(&credentials, &bundle.user_id, &identity, "kept".to_owned());
+        let account = &credentials.account;
+        account.keep_identity(&bundle.user_id, &identity, "kept".to_owned());
     }
     (root, network, credentials, laptop, owner)
 }
@@ -677,16 +682,10 @@ async fn only_a_device_with_the_key_that_the_identity_of_its_person_names_enters
         Err("access".to_owned()),
         "a device that the identity does not list is refused"
     );
-    let gone = Credentials {
-        cancel: CancellationToken::new(),
-        ..credentials.clone()
-    };
-    gone.cancel.cancel();
-    let device = (stranger.device_id.as_str(), stranger.signing_public());
-    let refused = admit(&network, &publication, &gone, (&owner, device.0), device.1).await;
+    credentials.account.lifetime.cancel();
     assert_eq!(
-        refused.unwrap_err().code,
-        "busy",
+        enters(&stranger.device_id, stranger.signing_public()).await,
+        Err("busy".to_owned()),
         "a device that the host cannot check now is asked to try again"
     );
 }
@@ -951,15 +950,14 @@ async fn an_unapproved_host_refuses_to_publish_without_calling_the_server() {
         display_name: "Owner".into(),
         enrolled: false,
     });
-    let generation = network.generation();
     for project in [None, Some(Uuid::now_v7())] {
         for members in [&[][..], &["friend"][..]] {
             let (session, _host) =
                 publication(&listed("owner", "laptop", project, members), members);
             let session = Arc::new(session);
-            let mut output = session.output.lock().await.take().unwrap();
+            let mut output = broadcast::channel(1).1;
             for _ in 0..3 {
-                let result = run(&network, &session, &mut output, generation).await;
+                let result = run(&network, &session, &mut output).await;
                 assert!(matches!(result, Err(Error::EnrollmentRequired)));
             }
         }

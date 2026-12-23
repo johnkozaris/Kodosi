@@ -25,7 +25,6 @@ MenuItem {
     implicitHeight: visible ? 32 : 0
     leftPadding: 8
     rightPadding: 12
-    Accessible.id: objectName
 
     indicator: Item {}
     arrow: Item {}
@@ -74,17 +73,13 @@ MenuItem {
             text: root.text
             color: root.tone
             verticalAlignment: Text.AlignVCenter
-            elide: Text.ElideRight
         }
-        PlainLabel {
+        Caption {
             readonly property string shown: root.hint.length > 0 ? root.hint : (root.subMenu as KMenu)?.hint ?? ""
 
             visible: shown.length > 0
             Layout.maximumWidth: 120
             text: shown
-            color: KodosiTheme.inkFaint
-            font.pixelSize: KodosiTheme.fontCaption
-            elide: Text.ElideRight
         }
         CountBadge {
             count: root.badge

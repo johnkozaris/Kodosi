@@ -1,5 +1,5 @@
 #include "presentation/DevicesModel.hpp"
-#include "presentation/Workspace.hpp"
+#include "runtime/CommandSink.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -7,242 +7,258 @@
 #include <QClipboard>
 #include <QDateTime>
 #include <QGuiApplication>
-#include <QJsonObject>
+#include <QJsonArray>
 #include <QLocale>
 #include <QMimeData>
 
+using namespace Qt::StringLiterals;
+
 namespace kodosi {
 namespace {
-    void sortByLabel(QVariantList& devices)
-    {
-        std::ranges::sort(devices, [](const QVariant& left, const QVariant& right) {
-            return QString::localeAwareCompare(left.toMap().value(QStringLiteral("label")).toString(),
-                       right.toMap().value(QStringLiteral("label")).toString())
-                < 0;
-        });
-    }
+QString idOf(const QVariant& device)
+{
+    return device.toMap().value(u"deviceId"_s).toString();
+}
 
-    QString computerIcon(const QString& system)
-    {
-        if (system == QLatin1String("mac"))
-            return QStringLiteral("computer-mac");
-        if (system == QLatin1String("windows"))
-            return QStringLiteral("computer-windows");
-        if (system == QLatin1String("linux"))
-            return QStringLiteral("computer-linux");
-        return {};
-    }
+bool isRecoveryKey(const QVariant& device)
+{
+    return device.toMap().value(u"recoveryKey"_s).toBool();
+}
 
-    // Clipboard histories and other devices must not keep the key.
-    void markPrivate(QMimeData& data)
-    {
+QVariantList byLabel(QVariantList devices)
+{
+    const auto label = [](const QVariant& device) { return device.toMap().value(u"label"_s).toString(); };
+    std::ranges::sort(devices, [&](const QVariant& left, const QVariant& right) {
+        return QString::localeAwareCompare(label(left), label(right)) < 0;
+    });
+    return devices;
+}
+
+QStringList textsOf(const QJsonValue& value)
+{
+    return value.toVariant().toStringList();
+}
+
+// Clipboard histories and other devices must not keep the key.
+void markPrivate(QMimeData& data)
+{
 #ifdef Q_OS_WIN
-        const auto format = [](const char* name) {
-            return QStringLiteral("application/x-qt-windows-mime;value=\"%1\"").arg(QLatin1StringView(name));
-        };
-        const QByteArray disallow(4, '\0');
-        data.setData(format("ExcludeClipboardContentFromMonitorProcessing"), QByteArrayLiteral("1"));
-        data.setData(format("CanIncludeInClipboardHistory"), disallow);
-        data.setData(format("CanUploadToCloudClipboard"), disallow);
+    const auto format = [](const char* name) {
+        return u"application/x-qt-windows-mime;value=\"%1\""_s.arg(QLatin1StringView(name));
+    };
+    const QByteArray disallow(4, '\0');
+    data.setData(format("ExcludeClipboardContentFromMonitorProcessing"), "1"_ba);
+    data.setData(format("CanIncludeInClipboardHistory"), disallow);
+    data.setData(format("CanUploadToCloudClipboard"), disallow);
 #else
-        data.setData(QStringLiteral("x-kde-passwordManagerHint"), QByteArrayLiteral("secret"));
+    data.setData(u"x-kde-passwordManagerHint"_s, "secret"_ba);
 #endif
-    }
+}
 }
 
-DevicesModel::DevicesModel(Workspace& workspace)
-    : m_workspace(workspace)
+DevicesModel::DevicesModel(CommandSink& commands)
+    : m_commands(commands)
 {
+    commands.hear("devices.list"_L1, this, [this](const QJsonObject& event) { receiveList(event); });
+    commands.hear("devices.hosts"_L1, this, [this](const QJsonObject& event) {
+        m_hosts = textsOf(event["deviceIds"_L1]);
+        emit changed();
+    });
+    commands.hear("power.state"_L1, this, [this](const QJsonObject& event) {
+        m_keepAwake = event["keepAwake"_L1].toString();
+        m_power.clear();
+        for (const auto& computer : event["computers"_L1].toArray())
+            m_power.insert(computer["deviceId"_L1].toString(), computer.toObject().toVariantMap());
+        emit changed();
+    });
+    commands.hear("devices.link.snapshot"_L1, this, [this](const QJsonObject& event) {
+        m_requests = event["requests"_L1].toArray().toVariantList();
+        emit changed();
+    });
+    commands.hear("devices.link.selfResolved"_L1, this, [this](const QJsonObject&) {
+        m_approvalCode.clear();
+        m_approvalQr.clear();
+        emit changed();
+        act("devices.refresh");
+    });
+    commands.hear("devices.link.resolved"_L1, this, [this](const QJsonObject&) { act("devices.refresh"); });
+    commands.hear("devices.link.offerResolved"_L1, this, [this](const QJsonObject& event) {
+        if (m_offerState != "shown"_L1)
+            return;
+        const auto message = event["message"_L1].toString();
+        if (event["outcome"_L1] == "approved"_L1)
+            showOffer(u"approved"_s, event["deviceLabel"_L1].toString());
+        else
+            showOffer(message.isEmpty() ? u"ended"_s : u"failed"_s, message);
+    });
 }
 
-void DevicesModel::revoke(const QString& deviceId)
+void DevicesModel::act(const char* command, const char* field, const QString& value)
 {
-    m_workspace.sendUntracked(
-        QStringLiteral("devices.revoke"), { { QStringLiteral("deviceId"), deviceId } });
+    QJsonObject fields;
+    if (field)
+        fields.insert(QLatin1StringView(field), value);
+    m_commands.perform(QLatin1StringView(command), fields);
 }
 
-void DevicesModel::sleep(const QString& deviceId)
+void DevicesModel::receiveList(const QJsonObject& event)
 {
-    m_workspace.sendUntracked(QStringLiteral("power.sleep"), { { QStringLiteral("computer"), deviceId } });
+    m_devices = event["devices"_L1].toArray().toVariantList();
+    const auto self = event["selfDeviceId"_L1].toString();
+    if (!m_selfDeviceId.isEmpty() && self != m_selfDeviceId)
+        dropApproval();
+    m_selfDeviceId = self;
+    m_pendingReset = event["reset"_L1].toObject().toVariantMap();
+    setEnrolled(event["localDeviceEnrolled"_L1].toBool());
+    m_notice = m_enrolled ? QString {} : event["notice"_L1].toString();
+    emit changed();
+}
+
+void DevicesModel::setEnrolled(bool enrolled)
+{
+    m_enrolled = enrolled;
+    if (enrolled)
+        m_notice.clear();
+    else
+        dropApproval();
+    emit changed();
 }
 
 void DevicesModel::setKeepAwake(const QString& keepAwake, const QString& deviceId)
 {
-    if (!deviceId.isEmpty()) {
-        m_workspace.sendUntracked(QStringLiteral("power.keepAwake"),
-            { { QStringLiteral("keepAwake"), keepAwake }, { QStringLiteral("computer"), deviceId } });
-        return;
-    }
-    m_workspace.sendUntracked(
-        QStringLiteral("power.keepAwake"), { { QStringLiteral("keepAwake"), keepAwake } });
+    QJsonObject fields { { u"keepAwake"_s, keepAwake } };
+    if (!deviceId.isEmpty())
+        fields.insert("computer"_L1, deviceId);
+    m_commands.perform("power.keepAwake"_L1, fields);
 }
 
-void DevicesModel::wake(const QString& deviceId)
+bool DevicesModel::checking() const
 {
-    m_workspace.sendUntracked(QStringLiteral("power.wake"), { { QStringLiteral("deviceId"), deviceId } });
-}
-
-void DevicesModel::testWake(const QString& deviceId)
-{
-    m_workspace.sendUntracked(QStringLiteral("power.test"), { { QStringLiteral("deviceId"), deviceId } });
-}
-
-void DevicesModel::setEnrollment(bool enrolled, const QString& device)
-{
-    if (!enrolled || (!m_selfDeviceId.isEmpty() && device != m_selfDeviceId))
-        m_check = {};
-    m_selfDeviceId = device;
-    m_enrolled = enrolled;
+    return m_commands.asks(this, "devices.link.check"_L1);
 }
 
 bool DevicesModel::approve(const QString& code)
 {
-    if (!m_enrolled || code.isEmpty() || !m_check.code.isEmpty())
+    if (!m_enrolled || code.isEmpty() || !m_checkedCode.isEmpty())
         return false;
-    const auto request = m_workspace.sendRequest(
-        QStringLiteral("devices.link.check"), { { QStringLiteral("code"), code } });
-    if (request.isEmpty())
-        return false;
-    m_check = { request, code, {} };
-    emit changed();
-    return true;
-}
-
-bool DevicesModel::finishCheck(const QString& request, const QString& label)
-{
-    if (!checking() || request != m_check.request)
-        return false;
-    if (label.trimmed().isEmpty())
-        m_check = {};
-    else {
-        m_check.request.clear();
-        m_check.label = label;
-    }
+    m_checkedCode = code;
+    m_commands.ask("devices.link.check"_L1, { { u"code"_s, code } }, this, [this](const CommandSink::Answer& answer) {
+        m_checkedLabel = answer ? answer->value("deviceLabel"_L1).toString().trimmed() : QString {};
+        if (m_checkedLabel.isEmpty())
+            m_checkedCode.clear();
+        if (!answer)
+            m_commands.report(answer.error());
+        emit changed();
+    });
     emit changed();
     return true;
 }
 
 void DevicesModel::confirmApproval()
 {
-    if (!m_enrolled || m_check.label.isEmpty())
+    if (!m_enrolled || m_checkedLabel.isEmpty())
         return;
-    const auto checked = std::exchange(m_check, {});
-    m_workspace.sendUntracked(
-        QStringLiteral("devices.link.approve"), { { QStringLiteral("code"), checked.code } });
-    emit changed();
+    act("devices.link.approve", "code", m_checkedCode);
+    dropApproval();
 }
 
 void DevicesModel::dropApproval()
 {
-    if (m_check.code.isEmpty())
+    if (m_checkedCode.isEmpty())
         return;
-    m_check = {};
+    m_commands.forget(this, "devices.link.check"_L1);
+    m_checkedCode.clear();
+    m_checkedLabel.clear();
     emit changed();
 }
 
 void DevicesModel::requestApproval()
 {
-    m_workspace.sendUntracked(QStringLiteral("devices.link.startSelf"));
+    m_commands.ask("devices.link.startSelf"_L1, {}, this, [this](const CommandSink::Answer& answer) {
+        if (!answer)
+            return m_commands.report(answer.error());
+        m_approvalCode = answer->value("code"_L1).toString();
+        m_approvalQr = textsOf(answer->value("qr"_L1));
+        emit changed();
+    });
 }
 
-void DevicesModel::cancelApproval()
+void DevicesModel::showOffer(const QString& state, const QString& detail, const QStringList& qr)
 {
-    m_workspace.sendUntracked(QStringLiteral("devices.link.cancelSelf"));
+    m_offerState = state;
+    m_offerDetail = detail;
+    m_offerQr = qr;
+    emit changed();
 }
 
 void DevicesModel::offer()
 {
-    m_offerQr.clear();
-    m_offerDetail.clear();
-    m_offerState = m_workspace.sendUntracked(QStringLiteral("devices.link.offer"))
-        ? QStringLiteral("requesting")
-        : QString {};
-    emit changed();
+    showOffer(u"requesting"_s);
+    m_commands.ask("devices.link.offer"_L1, {}, this, [this](const CommandSink::Answer& answer) {
+        if (answer)
+            showOffer(u"shown"_s, {}, textsOf(answer->value("qr"_L1)));
+        else
+            showOffer(u"failed"_s, answer.error().message);
+    });
 }
 
 void DevicesModel::endOffer()
 {
-    if (m_offerState == QStringLiteral("requesting") || m_offerState == QStringLiteral("shown"))
-        m_workspace.sendUntracked(QStringLiteral("devices.link.offer.cancel"));
-    m_offerState.clear();
-    m_offerQr.clear();
-    m_offerDetail.clear();
-    emit changed();
-}
-
-void DevicesModel::startFresh()
-{
-    m_workspace.sendUntracked(QStringLiteral("devices.reset"));
-}
-
-void DevicesModel::stopReset()
-{
-    m_workspace.sendUntracked(QStringLiteral("devices.reset.cancel"),
-        { { QStringLiteral("resetId"), m_pendingReset.value(QStringLiteral("resetId")).toString() } });
+    m_commands.forget(this, "devices.link.offer"_L1);
+    if (m_offerState == "requesting"_L1 || m_offerState == "shown"_L1)
+        act("devices.link.offer.cancel");
+    showOffer({});
 }
 
 QVariantMap DevicesModel::waitingReset() const
 {
-    const auto id = m_pendingReset.value(QStringLiteral("resetId")).toString();
-    if (id.isEmpty() || id == m_dismissedReset || m_pendingReset.value(QStringLiteral("thisDevice")).toBool())
+    const auto id = m_pendingReset.value(u"resetId"_s).toString();
+    if (id.isEmpty() || id == m_dismissedReset || m_pendingReset.value(u"thisDevice"_s).toBool())
         return {};
     return m_pendingReset;
 }
 
 QString DevicesModel::resetReadyAt() const
 {
-    const auto at = m_pendingReset.value(QStringLiteral("readyAtMs"));
+    const auto at = m_pendingReset.value(u"readyAtMs"_s);
     if (!at.isValid())
         return {};
     const auto ready = QDateTime::fromMSecsSinceEpoch(at.toLongLong());
     const QLocale locale;
-    return locale.dayName(ready.date().dayOfWeek(), QLocale::LongFormat) + QLatin1Char(' ')
-        + locale.toString(ready.time(), QLocale::ShortFormat);
+    return locale.dayName(ready.date().dayOfWeek(), QLocale::LongFormat) + u' ' + locale.toString(ready.time(), QLocale::ShortFormat);
 }
 
 bool DevicesModel::hasRecoveryKey() const
 {
-    for (const auto& device : m_devices) {
-        if (device.toMap().value(QStringLiteral("recoveryKey")).toBool())
-            return true;
-    }
-    return false;
+    return std::ranges::any_of(m_devices, isRecoveryKey);
 }
 
 bool DevicesModel::hasOtherDevices() const
 {
-    return std::ranges::any_of(m_devices, [this](const QVariant& device) {
-        const auto entry = device.toMap();
-        return entry.value(QStringLiteral("deviceId")).toString() != m_selfDeviceId
-            && !entry.value(QStringLiteral("recoveryKey")).toBool();
-    });
+    return std::ranges::any_of(
+        m_devices, [this](const QVariant& device) { return idOf(device) != m_selfDeviceId && !isRecoveryKey(device); });
 }
 
 QVariantList DevicesModel::computers() const
 {
-    QVariantList computers;
-    for (const auto& device : m_devices) {
-        const auto entry = device.toMap();
-        const auto id = entry.value(QStringLiteral("deviceId")).toString();
-        if (m_hosts.contains(id) && id != m_selfDeviceId && !entry.value(QStringLiteral("recoveryKey")).toBool())
-            computers.append(entry);
-    }
-    sortByLabel(computers);
-    return computers;
+    auto computers = m_devices;
+    computers.removeIf([this](const QVariant& device) {
+        return !m_hosts.contains(idOf(device)) || idOf(device) == m_selfDeviceId || isRecoveryKey(device);
+    });
+    return byLabel(computers);
 }
 
 QVariantMap DevicesModel::computerIcons() const
 {
 #ifdef Q_OS_WIN
-    const auto own = computerIcon(QStringLiteral("windows"));
+    const auto own = u"computer-windows"_s;
 #else
-    const auto own = computerIcon(QStringLiteral("linux"));
+    const auto own = u"computer-linux"_s;
 #endif
     QVariantMap icons { { QString {}, own } };
-    for (auto power = m_power.cbegin(); power != m_power.cend(); ++power) {
-        const auto icon = computerIcon(power.value().toMap().value(QStringLiteral("system")).toString());
-        if (!icon.isEmpty())
-            icons.insert(power.key(), icon);
+    for (const auto& [id, power] : m_power.asKeyValueRange()) {
+        if (const auto system = power.toMap().value(u"system"_s).toString(); !system.isEmpty())
+            icons.insert(id, QString(u"computer-"_s + system));
     }
     if (!m_selfDeviceId.isEmpty())
         icons.insert(m_selfDeviceId, own);
@@ -251,79 +267,55 @@ QVariantMap DevicesModel::computerIcons() const
 
 QVariantList DevicesModel::asleep() const
 {
-    QVariantList asleep;
-    for (const auto& device : m_devices) {
-        const auto entry = device.toMap();
-        const auto power = m_power.value(entry.value(QStringLiteral("deviceId")).toString()).toMap();
-        if (power.value(QStringLiteral("away")).toString() == QLatin1String("asleep"))
-            asleep.append(entry);
-    }
-    sortByLabel(asleep);
-    return asleep;
+    auto asleep = m_devices;
+    asleep.removeIf([this](const QVariant& device) {
+        return m_power.value(idOf(device)).toMap().value(u"away"_s).toString() != "asleep"_L1;
+    });
+    return byLabel(asleep);
 }
 
 QVariantList DevicesModel::machines() const
 {
+    static const QVariantMap systems { { u"mac"_s, u"Mac"_s }, { u"windows"_s, u"Windows"_s }, { u"linux"_s, u"Linux"_s } };
     QVariantList own;
     QVariantList others;
     for (const auto& device : m_devices) {
-        auto entry = device.toMap();
-        const auto id = entry.value(QStringLiteral("deviceId")).toString();
-        const auto power = m_power.value(id).toMap();
-        const bool self = id == m_selfDeviceId;
-        const bool online = self || m_hosts.contains(id);
-        if (entry.value(QStringLiteral("recoveryKey")).toBool() || (!online && power.isEmpty()))
+        const auto power = m_power.value(idOf(device)).toMap();
+        const bool self = idOf(device) == m_selfDeviceId;
+        const bool online = self || m_hosts.contains(idOf(device));
+        if (isRecoveryKey(device) || (!online && power.isEmpty()))
             continue;
-        QStringList kind;
-        if (self) {
-            kind.append(tr("This computer"));
-        } else {
-            const auto system = power.value(QStringLiteral("system")).toString();
-            if (system == QLatin1String("mac"))
-                kind.append(QStringLiteral("Mac"));
-            else if (system == QLatin1String("windows"))
-                kind.append(QStringLiteral("Windows"));
-            else if (system == QLatin1String("linux"))
-                kind.append(QStringLiteral("Linux"));
-            const auto away = power.value(QStringLiteral("away")).toString();
-            if (away == QLatin1String("asleep"))
-                kind.append(tr("Asleep"));
-            else if (away == QLatin1String("offline"))
-                kind.append(tr("Offline"));
-        }
-        entry.insert(QStringLiteral("own"), self);
-        entry.insert(QStringLiteral("online"), online);
-        entry.insert(QStringLiteral("kind"), kind.join(QStringLiteral(" · ")));
-        entry.insert(QStringLiteral("power"), power);
+        const auto away = power.value(u"away"_s).toString();
+        QStringList kind { self ? tr("This computer") : systems.value(power.value(u"system"_s).toString()).toString(),
+            self ? QString {} : away == "asleep"_L1 ? tr("Asleep") : away == "offline"_L1 ? tr("Offline") : QString {} };
+        kind.removeAll(QString {});
+        auto entry = device.toMap();
+        entry.insert({ { u"own"_s, self }, { u"online"_s, online }, { u"kind"_s, kind.join(u" · "_s) }, { u"power"_s, power } });
         (self ? own : others).append(entry);
     }
-    sortByLabel(others);
     if (own.isEmpty())
-        own.append(QVariantMap { { QStringLiteral("deviceId"), QString {} }, { QStringLiteral("label"), tr("This computer") },
-            { QStringLiteral("own"), true }, { QStringLiteral("online"), true } });
-    return own + others;
+        own.append(QVariantMap { { u"deviceId"_s, QString {} }, { u"label"_s, tr("This computer") }, { u"own"_s, true }, { u"online"_s, true } });
+    return own + byLabel(others);
 }
 
 void DevicesModel::makeRecoveryKey()
 {
-    m_workspace.sendUntracked(QStringLiteral("devices.recovery.create"));
-}
-
-void DevicesModel::useRecoveryKey(const QString& key)
-{
-    m_workspace.sendUntracked(
-        QStringLiteral("devices.recovery.use"), { { QStringLiteral("key"), key } });
+    m_commands.ask("devices.recovery.create"_L1, {}, this, [this](const CommandSink::Answer& answer) {
+        if (!answer)
+            return m_commands.report(answer.error());
+        m_newRecoveryKey = answer->value("key"_L1).toString();
+        emit changed();
+    });
 }
 
 void DevicesModel::copyNewRecoveryKey()
 {
-    auto* application = qobject_cast<QGuiApplication*>(QCoreApplication::instance());
-    if (!application || m_newRecoveryKey.isEmpty())
+    if (m_newRecoveryKey.isEmpty())
         return;
     auto* data = new QMimeData;
     data->setText(m_newRecoveryKey);
     markPrivate(*data);
-    application->clipboard()->setMimeData(data, QClipboard::Clipboard);
+    QGuiApplication::clipboard()->setMimeData(data);
 }
 
 void DevicesModel::forgetNewRecoveryKey()
@@ -334,20 +326,19 @@ void DevicesModel::forgetNewRecoveryKey()
 
 QVariantList DevicesModel::waitingRequests() const
 {
-    QVariantList waiting;
-    for (const auto& request : m_requests) {
-        if (!m_dismissedRequests.contains(request.toMap().value(QStringLiteral("requestId")).toString()))
-            waiting.append(request);
-    }
+    auto waiting = m_requests;
+    waiting.removeIf([this](const QVariant& request) {
+        return m_dismissedRequests.contains(request.toMap().value(u"requestId"_s).toString());
+    });
     return waiting;
 }
 
 void DevicesModel::dismissRequests()
 {
-    m_dismissedReset = m_pendingReset.value(QStringLiteral("resetId")).toString();
+    m_dismissedReset = m_pendingReset.value(u"resetId"_s).toString();
     m_dismissedRequests.clear();
-    for (const auto& request : m_requests)
-        m_dismissedRequests.append(request.toMap().value(QStringLiteral("requestId")).toString());
+    for (const auto& request : std::as_const(m_requests))
+        m_dismissedRequests.append(request.toMap().value(u"requestId"_s).toString());
     emit changed();
 }
 
@@ -368,13 +359,11 @@ void DevicesModel::reset()
     m_power.clear();
     m_approvalCode.clear();
     m_approvalQr.clear();
-    m_offerState.clear();
-    m_offerQr.clear();
-    m_offerDetail.clear();
     m_newRecoveryKey.clear();
     m_notice.clear();
-    setEnrollment(false, {});
+    m_selfDeviceId.clear();
     m_approvalNoticeDismissed = false;
-    emit changed();
+    showOffer({});
+    setEnrolled(false);
 }
 }

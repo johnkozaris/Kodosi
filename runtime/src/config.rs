@@ -1,7 +1,11 @@
-use crate::{Error, Result};
+//! Where Kodosi keeps its data, and which servers it asks.
+
+use std::path::{Component, Path, PathBuf};
+
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
-use std::path::{Component, Path, PathBuf};
+
+use crate::{Error, Result};
 
 const BUILT_IN_BACKEND: &str = "https://api.kodosi.com";
 const BUILT_IN_ISSUER: &str = "https://auth.kodosi.com/realms/kodosi";
@@ -45,25 +49,8 @@ impl Config {
             }
             None => (production, None, false),
         };
-        let backend =
-            std::env::var("KODOSI__BACKEND__API").unwrap_or_else(|_| BUILT_IN_BACKEND.to_owned());
-        let backend_url =
-            Url::parse(&backend).map_err(|error| Error::Invalid(error.to_string()))?;
-        crate::identity::oidc::validate_url(&backend_url)?;
-        if backend_url.query().is_some() {
-            return Err(Error::Invalid(
-                "backend URL must not contain a query".to_owned(),
-            ));
-        }
-        let oidc_issuer =
-            std::env::var("KODOSI__AUTH__ISSUER").unwrap_or_else(|_| BUILT_IN_ISSUER.to_owned());
-        let issuer = Url::parse(&oidc_issuer).map_err(|error| Error::Invalid(error.to_string()))?;
-        crate::identity::oidc::validate_url(&issuer)?;
-        if issuer.query().is_some() {
-            return Err(Error::Invalid(
-                "OIDC issuer must not contain a query".into(),
-            ));
-        }
+        let (_, backend_url) = server("KODOSI__BACKEND__API", BUILT_IN_BACKEND, "backend URL")?;
+        let (oidc_issuer, _) = server("KODOSI__AUTH__ISSUER", BUILT_IN_ISSUER, "OIDC issuer")?;
         secure_directory(&data_root)?;
         Ok(Self {
             data_root,
@@ -119,6 +106,17 @@ impl Config {
             host: HostKind::Background,
         })
     }
+}
+
+/// The address of a server, unless a test names another one.
+fn server(variable: &str, built_in: &str, what: &str) -> Result<(String, Url)> {
+    let address = std::env::var(variable).unwrap_or_else(|_| built_in.to_owned());
+    let url = Url::parse(&address).map_err(|error| Error::Invalid(error.to_string()))?;
+    crate::identity::oidc::validate_url(&url)?;
+    if url.query().is_some() {
+        return Err(Error::Invalid(format!("{what} must not contain a query")));
+    }
+    Ok((address, url))
 }
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]

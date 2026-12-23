@@ -2,8 +2,6 @@ import Kodosi 1.0
 import QtQuick
 
 KButton {
-    id: root
-
     property bool shown: false
 
     anchors.horizontalCenter: parent.horizontalCenter

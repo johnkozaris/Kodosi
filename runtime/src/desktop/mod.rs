@@ -12,11 +12,51 @@ const MOST_REFERENCE: usize = 96;
 /// The size of a window in the places of a mark.
 const FULL: u32 = 10_000;
 
+/// What came of something with a window, or why it did not happen. Agents and apps read these words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DesktopCode {
+    Idle,
+    Active,
+    Switch,
+    Observed,
+    Pointed,
+    Verified,
+    Unchanged,
+    NotObserved,
+    Sent,
+    Interrupted,
+    Obstructed,
+    Released,
+    Stopped,
+    Busy,
+    UserBusy,
+    Paused,
+    Refused,
+    StaleView,
+    OutcomeUnknown,
+    NoWindow,
+    WindowNotFound,
+    AmbiguousWindow,
+    WindowIdentityUnavailable,
+    TargetGone,
+    Offline,
+    SharingOff,
+    Unsupported,
+    PermissionRequired,
+    RecordingRequired,
+    AccessibilityRequired,
+    Locked,
+    Asleep,
+    AnotherAccount,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum DesktopReply {
     Failed {
-        code: String,
+        #[specta(type = String)]
+        code: DesktopCode,
         message: Option<String>,
     },
     Spaces {
@@ -28,8 +68,10 @@ pub enum DesktopReply {
         windows: Vec<DesktopWindow>,
     },
     Status {
-        state: String,
-        result: Option<String>,
+        #[specta(type = String)]
+        state: DesktopCode,
+        #[specta(type = Option<String>)]
+        result: Option<DesktopCode>,
     },
     Observed {
         observation: ::desktop::Observation,
@@ -255,8 +297,8 @@ pub struct DesktopState {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[check(that(Option::is_none, "a window number stays on its computer"))]
     pub local_window: Option<u32>,
-    #[check(words(MOST_WORDS))]
-    pub result: Option<String>,
+    #[specta(type = Option<String>)]
+    pub result: Option<DesktopCode>,
 }
 
 impl DesktopState {

@@ -4,8 +4,6 @@ import QtQuick.Controls.Basic
 import Kodosi.Models 1.0 as Models
 
 KDialog {
-    id: root
-
     property var sessionIds: []
     property string host: ""
 

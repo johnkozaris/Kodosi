@@ -33,7 +33,7 @@ use crate::{
     agents::Agent,
     canvas::{Canvas, CanvasHandle, screen::ScreenState},
     chat::{ChatHandle, SessionChat},
-    network::{FileUse, HostFile, HostRequest, PublishedFrame, TerminalControl},
+    network::{FileUse, HostFile, HostRequest, PublishedFrame, Resize, TerminalControl},
     text::Text,
 };
 

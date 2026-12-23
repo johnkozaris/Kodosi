@@ -1,0 +1,45 @@
+setText: Replaces all the text of a shape
+  {"op": "setText", "slide": …, "shape": …, "text": …}
+  slide (slide id, required): The slide
+  shape (shape id, required): The shape
+  text (text, required): One line for each paragraph
+replaceText: Replaces text and keeps its look
+  {"op": "replaceText", "find": …, "with": …}
+  find (text, required): The exact text
+  with (text, required): The new text
+  slide (slide id, optional): Looks only on this slide
+moveShape: Moves or sizes a shape
+  {"op": "moveShape", "slide": …, "shape": …}
+  slide (slide id, required): The slide
+  shape (shape id, required): The shape
+  x (points, optional): The new value, in points
+  y (points, optional): The new value, in points
+  width (points, optional): The new value, in points
+  height (points, optional): The new value, in points
+setFill: Sets the color of a shape that is not a table or a chart
+  {"op": "setFill", "slide": …, "shape": …, "color": …}
+  slide (slide id, required): The slide
+  shape (shape id, required): The shape
+  color (hex color, required): Such as FF0000
+addTextBox: Adds a text box
+  {"op": "addTextBox", "slide": …, "text": …, "x": …, "y": …, "width": …, "height": …}
+  slide (slide id, required): The slide
+  text (text, required): Its text
+  x (points, required): In points from the top left
+  y (points, required): In points from the top left
+  width (points, required): In points from the top left
+  height (points, required): In points from the top left
+removeShape: Removes a shape
+  {"op": "removeShape", "slide": …, "shape": …}
+  slide (slide id, required): The slide
+  shape (shape id, required): The shape
+addSlide: Adds an empty slide
+  {"op": "addSlide"}
+  after (slide id, optional): Goes after this slide. Without it, at the end
+moveSlide: Moves a slide
+  {"op": "moveSlide", "slide": …}
+  slide (slide id, required): The slide
+  after (slide id, optional): Goes after this slide. Without it, first
+removeSlide: Removes a slide
+  {"op": "removeSlide", "slide": …}
+  slide (slide id, required): The slide

@@ -22,6 +22,10 @@ def host_target() -> str:
     return next(line.removeprefix("host: ") for line in about.splitlines() if line.startswith("host: "))
 
 
+def program(name: str, target: str) -> str:
+    return f"{name}.exe" if target.endswith("-windows-msvc") else name
+
+
 def cargo_environment(target: str) -> dict[str, str]:
     """Without what Xcode sets for the app whose build runs the script."""
     environment = os.environ.copy()

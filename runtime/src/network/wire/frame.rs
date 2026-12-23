@@ -10,6 +10,7 @@ use super::{
     decode_metadata, encode_control, encode_metadata, invalid, packing,
 };
 use crate::{
+    network::{Error, Resize},
     terminal::{CellPixels, TerminalMetadata},
     text::Text,
 };
@@ -47,6 +48,39 @@ pub(crate) struct Accept {
 pub(crate) struct Refuse {
     pub code: String,
     pub message: Text,
+}
+
+const BUSY: &str = "busy";
+
+#[cfg(feature = "host")]
+impl Refuse {
+    /// Another try can work.
+    pub(crate) fn busy(message: Text) -> Self {
+        Self {
+            code: BUSY.to_owned(),
+            message,
+        }
+    }
+
+    pub(crate) fn access(message: Text) -> Self {
+        Self {
+            code: "access".to_owned(),
+            message,
+        }
+    }
+}
+
+impl From<Refuse> for Error {
+    fn from(refuse: Refuse) -> Self {
+        if refuse.code == BUSY {
+            return Self::Busy;
+        }
+        Self::Backend {
+            status: 403,
+            message: refuse.message,
+            limit: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -118,12 +152,7 @@ pub(crate) enum Frame {
         first_sequence: u64,
         chunks: Vec<Bytes>,
     },
-    Resize {
-        rows: u16,
-        cols: u16,
-        cell: CellPixels,
-        at_sequence: u64,
-    },
+    Resize(Resize),
     Metadata(TerminalMetadata),
     Heartbeat {
         number: u32,
@@ -228,19 +257,14 @@ impl Frame {
                 first_sequence,
                 chunks,
             } => encode_output(*first_sequence, chunks),
-            Self::Resize {
-                rows,
-                cols,
-                cell,
-                at_sequence,
-            } => framed(
+            Self::Resize(resize) => framed(
                 6,
                 &[
-                    &rows.to_be_bytes(),
-                    &cols.to_be_bytes(),
-                    &cell.width.to_be_bytes(),
-                    &cell.height.to_be_bytes(),
-                    &at_sequence.to_be_bytes(),
+                    &resize.rows.to_be_bytes(),
+                    &resize.cols.to_be_bytes(),
+                    &resize.cell.width.to_be_bytes(),
+                    &resize.cell.height.to_be_bytes(),
+                    &resize.at_sequence.to_be_bytes(),
                 ],
             ),
             Self::Metadata(metadata) => framed(7, &[&encode_metadata(metadata)?]),
@@ -371,7 +395,7 @@ impl Frame {
             5 => decode_output(body)?,
             6 => {
                 exact(body, 20)?;
-                Self::Resize {
+                Self::Resize(Resize {
                     rows: u16::from_be_bytes([body[0], body[1]]),
                     cols: u16::from_be_bytes([body[2], body[3]]),
                     cell: CellPixels {
@@ -379,7 +403,7 @@ impl Frame {
                         height: read32(body, 8),
                     },
                     at_sequence: read64(body, 12),
-                }
+                })
             }
             7 => Self::Metadata(decode_metadata(json(METADATA_LIMIT)?)?),
             8 => {

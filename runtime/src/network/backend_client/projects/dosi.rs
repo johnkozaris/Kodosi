@@ -7,6 +7,7 @@ use super::{
 use crate::dosi::{DosiEntry, DosiFile, DosiLog, DosiRecord, PerFile, SharedText};
 #[cfg(feature = "host")]
 use crate::dosi::{WorkspaceResult, WorkspaceWrite};
+use crate::protocol::{DOSI_MESSAGE_BYTES, PROJECT_ITEM_BYTES};
 
 pub(super) const RECORDS: &str = "network/dosi-records.json";
 
@@ -39,11 +40,10 @@ impl DosiFile {
 type Writers = PerFile<Option<String>>;
 
 impl ProjectCache {
-    fn dosi_devices(&self, credentials: &Credentials, project: Uuid) -> BTreeSet<String> {
+    fn dosi_devices(&self, project: Uuid) -> BTreeSet<String> {
         self.projects
             .get(&project)
-            .and_then(|cached| cached.states.last_key_value())
-            .and_then(|(_, state)| state.identities.get(&credentials.user_id))
+            .and_then(|cached| cached.newest().ok()?.identities.get(&self.user))
             .map_or_default(|identity| {
                 identity
                     .devices
@@ -57,26 +57,17 @@ impl ProjectCache {
     #[cfg(feature = "host")]
     pub(super) fn check_dosi_write(
         &self,
-        credentials: &Credentials,
         project: Uuid,
         known: &Item,
         write: &WorkspaceWrite,
     ) -> Result<Option<WorkspaceResult>> {
         let cached = self.projects.get(&project).ok_or(Error::Stale)?;
-        if !self
-            .dosi_devices(credentials, project)
-            .contains(&known.device_id)
-        {
+        if !self.dosi_devices(project).contains(&known.device_id) {
             // A recovered account can verify an old version without having its history key.
-            BackendClient::verify_project_content(
-                cached,
-                project,
-                known,
-                crate::protocol::PROJECT_ITEM_BYTES,
-            )?;
+            cached.verify(project, known, PROJECT_ITEM_BYTES)?;
             return Ok(None);
         }
-        let content = BackendClient::project_payload(cached, project, known)?;
+        let content = cached.payload(project, known, PROJECT_ITEM_BYTES)?;
         let (_, text) = DosiFile::read(content)
             .filter(|(file, _)| *file == write.edit.file)
             .ok_or(Error::Stale)?;
@@ -85,27 +76,26 @@ impl ProjectCache {
 
     fn dosi_records(
         &self,
-        credentials: &Credentials,
         project: Uuid,
         items: &[Item],
         log: &mut DosiLog,
         writers: &mut Writers,
     ) -> Result<()> {
-        let cached = self.alone(credentials, project, Hidden::Dosi)?;
+        let cached = self.alone(project, Hidden::Dosi)?;
         for item in items {
-            if item.user_id != credentials.user_id {
+            if item.user_id != self.user {
                 continue;
             }
             let limit = if item.kind == "message" {
-                crate::protocol::DOSI_MESSAGE_BYTES
+                DOSI_MESSAGE_BYTES
             } else {
-                crate::protocol::PROJECT_ITEM_BYTES
+                PROJECT_ITEM_BYTES
             };
             match cached.synced_payload(project, item, limit)? {
                 Some(Payload::Dosi { record }) if item.kind == "message" => {
                     log.entries.push(DosiEntry {
                         sequence: item.sequence,
-                        mine: item.device_id == credentials.keys.device_id,
+                        mine: item.device_id == self.device,
                         device: item.device_id.clone(),
                         record,
                     });
@@ -132,7 +122,7 @@ impl BackendClient {
         let id = Uuid::now_v7();
         let mut payload = Payload::Dosi { record };
         let mut written = self
-            .project_write(&credentials, project, id, "message", 0, &payload)
+            .project_write(&credentials, project, id, 0, &payload)
             .await;
         if let Err(error) = &written
             && error.dosi_quota()
@@ -140,7 +130,7 @@ impl BackendClient {
             && record.shorten_reply()
         {
             written = self
-                .project_write(&credentials, project, id, "message", 0, &payload)
+                .project_write(&credentials, project, id, 0, &payload)
                 .await;
         }
         self.hidden_kept(&credentials, Hidden::Dosi, project, written)
@@ -168,10 +158,8 @@ impl BackendClient {
                     .await?;
                 let version = if let Some(known) = page.items.iter().find(|known| known.id == item)
                 {
-                    let cache = self.inner.projects.lock().await;
-                    if let Some(result) =
-                        cache.check_dosi_write(&credentials, project, known, write)?
-                    {
+                    let cache = credentials.projects().await?;
+                    if let Some(result) = cache.check_dosi_write(project, known, write)? {
                         return Ok(result);
                     }
                     known.version
@@ -179,7 +167,7 @@ impl BackendClient {
                     0
                 };
                 match self
-                    .project_write(&credentials, project, item, "task", version, &payload)
+                    .project_write(&credentials, project, item, version, &payload)
                     .await
                 {
                     Err(Error::Backend { status: 409, .. }) => {}
@@ -230,11 +218,7 @@ impl BackendClient {
         project: Uuid,
         after: u64,
     ) -> Result<DosiLog> {
-        self.inner
-            .projects
-            .lock()
-            .await
-            .writing_key(credentials, project)?;
+        credentials.projects().await?.writing_key(project)?;
         let mut log = DosiLog::default();
         let mut writers = Writers::default();
         let mut after = after;
@@ -250,10 +234,10 @@ impl BackendClient {
                 log.reset = true;
                 return Ok(log);
             }
-            let cache = self.inner.projects.lock().await;
-            cache.dosi_records(credentials, project, &page.items, &mut log, &mut writers)?;
+            let cache = credentials.projects().await?;
+            cache.dosi_records(project, &page.items, &mut log, &mut writers)?;
             if !page.has_more {
-                log.devices = cache.dosi_devices(credentials, project);
+                log.devices = cache.dosi_devices(project);
                 for file in DosiFile::ALL {
                     if writers[file]
                         .as_ref()

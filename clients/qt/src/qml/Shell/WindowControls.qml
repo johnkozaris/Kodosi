@@ -21,20 +21,17 @@ Row {
     Control {
         glyph: "minimize"
         label: qsTr("Minimize")
-        objectName: "window.minimize"
         onClicked: root.host.showMinimized()
     }
     Control {
         glyph: root.maximized ? "restore" : "maximize"
         label: root.maximized ? qsTr("Restore") : qsTr("Maximize")
-        objectName: "window.maximize"
         onClicked: root.maximized ? root.host.showNormal() : root.host.showMaximized()
     }
     Control {
         glyph: "close"
         label: qsTr("Close")
         destructive: true
-        objectName: "window.close"
         onClicked: root.host.close()
     }
 }

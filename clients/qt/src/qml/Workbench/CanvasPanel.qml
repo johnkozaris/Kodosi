@@ -21,11 +21,12 @@ Item {
     readonly property Look look: dosi ? KodosiTheme.look : KodosiTheme.lookNamed(session.look)
     readonly property var canvas: session.canvas || null
     readonly property var files: canvas ? canvas.items || [] : []
-    readonly property string currentKey: Models.Canvas.revision >= 0 && canvas ? Models.Canvas.current(sessionId) : ""
-    readonly property bool emptyFiles: Models.Canvas.revision >= 0 && Models.Canvas.showsEmptyFiles(sessionId)
+    readonly property var view: Models.Canvas.views[sessionId] || ({})
+    readonly property string currentKey: canvas ? view.current || "" : ""
+    readonly property bool emptyFiles: view.emptyFiles === true
     readonly property string section: currentKey === "browser" || currentKey === "screen" ? currentKey
         : currentKey.length > 0 ? "files" : ""
-    readonly property bool shelf: section === "files" && Models.Canvas.revision >= 0 && Models.Canvas.showsShelf(sessionId)
+    readonly property bool shelf: section === "files" && view.shelf === true
     readonly property var current: currentKey === "browser" && canvas && canvas.browser ? { key: "browser", kind: "browser", browser: canvas.browser }
         : currentKey === "screen" && canvas && canvas.screen ? { key: "screen", kind: "screen" }
         : files.filter(item => item.key === currentKey).map(item => ({ key: item.key, kind: item.kind, title: item.name,
@@ -36,10 +37,10 @@ Item {
     readonly property bool local: session.kind === "local"
     readonly property bool hostOffline: session.away === true
     readonly property bool screenShared: !!canvas && !!canvas.screen && canvas.screen.shared === true
-    readonly property bool agent: Models.DesktopSettings.agentOf(session.program || "") !== "shell"
+    readonly property bool agent: Models.Agents.knows(session.program || "")
     readonly property bool asks: session.canControl === true && (dosi || agent)
     readonly property string askTitle: !asks ? ""
-        : qsTr("Ask %1 about this").arg(dosi ? "Dosi" : Models.DesktopSettings.agentLabel(session.program))
+        : qsTr("Ask %1 about this").arg(dosi ? "Dosi" : Models.Agents.label(session.program))
     property string readyKey: ""
     property string placedKey: ""
     property int readyCount: 0
@@ -51,6 +52,8 @@ Item {
     signal asked()
     signal inspectSessionRequested(string sessionId)
     signal shareSessionRequested(string sessionId)
+    readonly property var viewers: ({ docx: "documents", xlsx: "sheets", pptx: "presentations", pdf: "pdfs", text: "texts" })
+
     signal closeRequested()
     signal findRequested()
 
@@ -64,14 +67,14 @@ Item {
             return;
         if (readyKey !== current.key)
             readyKey = "";
-        if (Models.Canvas.load(sessionId, current.key)) {
+        if (Models.CanvasFiles.load(sessionId, current.key)) {
             readyKey = current.key;
             ++readyCount;
         }
     }
     function liveView(item: var): string {
         return item && item.missing !== true && Models.CanvasWeb.available
-            && Models.DesktopSettings.shownViews[item.view] === true ? item.view : "";
+            && Models.DesktopSettings.viewers[viewers[item.view]] === true ? item.view : "";
     }
     function placeDocument(): void {
         const key = visible && !shelf && documentView.length > 0 ? currentKey : "";
@@ -118,7 +121,6 @@ Item {
         fileMenu.popupFor(source, position);
     }
 
-    objectName: "canvas." + sessionId
     onVisibleChanged: {
         Qt.callLater(placeDocument);
         if (visible)
@@ -134,7 +136,6 @@ Item {
         if (placedKey.length > 0)
             DocumentViews.hide(sessionId, placedKey, documentPlace);
     }
-    Accessible.id: objectName
     Accessible.role: Accessible.Pane
     Accessible.name: qsTr("Canvas of %1").arg(session.name || qsTr("Session"))
 
@@ -146,9 +147,6 @@ Item {
     }
 
     Connections {
-        function onChanged() {
-            Qt.callLater(root.markSeen);
-        }
         function onLoaded(id: string, key: string) {
             if (id === root.sessionId && root.current && key === root.current.key) {
                 root.readyKey = key;
@@ -160,6 +158,13 @@ Item {
                 root.readyKey = "";
                 root.failure = message;
             }
+        }
+
+        target: Models.CanvasFiles
+    }
+    Connections {
+        function onChanged() {
+            Qt.callLater(root.markSeen);
         }
         function onLinkQuestionRequested(id: string, link: url, target: string) {
             if (id === root.sessionId)
@@ -174,7 +179,6 @@ Item {
     }
     LinkDialog {
         id: linkReview
-        objectName: "canvas.linkReview"
         trust: qsTr("The link comes from a canvas. Open it only if you trust it.")
 
         onCopyRequested: target => Models.DesktopFiles.copyText(target)
@@ -231,7 +235,6 @@ Item {
                             text: root.session.name || ""
                             color: root.look.ink
                             font.weight: Font.DemiBold
-                            elide: Text.ElideRight
                         }
                     }
                     CanvasSwitch {
@@ -242,7 +245,6 @@ Item {
                         named: true
                         room: lead.width - (owner.visible ? owner.width + parent.spacing : 0)
                             - (computer.visible ? computer.width + parent.spacing : 0)
-                        identifier: root.dosi ? "canvas.key" : "stage.tile." + root.sessionId + ".canvas"
                         onPicked: section => Models.Canvas.show(root.sessionId, section)
                     }
                     KPicker {
@@ -250,7 +252,6 @@ Item {
 
                         anchors.verticalCenter: parent.verticalCenter
                         visible: root.dosi && values.length > 1
-                        objectName: "dosi.canvas.computer"
                         Accessible.name: qsTr("Computer")
                         values: root.dosi ? Models.Sessions.dosiCanvases.map(canvas => ({ value: canvas.computerId, label: canvas.hostLabel })) : []
                         current: root.session.computerId || ""
@@ -265,7 +266,6 @@ Item {
                 active: true
                 opacity: root.dosi && !hover.hovered ? 0.6 : 1
                 Accessible.name: qsTr("Hide canvas")
-                objectName: "canvas.hide"
                 onClicked: root.hide()
 
                 Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionHover } }
@@ -281,7 +281,6 @@ Item {
                 session: root.session
                 sessionId: root.sessionId
                 look: root.look
-                identifier: "stage.tile." + root.sessionId
                 chatting: root.chatting
                 projectEmbedded: root.projectEmbedded
                 zoomed: root.zoomedSession
@@ -370,7 +369,7 @@ Item {
 
                         anchors.centerIn: parent
                         size: 18
-                        visible: !root.current && Models.Canvas.revision >= 0 && Models.Canvas.opens(root.sessionId)
+                        visible: !root.current && root.view.opening === true
                     }
                     Column {
                         anchors.centerIn: parent
@@ -419,7 +418,6 @@ Item {
                                 compact: true
                                 iconName: "doc-add"
                                 text: qsTr("Add a file…")
-                                objectName: "canvas.files.add"
                                 onClicked: Models.DesktopFiles.requestFiles(root.sessionId)
                             }
                             KButton {
@@ -451,7 +449,7 @@ Item {
             text: qsTr("Save a copy")
             iconName: "save"
             visible: !!fileMenu.item && fileMenu.item.missing !== true
-            onTriggered: Models.Canvas.saveCopy(root.sessionId, fileMenu.item.key)
+            onTriggered: Models.CanvasFiles.saveCopy(root.sessionId, fileMenu.item.key)
         }
         KMenuItem {
             text: qsTr("Show in folder")
@@ -518,13 +516,11 @@ Item {
                 width: Math.min(340, parent.width - 32)
                 title: qsTr("This computer's screen")
                 message: root.screenShared ? qsTr("Your other devices show it on this canvas.") : qsTr("Sharing is off")
-                objectName: "canvas.screen.here"
                 art: IconWell { iconName: "display" }
 
                 KButton {
                     visible: !root.screenShared
                     text: qsTr("Turn on")
-                    objectName: "canvas.screen.here.share"
                     onClicked: Models.ScreenSharing.allow(true)
                 }
             }
@@ -536,7 +532,7 @@ Item {
         CanvasPage {
             sessionId: root.sessionId
             session: root.session
-            address: root.readyCount >= 0 && root.current ? Models.Canvas.pageAddress(root.sessionId, root.current.key) : ""
+            address: root.readyCount >= 0 && root.current ? Models.CanvasFiles.pageAddress(root.sessionId, root.current.key) : ""
             askTitle: root.askTitle
             onAsked: words => root.askAbout(root.currentKey, words)
         }
@@ -549,7 +545,7 @@ Item {
                 id: picture
 
                 /// Empty while the next version loads. The picture on screen stays until then.
-                readonly property string address: root.readyCount >= 0 && root.current ? Models.Canvas.pictureAddress(root.sessionId, root.current.key) : ""
+                readonly property string address: root.readyCount >= 0 && root.current ? Models.CanvasFiles.pictureAddress(root.sessionId, root.current.key) : ""
 
                 onAddressChanged: if (picture.address.length > 0) picture.source = picture.address
                 anchors.centerIn: parent

@@ -4,11 +4,14 @@ mod read;
 mod redact;
 mod write;
 
-use document::{Answer, Assets, Format, Guide, Ordered, Refused, Snapshot, Unreadable, Unwritable};
+use document::{Answer, Assets, Format, Ordered, Refused, Snapshot, Unreadable, Unwritable};
 use serde_json::{Value, json};
 
 pub use model::{Change, Model, Note, Page, PageWork, Pdf, Query};
 pub use ops::Op;
+
+/// Each op with its fields, as an agent reads them.
+pub const GUIDE: &str = include_str!("../guide.txt");
 
 impl Format for Pdf {
     type Model = Model;
@@ -67,7 +70,12 @@ impl Format for Pdf {
         }
     }
 
-    fn write(model: &Model, _file: &[u8], _assets: &Assets) -> Result<Vec<u8>, Unwritable> {
+    fn write(
+        model: &Model,
+        _file: &[u8],
+        _since: &[Ordered<Change>],
+        _assets: &Assets,
+    ) -> Result<Vec<u8>, Unwritable> {
         Ok(write::current(model)?.into_owned())
     }
 
@@ -81,10 +89,6 @@ impl Format for Pdf {
 
     fn query(model: &Model, query: Query) -> Answer {
         Answer(ops::answer(model, &query))
-    }
-
-    fn guide() -> Guide {
-        ops::guide()
     }
 
     fn seals(change: &Change) -> bool {

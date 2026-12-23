@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
 
-use crate::{Failed, MarkId, NodeId, ResolvedPos, Schema, failed, replace};
+use crate::{Failed, Fragment, MarkId, NodeId, ResolvedPos, Schema, Slice, failed, replace};
 
 const MOST_DEPTH: usize = 128;
 
@@ -15,13 +15,6 @@ pub struct Mark {
 }
 
 impl Mark {
-    pub fn new(schema: &Schema, kind: MarkId, attrs: Option<&Value>) -> Result<Self, Failed> {
-        Ok(Self {
-            kind,
-            attrs: schema.mark_attrs(kind, attrs)?,
-        })
-    }
-
     pub fn kind(&self) -> MarkId {
         self.kind
     }
@@ -34,7 +27,10 @@ impl Mark {
         let Some(kind) = schema.mark_id(name) else {
             return failed(format!("There is no mark type {name} in this schema"));
         };
-        Self::new(schema, kind, attrs)
+        Ok(Self {
+            kind,
+            attrs: schema.mark_attrs(kind, attrs)?,
+        })
     }
 
     pub fn text_attr(&self, name: &str) -> Option<&str> {
@@ -94,7 +90,7 @@ impl Mark {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct Inner {
     kind: NodeId,
     attrs: Attrs,
@@ -108,14 +104,14 @@ struct Inner {
 pub struct Node(Arc<Inner>);
 
 impl Node {
-    pub fn new(
+    fn build(
         schema: &Schema,
-        kind: NodeId,
+        name: &str,
         attrs: Option<&Value>,
         content: Fragment,
-        marks: Vec<Mark>,
+        mut marks: Vec<Mark>,
     ) -> Result<Self, Failed> {
-        let mut marks = marks;
+        let kind = schema.node_id(name)?;
         marks.sort_by_key(Mark::kind);
         Ok(Self(Arc::new(Inner {
             kind,
@@ -133,30 +129,36 @@ impl Node {
         attrs: Option<&Value>,
         content: Vec<Self>,
     ) -> Result<Self, Failed> {
-        let Some(kind) = schema.node_id(name) else {
-            return failed(format!("There is no node type {name} in this schema"));
-        };
-        let content = Fragment::from_array(content);
-        Self::new(schema, kind, attrs, content, Vec::new())
+        Self::build(
+            schema,
+            name,
+            attrs,
+            Fragment::from_array(content),
+            Vec::new(),
+        )
     }
 
-    pub fn text(schema: &Schema, text: &str, marks: Vec<Mark>) -> Result<Self, Failed> {
-        let units: Vec<u16> = text.encode_utf16().collect();
-        Self::text_units(schema, units.into(), marks)
+    /// What stands in a line beside the text, such as a picture or a break.
+    pub fn leaf(
+        schema: &Schema,
+        name: &str,
+        attrs: Option<&Value>,
+        marks: Vec<Mark>,
+    ) -> Result<Self, Failed> {
+        Self::build(schema, name, attrs, Fragment::default(), marks)
     }
 
-    fn text_units(schema: &Schema, text: Arc<[u16]>, marks: Vec<Mark>) -> Result<Self, Failed> {
+    pub fn text(schema: &Schema, text: &str, mut marks: Vec<Mark>) -> Result<Self, Failed> {
         if text.is_empty() {
             return failed("Empty text nodes are not allowed");
         }
-        let mut marks = marks;
         marks.sort_by_key(Mark::kind);
         Ok(Self(Arc::new(Inner {
-            kind: schema.text_node(),
+            kind: schema.node_id("text")?,
             attrs: Attrs::default(),
             content: Fragment::default(),
             marks: marks.into(),
-            text: Some(text),
+            text: Some(text.encode_utf16().collect()),
             leaf: true,
         })))
     }
@@ -229,59 +231,31 @@ impl Node {
             && self.0.marks == other.0.marks
     }
 
+    fn changed(&self, change: impl FnOnce(&mut Inner)) -> Self {
+        let mut inner = Inner::clone(&self.0);
+        change(&mut inner);
+        Self(Arc::new(inner))
+    }
+
     pub(crate) fn copy(&self, content: Fragment) -> Self {
-        Self(Arc::new(Inner {
-            kind: self.0.kind,
-            attrs: Arc::clone(&self.0.attrs),
-            content,
-            marks: Arc::clone(&self.0.marks),
-            text: self.0.text.clone(),
-            leaf: self.0.leaf,
-        }))
+        self.changed(|inner| inner.content = content)
     }
 
     pub(crate) fn with_marks(&self, marks: Vec<Mark>) -> Self {
-        Self(Arc::new(Inner {
-            kind: self.0.kind,
-            attrs: Arc::clone(&self.0.attrs),
-            content: self.0.content.clone(),
-            marks: marks.into(),
-            text: self.0.text.clone(),
-            leaf: self.0.leaf,
-        }))
+        self.changed(|inner| inner.marks = marks.into())
     }
 
+    /// The node alone, without what it holds.
     pub(crate) fn with_attrs(&self, schema: &Schema, attrs: &Value) -> Result<Self, Failed> {
-        Ok(Self(Arc::new(Inner {
-            kind: self.0.kind,
-            attrs: schema.node_attrs(self.0.kind, Some(attrs))?,
-            content: Fragment::default(),
-            marks: Arc::clone(&self.0.marks),
-            text: None,
-            leaf: self.0.leaf,
-        })))
-    }
-
-    pub(crate) fn with_doc_attrs(&self, schema: &Schema, attrs: &Value) -> Result<Self, Failed> {
-        Ok(Self(Arc::new(Inner {
-            kind: self.0.kind,
-            attrs: schema.node_attrs(self.0.kind, Some(attrs))?,
-            content: self.0.content.clone(),
-            marks: Arc::clone(&self.0.marks),
-            text: None,
-            leaf: self.0.leaf,
-        })))
+        let attrs = schema.node_attrs(self.kind(), Some(attrs))?;
+        Ok(self.changed(|inner| {
+            inner.attrs = attrs;
+            inner.content = Fragment::default();
+        }))
     }
 
     fn with_units(&self, text: Arc<[u16]>) -> Self {
-        Self(Arc::new(Inner {
-            kind: self.0.kind,
-            attrs: Arc::clone(&self.0.attrs),
-            content: Fragment::default(),
-            marks: Arc::clone(&self.0.marks),
-            text: Some(text),
-            leaf: true,
-        }))
+        self.changed(|inner| inner.text = Some(text))
     }
 
     pub(crate) fn joined_text(&self, other: &Self) -> Self {
@@ -379,7 +353,11 @@ impl Node {
         Self::from_json_at(schema, json, 0)
     }
 
-    fn from_json_at(schema: &Schema, json: &Value, depth: usize) -> Result<Self, Failed> {
+    pub(crate) fn from_json_at(
+        schema: &Schema,
+        json: &Value,
+        depth: usize,
+    ) -> Result<Self, Failed> {
         if depth > MOST_DEPTH {
             return failed("The document is nested too deep");
         }
@@ -398,324 +376,7 @@ impl Node {
             };
             return Self::text(schema, text, marks);
         }
-        let Some(kind) = schema.node_id(name) else {
-            return failed(format!("Unknown node type: {name}"));
-        };
         let content = Fragment::from_json_at(schema, json.get("content"), depth + 1)?;
-        Self::new(schema, kind, json.get("attrs"), content, marks)
+        Self::build(schema, name, json.get("attrs"), content, marks)
     }
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Fragment {
-    content: Arc<[Node]>,
-    size: usize,
-}
-
-impl Fragment {
-    pub(crate) fn new(content: Vec<Node>) -> Self {
-        let size = content.iter().map(Node::node_size).sum();
-        Self {
-            content: content.into(),
-            size,
-        }
-    }
-
-    pub fn from_array(nodes: Vec<Node>) -> Self {
-        let mut joined: Vec<Node> = Vec::with_capacity(nodes.len());
-        for node in nodes {
-            match joined.last_mut() {
-                Some(last) if node.is_text() && last.same_markup(&node) => {
-                    *last = last.joined_text(&node);
-                }
-                _ => joined.push(node),
-            }
-        }
-        Self::new(joined)
-    }
-
-    pub fn size(&self) -> usize {
-        self.size
-    }
-
-    pub fn children(&self) -> &[Node] {
-        &self.content
-    }
-
-    pub fn child_count(&self) -> usize {
-        self.content.len()
-    }
-
-    pub fn child(&self, index: usize) -> Result<&Node, Failed> {
-        self.content
-            .get(index)
-            .ok_or_else(|| Failed(format!("Index {index} out of range")))
-    }
-
-    pub fn maybe_child(&self, index: usize) -> Option<&Node> {
-        self.content.get(index)
-    }
-
-    pub(crate) fn append(&self, other: &Self) -> Self {
-        if other.size == 0 {
-            return self.clone();
-        }
-        if self.size == 0 {
-            return other.clone();
-        }
-        let mut content = self.content.to_vec();
-        let mut rest = other.content.iter();
-        if let (Some(last), Some(first)) = (content.last_mut(), other.content.first())
-            && last.is_text()
-            && last.same_markup(first)
-        {
-            *last = last.joined_text(first);
-            rest.next();
-        }
-        content.extend(rest.cloned());
-        Self {
-            content: content.into(),
-            size: self.size + other.size,
-        }
-    }
-
-    pub(crate) fn cut(&self, from: usize, to: usize) -> Result<Self, Failed> {
-        if from == 0 && to == self.size {
-            return Ok(self.clone());
-        }
-        let mut result = Vec::new();
-        let mut size = 0;
-        if to > from {
-            let mut position = 0;
-            for child in self.content.iter() {
-                if position >= to {
-                    break;
-                }
-                let end = position + child.node_size();
-                if end > from {
-                    let child = if position < from || end > to {
-                        if let Some(text) = child.units() {
-                            child
-                                .cut(from.saturating_sub(position), text.len().min(to - position))?
-                        } else {
-                            child.cut(
-                                from.saturating_sub(position + 1),
-                                child.content().size().min(to.saturating_sub(position + 1)),
-                            )?
-                        }
-                    } else {
-                        child.clone()
-                    };
-                    size += child.node_size();
-                    result.push(child);
-                }
-                position = end;
-            }
-            if position < to {
-                return failed("Cut outside of the fragment");
-            }
-        }
-        Ok(Self {
-            content: result.into(),
-            size,
-        })
-    }
-
-    pub(crate) fn cut_end(&self, from: usize) -> Result<Self, Failed> {
-        self.cut(from, self.size)
-    }
-
-    pub(crate) fn replace_child(&self, index: usize, node: Node) -> Result<Self, Failed> {
-        let Some(current) = self.content.get(index) else {
-            return failed(format!("Index {index} out of range"));
-        };
-        let size = self.size + node.node_size() - current.node_size();
-        let mut copy = self.content.to_vec();
-        copy[index] = node;
-        Ok(Self {
-            content: copy.into(),
-            size,
-        })
-    }
-
-    pub(crate) fn find_index(&self, position: usize) -> Result<(usize, usize), Failed> {
-        if position == 0 {
-            return Ok((0, position));
-        }
-        if position == self.size {
-            return Ok((self.content.len(), position));
-        }
-        if position > self.size {
-            return failed(format!("Position {position} outside of fragment"));
-        }
-        let mut current = 0;
-        for (index, child) in self.content.iter().enumerate() {
-            let end = current + child.node_size();
-            if end >= position {
-                return Ok(if end == position {
-                    (index + 1, end)
-                } else {
-                    (index, current)
-                });
-            }
-            current = end;
-        }
-        failed(format!("Position {position} outside of fragment"))
-    }
-
-    pub fn to_json(&self, schema: &Schema) -> Value {
-        if self.content.is_empty() {
-            return Value::Null;
-        }
-        self.content
-            .iter()
-            .map(|node| node.to_json(schema))
-            .collect()
-    }
-
-    pub fn from_json(schema: &Schema, json: Option<&Value>) -> Result<Self, Failed> {
-        Self::from_json_at(schema, json, 0)
-    }
-
-    fn from_json_at(schema: &Schema, json: Option<&Value>, depth: usize) -> Result<Self, Failed> {
-        match json {
-            None | Some(Value::Null) => Ok(Self::default()),
-            Some(Value::Array(nodes)) => Ok(Self::from_array(
-                nodes
-                    .iter()
-                    .map(|node| Node::from_json_at(schema, node, depth))
-                    .collect::<Result<_, _>>()?,
-            )),
-            Some(_) => failed("Invalid input for Fragment.fromJSON"),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Slice {
-    pub content: Fragment,
-    pub open_start: usize,
-    pub open_end: usize,
-}
-
-impl Slice {
-    pub fn new(content: Fragment, open_start: usize, open_end: usize) -> Self {
-        Self {
-            content,
-            open_start,
-            open_end,
-        }
-    }
-
-    pub fn empty() -> Self {
-        Self::default()
-    }
-
-    pub fn size(&self) -> usize {
-        self.content
-            .size()
-            .saturating_sub(self.open_start + self.open_end)
-    }
-
-    pub(crate) fn insert_at(
-        &self,
-        schema: &Schema,
-        position: usize,
-        fragment: &Fragment,
-    ) -> Result<Option<Self>, Failed> {
-        let content = insert_into(
-            schema,
-            &self.content,
-            position + self.open_start,
-            fragment,
-            as_signed(self.open_start) + 1,
-            as_signed(self.open_end) + 1,
-            None,
-        )?;
-        Ok(content.map(|content| Self::new(content, self.open_start, self.open_end)))
-    }
-
-    pub fn to_json(&self, schema: &Schema) -> Value {
-        if self.content.size() == 0 {
-            return Value::Null;
-        }
-        let mut json = json!({ "content": self.content.to_json(schema) });
-        if self.open_start > 0 {
-            json["openStart"] = json!(self.open_start);
-        }
-        if self.open_end > 0 {
-            json["openEnd"] = json!(self.open_end);
-        }
-        json
-    }
-
-    pub fn from_json(schema: &Schema, json: Option<&Value>) -> Result<Self, Failed> {
-        let Some(json) = json.filter(|json| !json.is_null()) else {
-            return Ok(Self::empty());
-        };
-        let open = |name: &str| {
-            json.get(name).map_or(Ok(0), |value| {
-                value
-                    .as_u64()
-                    .and_then(|value| usize::try_from(value).ok())
-                    .ok_or_else(|| Failed("Invalid input for Slice.fromJSON".to_owned()))
-            })
-        };
-        Ok(Self::new(
-            Fragment::from_json(schema, json.get("content"))?,
-            open("openStart")?,
-            open("openEnd")?,
-        ))
-    }
-}
-
-fn as_signed(value: usize) -> isize {
-    isize::try_from(value).unwrap_or(isize::MAX - 1)
-}
-
-fn insert_into(
-    schema: &Schema,
-    content: &Fragment,
-    distance: usize,
-    insert: &Fragment,
-    open_start: isize,
-    open_end: isize,
-    parent: Option<&Node>,
-) -> Result<Option<Fragment>, Failed> {
-    let (index, offset) = content.find_index(distance)?;
-    let child = content.maybe_child(index);
-    if offset == distance || child.is_some_and(Node::is_text) {
-        if let Some(parent) = parent
-            && open_start <= 0
-            && open_end <= 0
-            && !schema.can_replace(parent, index, index, insert)
-        {
-            return Ok(None);
-        }
-        return Ok(Some(
-            content
-                .cut(0, distance)?
-                .append(insert)
-                .append(&content.cut_end(distance)?),
-        ));
-    }
-    let Some(child) = child else {
-        return failed("No node at the position");
-    };
-    let inner = insert_into(
-        schema,
-        child.content(),
-        distance - offset - 1,
-        insert,
-        if index == 0 { open_start - 1 } else { 0 },
-        if index + 1 == content.child_count() {
-            open_end - 1
-        } else {
-            0
-        },
-        Some(child),
-    )?;
-    inner
-        .map(|inner| content.replace_child(index, child.copy(inner)))
-        .transpose()
 }

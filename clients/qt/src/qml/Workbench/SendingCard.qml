@@ -50,11 +50,10 @@ Item {
             progress: root.arrived ? 1 : root.shown ? root.shown.fraction : 0
             track: KodosiTheme.alpha(root.look.ink, 0.22)
         }
-        PlainLabel {
+        Footnote {
             Layout.fillWidth: true
             text: root.label
             color: root.look.ink
-            font.pixelSize: KodosiTheme.fontFootnote
             elide: Text.ElideMiddle
         }
         RollingText {

@@ -18,6 +18,8 @@
 #include <algorithm>
 #include <cstdint>
 
+using namespace Qt::StringLiterals;
+
 namespace kodosi {
 namespace {
 
@@ -53,7 +55,7 @@ QByteArray pngBytes(const QImage& image)
 
 QByteArray inkPicture(const QString& encoded)
 {
-    if (encoded.size() > 4 * 1024 * 1024 || !encoded.startsWith(QStringLiteral("iVBORw0KGgo")))
+    if (encoded.size() > 4 * 1024 * 1024 || !encoded.startsWith("iVBORw0KGgo"_L1))
         return {};
     return QByteArray::fromBase64(encoded.toLatin1(), QByteArray::AbortOnBase64DecodingErrors);
 }
@@ -79,8 +81,8 @@ PictureSource pictureIn(const QMimeData& mime)
 
 QString agentPictureFile()
 {
-    static const QTemporaryDir folder(QDir::tempPath() + QStringLiteral("/kodosi-pictures-XXXXXX"));
-    return folder.filePath(QStringLiteral("picture-") + QUuid::createUuidV7().toString(QUuid::WithoutBraces));
+    static const QTemporaryDir folder(QDir::tempPath() + u"/kodosi-pictures-XXXXXX"_s);
+    return folder.filePath(u"picture-"_s + QUuid::createUuidV7().toString(QUuid::WithoutBraces));
 }
 
 std::optional<qint64> readyPicture(QIODevice& source, const QString& file)

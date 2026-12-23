@@ -1,50 +1,39 @@
 #pragma once
 
-#include "presentation/SessionCatalogModel.hpp"
 #include "platform/DesktopNotificationDriver.hpp"
-#include <QJsonObject>
 
 #include <QHash>
+#include <QJsonObject>
 #include <QObject>
 
 namespace kodosi {
 
+class CommandSink;
+class SessionCatalogModel;
+
+/// The notifications of sessions that wait for the person, or whose program sent one.
 class SessionNotifications final : public QObject {
     Q_OBJECT
 
 public:
-    SessionNotifications(
-        SessionCatalogModel& sessions,
-        DesktopNotificationDriver& driver,
-        QObject* parent = nullptr);
+    SessionNotifications(CommandSink& commands, SessionCatalogModel& sessions, DesktopNotificationDriver& driver);
 
-    void apply(const QJsonObject& event);
     void setNotifies(bool notifies);
 
 signals:
-    void sessionRequested(QString sessionId, QString activationToken);
+    void sessionRequested(const QString& sessionId, const QString& activationToken);
 
 private:
-    enum class Origin { Mark, Program };
-    struct Context {
-        QString sessionId;
-        QString runtimeIncarnationId;
-        Origin origin = Origin::Mark;
-    };
-
     SessionCatalogModel& m_sessions;
     DesktopNotificationDriver& m_driver;
-    QHash<QString, Context> m_contexts;
+    /// By session, the run whose program sent the notification. Empty when the session itself waits for the person.
+    QHash<QString, QString> m_shown;
     bool m_notifies = true;
 
-    void post(const Context& context, QString title, QString body, NotificationCue cue);
-    void handleAction(
-        const QString& key,
-        const QString& action,
-        const QString& activationToken);
-    void remove(const QString& key);
+    void post(const QString& sessionId, const QString& run, const QString& body, const QJsonObject& event);
+    void withdraw(const QString& sessionId);
     void prune();
-    [[nodiscard]] bool current(const Context& context) const;
+    [[nodiscard]] bool stands(const QString& sessionId, const QString& run) const;
 };
 
 }

@@ -15,13 +15,13 @@ host = ["stream/host", "dep:getrandom", "dep:rustix", "tokio/process"]
 
 [dependencies]
 bytes = { workspace = true }
-getrandom = { version = "0.4.4", features = ["std"], optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 stream = { workspace = true }
 tokio = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+getrandom = { version = "0.4.4", features = ["std"], optional = true }
 rustix = { workspace = true, features = ["net", "process"], optional = true }
 
 [dev-dependencies]

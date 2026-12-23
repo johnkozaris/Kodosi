@@ -22,7 +22,6 @@ Item {
         height: 32
         give: 0.98
         underlined: true
-        objectName: "sidebar.dosi"
         Accessible.name: "Dosi"
         Accessible.description: Models.Dosi.line
         onClicked: Models.Dosi.state === "unavailable" ? Models.DesktopState.showSettings(Models.DesktopState.Dosi) : Models.DesktopState.openDosi()

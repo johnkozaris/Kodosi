@@ -2,256 +2,255 @@
 
 use super::*;
 
+const REQUESTS: usize = 4096;
+pub(super) const HANDOFF_FRESH: Duration = Duration::from_secs(3);
+
+/// Reads the whole window.
+pub(super) const READ: Operation = Operation::Inspect {
+    find: None,
+    image: false,
+};
+
+#[derive(Clone, Copy)]
+pub(super) enum Writer<'a> {
+    Agent(Caller),
+    Live(&'a Viewer, u64),
+}
+
+enum Admitted {
+    /// The control began with this answer, and nothing happened since.
+    Known(Observation),
+    Work(Work),
+}
+
+struct Work {
+    grant: Grant,
+    source: Source,
+    point: Option<Marker>,
+    live: bool,
+    /// The action can have happened even when nobody knows what came of it.
+    changes: bool,
+}
+
+impl Work {
+    fn lost(&self, otherwise: Code) -> Code {
+        if self.changes {
+            Code::OutcomeUnknown
+        } else {
+            otherwise
+        }
+    }
+}
+
+const fn activity(op: &Operation) -> Option<Activity> {
+    Some(match op {
+        Operation::Inspect { .. } => Activity::Inspect,
+        Operation::Wait { .. } => Activity::Wait,
+        Operation::Act { change, .. } => match change {
+            Action::Point { .. } => Activity::Point,
+            Action::Click { .. } => Activity::Click,
+            Action::Set { .. } => Activity::Set,
+            Action::Press { .. } => Activity::Press,
+            Action::Type { .. } => Activity::Type,
+            Action::Scroll { .. } => Activity::Scroll,
+        },
+        Operation::ClickAt { .. } => Activity::Click,
+        Operation::Drag { .. } => Activity::Drag,
+        Operation::Stop {} => return None,
+    })
+}
+
 impl Session {
     pub(super) async fn execute(
         &self,
         writer: Writer<'_>,
         request: &str,
-        expected: &str,
+        run: &str,
         op: Operation,
-    ) -> Result<Reply, &'static str> {
-        let activity = match &op {
-            Operation::Inspect { .. } => Activity::Inspect,
-            Operation::Wait { .. } => Activity::Wait,
-            Operation::Act { change, .. } => match change {
-                Action::Point { .. } => Activity::Point,
-                Action::Click { .. } => Activity::Click,
-                Action::Set { .. } => Activity::Set,
-                Action::Press { .. } => Activity::Press,
-                Action::Type { .. } => Activity::Type,
-                Action::Scroll { .. } => Activity::Scroll,
-            },
-            Operation::ClickAt { .. } => Activity::Click,
-            Operation::Drag { .. } => Activity::Drag,
-            Operation::Stop {} => return Err("refused"),
-        };
-        let mutating = !matches!(
-            activity,
-            Activity::Inspect | Activity::Wait | Activity::Point
-        );
-        let deadline = match op {
+    ) -> Result<Reply, Code> {
+        let limit = match op {
             Operation::Wait { seconds, .. } => CALL + Duration::from_secs(u64::from(seconds)),
             _ => CALL,
         };
-        let (id, cancel, source, point) = {
-            let mut held = lock(&self.host.0.run);
-            let run = held
-                .as_mut()
-                .filter(|r| self.same(r) && r.id == expected)
-                .ok_or("refused")?;
-            if self.closed() || self.shared() {
-                return Err("refused");
-            }
-            if run.cancellation.is_cancelled() {
-                return Err("paused");
-            }
-            match writer {
-                Writer::Agent(program) => {
-                    if run.state.phase != Phase::Agent {
-                        return Err("paused");
-                    }
-                    if run.program != program || !program.live() {
-                        return Err("refused");
-                    }
-                }
-                Writer::Live(viewer, generation) => {
-                    if !run.live_owner(viewer, generation) {
-                        return Err("paused");
-                    }
-                }
-            }
-            if run.expired() || run.ledger.len() >= REQUESTS {
-                let id = run.id.clone();
-                drop(held);
-                self.stop(Some(&id), "refused");
-                return Err("refused");
-            }
-            if run.inflight {
-                return Err("busy");
-            }
-            let source = run
-                .target
-                .as_ref()
-                .and_then(Target::source)
-                .ok_or("target_gone")?;
-            if matches!(writer, Writer::Live(..)) {
-                run.check_live_operation(&op, &source)?;
-            }
-            let mut marker = run.marker(&op, &source, activity)?;
-            if !run.ledger.insert(request.to_owned()) {
-                return Err("outcome_unknown");
-            }
-            if let Some((at, observation)) = run.handoff.take()
-                && matches!(
-                    op,
-                    Operation::Inspect {
-                        find: None,
-                        image: false
-                    }
-                )
-                && at.elapsed() <= HANDOFF_FRESH
-                && run.geometry == Some(geometry(&source))
-            {
-                return Ok(Reply::Observed { observation });
-            }
-            let point = if activity == Activity::Point {
-                Some(marker.take().ok_or("unsupported")?)
-            } else {
-                None
-            };
-            run.inflight = true;
-            run.state.activity = Some(activity);
-            run.state.marker = marker;
-            run.state.result = None;
-            run.changed();
-            (run.id.clone(), run.cancellation.clone(), source, point)
+        if !self.open() {
+            return Err(Code::Refused);
+        }
+        let admitted = self
+            .held(|held| held.id == run, |run| run.admit(writer, request, &op))
+            .ok_or(Code::Refused)??;
+        let work = match admitted {
+            Admitted::Known(observation) => return Ok(Reply::Observed { observation }),
+            Admitted::Work(work) => work,
         };
-        let work = async {
-            if point.is_some() && matches!(writer, Writer::Live(..)) {
-                return Ok(Outcome::Checked);
-            }
-            let mut client = self.host.0.worker.lock().await;
-            let client = client.as_mut().ok_or(Failure::OutcomeUnknown)?;
-            if cancel.is_cancelled() {
-                return Err(Failure::Refused);
-            }
-            if point.is_some() {
-                client.check().await.map(|()| Outcome::Checked)
-            } else {
-                client.call(op).await
-            }
-        };
-        let abandoned = DropGuard::new((), |()| {
-            if !cancel.is_cancelled() {
-                self.stop(Some(&id), "outcome_unknown");
-            }
-        });
+        let abandoned = self.guard(&work.grant, Code::OutcomeUnknown);
         let answer = tokio::select! {
             biased;
-            () = cancel.cancelled() => return Err(if mutating {"outcome_unknown"} else {"paused"}),
-            result = timeout(deadline,work) => result.unwrap_or(Err(Failure::OutcomeUnknown)),
+            () = work.grant.ended.cancelled() => return Err(work.lost(Code::Paused)),
+            answer = timeout(limit, self.carry_out(&work, op)) => {
+                answer.unwrap_or(Err(Failure::OutcomeUnknown))
+            }
         };
         DropGuard::dismiss(abandoned);
-        let mut held = lock(&self.host.0.run);
-        let Some(run) = held
-            .as_mut()
-            .filter(|r| r.id == id && !cancel.is_cancelled())
-        else {
-            return Err(if mutating {
-                "outcome_unknown"
-            } else {
-                "paused"
-            });
-        };
-        run.inflight = false;
-        if matches!(writer, Writer::Live(..))
-            && run.state.result.as_deref() == Some("interrupted")
-            && !matches!(answer, Err(_) | Ok(Outcome::Failed { .. }))
-        {
-            return Err("interrupted");
+        self.during(&work.grant, |run| run.settle(&work, answer))
+            .unwrap_or_else(|| Err(work.lost(Code::Paused)))
+    }
+
+    async fn carry_out(&self, work: &Work, op: Operation) -> Result<Outcome, Failure> {
+        if work.point.is_some() && work.live {
+            return Ok(Outcome::Checked);
         }
-        let Some(current) = run
-            .target
-            .as_ref()
-            .and_then(Target::source)
-            .filter(|_| !run.expired())
-        else {
-            drop(held);
-            self.stop(Some(&id), "target_gone");
-            return Err(if mutating {
-                "outcome_unknown"
-            } else {
-                "target_gone"
-            });
+        let mut client = self.host.0.worker.lock().await;
+        let client = client.as_mut().ok_or(Failure::OutcomeUnknown)?;
+        if work.grant.ended.is_cancelled() {
+            return Err(Failure::Refused);
+        }
+        if work.point.is_some() {
+            client.check().await.map(|()| Outcome::Checked)
+        } else {
+            client.call(op).await
+        }
+    }
+}
+
+impl WindowRun {
+    fn admit(
+        &mut self,
+        writer: Writer<'_>,
+        request: &str,
+        op: &Operation,
+    ) -> Result<Admitted, Code> {
+        let activity = activity(op).ok_or(Code::Refused)?;
+        let live = match writer {
+            Writer::Agent(_) if self.state.phase != Phase::Agent => return Err(Code::Paused),
+            Writer::Agent(program) if self.program != program || !program.live() => {
+                return Err(Code::Refused);
+            }
+            Writer::Agent(_) => false,
+            Writer::Live(viewer, generation) if !self.live_owner(viewer, generation) => {
+                return Err(Code::Paused);
+            }
+            Writer::Live(..) => true,
         };
-        let marker = run.state.marker.take();
-        let same_geometry = geometry(&current) == geometry(&source);
-        let result = match answer {
-            Ok(Outcome::Checked) if point.is_some() => {
-                if !same_geometry || run.geometry != Some(geometry(&source)) {
-                    run.invalidate();
-                    return Err("stale_view");
+        if self.expired() || self.ledger.len() >= REQUESTS {
+            self.end(Code::Refused);
+            return Err(Code::Refused);
+        }
+        if self.inflight {
+            return Err(Code::Busy);
+        }
+        let source = self.source().ok_or(Code::TargetGone)?;
+        if live && !self.proposed(op, &source) {
+            return Err(Code::StaleView);
+        }
+        let marker = self.marker(op, &source, activity)?;
+        if !self.ledger.insert(request.to_owned()) {
+            return Err(Code::OutcomeUnknown);
+        }
+        let known = self.view_of(&source).is_some();
+        let handoff = self.view.as_mut().and_then(|view| view.handoff.take());
+        if let Some((at, observation)) = handoff
+            && known
+            && *op == READ
+            && at.elapsed() <= HANDOFF_FRESH
+        {
+            return Ok(Admitted::Known(observation));
+        }
+        let pointing = activity == Activity::Point;
+        let (point, marker) = if pointing {
+            (Some(marker.ok_or(Code::Unsupported)?), None)
+        } else {
+            (None, marker)
+        };
+        self.inflight = true;
+        self.state.activity = Some(activity);
+        self.state.marker = marker;
+        self.state.result = None;
+        Ok(Admitted::Work(Work {
+            grant: self.grant(),
+            source,
+            point,
+            live,
+            changes: !pointing && !matches!(activity, Activity::Inspect | Activity::Wait),
+        }))
+    }
+
+    /// What came of the work, for the one who asked and for those who look on.
+    fn settle(&mut self, work: &Work, answer: Result<Outcome, Failure>) -> Result<Reply, Code> {
+        self.inflight = false;
+        let failed = matches!(answer, Err(_) | Ok(Outcome::Failed { .. }));
+        if work.live && self.state.result == Some(Code::Interrupted) && !failed {
+            return Err(Code::Interrupted);
+        }
+        let Some(source) = self.source().filter(|_| !self.expired()) else {
+            self.end(Code::TargetGone);
+            return Err(work.lost(Code::TargetGone));
+        };
+        let marker = self.state.marker.take();
+        let stayed = Geometry::of(&source) == Geometry::of(&work.source);
+        let (code, reply) = match (answer, &work.point) {
+            (Ok(Outcome::Checked), Some(point)) => {
+                if !stayed || self.view_of(&source).is_none() {
+                    self.invalidate();
+                    return Err(Code::StaleView);
                 }
-                run.state.marker = point;
-                run.state.result = Some("pointed".into());
-                Reply::Status {
-                    state: "pointed".into(),
+                self.state.marker = Some(point.clone());
+                let reply = Reply::Status {
+                    state: Code::Pointed,
                     result: None,
-                }
-            }
-            Ok(Outcome::Observed { observation }) => {
-                if !same_geometry {
-                    run.invalidate();
-                    return Err("stale_view");
-                }
-                run.remember(&observation, &current);
-                run.state.result = Some("observed".into());
-                Reply::Observed { observation }
-            }
-            Ok(Outcome::Applied {
-                effect,
-                observation,
-            }) => {
-                run.clear_view();
-                if let Some(after) = &observation {
-                    run.remember(after, &current);
-                }
-                let verified = matches!(effect, Effect::Verified | Effect::Unchanged);
-                if same_geometry {
-                    run.state.marker = marker.map(|mut m| {
-                        m.verified = verified;
-                        m
-                    });
-                }
-                let status = match effect {
-                    Effect::Verified => "verified",
-                    Effect::Unchanged => "unchanged",
-                    Effect::NotObserved => "not_observed",
-                    Effect::Sent => "sent",
                 };
-                run.state.result = Some(status.into());
-                let delivery = if !mutating || effect == Effect::Unchanged {
-                    "none"
-                } else {
-                    "sent"
-                };
-                Reply::Applied {
-                    delivery: delivery.into(),
+                (Code::Pointed, reply)
+            }
+            (Ok(Outcome::Observed { observation }), _) => {
+                if !stayed {
+                    self.invalidate();
+                    return Err(Code::StaleView);
+                }
+                self.remember(&observation, &source);
+                (Code::Observed, Reply::Observed { observation })
+            }
+            (
+                Ok(Outcome::Applied {
                     effect,
                     observation,
+                }),
+                _,
+            ) => {
+                self.forget_view();
+                if let Some(after) = &observation {
+                    self.remember(after, &source);
                 }
-            }
-            Ok(Outcome::Failed { code }) | Err(code) => {
-                let failure = match code {
-                    Failure::Busy => "busy",
-                    Failure::UserBusy => "user_busy",
-                    Failure::StaleView => "stale_view",
-                    Failure::Refused => "refused",
-                    Failure::TargetGone => "target_gone",
-                    Failure::Unsupported => "unsupported",
-                    Failure::OutcomeUnknown => "outcome_unknown",
+                let verified = matches!(effect, Effect::Verified | Effect::Unchanged);
+                if stayed {
+                    self.state.marker = marker.map(|marker| Marker { verified, ..marker });
+                }
+                let sent = work.changes && effect != Effect::Unchanged;
+                let reply = Reply::Applied {
+                    delivery: if sent { "sent" } else { "none" }.into(),
+                    effect,
+                    observation,
                 };
-                if code == Failure::UserBusy {
-                    run.state.activity = None;
+                (effect.into(), reply)
+            }
+            (Ok(Outcome::Failed { code: failure }) | Err(failure), _) => {
+                let code = failure.into();
+                if failure == Failure::UserBusy {
+                    self.state.activity = None;
                 } else {
-                    run.clear_view();
+                    self.forget_view();
                 }
-                run.state.result = Some(failure.into());
-                run.changed();
-                drop(held);
-                if matches!(code, Failure::TargetGone | Failure::OutcomeUnknown) {
-                    self.stop(Some(&id), failure);
+                self.state.result = Some(code);
+                if matches!(failure, Failure::TargetGone | Failure::OutcomeUnknown) {
+                    self.end(code);
                 }
-                return Err(failure);
+                return Err(code);
             }
             _ => {
-                drop(held);
-                self.stop(Some(&id), "outcome_unknown");
-                return Err("outcome_unknown");
+                self.end(Code::OutcomeUnknown);
+                return Err(Code::OutcomeUnknown);
             }
         };
-        run.active = Instant::now();
-        run.changed();
-        Ok(result)
+        self.state.result = Some(code);
+        self.active = Instant::now();
+        Ok(reply)
     }
 }

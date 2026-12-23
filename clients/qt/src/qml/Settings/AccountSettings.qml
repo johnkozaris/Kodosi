@@ -68,7 +68,6 @@ ColumnLayout {
                 variant: Models.Account.signedIn ? KButton.Secondary : KButton.Primary
                 enabled: !Models.Account.signingIn
                 working: Models.Account.signingIn
-                objectName: "panel.settings.account"
                 text: Models.Account.signedIn ? qsTr("Sign out…") : Models.Account.signingIn ? qsTr("Signing in…")
                     : Models.Account.restoring.length > 0 ? qsTr("Try again") : qsTr("Sign in")
 
@@ -94,7 +93,6 @@ ColumnLayout {
                 compact: true
                 visible: !Models.Account.deleting
                 variant: KButton.Danger
-                objectName: "panel.settingsView.delete-account"
                 text: qsTr("Delete…")
 
                 onClicked: deleteConfirmation.open()
@@ -103,7 +101,6 @@ ColumnLayout {
                 compact: true
                 visible: Models.Account.deleting
                 variant: KButton.Secondary
-                objectName: "panel.settingsView.deletion-page"
                 text: qsTr("Open the page")
 
                 onClicked: Models.DesktopFiles.openWebUrl(Models.Account.deletionUri)
@@ -112,7 +109,6 @@ ColumnLayout {
                 compact: true
                 visible: Models.Account.deleting
                 variant: KButton.Ghost
-                objectName: "panel.settingsView.deletion-cancel"
                 text: qsTr("Cancel")
 
                 onClicked: Models.Account.cancelDeletion()
@@ -142,7 +138,7 @@ ColumnLayout {
                     qsTr("The sessions on this computer keep running. You cannot undo this.")])
                 .join("\n\n")
             width: 380
-            wrapMode: Text.WordWrap
+            wraps: true
         }
     }
 }

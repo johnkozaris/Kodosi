@@ -9,7 +9,6 @@ SpinBox {
     implicitWidth: 124
     editable: true
     hoverEnabled: true
-    Accessible.id: objectName
 
     contentItem: TextInput {
         z: 2

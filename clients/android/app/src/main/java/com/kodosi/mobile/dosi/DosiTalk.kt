@@ -5,12 +5,10 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import android.speech.SpeechRecognizer
 import android.util.Log
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.kodosi.mobile.chat.SpeechAccount
@@ -19,10 +17,10 @@ import com.kodosi.mobile.chat.speechAccount
 import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.Ffi
 import com.kodosi.mobile.runtime.RuntimeEvent
+import com.kodosi.mobile.runtime.RuntimeHandle
 import com.kodosi.mobile.runtime.RuntimeJson
-import com.kodosi.mobile.runtime.TalkRuntime
-import com.kodosi.mobile.runtime.UuidV7
 import com.kodosi.mobile.runtime.fields
+import com.kodosi.mobile.runtime.string
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -32,13 +30,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 
 private const val TAG = "Kodosi"
-private const val TICK_MILLIS = 100L
 
+private const val WISH_MILLIS = 20_000L
 private const val READY_MILLIS = 120_000L
 private const val ENDING_MILLIS = 3_000L
 
@@ -52,21 +49,12 @@ internal class DosiTalk(
     enum class Phase { OFF, STARTING, ON }
 
     @Serializable
-    enum class Turn {
-        @SerialName("listening")
-        LISTENING,
-
-        @SerialName("thinking")
-        THINKING,
-
-        @SerialName("speaking")
-        SPEAKING
-    }
+    enum class Turn { LISTENING, THINKING, SPEAKING }
 
     @Serializable
     data class Shown(val phase: Turn, val words: String, val heard: Boolean, val saying: String, val low: Boolean)
 
-    var runtime: TalkRuntime? = null
+    var runtime: RuntimeHandle? = null
 
     var changed: () -> Unit = {}
 
@@ -81,8 +69,26 @@ internal class DosiTalk(
 
     var note by mutableStateOf<TalkNote?>(null)
 
-    var level by mutableFloatStateOf(0f)
+    /** A wish from outside the page, such as from the tile. It waits until a talk can start, but not for long. */
+    var wanted by mutableStateOf(false)
         private set
+    private var wish: Job? = null
+
+    fun want() {
+        wish?.cancel()
+        wanted = true
+        wish = scope.launch {
+            delay(WISH_MILLIS)
+            wanted = false
+        }
+    }
+
+    fun forgetWish() {
+        wish?.cancel()
+        wanted = false
+    }
+
+    val level: Float get() = sound?.level ?: 0f
 
     private val localAvailable = SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
     val available: Boolean get() = localAvailable || context.speechAccount.state.enabled
@@ -95,13 +101,13 @@ internal class DosiTalk(
     private val main = Handler(Looper.getMainLooper())
 
     private var words: DosiTalkWords? = null
-    private var sound: DosiTalkSound? = null
+    private var sound by mutableStateOf<DosiTalkSound?>(null)
     private var opening: Job? = null
-    private var ticking: Job? = null
-    private var startedAt = 0L
+    private var limit: Job? = null
     private var ending = false
-    private var endingAt = 0L
-    private var startRequest: String? = null
+
+    /** The runtime was asked to start, so it must hear when the talk ends. */
+    private var asked = false
 
     fun start(computer: DosiComputer, names: List<String>) {
         val runtime = runtime ?: return
@@ -113,12 +119,10 @@ internal class DosiTalk(
         phase = Phase.STARTING
         note = null
         changed()
-        startedAt = SystemClock.uptimeMillis()
-        ticking = scope.launch {
-            while (true) {
-                delay(TICK_MILLIS)
-                tick()
-            }
+        limit = scope.launch {
+            delay(READY_MILLIS)
+            Log.w(TAG, "A talk with Dosi stopped, as it did not get ready in time.")
+            fail(TalkNote.FAILED)
         }
         // The foreground notification must own a working Stop action before we open the microphone.
         opening = scope.launch(start = CoroutineStart.LAZY) {
@@ -165,20 +169,12 @@ internal class DosiTalk(
 
     fun end() {
         if (phase == Phase.OFF) return
-        if (phase == Phase.ON || startRequest != null) commands.perform("talk.stop")
+        if (asked) commands.perform("talk.stop")
         close()
     }
 
     fun receive(event: RuntimeEvent) {
         when (event.type) {
-            "talk.result" -> {
-                val id = startRequest ?: return
-                if (event.string("operation") == "talk.start" && event.string("requestId") == id) {
-                    startRequest = null
-                    phase = Phase.ON
-                }
-            }
-
             "talk.state" -> {
                 if (phase != Phase.ON) return
                 val next = (event["talk"] as? JsonObject)?.let {
@@ -189,6 +185,7 @@ internal class DosiTalk(
                     close()
                 } else if (!ending) {
                     val phaseChanged = shown?.phase != next.phase
+                    limit?.cancel()
                     shown = next
                     sound?.lower(next.low)
                     if (phaseChanged) DosiTalkService.refresh()
@@ -196,12 +193,12 @@ internal class DosiTalk(
             }
 
             "talk.finish" -> if (phase == Phase.ON && !ending && event.bool("last") == true) {
-                words?.settle(SystemClock.uptimeMillis())
+                words?.settle()
             }
         }
     }
 
-    private fun listen(runtime: TalkRuntime, computer: DosiComputer, models: File, speech: Long? = null) {
+    private fun listen(runtime: RuntimeHandle, computer: DosiComputer, models: File, speech: Long? = null) {
         if (phase != Phase.STARTING || sound != null) return
         val recognizer = words
         if (recognizer == null && speech == null) return
@@ -222,19 +219,17 @@ internal class DosiTalk(
                 val routed = device.routed()
                 if (sound !== device) return@launch
                 if (!routed) return@launch fail(TalkNote.FAILED)
-                runtime.talkSpeaker = device
-                val id = UuidV7.generate()
-                startRequest = id
+                runtime.talkSpeaker = device.playback
+                asked = true
                 commands.request(
                     "talk.start",
                     fields(
-                        "requestId" to id,
                         "device" to computer.device,
                         "models" to models.path,
                         "speech" to speech,
                         "languages" to if (speech == null) emptyList() else SpeechAccount.languages()
                     )
-                )
+                ) { phase = Phase.ON }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -250,7 +245,11 @@ internal class DosiTalk(
         note = why
         if (phase == Phase.ON && commands.send("talk.stop", fields("cue" to true)) == Ffi.OK) {
             ending = true
-            endingAt = SystemClock.uptimeMillis()
+            limit?.cancel()
+            limit = scope.launch {
+                delay(ENDING_MILLIS)
+                end()
+            }
         } else {
             end()
         }
@@ -258,13 +257,12 @@ internal class DosiTalk(
 
     private fun close() {
         ending = false
-        endingAt = 0L
-        startRequest = null
+        asked = false
         computer = null
         opening?.cancel()
-        ticking?.cancel()
+        limit?.cancel()
         opening = null
-        ticking = null
+        limit = null
         runtime?.talkSpeaker = null
         sound?.stop()
         sound = null
@@ -275,21 +273,6 @@ internal class DosiTalk(
         phase = Phase.OFF
         shown = null
         usingSoniox = false
-        level = 0f
         if (was != Phase.OFF) changed()
-    }
-
-    private fun tick() {
-        val now = SystemClock.uptimeMillis()
-        words?.tick(now)
-        level = sound?.level ?: 0f
-        if (ending && now - endingAt >= ENDING_MILLIS) {
-            end()
-            return
-        }
-        if (shown == null && !ending && now - startedAt >= READY_MILLIS) {
-            Log.w(TAG, "A talk with Dosi stopped, as it did not get ready in time.")
-            fail(TalkNote.FAILED)
-        }
     }
 }

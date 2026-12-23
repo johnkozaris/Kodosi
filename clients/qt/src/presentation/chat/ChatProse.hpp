@@ -15,6 +15,13 @@
 
 namespace kodosi {
 
+/// Written words as a view shows them and as a person hears them.
+struct ProseLines {
+    QString rich;
+    QString plain;
+};
+
+/// The blocks of one text. While the text grows, only its end is read again.
 class ProseReading final : public KeyedListModel {
 public:
     explicit ProseReading(QObject* parent = nullptr);
@@ -35,7 +42,11 @@ class ChatTranscript : public KeyedListModel {
     Q_OBJECT
     Q_PROPERTY(QStringList opened READ opened NOTIFY openedChanged FINAL)
 public:
-    KeyedListModel* show(const QString& id, const QString& text, const QString& folder = {}, const QStringList& files = {});
+    /// Where a path in the words starts, and the files that the words can name without one.
+    void setPlace(const QString& folder, const QStringList& files);
+    KeyedListModel* show(const QString& id, const QString& text);
+    /// A short text in one go. It is read again only when it changed.
+    [[nodiscard]] ProseLines said(const QString& id, const QString& text);
     [[nodiscard]] KeyedListModel* prose(const QString& id) const { return m_prose.value(id); }
     void retain(const QSet<QString>& ids);
     [[nodiscard]] QStringList opened() const { return m_opened; }
@@ -47,21 +58,25 @@ signals:
     void openedChanged();
 
 private:
+    struct Said {
+        QString text;
+        ProseLines lines;
+    };
+
+    QString m_folder;
+    QStringList m_files;
     QHash<QString, ProseReading*> m_prose;
+    QHash<QString, Said> m_said;
     QStringList m_opened;
 };
 
+/// The words of people, and where their links lead.
 class ChatProse final : public QObject {
     Q_OBJECT
 
 public:
     using QObject::QObject;
 
-    struct Lines {
-        QString rich;
-        QString plain;
-    };
-    [[nodiscard]] static Lines lines(const QString& text, const QString& folder = {}, const QStringList& shown = {});
     Q_INVOKABLE [[nodiscard]] QVariantList said(const QString& text, const QJsonArray& names);
     Q_INVOKABLE [[nodiscard]] static QVariantMap follow(const QString& link, const QString& otherComputer);
 

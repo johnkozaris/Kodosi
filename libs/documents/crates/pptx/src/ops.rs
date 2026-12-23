@@ -1,12 +1,11 @@
-use std::collections::BTreeMap;
-
-use document::{Guide, Ordered, Refused, guide_field as field, guide_op as op};
+use document::{Ordered, Refused};
+use package::Pieces;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use text::{Fragment, Node, Slice, Step};
+use text::{Node, Step, places_of};
 
 use crate::{
-    model::{Change, Model, Query, SLIDE_IDS, Shape, ShapeFields, number_in, schema},
+    model::{Change, Frame, Model, Query, SLIDE_IDS, Shape, ShapeFields, number_in, schema},
     writable::writable_fill,
 };
 
@@ -70,94 +69,6 @@ pub enum Op {
     },
 }
 
-pub(crate) fn guide() -> Guide {
-    let slide = || field("slide", "slide id", true, "The slide");
-    let shape = || field("shape", "shape id", true, "The shape");
-    let at = |name: &str| field(name, "points", true, "In points from the top left");
-    let maybe = |name: &str| field(name, "points", false, "The new value, in points");
-    Guide {
-        format: "pptx".to_owned(),
-        ops: vec![
-            op(
-                "setText",
-                "Replaces all the text of a shape",
-                vec![
-                    slide(),
-                    shape(),
-                    field("text", "text", true, "One line for each paragraph"),
-                ],
-            ),
-            op(
-                "replaceText",
-                "Replaces text and keeps its look",
-                vec![
-                    field("find", "text", true, "The exact text"),
-                    field("with", "text", true, "The new text"),
-                    field("slide", "slide id", false, "Looks only on this slide"),
-                ],
-            ),
-            op(
-                "moveShape",
-                "Moves or sizes a shape",
-                vec![
-                    slide(),
-                    shape(),
-                    maybe("x"),
-                    maybe("y"),
-                    maybe("width"),
-                    maybe("height"),
-                ],
-            ),
-            op(
-                "setFill",
-                "Sets the color of a shape that is not a table or a chart",
-                vec![
-                    slide(),
-                    shape(),
-                    field("color", "hex color", true, "Such as FF0000"),
-                ],
-            ),
-            op(
-                "addTextBox",
-                "Adds a text box",
-                vec![
-                    slide(),
-                    field("text", "text", true, "Its text"),
-                    at("x"),
-                    at("y"),
-                    at("width"),
-                    at("height"),
-                ],
-            ),
-            op("removeShape", "Removes a shape", vec![slide(), shape()]),
-            op(
-                "addSlide",
-                "Adds an empty slide",
-                vec![field(
-                    "after",
-                    "slide id",
-                    false,
-                    "Goes after this slide. Without it, at the end",
-                )],
-            ),
-            op(
-                "moveSlide",
-                "Moves a slide",
-                vec![
-                    slide(),
-                    field(
-                        "after",
-                        "slide id",
-                        false,
-                        "Goes after this slide. Without it, first",
-                    ),
-                ],
-            ),
-            op("removeSlide", "Removes a slide", vec![slide()]),
-        ],
-    }
-}
-
 fn targets(op: &Op) -> Option<(&str, &str)> {
     match op {
         Op::SetText { slide, shape, .. }
@@ -202,19 +113,17 @@ fn emu(points: f64) -> i64 {
     (points * 12_700.0).round() as i64
 }
 
-fn plain_tree(text: &str) -> Result<Node, String> {
-    let paragraph = |line: &str| {
-        let words = match line {
-            "" => Vec::new(),
-            line => vec![Node::text(schema(), line, Vec::new())?],
-        };
-        Node::named(schema(), "paragraph", None, words)
-    };
+fn paragraphs_of(text: &str) -> Result<Vec<Node>, String> {
     text.split('\n')
-        .map(paragraph)
+        .map(|line| {
+            let words = match line {
+                "" => Vec::new(),
+                line => vec![Node::text(schema(), line, Vec::new())?],
+            };
+            Node::named(schema(), "paragraph", None, words)
+        })
         .collect::<Result<_, _>>()
-        .and_then(|paragraphs| Node::named(schema(), "doc", None, paragraphs))
-        .map_err(|failed| failed.0)
+        .map_err(|failed: text::Failed| failed.0)
 }
 
 fn shape_of<'m>(model: &'m Model, slide: &str, shape: &str) -> Result<&'m Shape, String> {
@@ -233,70 +142,14 @@ fn set_text(model: &Model, slide: &str, shape: &str, text: &str) -> Result<Chang
         .text
         .as_ref()
         .ok_or_else(|| format!("The shape {shape} holds no text."))?;
-    let new = plain_tree(text)?;
-    let step = Step::Replace {
-        from: 0,
-        to: tree.content().size(),
-        slice: Slice::new(new.content().clone(), 0, 0),
-        structure: false,
-    };
+    let new = paragraphs_of(text)?;
+    let step = Step::replace(0, tree.content().size(), new);
     Ok(Change::Text {
         slide: slide.to_owned(),
         shape: shape.to_owned(),
         steps: vec![step.to_json(schema())],
-        keep: BTreeMap::new(),
+        keep: Pieces::default(),
     })
-}
-
-fn places_in(tree: &Node, find: &str) -> Vec<(usize, usize)> {
-    let width = find.encode_utf16().count();
-    let mut places = Vec::new();
-    let mut paragraph_start = 1;
-    for paragraph in tree.content().children() {
-        let mut position = paragraph_start;
-        for child in paragraph.content().children() {
-            if let Some(text) = child.text_of() {
-                // Matches use byte offsets, and text steps use UTF-16 offsets.
-                let mut byte = 0;
-                let mut from = position;
-                for (start, matched) in text.match_indices(find) {
-                    from += text[byte..start].encode_utf16().count();
-                    places.push((from, from + width));
-                    from += width;
-                    byte = start + matched.len();
-                }
-            }
-            position += child.node_size();
-        }
-        paragraph_start += paragraph.node_size();
-    }
-    places.reverse();
-    places
-}
-
-fn replace_in_tree(tree: &Node, find: &str, with: &str) -> Result<Vec<Value>, String> {
-    let mut steps = Vec::new();
-    for (from, to) in places_in(tree, find) {
-        let marks = tree
-            .node_at(from)
-            .ok()
-            .flatten()
-            .map_or_default(|node| node.marks().to_vec());
-        let slice = if with.is_empty() {
-            Slice::empty()
-        } else {
-            let node = Node::text(schema(), with, marks).map_err(|failed| failed.0)?;
-            Slice::new(Fragment::from_array(vec![node]), 0, 0)
-        };
-        let step = Step::Replace {
-            from,
-            to,
-            slice,
-            structure: false,
-        };
-        steps.push(step.to_json(schema()));
-    }
-    Ok(steps)
 }
 
 fn replace_everywhere(
@@ -317,13 +170,18 @@ fn replace_everywhere(
             let Some(tree) = &shape.text else {
                 continue;
             };
-            let steps = replace_in_tree(tree, find, with)?;
+            let steps = places_of(tree, 0, find)
+                .into_iter()
+                .rev()
+                .map(|place| Ok(Step::reword(schema(), tree, place, with)?.to_json(schema())))
+                .collect::<Result<Vec<_>, text::Failed>>()
+                .map_err(|failed| failed.0)?;
             if !steps.is_empty() {
                 changes.push(Change::Text {
                     slide: slide.id.clone(),
                     shape: shape.id.clone(),
                     steps,
-                    keep: BTreeMap::new(),
+                    keep: Pieces::default(),
                 });
             }
         }
@@ -453,30 +311,27 @@ impl Op {
                 let id = new_shape_id(model, slide, *taken)?;
                 *taken += 1;
                 let order = model.slide(slide).map_or(0, |known| known.shapes.len());
+                let text = Node::named(schema(), "doc", None, paragraphs_of(text)?);
                 let shape = Shape {
                     name: format!("Text {id}"),
                     id,
                     kind: "shape".to_owned(),
-                    placeholder: None,
-                    x: emu(*x),
-                    y: emu(*y),
-                    width: emu(*width),
-                    height: emu(*height),
-                    rotation: 0,
+                    frame: Frame {
+                        x: emu(*x),
+                        y: emu(*y),
+                        width: emu(*width),
+                        height: emu(*height),
+                        rotation: 0,
+                    },
                     geometry: Some("rect".to_owned()),
-                    fill: None,
-                    line: None,
-                    asset: None,
-                    link: None,
-                    text: Some(plain_tree(text)?),
-                    look: Value::Null,
+                    text: Some(text.map_err(|failed| failed.0)?),
                     order: order as u64,
-                    source: None,
+                    ..Shape::default()
                 };
                 changes.push(Change::AddShape {
                     slide: slide.clone(),
-                    shape: shape.snapshot(),
-                    keep: BTreeMap::new(),
+                    shape,
+                    keep: Pieces::default(),
                 });
             }
             Op::RemoveShape { slide, shape } => {
@@ -519,10 +374,10 @@ fn shape_json(shape: &Shape) -> Value {
         "name": shape.name,
         "kind": shape.kind,
         "placeholder": shape.placeholder,
-        "x": shape.x / EMU_PER_POINT,
-        "y": shape.y / EMU_PER_POINT,
-        "width": shape.width / EMU_PER_POINT,
-        "height": shape.height / EMU_PER_POINT,
+        "x": shape.frame.x / EMU_PER_POINT,
+        "y": shape.frame.y / EMU_PER_POINT,
+        "width": shape.frame.width / EMU_PER_POINT,
+        "height": shape.frame.height / EMU_PER_POINT,
         "text": shape.text.as_ref().map(|tree| {
             tree.content()
                 .children()
@@ -556,10 +411,10 @@ pub(crate) fn answer(model: &Model, query: &Query) -> Value {
             let mut problems = Vec::new();
             for slide in &model.slides {
                 for shape in &slide.shapes {
-                    let outside = shape.x + shape.width > model.width
-                        || shape.y + shape.height > model.height
-                        || shape.x < 0
-                        || shape.y < 0;
+                    let outside = shape.frame.x + shape.frame.width > model.width
+                        || shape.frame.y + shape.frame.height > model.height
+                        || shape.frame.x < 0
+                        || shape.frame.y < 0;
                     if outside {
                         problems.push(json!({
                             "slide": slide.id,

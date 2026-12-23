@@ -52,7 +52,7 @@ impl HostPage {
         let opened = engine.open_page(width, height).await?;
         let (said, messages) = mpsc::channel(MESSAGES);
         tokio::spawn(serve(
-            engine.devtools().clone(),
+            engine.devtools.clone(),
             opened.session.clone(),
             folder,
             opened.events,
@@ -86,7 +86,7 @@ impl HostPage {
 
     async fn call(&self, method: &str, params: Value) -> Result<Value, Error> {
         self.engine
-            .devtools()
+            .devtools
             .call(method, params, Some(&self.session))
             .await
     }

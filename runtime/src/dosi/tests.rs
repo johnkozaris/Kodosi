@@ -3,7 +3,11 @@ use serde_json::{Value, json};
 use uuid::{NoContext, Timestamp, Uuid};
 
 use super::{
-    adapters::{Adapter, Choice, Event, Launch, adapter},
+    engine::{
+        adapters::{Adapter, Choice, Event, Launch, adapter},
+        folder,
+        process::Input,
+    },
     store::Marks,
 };
 use crate::agents::Agent;
@@ -15,7 +19,7 @@ fn preparing_a_workspace_preserves_user_instructions() {
         .unwrap()
         .join(".kodosi")
         .join("dosi");
-    super::folder::prepare(&root, &super::PerFile::default()).unwrap();
+    folder::prepare(&root, &super::PerFile::default()).unwrap();
     let edits = [
         (
             "AGENTS.md",
@@ -27,13 +31,23 @@ fn preparing_a_workspace_preserves_user_instructions() {
     for (file, text) in edits {
         std::fs::write(root.join(file), text).unwrap();
     }
-    super::folder::prepare(&root, &super::PerFile::default()).unwrap();
+    folder::prepare(&root, &super::PerFile::default()).unwrap();
     for (file, text) in edits {
         assert_eq!(std::fs::read_to_string(root.join(file)).unwrap(), text);
     }
 }
 
+#[cfg(unix)]
+mod copilot;
+#[cfg(unix)]
+mod files;
 mod history;
+#[cfg(unix)]
+mod requests;
+#[cfg(unix)]
+mod rig;
+#[cfg(unix)]
+mod stubs;
 #[cfg(unix)]
 mod turns;
 
@@ -198,7 +212,7 @@ fn copilot_gets_the_message_once_its_session_is_open_and_tells_no_words_of_helpe
     };
     let request = |line: &str| serde_json::from_str::<Value>(line).unwrap();
     let asked = |launch: &Launch| match &launch.input {
-        super::process::Input::Lines(Some(line)) => request(line),
+        Input::Lines(Some(line)) => request(line),
         other => panic!("Copilot gets no request: {other:?}"),
     };
     let error =

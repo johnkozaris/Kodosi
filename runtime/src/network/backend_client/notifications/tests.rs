@@ -17,7 +17,7 @@ async fn a_friend_list_that_fails_its_check_waits_and_the_other_changes_still_ar
     let (kept, _) = list.sign(&first, device, key).unwrap();
     network
         .inner
-        .state
+        .kept
         .lock()
         .await
         .friend_lists

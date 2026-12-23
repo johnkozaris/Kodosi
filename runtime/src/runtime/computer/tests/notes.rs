@@ -160,7 +160,7 @@ async fn the_notebook_of_a_computer_is_open_whatever_the_sign_in_does_and_each_a
     sign_in(&mut runtime, ana);
     assert_eq!(named(), runtime.notes.state());
     let of_ana = runtime.notes.state();
-    *runtime.network.inner.credentials.write().unwrap() = None;
+    runtime.network.assume_nobody();
     runtime.synchronize_account().unwrap();
     assert_eq!(runtime.notes.state(), of_ana);
     let opened = said(&runtime, &open);

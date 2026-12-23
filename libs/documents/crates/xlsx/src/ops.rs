@@ -1,6 +1,6 @@
 use std::{collections::HashSet, time::Duration};
 
-use document::{Guide, Ordered, Refused, guide_field as field, guide_op as op};
+use document::{Ordered, Refused};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as Json, json};
 
@@ -65,80 +65,6 @@ pub enum Op {
     RemoveSheet {
         sheet: String,
     },
-}
-
-pub(crate) fn guide() -> Guide {
-    let sheet = || field("sheet", "sheet name", true, "The sheet");
-    let lines = |does: &str| {
-        vec![
-            sheet(),
-            field("at", "number", true, "The first line, from 0"),
-            field("count", "number", true, does),
-        ]
-    };
-    Guide {
-        format: "xlsx".to_owned(),
-        ops: vec![
-            op(
-                "setCell",
-                "Sets a cell's value or formula",
-                vec![
-                    sheet(),
-                    field("cell", "cell name", true, "Such as B2"),
-                    field("value", "number, text or boolean", false, "Its value"),
-                    field(
-                        "formula",
-                        "formula",
-                        false,
-                        "Its formula, such as =SUM(A1:A9)",
-                    ),
-                ],
-            ),
-            op(
-                "setRange",
-                "Sets the values of a block of cells",
-                vec![
-                    sheet(),
-                    field("start", "cell name", true, "The top left cell"),
-                    field("rows", "rows of values", true, "One list for each row"),
-                ],
-            ),
-            op(
-                "clearRange",
-                "Empties cells",
-                vec![sheet(), field("range", "range", true, "Such as A1:C9")],
-            ),
-            op(
-                "formatRange",
-                "Formats whole columns (B1:B1048576) or up to 1048576 individual cells per edit",
-                vec![
-                    sheet(),
-                    field("range", "range", true, "Such as A1:C9"),
-                    field(
-                        "look",
-                        "look",
-                        true,
-                        "Any of bold, italic, underline, strike, color, size, font, fill, numberFormat, align, vertical, wrap",
-                    ),
-                ],
-            ),
-            op("insertRows", "Adds rows", lines("How many")),
-            op("deleteRows", "Removes rows", lines("How many")),
-            op("insertColumns", "Adds columns", lines("How many")),
-            op("deleteColumns", "Removes columns", lines("How many")),
-            op(
-                "addSheet",
-                "Adds a sheet",
-                vec![field("name", "text", true, "Its name")],
-            ),
-            op(
-                "renameSheet",
-                "Gives a sheet a new name",
-                vec![sheet(), field("name", "text", true, "Its new name")],
-            ),
-            op("removeSheet", "Removes a sheet", vec![sheet()]),
-        ],
-    }
 }
 
 fn changed_tabs<'a>(change: &'a Change, tabs: &mut HashSet<&'a str>) {

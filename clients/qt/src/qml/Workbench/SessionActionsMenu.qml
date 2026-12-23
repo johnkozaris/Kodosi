@@ -9,7 +9,6 @@ KMenu {
 
     required property var session
     required property string sessionId
-    property string identifier: ""
     property bool agentOnly: false
     property bool chatting: false
     property bool projectEmbedded: false
@@ -40,20 +39,17 @@ KMenu {
         onTriggered: root.findRequested()
     }
     KMenuSeparator { visible: find.visible && !root.agentOnly }
-    PlainLabel {
+    Caption {
         visible: agentChanges.shown
         height: visible ? implicitHeight : 0
         leftPadding: 10
         topPadding: 4
         bottomPadding: 2
-        text: agentChanges.shown ? Models.DesktopSettings.agentLabel(agentChanges.agent) : ""
-        color: KodosiTheme.inkFaint
-        font.pixelSize: KodosiTheme.fontCaption
+        text: agentChanges.shown ? Models.Agents.label(agentChanges.agent) : ""
         font.weight: Font.Medium
     }
     AgentChoiceMenu {
         title: qsTr("Model")
-        objectName: root.identifier + ".agent.model"
         available: agentChanges.shown && agentChanges.changesModel && agentChanges.live.model === true
         onAboutToShow: agentChanges.launcher.loadModels(agentChanges.agent, true)
         hint: agentChanges.modelHint
@@ -64,7 +60,6 @@ KMenu {
     }
     AgentChoiceMenu {
         title: qsTr("Effort")
-        objectName: root.identifier + ".agent.effort"
         available: agentChanges.shown && agentChanges.live.effort === true && agentChanges.effortOptions.length > 0
         hint: agentChanges.effortHint
         options: agentChanges.effortOptions
@@ -74,7 +69,6 @@ KMenu {
     }
     AgentChoiceMenu {
         title: qsTr("Context window")
-        objectName: root.identifier + ".agent.context"
         available: agentChanges.shown && agentChanges.live.context === true && agentChanges.contextOptions.length > 1
         hint: agentChanges.contextHint
         options: agentChanges.contextOptions
@@ -86,12 +80,10 @@ KMenu {
         text: agentChanges.fastTitle
         current: agentChanges.fast
         visible: agentChanges.shown && agentChanges.live.fast === true
-        objectName: root.identifier + ".agent.fast"
         onTriggered: Models.SessionActions.changeAgent(root.sessionId, { fast: !agentChanges.fast })
     }
     AgentChoiceMenu {
         title: qsTr("Permissions")
-        objectName: root.identifier + ".agent.permissions"
         available: agentChanges.shown && (agentChanges.live.permissions || []).length > 0
         hint: agentChanges.permissionsHint
         options: agentChanges.permissionOptions
@@ -101,7 +93,6 @@ KMenu {
     }
     AgentChoiceMenu {
         title: qsTr("Verbosity")
-        objectName: root.identifier + ".agent.output"
         available: agentChanges.shown && agentChanges.output.length > 0
         hint: agentChanges.outputHint
         options: agentChanges.outputOptions
@@ -111,14 +102,12 @@ KMenu {
         text: qsTr("Minimize")
         iconName: "minimize"
         visible: !root.agentOnly
-        objectName: root.identifier + ".minimize"
         onTriggered: Models.SessionActions.minimize(root.sessionId)
     }
     KMenuItem {
         text: root.zoomed ? qsTr("Show all") : qsTr("Zoom")
         iconName: root.zoomed ? "shrink" : "expand"
         visible: !root.agentOnly && !root.projectEmbedded
-        objectName: root.identifier + ".focus"
         onTriggered: {
             Models.DesktopState.selectSession(root.sessionId);
             Models.DesktopState.toggleFocusForSelectedSession();
@@ -128,21 +117,18 @@ KMenu {
         text: root.canvasWide ? qsTr("Side by side") : qsTr("More room for the canvas")
         iconName: "canvas"
         visible: !root.agentOnly && root.canvasWidens
-        objectName: root.identifier + ".canvasWide"
         onTriggered: root.widenRequested(!root.canvasWide)
     }
     KMenuItem {
         text: qsTr("Share…")
         iconName: "share"
         visible: !root.agentOnly && root.shareable
-        objectName: root.identifier + ".share"
         onTriggered: root.shareRequested()
     }
     KMenuItem {
         text: qsTr("Details")
         iconName: "info"
         visible: !root.agentOnly
-        objectName: root.identifier + ".details"
         onTriggered: root.inspectRequested()
     }
     KMenuItem {
@@ -150,7 +136,6 @@ KMenu {
         iconName: "leave"
         destructive: true
         visible: !root.agentOnly && !!root.session.projectId && root.session.isOwner === true
-        objectName: root.identifier + ".removeFromProject"
         onTriggered: Models.SessionActions.attachProject(root.sessionId, "")
     }
 
@@ -189,7 +174,7 @@ KMenu {
         readonly property string permissions: pending.permissions ?? settings.permissions ?? ""
         readonly property var modelOptions: (models ? models.models || [] : []).map(option => ({ id: option.id, label: option.label }))
         readonly property var effortOptions: (models ? Models.Launcher.efforts(models, model) : [])
-            .map(option => ({ id: option.id, label: Models.DesktopSettings.effortLabel(option.id) }))
+            .map(option => ({ id: option.id, label: Models.Agents.effort(option.id) }))
         readonly property var contextOptions: (modelEntry.contexts || []).map(option => ({ id: option.id, label: option.label,
             detail: option.costsMore === true ? qsTr("Costs more with this model.") : "" }))
         readonly property var knownPermissions: changesModes ? info.permissions || [] : []
@@ -202,7 +187,7 @@ KMenu {
             .filter(id => knownOutputs.includes(id) || id === output)
             .map(id => ({ id: id, label: AgentOptions.outputLabel(id), enabled: false, detail: id === output ? "" : qsTr("Only at start") }))
         readonly property string modelHint: shownValue(modelLabel(model), pending.model !== undefined)
-        readonly property string effortHint: shownValue(effort.length > 0 ? Models.DesktopSettings.effortLabel(effort) : "",
+        readonly property string effortHint: shownValue(effort.length > 0 ? Models.Agents.effort(effort) : "",
             pending.effort !== undefined)
         readonly property string contextHint: shownValue(contextLabel, pending.context !== undefined)
         readonly property string fastTitle: shownValue(qsTr("Fast mode"), pending.fast !== undefined)
@@ -226,7 +211,7 @@ KMenu {
         function note(keeps: bool): string {
             if (!shown)
                 return ""
-            const label = Models.DesktopSettings.agentLabel(agent)
+            const label = Models.Agents.label(agent)
             const busy = root.session.working === true || root.session.asks === true
             return [busy ? qsTr("%1 changes when it finishes its turn.").arg(label) : "",
                 keeps ? qsTr("%1 also keeps the model, effort and fast mode the next time it starts.").arg(label) : ""]

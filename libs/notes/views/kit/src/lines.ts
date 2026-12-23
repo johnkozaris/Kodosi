@@ -428,7 +428,7 @@ export function blocks(lines: readonly Line[]): Block[] {
   return found;
 }
 
-function stripInlineMarkdown(text: string): string {
+export function stripInlineMarkdown(text: string): string {
   return text
     .replace(/\*\*(.+?)\*\*/g, "$1")
     .replace(/__(.+?)__/g, "$1")
@@ -439,68 +439,23 @@ function stripInlineMarkdown(text: string): string {
     .trim();
 }
 
-export function extractPreview(
-  text: string,
-  explicitTitle = "",
-): {
-  title: string;
-  summary: string;
-  openTasks: number;
-} {
-  const lines = parse(text);
-  let title = explicitTitle.trim();
-  let summary = "";
-  let openTasks = 0;
-
-  for (const line of lines) {
-    if (line.kind === "open") openTasks += 1;
-    if (title && summary) continue;
-    if (isNonEditableBlock(line)) continue;
-    const raw =
-      line.kind === "table" ? line.text.replaceAll("|", " ").replace(/-+/g, " ") : line.text;
-    const clean = stripInlineMarkdown(raw).replace(/\s+/g, " ").trim();
-    if (!clean) continue;
-    if (!title) {
-      title = clean.slice(0, 120);
-    } else if (!summary && clean !== title) {
-      summary = clean.slice(0, 160);
-    }
-  }
-  return {
-    title,
-    summary,
-    openTasks,
-  };
-}
-
 export function parseImportedMarkdown(
   filename: string,
   rawText: string,
 ): { title: string; body: string } {
-  let content = rawText.replaceAll("\r\n", "\n").replaceAll("\r", "\n");
+  let content = rawText.replace(/\r\n?/g, "\n");
   if (content.startsWith("---\n")) {
     const end = content.indexOf("\n---\n", 4);
     if (end > 0) content = content.slice(end + 5);
   }
   const lines = content.split("\n");
-  let title = "";
-  let bodyStart = 0;
-  while (bodyStart < lines.length && (lines[bodyStart] ?? "").trim() === "") {
-    bodyStart += 1;
-  }
-  const first = lines[bodyStart] ?? "";
-  if (first.startsWith("# ")) {
-    title = first.slice(2).trim();
-    bodyStart += 1;
-    while (bodyStart < lines.length && (lines[bodyStart] ?? "").trim() === "") {
-      bodyStart += 1;
-    }
-  } else {
-    title = filename.replace(/\.(md|markdown|txt)$/i, "").trim();
-  }
+  const written = (from: number) => lines.findIndex((line, at) => at >= from && line.trim() !== "");
+  const first = written(0);
+  const heading = lines[first]?.startsWith("# ") ? lines[first].slice(2).trim() : undefined;
+  const start = heading === undefined ? first : written(first + 1);
   return {
-    title,
-    body: lines.slice(bodyStart).join("\n").trimEnd(),
+    title: heading ?? filename.replace(/\.(md|markdown|txt)$/i, "").trim(),
+    body: start < 0 ? "" : lines.slice(start).join("\n").trimEnd(),
   };
 }
 
@@ -523,15 +478,14 @@ export function countWords(lines: readonly Line[]): { words: number; chars: numb
   return { words: wordCount, chars };
 }
 
+const PLAIN_MARKS: Partial<Record<LineKind, string>> = { ul: "• ", open: "☐ ", done: "☑ " };
+
 export function plainTextOf(text: string): string {
   return parse(text)
     .filter((line) => !isNonEditableBlock(line))
-    .map((line) => {
-      if (line.kind === "ul") return `• ${stripInlineMarkdown(line.text)}`;
-      if (line.kind === "ol") return `${line.ordinal ?? 1}. ${stripInlineMarkdown(line.text)}`;
-      if (line.kind === "open") return `☐ ${stripInlineMarkdown(line.text)}`;
-      if (line.kind === "done") return `☑ ${stripInlineMarkdown(line.text)}`;
-      return stripInlineMarkdown(line.text);
+    .map(({ kind, ordinal = 1, text }) => {
+      const mark = kind === "ol" ? `${ordinal}. ` : (PLAIN_MARKS[kind] ?? "");
+      return mark + stripInlineMarkdown(text);
     })
     .join("\n")
     .trim();

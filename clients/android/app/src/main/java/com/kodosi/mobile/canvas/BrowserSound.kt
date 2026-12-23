@@ -22,40 +22,33 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
+/** The sound of a page. It ends when something else needs the speaker or the headphones are gone. */
 internal class BrowserSound(
+    context: Context,
     val stream: Int,
     scope: CoroutineScope,
-    private val interrupted: () -> Unit,
-    private val watchRoute: ((() -> Unit) -> AutoCloseable)? = null,
-    private val start: () -> Output
+    private val interrupted: () -> Unit
 ) : AutoCloseable {
-    interface Output : AutoCloseable {
-        fun write(pcm: ShortArray, offset: Int): Int
-    }
-
+    private val context = context.applicationContext
     private val started = CompletableDeferred<Unit>()
     val waiting get() = !started.isCompleted
 
     suspend fun awaitSound() = started.await()
 
     private val packets = Channel<ShortArray>(capacity = 3, onBufferOverflow = BufferOverflow.DROP_OLDEST)
-    private val playback = scope.launch {
+    private val playback = scope.launch(Dispatchers.Default) {
         try {
-            val route = watchRoute?.invoke {
+            val unplugged = {
                 cancel()
                 interrupted()
             }
-            route.use {
+            Route(this@BrowserSound.context, unplugged).use {
                 while (true) {
-                    val first = packets.receive()
-                    start().use { output ->
-                        var packet = first
-                        while (true) {
-                            if (!output.play(packet)) {
-                                interrupted()
-                                return@launch
-                            }
-                            packet = withTimeoutOrNull(500) { packets.receive() } ?: break
+                    var packet: ShortArray? = packets.receive()
+                    Speaker(this@BrowserSound.context, interrupted).use { speaker ->
+                        while (packet != null) {
+                            if (!speaker.play(packet)) return@launch interrupted()
+                            packet = withTimeoutOrNull(500) { packets.receive() }
                         }
                     }
                 }
@@ -69,23 +62,6 @@ internal class BrowserSound(
         }
     }
 
-    private suspend fun Output.play(packet: ShortArray): Boolean {
-        var offset = 0
-        var remaining = PACKET_MS
-        while (offset < packet.size) {
-            currentCoroutineContext().ensureActive()
-            val count = write(packet, offset)
-            if (count < 0) return false
-            if (count == 0) {
-                if (remaining <= 0) break
-                delay(2)
-                remaining -= 2
-            }
-            offset += count
-        }
-        return true
-    }
-
     fun receive(id: Int, pcm: ShortArray) {
         if (id == stream && pcm.size == SAMPLES && packets.trySend(pcm).isSuccess && waiting) started.complete(Unit)
     }
@@ -95,21 +71,11 @@ internal class BrowserSound(
         playback.cancel()
     }
 
-    companion object {
-        private const val RATE = 48_000
-        private const val PACKET_MS = 10
-        private const val FRAMES = RATE * PACKET_MS / 1000
-        private const val SAMPLES = FRAMES * 2
-
-        fun listen(stream: Int, scope: CoroutineScope, context: Context, interrupted: () -> Unit): BrowserSound {
-            val application = context.applicationContext
-            return BrowserSound(
-                stream,
-                CoroutineScope(scope.coroutineContext + Dispatchers.Default),
-                interrupted,
-                watchRoute = { unplugged -> Route(application, unplugged) }
-            ) { Speaker(application, interrupted) }
-        }
+    private companion object {
+        const val RATE = 48_000
+        const val PACKET_MS = 10
+        const val FRAMES = RATE * PACKET_MS / 1000
+        const val SAMPLES = FRAMES * 2
     }
 
     private class Route(private val context: Context, private val unplugged: () -> Unit) :
@@ -130,7 +96,7 @@ internal class BrowserSound(
         override fun close() = context.unregisterReceiver(this)
     }
 
-    private class Speaker(context: Context, interrupted: () -> Unit) : Output {
+    private class Speaker(context: Context, interrupted: () -> Unit) : AutoCloseable {
         private val audio = context.getSystemService(AudioManager::class.java)
         private val attributes = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -174,8 +140,23 @@ internal class BrowserSound(
             }
         }
 
-        override fun write(pcm: ShortArray, offset: Int): Int =
-            track.write(pcm, offset, pcm.size - offset, AudioTrack.WRITE_NON_BLOCKING)
+        /** False when the track is lost. */
+        suspend fun play(packet: ShortArray): Boolean {
+            var offset = 0
+            var remaining = PACKET_MS
+            while (offset < packet.size) {
+                currentCoroutineContext().ensureActive()
+                val count = track.write(packet, offset, packet.size - offset, AudioTrack.WRITE_NON_BLOCKING)
+                if (count < 0) return false
+                if (count == 0) {
+                    if (remaining <= 0) break
+                    delay(2)
+                    remaining -= 2
+                }
+                offset += count
+            }
+            return true
+        }
 
         override fun close() {
             try {

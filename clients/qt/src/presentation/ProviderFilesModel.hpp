@@ -7,12 +7,10 @@
 namespace kodosi {
 class ProviderFilesModel final : public ProviderQueries {
     Q_OBJECT
-    Q_PROPERTY(QVariantMap installation READ installation NOTIFY installationChanged FINAL)
+    Q_PROPERTY(QVariantMap installation MEMBER m_installation NOTIFY installationChanged FINAL)
 
 public:
     using ProviderQueries::ProviderQueries;
-
-    QVariantMap installation() const { return m_installation; }
 
     Q_INVOKABLE void inspect(const QString& provider, const QString& directory);
     Q_INVOKABLE void reset();

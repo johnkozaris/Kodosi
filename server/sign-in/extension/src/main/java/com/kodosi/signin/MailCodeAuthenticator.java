@@ -16,7 +16,6 @@ import org.keycloak.models.UserModel;
 import org.keycloak.provider.ProviderConfigProperty;
 import org.keycloak.services.resources.LoginActionsService;
 import org.keycloak.services.validation.Validation;
-import org.keycloak.sessions.AuthenticationSessionModel;
 
 public final class MailCodeAuthenticator implements Authenticator, AuthenticatorFactory {
     static final String ID = "kodosi-mail-code";
@@ -30,13 +29,7 @@ public final class MailCodeAuthenticator implements Authenticator, Authenticator
             context.failure(AuthenticationFlowError.INTERNAL_ERROR);
             return;
         }
-        AuthenticationSessionModel authSession = context.getAuthenticationSession();
-        if (authSession.getAuthNote(CodeStep.STARTED) != null) {
-            context.challenge(step(context, kind).show());
-            return;
-        }
-        authSession.setAuthNote(CodeStep.STARTED, "true");
-        context.challenge(step(context, kind).start());
+        context.challenge(step(context, kind).open());
     }
 
     @Override
@@ -46,13 +39,9 @@ public final class MailCodeAuthenticator implements Authenticator, Authenticator
             context.failure(AuthenticationFlowError.INTERNAL_ERROR);
             return;
         }
-        CodeStep step = step(context, kind);
-        Response page = step.post(context.getHttpRequest().getDecodedFormParameters());
-        if (page != null) {
-            context.challenge(page);
-            return;
-        }
-        context.success();
+        Response page = step(context, kind).post(context.getHttpRequest().getDecodedFormParameters());
+        if (page == null) context.success();
+        else context.challenge(page);
     }
 
     private static CodeStep step(AuthenticationFlowContext context, CodeStep.Kind kind) {

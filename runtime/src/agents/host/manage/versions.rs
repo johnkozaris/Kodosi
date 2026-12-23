@@ -63,20 +63,10 @@ pub(super) async fn newest(agent: Agent, now: &Current) -> Option<String> {
 }
 
 pub(in crate::agents::host) async fn page(web: &Client, url: &str) -> Option<String> {
-    let mut response = web
-        .get(url)
-        .send()
-        .await
-        .and_then(Response::error_for_status)
-        .ok()?;
-    let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.ok()? {
-        if bytes.len() + chunk.len() > MOST_BYTES {
-            return None;
-        }
-        bytes.extend_from_slice(&chunk);
-    }
-    String::from_utf8(bytes).ok()
+    let response = web.get(url).send().await;
+    let response = response.and_then(Response::error_for_status).ok()?;
+    let bytes = crate::identity::oidc::read_bounded(response, MOST_BYTES).await;
+    String::from_utf8(bytes.ok()?).ok()
 }
 
 /// The tag of the newest release of a repository on GitHub, which its address leads to.

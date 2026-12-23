@@ -61,8 +61,6 @@ Item {
         Models.Projects.open(id)
     }
 
-    objectName: "sidebar"
-    Accessible.id: objectName
     Accessible.name: qsTr("Projects and sessions")
     Accessible.role: Accessible.Pane
     implicitWidth: Models.DesktopState.sidebarWidth
@@ -114,7 +112,6 @@ Item {
                 give: 0.95
                 tip: Accessible.name
                 underlined: true
-                objectName: "dosi.close"
                 Accessible.name: qsTr("Back to sessions and projects")
                 onClicked: Models.DesktopState.dosiOpen = false
 
@@ -133,11 +130,10 @@ Item {
                         name: "chevron-left"
                         color: KodosiTheme.ink
                     }
-                    PlainLabel {
+                    Footnote {
                         anchors.verticalCenter: parent.verticalCenter
                         text: qsTr("Back")
                         color: KodosiTheme.ink
-                        font.pixelSize: KodosiTheme.fontFootnote
                         font.weight: Font.DemiBold
                     }
                 }
@@ -150,12 +146,11 @@ Item {
                 id: dosiCanvas
 
                 readonly property bool shown: Models.DesktopState.dosiCanvasShown
-                readonly property bool news: !shown && Models.Canvas.revision >= 0 && Models.Canvas.hasNews(Models.Dosi.canvas.id || "")
+                readonly property bool news: !shown && ((Models.Canvas.views[Models.Dosi.canvas.id] || ({})).new || []).length > 0
 
                 visible: root.dosi && !!Models.Dosi.canvas.id
                 glyph: "canvas"
                 active: shown
-                objectName: "dosi.canvas"
                 Accessible.name: shown ? qsTr("Hide canvas") : qsTr("Canvas")
                 Accessible.description: news ? qsTr("Something new") : ""
                 onClicked: {
@@ -177,7 +172,6 @@ Item {
                 glyph: "compose"
                 open: newChat.visible
                 enabled: newChat.available
-                objectName: "dosi.new"
                 Accessible.name: newChat.actionText
                 onClicked: newChat.open()
 
@@ -185,14 +179,12 @@ Item {
             }
             KIconButton {
                 glyph: "search"
-                objectName: "sidebar.palette"
                 Accessible.name: qsTr("Go to…")
                 tip: Models.Shortcuts.hints.goTo ? qsTr("Go to… (%1)").arg(Models.Shortcuts.hints.goTo) : qsTr("Go to…")
                 onClicked: root.paletteRequested()
             }
             KIconButton {
                 glyph: "sidebar"
-                objectName: "sidebar.toggle"
                 Accessible.name: qsTr("Hide sidebar")
                 onClicked: Models.DesktopState.sidebarOpen = false
             }
@@ -228,7 +220,6 @@ Item {
                 KKey {
                     id: newTerminal
                     anchors.fill: parent
-                    objectName: "sidebar.sessions.new"
                     Accessible.name: qsTr("New")
                     give: 0.98
                     underlined: true
@@ -238,13 +229,12 @@ Item {
                         spacing: 7
                         opacity: newSpot.hidden ? 0 : 1
                         KIcon { Layout.leftMargin: 12; size: KodosiTheme.scaled(13); name: "add"; color: KodosiTheme.accentInk }
-                        PlainLabel { id: newTerminalTitle; Layout.fillWidth: true; text: qsTr("New"); color: KodosiTheme.accentInk; font.weight: Font.DemiBold; elide: Text.ElideRight }
-                        PlainLabel {
+                        PlainLabel { id: newTerminalTitle; Layout.fillWidth: true; text: qsTr("New"); color: KodosiTheme.accentInk; font.weight: Font.DemiBold }
+                        Caption {
                             Layout.rightMargin: 10
                             visible: 12 + KodosiTheme.scaled(13) + 2 * newTerminalRow.spacing + newTerminalTitle.implicitWidth + implicitWidth + 10 <= newTerminalRow.width
                             text: Models.Shortcuts.hints.newTerminal
                             color: KodosiTheme.alpha(KodosiTheme.accentInk, 0.6)
-                            font.pixelSize: KodosiTheme.fontCaption
                             opacity: newTerminal.hovered ? 1 : 0
 
                             Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionHover } }
@@ -256,7 +246,6 @@ Item {
             SegmentedPill {
                 symbolic: true
                 radius: KodosiTheme.radiusMd
-                identifier: "sidebar.layout"
                 currentValue: Models.DesktopState.stageLayoutMode === Models.DesktopState.Focus ? "single" : "grid"
                 options: [
                     { value: "single", icon: "single", label: qsTr("Single view") },
@@ -318,7 +307,6 @@ Item {
                     visible: !root.accountReady
                     give: 0.97
                     underlined: true
-                    objectName: "sidebar.signIn"
                     Accessible.name: root.signInText
 
                     background: Bezel {
@@ -362,7 +350,6 @@ Item {
                     give: 0.95
                     tip: Identity.selfName
                     underlined: true
-                    objectName: "sidebar.account"
                     Accessible.name: qsTr("Account")
 
                     contentItem: Item {
@@ -375,10 +362,8 @@ Item {
                             backing: KodosiTheme.ground
                         }
                     }
-                    background: Rectangle {
-                        radius: KodosiTheme.radiusMd
-                        color: KodosiTheme.alpha(KodosiTheme.ink, account.hovered ? 0.06 : 0)
-                    }
+                    radius: KodosiTheme.radiusMd
+                    fill: KodosiTheme.alpha(KodosiTheme.ink, account.hovered ? 0.06 : 0)
                     onClicked: root.showAccount()
                 }
                 SidebarMenu {

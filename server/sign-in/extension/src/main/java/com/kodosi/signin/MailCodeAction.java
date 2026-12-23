@@ -39,13 +39,7 @@ public final class MailCodeAction implements RequiredActionProvider, RequiredAct
             context.ignore();
             return;
         }
-        CodeStep step = step(context);
-        if (context.getAuthenticationSession().getAuthNote(CodeStep.STARTED) != null) {
-            context.challenge(step.show());
-            return;
-        }
-        context.getAuthenticationSession().setAuthNote(CodeStep.STARTED, "true");
-        context.challenge(step.start());
+        context.challenge(step(context).open());
     }
 
     @Override

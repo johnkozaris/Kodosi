@@ -40,7 +40,7 @@ const PDFJS_DATA = [
 ];
 
 function pdfjsPatch(): Plugin {
-  const pdfjs = createRequire(new URL("pdf/package.json", import.meta.url));
+  const pdfjs = createRequire(import.meta.url);
   const { version } = pdfjs("pdfjs-dist/package.json") as { version: string };
   const { patchedDependencies = {} } = JSON.parse(
     readFileSync(new URL("package.json", import.meta.url), "utf8"),
@@ -56,7 +56,7 @@ function pdfjsPatch(): Plugin {
 }
 
 function pdfjsData(): Plugin {
-  const pdfjs = createRequire(new URL("pdf/package.json", import.meta.url));
+  const pdfjs = createRequire(import.meta.url);
   const root = dirname(pdfjs.resolve("pdfjs-dist/package.json"));
   const read = (file: string) => readFileSync(join(root, file));
   const { version } = JSON.parse(read("package.json").toString()) as { version: string };
@@ -91,6 +91,7 @@ function pdfjsData(): Plugin {
 export default defineConfig({
   root: "kit",
   base: "./",
+  resolve: { tsconfigPaths: true },
   plugins: [pdfjsPatch(), pdfjsData()],
   worker: {
     format: "es",

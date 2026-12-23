@@ -3,6 +3,7 @@ mod blank;
 mod calculate;
 mod formats;
 mod formula;
+mod merge;
 mod model;
 mod ops;
 mod place;
@@ -12,12 +13,15 @@ mod write;
 use std::collections::HashSet;
 
 use document::{
-    Answer, Assets, FileIds, Format, Guide, Ordered, Refused, Snapshot, Unreadable, Unwritable,
+    Answer, Assets, FileIds, Format, Ordered, Refused, Snapshot, Unreadable, Unwritable,
 };
 
 pub use blank::new_file;
 pub use model::{Cell, CellChange, Change, Model, Query, Value, Xlsx};
 pub use ops::Op;
+
+/// Each op with its fields, as an agent reads them.
+pub const GUIDE: &str = include_str!("../guide.txt");
 
 impl Format for Xlsx {
     type Model = Model;
@@ -76,7 +80,7 @@ impl Format for Xlsx {
     }
 
     fn compare(from: &Model, to: &Model) -> Vec<Change> {
-        apply::compare(from, to)
+        merge::compare(from, to)
     }
 
     fn can_merge(
@@ -86,11 +90,16 @@ impl Format for Xlsx {
         changes: &[Change],
         since: &[Ordered<Change>],
     ) -> bool {
-        apply::can_merge(base, live, outside, changes, since)
+        merge::can_merge(base, live, outside, changes, since)
     }
 
-    fn write(model: &Model, file: &[u8], _assets: &Assets) -> Result<Vec<u8>, Unwritable> {
-        write::write(model, file, calculate::CALCULATION_TIME)
+    fn write(
+        model: &Model,
+        file: &[u8],
+        since: &[Ordered<Change>],
+        _assets: &Assets,
+    ) -> Result<Vec<u8>, Unwritable> {
+        write::write(model, file, since, calculate::CALCULATION_TIME)
     }
 
     fn query_place(model: &Model, query: &Query) -> Option<serde_json::Value> {
@@ -118,10 +127,6 @@ impl Format for Xlsx {
 
     fn query(model: &Model, query: Query) -> Answer {
         Answer(ops::answer(model, &query, calculate::CALCULATION_TIME))
-    }
-
-    fn guide() -> Guide {
-        ops::guide()
     }
 
     fn map_places<'a>(places: impl Iterator<Item = &'a mut serde_json::Value>, change: &Change) {

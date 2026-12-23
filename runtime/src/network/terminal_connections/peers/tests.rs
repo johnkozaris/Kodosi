@@ -100,10 +100,15 @@ async fn a_viewer_leaves_a_device_that_proves_another_key() {
 }
 
 #[cfg(feature = "host")]
-pub(crate) fn granted(host: &Peers, viewer: &Peers, relay: SocketAddr, pipe: Uuid) {
+pub(in super::super) fn granted(
+    host: &Arc<Peers>,
+    viewer: &Arc<Peers>,
+    relay: SocketAddr,
+    pipe: Uuid,
+) -> [RelayPlace; 2] {
+    let places = [host, viewer].map(|peers| RelayPlace::new(peers, pipe));
     for (peers, slot) in [(host, 1), (viewer, 0)] {
         peers.relay_at(Some(relay.to_string()));
-        peers.wanted(pipe);
         let (pipe, grant) = Grant::read(&serde_json::json!({
             "type": "relayed",
             "pipe": pipe,
@@ -115,6 +120,7 @@ pub(crate) fn granted(host: &Peers, viewer: &Peers, relay: SocketAddr, pipe: Uui
         .unwrap();
         peers.relayed(pipe, grant);
     }
+    places
 }
 
 #[cfg(feature = "host")]
@@ -161,7 +167,7 @@ async fn devices_that_find_no_straight_path_meet_through_the_relay() {
     let (host, viewer) = (peers_of(&host_keys), peers_of(&viewer_keys));
     let relay = relay_for_tests().await;
     let pipe = Uuid::now_v7();
-    granted(&host, &viewer, relay, pipe);
+    let places = granted(&host, &viewer, relay, pipe);
     let expected = host.expect(viewer_keys.signing_public(), pipe);
     let (arrived, reached) = tokio::join!(
         expected.meet(&[]),
@@ -177,9 +183,8 @@ async fn devices_that_find_no_straight_path_meet_through_the_relay() {
     assert!(matches!(arrived.next().await, LaneEvent::Sent));
     assert_eq!(reached.reader.recv().await.unwrap(), b"back");
 
-    drop((arrived, reached));
-    viewer.forget_relayed(pipe);
-    granted(&host, &viewer, relay, Uuid::now_v7());
+    drop((arrived, reached, places));
+    drop(granted(&host, &viewer, relay, Uuid::now_v7()));
     assert!(
         viewer.grants.lock().unwrap().get(&pipe).is_none(),
         "a pipe that ended takes no more grants"

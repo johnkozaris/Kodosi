@@ -68,6 +68,12 @@ Item {
         else
             root.forceActiveFocus(Qt.ShortcutFocusReason);
     }
+    /// For a session that comes by itself. Someone who writes elsewhere keeps the keyboard.
+    function offerKeys(): void {
+        const holder = Window.activeFocusItem;
+        if (!(holder instanceof TextEdit) && !(holder instanceof TextInput))
+            forceTerminalFocus();
+    }
     function focusIfFree(): void {
         if (keysAreFree())
             forceTerminalFocus();
@@ -92,12 +98,8 @@ Item {
         return !focused;
     }
     function refreshSession(): void {
-        const before = viewers;
         session = Models.Sessions.presentationForSession(sessionId);
         reportShown();
-        const added = viewers.find(user => before.indexOf(user) < 0);
-        if (added && componentReady)
-            joinCard.welcome(added);
     }
     function reportShown(): void {
         const id = shown && session.id === sessionId ? sessionId : "";
@@ -118,19 +120,13 @@ Item {
     function findInChat(): void {
         (chatView.item as SessionChatView)?.find();
     }
-    function endRename(): void {
-        renaming = false;
-        forceTerminalFocus();
-    }
 
     onShownFaceChanged: Qt.callLater(focusIfFree)
     onChatWritableChanged: if (chatWritable && activeFocus) Qt.callLater(focusIfFree)
 
-    Accessible.id: objectName
     Accessible.ignored: accessibilitySuppressed || !visible
     Accessible.name: qsTr("%1 session").arg(sessionName)
     Accessible.role: Accessible.Pane
-    objectName: "stage.tile." + sessionId
 
     Component.onCompleted: {
         refreshSession();
@@ -240,7 +236,6 @@ Item {
                     tip: enabled ? qsTr("Rename") : ""
                     leftPadding: 6
                     rightPadding: 6
-                    objectName: root.objectName + ".name"
                     Accessible.name: root.sessionName
                     Accessible.description: enabled ? qsTr("Renames the session") : ""
                     onClicked: {
@@ -248,47 +243,31 @@ Item {
                         root.renaming = true;
                     }
 
-                    background: Rectangle {
-                        radius: KodosiTheme.radiusXs
-                        color: nameButton.hovered && nameButton.enabled
-                            ? KodosiTheme.mix(root.look.lifted, root.look.ink, 0.1) : "transparent"
-                        Behavior on color { ColorAnimation { duration: KodosiTheme.motionHover } }
-                    }
+                    fill: nameButton.hovered && nameButton.enabled ? KodosiTheme.mix(root.look.lifted, root.look.ink, 0.1) : "transparent"
                     contentItem: PlainLabel {
                         text: root.sessionName
                         color: root.look.ink
                         font.weight: Font.DemiBold
-                        elide: Text.ElideRight
                         verticalAlignment: Text.AlignVCenter
                     }
                 }
-                KTextField {
+                RenameField {
                     Layout.preferredWidth: Math.min(240, Math.max(140, root.width * 0.35))
                     implicitHeight: KodosiTheme.scaled(24)
                     visible: root.renaming
                     compact: true
-                    leftPadding: 8
+                    name: root.session.name || ""
                     color: root.look.ink
                     selectionColor: root.look.accent
                     selectedTextColor: root.look.accentInk
-                    objectName: root.objectName + ".nameField"
                     Accessible.name: qsTr("Session name")
-                    onVisibleChanged: {
-                        if (visible) {
-                            text = root.session.name || "";
-                            forceActiveFocus();
-                            selectAll();
-                        }
+                    onNamed: name => Models.SessionActions.rename(root.sessionId, name)
+                    onEnded: {
+                        const hadKeys = activeFocus;
+                        root.renaming = false;
+                        if (hadKeys)
+                            root.forceTerminalFocus();
                     }
-                    onAccepted: {
-                        Models.SessionActions.rename(root.sessionId, text);
-                        root.endRename();
-                    }
-                    onActiveFocusChanged: {
-                        if (!activeFocus && root.renaming)
-                            root.renaming = false;
-                    }
-                    Keys.onEscapePressed: root.endRename()
 
                     background: Rectangle {
                         radius: KodosiTheme.radiusXs
@@ -327,11 +306,10 @@ Item {
                         name: Models.Devices.computerIcons[root.session.hostDeviceId || ""] || "machines"
                         color: root.look.inkMuted
                     }
-                    PlainLabel {
+                    Caption {
                         visible: location.host.length > 0
                         text: location.host
                         color: root.look.inkMuted
-                        font.pixelSize: KodosiTheme.fontCaption
                         font.weight: Font.Medium
                     }
                     KIcon {
@@ -348,12 +326,11 @@ Item {
                         name: location.placeGlyph
                         color: KodosiTheme.mix(root.look.ink, root.look.inkMuted, 0.35)
                     }
-                    PlainLabel {
+                    Caption {
                         Layout.fillWidth: true
                         visible: location.place.length > 0
                         text: location.place
                         color: KodosiTheme.mix(root.look.ink, root.look.inkMuted, 0.35)
-                        font.pixelSize: KodosiTheme.fontCaption
                         font.weight: Font.Medium
                         elide: Text.ElideMiddle
                     }
@@ -368,7 +345,6 @@ Item {
                     compact: true
                     variant: KButton.Ghost
                     text: "+" + root.session.added + " \u2212" + root.session.removed
-                    objectName: root.objectName + ".changes"
                     Accessible.name: qsTr("Lines added: %1. Lines removed: %2.").arg(root.session.added).arg(root.session.removed)
                     tip: qsTr("Show the changes")
                     onClicked: {
@@ -408,7 +384,6 @@ Item {
                     visible: root.session.offersContinue === true
                     compact: true
                     text: qsTr("Continue")
-                    objectName: root.objectName + ".continue"
                     onClicked: Models.SessionActions.continueTask(root.sessionId)
                 }
                 HelperMarks {
@@ -419,12 +394,8 @@ Item {
                     look: root.look
                     size: 12
                 }
-                PlainLabel {
-                    Accessible.id: objectName
+                Caption {
                     color: root.away || root.unreachable ? root.look.caution : root.look.inkFaint
-                    font.pixelSize: KodosiTheme.fontCaption
-                    elide: Text.ElideRight
-                    objectName: root.objectName + ".state"
                     text: root.lostComputer && root.power.problem ? root.power.problem
                         : root.remoteState || (root.closing ? qsTr("Closing") : "")
                     visible: text.length > 0
@@ -433,7 +404,6 @@ Item {
                 KButton {
                     compact: true
                     enabled: root.power.canWake === true
-                    objectName: root.objectName + ".state.wake"
                     terminalLook: root.look
                     opacity: tileHover.hovered || root.active && !root.joined ? 1 : 0.6
                     text: root.power.busy === "waking" ? qsTr("Waking…") : qsTr("Wake")
@@ -444,7 +414,6 @@ Item {
                 }
                 KButton {
                     compact: true
-                    objectName: root.objectName + ".state.retry"
                     terminalLook: root.look
                     opacity: tileHover.hovered || root.active && !root.joined ? 1 : 0.6
                     text: qsTr("Try again")
@@ -453,14 +422,10 @@ Item {
 
                     onClicked: Models.Account.retryConnection()
                 }
-                PlainLabel {
-                    Accessible.id: objectName
+                Caption {
                     Layout.fillWidth: true
                     Layout.maximumWidth: Math.ceil(implicitWidth)
                     color: root.look.inkFaint
-                    elide: Text.ElideRight
-                    font.pixelSize: KodosiTheme.fontCaption
-                    objectName: root.objectName + ".notice"
                     text: root.notice
                     visible: root.notice.length > 0
                 }
@@ -491,7 +456,6 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             session: root.session
                             look: root.look
-                            identifier: root.objectName + ".canvas"
                             onPicked: section => root.canvasRequested(section)
                         }
                         KIconButton {
@@ -499,7 +463,6 @@ Item {
                             glyph: "canvas"
                             size: 26
                             terminalLook: root.look
-                            objectName: root.objectName + ".canvasToggle"
                             Accessible.name: qsTr("Canvas")
                             onClicked: root.canvasRequested("")
                         }
@@ -514,7 +477,6 @@ Item {
                             session: root.session
                             sessionId: root.sessionId
                             look: root.look
-                            identifier: root.objectName
                             chatting: root.chatting
                             projectEmbedded: root.projectEmbedded
                             zoomed: root.zoomed
@@ -534,7 +496,6 @@ Item {
                     compact: true
                     symbolic: true
                     look: root.look
-                    identifier: root.objectName + ".face"
                     options: [{ value: "terminal", label: qsTr("Terminal"), icon: "terminal" },
                         { value: "chat", label: qsTr("Chat"), icon: "chat" }]
                     currentValue: root.shownFace
@@ -564,18 +525,11 @@ Item {
                 enabled: root.interactionEnabled
                 visible: !root.chatting
 
-                Accessible.id: objectName
                 anchors.fill: parent
                 asksBeforeClipboardRead: root.session.isOwner !== true
                 otherComputer: root.session.kind === "local" ? "" : (root.session.hostLabel || "")
-                cursorBlink: Models.DesktopSettings.cursorBlink
-                cursorStyle: Models.DesktopSettings.cursorStyle
-                fontFamily: Models.DesktopSettings.fontFamily
-                fontPixelSize: Models.DesktopSettings.fontSize
-                lineHeight: Models.DesktopSettings.lineHeight
-                objectName: root.objectName + ".terminal"
+                settings: Models.DesktopSettings.terminal
                 dark: root.look.dark
-                scrollbackLines: Models.DesktopSettings.scrollbackLines
 
                 onFocused: root.select()
                 onContextMenuRequested: (x, y) => {
@@ -621,7 +575,6 @@ Item {
             }
             ShimmerText {
                 anchors.centerIn: parent
-                objectName: root.objectName + ".chatProgress"
                 visible: root.chatPending
                 active: visible
                 text: root.closing ? qsTr("Closing") : qsTr("Connecting")
@@ -636,7 +589,6 @@ Item {
                 anchors.topMargin: 10
                 look: root.look
                 shown: root.waitsForConnection && terminal.terminalReady
-                objectName: root.objectName + ".reconnecting"
             }
             SendingCard {
                 anchors.right: parent.right
@@ -646,7 +598,6 @@ Item {
                 sessionId: root.sessionId
                 session: root.session
                 look: root.look
-                objectName: root.objectName + ".file"
             }
             Connections {
                 target: Models.Sessions
@@ -699,7 +650,6 @@ Item {
                         power: root.power
                         error: root.terminalError
                         look: root.look
-                        objectName: root.objectName + "." + root.absence
                         onRetryRequested: {
                             root.terminalError = "";
                             const activated = root.projectEmbedded ? Models.SessionActions.activateInProject(root.sessionId) : Models.SessionActions.activate(root.sessionId);
@@ -718,7 +668,6 @@ Item {
             sessionId: root.sessionId
             session: root.session
             look: root.look
-            objectName: root.objectName + (outside ? ".outside" : ".note")
         }
     }
     Rectangle {
@@ -743,7 +692,6 @@ Item {
         enabled: !root.projectEmbedded
         radius: KodosiTheme.radiusTile
         dashed: false
-        objectName: root.objectName + ".drop"
         containmentMask: QtObject {
             function contains(spot: point): bool {
                 return spot.x >= 0 && spot.y >= 0 && spot.x < placing.width
@@ -760,12 +708,11 @@ Item {
         }
     }
     JoinCard {
-        id: joinCard
-
         anchors.top: parent.top
         anchors.right: parent.right
         anchors.topMargin: 46
         anchors.rightMargin: 12
+        joined: root.session.joined
         look: root.look
     }
     KPopover {
@@ -777,11 +724,10 @@ Item {
         padding: 16
         contentItem: ColumnLayout {
             spacing: 12
-            KReadOnlyText { Layout.fillWidth: true; text: root.terminalOperationError; objectName: root.objectName + ".operationError" }
+            KReadOnlyText { Layout.fillWidth: true; text: root.terminalOperationError }
             KButton {
                 text: qsTr("Dismiss")
                 compact: true
-                objectName: root.objectName + ".operationError.dismiss"
                 onClicked: { root.terminalOperationError = ""; operationFailure.close(); }
             }
         }
@@ -793,7 +739,6 @@ Item {
         KMenuItem {
             enabled: terminal.hasSelection
             iconName: "copy"
-            objectName: root.objectName + ".copy"
             text: qsTr("Copy")
 
             onTriggered: terminal.copySelectionToClipboard()
@@ -801,7 +746,6 @@ Item {
         KMenuItem {
             enabled: terminal.terminalReady
             iconName: "paste"
-            objectName: root.objectName + ".paste"
             text: qsTr("Paste")
 
             onTriggered: terminal.pasteFromClipboard()
@@ -809,19 +753,16 @@ Item {
     }
     ClipboardReadDialog {
         id: clipboardRead
-        objectName: root.objectName + ".clipboardRead"
         sessionName: root.sessionName
 
         onAnswered: allowed => terminal.answerClipboardRead(allowed)
     }
     LinkDialog {
         id: linkReview
-        objectName: root.objectName + ".linkReview"
 
         onCopyRequested: target => terminal.copyText(target)
     }
     CloseSessionDialog {
         id: closeConfirmation
-        objectName: root.objectName + ".closeConfirmation"
     }
 }

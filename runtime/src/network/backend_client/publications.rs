@@ -7,7 +7,7 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use super::{
-    BackendClient, Credentials, Error, Result, SessionDto, host_label, projects,
+    Account, BackendClient, Command, Credentials, Error, Result, SessionDto, host_label, named,
     terminal_connections,
 };
 use crate::network::{
@@ -16,11 +16,24 @@ use crate::network::{
     terminal_connections::{Publication, Sharing},
 };
 
-impl BackendClient {
-    async fn publication(&self, id: Uuid) -> Option<Arc<Publication>> {
-        self.inner.publications.lock().await.get(&id).cloned()
+impl Account {
+    pub(super) fn publication(&self, id: Uuid) -> Option<Arc<Publication>> {
+        self.state().publications.get(&id).cloned()
     }
 
+    pub(super) fn publications(&self) -> Vec<Arc<Publication>> {
+        self.state().publications.values().cloned().collect()
+    }
+
+    /// Each shared session looks at its viewers again.
+    pub(super) fn review_access(&self) {
+        for publication in self.state().publications.values() {
+            publication.invalidate();
+        }
+    }
+}
+
+impl BackendClient {
     pub(crate) async fn publish(
         &self,
         mut info: LocalPublication,
@@ -28,23 +41,16 @@ impl BackendClient {
         output: PublicationOutput,
         status: PublishedStatus,
     ) -> Result<()> {
-        let generation = self.generation();
-        let _operation = self.inner.operations.read().await;
-        terminal_connections::check_generation(self, generation)?;
+        let _operation = self.settled().await?;
         let credentials = self.credentials()?;
         if !credentials.enrolled {
             return Err(Error::EnrollmentRequired);
         }
         if let Some(project) = info.project_id {
-            self.refresh_project_keys(
-                &credentials,
-                project,
-                false,
-                &mut projects::Lookups::default(),
-            )
-            .await?;
+            self.refresh_project_keys(&credentials, project, None)
+                .await?;
         }
-        if let Some(publication) = self.publication(info.session_id).await {
+        if let Some(publication) = credentials.account.publication(info.session_id) {
             if publication.sharing.read().await.local.incarnation_id != info.incarnation_id {
                 return Err(Error::Stale);
             }
@@ -74,36 +80,37 @@ impl BackendClient {
                 return Err(Error::Stale);
             }
         }
-        self.check_credentials(&credentials)?;
+        credentials.check()?;
         let id = info.session_id;
-        let publication = Arc::new(Publication::new(info, requests, output, status, dto));
+        let lifetime = credentials.account.lifetime.child_token();
+        let publication = Publication::new(info, requests, status, dto, lifetime);
+        let publication = Arc::new(publication);
         {
-            let mut active = self.inner.publications.lock().await;
+            let active = &mut credentials.account.state().publications;
             if active.contains_key(&id) {
                 return Err(Error::Busy);
             }
             active.insert(id, Arc::clone(&publication));
         }
-        terminal_connections::spawn_host(self.clone(), publication, credentials);
+        terminal_connections::spawn_host(self.clone(), publication, output);
         Ok(())
     }
 
     pub(crate) async fn unpublish(&self, id: Uuid) -> Result<()> {
-        let generation = self.generation();
-        let Some(publication) = self.publication(id).await else {
+        let account = self.account();
+        let Some(publication) = account.publication(id) else {
             return Ok(());
         };
         let _drained =
             tokio::time::timeout(Duration::from_secs(12), publication.drained.cancelled()).await;
         let _operation = self.inner.operations.read().await;
-        terminal_connections::check_generation(self, generation)?;
+        self.still(&account)?;
         let same = |current: &Arc<Publication>| Arc::ptr_eq(current, &publication);
-        if self.publication(id).await.as_ref().is_some_and(same) {
+        if account.publication(id).as_ref().is_some_and(same) {
             publication.cancel.cancel();
-            publication.invalidate();
             let incarnation = publication.sharing.read().await.local.incarnation_id;
             self.delete_session(id, incarnation).await?;
-            let mut active = self.inner.publications.lock().await;
+            let active = &mut account.state().publications;
             if active.get(&id).is_some_and(same) {
                 active.remove(&id);
             }
@@ -125,7 +132,7 @@ impl BackendClient {
             (info.project_id, info.project_sequence)
         };
         let change = self.project_change(credentials, local, dto).await;
-        self.check_credentials(credentials)?;
+        credentials.check()?;
         let mut sharing = publication.sharing.write().await;
         let Sharing {
             local: info,
@@ -156,7 +163,7 @@ impl BackendClient {
         credentials: &Credentials,
         current: &SessionDto,
     ) -> Result<Option<(Option<Uuid>, Vec<String>)>> {
-        let Some(publication) = self.publication(current.id).await else {
+        let Some(publication) = credentials.account.publication(current.id) else {
             return Ok(None);
         };
         self.observe_publication(&publication, credentials, current)
@@ -179,18 +186,9 @@ impl BackendClient {
         self.emit_as(credentials, NetworkEvent::Sharing(sharing));
     }
 
-    async fn publications(&self) -> Vec<Arc<Publication>> {
-        self.inner
-            .publications
-            .lock()
-            .await
-            .values()
-            .cloned()
-            .collect()
-    }
-
-    pub(super) async fn exclude_friend(&self, user: &str) {
-        for publication in self.publications().await {
+    /// Takes a person out of every session at once, before the server hears of it.
+    pub(super) async fn exclude_friend(&self, account: &Account, user: &str) {
+        for publication in account.publications() {
             let mut pending = publication.pending_revocations.lock().await;
             let mut sharing = publication.sharing.write().await;
             if sharing.local.project_id.is_none() && sharing.local.shared_with.remove(user) {
@@ -203,16 +201,19 @@ impl BackendClient {
 
     pub(super) async fn set_shares(
         &self,
-        id: Uuid,
-        incarnation: Uuid,
-        reviewed: BTreeSet<String>,
-        users: BTreeSet<String>,
+        command: &Command,
+        reviewed: &[String],
+        users: &[String],
     ) -> Result<()> {
+        let id = named(command.session_id().unwrap_or_default())?;
+        let incarnation = named(command.incarnation_id().unwrap_or_default())?;
+        let [reviewed, users] =
+            [reviewed, users].map(|users| users.iter().cloned().collect::<BTreeSet<_>>());
         let credentials = self.credentials()?;
         self.require_trusted_friends(&credentials, &users).await?;
-        let publication = self
+        let publication = credentials
+            .account
             .publication(id)
-            .await
             .ok_or_else(|| Error::Text(crate::runtime::hosted_elsewhere()))?;
         let mut pending = publication.pending_revocations.lock().await;
         let mut sharing = publication.sharing.write().await;
@@ -255,7 +256,7 @@ impl BackendClient {
         // Use the revision of the reviewed list. Fetching a new revision for an old
         // selection would invite back someone who left while the sheet was open.
         let dto = self.put_members(credentials, current, &users).await?;
-        self.check_credentials(credentials)?;
+        credentials.check()?;
         let mut sharing = publication.sharing.write().await;
         if !sharing.local.matches(&dto, credentials)
             || dto.project_id.is_some()
@@ -286,7 +287,7 @@ impl BackendClient {
     pub(super) async fn reconcile_shares(&self) -> Result<()> {
         let mut changed = false;
         let mut failure = None;
-        for publication in self.publications().await {
+        for publication in self.account().publications() {
             match self.finish_revocations(&publication).await {
                 Ok(finished) => changed |= finished,
                 // The other sessions would only wait for the same silent server.
@@ -330,13 +331,6 @@ impl BackendClient {
         }
         *pending = false;
         Ok(true)
-    }
-
-    pub(super) async fn review_access(&self) -> Result<()> {
-        for publication in self.inner.publications.lock().await.values() {
-            publication.invalidate();
-        }
-        Ok(())
     }
 }
 

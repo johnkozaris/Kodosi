@@ -13,6 +13,8 @@
 #include <cmath>
 #include <utility>
 
+using namespace Qt::StringLiterals;
+
 namespace kodosi {
 namespace {
 constexpr int lookEvery = 200;
@@ -28,7 +30,7 @@ QSizeF measured(qreal width, qreal height)
 
 QString awayReason(const QString& away)
 {
-    static const QStringList reasons { QStringLiteral("locked"), QStringLiteral("anotherAccount"), QStringLiteral("asleep") };
+    static const QStringList reasons { u"locked"_s, u"anotherAccount"_s, u"asleep"_s };
     return reasons.contains(away) ? away : QString();
 }
 }
@@ -45,7 +47,7 @@ CursorPicture cursorPicture(QSizeF points, QPointF hotspot, qreal deviceScale)
 }
 
 ScreenVideo::ScreenVideo(QQuickItem* parent)
-    : StreamVideo(QStringLiteral("screen"), parent)
+    : StreamVideo(u"screen"_s, parent)
 {
     m_looking.setSingleShot(true);
     connect(&m_looking, &QTimer::timeout, this, [this] { sendLook(); });
@@ -59,15 +61,15 @@ ScreenVideo::~ScreenVideo()
 
 void ScreenVideo::take(const QJsonObject& message)
 {
-    if (message.contains(QStringLiteral("windowMark"))) {
+    if (message.contains(u"windowMark"_s)) {
         if (windowOnly()) {
-            m_windowMark = message.value(QStringLiteral("windowMark")).toObject().toVariantMap();
+            m_windowMark = message.value(u"windowMark"_s).toObject().toVariantMap();
             emit windowMarkChanged();
         }
         return;
     }
-    if (message.contains(QStringLiteral("move"))) {
-        const auto at = message.value(QStringLiteral("move")).toObject().toVariantMap();
+    if (message.contains(u"move"_s)) {
+        const auto at = message.value(u"move"_s).toObject().toVariantMap();
         if (at != m_pointerAt) {
             m_pointerAt = at;
             emit computerPointerChanged();
@@ -75,40 +77,40 @@ void ScreenVideo::take(const QJsonObject& message)
         }
         return;
     }
-    if (message.contains(QStringLiteral("sources"))) {
-        const auto sources = message.value(QStringLiteral("sources")).toObject();
-        m_displays = sources.value(QStringLiteral("displays")).toArray().toVariantList();
-        m_windows = sources.value(QStringLiteral("windows")).toArray().toVariantList();
+    if (message.contains(u"sources"_s)) {
+        const auto sources = message.value(u"sources"_s).toObject();
+        m_displays = sources.value(u"displays"_s).toArray().toVariantList();
+        m_windows = sources.value(u"windows"_s).toArray().toVariantList();
         emit sourcesChanged();
     }
-    if (const auto shown = message.value(QStringLiteral("source")).toObject().toVariantMap(); shown != m_source) {
+    if (const auto shown = message.value(u"source"_s).toObject().toVariantMap(); shown != m_source) {
         m_source = shown;
         m_zoom = 1;
-        m_sentLook.reset();
+        m_sentLook = {};
         emit sourceChanged();
         emit placed();
     }
-    if (const auto size = measured(message.value(QStringLiteral("width")).toDouble(), message.value(QStringLiteral("height")).toDouble());
+    if (const auto size = measured(message.value(u"width"_s).toDouble(), message.value(u"height"_s).toDouble());
         size != m_sourceSize) {
         m_sourceSize = size;
         emit placed();
         update();
     }
-    const auto shapes = message.value(QStringLiteral("shapes")).toArray();
+    const auto shapes = message.value(u"shapes"_s).toArray();
     for (const auto& value : shapes)
         takeShape(value.toObject().toVariantMap());
-    if (const auto at = message.value(QStringLiteral("pointer")).toObject().toVariantMap(); at != m_pointerAt || !shapes.isEmpty()) {
+    if (const auto at = message.value(u"pointer"_s).toObject().toVariantMap(); at != m_pointerAt || !shapes.isEmpty()) {
         m_pointerAt = at;
         emit computerPointerChanged();
     }
-    if (const auto access = message.value(QStringLiteral("access")).toObject().toVariantMap(); access != m_access) {
+    if (const auto access = message.value(u"access"_s).toObject().toVariantMap(); access != m_access) {
         m_access = access;
         emit accessChanged();
     }
-    m_away = awayReason(message.value(QStringLiteral("away")).toString());
+    m_away = awayReason(message.value(u"away"_s).toString());
     if (!m_away.isEmpty())
         stale();
-    if (const auto control = message.value(QStringLiteral("control")).toBool(true); control != m_control) {
+    if (const auto control = message.value(u"control"_s).toBool(true); control != m_control) {
         m_control = control;
         if (!control)
             m_looking.stop();
@@ -116,7 +118,7 @@ void ScreenVideo::take(const QJsonObject& message)
         emit computerPointerChanged();
         update();
     }
-    if (const auto text = message.value(QStringLiteral("copied")).toString(); !windowOnly() && !text.isEmpty()) {
+    if (const auto text = message.value(u"copied"_s).toString(); !windowOnly() && !text.isEmpty()) {
         QGuiApplication::clipboard()->setText(text);
         emit copied();
     }
@@ -128,12 +130,12 @@ void ScreenVideo::take(const QJsonObject& message)
 void ScreenVideo::takeShape(const QVariantMap& shape)
 {
     bool valid = false;
-    const auto key = shape.value(QStringLiteral("id")).toULongLong(&valid);
-    const auto size = measured(shape.value(QStringLiteral("width")).toDouble(), shape.value(QStringLiteral("height")).toDouble());
-    const QPointF hotspot(shape.value(QStringLiteral("x")).toDouble(), shape.value(QStringLiteral("y")).toDouble());
+    const auto key = shape.value(u"id"_s).toULongLong(&valid);
+    const auto size = measured(shape.value(u"width"_s).toDouble(), shape.value(u"height"_s).toDouble());
+    const QPointF hotspot(shape.value(u"x"_s).toDouble(), shape.value(u"y"_s).toDouble());
     if (!valid || size.isEmpty() || !std::isfinite(hotspot.x()) || !std::isfinite(hotspot.y()))
         return;
-    const auto png = shape.value(QStringLiteral("png")).toString();
+    const auto png = shape.value(u"png"_s).toString();
     auto bytes = QByteArray::fromBase64(png.toLatin1());
     QBuffer buffer(&bytes);
     QImageReader reader(&buffer, "PNG");
@@ -144,12 +146,12 @@ void ScreenVideo::takeShape(const QVariantMap& shape)
     if (picture.isNull())
         return;
     m_shapes.insert(key,
-        new Shape { QStringLiteral("data:image/png;base64,") + png, picture, hotspot, size.boundedTo(QSizeF(largestPointer, largestPointer)) });
+        new Shape { u"data:image/png;base64,"_s + png, picture, hotspot, size.boundedTo(QSizeF(largestPointer, largestPointer)) });
 }
 
 void ScreenVideo::followShape()
 {
-    const auto key = m_pointerAt.value(QStringLiteral("shape")).toULongLong();
+    const auto key = m_pointerAt.value(u"shape"_s).toULongLong();
     const auto found = !windowOnly() && takesInput() && !m_pointerAt.isEmpty() ? m_shapes.object(key) : nullptr;
     if (!found) {
         if (std::exchange(m_cursorShape, std::nullopt))
@@ -183,7 +185,7 @@ void ScreenVideo::forget()
     m_cursorShape.reset();
     unsetCursor();
     m_zoom = 1;
-    m_sentLook.reset();
+    m_sentLook = {};
     emit sourcesChanged();
     emit sourceChanged();
     emit accessChanged();
@@ -193,21 +195,21 @@ void ScreenVideo::forget()
 
 QVariantMap ScreenVideo::kept() const
 {
-    return { { QStringLiteral("displays"), m_displays }, { QStringLiteral("windows"), m_windows },
-        { QStringLiteral("source"), m_source }, { QStringLiteral("access"), m_access }, { QStringLiteral("away"), m_away },
-        { QStringLiteral("size"), m_sourceSize }, { QStringLiteral("zoom"), m_zoom }, { QStringLiteral("center"), m_center } };
+    return { { u"displays"_s, m_displays }, { u"windows"_s, m_windows },
+        { u"source"_s, m_source }, { u"access"_s, m_access }, { u"away"_s, m_away },
+        { u"size"_s, m_sourceSize }, { u"zoom"_s, m_zoom }, { u"center"_s, m_center } };
 }
 
 void ScreenVideo::resume(const QVariantMap& kept)
 {
-    m_displays = kept.value(QStringLiteral("displays")).toList();
-    m_windows = kept.value(QStringLiteral("windows")).toList();
-    m_source = kept.value(QStringLiteral("source")).toMap();
-    m_access = kept.value(QStringLiteral("access")).toMap();
-    m_away = kept.value(QStringLiteral("away")).toString();
-    m_sourceSize = kept.value(QStringLiteral("size")).toSizeF();
-    m_zoom = kept.value(QStringLiteral("zoom"), 1.0).toReal();
-    m_center = kept.value(QStringLiteral("center")).toPointF();
+    m_displays = kept.value(u"displays"_s).toList();
+    m_windows = kept.value(u"windows"_s).toList();
+    m_source = kept.value(u"source"_s).toMap();
+    m_access = kept.value(u"access"_s).toMap();
+    m_away = kept.value(u"away"_s).toString();
+    m_sourceSize = kept.value(u"size"_s).toSizeF();
+    m_zoom = kept.value(u"zoom"_s, 1.0).toReal();
+    m_center = kept.value(u"center"_s).toPointF();
     emit sourcesChanged();
     emit sourceChanged();
     emit accessChanged();
@@ -230,8 +232,8 @@ void ScreenVideo::setShared(bool shared)
 
 bool ScreenVideo::takesInput() const
 {
-    return (!windowOnly() || acceptsWindowInput()) && showing() == QStringLiteral("live")
-        && m_access.value(QStringLiteral("input"), true).toBool();
+    return (!windowOnly() || acceptsWindowInput()) && showing() == "live"_L1
+        && m_access.value(u"input"_s, true).toBool();
 }
 
 QString ScreenVideo::away() const
@@ -239,11 +241,11 @@ QString ScreenVideo::away() const
     if (const auto offline = StreamVideo::away(); !offline.isEmpty())
         return offline;
     if (!m_shared)
-        return QStringLiteral("sharingOff");
+        return u"sharingOff"_s;
     if (!m_away.isEmpty())
         return m_away;
-    if (m_access.contains(QStringLiteral("screen")) && !m_access.value(QStringLiteral("screen")).toBool())
-        return QStringLiteral("recording");
+    if (m_access.contains(u"screen"_s) && !m_access.value(u"screen"_s).toBool())
+        return u"recording"_s;
     return {};
 }
 
@@ -251,7 +253,7 @@ void ScreenVideo::seated()
 {
     m_windowMark.clear();
     emit windowMarkChanged();
-    m_sentLook.reset();
+    m_sentLook = {};
     m_looking.stop();
     m_lookSent.invalidate();
 }
@@ -273,88 +275,54 @@ void ScreenVideo::moved()
 
 qreal ScreenVideo::fit() const
 {
-    if (m_sourceSize.isEmpty() || width() <= 0 || height() <= 0)
-        return 0;
-    return std::min(width() / m_sourceSize.width(), height() / m_sourceSize.height());
+    return m_sourceSize.isEmpty() || size().isEmpty() ? 0 : scaleOf({ QPointF(), m_sourceSize });
 }
 
-std::optional<QRectF> ScreenVideo::look() const
+QRectF ScreenVideo::look() const
 {
-    if (m_control || windowOnly())
-        return ownLook();
+    return m_control || windowOnly() ? ownLook() : fit() > 0 ? shownRegion() : QRectF();
+}
+
+QRectF ScreenVideo::ownLook() const
+{
     if (fit() <= 0)
-        return std::nullopt;
-    return shownRegion().value_or(QRectF(QPointF(), m_sourceSize));
-}
-
-std::optional<QRectF> ScreenVideo::ownLook() const
-{
-    const auto whole = fit();
-    if (whole <= 0)
-        return std::nullopt;
+        return {};
     if (m_zoom <= 1)
-        return QRectF(QPointF(), m_sourceSize);
-    const auto zoomed = whole * m_zoom;
-    const auto lookWidth = std::min(width() / zoomed, m_sourceSize.width());
-    const auto lookHeight = std::min(height() / zoomed, m_sourceSize.height());
-    return QRectF(std::clamp(m_center.x() - lookWidth / 2, 0.0, m_sourceSize.width() - lookWidth),
-        std::clamp(m_center.y() - lookHeight / 2, 0.0, m_sourceSize.height() - lookHeight), lookWidth, lookHeight);
+        return { QPointF(), m_sourceSize };
+    const auto part = (size() / (fit() * m_zoom)).boundedTo(m_sourceSize);
+    const auto rest = m_sourceSize - part;
+    return { QPointF(std::clamp(m_center.x() - part.width() / 2, 0.0, rest.width()),
+                 std::clamp(m_center.y() - part.height() / 2, 0.0, rest.height())),
+        part };
 }
 
-QPointF ScreenVideo::viewPoint(QPointF point, const QRectF& look) const
+QRectF ScreenVideo::shownRegion() const
 {
-    const auto scale = std::min(width() / look.width(), height() / look.height());
-    return { (width() - look.width() * scale) / 2 + (point.x() - look.x()) * scale,
-        (height() - look.height() * scale) / 2 + (point.y() - look.y()) * scale };
-}
-
-std::optional<QPointF> ScreenVideo::streamPoint(QPointF point, bool clamped) const
-{
-    const auto shown = look();
-    if (!shown)
-        return std::nullopt;
-    const auto scale = std::min(width() / shown->width(), height() / shown->height());
-    auto x = shown->x() + (point.x() - (width() - shown->width() * scale) / 2) / scale;
-    auto y = shown->y() + (point.y() - (height() - shown->height() * scale) / 2) / scale;
-    if (clamped) {
-        x = std::clamp(x, 0.0, std::nextafter(m_sourceSize.width(), 0.0));
-        y = std::clamp(y, 0.0, std::nextafter(m_sourceSize.height(), 0.0));
-    }
-    if (x < 0 || y < 0 || x >= m_sourceSize.width() || y >= m_sourceSize.height())
-        return std::nullopt;
-    return QPointF(x, y);
-}
-
-std::optional<QRectF> ScreenVideo::shownRegion() const
-{
-    const auto region = pictureRegion();
-    if (!region || !std::isfinite(region->x()) || !std::isfinite(region->y()) || measured(region->width(), region->height()).isEmpty())
-        return std::nullopt;
-    return region;
+    const auto region = pictureRegion().value_or(QRectF());
+    const bool known = std::isfinite(region.x()) && std::isfinite(region.y()) && !measured(region.width(), region.height()).isEmpty();
+    return known ? region : QRectF(QPointF(), m_sourceSize);
 }
 
 QRectF ScreenVideo::pictureRect() const
 {
     const auto shown = look();
-    if (!shown)
+    if (shown.isEmpty())
         return StreamVideo::pictureRect();
-    const auto region = shownRegion().value_or(QRectF(QPointF(), m_sourceSize));
-    const auto scale = std::min(width() / shown->width(), height() / shown->height());
-    return { viewPoint(region.topLeft(), *shown), region.size() * scale };
+    const auto region = shownRegion();
+    return { viewPoint(region.topLeft(), shown), region.size() * scaleOf(shown) };
 }
 
 QVariantMap ScreenVideo::computerPointer() const
 {
     const auto shown = look();
-    const auto shape = m_shapes.object(m_pointerAt.value(QStringLiteral("shape")).toULongLong());
-    const QPointF pointed(m_pointerAt.value(QStringLiteral("x")).toDouble(), m_pointerAt.value(QStringLiteral("y")).toDouble());
-    if (!shown || m_pointerAt.isEmpty() || !shape || !std::isfinite(pointed.x()) || !std::isfinite(pointed.y()))
+    const auto shape = m_shapes.object(m_pointerAt.value(u"shape"_s).toULongLong());
+    const QPointF pointed(m_pointerAt.value(u"x"_s).toDouble(), m_pointerAt.value(u"y"_s).toDouble());
+    if (shown.isEmpty() || m_pointerAt.isEmpty() || !shape || !std::isfinite(pointed.x()) || !std::isfinite(pointed.y()))
         return {};
-    const auto scale = std::max(std::min(width() / shown->width(), height() / shown->height()), smallestPointer);
-    const auto at = viewPoint(pointed, *shown);
-    return { { QStringLiteral("x"), at.x() - shape->hotspot.x() * scale }, { QStringLiteral("y"), at.y() - shape->hotspot.y() * scale },
-        { QStringLiteral("width"), shape->size.width() * scale }, { QStringLiteral("height"), shape->size.height() * scale },
-        { QStringLiteral("image"), shape->address } };
+    const auto scale = std::max(scaleOf(shown), smallestPointer);
+    const auto at = viewPoint(pointed, shown) - shape->hotspot * scale;
+    return { { u"x"_s, at.x() }, { u"y"_s, at.y() }, { u"width"_s, shape->size.width() * scale },
+        { u"height"_s, shape->size.height() * scale }, { u"image"_s, shape->address } };
 }
 
 void ScreenVideo::zoom(qreal factor, qreal x, qreal y)
@@ -368,19 +336,18 @@ void ScreenVideo::zoom(qreal factor, qreal x, qreal y)
         return;
     m_zoom = next;
     const auto zoomed = whole * next;
-    m_center = QPointF(held->x() - (x - width() / 2) / zoomed, held->y() - (y - height() / 2) / zoomed);
+    m_center = *held - QPointF(x - width() / 2, y - height() / 2) / zoomed;
     looked();
 }
 
 bool ScreenVideo::pan(qreal dx, qreal dy)
 {
-    const auto whole = fit();
     const auto before = ownLook();
-    if (m_zoom <= 1 || !before)
+    if (m_zoom <= 1 || before.isEmpty())
         return false;
-    m_center += QPointF(dx, dy) / (whole * m_zoom);
+    m_center += QPointF(dx, dy) / (fit() * m_zoom);
     if (ownLook() == before) {
-        m_center = before->center();
+        m_center = before.center();
         return false;
     }
     looked();
@@ -402,10 +369,10 @@ void ScreenVideo::followMark()
         return;
     const auto x = m_sourceSize.width() / 10000;
     const auto y = m_sourceSize.height() / 10000;
-    const QRectF target(m_windowMark.value(QStringLiteral("x")).toDouble() * x,
-        m_windowMark.value(QStringLiteral("y")).toDouble() * y,
-        m_windowMark.value(QStringLiteral("width")).toDouble() * x,
-        m_windowMark.value(QStringLiteral("height")).toDouble() * y);
+    const QRectF target(m_windowMark.value(u"x"_s).toDouble() * x,
+        m_windowMark.value(u"y"_s).toDouble() * y,
+        m_windowMark.value(u"width"_s).toDouble() * x,
+        m_windowMark.value(u"height"_s).toDouble() * y);
     const auto readable = std::min({ 1.85, width() / (target.width() + 96), height() / (target.height() + 128) });
     m_zoom = std::clamp(readable / whole, 1.0, 4.0);
     m_center = target.center();
@@ -416,8 +383,8 @@ void ScreenVideo::show(const QString& kind, qint64 id)
 {
     if (windowOnly())
         return;
-    post({ { QStringLiteral("type"), QStringLiteral("show") },
-        { QStringLiteral("source"), QJsonObject { { QStringLiteral("kind"), kind }, { QStringLiteral("id"), id } } } });
+    post({ { u"type"_s, u"show"_s },
+        { u"source"_s, QJsonObject { { u"kind"_s, kind }, { u"id"_s, id } } } });
 }
 
 void ScreenVideo::paste()
@@ -426,19 +393,19 @@ void ScreenVideo::paste()
     if (!text)
         return;
     if (!text->isEmpty()) {
-        post({ { QStringLiteral("type"), QStringLiteral("paste") }, { QStringLiteral("text"), *text } });
+        post({ { u"type"_s, u"paste"_s }, { u"text"_s, *text } });
         return;
     }
     // Without words to send, the other computer pastes what it copied itself, such as a picture.
     for (const bool down : { true, false })
-        press(Qt::Key_V, QStringLiteral("v"), down, Qt::ControlModifier);
+        press(Qt::Key_V, u"v"_s, down, Qt::ControlModifier);
 }
 
 void ScreenVideo::looked()
 {
     const bool claim = !windowOnly() && !std::exchange(m_control, true);
-    if (const auto shown = ownLook())
-        m_center = shown->center();
+    if (const auto shown = ownLook(); !shown.isEmpty())
+        m_center = shown.center();
     emit placed();
     emit computerPointerChanged();
     update();
@@ -449,7 +416,7 @@ void ScreenVideo::sendLook(bool claim)
 {
     if (!watching() || m_source.isEmpty() || !m_control)
         return;
-    const auto shown = m_zoom > 1 ? ownLook() : std::nullopt;
+    const auto shown = m_zoom > 1 ? ownLook() : QRectF();
     if (!claim && shown == m_sentLook)
         return;
     if (!claim && m_lookSent.isValid()) {
@@ -462,11 +429,11 @@ void ScreenVideo::sendLook(bool claim)
     m_looking.stop();
     m_sentLook = shown;
     m_lookSent.start();
-    post({ { QStringLiteral("type"), QStringLiteral("look") }, { QStringLiteral("source"), QJsonObject::fromVariantMap(m_source) },
-        { QStringLiteral("claim"), claim },
-        { QStringLiteral("region"),
-            shown ? QJsonValue(QJsonObject { { QStringLiteral("x"), shown->x() }, { QStringLiteral("y"), shown->y() },
-                        { QStringLiteral("width"), shown->width() }, { QStringLiteral("height"), shown->height() } })
-                  : QJsonValue(QJsonValue::Null) } });
+    post({ { u"type"_s, u"look"_s }, { u"source"_s, QJsonObject::fromVariantMap(m_source) },
+        { u"claim"_s, claim },
+        { u"region"_s,
+            shown.isEmpty() ? QJsonValue(QJsonValue::Null)
+                            : QJsonValue(QJsonObject { { u"x"_s, shown.x() }, { u"y"_s, shown.y() },
+                                  { u"width"_s, shown.width() }, { u"height"_s, shown.height() } }) } });
 }
 }

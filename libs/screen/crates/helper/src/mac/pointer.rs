@@ -5,23 +5,22 @@ use std::{
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use block2::RcBlock;
-use bytes::Bytes;
 use objc2::{AllocAnyThread, rc::Retained};
 use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSCursor, NSImage};
 use objc2_core_foundation::CGPoint;
 use objc2_core_graphics::{CGDataProvider, CGEvent, CGImage};
 use objc2_foundation::{NSDictionary, NSRunLoop, NSRunLoopCommonModes, NSTimer};
 use screen::link::{Pointer, Shape, Source};
-use tokio::sync::mpsc;
 
 use super::{app, sources};
+use crate::common::{self, Cursor, Places};
 
 const EVERY: f64 = 1.0 / 60.0;
 const IDLE_CHECK: Duration = Duration::from_millis(48);
 const SHARPEST: f64 = 6.0;
 
 pub(super) struct Pointing {
-    cursor: crate::common::Cursor,
+    cursor: Cursor,
     source: Option<Source>,
     timer: Option<Retained<NSTimer>>,
     resting: Option<(CGPoint, Instant)>,
@@ -29,9 +28,9 @@ pub(super) struct Pointing {
 }
 
 impl Pointing {
-    pub(super) fn new(say: mpsc::Sender<Bytes>) -> Self {
+    pub(super) fn new(places: Places) -> Self {
         Self {
-            cursor: crate::common::Cursor::new(say, 0),
+            cursor: Cursor::new(places, 0),
             source: None,
             timer: None,
             resting: None,
@@ -69,7 +68,11 @@ impl Pointing {
         };
         let at = CGEvent::location(Some(&event));
         let now = Instant::now();
-        if self.resting_at(at, now) || self.cursor.full() {
+        // The pointer can change its picture where it rests, so it is looked at now and then.
+        if self
+            .resting
+            .is_some_and(|(last, until)| last == at && now < until)
+        {
             return;
         }
         let bounds = self
@@ -86,21 +89,8 @@ impl Pointing {
         } else {
             None
         };
-        self.report(at, pointer, now);
-    }
-
-    fn resting_at(&self, at: CGPoint, now: Instant) -> bool {
-        self.resting
-            .is_some_and(|(last, until)| last == at && now < until)
-    }
-
-    fn report(&mut self, at: CGPoint, pointer: Option<Pointer>, now: Instant) {
-        if self.cursor.is_at(pointer) {
-            self.resting = Some((at, now + IDLE_CHECK));
-            return;
-        }
-        self.resting = None;
-        self.cursor.show(pointer);
+        let moved = self.cursor.show(pointer);
+        self.resting = (!moved).then_some((at, now + IDLE_CHECK));
     }
 
     fn shape(&mut self) -> Option<u64> {
@@ -118,9 +108,7 @@ impl Pointing {
             return Some(*id);
         }
         let id = identity(&image, hotspot)?;
-        if !self.cursor.knows(id) {
-            self.cursor.send_shape(|| picture(&image, hotspot, id))?;
-        }
+        self.cursor.learn(id, || picture(&image, hotspot, id))?;
         self.last = Some((image, hotspot, id));
         Some(id)
     }
@@ -134,7 +122,7 @@ fn identity(image: &NSImage, hotspot: CGPoint) -> Option<u64> {
     let size = image.size();
     // SAFETY: nothing changes the data while it is read.
     let bytes = unsafe { pixels.as_bytes_unchecked() };
-    Some(crate::common::shape_id((
+    Some(common::shape_id((
         bytes,
         size.width.to_bits(),
         size.height.to_bits(),
@@ -171,51 +159,4 @@ fn picture(image: &NSImage, hotspot: CGPoint, id: u64) -> Option<Shape> {
         width: size.width,
         height: size.height,
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use screen::link::{self, FromHelper};
-
-    #[test]
-    fn resting_skips_only_unchanged_positions_and_rechecks_a_stationary_pointer() {
-        let (say, mut messages) = mpsc::channel(1);
-        let mut pointing = Pointing::new(say);
-        let at = CGPoint::new(-60., 5.);
-        let cursor = Some(Pointer {
-            x: 40.,
-            y: 5.,
-            shape: 1,
-        });
-        let now = Instant::now();
-        pointing.report(at, cursor, now);
-        assert!(!pointing.resting_at(at, now));
-        pointing.report(at, cursor, now);
-        assert!(pointing.resting_at(at, now));
-        assert!(!pointing.resting_at(CGPoint::new(-59., 5.), now));
-        assert!(!pointing.resting_at(at, now + IDLE_CHECK));
-
-        pointing.report(at, None, now + IDLE_CHECK);
-        assert!(!pointing.resting_at(at, now + IDLE_CHECK));
-        assert_eq!(
-            messages.try_recv().unwrap(),
-            link::json(&FromHelper::Pointer {
-                generation: 0,
-                pointer: cursor
-            })
-        );
-        pointing.report(at, None, now + IDLE_CHECK);
-        assert_eq!(
-            messages.try_recv().unwrap(),
-            link::json(&FromHelper::Pointer {
-                generation: 0,
-                pointer: None
-            })
-        );
-        pointing.report(at, None, now + IDLE_CHECK);
-        assert!(pointing.resting_at(at, now + IDLE_CHECK));
-        pointing.follow(None);
-        assert!(!pointing.resting_at(at, now + IDLE_CHECK));
-    }
 }

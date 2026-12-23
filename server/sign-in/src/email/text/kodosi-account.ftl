@@ -1,6 +1,1 @@
-<#ftl output_format="plainText">
-${subject}
-
-${msg("kdsAccountText", realmName, username)}
-
-${msg("kdsAccountNote")}
+<#include "../html/kodosi-account.ftl">

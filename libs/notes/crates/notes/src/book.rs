@@ -6,7 +6,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::{body::Body, date, merge};
+use crate::{body::Body, chunks::Block, date, merge};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -31,31 +31,33 @@ pub struct PageEntry {
     pub category: String,
 }
 
+/// The notes and their categories, in the person's order.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct List {
+    pub pages: Vec<PageEntry>,
+    #[serde(default)]
+    pub categories: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct File {
+    pub name: String,
+    pub mime: String,
+    pub size: u64,
+    pub data: String,
+}
+
 pub(crate) const PAGES: &str = "pages";
 
+/// What syncs as one piece.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "unit", rename_all = "camelCase")]
 pub(crate) enum Unit {
-    Pages {
-        pages: Vec<PageEntry>,
-        #[serde(default)]
-        categories: Vec<String>,
-    },
-    Page {
-        body: Body,
-    },
-    Week {
-        days: BTreeMap<String, Body>,
-    },
-    Ink {
-        block: crate::chunks::Block,
-    },
-    File {
-        name: String,
-        mime: String,
-        size: u64,
-        data: String,
-    },
+    Pages(List),
+    Page { body: Body },
+    Week { days: BTreeMap<String, Body> },
+    Ink { block: Block },
+    File(File),
 }
 
 pub(crate) const MOST_UNPACKED: usize = 4 * 1024 * 1024;
@@ -65,43 +67,47 @@ const PACKED: u8 = 1;
 impl Unit {
     pub(crate) fn blank(name: &str) -> Option<Self> {
         if name == PAGES {
-            Some(Self::Pages {
-                pages: Vec::new(),
-                categories: Vec::new(),
-            })
-        } else if let Some(id) = name.strip_prefix("page:") {
-            is_id(id).then(|| Self::Page {
+            return Some(Self::Pages(List::default()));
+        }
+        let (kind, id) = name.split_once(':')?;
+        match kind {
+            "page" => is_id(id).then(|| Self::Page {
                 body: Body::default(),
-            })
-        } else if let Some(id) = name.strip_prefix("ink:") {
-            (id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())).then(|| Self::Ink {
-                block: crate::chunks::Block::default(),
-            })
-        } else if let Some(id) = name.strip_prefix("file:") {
-            is_id(id).then(|| Self::File {
-                name: String::new(),
-                mime: String::new(),
-                size: 0,
-                data: String::new(),
-            })
-        } else {
-            let monday = name.strip_prefix("week:")?;
-            (date::monday(monday).as_deref() == Some(monday)).then(|| Self::Week {
+            }),
+            "week" => (date::monday(id).as_deref() == Some(id)).then(|| Self::Week {
                 days: BTreeMap::new(),
-            })
+            }),
+            "ink" => {
+                (id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())).then(|| Self::Ink {
+                    block: Block::default(),
+                })
+            }
+            "file" => is_id(id).then(|| Self::File(File::default())),
+            _ => None,
         }
     }
 
     pub(crate) fn is_blank(&self) -> bool {
         match self {
-            Self::Pages { pages, categories } => pages.is_empty() && categories.is_empty(),
+            Self::Pages(list) => list.pages.is_empty() && list.categories.is_empty(),
             Self::Page { body } => body.is_blank(),
             Self::Week { days } => days.is_empty(),
             Self::Ink { block } => block.is_empty(),
-            Self::File { data, .. } => data.is_empty(),
+            Self::File(file) => file.data.is_empty(),
         }
     }
 
+    pub(crate) fn bodies(&self) -> impl Iterator<Item = &Body> {
+        let (page, week) = match self {
+            Self::Page { body } => (Some(body), None),
+            Self::Week { days } => (None, Some(days)),
+            _ => (None, None),
+        };
+        page.into_iter()
+            .chain(week.into_iter().flat_map(BTreeMap::values))
+    }
+
+    /// What two notebooks that never met have in common, as the base for their merge.
     pub(crate) fn shared(mine: &Self, theirs: &Self) -> Self {
         match (mine, theirs) {
             (Self::Page { body: mine }, Self::Page { body: theirs }) => Self::Page {
@@ -115,38 +121,16 @@ impl Unit {
                     })
                     .collect(),
             },
-            (Self::File { .. }, Self::File { .. }) => Self::File {
-                name: String::new(),
-                mime: String::new(),
-                size: 0,
-                data: String::new(),
-            },
-            _ => Self::Pages {
-                pages: Vec::new(),
-                categories: Vec::new(),
-            },
+            (Self::File(_), Self::File(_)) => Self::File(File::default()),
+            _ => Self::Pages(List::default()),
         }
     }
 
     pub(crate) fn merged(base: &Self, mine: &Self, theirs: &Self) -> Self {
         match (base, mine, theirs) {
-            (
-                Self::Pages {
-                    pages: base,
-                    categories: base_cats,
-                },
-                Self::Pages {
-                    pages: mine,
-                    categories: mine_cats,
-                },
-                Self::Pages {
-                    pages: theirs,
-                    categories: their_cats,
-                },
-            ) => Self::Pages {
-                pages: merge::pages(base, mine, theirs),
-                categories: merge::categories(base_cats, mine_cats, their_cats),
-            },
+            (Self::Pages(base), Self::Pages(mine), Self::Pages(theirs)) => {
+                Self::Pages(merge::list(base, mine, theirs))
+            }
             (Self::Page { body: base }, Self::Page { body: mine }, Self::Page { body: theirs }) => {
                 Self::Page {
                     body: merge::body(base, mine, theirs),
@@ -154,30 +138,21 @@ impl Unit {
             }
             (Self::Week { days: base }, Self::Week { days: mine }, Self::Week { days: theirs }) => {
                 let blank = Body::default();
-                let mut days = BTreeMap::new();
                 let all: BTreeSet<&String> = mine.keys().chain(theirs.keys()).collect();
-                for day in all {
-                    let of =
-                        |days: &BTreeMap<String, Body>| days.get(day).unwrap_or(&blank).clone();
-                    let body = merge::body(&of(base), &of(mine), &of(theirs));
-                    if !body.is_blank() {
-                        days.insert(day.clone(), body);
-                    }
-                }
+                let days = all
+                    .into_iter()
+                    .map(|day| {
+                        let of = |days: &'_ BTreeMap<String, Body>| {
+                            days.get(day).unwrap_or(&blank).clone()
+                        };
+                        (day.clone(), merge::body(&of(base), &of(mine), &of(theirs)))
+                    })
+                    .filter(|(_, body)| !body.is_blank())
+                    .collect();
                 Self::Week { days }
             }
-            (
-                Self::File { .. },
-                Self::File {
-                    data: mine_data, ..
-                },
-                Self::File { .. },
-            ) => {
-                if mine_data.is_empty() {
-                    theirs.clone()
-                } else {
-                    mine.clone()
-                }
+            (Self::File(_), Self::File(file), Self::File(_)) if !file.data.is_empty() => {
+                mine.clone()
             }
             _ => theirs.clone(),
         }

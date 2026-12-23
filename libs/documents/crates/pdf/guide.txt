@@ -1,0 +1,31 @@
+addNote: Adds a note to a page
+  {"op": "addNote", "page": …, "text": …, "x": …, "y": …}
+  page (page number, required): From 1, counted after the ops before it
+  text (text, required): Its text
+  x (points, required): From the left of the page
+  y (points, required): From the bottom of the page
+  width (points, optional): Its width
+  height (points, optional): Its height
+  kind (note kind, optional): Text, FreeText or Highlight
+removeNote: Removes a note
+  {"op": "removeNote", "note": …}
+  note (note id, required): The note
+setField: Sets a form value
+  {"op": "setField", "name": …}
+  name (field name, required): The full name of the field
+  value (text, optional): Its value. Without it, the field is empty
+movePage: Moves a page
+  {"op": "movePage", "page": …, "to": …}
+  page (page number, required): From 1, counted after the ops before it
+  to (page number, required): Its new place
+rotatePage: Turns a page
+  {"op": "rotatePage", "page": …, "degrees": …}
+  page (page number, required): From 1, counted after the ops before it
+  degrees (number, required): 90, 180 or 270
+removePage: Removes a page
+  {"op": "removePage", "page": …}
+  page (page number, required): From 1, counted after the ops before it
+redact: Removes what a page shows in these places, for good
+  {"op": "redact", "page": …, "rects": …}
+  page (page number, required): From 1, counted after the ops before it
+  rects (rectangles, required): Each one as left, bottom, right, top, in points

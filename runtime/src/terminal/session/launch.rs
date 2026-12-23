@@ -1,5 +1,7 @@
 //! How a shell starts: its folder, its environment and the actor that runs it.
 
+use kodosi_pty::Start;
+
 use super::*;
 
 /// All that a new session starts with.
@@ -85,24 +87,21 @@ impl LocalActor {
         } = chat;
         let look = *host_look.borrow();
         let (emulator, pty, reader) = tokio::task::spawn_blocking(move || -> Result<_> {
-            let cwd = directory
-                .to_str()
-                .ok_or_else(|| Error::Invalid("working directory must be UTF-8".to_owned()))?;
             let emulator = SessionTerminalHandle::spawn(size, screen, look)?;
             let variables = kodosi_variables(id, notes.as_deref(), chat_variables);
             let environment = variables
                 .iter()
                 .map(|(name, value)| (*name, value.as_str()))
                 .collect::<Vec<_>>();
-            let (pty, reader) = KodosiPty::spawn_program(
-                &program,
-                &arguments,
-                Some(cwd),
-                size.rows(),
-                size.cols(),
-                &environment,
-                prompt_marks.as_deref(),
-            )?;
+            let (pty, reader) = KodosiPty::spawn(Start {
+                program: &program,
+                arguments: &arguments,
+                directory: Some(&directory),
+                rows: size.rows(),
+                cols: size.cols(),
+                environment: &environment,
+                prompt_marks: prompt_marks.as_deref(),
+            })?;
             if let (Some(width), Some(height)) = cell.pty_pixels(size) {
                 pty.resize(size.rows(), size.cols(), Some(width), Some(height))?;
             }

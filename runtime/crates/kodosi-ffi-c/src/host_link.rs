@@ -7,7 +7,7 @@ use std::{
 };
 
 use kodosi_runtime::{
-    local_host::{self, TerminalFrame},
+    local_host::{self, FromHost, TerminalFrame},
     protocol::ClientKind,
     text::Text,
 };
@@ -237,7 +237,7 @@ async fn serve(
         let reading = async {
             loop {
                 match events.next().await {
-                    Ok(frame) => receive(frame, pending, state),
+                    Ok(said) => receive(said, pending, state),
                     Err(error) => {
                         tracing::warn!(%error, "the connection to the Kodosi host closed; reconnecting");
                         return;
@@ -280,7 +280,7 @@ async fn serve(
         }
         // Preserve the command order and drain intervening events until this host
         // accepts or refuses. A refusal leaves the same link and UI in place.
-        let stop = commands.stop_if_quiet(&mut events, |frame| receive(frame, pending, state));
+        let stop = commands.stop_if_quiet(&mut events, |said| receive(said, pending, state));
         match tokio::time::timeout_at(deadline, stop).await {
             Ok(Ok(())) => {
                 let _ = reply.send(true);
@@ -294,26 +294,15 @@ async fn serve(
     }
 }
 
-fn receive(mut frame: Value, pending: &Pending, state: &State) {
-    match frame.get("kind").and_then(Value::as_str) {
-        Some("event") => {
-            if let Some(event) = frame.get_mut("event") {
-                pending.deliver(state, event.take());
-            }
-        }
-        Some("rejected") => {
-            if let Some(request) = frame["requestId"].as_str()
-                && let Ok(message) = serde_json::from_value(frame["message"].clone())
-            {
-                pending.fail(state, request, message);
-            }
-        }
-        Some("resync") => {
+fn receive(said: FromHost, pending: &Pending, state: &State) {
+    match said {
+        FromHost::Event { event } => pending.deliver(state, event),
+        FromHost::Resync => {
             tracing::warn!(
                 "the app fell behind the host's events, so answers in between may come late"
             );
         }
-        _ => {}
+        FromHost::Stopping | FromHost::Rejected { .. } => {}
     }
 }
 
@@ -424,20 +413,15 @@ async fn read_frames<R: tokio::io::AsyncRead + Unpin>(
                 final_sequence,
             } => return (reason, final_sequence),
             TerminalFrame::Answer(answer) => state.control(token, answer),
-            TerminalFrame::InputAck {
-                accepted,
-                ended,
-                shown,
-                message,
-            } => {
+            TerminalFrame::InputAck(ack) => {
                 {
                     let mut waiting = lock(unacknowledged);
                     if let Some(size) = waiting.frames.pop_front() {
                         waiting.bytes -= size;
                     }
                 }
-                if !accepted && !ended && !shown {
-                    tracing::warn!(?message, "the terminal did not take the input");
+                if !ack.accepted && !ack.ended && !ack.shown {
+                    tracing::warn!(message = ?ack.message, "the terminal did not take the input");
                 }
             }
         }

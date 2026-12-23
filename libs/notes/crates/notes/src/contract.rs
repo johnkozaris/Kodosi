@@ -5,13 +5,13 @@ use ts_rs::TS;
 
 use crate::{
     body::Body,
-    book::{MOST_UNPACKED, PageEntry},
+    book::{File, List, MOST_UNPACKED},
     edit::{Changes, EditBase},
 };
 
 pub const MOST_FRAME_BYTES: usize = 256 * 1024;
 pub const MOST_EDIT_BYTES: usize = 2 * MOST_UNPACKED + 64 * 1024;
-pub const MOST_EDIT_PARTS: u16 = 96;
+pub const MOST_EDIT_PARTS: u16 = 128;
 pub(crate) const MOST_VIEW_PART_BYTES: usize = 1024 * 1024;
 pub(crate) const MOST_VIEW_PARTS: usize = 256;
 pub const MOST_FILE_BYTES: usize = 22 * 1024;
@@ -72,6 +72,66 @@ pub enum Reach {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct SyncState {
+    pub reach: Reach,
+    pub unsent: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub oversized: Option<String>,
+}
+
+/// What a view did to a page, against a state of it that both know.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct Edit {
+    pub view: String,
+    pub leaf: String,
+    pub seq: u32,
+    pub epoch: String,
+    pub base: EditBase,
+    /// Leads from the base back to what the view had when it wrote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub restore: Option<Changes>,
+    pub change: Changes,
+    /// What is in the attachments that the change brings to the page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub bytes: Option<BTreeMap<String, String>>,
+}
+
+/// A piece of an edit that is longer than one frame. The pieces come in order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct EditPart {
+    pub view: String,
+    pub leaf: String,
+    pub seq: u32,
+    pub epoch: String,
+    pub index: u16,
+    pub total: u16,
+    pub part: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct Book {
+    pub to: String,
+    pub epoch: String,
+    pub rev: u32,
+    #[serde(flatten)]
+    pub list: List,
+    pub days: Vec<DayEntry>,
+    pub leaves: Vec<LeafState>,
+    /// The pages that are not among the leaves.
+    pub previews: BTreeMap<String, LeafSummary>,
+    /// The week of today, when all of its days are among the leaves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub week: Option<String>,
+    pub full: bool,
+    #[serde(flatten)]
+    pub sync: SyncState,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum ToNotes {
     Open {
@@ -83,54 +143,22 @@ pub enum ToNotes {
         monday: String,
     },
     GetLeaf {
-        view: String,
         leaf: String,
     },
-    Edit {
-        view: String,
-        leaf: String,
-        seq: u32,
-        epoch: String,
-        base: EditBase,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
-        restore: Option<Changes>,
-        change: Changes,
-    },
-    EditPart {
-        view: String,
-        leaf: String,
-        seq: u32,
-        epoch: String,
-        index: u16,
-        total: u16,
-        part: String,
-    },
+    Edit(Edit),
+    EditPart(EditPart),
     Pages {
         view: String,
         epoch: String,
         base: u32,
-        pages: Vec<PageEntry>,
-        #[serde(default)]
-        #[ts(optional)]
-        categories: Option<Vec<String>>,
-    },
-    PutFile {
-        view: String,
-        id: String,
-        name: String,
-        mime: String,
-        size: u64,
-        data: String,
+        #[serde(flatten)]
+        list: List,
     },
     GetFile {
         view: String,
         id: String,
     },
     Artwork(ArtworkRequest),
-    DropFile {
-        id: String,
-    },
     Search {
         view: String,
         query: String,
@@ -153,81 +181,49 @@ pub enum ToView {
         total: usize,
         part: String,
     },
-    Book {
-        to: String,
-        epoch: String,
-        rev: u32,
-        pages: Vec<PageEntry>,
-        categories: Vec<String>,
-        days: Vec<DayEntry>,
-        leaves: Vec<LeafState>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
-        previews: Option<BTreeMap<String, LeafSummary>>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
-        week: Option<String>,
-        full: bool,
-        reach: Reach,
-        unsent: bool,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
-        oversized: Option<String>,
-    },
+    Book(Book),
     Week {
         to: String,
         monday: String,
         leaves: Vec<LeafState>,
         deferred: Vec<String>,
     },
-    Leaf {
-        leaf: String,
-        rev: u32,
-        body: Body,
-    },
+    Leaf(LeafState),
     Saved {
         to: String,
         epoch: String,
         leaf: String,
         seq: u32,
         rev: u32,
+        /// The page, when it is not what the view sent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         body: Option<Body>,
+        /// An attachment came back without its bytes, so it was left out.
+        #[serde(default)]
+        lost: bool,
     },
-    Rebase {
+    /// The edit changed nothing: there is no room for it, or its base is not known any more.
+    Refused {
         to: String,
+        epoch: String,
         leaf: String,
         seq: u32,
-        epoch: String,
+        full: bool,
         rev: u32,
         body: Body,
+        /// The last edit of this view that is in the page.
         seen: u32,
-    },
-    Full {
-        to: String,
-        leaf: String,
-        seq: u32,
-        epoch: String,
-        seen: u32,
-        rev: u32,
-        body: Body,
-    },
-    MissingFiles {
-        ids: Vec<String>,
-        to: String,
-        leaf: String,
-        seq: u32,
-        epoch: String,
-        seen: u32,
-        rev: u32,
-        body: Body,
     },
     Pages {
         epoch: String,
         rev: u32,
-        pages: Vec<PageEntry>,
-        categories: Vec<String>,
+        /// The view whose list this answers.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        by: Option<String>,
+        #[serde(flatten)]
+        list: List,
     },
     Days {
         days: Vec<DayEntry>,
@@ -235,15 +231,8 @@ pub enum ToView {
     File {
         to: String,
         id: String,
-        name: String,
-        mime: String,
-        size: u64,
-        data: String,
-    },
-    FileSaved {
-        to: String,
-        id: String,
-        ok: bool,
+        #[serde(flatten)]
+        file: File,
     },
     Gallery {
         to: String,
@@ -266,13 +255,7 @@ pub enum ToView {
     Room {
         full: bool,
     },
-    Sync {
-        reach: Reach,
-        unsent: bool,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
-        oversized: Option<String>,
-    },
+    Sync(SyncState),
 }
 
 #[cfg(test)]
@@ -318,7 +301,7 @@ mod tests {
         std::fs::write(
             fresh.join("limits.ts"),
             format!(
-                "// This file was generated from libs/notes/crates/notes/src/contract.rs. Do not edit this file manually.\n\nexport const MOST_CATEGORY_CHARS = {MOST_CATEGORY_CHARS};\nexport const MOST_EDIT_BYTES = {MOST_EDIT_BYTES};\nexport const MOST_EDIT_PARTS = {MOST_EDIT_PARTS};\nexport const MOST_FILE_BYTES = {MOST_FILE_BYTES};\nexport const MOST_FRAME_BYTES = {MOST_FRAME_BYTES};\nexport const MOST_NAME_CHARS = {MOST_NAME_CHARS};\nexport const MOST_PAGES = {MOST_PAGES};\nexport const MOST_VIEW_PART_BYTES = {MOST_VIEW_PART_BYTES};\nexport const MOST_VIEW_PARTS = {MOST_VIEW_PARTS};\n"
+                "// This file was generated from libs/notes/crates/notes/src/contract.rs. Do not edit this file manually.\n\nexport const MOST_CATEGORY_CHARS = {MOST_CATEGORY_CHARS};\nexport const MOST_EDIT_PARTS = {MOST_EDIT_PARTS};\nexport const MOST_FILE_BYTES = {MOST_FILE_BYTES};\nexport const MOST_FRAME_BYTES = {MOST_FRAME_BYTES};\nexport const MOST_NAME_CHARS = {MOST_NAME_CHARS};\nexport const MOST_PAGES = {MOST_PAGES};\n"
             ),
         )
         .unwrap();

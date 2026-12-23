@@ -1,6 +1,6 @@
 #pragma once
 
-#include "terminal/TerminalSettings.hpp"
+#include "terminal/TerminalStyle.hpp"
 
 #include <QColor>
 #include <QImage>
@@ -20,7 +20,6 @@ struct TerminalCell {
     QColor background;
     bool bold = false;
     bool italic = false;
-    bool invisible = false;
     bool strikethrough = false;
     bool overline = false;
     bool selected = false;
@@ -57,23 +56,15 @@ struct TerminalImagePlacement {
     }
 };
 
-struct TerminalScrollState {
-    std::uint64_t totalRows = 0;
-    std::uint64_t viewportOffset = 0;
-    std::uint64_t viewportRows = 0;
-};
-
 struct TerminalFrame {
     std::uint16_t columns = 0;
     std::uint16_t rows = 0;
-    std::uint64_t nextSequence = 0;
     std::uint64_t viewportRevision = 0;
     std::uint64_t displayRevision = 0;
     QColor foreground;
     QColor background;
     QColor cursorColor;
     TerminalCursor cursor;
-    TerminalScrollState scroll;
     QVector<TerminalCell> cells;
     QVector<bool> wrappedRows;
     QVector<TerminalImagePlacement> images;
@@ -82,15 +73,10 @@ struct TerminalFrame {
     bool mouseShiftCapture = false;
     std::optional<Qt::CursorShape> programPointer;
 
-    [[nodiscard]] const TerminalCell* cell(
-        const std::uint16_t column,
-        const std::uint16_t row) const noexcept
+    [[nodiscard]] const TerminalCell* cell(std::uint16_t column, std::uint16_t row) const noexcept
     {
-        if (column >= columns || row >= rows) {
-            return nullptr;
-        }
         const auto index = static_cast<qsizetype>(row) * columns + column;
-        return index < cells.size() ? &cells[index] : nullptr;
+        return column < columns && index < cells.size() ? &cells[index] : nullptr;
     }
 };
 

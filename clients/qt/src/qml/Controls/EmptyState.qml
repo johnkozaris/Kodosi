@@ -24,23 +24,19 @@ ColumnLayout {
         spacing: 5
 
         PlainLabel {
-            Layout.fillWidth: true
             text: root.title
             font.pixelSize: KodosiTheme.fontHeadline
             font.weight: Font.DemiBold
             horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.WordWrap
+            wraps: true
         }
-        PlainLabel {
-            Layout.fillWidth: true
+        Footnote {
             Layout.maximumWidth: 340
             Layout.alignment: Qt.AlignHCenter
             visible: root.message.length > 0
             text: root.message
-            color: KodosiTheme.inkMuted
-            font.pixelSize: KodosiTheme.fontFootnote
             horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.WordWrap
+            wraps: true
         }
     }
     RowLayout {

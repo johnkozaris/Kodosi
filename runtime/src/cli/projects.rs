@@ -650,7 +650,9 @@ async fn content(cli: &mut Cli, project: &str, before: Option<u64>) -> Result<Sn
 /// What came back, with the content of the project as it is now.
 async fn call(cli: &mut Cli, project: &str, action: Action) -> Result<Value> {
     let command = json!({"type":"project.act","projectId":project,"action":action});
-    let result = cli.request(command).await?;
+    let done = command["action"]["type"].clone();
+    let mut result = cli.request(command).await?;
+    result["action"] = done;
     let known = || &cli.context.latest(project)["content"];
     let content = result.get("content").unwrap_or_else(known);
     Ok(json!({"content":content,"issues":result["issues"],"result":result}))

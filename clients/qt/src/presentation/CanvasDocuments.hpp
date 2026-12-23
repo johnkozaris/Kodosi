@@ -8,6 +8,7 @@
 #include <QObject>
 #include <QString>
 
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -35,19 +36,17 @@ class CanvasDocuments final : public QObject {
 
 public:
     CanvasDocuments(
-        CommandDispatcher& commands, VideoWatcher& videos, SessionCatalogModel& sessions, QObject* parent = nullptr);
+        CommandSink& commands, VideoWatcher& videos, SessionCatalogModel& sessions, QObject* parent = nullptr);
     ~CanvasDocuments() override;
 
     Q_INVOKABLE [[nodiscard]] QString open(const QString& sessionId, const QString& key);
     [[nodiscard]] QString openChat(const QString& sessionId);
     [[nodiscard]] QString openVideo(const QString& sessionId, const QString& key, std::shared_ptr<VideoSink> sink);
-    [[nodiscard]] CommandDispatcher& commands() const { return m_commands; }
     Q_INVOKABLE bool send(const QString& pipe, const QString& frame);
     [[nodiscard]] QString connection(const QString& pipe) const;
     void sendVideo(const QString& pipe, const QByteArray& bytes, bool motion);
     Q_INVOKABLE void close(const QString& pipe);
     void renew(const QString& pipe);
-    void apply(const QJsonObject& event);
     void renewPipes();
     void closeAll();
 
@@ -69,19 +68,21 @@ private:
         QString connection;
     };
 
+    using Pipes = QHash<QString, Pipe>;
+
     QString openPipe(const QString& sessionId, const QString& key, std::shared_ptr<VideoSink> video);
-    bool command(const QString& type, QJsonObject fields, const QString& requestId = {});
-    void registerPipe(const QString& pipe, Pipe& open, const QString& id);
+    /// Opens a connection for the pipe. What an earlier one still says goes to nobody.
+    void connectPipe(const QString& pipe, const QString& connection);
+    void disconnectPipe(Pipe& open);
+    void hear(QLatin1StringView type, std::function<void(const QString& pipe, Pipe& open, const QJsonObject& event)> heard);
     bool transmit(const QString& pipe, const QString& frame, bool motion);
     void unwatch(Pipe& open);
     void remove(const QString& pipe);
     void observe();
 
-    CommandDispatcher& m_commands;
+    CommandSink& m_commands;
     VideoWatcher& m_videos;
     SessionCatalogModel& m_sessions;
-    QHash<QString, Pipe> m_pipes;
-    QHash<QString, QString> m_handles;
-    QHash<QString, QString> m_opening;
+    Pipes m_pipes;
 };
 }

@@ -10,6 +10,8 @@
 #include <winrt/Windows.ApplicationModel.h>
 #include <winrt/Windows.Data.Xml.Dom.h>
 
+using namespace Qt::StringLiterals;
+
 namespace {
 
 QString bundle(const std::wstring_view name, const std::wstring_view publisher, const std::wstring_view version)
@@ -38,7 +40,7 @@ private slots:
 void PackageUpdateTest::stagesOnlyANewerBundleOfThisPackage()
 {
     QCOMPARE(bundle(L"com.kodosi.Kodosi", L"CN=Kodosi", L"0.3.0.0"),
-        QStringLiteral("https://github.com/johnkozaris/Kodosi/releases/download/v0.3.0/Kodosi-0.3.0.msixbundle"));
+        u"https://github.com/johnkozaris/Kodosi/releases/download/v0.3.0/Kodosi-0.3.0.msixbundle"_s);
     QCOMPARE(bundle(L"com.kodosi.Kodosi", L"CN=Kodosi", L"0.2.0.0"), QString());
     QCOMPARE(bundle(L"com.example.Kodosi", L"CN=Kodosi", L"0.3.0.0"), QString());
     QCOMPARE(bundle(L"com.kodosi.Kodosi", L"CN=Kodosi, O=Example", L"0.3.0.0"), QString());

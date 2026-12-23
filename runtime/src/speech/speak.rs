@@ -1,3 +1,5 @@
+//! Text that the speech service reads aloud, played as its sound arrives.
+
 use std::{borrow::Cow, time::Duration};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};

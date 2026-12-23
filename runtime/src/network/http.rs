@@ -6,11 +6,10 @@ use reqwest::{Client, Method, RequestBuilder, Url};
 use serde::de::{DeserializeOwned, IgnoredAny};
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
-use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use super::{Error, Result, crypto, invalid};
+use super::{Error, Identity, Result, backend_client::Account, crypto, invalid};
 use crate::identity::{
     keys::DeviceKeys,
     oidc::{read_bounded, validate_url},
@@ -35,21 +34,27 @@ struct DeviceSession {
 #[derive(Clone)]
 pub(crate) struct Credentials {
     pub(crate) http: Arc<Http>,
+    pub(crate) account: Arc<Account>,
     pub(crate) user_id: String,
     pub(crate) display_name: String,
     pub(crate) token: Zeroizing<String>,
     pub(crate) keys: Arc<DeviceKeys>,
     pub(crate) enrolled: bool,
     pub(crate) notice: Option<Text>,
-    pub(crate) generation: u64,
-    pub(crate) cancel: CancellationToken,
 }
 
 /// Who asks the server.
 #[derive(Clone, Copy)]
 pub(crate) struct Asker<'a> {
     credentials: &'a Credentials,
-    device: bool,
+    role: Role,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Role {
+    Person,
+    Device,
+    Leaving,
 }
 
 impl Http {
@@ -163,17 +168,36 @@ impl Http {
 impl Credentials {
     /// This approved device. Its requests carry its own session and end with the sign-in.
     pub(crate) const fn device(&self) -> Asker<'_> {
-        Asker {
-            credentials: self,
-            device: true,
-        }
+        self.asks_as(Role::Device)
     }
 
     /// The person, also before this device is approved.
     pub(crate) const fn person(&self) -> Asker<'_> {
+        self.asks_as(Role::Person)
+    }
+
+    /// This device, which takes back what it gave the server after its person signed out.
+    pub(crate) const fn leaving(&self) -> Asker<'_> {
+        self.asks_as(Role::Leaving)
+    }
+
+    const fn asks_as(&self, role: Role) -> Asker<'_> {
         Asker {
             credentials: self,
-            device: false,
+            role,
+        }
+    }
+
+    pub(crate) fn check(&self) -> Result<()> {
+        self.account.check()
+    }
+
+    pub(crate) fn identity(&self) -> Identity {
+        Identity {
+            user_id: self.user_id.clone(),
+            device_id: self.keys.device_id.clone(),
+            display_name: self.display_name.clone(),
+            enrolled: self.enrolled,
         }
     }
 
@@ -279,7 +303,7 @@ impl<'a> Asker<'a> {
     fn answer(self, request: RequestBuilder) -> BoxFuture<'a, Result<Option<(Vec<u8>, String)>>> {
         Box::pin(async move {
             let answering = async {
-                if self.device && !self.credentials.enrolled {
+                if self.role != Role::Person && !self.credentials.enrolled {
                     return Err(Error::EnrollmentRequired);
                 }
                 let response = self.send(request).await?;
@@ -294,10 +318,10 @@ impl<'a> Asker<'a> {
                     .to_owned();
                 Ok(Some((read(response).await?, tag)))
             };
-            if !self.device {
+            if self.role != Role::Device {
                 return answering.await;
             }
-            let lifetime = &self.credentials.cancel;
+            let lifetime = &self.credentials.account.lifetime;
             lifetime
                 .run_until_cancelled(answering)
                 .await
@@ -310,7 +334,7 @@ impl<'a> Asker<'a> {
         let credentials = self.credentials;
         credentials.http.compatible().await?;
         let request = request.bearer_auth(credentials.token.as_str());
-        if !self.device {
+        if self.role == Role::Person {
             return Ok(request.send().await?);
         }
         let in_session = |request: RequestBuilder, session: &str| {

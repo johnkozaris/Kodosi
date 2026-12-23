@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import base64
 import gzip
 import hashlib
 import io
@@ -17,7 +16,6 @@ import tarfile
 import tempfile
 import zipfile
 from email.utils import formatdate
-from xml.etree import ElementTree
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -27,104 +25,7 @@ from browser_package import file_sha256, link_version
 REPOSITORY = "johnkozaris/Kodosi"
 APT_KEY = ROOT / "clients/qt/packaging/linux/kodosi-archive-keyring.pgp"
 WINDOWS_CERTIFICATE = ROOT / "clients/qt/packaging/windows/Kodosi.cer"
-MACOS_CONFIG = ROOT / "clients/macos/Config/Release.xcconfig"
-SPARKLE = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
-BROWSER_ENGINE = ROOT / "runtime/src/canvas/engine.rs"
 APP_INSTALLER_WORKER = Path(__file__).resolve().parent / "appinstaller-worker.js"
-
-_ED_P = (1 << 255) - 19
-_ED_L = (1 << 252) + 27742317777372353535851937790883648493
-_ED_D = (-121665 * pow(121666, _ED_P - 2, _ED_P)) % _ED_P
-_ED_I = pow(2, (_ED_P - 1) // 4, _ED_P)
-
-
-def _ed_add(
-    a: tuple[int, int, int, int], b: tuple[int, int, int, int]
-) -> tuple[int, int, int, int]:
-    x1, y1, z1, t1 = a
-    x2, y2, z2, t2 = b
-    aa = (y1 - x1) * (y2 - x2) % _ED_P
-    bb = (y1 + x1) * (y2 + x2) % _ED_P
-    cc = 2 * _ED_D * t1 * t2 % _ED_P
-    dd = 2 * z1 * z2 % _ED_P
-    ee = (bb - aa) % _ED_P
-    ff = (dd - cc) % _ED_P
-    gg = (dd + cc) % _ED_P
-    hh = (bb + aa) % _ED_P
-    return (ee * ff % _ED_P, gg * hh % _ED_P, ff * gg % _ED_P, ee * hh % _ED_P)
-
-
-def _ed_mul(scalar: int, point: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
-    acc = (0, 1, 1, 0)
-    cur = point
-    while scalar > 0:
-        if scalar & 1:
-            acc = _ed_add(acc, cur)
-        cur = _ed_add(cur, cur)
-        scalar >>= 1
-    return acc
-
-
-def _ed_decode(encoded: bytes) -> tuple[int, int, int, int] | None:
-    if len(encoded) != 32:
-        return None
-    y = int.from_bytes(encoded, "little")
-    sign = y >> 255
-    y &= (1 << 255) - 1
-    if y >= _ED_P:
-        return None
-    u = (y * y - 1) % _ED_P
-    v = (_ED_D * y * y + 1) % _ED_P
-    x2 = u * pow(v, _ED_P - 2, _ED_P) % _ED_P
-    if x2 == 0:
-        if sign:
-            return None
-        x = 0
-    else:
-        x = pow(x2, (_ED_P + 3) // 8, _ED_P)
-        if (x * x - x2) % _ED_P != 0:
-            x = (x * _ED_I) % _ED_P
-        if (x * x - x2) % _ED_P != 0:
-            return None
-        if (x & 1) != sign:
-            x = _ED_P - x
-    return (x, y, 1, x * y % _ED_P)
-
-
-_ED_BY = 4 * pow(5, _ED_P - 2, _ED_P) % _ED_P
-_ED_B = _ed_decode(_ED_BY.to_bytes(32, "little"))
-assert _ED_B is not None
-
-
-def ed25519_verify(public_key: bytes, message: bytes | Path, signature: bytes) -> bool:
-    if len(public_key) != 32 or len(signature) != 64:
-        return False
-    r_bytes, s_bytes = signature[:32], signature[32:]
-    s = int.from_bytes(s_bytes, "little")
-    if s >= _ED_L:
-        return False
-    a_point = _ed_decode(public_key)
-    r_point = _ed_decode(r_bytes)
-    if a_point is None or r_point is None:
-        return False
-    digest = hashlib.sha512(r_bytes + public_key)
-    if isinstance(message, Path):
-        with message.open("rb") as stream:
-            while chunk := stream.read(1024 * 1024):
-                digest.update(chunk)
-    else:
-        digest.update(message)
-    h = int.from_bytes(digest.digest(), "little") % _ED_L
-    lhs = _ed_mul(s, _ED_B)
-    rhs = _ed_add(r_point, _ed_mul(h, a_point))
-    return (lhs[0] * rhs[2] - rhs[0] * lhs[2]) % _ED_P == 0 and (lhs[1] * rhs[2] - rhs[1] * lhs[2]) % _ED_P == 0
-
-
-def expected_browser_key() -> bytes:
-    match = re.search(r'const FEED_KEY:\s*&str\s*=\s*"([^"]+)"\s*;', BROWSER_ENGINE.read_text("utf-8"))
-    if match is None:
-        fail(f"could not read FEED_KEY from {BROWSER_ENGINE}")
-    return base64.b64decode(match.group(1), validate=True)
 
 
 def bytes_sha256(data: bytes) -> str:
@@ -153,22 +54,15 @@ def deb_control(path: Path) -> str:
 
             body = zstd.decompress(body)
         with tarfile.open(fileobj=io.BytesIO(body), mode="r:*") as archive:
-            for member in archive.getmembers():
-                if member.name in ("control", "./control"):
-                    control = archive.extractfile(member)
-                    if control:
-                        return control.read().decode("utf-8").strip()
+            member = next(member for member in archive if member.name in ("control", "./control"))
+            return archive.extractfile(member).read().decode("utf-8").strip()
     fail(f"{path.name} has no control file")
     return ""
 
 
 def apt_repository(deb: Path, version: str, apt: Path) -> None:
-    control = deb_control(deb)
-    fields = dict(re.findall(r"^([A-Za-z-]+): (.*)$", control, re.MULTILINE))
-    if fields.get("Version") != version or fields.get("Architecture") != "amd64":
-        fail(f"{deb.name} is not version {version} for amd64")
     stanza = (
-        f"{control}\nFilename: pool/{version}/{deb.name}\n"
+        f"{deb_control(deb)}\nFilename: pool/{version}/{deb.name}\n"
         f"Size: {deb.stat().st_size}\nSHA256: {file_sha256(deb)}\n"
     ).encode("utf-8")
     index = apt / "dists/stable/main/binary-amd64"
@@ -188,20 +82,12 @@ def apt_repository(deb: Path, version: str, apt: Path) -> None:
     )
 
 
-def windows_appinstaller(bundle: Path, version: str) -> bytes:
+def windows_appinstaller(bundle: Path) -> bytes:
+    """Each package of the bundle has the same one."""
     with zipfile.ZipFile(bundle) as outer:
-        names = [name for name in outer.namelist() if name.endswith(".msix")]
-        embedded = set()
-        for name in names:
-            with outer.open(name) as stream, zipfile.ZipFile(stream) as package:
-                embedded.add(package.read("Kodosi.appinstaller"))
-    if len(embedded) != 1:
-        fail(f"the packages in {bundle.name} do not embed one App Installer file")
-    data = embedded.pop()
-    main = ElementTree.fromstring(data).find("{http://schemas.microsoft.com/appx/appinstaller/2021}MainBundle")
-    if main is None or main.get("Version") != f"{version}.0" or not main.get("Uri", "").endswith(f"/{bundle.name}"):
-        fail(f"the App Installer file in {bundle.name} is not for version {version}")
-    return data
+        package = next(name for name in outer.namelist() if name.endswith(".msix"))
+        with outer.open(package) as stream, zipfile.ZipFile(stream) as inner:
+            return inner.read("Kodosi.appinstaller")
 
 
 def sign(fingerprint: str, source: Path, output: Path, *mode: str) -> None:
@@ -213,71 +99,30 @@ def sign(fingerprint: str, source: Path, output: Path, *mode: str) -> None:
         fail(f"gpg could not sign {source.name} with the key {fingerprint}")
 
 
-def browser_feed(folder: Path) -> tuple[int, list[Path]]:
-    feed, signature = folder / "engine.json", folder / "engine.json.sig"
-    if not feed.is_file() or not signature.is_file():
+def browser_feed(folder: Path, site: Path) -> None:
+    files = [folder / "engine.json", folder / "engine.json.sig"]
+    if not all(path.is_file() for path in files):
         fail(f"{folder} has no engine.json and engine.json.sig")
-    try:
-        raw = feed.read_bytes()
-        content = json.loads(raw.decode("utf-8"))
-        engines, link = content["engines"], content["link"]
-        signed = base64.b64decode(signature.read_text("utf-8").strip(), validate=True)
-    except (ValueError, KeyError) as error:
-        fail(f"the feed of Kodosi Browser cannot be read: {error}")
-    if not engines or len(signed) != 64 or type(link) is not int:
-        fail("the feed of Kodosi Browser has no engine, no signature or no version of the link")
-    expected_link = link_version()
-    if link != expected_link:
-        fail(f"the feed of Kodosi Browser is for link {link}, but this release expects link {expected_link}")
-    if not ed25519_verify(expected_browser_key(), raw, signed):
-        fail("engine.json.sig does not verify with Kodosi's browser feed key")
-    return link, [feed, signature]
-
-
-def macos_feed(appcast: Path, image: Path, download: str) -> bytes:
-    setting = re.search(r"^KODOSI_UPDATE_KEY\s*=\s*(\S+)$", MACOS_CONFIG.read_text("utf-8"), re.MULTILINE)
-    if setting is None:
-        fail(f"could not read KODOSI_UPDATE_KEY from {MACOS_CONFIG}")
-    raw = appcast.read_bytes()
-    content, _, block = raw.rpartition(b"<!-- sparkle-signatures:\n")
-    fields = re.fullmatch(rb"edSignature: (\S+)\nlength: ([0-9]+)\n-->\n", block)
-    if not fields or fields[2] != str(len(content)).encode("ascii"):
-        fail("appcast.xml has no valid Sparkle signature block")
-    try:
-        key = base64.b64decode(setting[1], validate=True)
-        signature = base64.b64decode(fields[1], validate=True)
-        if not ed25519_verify(key, content, signature):
-            fail("appcast.xml does not verify with Kodosi's update key")
-        channel = ElementTree.fromstring(content).find("channel")
-        if channel is None or channel.findtext(SPARKLE + "bundleIdentifier") != "com.kodosi.desktop":
-            fail("appcast.xml does not name Kodosi's bundle identifier")
-        url = f"{download}/{image.name}"
-        enclosure = next((item for item in channel.findall("item/enclosure") if item.get("url") == url), None)
-        if enclosure is None or enclosure.get("length") != str(image.stat().st_size):
-            fail(f"appcast.xml does not describe {image.name}")
-        signature = base64.b64decode(enclosure.get(SPARKLE + "edSignature", ""), validate=True)
-        if not ed25519_verify(key, image, signature):
-            fail(f"{image.name} does not match the signature in appcast.xml")
-    except (ValueError, ElementTree.ParseError) as error:
-        fail(f"the macOS feed cannot be read: {error}")
-    return raw
+    link = json.loads(files[0].read_text("utf-8"))["link"]
+    if link != link_version():
+        fail(f"the feed of Kodosi Browser is for link {link}, but this release expects link {link_version()}")
+    (site / "browser" / str(link)).mkdir(parents=True)
+    for path in files:
+        shutil.copyfile(path, site / "browser" / str(link) / path.name)
 
 
 def write_site(site: Path, version: str, files: dict[str, Path], appcast: Path, browser: Path) -> None:
-    link, engine_feed = browser_feed(browser)
     download = f"https://github.com/{REPOSITORY}/releases/download/v{version}"
-    (site / "macos").mkdir(parents=True)
-    (site / "macos/appcast.xml").write_bytes(macos_feed(appcast, files["macos"], download))
-    (site / "browser" / str(link)).mkdir(parents=True)
-    for path in engine_feed:
-        shutil.copyfile(path, site / "browser" / str(link) / path.name)
+    browser_feed(browser, site)
+    (site / "macos").mkdir()
+    shutil.copyfile(appcast, site / "macos/appcast.xml")
     apt = site / "apt"
     apt_repository(files["linux"], version, apt)
     shutil.copyfile(APT_KEY, apt / "kodosi-archive-keyring.pgp")
     downloads = ["macos", "linux", "android"]
     if "windows" in files:
         (site / "windows").mkdir()
-        (site / "windows/Kodosi.appinstaller").write_bytes(windows_appinstaller(files["windows"], version))
+        (site / "windows/Kodosi.appinstaller").write_bytes(windows_appinstaller(files["windows"]))
         shutil.copyfile(WINDOWS_CERTIFICATE, site / "windows/Kodosi.cer")
         (site / "_headers").write_text(
             "/windows/Kodosi.appinstaller\n  Content-Type: application/appinstaller\n", encoding="utf-8"

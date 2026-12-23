@@ -1,4 +1,4 @@
-import { button, hint } from "./dom";
+import { button, hint, make } from "./dom";
 
 interface InlineHooks {
   onLink(url: string): void;
@@ -6,6 +6,13 @@ interface InlineHooks {
 
 const TOKEN =
   /(\*\*[^*\n]+?\*\*|~~[^~\n]+?~~|`[^`\n]+`|\*[^*\n]+?\*|\[[^\]]+\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s<>()]+)/g;
+
+const MARKS = [
+  ["**", "strong", ""],
+  ["~~", "del", ""],
+  ["`", "code", "md-code"],
+  ["*", "em", ""],
+] as const;
 
 export function appendHighlighted(parent: Node, text: string, query: string): void {
   if (!query) {
@@ -42,23 +49,12 @@ export function renderInline(text: string, hooks: InlineHooks, query = ""): Docu
     const start = match.index ?? 0;
     const raw = match[0];
     if (start > last) appendHighlighted(frag, text.slice(last, start), query);
-    if (raw.startsWith("**") && raw.endsWith("**") && raw.length > 4) {
-      const strong = document.createElement("strong");
-      appendHighlighted(strong, raw.slice(2, -2), query);
-      frag.appendChild(strong);
-    } else if (raw.startsWith("~~") && raw.endsWith("~~") && raw.length > 4) {
-      const del = document.createElement("del");
-      appendHighlighted(del, raw.slice(2, -2), query);
-      frag.appendChild(del);
-    } else if (raw.startsWith("`") && raw.endsWith("`") && raw.length > 2) {
-      const code = document.createElement("code");
-      code.className = "md-code";
-      appendHighlighted(code, raw.slice(1, -1), query);
-      frag.appendChild(code);
-    } else if (raw.startsWith("*") && raw.endsWith("*") && raw.length > 2) {
-      const em = document.createElement("em");
-      appendHighlighted(em, raw.slice(1, -1), query);
-      frag.appendChild(em);
+    const marked = MARKS.find(([mark]) => raw.startsWith(mark));
+    if (marked) {
+      const [mark, tag, className] = marked;
+      const run = make(tag, className);
+      appendHighlighted(run, raw.slice(mark.length, -mark.length), query);
+      frag.appendChild(run);
     } else {
       const splitAt = raw.startsWith("[") ? raw.indexOf("](") : -1;
       const label = splitAt < 0 ? raw : raw.slice(1, splitAt);

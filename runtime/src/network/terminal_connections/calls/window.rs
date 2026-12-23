@@ -43,11 +43,9 @@ impl BackendClient {
             sender: incoming,
             receiver: outgoing,
         };
-        let shutdown = self.inner.shutdown.clone();
         tokio::spawn(async move {
             tokio::select! {
-                () = shutdown.cancelled() => (),
-                () = credentials.cancel.cancelled() => (),
+                () = credentials.account.lifetime.cancelled() => (),
                 () = end.cancelled() => (),
                 _ = carry(&mut channel, pipe, ends) => (),
             }
@@ -84,7 +82,7 @@ pub(super) async fn accept(
         loop {
             trust.tick().await;
             match network
-                .fetch_identity_with(credentials, &credentials.user_id)
+                .fetch_identity(credentials, &credentials.user_id)
                 .await
             {
                 Ok(identity)
@@ -98,7 +96,7 @@ pub(super) async fn accept(
         }
     };
     tokio::select! {
-        () = credentials.cancel.cancelled() => Err(Error::Stale),
+        () = credentials.account.lifetime.cancelled() => Err(Error::Stale),
         () = lifetime.cancelled() => Ok(()),
         () = verify => Ok(()),
         result = carry(channel, pipe, ends) => result,

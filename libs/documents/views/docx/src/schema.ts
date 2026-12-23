@@ -1,28 +1,10 @@
 import { cssColor, cssString } from "@documents/client";
-import { type Extensions, Mark, Node } from "@tiptap/core";
+import { type Kept, pasted, schemaOf, shown, tagged } from "@documents/text";
+import type { DOMOutputSpec, MarkSpec, NodeSpec, Node as ProseNode } from "prosemirror-model";
+import file from "../../../crates/docx/schema.json";
 import { MOST_SPAN } from "./generated/writable";
 import { cssAlign } from "./styles";
 
-const attribute = (empty: unknown = null) => ({
-  default: empty,
-  rendered: false,
-  parseHTML: () => null,
-});
-
-const pieceAttribute = () => ({
-  default: null,
-  rendered: false,
-  parseHTML: (element: HTMLElement) => element.getAttribute("data-raw"),
-});
-
-const shownText = () => ({
-  default: "",
-  rendered: false,
-  parseHTML: (element: HTMLElement) => element.textContent ?? "",
-});
-
-const WHOLE = /^\d+$/;
-const SIGNED = /^-?\d+$/;
 const ALIGNS = new Set([
   "left",
   "start",
@@ -37,10 +19,8 @@ const ALIGNS = new Set([
   "thaiDistribute",
   "numTab",
 ]);
-
 const SINGLE_LINE = 1.2;
-
-const HIGHLIGHTS: Record<string, string> = {
+const HIGHLIGHTS: Readonly<Record<string, string>> = {
   yellow: "#ffff00",
   green: "#00ff00",
   cyan: "#00ffff",
@@ -59,288 +39,154 @@ const HIGHLIGHTS: Record<string, string> = {
   white: "#ffffff",
 };
 
-const dataAttribute = (
-  name: string,
-  data: string,
-  allowed: (value: string) => boolean,
-  style?: (value: string) => string | null,
-) => ({
-  default: null,
-  parseHTML: (element: HTMLElement) => {
-    const value = element.getAttribute(data);
-    return value !== null && allowed(value) ? value : null;
-  },
-  renderHTML: (attrs: Record<string, unknown>) => {
-    const value = attrs[name];
-    if (!value) return {};
-    const css = style?.(String(value));
-    return css ? { [data]: value, style: css } : { [data]: value };
-  },
-});
+const whole = (value: string) => /^\d+$/.test(value);
+const signed = (value: string) => /^-?\d+$/.test(value);
 
-const changeAttribute = (name: "inserted" | "deleted") => ({
-  default: null,
-  parseHTML: () => null,
-  renderHTML: (attrs: Record<string, unknown>) => (attrs[name] ? { [`data-${name}`]: "" } : {}),
-});
+const PARAGRAPH: Kept = {
+  style: { data: "data-style", fits: Boolean },
+  align: {
+    data: "data-align",
+    fits: (value) => ALIGNS.has(value),
+    css: (value) => `text-align:${cssAlign(value)}`,
+  },
+  numId: { data: "data-list", fits: whole },
+  ilvl: { data: "data-level", fits: whole },
+  line: {
+    data: "data-line",
+    fits: signed,
+    css: (value) =>
+      Number(value) > 0 ? `line-height:${(Number(value) / 240) * SINGLE_LINE}` : undefined,
+  },
+  indent: {
+    data: "data-indent",
+    fits: signed,
+    css: (value) => `margin-left:${Number(value) / 20}pt`,
+  },
+};
 
-function pixels(element: HTMLElement, name: string): number | null {
-  const value = Number(element.getAttribute(name));
-  return Number.isFinite(value) && value > 0 ? value : null;
-}
+const RUN: Kept = {
+  color: {
+    data: "data-color",
+    fits: (value) => /^[\da-f]{6}$/i.test(value),
+    css: (value) => cssColor(value) && `color:${cssColor(value)}`,
+  },
+  size: { data: "data-size", fits: whole, css: (value) => `font-size:${Number(value) / 2}pt` },
+  font: { data: "data-font", fits: Boolean, css: (value) => `font-family:${cssString(value)}` },
+  highlight: {
+    data: "data-highlight",
+    fits: (value) => Object.hasOwn(HIGHLIGHTS, value),
+    css: (value) =>
+      Object.hasOwn(HIGHLIGHTS, value) ? `background:${HIGHLIGHTS[value]}` : undefined,
+  },
+};
 
 export function cellSpan(value: unknown): number {
   const span = Number(value);
   return Number.isInteger(span) && span > 0 ? Math.min(span, MOST_SPAN) : 1;
 }
 
-function columns(element: HTMLElement): number {
-  return cellSpan(element.getAttribute("colspan"));
+function pixels(element: HTMLElement, name: string): number | null {
+  const value = Number(element.getAttribute(name));
+  return Number.isFinite(value) && value > 0 ? value : null;
 }
 
-const nodes = [
-  Node.create({ name: "doc", topNode: true, content: "block+" }),
-  Node.create({
-    name: "paragraph",
-    group: "block",
-    content: "inline*",
-    addAttributes: () => ({
-      id: attribute(),
-      style: dataAttribute("style", "data-style", Boolean),
-      align: dataAttribute(
-        "align",
-        "data-align",
-        (value) => ALIGNS.has(value),
-        (value) => `text-align:${cssAlign(value)}`,
-      ),
-      numId: dataAttribute("numId", "data-list", (value) => WHOLE.test(value)),
-      ilvl: dataAttribute("ilvl", "data-level", (value) => WHOLE.test(value)),
-      line: dataAttribute(
-        "line",
-        "data-line",
-        (value) => SIGNED.test(value),
-        (value) => {
-          const lines = Number(value) / 240;
-          return lines > 0 ? `line-height:${lines * SINGLE_LINE}` : null;
-        },
-      ),
-      indent: dataAttribute(
-        "indent",
-        "data-indent",
-        (value) => SIGNED.test(value),
-        (value) => `margin-left:${Number(value) / 20}pt`,
-      ),
-      props: attribute(),
-      pageBreak: attribute(false),
-      inserted: changeAttribute("inserted"),
-      deleted: changeAttribute("deleted"),
-    }),
-    parseHTML: () => [{ tag: "p" }],
-    renderHTML: ({ HTMLAttributes }) => ["p", HTMLAttributes, 0],
-  }),
-  Node.create({
-    name: "table",
-    group: "block",
-    content: "tableRow+",
-    isolating: true,
-    addAttributes: () => ({ id: attribute(), props: attribute() }),
-    parseHTML: () => [{ tag: "table" }],
-    renderHTML: () => ["table", ["tbody", 0]],
-  }),
-  Node.create({
-    name: "tableRow",
-    content: "tableCell+",
-    addAttributes: () => ({ props: attribute() }),
-    parseHTML: () => [{ tag: "tr" }],
-    renderHTML: () => ["tr", 0],
-  }),
-  Node.create({
-    name: "tableCell",
-    content: "block+",
-    isolating: true,
-    addAttributes: () => ({
-      props: attribute(),
-      span: { default: 1, parseHTML: columns, renderHTML: (attrs) => ({ colspan: attrs.span }) },
-      merged: attribute(false),
-    }),
-    parseHTML: () => [{ tag: "td" }],
-    renderHTML: ({ HTMLAttributes }) => ["td", HTMLAttributes, 0],
-  }),
-  Node.create({
-    name: "opaque",
-    group: "block",
-    atom: true,
-    addAttributes: () => ({
-      id: attribute(),
-      raw: pieceAttribute(),
-      text: shownText(),
-    }),
-    parseHTML: () => [{ tag: "div[data-opaque]" }],
-    renderHTML: ({ node }) => [
-      "div",
-      { "data-opaque": "", "data-raw": node.attrs.raw },
-      node.attrs.text,
-    ],
-  }),
-  Node.create({ name: "text", group: "inline" }),
-  Node.create({
-    name: "hardBreak",
-    group: "inline",
-    inline: true,
-    parseHTML: () => [{ tag: "br" }],
-    renderHTML: () => ["br"],
-  }),
-  Node.create({
-    name: "pageBreak",
-    group: "inline",
-    inline: true,
-    selectable: false,
-    parseHTML: () => [{ tag: "span[data-page-break]:not([data-opaque])" }],
-    renderHTML: () => ["span", { "data-page-break": "" }],
-  }),
-  Node.create({
-    name: "tab",
-    group: "inline",
-    inline: true,
-    parseHTML: () => [{ tag: "span[data-tab]" }],
-    renderHTML: () => ["span", { "data-tab": "" }, "\t"],
-  }),
-  Node.create({
-    name: "image",
-    group: "inline",
-    inline: true,
-    atom: true,
-    addAttributes: () => ({
-      asset: { rendered: false, parseHTML: (element) => element.getAttribute("data-asset") },
-      width: { rendered: false, parseHTML: (element) => pixels(element, "width") },
-      height: { rendered: false, parseHTML: (element) => pixels(element, "height") },
-      raw: pieceAttribute(),
-    }),
-    parseHTML: () => [{ tag: "img[data-asset]" }],
-    renderHTML: ({ node }) => [
-      "img",
+/** What the editor does not understand: the page shows its words and names the piece of the file. */
+function piece(tag: string): NodeSpec {
+  return {
+    leafText: ({ attrs }) => attrs.text,
+    parseDOM: [
       {
-        "data-asset": node.attrs.asset,
-        "data-raw": node.attrs.raw,
-        width: node.attrs.width,
-        height: node.attrs.height,
+        tag: `${tag}[data-opaque]`,
+        getAttrs: (element) => ({ raw: element.dataset.raw ?? null, text: element.textContent }),
       },
     ],
-  }),
-  Node.create({
-    name: "inlineOpaque",
-    group: "inline",
-    inline: true,
-    atom: true,
-    addAttributes: () => ({
-      raw: pieceAttribute(),
-      text: shownText(),
-    }),
-    parseHTML: () => [{ tag: "span[data-opaque]" }],
-    renderHTML: ({ node }) => [
-      "span",
-      {
-        "data-opaque": "",
-        "data-raw": node.attrs.raw,
-        ...(node.attrs.text.includes("\f") ? { "data-page-break": "" } : {}),
-      },
-      node.attrs.text,
-    ],
-  }),
-];
-
-const marks = [
-  Mark.create({
-    name: "run",
-    excludes: "",
-    addAttributes: () => ({ props: { rendered: false } }),
-    renderHTML: () => ["span", 0],
-    parseHTML: () => [],
-  }),
-  Mark.create({
-    name: "bold",
-    parseHTML: () => [{ tag: "strong" }, { tag: "b" }],
-    renderHTML: () => ["strong", 0],
-  }),
-  Mark.create({
-    name: "italic",
-    parseHTML: () => [{ tag: "em" }, { tag: "i" }],
-    renderHTML: () => ["em", 0],
-  }),
-  Mark.create({
-    name: "underline",
-    parseHTML: () => [{ tag: "u" }],
-    renderHTML: () => ["u", 0],
-  }),
-  Mark.create({
-    name: "strike",
-    parseHTML: () => [{ tag: "s" }],
-    renderHTML: () => ["s", 0],
-  }),
-  Mark.create({
-    name: "superscript",
-    excludes: "subscript",
-    parseHTML: () => [{ tag: "sup" }],
-    renderHTML: () => ["sup", 0],
-  }),
-  Mark.create({
-    name: "subscript",
-    excludes: "superscript",
-    parseHTML: () => [{ tag: "sub" }],
-    renderHTML: () => ["sub", 0],
-  }),
-  Mark.create({
-    name: "textStyle",
-    addAttributes: () => ({
-      color: attribute(),
-      size: attribute(),
-      font: attribute(),
-      highlight: attribute(),
-    }),
-    parseHTML: () => [{ tag: "span[data-look]" }],
-    renderHTML: ({ mark }) => {
-      const { color, size, font, highlight } = mark.attrs;
-      const shown = cssColor(color);
-      const parts = [
-        shown ? `color:${shown}` : "",
-        size ? `font-size:${Number(size) / 2}pt` : "",
-        font ? `font-family:${cssString(String(font))}` : "",
-        highlight && HIGHLIGHTS[highlight] ? `background:${HIGHLIGHTS[highlight]}` : "",
-      ];
-      return ["span", { "data-look": "", style: parts.filter(Boolean).join(";") }, 0];
+    toDOM: ({ attrs }) => {
+      const breaks = tag === "span" && attrs.text.includes("\f") ? { "data-page-break": "" } : {};
+      return [tag, { "data-opaque": "", "data-raw": attrs.raw, ...breaks }, attrs.text];
     },
-  }),
-  Mark.create({
-    name: "link",
-    addAttributes: () => ({
-      href: { rendered: false, parseHTML: (element) => element.getAttribute("data-href") },
-      relation: attribute(),
-    }),
-    parseHTML: () => [{ tag: "a[data-link][data-href]" }],
-    renderHTML: ({ mark }) => [
-      "a",
-      { "data-link": "", "data-href": mark.attrs.href, title: mark.attrs.href },
-      0,
-    ],
-  }),
-  Mark.create({
-    name: "insertion",
-    addAttributes: () => ({
-      author: attribute(""),
-      date: attribute(""),
-    }),
-    parseHTML: () => [{ tag: "ins" }],
-    renderHTML: ({ mark }) => ["ins", { title: mark.attrs.author }, 0],
-  }),
-  Mark.create({
-    name: "deletion",
-    addAttributes: () => ({
-      author: attribute(""),
-      date: attribute(""),
-    }),
-    parseHTML: () => [{ tag: "del" }],
-    renderHTML: ({ mark }) => ["del", { title: mark.attrs.author }, 0],
-  }),
-];
+  };
+}
 
-export const extensions: Extensions = [...nodes, ...marks];
+export function picture({ attrs }: ProseNode): DOMOutputSpec {
+  const { asset, raw, width, height } = attrs;
+  return ["img", { "data-asset": asset, "data-raw": raw, width, height }];
+}
+
+function authored(tag: string): MarkSpec {
+  return { parseDOM: [{ tag }], toDOM: ({ attrs }) => [tag, { title: attrs.author }, 0] };
+}
+
+export const schema = schemaOf(
+  file,
+  {
+    paragraph: {
+      parseDOM: [{ tag: "p", getAttrs: (element) => pasted(element, PARAGRAPH) }],
+      toDOM: ({ attrs }) => {
+        const inserted = attrs.inserted ? { "data-inserted": "" } : {};
+        const deleted = attrs.deleted ? { "data-deleted": "" } : {};
+        return ["p", { ...shown(attrs, PARAGRAPH), ...inserted, ...deleted }, 0];
+      },
+    },
+    table: {
+      isolating: true,
+      parseDOM: [{ tag: "table" }],
+      toDOM: () => ["table", ["tbody", 0]],
+    },
+    tableRow: { parseDOM: [{ tag: "tr" }], toDOM: () => ["tr", 0] },
+    tableCell: {
+      isolating: true,
+      parseDOM: [
+        { tag: "td", getAttrs: (cell) => ({ span: cellSpan(cell.getAttribute("colspan")) }) },
+      ],
+      toDOM: ({ attrs }) => ["td", { colspan: attrs.span }, 0],
+    },
+    opaque: piece("div"),
+    hardBreak: { leafText: () => "\n", parseDOM: [{ tag: "br" }], toDOM: () => ["br"] },
+    pageBreak: {
+      selectable: false,
+      parseDOM: [{ tag: "span[data-page-break]:not([data-opaque])" }],
+      toDOM: () => ["span", { "data-page-break": "" }],
+    },
+    tab: {
+      leafText: () => "\t",
+      parseDOM: [{ tag: "span[data-tab]" }],
+      toDOM: () => ["span", { "data-tab": "" }, "\t"],
+    },
+    image: {
+      parseDOM: [
+        {
+          tag: "img[data-asset]",
+          getAttrs: (element) => ({
+            asset: element.dataset.asset,
+            width: pixels(element, "width"),
+            height: pixels(element, "height"),
+            raw: element.dataset.raw ?? null,
+          }),
+        },
+      ],
+      toDOM: picture,
+    },
+    inlineOpaque: piece("span"),
+  },
+  {
+    run: { toDOM: () => ["span", 0] },
+    bold: tagged("strong", "b"),
+    italic: tagged("em", "i"),
+    underline: tagged("u"),
+    strike: tagged("s"),
+    superscript: tagged("sup"),
+    subscript: tagged("sub"),
+    textStyle: {
+      parseDOM: [{ tag: "span[data-look]", getAttrs: (element) => pasted(element, RUN) }],
+      toDOM: ({ attrs }) => ["span", { "data-look": "", ...shown(attrs, RUN) }, 0],
+    },
+    link: {
+      parseDOM: [
+        { tag: "a[data-link][data-href]", getAttrs: (link) => ({ href: link.dataset.href }) },
+      ],
+      toDOM: ({ attrs: { href } }) => ["a", { "data-link": "", "data-href": href, title: href }, 0],
+    },
+    insertion: authored("ins"),
+    deletion: authored("del"),
+  },
+);

@@ -3,8 +3,6 @@ import QtQuick
 
 /// Offers names after an @ at the cursor of a text box, and puts the chosen one in.
 QtObject {
-    id: root
-
     required property TextEdit editor
     required property var targets
     property string selfId: ""

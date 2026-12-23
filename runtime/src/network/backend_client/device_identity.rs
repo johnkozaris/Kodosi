@@ -1,23 +1,32 @@
+use std::sync::MutexGuard;
+
 use super::*;
 #[cfg(feature = "host")]
 use crate::identity::pins::owner_key;
 use crate::identity::pins::{Anchor, Root, root_of};
 
 impl BackendClient {
-    pub(super) fn pinned(&self, user_id: &str) -> Result<bool> {
-        Ok(self
-            .inner
-            .pins
-            .lock()
+    /// The identities that this device trusts.
+    pub(super) fn pins(&self) -> Result<MutexGuard<'_, Pins>> {
+        self.inner.pins.lock().map_err(|_| Error::Closed)
+    }
+
+    /// Checking signatures takes long, so it runs away from the tasks that must not wait.
+    async fn check_with_pins<T: Send + 'static>(
+        &self,
+        check: impl FnOnce(&mut Pins) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
+        let network = self.clone();
+        tokio::task::spawn_blocking(move || check(&mut *network.pins()?))
+            .await
             .map_err(|_| Error::Closed)?
-            .contains(user_id))
     }
 
     pub(super) async fn bootstrap_identity(
         &self,
         credentials: &Credentials,
     ) -> Result<(IdentityBundle, Root)> {
-        if self.pinned(&credentials.user_id)? {
+        if self.pins()?.contains(&credentials.user_id) {
             return Err(Error::Trust(text!(
                 "The server has no trusted devices for this account, but this device knows some."
             )));
@@ -48,19 +57,7 @@ impl BackendClient {
             .person()
             .tell(Method::POST, "api/me/devices", body)
             .await?;
-        Ok((self.own_bundle(credentials).await?, root))
-    }
-
-    /// What the server says about this account's devices. Nothing is checked yet except whose they are.
-    pub(super) async fn own_bundle(&self, credentials: &Credentials) -> Result<IdentityBundle> {
-        let bundle: IdentityBundle = credentials.person().get("api/me/identity").await?;
-        self.check_credentials(credentials)?;
-        if bundle.user_id != credentials.user_id {
-            return Err(untrusted(
-                "The server sent the trusted devices of another account.",
-            ));
-        }
-        Ok(bundle)
+        Ok((credentials.bundle(&credentials.user_id).await?, root))
     }
 
     pub(super) async fn enroll_fresh(&self, credentials: &Credentials) -> Result<()> {
@@ -68,9 +65,7 @@ impl BackendClient {
         if let Err(error) = self.mark_relist(credentials) {
             tracing::warn!(%error, "this device did not note that it lists the friends again");
         }
-        let pins = Arc::clone(&self.inner.pins);
-        own_identity(pins, bundle, Some(root), identity::now_ms()).await?;
-        Ok(())
+        self.verify_bundle(&bundle, Some(root)).await.map(drop)
     }
 
     pub(super) async fn prove_possession(
@@ -94,15 +89,13 @@ impl BackendClient {
     }
 
     pub(super) async fn ensure_enrolled(&self) -> Result<()> {
+        let account = self.account();
         if self.settle_enrollment().await? {
             self.start_notifications().await?;
-        } else {
-            let notifications = self.inner.notifications.lock().await.take();
-            if let Some(cancel) = notifications {
-                cancel.cancel();
-            }
+        } else if let Some(notices) = account.state().notices.take() {
+            notices.cancel();
         }
-        self.inner.identity_settled.store(true, Ordering::Release);
+        account.state().settled = true;
         Ok(())
     }
 
@@ -140,7 +133,8 @@ impl BackendClient {
             }
             Err(error) => return Err(error),
         };
-        let (was_enrolled, enrolled) = self.update_credentials(&started, |current| {
+        let account = &started.account;
+        let (was_enrolled, enrolled) = self.update_credentials(account, |current| {
             let enrolled = verified
                 .as_ref()
                 .is_some_and(|verified| device_enrolled(verified, current));
@@ -149,12 +143,10 @@ impl BackendClient {
             (was_enrolled, enrolled)
         })?;
         if was_enrolled && !enrolled {
-            self.suspend_transports().await;
+            account.suspend_transports();
         } else if !was_enrolled && enrolled {
             #[cfg(feature = "host")]
-            for publication in self.inner.publications.lock().await.values() {
-                publication.refresh.notify_one();
-            }
+            account.review_access();
         }
         #[cfg(feature = "host")]
         self.name_owner(&started.user_id)?;
@@ -163,12 +155,7 @@ impl BackendClient {
 
     #[cfg(feature = "host")]
     fn name_owner(&self, user: &str) -> Result<()> {
-        let root = self
-            .inner
-            .pins
-            .lock()
-            .map_err(|_| Error::Closed)?
-            .root(user);
+        let root = self.pins()?.root(user);
         let key = root.map(|root| owner_key(&self.inner.config.issuer, user, &root));
         self.inner.owner.send_if_modified(|owner| {
             let changed = *owner != key;
@@ -182,7 +169,7 @@ impl BackendClient {
         &self,
         credentials: Credentials,
     ) -> Result<(Option<VerifiedIdentity>, bool)> {
-        let (bundle, created) = match self.own_bundle(&credentials).await {
+        let (bundle, created) = match credentials.bundle(&credentials.user_id).await {
             Ok(bundle) => (bundle, None),
             Err(Error::Backend { status: 404, .. }) => {
                 let (bundle, root) = self.bootstrap_identity(&credentials).await?;
@@ -192,24 +179,29 @@ impl BackendClient {
         };
         let now = identity::now_ms();
         let (credentials, replaced) = self.adopt_replaced_identity(credentials, &bundle).await?;
-        let pins = Arc::clone(&self.inner.pins);
-        let mut verified = own_identity(pins, bundle, created, now).await?;
+        let mut verified = self
+            .check_with_pins(move |pins| match created {
+                Some(root) => pins.verify(&bundle, Anchor::Root(&root), now).map(Some),
+                None if pins.contains(&bundle.user_id) => {
+                    pins.verify_for_renewal(&bundle, now).map(Some)
+                }
+                None => Ok(None),
+            })
+            .await?;
+        let soon = now + 6 * 60 * 60_000;
         if let Some(current) = verified.as_ref().filter(|current| {
-            device_enrolled(current, &credentials)
-                && current
-                    .list
-                    .expires_at_ms
-                    .is_some_and(|expiry| expiry <= now + 6 * 60 * 60_000)
+            device_enrolled(current, &credentials) && current.list.has_ended(soon)
         }) {
             self.renew_device_list(&credentials, current, now).await?;
-            verified = Some(self.fetch_identity(&credentials.user_id).await?);
+            verified = Some(
+                self.fetch_identity(&credentials, &credentials.user_id)
+                    .await?,
+            );
         }
-        if verified.as_ref().is_some_and(|verified| {
-            verified
-                .list
-                .expires_at_ms
-                .is_some_and(|expiry| expiry <= now)
-        }) {
+        if verified
+            .as_ref()
+            .is_some_and(|verified| verified.list.has_ended(now))
+        {
             return Err(Error::Trust(text!(
                 "The list of trusted devices needs renewal from an approved device."
             )));
@@ -223,16 +215,15 @@ impl BackendClient {
         bundle: &IdentityBundle,
     ) -> Result<(Credentials, bool)> {
         {
-            let mut pins = self.inner.pins.lock().map_err(|_| Error::Closed)?;
+            let mut pins = self.pins()?;
             if !pins.own_identity_replaced(bundle) {
                 return Ok((credentials, false));
             }
             pins.forget(&credentials.user_id)?;
         }
         {
-            let mut state = self.inner.state.lock().await;
-            state.link = None;
-            state.offer = None;
+            let mut state = credentials.account.state();
+            (state.link, state.offer) = (None, None);
         }
         Ok((self.replace_local_keys(credentials).await?, true))
     }
@@ -260,8 +251,7 @@ impl BackendClient {
 
     pub(super) async fn send_list(&self, credentials: &Credentials, list: Value) -> Result<()> {
         let path = "api/me/identity/device-list";
-        credentials.device().tell(Method::POST, path, list).await?;
-        Ok(())
+        credentials.device().tell(Method::POST, path, list).await
     }
 
     pub(crate) async fn verify_bundle(
@@ -269,70 +259,52 @@ impl BackendClient {
         bundle: &IdentityBundle,
         root: Option<Root>,
     ) -> Result<VerifiedIdentity> {
-        let pins = Arc::clone(&self.inner.pins);
         let bundle = bundle.clone();
-        tokio::task::spawn_blocking(move || {
+        self.check_with_pins(move |pins| {
             let anchor = root.as_ref().map_or(Anchor::Pinned, Anchor::Root);
-            pins.lock()
-                .map_err(|_| Error::Closed)?
-                .verify(&bundle, anchor, identity::now_ms())
+            pins.verify(&bundle, anchor, identity::now_ms())
         })
         .await
-        .map_err(|_| Error::Closed)?
     }
 
-    pub(crate) async fn fetch_identity(&self, user_id: &str) -> Result<VerifiedIdentity> {
-        let credentials = self.credentials()?;
-        self.fetch_identity_with(&credentials, user_id).await
-    }
-
-    pub(crate) async fn fetch_identity_with(
+    /// The devices of a person as they are now, checked against the identity that this one trusts.
+    pub(crate) async fn fetch_identity(
         &self,
         credentials: &Credentials,
         user_id: &str,
     ) -> Result<VerifiedIdentity> {
-        self.check_credentials(credentials)?;
-        if user_id != credentials.user_id {
-            return self.friend_identity(credentials, user_id).await;
+        credentials.check()?;
+        let own = user_id == credentials.user_id;
+        let mut kept = credentials.account.kept_identity(user_id);
+        if !own {
+            let recorded = self.recorded_root(credentials, user_id).await?;
+            kept = kept.filter(|kept| recorded == Some(kept.identity.root));
         }
-        let kept = self.kept_identity(credentials, user_id);
-        let fresh: Option<(IdentityBundle, String)> = credentials
-            .person()
-            .changed(
-                "api/me/identity",
-                kept.as_ref().map(|kept| kept.tag.as_str()),
-            )
-            .await?;
-        self.check_credentials(credentials)?;
-        let verified = match (fresh, kept) {
-            (None, Some(kept)) => {
-                self.keep_identity(credentials, user_id, &kept.identity, kept.tag);
-                kept.identity
-            }
-            (None, None) => return Err(invalid("The server sent no device identity.")),
+        let known = kept.as_ref().map(|kept| kept.tag.as_str());
+        let (verified, tag) = match (credentials.changed_bundle(user_id, known).await?, kept) {
+            (None, Some(kept)) => (kept.identity, kept.tag),
+            (None, None) => return Err(no_identity()),
             (Some((bundle, tag)), _) => {
-                if bundle.user_id != user_id {
-                    return Err(untrusted(
-                        "Returned device identity belongs to another account.",
-                    ));
-                }
-                if self
-                    .inner
-                    .pins
-                    .lock()
-                    .map_err(|_| Error::Closed)?
-                    .own_identity_replaced(&bundle)
-                {
-                    return Err(Error::Trust(text!(
-                        "You reset your trusted devices on another device. Approve this device from that device, or start fresh here."
-                    )));
-                }
-                let verified = self.verify_bundle(&bundle, None).await?;
-                self.keep_identity(credentials, user_id, &verified, tag);
-                verified
+                let root = if own {
+                    self.require_same_identity(&bundle)?;
+                    None
+                } else {
+                    Some(self.friend_root(credentials, user_id, &bundle).await?)
+                };
+                (self.verify_bundle(&bundle, root).await?, tag)
             }
         };
+        credentials.account.keep_identity(user_id, &verified, tag);
         self.without_blocked_devices(user_id, verified).await
+    }
+
+    fn require_same_identity(&self, own: &IdentityBundle) -> Result<()> {
+        if self.pins()?.own_identity_replaced(own) {
+            return Err(Error::Trust(text!(
+                "You reset your trusted devices on another device. Approve this device from that device, or start fresh here."
+            )));
+        }
+        Ok(())
     }
 
     pub(crate) async fn known_identity(
@@ -340,19 +312,14 @@ impl BackendClient {
         credentials: &Credentials,
         user_id: &str,
     ) -> Result<VerifiedIdentity> {
-        let kept = self
-            .kept_identity(credentials, user_id)
+        let kept = credentials
+            .account
+            .kept_identity(user_id)
             .filter(|kept| kept.checked.elapsed() < KEPT_IDENTITY);
-        let changed = self
-            .inner
-            .state
-            .lock()
-            .await
-            .changed_friends
-            .contains(user_id);
+        let changed = credentials.account.identity_changed(user_id);
         match kept {
             Some(kept) if !changed => self.without_blocked_devices(user_id, kept.identity).await,
-            _ => self.fetch_identity_with(credentials, user_id).await,
+            _ => self.fetch_identity(credentials, user_id).await,
         }
     }
 
@@ -365,7 +332,7 @@ impl BackendClient {
     ) -> Result<VerifiedIdentity> {
         match project.filter(|_| user != credentials.user_id) {
             Some(project) => self.project_identity(credentials, project, user).await,
-            None => self.fetch_identity_with(credentials, user).await,
+            None => self.fetch_identity(credentials, user).await,
         }
     }
 
@@ -394,70 +361,13 @@ impl BackendClient {
         Ok(key(current))
     }
 
-    pub(super) fn kept_identity(
-        &self,
-        credentials: &Credentials,
-        user_id: &str,
-    ) -> Option<KeptIdentity> {
-        let now = identity::now_ms();
-        self.inner
-            .identities
-            .lock()
-            .ok()?
-            .get(user_id)
-            .filter(|kept| {
-                kept.generation == credentials.generation
-                    && kept
-                        .identity
-                        .list
-                        .expires_at_ms
-                        .is_none_or(|expiry| now < expiry)
-                    && kept
-                        .identity
-                        .devices
-                        .values()
-                        .all(|certificate| certificate.is_valid_at(now))
-            })
-            .cloned()
-    }
-
-    pub(in crate::network) fn keep_identity(
-        &self,
-        credentials: &Credentials,
-        user_id: &str,
-        identity: &VerifiedIdentity,
-        tag: String,
-    ) {
-        if tag.is_empty() {
-            return;
-        }
-        if let Ok(mut kept) = self.inner.identities.lock() {
-            kept.retain(|_, kept| kept.generation == credentials.generation);
-            kept.insert(
-                user_id.to_owned(),
-                KeptIdentity {
-                    generation: credentials.generation,
-                    identity: identity.clone(),
-                    tag,
-                    checked: tokio::time::Instant::now(),
-                },
-            );
-        }
-    }
-
-    pub(super) fn forget_identity(&self, user_id: &str) {
-        if let Ok(mut kept) = self.inner.identities.lock() {
-            kept.remove(user_id);
-        }
-    }
-
     pub(super) async fn without_blocked_devices(
         &self,
         user_id: &str,
         mut verified: VerifiedIdentity,
     ) -> Result<VerifiedIdentity> {
-        let mut state = self.inner.state.lock().await;
-        let mut pending = state.blocked_devices.clone();
+        let mut kept = self.inner.kept.lock().await;
+        let mut pending = kept.blocked_devices.clone();
         pending.retain(|(user, device)| {
             user != user_id
                 || verified
@@ -466,56 +376,72 @@ impl BackendClient {
                     .iter()
                     .any(|entry| &entry.device_id == device)
         });
-        if pending != state.blocked_devices {
-            self.keep_blocked(&mut state, pending)?;
+        if pending != kept.blocked_devices {
+            self.keep_blocked(&mut kept, pending)?;
         }
         verified.devices.retain(|device, _| {
-            !state
+            !kept
                 .blocked_devices
                 .contains(&(user_id.to_owned(), device.clone()))
         });
-        drop(state);
+        drop(kept);
         Ok(verified)
     }
 
     pub(super) async fn block_device(&self, user_id: &str, device_id: &str) -> Result<()> {
-        let mut state = self.inner.state.lock().await;
-        let mut pending = state.blocked_devices.clone();
+        let mut kept = self.inner.kept.lock().await;
+        let mut pending = kept.blocked_devices.clone();
         if pending.len() >= 256 && !pending.contains(&(user_id.to_owned(), device_id.to_owned())) {
             return Err(Error::Busy);
         }
         pending.insert((user_id.to_owned(), device_id.to_owned()));
-        self.keep_blocked(&mut state, pending)
+        self.keep_blocked(&mut kept, pending)
     }
 
-    fn keep_blocked(&self, state: &mut State, pending: BTreeSet<(String, String)>) -> Result<()> {
+    fn keep_blocked(&self, kept: &mut Kept, pending: BTreeSet<(String, String)>) -> Result<()> {
         let file = self.inner.config.data_root.join(BLOCKED_DEVICES);
         kodosi_os::fs::write_private(&file, &serde_json::to_vec(&pending)?)?;
-        state.blocked_devices = pending;
+        kept.blocked_devices = pending;
         Ok(())
     }
 }
 
 pub(super) const BLOCKED_DEVICES: &str = "network/pending-device-removals.json";
 
-async fn own_identity(
-    pins: Arc<std::sync::Mutex<Pins>>,
-    bundle: IdentityBundle,
-    created: Option<Root>,
-    now: u64,
-) -> Result<Option<VerifiedIdentity>> {
-    tokio::task::spawn_blocking(move || {
-        let mut pins = pins.lock().map_err(|_| Error::Closed)?;
-        match created {
-            Some(root) => pins.verify(&bundle, Anchor::Root(&root), now).map(Some),
-            None if pins.contains(&bundle.user_id) => {
-                pins.verify_for_renewal(&bundle, now).map(Some)
-            }
-            None => Ok(None),
+impl Credentials {
+    /// What the server says about the devices of a person. Nothing is checked yet except whose they are.
+    pub(super) async fn bundle(&self, user_id: &str) -> Result<IdentityBundle> {
+        let said = self.changed_bundle(user_id, None).await?;
+        said.map(|(bundle, _)| bundle).ok_or_else(no_identity)
+    }
+
+    /// The same with the server's tag, or nothing when the server still says what `known` names.
+    async fn changed_bundle(
+        &self,
+        user_id: &str,
+        known: Option<&str>,
+    ) -> Result<Option<(IdentityBundle, String)>> {
+        let said: Option<(IdentityBundle, String)> = if user_id == self.user_id {
+            self.person().changed("api/me/identity", known).await?
+        } else {
+            let path = format!("api/users/{}/identity", path_segment(user_id)?);
+            self.device().changed(&path, known).await?
+        };
+        self.check()?;
+        if said
+            .as_ref()
+            .is_some_and(|(bundle, _)| bundle.user_id != user_id)
+        {
+            return Err(untrusted(
+                "The server sent the trusted devices of another account.",
+            ));
         }
-    })
-    .await
-    .map_err(|_| Error::Closed)?
+        Ok(said)
+    }
+}
+
+fn no_identity() -> Error {
+    invalid("The server sent no device identity.")
 }
 
 const DEVICE_LIST_LIFE_MS: u64 = 24 * 60 * 60_000;
@@ -587,10 +513,43 @@ pub(super) fn device_enrolled(verified: &VerifiedIdentity, credentials: &Credent
 
 const KEPT_IDENTITY: Duration = Duration::from_mins(10);
 
+/// The devices of a person as this device last verified them, and the server's tag of that answer.
 #[derive(Clone)]
-pub(crate) struct KeptIdentity {
-    generation: u64,
+pub(super) struct KeptIdentity {
     pub(super) identity: VerifiedIdentity,
     pub(super) tag: String,
     checked: tokio::time::Instant,
+}
+
+impl Account {
+    pub(super) fn kept_identity(&self, user_id: &str) -> Option<KeptIdentity> {
+        let kept = self.state().identities.get(user_id).cloned()?;
+        let now = identity::now_ms();
+        let mut devices = kept.identity.devices.values();
+        (!kept.identity.list.has_ended(now)
+            && devices.all(|certificate| certificate.is_valid_at(now)))
+        .then_some(kept)
+    }
+
+    pub(in crate::network) fn keep_identity(
+        &self,
+        user_id: &str,
+        identity: &VerifiedIdentity,
+        tag: String,
+    ) {
+        if tag.is_empty() {
+            return;
+        }
+        let kept = KeptIdentity {
+            identity: identity.clone(),
+            tag,
+            checked: tokio::time::Instant::now(),
+        };
+        self.state().identities.insert(user_id.to_owned(), kept);
+    }
+
+    /// A friend has another identity than the one that this person trusts.
+    pub(super) fn identity_changed(&self, user_id: &str) -> bool {
+        self.state().changed_friends.contains(user_id)
+    }
 }

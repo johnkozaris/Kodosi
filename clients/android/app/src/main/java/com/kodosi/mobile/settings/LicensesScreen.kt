@@ -6,8 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -33,27 +32,21 @@ fun LicensesScreen(back: () -> Unit) {
         PageHeader(stringResource(R.string.licenses), back)
         LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp)) {
             items(files, key = { it }) { file ->
-                KodosiTextButton(onClick = {
-                    selected = file
-                }) { Text(file.removePrefix("licenses/").removeSuffix(".txt")) }
+                KodosiTextButton(file.removePrefix("licenses/").removeSuffix(".txt")) { selected = file }
             }
         }
     }
     selected?.let { file ->
-        KodosiDialog(
-            onDismissRequest = { selected = null },
-            title = { Text(file.substringAfterLast('/')) },
-            text = {
-                androidx.compose.foundation.text.selection.SelectionContainer {
-                    Text(
-                        remember(file) { context.assets.open(file).bufferedReader().use { it.readText() } },
-                        modifier = Modifier.verticalScroll(rememberScrollState()),
-                        style = KodosiType.footnote
-                    )
-                }
-            },
-            confirmButton = { KodosiTextButton(onClick = { selected = null }) { Text(stringResource(R.string.close)) } }
-        )
+        KodosiDialog(file.substringAfterLast('/'), { selected = null }, keys = {
+            KodosiTextButton(stringResource(R.string.close)) { selected = null }
+        }) {
+            SelectionContainer {
+                Text(
+                    remember(file) { context.assets.open(file).bufferedReader().use { it.readText() } },
+                    style = KodosiType.footnote
+                )
+            }
+        }
     }
 }
 

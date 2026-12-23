@@ -11,15 +11,15 @@ use super::{
     REPORT_HEADER, SHARD_HEADER, WAIT_MARGIN, frame_wait, part_bytes, starts_over,
 };
 
-pub(super) const QUIET: Duration = Duration::from_millis(3);
+const QUIET: Duration = Duration::from_millis(3);
 const QUIET_GAPS: u32 = 2;
 pub(super) const MOST_HELD: usize = 32 * 1024 * 1024;
 const MOST_LISTED: usize = 1024;
-pub(super) const MOST_FRAMES: u64 = 512;
+const MOST_FRAMES: u64 = 512;
 
 pub struct Unpacker {
     flow: u16,
-    pub(super) frames: BTreeMap<u64, Assembly>,
+    frames: BTreeMap<u64, Assembly>,
     next: Option<u64>,
     newest: Option<u64>,
     asked_absent: BTreeMap<u64, Instant>,
@@ -29,7 +29,7 @@ pub struct Unpacker {
     rtt: Duration,
 }
 
-pub(super) struct Assembly {
+struct Assembly {
     originals: usize,
     recoveries: usize,
     length: usize,
@@ -168,14 +168,14 @@ impl Assembly {
     }
 }
 
-pub(super) struct Report {
+struct Report {
     flow: u16,
     room: usize,
     bytes: BytesMut,
 }
 
 impl Report {
-    pub(super) fn new(flow: u16, room: usize) -> Self {
+    fn new(flow: u16, room: usize) -> Self {
         Self {
             flow,
             room,
@@ -183,7 +183,7 @@ impl Report {
         }
     }
 
-    pub(super) fn add(&mut self, frame: u64, state: u8, partial: Option<&Assembly>) -> bool {
+    fn add(&mut self, frame: u64, state: u8, partial: Option<&Assembly>) -> bool {
         let start = self.bytes.len().max(REPORT_HEADER);
         let header = start + ENTRY_HEADER;
         if header > self.room || self.bytes.get(REPORT_HEADER - 1) == Some(&u8::MAX) {
@@ -218,7 +218,7 @@ impl Report {
         true
     }
 
-    pub(super) fn finish(self) -> Option<Bytes> {
+    fn finish(self) -> Option<Bytes> {
         (!self.bytes.is_empty()).then(|| self.bytes.freeze())
     }
 }

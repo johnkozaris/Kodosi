@@ -2,8 +2,10 @@ package com.kodosi.mobile.account
 
 import com.kodosi.mobile.runtime.SentCommands
 import com.kodosi.mobile.runtime.TestWords
+import com.kodosi.mobile.runtime.answer
 import com.kodosi.mobile.runtime.event
 import com.kodosi.mobile.runtime.string
+import kotlinx.coroutines.test.TestScope
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -12,7 +14,8 @@ import org.junit.Test
 class AccountStoreTest {
     private val sent = SentCommands()
     private val notices = mutableListOf<String>()
-    private val store = AccountStore(sent.sink, TestWords) {
+    private val scope = TestScope()
+    private val store = AccountStore(sent.sink, scope, TestWords) {
         "el"
     }.also { it.notify = { message -> notices += message } }
 
@@ -67,6 +70,21 @@ class AccountStoreTest {
         assertEquals(SignInStage.Finalizing, stage)
         store.finishSignIn("com.kodosi:/auth?code=1")
         assertEquals(1, sent.types.count { it == "auth.login.finish" })
+    }
+
+    @Test
+    fun aLateAnswerNeverBringsBackACancelledApproval() {
+        store.requestDeviceApproval()
+        val late = sent.last("devices.link.startSelf").string("requestId")
+        store.cancelDeviceApproval()
+        sent.sink.receive(answer(late, "devices.link.startSelf", """"code":"old","qr":[]"""))
+        scope.testScheduler.runCurrent()
+        assertEquals(SignInStage.TrustingDevice(DeviceTrust.Choose), stage)
+
+        store.requestDeviceApproval()
+        sent.reply("devices.link.startSelf", """"code":"new","qr":[]""")
+        scope.testScheduler.runCurrent()
+        assertEquals(SignInStage.TrustingDevice(DeviceTrust.PendingApproval("new")), stage)
     }
 
     @Test

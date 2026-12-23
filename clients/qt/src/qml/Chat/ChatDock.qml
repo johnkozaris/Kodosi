@@ -123,7 +123,6 @@ Item {
     }
 
     implicitHeight: Math.min(room, Math.max(dockLimit, dock.Layout.minimumHeight + 12), dock.implicitHeight + 12)
-    objectName: "chat.dock"
 
     ColumnLayout {
         id: dock
@@ -197,13 +196,11 @@ Item {
                         onLinkActivated: link => root.linkActivated(link)
                     }
                 }
-                PlainLabel {
+                Footnote {
                     visible: root.chat.waitingForAgent
                     Layout.fillWidth: true
                     text: qsTr("Waiting for %1").arg(root.agent)
                     color: root.look.inkMuted
-                    font.pixelSize: KodosiTheme.fontFootnote
-                    elide: Text.ElideRight
                 }
                 Repeater {
                     id: notices
@@ -227,27 +224,22 @@ Item {
                             radius: 3
                             color: root.look.caution
                         }
-                        PlainLabel {
-                            Layout.fillWidth: true
+                        Footnote {
                             text: failure.modelData
                             color: root.look.inkMuted
-                            font.pixelSize: KodosiTheme.fontFootnote
-                            wrapMode: Text.WordWrap
+                            wraps: true
                             maximumLineCount: 3
-                            elide: Text.ElideRight
                         }
                     }
                 }
-                PlainLabel {
+                Footnote {
                     Layout.fillWidth: true
                     Layout.topMargin: 10
                     Layout.bottomMargin: 10
                     visible: root.away
                     text: qsTr("No agent runs in this session")
                     color: root.look.inkFaint
-                    font.pixelSize: KodosiTheme.fontFootnote
                     horizontalAlignment: Text.AlignHCenter
-                    objectName: "chat.away"
                 }
                 Item {
                     id: commandList
@@ -259,7 +251,6 @@ Item {
                     Layout.minimumHeight: Math.min(implicitHeight, rowHeight + 8)
                     implicitHeight: Math.min(commandView.contentHeight, rowHeight * 6.5) + 8
                     visible: root.offersCommands
-                    objectName: "chat.commands"
                     Accessible.role: Accessible.List
                     Accessible.name: qsTr("Commands")
 
@@ -286,7 +277,6 @@ Item {
                             width: ListView.view.width
                             implicitHeight: commandList.rowHeight
                             focusPolicy: Qt.NoFocus
-                            objectName: "chat.command." + modelData.name
                             Accessible.name: "/" + modelData.name
                             Accessible.description: [modelData.hint, modelData.origin, modelData.description,
                                 modelData.terminal ? qsTr("Command needs terminal view") : ""].filter(Boolean).join(" · ")
@@ -301,15 +291,13 @@ Item {
                                 look: root.look
                             }
                             contentItem: Item {
-                                PlainLabel {
+                                Caption {
                                     x: 10
                                     anchors.bottom: parent.bottom
                                     anchors.bottomMargin: 2
                                     width: parent.width - 20
                                     text: [commandRow.modelData.origin, commandRow.modelData.description].filter(Boolean).join("  ")
                                     color: root.look.inkMuted
-                                    font.pixelSize: KodosiTheme.fontCaption
-                                    elide: Text.ElideRight
                                 }
                                 Row {
                                     x: 10
@@ -318,15 +306,13 @@ Item {
                                     anchors.topMargin: 2
                                     spacing: 10
 
-                                    PlainLabel {
+                                    Footnote {
                                         id: commandName
 
                                         width: Math.min(implicitWidth, parent.width * (commandRow.modelData.terminal ? 0.6 : 1))
                                         text: "/" + commandRow.modelData.name + (commandRow.modelData.hint ? " " + commandRow.modelData.hint : "")
                                         color: root.look.ink
                                         font.family: "monospace"
-                                        font.pixelSize: KodosiTheme.fontFootnote
-                                        elide: Text.ElideRight
                                     }
                                     Rectangle {
                                         anchors.verticalCenter: commandName.verticalCenter
@@ -349,11 +335,10 @@ Item {
                                                 name: "terminal"
                                                 color: root.look.accentStrong
                                             }
-                                            PlainLabel {
+                                            Caption {
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 text: qsTr("Command needs terminal view")
                                                 color: root.look.accentStrong
-                                                font.pixelSize: KodosiTheme.fontCaption
                                                 font.weight: Font.Medium
                                             }
                                         }
@@ -371,7 +356,6 @@ Item {
                     suggestions: names.list
                     highlighted: names.highlighted
                     look: root.look
-                    identifier: "chat.mention"
                     onPicked: target => root.mention(target)
                     onMenuRequested: (target, row, position) => {
                         peerMenu.target = target
@@ -412,7 +396,6 @@ Item {
                 height: Math.max(0, Math.min(implicitHeight, parent.height - composerArea.keysHeight - composerArea.minimumText - 14))
                 visible: !root.chat.asking && !root.chat.attachments.empty
                 attachments: root.chat.attachments
-                identifier: "chat.draft"
                 look: root.look
             }
             KScrollView {
@@ -438,7 +421,6 @@ Item {
                     bottomPadding: 4
                     leftPadding: 10
                     enabled: root.chat.canWrite && !root.inTerminal
-                    objectName: "chat.input"
                     Accessible.name: placeholderText
                     onActiveFocusChanged: {
                         if (!activeFocus || root.chat.asking)
@@ -502,7 +484,6 @@ Item {
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
                 anchors.margins: 5
-                identifier: "chat"
                 look: root.look
                 enabled: root.chat.canWrite
                 stops: root.stops
@@ -515,7 +496,6 @@ Item {
     ChatPeerMenu {
         id: peerMenu
 
-        identifier: "chat.mention.menu"
         onMentionChosen: target => root.mention(target)
         onHandOffChosen: target => root.handOff(target)
     }

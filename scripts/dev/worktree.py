@@ -27,6 +27,18 @@ def shared_root(root: Path) -> Path:
     return common.parent if common.name == ".git" and common.parent.is_dir() else resolved
 
 
+def pins(path: Path) -> dict[str, str]:
+    """The names and values of a file that has one NAME=VALUE a line."""
+    lines = path.read_text(encoding="utf-8").splitlines()
+    return dict(line.split("=", 1) for line in lines if "=" in line)
+
+
+def git(folder: Path, *arguments: str) -> str:
+    return subprocess.run(
+        ["git", *arguments], cwd=folder, check=True, stdout=subprocess.PIPE, text=True
+    ).stdout.strip()
+
+
 def _lock_handle(handle: IO[bytes]) -> bool:
     try:
         if sys.platform == "win32":

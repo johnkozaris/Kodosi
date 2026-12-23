@@ -19,9 +19,6 @@ Item {
         create.open();
     }
 
-    objectName: "panel.projects"
-    Accessible.id: objectName
-
     ProjectContent {
         id: project
 
@@ -33,7 +30,6 @@ Item {
     }
     KPopover {
         id: create
-        objectName: "project.create.popup"
         modal: true
         focus: true
         parent: Overlay.overlay
@@ -57,7 +53,6 @@ Item {
                 id: name
                 Layout.fillWidth: true
                 placeholderText: qsTr("Project name")
-                objectName: "project.create.name"
                 onAccepted: {
                     if (submit.enabled)
                         submit.clicked();
@@ -73,7 +68,6 @@ Item {
                     variant: KButton.Primary
                     working: Models.Projects.busy
                     enabled: name.text.trim().length > 0 && !Models.Projects.busy
-                    objectName: "project.create"
                     onClicked: Models.Projects.create(name.text)
                 }
             }

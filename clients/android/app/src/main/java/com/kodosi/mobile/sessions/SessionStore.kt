@@ -1,24 +1,26 @@
 package com.kodosi.mobile.sessions
 
+import androidx.compose.foundation.layout.size
 import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.InvalidEvent
 import com.kodosi.mobile.runtime.RuntimeEvent
 import com.kodosi.mobile.runtime.RuntimeFailure
-import com.kodosi.mobile.runtime.RuntimeJson
-import com.kodosi.mobile.runtime.UuidV7
 import com.kodosi.mobile.runtime.fields
+import com.kodosi.mobile.runtime.quietly
+import com.kodosi.mobile.runtime.value
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonElement
 
 data class SessionsState(
     val sessions: List<RuntimeSession> = emptyList(),
     val loaded: Boolean = false,
     val listed: Boolean = false
 ) {
+    /** How many sessions wait for this person. */
+    val waiting: Int get() = sessions.count { !it.hidden && it.needsUser && (it.isOwner || it.canControl) }
+
     fun replacementOf(id: String, owner: String?, host: String?): RuntimeSession? {
         if (owner == null || host == null || sessions.any { it.id == id }) return null
         return sessions.singleOrNull {
@@ -37,7 +39,6 @@ class SessionStore(private val commands: CommandSink) {
         field = MutableStateFlow(emptyMap())
 
     private val opening = HashMap<String, Any>()
-    private var listing: String? = null
     internal var watching: String? = null
         private set
 
@@ -52,24 +53,15 @@ class SessionStore(private val commands: CommandSink) {
         state.value = SessionsState()
         openResults.value = emptyMap()
         opening.clear()
-        listing = null
         watching = null
     }
 
-    fun receive(event: RuntimeEvent) {
-        when (event.type) {
-            "sessions.snapshot" -> receiveSnapshot(event)
-            "session.result" -> settleList(event)
-        }
+    /** Asks every computer for its sessions. Only after that does an empty list mean that there are none. */
+    suspend fun list() {
+        val epoch = commands.accountEpoch
+        quietly { commands.request("session.list") }
+        if (epoch == commands.accountEpoch) state.update { it.copy(listed = true) }
     }
-
-    fun list() {
-        val request = UuidV7.generate()
-        listing = request
-        commands.perform("session.list", mapOf("requestId" to JsonPrimitive(request)))
-    }
-
-    fun absorb(event: RuntimeEvent) = settleList(event)
 
     fun watch(sessionId: String, shown: Boolean) {
         val next = if (shown) sessionId else watching.takeIf { it != sessionId }
@@ -79,14 +71,9 @@ class SessionStore(private val commands: CommandSink) {
     }
 
     fun reportVisible() {
-        val visible = watching?.let { listOf(JsonPrimitive(it)) }.orEmpty()
         commands.perform(
             "session.visible",
-            mapOf(
-                "sessionIds" to JsonArray(visible),
-                "watching" to JsonPrimitive(watching != null),
-                "onScreen" to JsonPrimitive(true)
-            )
+            fields("sessionIds" to listOfNotNull(watching), "watching" to (watching != null), "onScreen" to true)
         )
     }
 
@@ -96,7 +83,7 @@ class SessionStore(private val commands: CommandSink) {
         openResults.update { it - sessionId }
         var result = OpenResult(failure = null)
         try {
-            commands.request("session.openRemote", mapOf("sessionId" to JsonPrimitive(sessionId)))
+            commands.request("session.openRemote", fields("sessionId" to sessionId))
         } catch (failure: RuntimeFailure) {
             result = OpenResult(failure.message.orEmpty())
         } finally {
@@ -109,13 +96,7 @@ class SessionStore(private val commands: CommandSink) {
     }
 
     fun pick(face: SessionFace, sessionId: String) {
-        commands.perform(
-            "session.face",
-            mapOf(
-                "sessionId" to JsonPrimitive(sessionId),
-                "face" to RuntimeJson.encodeToJsonElement(SessionFace.serializer(), face)
-            )
-        )
+        commands.perform("session.face", fields("sessionId" to sessionId, "face" to face))
     }
 
     fun markUnread(sessionId: String, unread: Boolean) {
@@ -125,7 +106,7 @@ class SessionStore(private val commands: CommandSink) {
     fun disconnect(sessionId: String) {
         opening.remove(sessionId)
         openResults.update { it - sessionId }
-        commands.perform("session.disconnect", mapOf("sessionId" to JsonPrimitive(sessionId)))
+        commands.perform("session.disconnect", fields("sessionId" to sessionId))
     }
 
     private fun target(session: RuntimeSession) =
@@ -145,28 +126,17 @@ class SessionStore(private val commands: CommandSink) {
         )
     )
 
-    suspend fun act(
-        operation: String,
-        session: RuntimeSession,
-        extra: Map<String, kotlinx.serialization.json.JsonElement> = emptyMap()
-    ) = commands.request(operation, target(session) + extra)
+    suspend fun act(operation: String, session: RuntimeSession, extra: Map<String, JsonElement> = emptyMap()) =
+        commands.request(operation, target(session) + extra)
 
-    private fun receiveSnapshot(event: RuntimeEvent) {
-        val sessions = event["sessions"] ?: throw InvalidEvent("a terminal list has no terminals")
-        val received = RuntimeJson.decodeFromJsonElement(ListSerializer(RuntimeSession.serializer()), sessions)
-        if (received.distinctBy { it.id }.size !=
-            received.size
-        ) {
+    fun receive(event: RuntimeEvent) {
+        if (event.type != "sessions.snapshot") return
+        val received = event.value<List<RuntimeSession>>("sessions")
+        if (received.distinctBy { it.id }.size != received.size) {
             throw InvalidEvent("a terminal list repeats a terminal")
         }
         val known = state.value.sessions.associateBy(RuntimeSession::id)
         val kept = received.map { session -> known[session.id]?.takeIf { it == session } ?: session }
         state.update { it.copy(sessions = kept, loaded = true) }
-    }
-
-    private fun settleList(event: RuntimeEvent) {
-        if (listing == null || event.string("requestId") != listing) return
-        listing = null
-        state.update { it.copy(listed = true) }
     }
 }

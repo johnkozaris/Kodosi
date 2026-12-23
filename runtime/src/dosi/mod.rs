@@ -1,27 +1,15 @@
 #[cfg(feature = "host")]
-mod adapters;
-#[cfg(feature = "host")]
 pub(crate) mod attachments;
 mod chat;
-#[cfg(feature = "host")]
-mod context;
 mod conversation;
 #[cfg(feature = "host")]
 mod engine;
-#[cfg(feature = "host")]
-mod expression;
 mod files;
-#[cfg(feature = "host")]
-mod folder;
 mod live;
 mod outbox;
 #[cfg(feature = "host")]
-mod process;
-#[cfg(feature = "host")]
 pub(crate) mod receipt;
 pub mod rows;
-#[cfg(feature = "host")]
-mod saves;
 mod shared;
 mod store;
 #[cfg(all(test, feature = "host"))]
@@ -33,16 +21,14 @@ pub(crate) use chat::{Chat, Output};
 #[cfg(feature = "host")]
 pub(crate) use conversation::SEARCH_LIMIT;
 #[cfg(feature = "host")]
-pub(crate) use engine::{Engine, Installed, off_here};
+pub(crate) use engine::{
+    Engine, Installed, SKILL, WorkspaceEdit, WorkspaceResult, WorkspaceWrite, off_here,
+};
 pub(crate) use files::check_memory;
 pub use files::{
     DosiFile, DosiFileText, MAX_INSTRUCTIONS_BYTES, MAX_MEMORY_BYTES, MAX_MEMORY_LINES,
     MemoryUsage, PerFile, SharedText, memory_usage,
 };
-#[cfg(feature = "host")]
-pub(crate) use folder::SKILL;
-#[cfg(feature = "host")]
-pub(crate) use saves::{WorkspaceEdit, WorkspaceResult, WorkspaceWrite};
 
 use serde::{Deserialize, Serialize};
 
@@ -327,69 +313,6 @@ pub enum DosiToolStatus {
     Running,
     Done,
     Failed,
-}
-
-#[cfg(feature = "phone")]
-impl DosiBody {
-    pub(crate) fn doing(&self) -> Option<String> {
-        let Self::Tool { action, target, .. } = self else {
-            return None;
-        };
-        let kind = target.as_ref().map(|target| target.kind);
-        let name = target.as_ref().map_or("", |target| target.value.trim());
-        let named = match kind {
-            Some(DosiTargetKind::Terminal) if !name.is_empty() => {
-                Some(format!("the session {name}"))
-            }
-            Some(DosiTargetKind::Project) if !name.is_empty() => {
-                Some(format!("the project {name}"))
-            }
-            Some(DosiTargetKind::Terminals) => Some("your sessions".to_owned()),
-            Some(DosiTargetKind::Projects) => Some("your projects".to_owned()),
-            Some(DosiTargetKind::Agent) if *action == DosiAction::Look => {
-                Some("your agents".to_owned())
-            }
-            Some(DosiTargetKind::Agent) if *action == DosiAction::Start && !name.is_empty() => {
-                Some(format!("the agent {name}"))
-            }
-            _ => None,
-        };
-        let (phrase, prefix) = action.spoken();
-        Some(match prefix.zip(named) {
-            Some((prefix, named)) => format!("{prefix} {named}."),
-            _ if *action == DosiAction::Read && kind == Some(DosiTargetKind::File) => {
-                "Reading a file.".to_owned()
-            }
-            _ => format!("{phrase}."),
-        })
-    }
-}
-
-#[cfg(feature = "phone")]
-impl DosiAction {
-    // The full phrase and its prefix when a target is spoken.
-    const fn spoken(self) -> (&'static str, Option<&'static str>) {
-        match self {
-            Self::Look => ("Taking a look", Some("Looking at")),
-            Self::Read => ("Reading", Some("Reading")),
-            Self::Type => ("Writing", Some("Writing to")),
-            Self::Press => ("Pressing keys", Some("Pressing keys in")),
-            Self::Start => ("Starting it", Some("Starting")),
-            Self::Interrupt => ("Interrupting it", Some("Interrupting")),
-            Self::Close => ("Closing it", Some("Closing")),
-            Self::Show => ("Showing it", Some("Showing")),
-            Self::Wait => ("Waiting", Some("Waiting for")),
-            Self::Post => ("Posting", Some("Posting in")),
-            Self::Run => ("Running a command", None),
-            Self::Write => ("Writing a file", None),
-            Self::Edit => ("Changing a file", None),
-            Self::Search => ("I'm looking that up", None),
-            Self::Fetch => ("Reading a web page", None),
-            Self::Plan => ("Making a plan", None),
-            Self::Delegate => ("Asking a helper agent", None),
-            Self::Other => ("Working on it", None),
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]

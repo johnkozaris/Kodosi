@@ -6,16 +6,18 @@ use objc2_core_graphics::{
     CGEventType, CGMouseButton, CGScrollEventUnit,
 };
 use screen::link::WindowId;
-use stream::viewer::{Input, KeyAction, MouseAction, MouseButton};
+use stream::viewer::{
+    Input, KeyAction, MouseAction, MouseButton,
+    modifier::{ALT, CONTROL, META, SHIFT},
+};
 
-use super::{hand, keys, layout, sources};
-use crate::common::{is_modifier, single};
+use super::{hand, layout, sources};
+use crate::{
+    common::{is_modifier, single},
+    keys, touch,
+};
 
 const TEXT_CHUNK: usize = 20;
-const ALT: u8 = 1;
-const CONTROL: u8 = 2;
-const META: u8 = 4;
-const SHIFT: u8 = 8;
 
 pub(super) struct Hands {
     pub(super) window: Option<WindowId>,
@@ -47,7 +49,8 @@ impl Hands {
         moves && self.held != MouseButton::None
     }
 
-    pub(super) fn play(&mut self, input: &Input, bounds: CGRect, alone: bool) {
+    /// Says whether all of the input was played.
+    pub(super) fn play(&mut self, input: &Input, bounds: CGRect, alone: bool) -> bool {
         match input {
             Input::Mouse {
                 action,
@@ -75,6 +78,7 @@ impl Hands {
                     }
                     MouseAction::Wheel => self.scroll(at, *delta_x, *delta_y, flags),
                 }
+                true
             }
             Input::Key {
                 action,
@@ -144,7 +148,7 @@ impl Hands {
         let Some(window) = self.window else {
             return true;
         };
-        if hand::busy() {
+        if touch::busy() {
             return false;
         }
         if alone {
@@ -161,16 +165,16 @@ impl Hands {
         text: Option<&str>,
         modifiers: u8,
         alone: bool,
-    ) {
+    ) -> bool {
         if down && !self.focused(alone) {
-            return;
+            return false;
         }
         let shortcut = modifiers & (CONTROL | META) != 0 && !is_modifier(code);
         let key = if down {
             let key = shortcut
                 .then(|| single(character).and_then(layout::key_for))
                 .flatten()
-                .or_else(|| keys::virtual_key(code));
+                .or_else(|| keys::key(code));
             if let Some(key) = key {
                 self.keys.insert(code.to_owned(), key);
             }
@@ -180,12 +184,12 @@ impl Hands {
         };
         let typed = text.filter(|text| !text.is_empty() && !shortcut);
         if key.is_none() && typed.is_none() {
-            return;
+            return true;
         }
         let Some(event) =
             CGEvent::new_keyboard_event(self.source.as_deref(), key.unwrap_or_default(), down)
         else {
-            return;
+            return false;
         };
         if is_modifier(code) {
             CGEvent::set_type(Some(&event), CGEventType::FlagsChanged);
@@ -195,6 +199,7 @@ impl Hands {
         }
         CGEvent::set_flags(Some(&event), flags(modifiers));
         post(&event, self.window);
+        true
     }
 
     pub(super) fn let_go(&mut self) {
@@ -218,7 +223,7 @@ impl Hands {
         }
     }
 
-    fn text(&self, text: &str, alone: bool) {
+    fn text(&self, text: &str, alone: bool) -> bool {
         let units: Vec<u16> = text.encode_utf16().collect();
         let mut rest = &units[..];
         while !rest.is_empty() && self.focused(alone) {
@@ -234,12 +239,13 @@ impl Hands {
             for down in [true, false] {
                 let Some(event) = CGEvent::new_keyboard_event(self.source.as_deref(), 0, down)
                 else {
-                    return;
+                    return false;
                 };
                 set_text(&event, chunk);
                 post(&event, self.window);
             }
         }
+        rest.is_empty()
     }
 }
 

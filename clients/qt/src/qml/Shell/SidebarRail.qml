@@ -62,7 +62,6 @@ Item {
             KIconButton {
                 anchors.horizontalCenter: parent.horizontalCenter
                 glyph: "sidebar"
-                objectName: "sidebar.toggle"
                 Accessible.name: qsTr("Show sidebar")
                 onClicked: Models.DesktopState.sidebarOpen = true
             }
@@ -74,7 +73,6 @@ Item {
                 radius: KodosiTheme.radiusMd
                 give: 0.95
                 tip: Models.Shortcuts.hints.newTerminal ? qsTr("New (%1)").arg(Models.Shortcuts.hints.newTerminal) : qsTr("New")
-                objectName: "rail.newTerminal"
                 Accessible.name: qsTr("New")
                 background: Bezel {
                     radius: KodosiTheme.radiusMd
@@ -212,7 +210,6 @@ Item {
             spacing: 6
 
             RailItem {
-                objectName: root.accountReady ? "sidebar.account" : "sidebar.signIn"
                 Accessible.name: root.accountReady ? Identity.selfName : root.signInText
                 contentItem: Item {
                     PersonAvatar {

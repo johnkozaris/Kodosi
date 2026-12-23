@@ -1,8 +1,8 @@
-use super::{
-    CancellationToken, Deserialize, Duration, Error, File, FrameReader, HELLO_TIMEOUT, JoinSet,
-    LocalServer, Path, PathBuf, Result, Semaphore, Serialize, Value, io, json, local_error,
-    next_client, read_json, role_endpoint, write_json,
-};
+//! The one app of a data folder that has the window. Later starts hand it what they were asked to open.
+
+use std::sync::Arc;
+
+use super::*;
 
 pub const MAX_ACTIVATION_BYTES: usize = 16 * 1024;
 const ACTIVATION_VERSION: u32 = 1;
@@ -40,48 +40,26 @@ pub async fn serve_activations(
     claim: AppClaim,
     deliver: impl Fn(Vec<u8>) -> bool + Send + Sync + 'static,
 ) -> Result<LocalServer> {
-    let mut listener = kodosi_os::ipc::Listener::bind(&role_endpoint(&claim.root, "app")?)
-        .await
-        .map_err(|error| {
-            if error.kind() == io::ErrorKind::AddrInUse {
-                Error::HostBusy(crate::text::Text::plain(
-                    "another process owns the Kodosi app endpoint",
-                ))
-            } else {
-                local_error(error)
-            }
-        })?;
-    let mut desktop = kodosi_os::ipc::Listener::bind(&role_endpoint(&claim.root, "desktop")?)
-        .await
-        .map_err(local_error)?;
-    let cancel = CancellationToken::new();
-    let stop = cancel.clone();
-    let deliver = std::sync::Arc::new(deliver);
-    let task = tokio::spawn(async move {
-        let slots = std::sync::Arc::new(Semaphore::new(MAX_PENDING_ACTIVATIONS));
-        let worker = std::sync::Arc::new(Semaphore::new(1));
-        let mut worker_failure = crate::diagnostics::Repeats::new();
+    let mut launches = Door::open(&claim.root, "app", MAX_PENDING_ACTIVATIONS).await?;
+    let mut helpers = Door::open(&claim.root, "desktop", 1).await?;
+    let deliver = Arc::new(deliver);
+    Ok(LocalServer::start(|stop| async move {
         let mut requests = JoinSet::new();
-        let mut failure = crate::diagnostics::Repeats::new();
         loop {
             tokio::select! {
                 biased;
                 () = stop.cancelled() => break,
-                pipe = next_client(&mut desktop, &mut worker_failure, "desktop") => {
-                    let Ok(permit) = std::sync::Arc::clone(&worker).try_acquire_owned() else { continue };
+                (pipe, place) = helpers.client() => {
                     let root = claim.root.clone();
                     requests.spawn(async move {
-                        let _permit = permit;
+                        let _place = place;
                         drop(super::desktop::serve(&root, pipe).await);
                     });
                 }
-                stream = next_client(&mut listener, &mut failure, "app") => {
-                    let Ok(permit) = std::sync::Arc::clone(&slots).try_acquire_owned() else {
-                        continue;
-                    };
-                    let deliver = std::sync::Arc::clone(&deliver);
+                (stream, place) = launches.client() => {
+                    let deliver = Arc::clone(&deliver);
                     requests.spawn(async move {
-                        let _permit = permit;
+                        let _place = place;
                         if let Err(error) = receive(stream, &*deliver).await {
                             tracing::debug!(%error, "activation request failed");
                         }
@@ -90,23 +68,18 @@ pub async fn serve_activations(
                 _ = requests.join_next(), if !requests.is_empty() => {}
             }
         }
-        requests.abort_all();
-        while requests.join_next().await.is_some() {}
-        drop(listener);
+        requests.shutdown().await;
+        // The endpoints go before the claim, so that the next owner can open them.
+        drop((launches, helpers));
         drop(claim);
-    });
-    Ok(LocalServer {
-        cancel,
-        task: Some(task),
-    })
+    }))
 }
 
 async fn receive(
     stream: kodosi_os::ipc::Stream,
     deliver: &(impl Fn(Vec<u8>) -> bool + Sync),
 ) -> Result<()> {
-    let mut reader = FrameReader::new(stream);
-    reader.maximum = MAX_ACTIVATION_BYTES + 64;
+    let mut reader = FrameReader::up_to(MAX_ACTIVATION_BYTES + 64, stream);
     let request: ActivationRequest = tokio::time::timeout(HELLO_TIMEOUT, read_json(&mut reader))
         .await
         .map_err(|_| Error::Other("activation request timed out".into()))??;
@@ -180,8 +153,7 @@ async fn send(endpoint: &kodosi_os::ipc::Endpoint, activation: &Value) -> Result
         &json!({ "version": ACTIVATION_VERSION, "activation": activation }),
     )
     .await?;
-    let mut reader = FrameReader::new(stream);
-    reader.maximum = 256;
+    let mut reader = FrameReader::up_to(256, stream);
     let reply: ActivationReply = read_json(&mut reader).await?;
     Ok(reply.accepted)
 }

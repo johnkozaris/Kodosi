@@ -14,28 +14,40 @@ use uuid::Uuid;
 use super::{
     AGENTS, DosiAgent, DosiAttachment, DosiBody, DosiComputer, DosiFile, DosiFound, DosiItem,
     DosiLive, DosiLiveItem, DosiQueued, DosiSnapshot, DosiState, DosiTone, DosiVoice, PerFile,
-    adapters::per_turn,
     attachments,
     chat::{Account, Chat, Heard},
     conversation::{self, Conversation},
-    expression, folder, live,
 };
 use crate::{
     Error, Result,
-    agents::{self, Agent, AgentChoice, AgentChoiceChange, Launcher},
+    agents::{self, Agent, AgentChoice, AgentChoiceChange},
     steps::{Jobs, Step},
     text::Text,
 };
 
+pub(super) mod adapters;
+mod context;
+mod expression;
+pub(super) mod folder;
+pub(super) mod process;
 mod provider;
+pub(super) mod runners;
 mod saved;
+mod saves;
+mod told;
 mod turn;
 mod workspace;
 mod writing;
 
+use adapters::per_turn;
+pub(crate) use folder::SKILL;
 use provider::{Key, Process};
+pub(crate) use runners::Installed;
+use runners::{Runners, installed};
 pub(super) use saved::TurnTime;
 use saved::{ProviderConversation, Saved};
+pub(crate) use saves::{WorkspaceEdit, WorkspaceResult, WorkspaceWrite};
+use told::Told;
 use turn::{Check, Turn, effective_effort};
 pub(super) use writing::Writing;
 
@@ -53,58 +65,8 @@ pub(crate) struct Typing {
     pub text: String,
 }
 
-pub(crate) type Answer<T> = futures_util::future::BoxFuture<'static, T>;
-
-pub(crate) trait Runners: Send + Sync {
-    fn installed(&self) -> Answer<Option<Vec<DosiAgent>>>;
-    fn runner(
-        &self,
-        agent: Agent,
-        account: String,
-    ) -> Answer<std::result::Result<agents::Runner, String>>;
-}
-
-pub(crate) struct Installed {
-    pub launcher: Arc<Launcher>,
-    pub shell: PathBuf,
-    pub home: PathBuf,
-}
-
-impl Runners for Installed {
-    fn installed(&self) -> Answer<Option<Vec<DosiAgent>>> {
-        let launcher = Arc::clone(&self.launcher);
-        Box::pin(async move {
-            let catalog = launcher.catalog().await;
-            Some(installed(&catalog))
-        })
-    }
-
-    fn runner(
-        &self,
-        agent: Agent,
-        account: String,
-    ) -> Answer<std::result::Result<agents::Runner, String>> {
-        let launcher = Arc::clone(&self.launcher);
-        let (shell, home) = (self.shell.clone(), self.home.clone());
-        Box::pin(async move { prepare(&launcher, &shell, &home, agent, &account).await })
-    }
-}
-
 pub(crate) fn off_here() -> Text {
     text!("Dosi is off on this computer. Turn it on in Settings.")
-}
-
-fn installed(catalog: &agents::AgentCatalog) -> Vec<DosiAgent> {
-    AGENTS
-        .into_iter()
-        .map(|agent| DosiAgent {
-            agent,
-            installed: catalog
-                .agents
-                .iter()
-                .any(|info| info.agent == agent && info.installed),
-        })
-        .collect()
 }
 
 pub(crate) struct Engine {
@@ -124,7 +86,7 @@ pub(crate) struct Engine {
     token: String,
     files: PerFile<workspace::File>,
     skills_text: Option<String>,
-    told: live::Book,
+    told: Told,
     jobs: Jobs<Self>,
     pub(crate) typing: Vec<Typing>,
     pub(crate) transcript: Option<String>,
@@ -147,7 +109,7 @@ impl Engine {
             token: Uuid::now_v7().to_string(),
             files: PerFile::default(),
             skills_text: None,
-            told: live::Book::default(),
+            told: Told::default(),
             jobs: Jobs::default(),
             typing: Vec::new(),
             transcript: None,
@@ -263,11 +225,7 @@ impl Engine {
 
     fn look_for_agents(&mut self) {
         let installed = self.runners.installed();
-        self.jobs.start(installed, |engine: &mut Self, agents| {
-            if let Some(agents) = agents {
-                engine.know_agents(agents);
-            }
-        });
+        self.jobs.start(installed, Self::know_agents);
     }
 
     fn agent(&self) -> Option<Agent> {
@@ -332,14 +290,14 @@ impl Engine {
 
     pub(crate) fn live_version(&self) -> u64 {
         self.unfinished()
-            .map_or(0, |(turn, items)| live::version(turn, &items))
+            .map_or(0, |(turn, items)| told::version(turn, &items))
     }
 
     pub(crate) fn live_since(&mut self, after: Option<u64>) -> (u64, Option<DosiLive>) {
         let Some((turn, items)) = self.unfinished() else {
             return (0, None);
         };
-        let version = live::version(turn, &items);
+        let version = told::version(turn, &items);
         if after == Some(version) {
             return (version, None);
         }
@@ -671,30 +629,4 @@ impl Engine {
             child.end_now();
         }
     }
-}
-
-async fn prepare(
-    launcher: &Arc<Launcher>,
-    shell: &Path,
-    home: &Path,
-    agent: Agent,
-    account: &str,
-) -> std::result::Result<agents::Runner, String> {
-    let find = |catalog: &agents::AgentCatalog| {
-        let info = catalog
-            .agents
-            .iter()
-            .find(|info| info.agent == agent)
-            .filter(|info| info.installed)
-            .ok_or_else(|| format!("{} is not installed on this computer.", agent.label()))?;
-        info.account_named(account).cloned()
-    };
-    let catalog = launcher.known_catalog(false).await;
-    let account = match find(&catalog) {
-        Ok(account) => account,
-        Err(_) => find(&launcher.known_catalog(true).await)?,
-    };
-    agents::runner(shell, home, agent, &account)
-        .await
-        .ok_or_else(|| format!("{} is not installed on this computer.", agent.label()))
 }

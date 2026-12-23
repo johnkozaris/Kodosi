@@ -4,9 +4,6 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 
 KDialog {
-    id: root
-
-    objectName: "about"
     standardButtons: Dialog.Close
 
     ColumnLayout {
@@ -18,12 +15,10 @@ KDialog {
             Layout.topMargin: 18
             size: 30
         }
-        PlainLabel {
+        Footnote {
             Layout.alignment: Qt.AlignHCenter
             Layout.bottomMargin: 6
             text: qsTr("Version %1").arg(Qt.application.version)
-            color: KodosiTheme.inkMuted
-            font.pixelSize: KodosiTheme.fontFootnote
         }
     }
 }

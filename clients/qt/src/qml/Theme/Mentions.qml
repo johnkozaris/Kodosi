@@ -48,7 +48,7 @@ QtObject {
     function tint(target: var, selfId: string, look: Look): color {
         if (target.kind === "person")
             return target.id === selfId ? look.accentStrong : KodosiTheme.mix(Identity.personTint(target.id), look.ink, 0.25)
-        const kind = Models.DesktopSettings.agentOf(target.program || "")
+        const kind = Models.Agents.kind(target.program || "")
         return kind === "shell" ? look.accentStrong : KodosiTheme.mix(Identity.kindTint(kind), look.ink, 0.2)
     }
 

@@ -3,13 +3,8 @@ package com.kodosi.mobile.canvas
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -61,7 +56,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -71,7 +65,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -89,16 +82,17 @@ import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.DarkColors
 import com.kodosi.mobile.ui.KodosiMenu
-import com.kodosi.mobile.ui.KodosiMenuItem
 import com.kodosi.mobile.ui.KodosiSpinner
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
+import com.kodosi.mobile.ui.MenuKey
+import com.kodosi.mobile.ui.OneLine
 import com.kodosi.mobile.ui.ProgressCaption
-import com.kodosi.mobile.ui.ReconnectingNotice
-import com.kodosi.mobile.ui.fade
+import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.raised
+import com.kodosi.mobile.ui.rememberHideKeyboard
+import com.kodosi.mobile.ui.ring
 import com.kodosi.mobile.ui.well
-import java.text.NumberFormat
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -116,6 +110,7 @@ fun BrowserScreen(
     val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
+    val hideKeyboard = rememberHideKeyboard()
     val history by model.preferences.browserHistory.collectAsStateWithLifecycle()
     val notebook by model.notes.notebook.collectAsStateWithLifecycle()
     val feed = remember(session) { model.video.browser(session) }
@@ -201,16 +196,18 @@ fun BrowserScreen(
     LaunchedEffect(waking) {
         if (waking) quietly { model.canvas.wakeOnce(session) }
     }
-    val shows = browserShows(
-        offline,
-        failed = failure != null || undecodable || browser.problem != null,
-        getting = browser.getting != null,
-        live = live && picture,
-        kept = picture || still != null
-    )
+    val instead = when {
+        offline -> VideoShows.Note(AppSymbol.OFFLINE, stringResource(R.string.computer_offline, computer))
+
+        failure != null || undecodable || browser.problem != null ->
+            VideoShows.Note(AppSymbol.WARNING, stringResource(R.string.browser_cant_show), retries = true)
+
+        else -> browser.getting?.let { VideoShows.Getting(it) }
+    }
+    val shows = VideoShows.of(instead, live = live && picture, kept = picture || still != null)
     val retry = {
         feed.retry()
-        if (browser.state == "asleep") scope.launch { model.runAction { model.canvas.wake(session) } }
+        if (browser.state == "asleep") model.act { model.canvas.wake(session) }
     }
     val colors = KodosiTheme.colors
     val suggestions = if (addressFocused) {
@@ -230,17 +227,12 @@ fun BrowserScreen(
     val open: (String) -> Unit = {
         if (awake) {
             feed.input(fields("kind" to "open", "address" to it))
-            focus.clearFocus()
-            keyboard?.hide()
+            hideKeyboard()
             view?.requestFocus()
         }
     }
     Column(Modifier.fillMaxSize().imePadding()) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        SpacedRow(4.dp, Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp)) {
             BoxWithConstraints(Modifier.weight(1f)) {
                 val tabWidth = maxWidth
                 LazyRow(state = strip, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -287,28 +279,17 @@ fun BrowserScreen(
             )
             ActionIcon(AppSymbol.KEY, R.string.browser_sign_in_options, { signInHelp = true }, enabled = awake)
             if (browser.ownSignIns) {
-                Row(
+                SpacedRow(
+                    4.dp,
                     Modifier.clickable(role = Role.Button) { explaining = true }
-                        .widthIn(max = 100.dp).heightIn(min = 48.dp).padding(horizontal = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .widthIn(max = 100.dp).heightIn(min = 48.dp).padding(horizontal = 6.dp)
                 ) {
                     AppIcon(AppSymbol.SHARED, Modifier.size(11.dp), tint = colors.inkMuted, solid = true)
-                    Text(
-                        stringResource(R.string.shared),
-                        style = KodosiType.footnote,
-                        color = colors.inkMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    OneLine(stringResource(R.string.shared), KodosiType.footnote, colors.inkMuted)
                 }
             }
         }
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        SpacedRow(4.dp, Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
             if (!addressFocused) BrowserNavigation(feed, awake)
             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                 Box(Modifier.widthIn(max = 620.dp).fillMaxWidth()) {
@@ -325,11 +306,7 @@ fun BrowserScreen(
                         textStyle = KodosiType.footnote.copy(color = colors.ink),
                         cursorBrush = SolidColor(colors.accent),
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).well(colors, CircleShape)
-                            .border(
-                                1.5.dp,
-                                if (addressFocused) colors.accent.copy(alpha = 0.55f) else Color.Transparent,
-                                CircleShape
-                            )
+                            .ring(addressFocused, CircleShape)
                             .padding(horizontal = 10.dp, vertical = 9.dp)
                             .focusRequester(addressFocus)
                             .onFocusChanged { address.focus(it.isFocused, tab) }
@@ -341,10 +318,7 @@ fun BrowserScreen(
                         ),
                         onKeyboardAction = { open(address.state.text.toString()) },
                         decorator = { input ->
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
+                            SpacedRow(7.dp) {
                                 AppIcon(
                                     if (addressFocused) {
                                         AppSymbol.SEARCH
@@ -371,33 +345,17 @@ fun BrowserScreen(
                         }
                     )
                     KodosiMenu(
-                        expanded = addressFocused && suggestions.isNotEmpty(),
-                        onDismissRequest = { focus.clearFocus() },
-                        modifier = Modifier.heightIn(max = 320.dp),
-                        properties = PopupProperties(focusable = false)
+                        addressFocused && suggestions.isNotEmpty(),
+                        { focus.clearFocus() },
+                        Modifier.heightIn(max = 320.dp),
+                        PopupProperties(focusable = false)
                     ) {
-                        suggestions.forEach { page ->
-                            KodosiMenuItem(text = {
-                                Column {
-                                    Text(page.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(
-                                        page.address,
-                                        style = KodosiType.caption,
-                                        color = colors.inkMuted,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }, onClick = { open(page.address) })
-                        }
+                        suggestions.forEach { page -> Item(page.title, detail = page.address) { open(page.address) } }
                     }
                 }
             }
             if (addressFocused) {
-                ActionIcon(AppSymbol.CLOSE, R.string.cancel, {
-                    focus.clearFocus()
-                    keyboard?.hide()
-                })
+                ActionIcon(AppSymbol.CLOSE, R.string.cancel, hideKeyboard)
             } else {
                 BrowserAdblockKey(
                     enabled = awake,
@@ -423,7 +381,7 @@ fun BrowserScreen(
                         }
                     },
                     update = {
-                        it.interactive = shows == BrowserShows.LIVE && awake
+                        it.interactive = shows == VideoShows.Live && awake
                         it.typing = connected
                         it.show(page, pictureSize, zoom)
                     },
@@ -431,7 +389,7 @@ fun BrowserScreen(
                 )
             }
             val lastPicture = still
-            if (shows == BrowserShows.RESTING && !picture && lastPicture != null) {
+            if (shows == VideoShows.Resting && !picture && lastPicture != null) {
                 Image(
                     lastPicture.asImageBitmap(),
                     null,
@@ -455,52 +413,11 @@ fun BrowserScreen(
             }
             BrowserPointers(page, browser, feed, zoom.value)
             KodosiTheme(dark = true) {
-                if (shows == BrowserShows.RESTING && (picture || still == null)) {
+                if (shows == VideoShows.Resting && (picture || still == null)) {
                     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)))
                 }
-                val fading = fade<Float>()
-                AnimatedContent(
-                    shows,
-                    Modifier.fillMaxSize(),
-                    transitionSpec = { (fadeIn(fading) togetherWith fadeOut(fading)).using(null) },
-                    contentKey = {
-                        it.takeUnless { shown -> shown == BrowserShows.LIVE || shown == BrowserShows.RESTING }
-                    },
-                    label = "browser state"
-                ) { shown ->
-                    when (shown) {
-                        BrowserShows.OFFLINE -> VideoNote(
-                            AppSymbol.OFFLINE,
-                            stringResource(R.string.computer_offline, computer)
-                        )
-
-                        BrowserShows.CANT -> VideoNote(
-                            AppSymbol.WARNING,
-                            stringResource(R.string.browser_cant_show),
-                            retry
-                        )
-
-                        BrowserShows.GETTING -> Column(
-                            Modifier.fillMaxSize().padding(24.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            ProgressCaption(stringResource(R.string.loading))
-                            browser.getting?.let { getting ->
-                                val locale = LocalConfiguration.current.locales[0]
-                                val percent = remember(getting, locale) {
-                                    NumberFormat.getPercentInstance(locale).format(getting / 100.0)
-                                }
-                                Text(percent, style = KodosiType.footnote, color = KodosiTheme.colors.inkMuted)
-                            }
-                        }
-
-                        BrowserShows.OPENING -> FirstWait()
-
-                        BrowserShows.LIVE, BrowserShows.RESTING -> Unit
-                    }
-                }
-                if (soundHint && sound != null && shows == BrowserShows.LIVE) {
+                VideoCover(shows, retry)
+                if (soundHint && sound != null && shows == VideoShows.Live) {
                     Text(
                         stringResource(R.string.browser_sound_hint),
                         modifier = Modifier.align(Alignment.TopCenter).padding(12.dp)
@@ -510,11 +427,6 @@ fun BrowserScreen(
                         color = colors.ink
                     )
                 }
-                ReconnectingNotice(
-                    shows == BrowserShows.RESTING,
-                    Modifier.align(Alignment.TopCenter).padding(top = 10.dp),
-                    patience = RECONNECTING_PATIENCE
-                )
             }
         }
     }
@@ -557,19 +469,10 @@ private fun BrowserNavigation(feed: BrowserFeed, enabled: Boolean) {
                 ActionIcon(AppSymbol.REFRESH, R.string.browser_reload, { navigate("reload") }, enabled = enabled)
             }
         } else {
-            var open by remember { mutableStateOf(false) }
-            ActionIcon(AppSymbol.MENU, R.string.more, { open = true }, enabled = enabled, open = open)
-            KodosiMenu(open, { open = false }) {
-                for ((label, kind) in listOf(
-                    R.string.browser_back to "back",
-                    R.string.browser_forward to "forward",
-                    R.string.browser_reload to "reload"
-                )) {
-                    KodosiMenuItem(text = { Text(stringResource(label)) }, onClick = {
-                        open = false
-                        navigate(kind)
-                    })
-                }
+            MenuKey(AppSymbol.MENU, R.string.more, enabled) {
+                Item(stringResource(R.string.browser_back)) { navigate("back") }
+                Item(stringResource(R.string.browser_forward)) { navigate("forward") }
+                Item(stringResource(R.string.browser_reload)) { navigate("reload") }
             }
         }
     }

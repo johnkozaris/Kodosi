@@ -1,14 +1,14 @@
 use qrcodegen::{QrCode, QrCodeEcc};
 
-pub(crate) fn rows(text: &str) -> Option<Vec<String>> {
-    let code = QrCode::encode_text(text, QrCodeEcc::Medium).ok()?;
-    Some(
+/// A square of `1` and `0`. Text that is too long for a code gives none.
+pub(crate) fn rows(text: &str) -> Vec<String> {
+    let Ok(code) = QrCode::encode_text(text, QrCodeEcc::Medium) else {
+        return Vec::new();
+    };
+    let row = |y| {
         (0..code.size())
-            .map(|y| {
-                (0..code.size())
-                    .map(|x| if code.get_module(x, y) { '1' } else { '0' })
-                    .collect()
-            })
-            .collect(),
-    )
+            .map(|x| if code.get_module(x, y) { '1' } else { '0' })
+            .collect()
+    };
+    (0..code.size()).map(row).collect()
 }

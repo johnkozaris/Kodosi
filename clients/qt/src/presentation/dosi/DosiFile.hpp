@@ -1,14 +1,15 @@
 #pragma once
 
-#include <QJsonObject>
+#include <QJsonValue>
 #include <QObject>
 #include <QString>
 
 #include <optional>
 
 namespace kodosi {
-class DosiModel;
+class CommandSink;
 
+/// One of the texts that a person writes for Dosi. An edit that is not saved stays until it is.
 class DosiFile final : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString name READ name CONSTANT FINAL)
@@ -20,43 +21,44 @@ class DosiFile final : public QObject {
     Q_PROPERTY(QString message READ message NOTIFY changed FINAL)
 
 public:
-    DosiFile(DosiModel& owner, QString name);
+    DosiFile(CommandSink& commands, QString name);
 
-    QString name() const { return m_name; }
-    QString text() const { return m_text; }
+    [[nodiscard]] QString name() const { return m_name; }
+    [[nodiscard]] QString text() const { return m_text; }
     void setText(const QString& text);
-    bool edited() const { return m_stored && m_stored->edited; }
-    bool loaded() const { return m_stored.has_value(); }
-    bool dirty() const { return m_stored && (!m_problem.isEmpty() || m_text != m_stored->text); }
-    bool saving() const { return m_saving; }
-    QString message() const { return m_message.isEmpty() ? m_problem : m_message; }
+    [[nodiscard]] bool edited() const { return m_stored && m_stored->edited; }
+    [[nodiscard]] bool loaded() const { return m_stored.has_value(); }
+    [[nodiscard]] bool dirty() const { return m_stored && (!m_problem.isEmpty() || m_text != m_stored->text); }
+    [[nodiscard]] bool saving() const;
+    [[nodiscard]] QString message() const { return m_message.isEmpty() ? m_problem : m_message; }
+    /// Why Dosi cannot use the text that is stored.
+    void setProblem(const QString& problem);
 
     Q_INVOKABLE void load(bool discardEdits = false);
     Q_INVOKABLE void save();
     Q_INVOKABLE void restore();
+    void reset();
 
 signals:
     void changed();
 
 private:
-    friend class DosiModel;
-    DosiModel& m_owner;
-    const QString m_name;
-    QString m_text;
     struct Stored {
         QString text;
         QString revision;
         bool edited;
     };
+
+    CommandSink& m_commands;
+    const QString m_name;
+    QString m_text;
     std::optional<Stored> m_stored;
-    QString m_request;
     QString m_message;
     QString m_problem;
-    bool m_saving = false;
 
-    void submit(QJsonValue text);
-    void finish(const QJsonObject& event, const QString& submitted);
-    void clear();
+    /// Writes the text, or the text that Kodosi ships.
+    void write(const QJsonValue& text);
+    void receive(const QJsonObject& file, const QString& asked);
 };
 
 }

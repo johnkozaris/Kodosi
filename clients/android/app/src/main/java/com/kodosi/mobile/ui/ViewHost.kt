@@ -28,6 +28,7 @@ import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.runtime.number
 import java.io.ByteArrayInputStream
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -39,7 +40,31 @@ internal fun interface ViewReply {
     fun send(json: String)
 }
 
+/** A web view that reads only what the app gives it. */
 @SuppressLint("SetJavaScriptEnabled")
+internal fun sealedWeb(context: Context): WebView = WebView(context).apply {
+    settings.javaScriptEnabled = true
+    settings.allowFileAccess = false
+    settings.allowContentAccess = false
+    settings.domStorageEnabled = false
+    settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+    settings.setSupportMultipleWindows(false)
+}
+
+/** The words that [script] gives, if any. A page that is gone never answers: the question ends with its [lifetime]. */
+internal suspend fun WebView.words(script: String, lifetime: Job): String? {
+    val words = CompletableDeferred<String?>(lifetime)
+    evaluateJavascript(script) { answer ->
+        val said = runCatching { RuntimeJson.decodeFromString<String?>(answer) }.getOrNull()
+        words.complete(said?.takeIf { it.isNotBlank() })
+    }
+    try {
+        return words.await()
+    } finally {
+        words.cancel()
+    }
+}
+
 internal abstract class ViewHost(
     context: Context,
     protected val scope: CoroutineScope,
@@ -100,19 +125,11 @@ internal abstract class ViewHost(
 
     protected open fun follow(address: String) {}
 
-    private fun createWeb(): WebView = WebView(context).also { web ->
+    private fun createWeb(): WebView = sealedWeb(context).also { web ->
         web.layoutParams =
             ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         web.setBackgroundColor(Color.Transparent.toArgb())
-        web.settings.apply {
-            javaScriptEnabled = true
-            allowFileAccess = false
-            allowContentAccess = false
-            domStorageEnabled = false
-            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            setSupportMultipleWindows(false)
-            zoom?.let { textZoom = it }
-        }
+        zoom?.let { web.settings.textZoom = it }
         web.webChromeClient = object : WebChromeClient() {
             override fun onPermissionRequest(request: PermissionRequest) = request.deny()
         }

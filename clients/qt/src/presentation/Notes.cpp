@@ -10,9 +10,11 @@
 #include <QPointer>
 #include <QStringDecoder>
 #include <QThreadPool>
-#include <QUuid>
 
 #include <algorithm>
+#include <utility>
+
+using namespace Qt::StringLiterals;
 
 namespace kodosi {
 namespace {
@@ -34,13 +36,13 @@ QJsonArray attached(const QStringList& paths)
     for (const auto& path : paths) {
         const QFileInfo info(path);
         const auto kind = kinds.mimeTypeForFile(info).name();
-        QJsonObject file { { QStringLiteral("name"), info.fileName() }, { QStringLiteral("mime"), kind },
-            { QStringLiteral("size"), info.size() }, { QStringLiteral("localPath"), path } };
-        const qint64 most = kind.startsWith(QStringLiteral("image/")) ? 4 * 1024 * 1024 : 22 * 1024;
+        QJsonObject file { { u"name"_s, info.fileName() }, { u"mime"_s, kind },
+            { u"size"_s, info.size() }, { u"localPath"_s, path } };
+        const qint64 most = kind.startsWith("image/"_L1) ? 4 * 1024 * 1024 : 22 * 1024;
         if (const auto bytes = bounded(path, std::min(budget, most))) {
             budget -= bytes->size();
-            file.insert(QStringLiteral("size"), bytes->size());
-            file.insert(QStringLiteral("data"), QString::fromLatin1(bytes->toBase64()));
+            file.insert(u"size"_s, bytes->size());
+            file.insert(u"data"_s, QString::fromLatin1(bytes->toBase64()));
         }
         files.append(file);
     }
@@ -60,33 +62,34 @@ QJsonArray written(const QStringList& paths)
         if (utf8.hasError())
             continue;
         budget -= bytes->size();
-        notes.append(QJsonObject { { QStringLiteral("name"), QFileInfo(path).fileName() }, { QStringLiteral("text"), text } });
+        notes.append(QJsonObject { { u"name"_s, QFileInfo(path).fileName() }, { u"text"_s, text } });
     }
     return notes;
 }
 
 }
 
-Notes::Notes(CommandDispatcher& commands, QObject* parent)
-    : QObject(parent)
-    , m_commands(commands)
+Notes::Notes(CommandSink& commands)
+    : m_commands(commands)
 {
+    commands.hear("notes.frame"_L1, this, [this](const QJsonObject& event) { emit received(event["frame"_L1].toString()); });
+    commands.hear("notes.state"_L1, this, [this](const QJsonObject& event) {
+        const auto named = event["notebook"_L1];
+        turn(named.isDouble() ? std::optional(static_cast<qulonglong>(named.toInteger())) : std::nullopt);
+    });
 }
 
 void Notes::send(qulonglong notebook, const QString& frame)
 {
-    const QJsonObject command { { QStringLiteral("type"), QStringLiteral("notes.send") },
-        { QStringLiteral("requestId"), QUuid::createUuidV7().toString(QUuid::WithoutBraces) },
-        { QStringLiteral("notebook"), static_cast<qint64>(notebook) }, { QStringLiteral("frame"), frame } };
-    (void)m_commands.send(command);
+    (void)m_commands.send("notes.send"_L1, { { u"notebook"_s, static_cast<qint64>(notebook) }, { u"frame"_s, frame } });
 }
 
 void Notes::add(const QString& words)
 {
     if (!m_notebook)
         return;
-    const QJsonObject frame { { QStringLiteral("type"), QStringLiteral("add") },
-        { QStringLiteral("day"), QDate::currentDate().toString(Qt::ISODate) }, { QStringLiteral("text"), words } };
+    const QJsonObject frame { { u"type"_s, u"add"_s },
+        { u"day"_s, QDate::currentDate().toString(Qt::ISODate) }, { u"text"_s, words } };
     send(*m_notebook, QString::fromUtf8(QJsonDocument(frame).toJson(QJsonDocument::Compact)));
 }
 
@@ -106,33 +109,10 @@ void Notes::read(const bool markdown, const QList<QUrl>& files)
     });
 }
 
-void Notes::apply(const QJsonObject& event)
-{
-    const auto type = event.value(QStringLiteral("type")).toString();
-    if (type == QStringLiteral("notes.frame")) {
-        emit received(event.value(QStringLiteral("frame")).toString());
-    } else if (type == QStringLiteral("notes.state")) {
-        const auto named = event.value(QStringLiteral("notebook"));
-        turn(named.isDouble() ? std::optional<qulonglong>(static_cast<qulonglong>(named.toInteger())) : std::nullopt);
-    }
-}
-
-void Notes::renew()
-{
-    emit lost();
-}
-
-void Notes::reset()
-{
-    turn(std::nullopt);
-}
-
 void Notes::turn(std::optional<qulonglong> notebook)
 {
-    if (notebook == m_notebook)
-        return;
-    m_notebook = notebook;
-    emit notebookChanged();
+    if (std::exchange(m_notebook, notebook) != notebook)
+        emit notebookChanged();
 }
 
 }

@@ -1,41 +1,6 @@
 package com.kodosi.mobile.runtime
 
 import android.content.Context
-import java.nio.ByteBuffer
-
-/** Called on the runtime's threads, where only [onVideoFrame] may block, and buffers are valid only during the call. */
-interface RuntimeCallbacks {
-    fun onEvent(json: ByteArray)
-
-    fun onTerminalData(sessionId: String, subscriptionId: String, generation: Long, sequence: Long, bytes: ByteBuffer)
-
-    fun onTerminalControl(sessionId: String, subscriptionId: String, generation: Long, json: ByteArray)
-
-    fun onTerminalConnectResult(sessionId: String, subscriptionId: String, generation: Long, result: Int)
-
-    fun onTerminalCheckpoint(
-        sessionId: String,
-        subscriptionId: String,
-        generation: Long,
-        nextSequence: Long,
-        rows: Int,
-        cols: Int,
-        console: Boolean,
-        snapshot: ByteBuffer
-    ): Int
-
-    fun onVideoFrame(pipe: String, codec: Int, kind: Int, region: FloatArray?, bytes: ByteBuffer): Int
-
-    fun onVideoMessage(pipe: String, json: ByteArray)
-
-    fun onVideoDetail(pipe: String, update: ByteArray)
-
-    fun onVideoSound(pipe: String, stream: Int, pcm: ShortArray)
-
-    fun onVideoStale(pipe: String, stale: Boolean)
-
-    fun onTalkSound(wave: Long, kind: Int, sentence: Long, samples: FloatArray)
-}
 
 internal object NativeRuntime {
     init {
@@ -52,7 +17,7 @@ internal object NativeRuntime {
 
     @JvmStatic external fun setLanguage(language: String)
 
-    @JvmStatic external fun start(callbacks: RuntimeCallbacks): Long
+    @JvmStatic external fun start(receiver: RuntimeHandle): Long
 
     @JvmStatic external fun stop(handle: Long)
 
@@ -88,19 +53,7 @@ internal object NativeRuntime {
 
     @JvmStatic external fun pictureSide(head: ByteArray, width: Int, height: Int, length: Long): Int
 
-    @JvmStatic external fun pictureHeadBytes(): Int
-
-    @JvmStatic external fun pictureQuality(): Int
-
-    @JvmStatic external fun pictureMaxBytes(): Long
-
-    @JvmStatic external fun fileMaxBytes(): Long
-
-    @JvmStatic external fun pasteFiles(): Int
-
-    @JvmStatic external fun messageFiles(): Int
-
-    @JvmStatic external fun messageBytes(): Long
+    @JvmStatic external fun limits(): LongArray
 
     @JvmStatic
     external fun terminalConnect(handle: Long, sessionId: String, subscriptionId: String, generation: Long): Int
@@ -136,6 +89,18 @@ internal object NativeRuntime {
     ): Int
 
     @JvmStatic external fun talkSounded(handle: Long, sentence: Long, ended: Boolean): Int
+}
+
+/** What the contract allows for pictures and files, in the order of the bridge. */
+internal object Limits {
+    private val all = NativeRuntime.limits()
+    val pictureHeadBytes = all[0].toInt()
+    val pictureQuality = all[1].toInt()
+    val pictureBytes = all[2]
+    val fileBytes = all[3]
+    val pastedFiles = all[4].toInt()
+    val messageFiles = all[5].toInt()
+    val messageBytes = all[6]
 }
 
 object Ffi {

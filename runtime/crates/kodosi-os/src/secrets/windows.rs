@@ -11,7 +11,7 @@ use windows_sys::Win32::Security::Cryptography::{
 };
 use zeroize::Zeroizing;
 
-use crate::win::Local;
+use crate::win::{self, Local};
 
 pub const fn system_store_available() -> bool {
     true
@@ -82,7 +82,7 @@ fn protect(plain: &[u8], entropy: &[u8]) -> io::Result<Vec<u8>> {
         cbData: 0,
         pbData: ptr::null_mut(),
     };
-    if unsafe {
+    win::worked(unsafe {
         CryptProtectData(
             &raw const input,
             ptr::null(),
@@ -92,13 +92,8 @@ fn protect(plain: &[u8], entropy: &[u8]) -> io::Result<Vec<u8>> {
             CRYPTPROTECT_UI_FORBIDDEN,
             &raw mut output,
         )
-    } == 0
-    {
-        return Err(io::Error::other(format!(
-            "Windows data protection failed: {}",
-            io::Error::last_os_error()
-        )));
-    }
+    })
+    .map_err(|error| io::Error::other(format!("Windows data protection failed: {error}")))?;
     Ok(take(&output).to_vec())
 }
 
@@ -109,7 +104,7 @@ fn unprotect(sealed: &[u8], entropy: &[u8]) -> io::Result<Zeroizing<Vec<u8>>> {
         cbData: 0,
         pbData: ptr::null_mut(),
     };
-    if unsafe {
+    win::worked(unsafe {
         CryptUnprotectData(
             &raw const input,
             ptr::null_mut(),
@@ -119,13 +114,12 @@ fn unprotect(sealed: &[u8], entropy: &[u8]) -> io::Result<Zeroizing<Vec<u8>>> {
             CRYPTPROTECT_UI_FORBIDDEN,
             &raw mut output,
         )
-    } == 0
-    {
-        return Err(io::Error::other(format!(
-            "Windows could not unseal the stored credential: {}",
-            io::Error::last_os_error()
-        )));
-    }
+    })
+    .map_err(|error| {
+        io::Error::other(format!(
+            "Windows could not unseal the stored credential: {error}"
+        ))
+    })?;
     Ok(take(&output))
 }
 

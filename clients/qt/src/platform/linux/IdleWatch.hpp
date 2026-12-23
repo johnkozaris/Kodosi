@@ -6,6 +6,7 @@
 
 namespace kodosi {
 
+/// Tells whether nobody has touched this computer for a while.
 class IdleWatch {
 public:
     using Quiet = std::function<void(bool quiet)>;
@@ -14,8 +15,7 @@ public:
     virtual void watch(std::chrono::milliseconds quietTime) = 0;
 };
 
-[[nodiscard]] std::unique_ptr<IdleWatch> waylandIdleWatch(IdleWatch::Quiet quiet);
-[[nodiscard]] std::unique_ptr<IdleWatch> mutterIdleWatch(IdleWatch::Quiet quiet);
+/// In a file of its own, because the names of X11 do not go together with those of Qt.
 [[nodiscard]] std::unique_ptr<IdleWatch> x11IdleWatch(IdleWatch::Quiet quiet);
 
 }

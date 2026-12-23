@@ -24,6 +24,12 @@ The iPhone, iPad, and Android apps embed the runtime's phone build, which hosts 
 closes its connections soon after the app leaves the screen and relies on push notifications until
 the app returns.
 
+The Android app has one `AppModel` for as long as its process lives. It owns a store for each part,
+gives every event to the store that it belongs to, and empties the stores when the account changes.
+Pages draw a store's state and keep only what belongs to the page itself. What a person asks for goes
+on when they leave the page, and its answer is handled where it was asked. `Pages` knows where the
+person is, `Home` draws the places, and `ui/` holds one of each control.
+
 Clients draw what the runtime decides. Rules that must behave the same in every app, such as the
 layout of the main stage, what a device shows of a session's canvas, the view a session opens in,
 how words read as Markdown, what a step of an agent or Dosi says, how a picture is prepared for an
@@ -56,6 +62,13 @@ Clients send commands and hear events. Both are typed in the runtime
 ends in one of three ways: it worked, it worked and brought something back, or it failed with words
 for the person and what the failure means. News go to every client, an answer only to the one who
 asked.
+
+What belongs to a sign-in is one object
+([account.rs](../runtime/src/network/backend_client/account.rs)): its tokens, whether this device is
+approved, the identities and projects that it read, the sessions that it shares and the views that
+it opened. A sign-out ends this object and puts a new one in its place, so what still runs for the
+old account writes into an object that nobody reads. Only what this device trusts stays, saved for
+each account: the identities of people and the signed friend list.
 
 ## Sessions
 
@@ -107,11 +120,12 @@ execution, permissions, settings, and conversations with the provider. Whatever 
 agent's own folders while it runs, it restores when it stops.
 
 What a computer knows about an agent stands in one description for each agent
-(`runtime/src/agents/host/known/`): how it is installed and updated, the words that start it in each
-mode and how to read them back, the lines that change it while it runs, its models, its plan, and how
-it gets the note. The launcher is the only part that asks the agents' programs and the shell. It
-keeps each answer until the answer is old or the program changed, and everybody who asks at the same
-time gets the same one. A new agent is one more description.
+([known](../runtime/src/agents/host/known)): how it is installed and updated, the words that start it
+in each mode and how to read them back, the lines that change it while it runs, its models, its plan,
+and how it gets the note. The [launcher](../runtime/src/agents/host/launch.rs) is the only part that
+asks the agents' programs and the shell. It keeps each answer until the answer is old or the program
+changed, and everybody who asks at the same time gets the same one. A new agent is one more
+description, beside its names in `Agent` and what it lets change in `AgentLive`.
 
 The chat is a second view of a session. Each supported agent reports structured events through its
 native interface (a plugin, an extension, an app server, or the Agent Client Protocol), and
@@ -152,6 +166,14 @@ Words from agents and people can come from anyone, so the runtime reads them int
 runs that clients draw, finds links, paths, and mentions in them, and bounds what a client gets.
 
 ## Talking with Dosi
+
+Dosi's chat ([chat.rs](../runtime/src/dosi/chat.rs)) and a talk
+([talk/mod.rs](../runtime/src/talk/mod.rs)) have no task of their own. What happens changes them,
+and they say what they want done: tell the apps, write to the log, read it, speak. The runtime does
+that in one place after each of its steps. A request to another computer is an item of the chat that
+knows how far it got. On a computer the engine ([engine.rs](../runtime/src/dosi/engine.rs)) owns the
+chat, the one turn that runs and the one agent that works on it. Their deadlines are theirs, so
+nothing that was replaced can end or answer what came after it.
 
 The runtime groups Dosi’s work, replies, unanswered questions and canvas files for all viewers.
 A viewer resolves files on its own available canvases and passes only item metadata to the
@@ -248,6 +270,10 @@ files, a shared browser and its host's screen. Dosi has one canvas per enabled c
 session has no terminal, is visible only to the owner's devices and appears with the Dosi
 conversation. The backend excludes it from sharing, projects and the session count.
 
+[One task](../runtime/src/canvas/host/task.rs) owns the files, the mark on the screen and the browser's
+state. What takes longer, such as an agent's browser command, runs in the future of who asked, with
+the window that the task gave out for it.
+
 Dosi's conversation, `SOUL.md` and `MEMORY.md` sync through an encrypted, owner-only project.
 The backend cannot read them. The runtime rejects memory from devices that have left the
 account and limits memory to 200 lines and 12 KB. It supplies both files and the skill index
@@ -273,12 +299,16 @@ applies a batch at most once. Clients rebase edits that cross and resubmit them.
 accepts outside changes together. If the host cannot safely merge or validate a change,
 the file stays untouched and the pending work stays in the journal.
 
+Each format has a crate that reads, edits and writes it, and an editor page. Text and Office
+packages are shared. A save changes only the edited places in the file that is on the disk. What
+the editor does not understand stays there and goes along with what it belongs to.
+
 The editor loads a bundled page without network access. The page treats document text as data.
 Agents use the same host task through `kodosi doc`.
 
 ### Shared browser
 
-[The browser host](../libs/browser/) runs one offscreen Chromium instance per session
+[The browser host](../libs/browser/) runs one offscreen Chromium instance per profile
 using prebuilt CEF. A signed feed supplies the engine for the local protocol version.
 On macOS a local view composites the browser layer directly. On Linux and Windows it reads
 two BGRA buffers from an anonymous mapping. Only local views receive process and mapping
@@ -286,7 +316,9 @@ identifiers. Remote views and local views without a usable layer share one video
 
 The host and the browser talk over two private connections that a one-time token opens. One of
 them carries Chromium's DevTools, which run over a pipe inside the browser's process. There is no
-debugging port, because every program on the computer could use it.
+debugging port, because every program on the computer could use it. Every command goes out once and
+in order. The browser takes each at once, so one that leaves its commands waiting hangs, and the
+host ends it.
 
 The agent uses `agent-browser` to control its session's tabs. Private sessions share one
 profile and the computer's ad-blocker settings. Each shared session gets a disposable
@@ -298,6 +330,11 @@ The [`kodosi-screen` helper](../libs/screen/) captures the screen and receives v
 from the host over pipes. It lives in `Contents/Helpers/` on macOS and beside `kodosi` on
 Linux and Windows. The host checks [screen access](PRODUCT.md#canvas) for each viewer.
 
+[One session](../libs/screen/crates/helper/src/session.rs) in the helper has the rules for every
+desktop: who may type, when a capture runs, what is copied, and what the host knows. macOS,
+Windows, Wayland and X11 answer the same few questions, such as where an input lands.
+Input is played once or not at all. What still waits when someone loses control is dropped.
+
 ### Native app tools
 
 The [session host](../runtime/src/desktop/) matches `kodosi desktop` to the running terminal
@@ -308,7 +345,7 @@ canvas carries a revision, not the window list, tool results or video.
 The calling agent chooses the destination. `desktop spaces` lists online computers on the
 same account. `windows` and `use` accept `--computer`; without it they use the active target's
 computer or, before selection, the session host. There is no saved destination.
-A [window route](../runtime/src/desktop/host/remote.rs) binds the caller
+A [window route](../runtime/src/desktop/host/route.rs) binds the caller
 and viewer to an authenticated device call. The destination resolves the window and
 checks each operation. A separate call for video must match the
 control link's device and run. Both pass through the session host. Neither a lost link nor an
@@ -368,6 +405,16 @@ reference once, within eight seconds.
 The screen helper and browser engine use [the same encoders and flow control](../libs/stream/).
 A stream uses HEVC while every viewer can decode it in hardware and H.264 otherwise. The
 viewer's runtime orders frames. The native app decodes and displays them.
+
+One worker owns each screen, app window or browser window. Viewers, the helper process and the app
+hand it steps, and it takes one after the other. A viewer joins through a
+[pipe](../libs/stream/crates/stream/src/pipe.rs) that ends in a mailbox. There newer news replace
+older ones, so a slow viewer gets less and holds up nobody.
+
+One [flow](../libs/stream/crates/stream/src/flow.rs) per encoder follows which pictures each viewer
+has. From the receipts it derives what the next picture may refer to, who needs a key frame and
+every command to the encoder. The rate is what the network measured for the viewer in control, or
+else for the slowest one.
 
 When a viewer requests exact color, the sender tracks stationary areas separately from motion.
 On a Mac, Metal compares screen captures and leased browser surfaces during conversion.
@@ -437,3 +484,7 @@ Sign-in pages, the account page, and emails live in [server/sign-in/](../server/
 The runtime, clients, and backend share the schemas in [protocol/](../protocol/) and the runtime's C
 header; change them together. The backend advertises the versions that it supports, so an outdated
 app asks to be updated and a newer one says that the server needs an upgrade.
+
+A field of a command or of a message from another computer says its limits where it is declared, with
+[these rules](../runtime/src/protocol/check.rs). What several fields owe each other stands in
+[validate.rs](../runtime/src/protocol/validate.rs).

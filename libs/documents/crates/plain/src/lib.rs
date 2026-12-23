@@ -5,22 +5,21 @@ mod place;
 
 use std::sync::LazyLock;
 
-use document::{Answer, Assets, Format, Guide, Ordered, Refused, Snapshot, Unreadable, Unwritable};
+use document::{Answer, Assets, Format, Ordered, Refused, Snapshot, Unreadable, Unwritable};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use text::{Node, Schema, SchemaSpec, Step};
+use text::{Node, Schema, Step};
 
 use crate::lines::{Text, line_node};
 
 pub use merge::Written;
 pub use ops::Op;
 
-static SCHEMA: LazyLock<Schema> = LazyLock::new(|| {
-    let spec: SchemaSpec = serde_json::from_str(include_str!("../schema.json"))
-        .unwrap_or_else(|error| unreachable!("the schema is part of this crate: {error}"));
-    Schema::new(&spec)
-        .unwrap_or_else(|error| unreachable!("the schema is part of this crate: {error}"))
-});
+/// Each op with its fields, as an agent reads them.
+pub const GUIDE: &str = include_str!("../guide.txt");
+
+static SCHEMA: LazyLock<Schema> =
+    LazyLock::new(|| Schema::built_in(include_str!("../schema.json")));
 
 pub(crate) fn schema() -> &'static Schema {
     &SCHEMA
@@ -119,13 +118,7 @@ impl Format for Plain {
                         "The text moved. Move the steps and send them again.".to_owned(),
                     ));
                 }
-                let mut doc = model.doc.clone();
-                for json in &steps {
-                    doc = Step::from_json(schema(), json)
-                        .and_then(|step| step.apply(schema(), &doc))
-                        .map_err(invalid)?;
-                }
-                model.doc = doc;
+                model.doc = Step::run(schema(), &model.doc, &steps).map_err(invalid)?;
                 return Ok(Change::Steps { steps });
             }
             Change::Ops { ops } => {
@@ -174,7 +167,12 @@ impl Format for Plain {
             .sum()
     }
 
-    fn write(model: &Model, file: &[u8], _assets: &Assets) -> Result<Vec<u8>, Unwritable> {
+    fn write(
+        model: &Model,
+        file: &[u8],
+        _since: &[Ordered<Change>],
+        _assets: &Assets,
+    ) -> Result<Vec<u8>, Unwritable> {
         let (bom, file) = file
             .strip_prefix(BOM)
             .map_or((false, file), |rest| (true, rest));
@@ -218,10 +216,6 @@ impl Format for Plain {
 
     fn query(model: &Model, query: Query) -> Answer {
         Answer(ops::answer(&model.doc, &query))
-    }
-
-    fn guide() -> Guide {
-        ops::guide()
     }
 
     fn map_places<'a>(places: impl Iterator<Item = &'a mut Value>, change: &Change) {

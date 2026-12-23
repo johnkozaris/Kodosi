@@ -259,13 +259,31 @@ fn plain(address: SocketAddr) -> SocketAddr {
     }
 }
 
-impl Peers {
-    pub(crate) fn wanted(&self, pipe: Uuid) {
-        if let Ok(mut grants) = self.grants.lock() {
+/// A place on the relay that a view waits for or uses. It goes back when the view ends.
+pub(in super::super) struct RelayPlace {
+    peers: Arc<Peers>,
+    pipe: Uuid,
+}
+
+impl RelayPlace {
+    pub(in super::super) fn new(peers: &Arc<Peers>, pipe: Uuid) -> Self {
+        if let Ok(mut grants) = peers.grants.lock() {
             grants.entry(pipe).or_default();
         }
+        Self {
+            peers: Arc::clone(peers),
+            pipe,
+        }
     }
+}
 
+impl Drop for RelayPlace {
+    fn drop(&mut self) {
+        self.peers.forget_relayed(self.pipe);
+    }
+}
+
+impl Peers {
     pub(crate) fn relayed(&self, pipe: Uuid, grant: Grant) {
         if let Ok(mut grants) = self.grants.lock()
             && let Some(waiting) = grants.get_mut(&pipe)
@@ -292,7 +310,7 @@ impl Bound {
 }
 
 impl Peers {
-    pub(crate) fn forget_relayed(self: &Arc<Self>, pipe: Uuid) {
+    fn forget_relayed(self: &Arc<Self>, pipe: Uuid) {
         let Some(gone) = self
             .grants
             .lock()

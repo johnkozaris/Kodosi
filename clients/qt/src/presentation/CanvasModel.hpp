@@ -1,201 +1,117 @@
 #pragma once
 
-#include <QByteArray>
 #include <QDateTime>
 #include <QHash>
-#include <QImage>
 #include <QJsonObject>
-#include <QList>
 #include <QObject>
-#include <QSet>
-#include <QStringList>
+#include <QString>
 #include <QUrl>
 #include <QVariantMap>
 
-#include <memory>
+#include <functional>
 #include <optional>
-#include <utility>
+
+#include "presentation/SessionCatalogModel.hpp"
 
 namespace kodosi {
-class CommandDispatcher;
-class SessionCatalogModel;
+class CommandSink;
 
+/// The canvas beside each session: what it shows, what is new on it, and the window that an agent works in.
 class CanvasModel final : public QObject {
     Q_OBJECT
-    Q_PROPERTY(int revision READ revision NOTIFY changed FINAL)
+    /// What to draw for each session, as the runtime names it: current, new, shelf, opening and emptyFiles.
+    Q_PROPERTY(QVariantMap views MEMBER m_views NOTIFY changed FINAL)
     Q_PROPERTY(QString controlledSession READ controlledSession NOTIFY desktopChanged FINAL)
     Q_PROPERTY(QVariantMap desktopWindows READ desktopWindows NOTIFY desktopChanged FINAL)
 
 public:
-    CanvasModel(CommandDispatcher& commands, SessionCatalogModel& sessions,
+    CanvasModel(CommandSink& commands, SessionCatalogModel& sessions,
         quint64 started = static_cast<quint64>(QDateTime::currentMSecsSinceEpoch()), QObject* parent = nullptr);
 
-    [[nodiscard]] int revision() const { return m_revision; }
-    Q_INVOKABLE [[nodiscard]] QString current(const QString& sessionId) const;
-    Q_INVOKABLE [[nodiscard]] bool showsEmptyFiles(const QString& sessionId) const;
     Q_INVOKABLE void pick(const QString& sessionId, const QString& key);
     [[nodiscard]] bool showsSomething(const QString& sessionId) const;
     /// Shows a kind. A browser or a screen that is not there yet is asked for first.
     Q_INVOKABLE void show(const QString& sessionId, const QString& section);
     Q_INVOKABLE void open(const QString& sessionId, const QString& section = {});
-    Q_INVOKABLE [[nodiscard]] bool showsShelf(const QString& sessionId) const;
     Q_INVOKABLE void showShelf(const QString& sessionId, bool shown);
-    [[nodiscard]] QVariantMap desktopWindows() const;
-    Q_INVOKABLE void desktopIntent(const QString& sessionId, const QVariantMap& intent);
-    [[nodiscard]] QString controlledSession() const;
-    Q_INVOKABLE [[nodiscard]] bool opens(const QString& sessionId) const;
-    [[nodiscard]] bool hostsSession(const QString& sessionId) const;
-    [[nodiscard]] bool takeChoice(const QString& sessionId, const QString& section);
-    /// The person here opened a browser that was not there, and names its first page next.
-    Q_INVOKABLE [[nodiscard]] bool opensBrowser(const QString& sessionId) const;
-    [[nodiscard]] bool holds(const QString& sessionId, const QString& key) const;
-    Q_INVOKABLE [[nodiscard]] QString shownAt(const QString& sessionId, const QString& link) const;
-    Q_INVOKABLE [[nodiscard]] bool isNew(const QString& sessionId, const QString& key) const;
-    Q_INVOKABLE [[nodiscard]] bool hasNews(const QString& sessionId) const;
     Q_INVOKABLE void saw(const QString& sessionId, const QString& key);
+    Q_INVOKABLE void reveal(const QString& sessionId, const QString& key);
     /// Takes what the host announced since the last time. `open` says the canvas is on screen and
     /// `opens` that the app opens it by itself. True asks the caller to show the canvas.
     [[nodiscard]] bool follow(const QString& sessionId, bool open, bool opens);
-    Q_INVOKABLE void reveal(const QString& sessionId, const QString& key);
     void closeCanvas(const QString& sessionId);
-    Q_INVOKABLE void remove(const QString& sessionId, const QString& key);
-    Q_INVOKABLE void removeAll(const QString& sessionId);
-    Q_INVOKABLE void trash(const QString& sessionId, const QString& key);
-    /// The start of a question about a thing on the canvas, as the runtime writes it for every app.
-    Q_INVOKABLE [[nodiscard]] QString question(const QString& sessionId, const QString& key, const QString& words) const;
-    Q_INVOKABLE void follow(const QString& sessionId, const QUrl& link);
 
-    Q_INVOKABLE bool load(const QString& sessionId, const QString& key);
-    Q_INVOKABLE [[nodiscard]] QString pageAddress(const QString& sessionId, const QString& key);
-    Q_INVOKABLE [[nodiscard]] QString pictureAddress(const QString& sessionId, const QString& key);
-    Q_INVOKABLE void saveCopy(const QString& sessionId, const QString& key);
-    bool attach(const QString& sessionId, const QUrl& file);
-    Q_INVOKABLE void giveFiles(const QString& sessionId, const QString& chooser, const QList<QUrl>& files);
-    [[nodiscard]] std::optional<std::pair<QByteArray, QByteArray>> published(const QUrl& address) const;
-    [[nodiscard]] std::optional<QByteArray> published(int number) const;
-
+    [[nodiscard]] bool hostsSession(const QString& sessionId) const;
+    [[nodiscard]] bool holds(const QString& sessionId, const QString& key) const;
+    /// Whether the person here chose this kind, for the view that takes it up.
+    [[nodiscard]] bool takeChoice(const QString& sessionId, const QString& section);
+    /// The person here opened a browser that was not there, and names its first page next.
+    Q_INVOKABLE [[nodiscard]] bool opensBrowser(const QString& sessionId) const;
     Q_INVOKABLE void wake(const QString& sessionId);
     Q_INVOKABLE void wakeAsleep(const QString& sessionId);
 
-    void apply(const QJsonObject& event);
-    void abandonPending(const QString& message);
+    Q_INVOKABLE void remove(const QString& sessionId, const QString& key);
+    Q_INVOKABLE void removeAll(const QString& sessionId);
+    Q_INVOKABLE void trash(const QString& sessionId, const QString& key);
+    bool attach(const QString& sessionId, const QUrl& file);
+    Q_INVOKABLE void giveFiles(const QString& sessionId, const QString& chooser, const QList<QUrl>& files);
+
+    /// The key of the file or the page on the canvas that a link leads to.
+    Q_INVOKABLE [[nodiscard]] QString shownAt(const QString& sessionId, const QString& link) const;
+    Q_INVOKABLE void follow(const QString& sessionId, const QUrl& link);
+    /// The start of a question about a thing on the canvas, as the runtime writes it for every app.
+    Q_INVOKABLE [[nodiscard]] QString question(const QString& sessionId, const QString& key, const QString& words) const;
+
+    [[nodiscard]] QVariantMap desktopWindows() const;
+    [[nodiscard]] QString controlledSession() const;
+    Q_INVOKABLE void desktopIntent(const QString& sessionId, const QVariantMap& intent);
     void reset();
 
 signals:
     void changed();
     void desktopChanged();
     void videoChosen(const QString& sessionId, const QString& section);
-    void loaded(const QString& sessionId, const QString& key);
-    void failed(const QString& sessionId, const QString& key, const QString& message);
-    void copyReady(const QString& name, const QByteArray& content);
     void filesGiven(const QString& sessionId, const QString& chooser, const QStringList& keys);
-    void problem(const QString& message);
     void linkQuestionRequested(const QString& sessionId, const QUrl& link, const QString& target);
     void linkRefused(const QString& sessionId, const QString& target, const QString& reason);
 
 private:
-    /// What the runtime's canvas view says to draw for one session.
-    struct Drawn {
-        QString current;
-        QStringList fresh;
-        bool shelf = false;
-        bool opening = false;
-        bool emptyFiles = false;
-        bool operator==(const Drawn&) const = default;
-    };
-    struct Observed {
-        QVariantMap canvas;
-        bool connected = false;
-        bool operator==(const Observed&) const = default;
-    };
-    struct File {
-        QString sessionId;
-        QString key;
-        bool preview;
-        bool operator==(const File&) const = default;
-        friend size_t qHash(const File& file, size_t seed = 0) noexcept
-        {
-            return qHashMulti(seed, file.sessionId, file.key, file.preview);
-        }
-    };
-    struct Reading {
-        quint64 revision = 0;
-        QByteArray data;
-        std::optional<quint64> total;
-        int rounds = 0;
-        bool copy = false;
-        bool display = false;
-    };
-    struct Stored {
-        quint64 revision = 0;
-        QByteArray data;
-    };
-    struct Published {
-        int number = 0;
-        File source;
-        quint64 revision = 0;
-        QByteArray type;
-        QByteArray data;
-    };
-    struct Giving {
-        QString chooser;
-        QStringList keys;
-        qsizetype waiting;
-    };
     struct Desktop {
         QString incarnation;
         quint64 revision = 0;
-        quint64 reading = 0;
+        bool reading = false;
         quint64 retried = 0;
-        QVariantMap state;
-    };
-    enum class Asked { Read, Preview, Act, Wake, Remove, Attach, Give, Desktop, DesktopRead };
-    struct Request {
-        Asked asked;
-        QString sessionId;
-        QString key;
-        std::shared_ptr<Giving> giving = {};
-        qsizetype position = 0;
+        QJsonObject state;
 
-        [[nodiscard]] File file() const { return { sessionId, key, asked == Asked::Preview }; }
+        [[nodiscard]] bool behind() const;
     };
-
-    CommandDispatcher& m_commands;
-    SessionCatalogModel& m_sessions;
-    int m_revision = 0;
-    QHash<QString, Drawn> m_drawn;
-    /// Each session's canvas view, kept as the runtime gave it, and what it last observed.
-    QHash<QString, QByteArray> m_views;
-    QHash<QString, Observed> m_observed;
-    QHash<QString, Desktop> m_desktops;
-    quint64 m_started = 0;
-    struct Choice {
-        QString section;
+    struct Canvas {
+        /// The runtime's view of it, and what that view last saw.
+        QJsonObject view;
+        std::optional<QJsonObject> seen;
+        /// The browser or the screen that the person chose, and whether it was not there yet.
+        QString chosen;
         bool fresh = false;
+        bool woken = false;
+        std::optional<Desktop> desktop;
     };
-    QHash<QString, Choice> m_chosen;
-    QSet<QString> m_woken;
-    QHash<File, Stored> m_stored;
-    QList<File> m_storedOrder;
-    QHash<File, Reading> m_readings;
-    QHash<QString, Request> m_requests;
-    QList<Published> m_published;
-    int m_publishedCount = 0;
-    [[nodiscard]] QVariantMap item(const QString& sessionId, const QString& key) const;
-    [[nodiscard]] int publish(const QString& sessionId, const QString& key);
+
+    CommandSink& m_commands;
+    SessionCatalogModel& m_sessions;
+    quint64 m_started = 0;
+    QHash<QString, Canvas> m_canvases;
+    QVariantMap m_views;
+
     void observe();
+    /// Whether the window that an agent worked in went.
+    bool observeDesktop(const SessionCatalogModel::Session& session, Canvas& canvas);
     QJsonObject step(const QString& sessionId, const QJsonObject& action);
-    void readDesktop(const QString& id, Desktop& desktop);
-    void retryDesktop(const QString& id, Desktop& desktop, const QString& error);
-    void touch();
-    bool attach(const QUrl& file, const Request& request);
-    void gave(const Request& request, const QString& key);
-    void act(const QString& sessionId, const QVariantMap& action);
-    bool read(const QString& sessionId, const QString& key, bool copy);
-    void askPart(const File& id);
-    void receivePart(const File& id, const QJsonObject& answer);
-    void endReading(const File& id, const QString& failure);
-    void store(const File& id, quint64 revision, QByteArray data);
-    [[nodiscard]] QString ask(Asked asked, const QString& sessionId, QJsonObject request, const QString& key = {});
+    void request(const QString& sessionId, const QJsonObject& request);
+    /// Asks for a browser or a screen that the canvas waits for.
+    void expect(const QString& sessionId, const QJsonObject& request);
+    bool attach(const QString& sessionId, const QUrl& file, bool toPage, std::function<void(const QString& key)> done);
+    /// Asks for the state of the window, or for something in it.
+    void askDesktop(const QString& sessionId, const QJsonObject& intent);
+    void readDesktop(const QString& sessionId);
 };
 }

@@ -16,6 +16,7 @@ import org.keycloak.models.RealmModel;
 import org.keycloak.models.UserModel;
 import org.keycloak.models.utils.FormMessage;
 import org.keycloak.provider.ProviderConfigProperty;
+import org.keycloak.services.messages.Messages;
 
 public final class ConfirmedEmail implements FormAction, FormActionFactory {
     static final String ID = "kodosi-confirmed-email";
@@ -35,7 +36,7 @@ public final class ConfirmedEmail implements FormAction, FormActionFactory {
             return;
         }
         context.error(Errors.INVALID_REGISTRATION);
-        context.validationError(form, List.of(new FormMessage(null, "kdsBadEmail")));
+        context.validationError(form, List.of(new FormMessage(null, Messages.INVALID_EMAIL)));
         context.excludeOtherErrors();
     }
 

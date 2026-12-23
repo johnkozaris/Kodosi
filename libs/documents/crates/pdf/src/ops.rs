@@ -1,9 +1,6 @@
 use std::{collections::HashMap, sync::Arc};
 
-use document::{
-    Assets, Format, Guide, Ordered, Refused, guide_field as field, guide_op as op, hash_from_hex,
-    hex,
-};
+use document::{Assets, Format, Ordered, Refused, hash_from_hex, hex};
 use lopdf::Document;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -52,77 +49,6 @@ pub enum Op {
         page: u32,
         rects: Vec<[f64; 4]>,
     },
-}
-
-pub(crate) fn guide() -> Guide {
-    let page = || {
-        field(
-            "page",
-            "page number",
-            true,
-            "From 1, counted after the ops before it",
-        )
-    };
-    Guide {
-        format: "pdf".to_owned(),
-        ops: vec![
-            op(
-                "addNote",
-                "Adds a note to a page",
-                vec![
-                    page(),
-                    field("text", "text", true, "Its text"),
-                    field("x", "points", true, "From the left of the page"),
-                    field("y", "points", true, "From the bottom of the page"),
-                    field("width", "points", false, "Its width"),
-                    field("height", "points", false, "Its height"),
-                    field("kind", "note kind", false, "Text, FreeText or Highlight"),
-                ],
-            ),
-            op(
-                "removeNote",
-                "Removes a note",
-                vec![field("note", "note id", true, "The note")],
-            ),
-            op(
-                "setField",
-                "Sets a form value",
-                vec![
-                    field("name", "field name", true, "The full name of the field"),
-                    field(
-                        "value",
-                        "text",
-                        false,
-                        "Its value. Without it, the field is empty",
-                    ),
-                ],
-            ),
-            op(
-                "movePage",
-                "Moves a page",
-                vec![page(), field("to", "page number", true, "Its new place")],
-            ),
-            op(
-                "rotatePage",
-                "Turns a page",
-                vec![page(), field("degrees", "number", true, "90, 180 or 270")],
-            ),
-            op("removePage", "Removes a page", vec![page()]),
-            op(
-                "redact",
-                "Removes what a page shows in these places, for good",
-                vec![
-                    page(),
-                    field(
-                        "rects",
-                        "rectangles",
-                        true,
-                        "Each one as left, bottom, right, top, in points",
-                    ),
-                ],
-            ),
-        ],
-    }
 }
 
 fn pdf_failed(error: lopdf::Error) -> Refused {

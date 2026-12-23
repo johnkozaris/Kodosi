@@ -1,13 +1,10 @@
 package com.kodosi.mobile.settings
 
-import android.Manifest
-import android.os.Build
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -59,11 +56,11 @@ import com.kodosi.mobile.ui.LocalLinkOpener
 import com.kodosi.mobile.ui.PageHeader
 import com.kodosi.mobile.ui.PersonAvatar
 import com.kodosi.mobile.ui.RowArrow
+import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.SwitchRow
 import com.kodosi.mobile.ui.TileTint
-import com.kodosi.mobile.ui.notificationSettingsIntent
 import com.kodosi.mobile.ui.raised
-import com.kodosi.mobile.ui.rememberRuntimePermission
+import com.kodosi.mobile.ui.rememberLocalNetworkPermission
 import kotlinx.coroutines.launch
 
 @Composable
@@ -93,23 +90,9 @@ internal fun SettingsScreen(
     val asks = remember(account.userId) { DeviceAsks() }
     val links = LocalLinkOpener.current
     var canLock by remember { mutableStateOf(AppLock.canLock(activity)) }
-    var allowed by remember { mutableStateOf(NotificationAccess(model.notifications)) }
-    val notificationPermission = rememberRuntimePermission(
-        Manifest.permission.POST_NOTIFICATIONS,
-        model.preferences,
-        ::notificationSettingsIntent
-    ) {
-        allowed = NotificationAccess(model.notifications)
-        model.updatePush(force = true)
-    }
-    val localNetworkPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
-        rememberRuntimePermission(Manifest.permission.ACCESS_LOCAL_NETWORK, model.preferences)
-    } else {
-        null
-    }
+    val localNetwork = rememberLocalNetworkPermission(model.preferences)
     LifecycleResumeEffect(Unit) {
         canLock = AppLock.canLock(activity)
-        allowed = NotificationAccess(model.notifications)
         onPauseOrDispose {}
     }
     LaunchedEffect(launchers) {
@@ -137,17 +120,11 @@ internal fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                     itemVerticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
+                    SpacedRow(14.dp) {
                         PersonAvatar(name, own = true, size = 52.dp)
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(name, style = KodosiType.title, color = colors.ink, maxLines = 2)
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
+                            SpacedRow(5.dp) {
                                 AppIcon(AppSymbol.LOCK, Modifier.size(11.dp), solid = true)
                                 Text(
                                     stringResource(R.string.encrypted_end_to_end),
@@ -217,10 +194,10 @@ internal fun SettingsScreen(
             }
             item { LanguageSettings() }
             if (FirebaseConfiguration.available) {
-                item { NotificationSettings(model, preferences, notificationPermission, allowed) }
+                item { NotificationSettings(model, preferences) }
             }
-            if (localNetworkPermission != null) {
-                item { LocalNetworkSettings(model, localNetworkPermission) }
+            if (localNetwork != null) {
+                item { LocalNetworkSettings(model, localNetwork) }
             }
             item {
                 ListGroup(title = stringResource(R.string.about)) {
@@ -256,53 +233,33 @@ internal fun SettingsScreen(
                         ListLine(stringResource(R.string.confirm_account_deletion), leading = {
                             IconTile(AppSymbol.TRASH, TileTint.red)
                         }) {
-                            KodosiTextButton(onClick = model.account::cancelDeletion) {
-                                Text(stringResource(R.string.cancel))
-                            }
+                            KodosiTextButton(stringResource(R.string.cancel), onClick = model.account::cancelDeletion)
                         }
                     }
                 } else {
-                    KodosiTextButton(onClick = { delete = true }) {
-                        Text(stringResource(R.string.delete_account), color = KodosiTheme.colors.danger)
-                    }
+                    KodosiTextButton(stringResource(R.string.delete_account), danger = true) { delete = true }
                 }
             }
         }
     }
     if (signOut) {
         ConfirmDialog(
-            stringResource(
-                R.string.sign_out_title
-            ),
+            stringResource(R.string.sign_out_title),
             stringResource(R.string.sign_out_message),
             stringResource(R.string.sign_out),
-            {
-                signOut =
-                    false
-            },
-            {
-                signOut = false
-                model.account.signOut()
-            },
-            destructive = true
+            { signOut = false },
+            destructive = true,
+            confirm = model.account::signOut
         )
     }
     if (delete) {
         ConfirmDialog(
-            stringResource(
-                R.string.delete_account_title
-            ),
+            stringResource(R.string.delete_account_title),
             stringResource(R.string.delete_account_message),
             stringResource(R.string.delete_account),
-            {
-                delete =
-                    false
-            },
-            {
-                delete = false
-                model.account.deleteAccount()
-            },
-            destructive = true
+            { delete = false },
+            destructive = true,
+            confirm = model.account::deleteAccount
         )
     }
     DeviceQuestions(model, account, asks)

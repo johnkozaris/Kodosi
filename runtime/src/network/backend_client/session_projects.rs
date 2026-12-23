@@ -3,16 +3,23 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{BackendClient, Credentials, Result, SessionDto, crypto};
-#[cfg(feature = "host")]
-use crate::identity::{ML_DSA_65_SIGNATURE_LEN, pins::decode};
 
 impl BackendClient {
-    pub(super) fn project_choice(
+    /// The signed choice of the project that a session goes into, or of none.
+    pub(super) async fn project_choice(
+        &self,
         credentials: &Credentials,
         current: &SessionDto,
         project: Option<Uuid>,
-        history: &str,
     ) -> Result<Value> {
+        let history = match project {
+            Some(project) => {
+                self.refresh_project_keys(credentials, project, None)
+                    .await?;
+                self.project_history(credentials, project).await?
+            }
+            None => String::new(),
+        };
         let sequence = (current.project_sequence + 1).max(crate::identity::now_ms());
         let device = &credentials.keys.device_id;
         let preimage = crypto::terminal_project_preimage(
@@ -20,7 +27,7 @@ impl BackendClient {
             current.id,
             current.incarnation_id,
             project,
-            history,
+            &history,
             sequence,
             device,
         )?;
@@ -91,7 +98,7 @@ fn signature_holds(dto: &SessionDto, public: &[u8]) -> bool {
     let Some(choice) = &dto.project_choice else {
         return false;
     };
-    let Ok(preimage) = crypto::terminal_project_preimage(
+    crypto::terminal_project_preimage(
         &dto.owner_user_id,
         dto.id,
         dto.incarnation_id,
@@ -99,11 +106,8 @@ fn signature_holds(dto: &SessionDto, public: &[u8]) -> bool {
         &choice.history,
         dto.project_sequence,
         &choice.device_id,
-    ) else {
-        return false;
-    };
-    decode(&choice.signature, ML_DSA_65_SIGNATURE_LEN)
-        .is_ok_and(|signature| crypto::verify(public, &preimage, &signature))
+    )
+    .is_ok_and(|preimage| crypto::signed_by(public, &preimage, &choice.signature))
 }
 
 #[cfg(all(test, feature = "host"))]

@@ -2,18 +2,24 @@ package com.kodosi.mobile.account
 
 import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.RuntimeEvent
+import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.runtime.Words
 import com.kodosi.mobile.runtime.fields
+import com.kodosi.mobile.runtime.string
+import com.kodosi.mobile.runtime.strings
 import com.kodosi.mobile.runtime.value
 import java.text.Collator
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
-import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonObject
 
 @Serializable
 data class Device(val deviceId: String, val label: String, val recoveryKey: Boolean = false)
@@ -57,6 +63,8 @@ data class AccountState(
     val online: Boolean = true,
     val requests: List<DeviceRequest> = emptyList(),
     val reset: DeviceReset? = null,
+    /** A key that nobody has seen yet. The old one no longer works, so it stays until the person puts it away. */
+    val newRecoveryKey: String? = null,
     val deletionPage: String? = null,
     val deleting: Boolean = false
 ) {
@@ -89,7 +97,12 @@ internal fun <T> byName(name: (T) -> String, id: (T) -> String): Comparator<T> {
     }
 }
 
-class AccountStore(private val commands: CommandSink, private val words: Words, private val language: () -> String) {
+class AccountStore(
+    private val commands: CommandSink,
+    private val scope: CoroutineScope,
+    private val words: Words,
+    private val language: () -> String
+) {
     val state: StateFlow<AccountState>
         field = MutableStateFlow(AccountState())
     var notify: (String) -> Unit = {}
@@ -138,16 +151,6 @@ class AccountStore(private val commands: CommandSink, private val words: Words, 
                 state.update { it.copy(onlineHosts = ids.orEmpty().toSet()) }
             }
 
-            event.type == "devices.result" && event.string("operation") == "devices.link.startSelf" -> {
-                val trust = event.string("code")?.let { code ->
-                    val qr = event["qr"]?.let {
-                        RuntimeJson.decodeFromJsonElement(ListSerializer(String.serializer()), it)
-                    }
-                    DeviceTrust.PendingApproval(code, qr.orEmpty())
-                } ?: DeviceTrust.Joining
-                state.update { it.copy(stage = SignInStage.TrustingDevice(trust)) }
-            }
-
             event.type == "devices.link.selfResolved" -> {
                 state.update {
                     if (it.stage is SignInStage.TrustingDevice && event.string("outcome") != "approved") {
@@ -180,25 +183,14 @@ class AccountStore(private val commands: CommandSink, private val words: Words, 
         commands.perform("connection.retry")
     }
 
-    fun absorb(event: RuntimeEvent, message: String): Boolean {
+    /** Shows why a step of signing in failed. False when it has no place there. */
+    fun absorb(operation: String, message: String): Boolean {
+        if (!operation.startsWith("auth.")) return false
         val current = state.value
-        if (event.type.startsWith("auth.")) {
-            if (event.string("operation") ==
-                "auth.deleteAccount"
-            ) {
-                state.update { it.copy(deleting = false, deletionPage = null) }
-            }
-            if (!current.stage.isPending && current.isReady) return false
-            state.update {
-                it.copy(stage = SignInStage.Failed(message), signInPage = null)
-            }
-            return current.needsOnboarding || current.userId == null
-        }
-        if (event.type.startsWith("devices.") && current.stage is SignInStage.TrustingDevice) {
-            state.update { it.copy(stage = SignInStage.TrustingDevice(DeviceTrust.Failed(message))) }
-            return true
-        }
-        return false
+        if (operation == "auth.deleteAccount") state.update { it.copy(deleting = false, deletionPage = null) }
+        if (!current.stage.isPending && current.isReady) return false
+        state.update { it.copy(stage = SignInStage.Failed(message), signInPage = null) }
+        return current.needsOnboarding || current.userId == null
     }
 
     fun signIn() {
@@ -223,10 +215,7 @@ class AccountStore(private val commands: CommandSink, private val words: Words, 
         state.update { it.copy(stage = SignInStage.Starting) }
         commands.perform(
             "auth.login.start",
-            mapOf(
-                "browser" to JsonPrimitive("app"),
-                "language" to JsonPrimitive(language())
-            )
+            fields("browser" to "app", "language" to language())
         )
     }
 
@@ -237,7 +226,7 @@ class AccountStore(private val commands: CommandSink, private val words: Words, 
     fun finishSignIn(answer: String) {
         if (state.value.stage != SignInStage.AwaitingBrowser) return
         state.update { it.copy(stage = SignInStage.Finalizing, signInPage = null) }
-        commands.perform("auth.login.finish", mapOf("url" to JsonPrimitive(answer)))
+        commands.perform("auth.login.finish", fields("url" to answer))
     }
 
     fun cancelSignIn() {
@@ -256,10 +245,30 @@ class AccountStore(private val commands: CommandSink, private val words: Words, 
         state.update { it.copy(stage = SignInStage.Failed(message), signInPage = null) }
     }
 
-    fun requestDeviceApproval() {
-        state.update { it.copy(stage = SignInStage.TrustingDevice(DeviceTrust.Requesting)) }
-        commands.perform("devices.link.startSelf")
+    /** Does one step of trusting this phone. Its answer counts only while the person still waits for it. */
+    private fun trust(
+        step: DeviceTrust,
+        operation: String,
+        fields: JsonObject = fields(),
+        next: (RuntimeEvent) -> DeviceTrust = { step }
+    ) {
+        val waiting = SignInStage.TrustingDevice(step)
+        state.update { it.copy(stage = waiting) }
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val reached = try {
+                next(commands.request(operation, fields))
+            } catch (failure: RuntimeFailure) {
+                DeviceTrust.Failed(failure.message.orEmpty())
+            }
+            state.update { if (it.stage === waiting) it.copy(stage = SignInStage.TrustingDevice(reached)) else it }
+        }
     }
+
+    private fun approval(answer: RuntimeEvent): DeviceTrust =
+        answer.string("code")?.let { DeviceTrust.PendingApproval(it, answer.payload.strings("qr")) }
+            ?: DeviceTrust.Joining
+
+    fun requestDeviceApproval() = trust(DeviceTrust.Requesting, "devices.link.startSelf", next = ::approval)
 
     fun cancelDeviceApproval() {
         commands.perform("devices.link.cancelSelf")
@@ -268,8 +277,7 @@ class AccountStore(private val commands: CommandSink, private val words: Words, 
 
     fun joinDevice(scanned: String): Boolean = when ((state.value.stage as? SignInStage.TrustingDevice)?.trust) {
         DeviceTrust.Choose, is DeviceTrust.PendingApproval, is DeviceTrust.Failed -> {
-            state.update { it.copy(stage = SignInStage.TrustingDevice(DeviceTrust.Joining)) }
-            commands.perform("devices.link.startSelf", fields("code" to scanned))
+            trust(DeviceTrust.Joining, "devices.link.startSelf", fields("code" to scanned), ::approval)
             true
         }
 
@@ -279,14 +287,10 @@ class AccountStore(private val commands: CommandSink, private val words: Words, 
     fun useRecoveryKey(key: String) {
         val trimmed = key.trim()
         if (trimmed.isEmpty()) return
-        state.update { it.copy(stage = SignInStage.TrustingDevice(DeviceTrust.Recovering)) }
-        commands.perform("devices.recovery.use", mapOf("key" to JsonPrimitive(trimmed)))
+        trust(DeviceTrust.Recovering, "devices.recovery.use", fields("key" to trimmed))
     }
 
-    fun startFresh() {
-        state.update { it.copy(stage = SignInStage.TrustingDevice(DeviceTrust.Resetting)) }
-        commands.perform("devices.reset")
-    }
+    fun startFresh() = trust(DeviceTrust.Resetting, "devices.reset")
 
     fun chooseTrust() {
         state.update { it.copy(stage = SignInStage.TrustingDevice(DeviceTrust.Choose)) }
@@ -324,7 +328,12 @@ class AccountStore(private val commands: CommandSink, private val words: Words, 
         commands.perform("power.keepAwake", fields("keepAwake" to choice, "computer" to deviceId))
     }
 
-    suspend fun createRecoveryKey(): String? = commands.request("devices.recovery.create").string("key")
+    suspend fun createRecoveryKey() {
+        val key = commands.request("devices.recovery.create").value<String>("key")
+        state.update { it.copy(newRecoveryKey = key) }
+    }
+
+    fun dismissRecoveryKey() = state.update { it.copy(newRecoveryKey = null) }
 
     fun stopReset() {
         val reset = state.value.reset ?: return

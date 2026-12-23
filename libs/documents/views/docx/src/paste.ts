@@ -1,6 +1,6 @@
-import { Fragment, type Node as ProseNode, Slice } from "@tiptap/pm/model";
-import { Plugin, PluginKey } from "@tiptap/pm/state";
-import { ReplaceAroundStep, ReplaceStep } from "@tiptap/pm/transform";
+import { Fragment, type Node as ProseNode, Slice } from "prosemirror-model";
+import { Plugin, PluginKey } from "prosemirror-state";
+import { ReplaceAroundStep, ReplaceStep } from "prosemirror-transform";
 import { PICTURE_STARTS } from "./generated/writable";
 import { cellSpan } from "./schema";
 

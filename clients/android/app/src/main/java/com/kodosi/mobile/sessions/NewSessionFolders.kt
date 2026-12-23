@@ -23,14 +23,12 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kodosi.mobile.R
-import com.kodosi.mobile.runtime.failureOf
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.ButtonKind
@@ -43,8 +41,11 @@ import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.ListButton
 import com.kodosi.mobile.ui.ListLine
+import com.kodosi.mobile.ui.OneLine
 import com.kodosi.mobile.ui.RowArrow
+import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.compactIme
+import com.kodosi.mobile.ui.rememberWork
 
 @Composable
 internal fun FolderChoices(
@@ -58,31 +59,21 @@ internal fun FolderChoices(
     var opened by remember { mutableStateOf<FolderList?>(null) }
     val listing = opened ?: places
     var previousChild by remember { mutableStateOf<String?>(null) }
-    var request by remember { mutableStateOf<String?>(null) }
-    var failure by remember { mutableStateOf<String?>(null) }
-    val fallback = stringResource(R.string.did_not_work)
+    val work = rememberWork()
     val focus = LocalFocusManager.current
     val colors = KodosiTheme.colors
     fun navigate(path: String) {
-        if (request != null) return
         focus.clearFocus()
-        request = path
-    }
-
-    LaunchedEffect(request) {
-        val path = request ?: return@LaunchedEffect
-        failure = null
-        failure = failureOf(fallback) {
+        work.start {
             val next = open(path)
             previousChild = if (listing.parent == next.path) lastName(listing.path) else null
             opened = next
         }
-        request = null
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
         val short = compactIme()
-        if (!recent && !short) Location(listing, request == null, ::navigate)
-        failure?.let { ErrorNote(it) }
+        if (!recent && !short) Location(listing, !work.busy, ::navigate)
+        work.failure?.let { ErrorNote(it) }
         key(listing.path) {
             val search = rememberTextFieldState()
             val items = if (recent) places.recent else listing.folders
@@ -119,7 +110,7 @@ internal fun FolderChoices(
                     items(matches, key = { it }) { item ->
                         ListButton(
                             onClick = { if (recent) choose(item) else navigate(listing.child(item)) },
-                            enabled = request == null,
+                            enabled = !work.busy,
                             modifier = Modifier.heightIn(min = 48.dp)
                         ) {
                             ListLine(
@@ -161,12 +152,12 @@ internal fun FolderChoices(
         KodosiButton(
             onClick = { if (recent) browse() else choose(listing.path) },
             kind = if (recent) ButtonKind.SECONDARY else ButtonKind.PRIMARY,
-            enabled = request == null,
+            enabled = !work.busy,
             size = ButtonSize.LARGE,
             modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)
         ) {
             if (!recent) {
-                if (request != null) {
+                if (work.busy) {
                     KodosiSpinner(Modifier.padding(end = 7.dp).size(16.dp))
                 } else {
                     AppIcon(AppSymbol.CHECK, Modifier.padding(end = 7.dp), tint = colors.onAccent)
@@ -192,26 +183,10 @@ private fun FolderList.name(folder: String): String =
 @Composable
 private fun Location(listing: FolderList, enabled: Boolean, up: (String) -> Unit) {
     val colors = KodosiTheme.colors
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
+    SpacedRow(12.dp, Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(
-                listing.name(listing.path),
-                style = KodosiType.headline,
-                color = colors.ink,
-                maxLines = 1,
-                overflow = TextOverflow.MiddleEllipsis
-            )
-            Text(
-                listing.shown(listing.path),
-                style = KodosiType.mono,
-                color = colors.inkMuted,
-                maxLines = 1,
-                overflow = TextOverflow.MiddleEllipsis
-            )
+            OneLine(listing.name(listing.path), KodosiType.headline, colors.ink, cut = TextOverflow.MiddleEllipsis)
+            OneLine(listing.shown(listing.path), KodosiType.mono, colors.inkMuted, cut = TextOverflow.MiddleEllipsis)
         }
         listing.parent?.let { parent ->
             KodosiButton(

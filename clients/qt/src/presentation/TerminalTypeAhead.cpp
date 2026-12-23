@@ -22,12 +22,12 @@ TerminalTypeAhead::TerminalTypeAhead(QObject* parent)
     connect(&m_expiry, &QTimer::timeout, this, &TerminalTypeAhead::drop);
 }
 
-void TerminalTypeAhead::hold(QWindow* window, const QString& request)
+int TerminalTypeAhead::hold(QWindow* window)
 {
     drop();
-    if (!window || request.isEmpty())
-        return;
-    m_request = request;
+    if (!window)
+        return 0;
+    m_held = ++m_count;
     m_window = window;
     // A shortcut in Notes opens the session in the main window. Notes still gets the keys until that one is active.
     if (auto* focused = QGuiApplication::focusWindow(); focused != window)
@@ -35,11 +35,12 @@ void TerminalTypeAhead::hold(QWindow* window, const QString& request)
     // IME commits go directly to the focused object, shortcuts to the shortcut owner.
     QCoreApplication::instance()->installEventFilter(this);
     m_expiry.start();
+    return m_held;
 }
 
-void TerminalTypeAhead::expect(const QString& request, const QString& sessionId)
+void TerminalTypeAhead::expect(int keys, const QString& sessionId)
 {
-    if (!holding() || request != m_request)
+    if (!holding() || keys != m_held)
         return;
     if (sessionId.isEmpty())
         drop();
@@ -52,8 +53,8 @@ void TerminalTypeAhead::deliver(const QString& sessionId, QObject* target, std::
     if (!holding() || sessionId.isEmpty() || sessionId != m_terminal)
         return;
     // Keep capturing until the focus change has finished. A cancelled launch owns no later keys.
-    QMetaObject::invokeMethod(this, [this, request = m_request, receiver = QPointer<QObject>(target), accepts = std::move(accepts)] {
-        if (m_request != request)
+    QMetaObject::invokeMethod(this, [this, held = m_held, receiver = QPointer<QObject>(target), accepts = std::move(accepts)] {
+        if (m_held != held)
             return;
         const auto window = m_window;
         auto keys = std::move(m_keys);
@@ -77,7 +78,7 @@ void TerminalTypeAhead::drop()
     m_watchSelection = false;
     m_window = nullptr;
     m_left = nullptr;
-    m_request.clear();
+    m_held = 0;
     m_terminal.clear();
     m_pressed.clear();
     m_keys.clear();

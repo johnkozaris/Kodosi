@@ -2,10 +2,11 @@ use aws_lc_rs::signature::{KeyPair, PqdsaKeyPair};
 
 use super::wire_codec::{
     DEVICE_LABEL_MAX_UTF16_CODE_UNITS, LpReader, LpWriter, MAX_DEVICE_CERTIFICATE_BODY_LEN,
-    ML_DSA_65_PUBLIC_KEY_LEN, decode_expiry, encode_expiry, validate_canonical_device_id,
-    validate_canonical_user_id, validate_timestamps,
+    ML_DSA_65_PUBLIC_KEY_LEN, Signed, check_length, decode_expiry, encode_expiry,
+    validate_canonical_device_id, validate_canonical_text, validate_canonical_user_id,
+    validate_timestamps,
 };
-use crate::network::{Error, Result, crypto};
+use crate::network::{Result, crypto, invalid};
 const DEVICE_CERT_V3: &[u8] = b"kodosi-device-cert-v3";
 
 const DEVICE_CERT_CONTEXT: &str = "device cert";
@@ -37,26 +38,12 @@ impl DeviceCertificate {
         writer.write_u64_be(self.issued_at_ms);
         writer.write_u64_be(encode_expiry(self.expires_at_ms));
         let body = writer.finish();
-        if body.len() > MAX_DEVICE_CERTIFICATE_BODY_LEN {
-            return Err(Error::Invalid {
-                reason: format!(
-                    "{DEVICE_CERT_CONTEXT}: body length {} exceeds MAX_DEVICE_CERTIFICATE_BODY_LEN ({MAX_DEVICE_CERTIFICATE_BODY_LEN})",
-                    body.len()
-                ),
-            });
-        }
+        check_length(DEVICE_CERT_CONTEXT, &body, MAX_DEVICE_CERTIFICATE_BODY_LEN)?;
         Ok(body)
     }
 
     pub(crate) fn parse_body(bytes: &[u8]) -> Result<Self> {
-        if bytes.len() > MAX_DEVICE_CERTIFICATE_BODY_LEN {
-            return Err(Error::Invalid {
-                reason: format!(
-                    "{DEVICE_CERT_CONTEXT}: body length {} exceeds MAX_DEVICE_CERTIFICATE_BODY_LEN ({MAX_DEVICE_CERTIFICATE_BODY_LEN})",
-                    bytes.len()
-                ),
-            });
-        }
+        check_length(DEVICE_CERT_CONTEXT, bytes, MAX_DEVICE_CERTIFICATE_BODY_LEN)?;
         let mut cursor = LpReader::new(DEVICE_CERT_CONTEXT, bytes);
         let user_id = cursor.read_lp_str()?;
         let device_id = cursor.read_lp_str()?;
@@ -85,12 +72,6 @@ impl DeviceCertificate {
     }
 }
 
-#[derive(Debug, Clone)]
-pub(crate) struct SignedDeviceCertificate {
-    pub(crate) body_bytes: Vec<u8>,
-    pub(crate) signature: Vec<u8>,
-}
-
 pub(crate) fn build_self_cert(
     user_id: &str,
     own_device_id: &str,
@@ -98,7 +79,7 @@ pub(crate) fn build_self_cert(
     own_signing_keypair: &PqdsaKeyPair,
     issued_at_ms: u64,
     expires_at_ms: Option<u64>,
-) -> Result<SignedDeviceCertificate> {
+) -> Result<Signed> {
     let sig_pub = own_signing_keypair.public_key().as_ref().to_vec();
     let cert = DeviceCertificate {
         user_id: user_id.to_owned(),
@@ -121,13 +102,11 @@ pub(crate) fn build_cert_for(
     signer_keypair: &PqdsaKeyPair,
     issued_at_ms: u64,
     expires_at_ms: Option<u64>,
-) -> Result<SignedDeviceCertificate> {
+) -> Result<Signed> {
     validate_canonical_device_id(DEVICE_CERT_CONTEXT, "new device_id", new_device_id)?;
     validate_canonical_device_id(DEVICE_CERT_CONTEXT, "signer_device_id", signer_device_id)?;
     if signer_device_id == new_device_id {
-        return Err(Error::Invalid {
-            reason: "use build_self_cert for self-signed bootstrap".to_owned(),
-        });
+        return Err(invalid("use build_self_cert for self-signed bootstrap"));
     }
     let cert = DeviceCertificate {
         user_id: user_id.to_owned(),
@@ -148,39 +127,27 @@ pub(crate) fn verify_certificate(
 ) -> Result<DeviceCertificate> {
     let signed = [DEVICE_CERT_V3, body_bytes].concat();
     if !crypto::verify(signer_sig_pubkey, &signed, signature) {
-        return Err(Error::Invalid {
-            reason: "device certificate signature verification failed".to_owned(),
-        });
+        return Err(invalid("device certificate signature verification failed"));
     }
 
     let cert = DeviceCertificate::parse_body(body_bytes)?;
 
     if cert.is_self_signed() && cert.sig_public_key != signer_sig_pubkey {
-        return Err(Error::Invalid {
-            reason: "self-signed cert pubkey must match signer pubkey".to_owned(),
-        });
+        return Err(invalid("self-signed cert pubkey must match signer pubkey"));
     }
 
     Ok(cert)
 }
 
-fn sign_certificate(
-    cert: &DeviceCertificate,
-    signer: &PqdsaKeyPair,
-) -> Result<SignedDeviceCertificate> {
-    let body_bytes = cert.serialize_body()?;
-    let signature = crypto::sign(signer, &[DEVICE_CERT_V3, &body_bytes].concat())?;
-    Ok(SignedDeviceCertificate {
-        body_bytes,
-        signature,
-    })
+fn sign_certificate(cert: &DeviceCertificate, signer: &PqdsaKeyPair) -> Result<Signed> {
+    Signed::by(signer, DEVICE_CERT_V3, cert.serialize_body()?)
 }
 
 fn validate_certificate(cert: &DeviceCertificate) -> Result<()> {
     validate_timestamps(DEVICE_CERT_CONTEXT, cert.issued_at_ms, cert.expires_at_ms)?;
     validate_canonical_user_id(DEVICE_CERT_CONTEXT, &cert.user_id)?;
     validate_canonical_device_id(DEVICE_CERT_CONTEXT, "device_id", &cert.device_id)?;
-    reject_bounded_str(
+    validate_canonical_text(
         DEVICE_CERT_CONTEXT,
         "device_label",
         &cert.device_label,
@@ -191,43 +158,9 @@ fn validate_certificate(cert: &DeviceCertificate) -> Result<()> {
         "signer_device_id",
         &cert.signer_device_id,
     )?;
-    require_exact_bytes(
-        DEVICE_CERT_CONTEXT,
-        "signature public key",
-        &cert.sig_public_key,
-        ML_DSA_65_PUBLIC_KEY_LEN,
-    )
-}
-
-fn reject_bounded_str(
-    context: &str,
-    field: &str,
-    value: &str,
-    max_utf16_code_units: usize,
-) -> Result<()> {
-    if value.trim() != value
-        || value.is_empty()
-        || value.encode_utf16().count() > max_utf16_code_units
-    {
-        return Err(Error::Invalid {
-            reason: format!(
-                "{context}: {field} must be canonical non-blank text of at most {max_utf16_code_units} UTF-16 code units"
-            ),
-        });
-    }
-    Ok(())
-}
-
-fn require_exact_bytes(
-    context: &str,
-    field: &str,
-    value: &[u8],
-    required_length: usize,
-) -> Result<()> {
-    if value.len() != required_length {
-        return Err(Error::Invalid {
-            reason: format!("{context}: {field} must be exactly {required_length} bytes"),
-        });
-    }
-    Ok(())
+    (cert.sig_public_key.len() == ML_DSA_65_PUBLIC_KEY_LEN).ok_or_else(|| {
+        invalid(format!(
+            "{DEVICE_CERT_CONTEXT}: signature public key must be exactly {ML_DSA_65_PUBLIC_KEY_LEN} bytes"
+        ))
+    })
 }
