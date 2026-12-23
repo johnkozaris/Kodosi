@@ -66,6 +66,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -80,6 +81,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.kodosi.mobile.R
 import com.kodosi.mobile.sessions.AgentKind
 import com.kodosi.mobile.sessions.StatusForm
+import java.text.NumberFormat
 import kotlin.time.Duration
 import kotlinx.coroutines.delay
 
@@ -509,4 +511,10 @@ fun StatusSign(form: StatusForm, size: Dp, modifier: Modifier = Modifier) {
         StatusForm.FAILED -> AppSymbol.WARNING to colors.caution
     }
     Box(area, contentAlignment = Alignment.Center) { AppIcon(symbol, Modifier.size(size), tint = tint, solid = true) }
+}
+
+@Composable
+internal fun percentWords(percent: Int): String {
+    val locale = LocalConfiguration.current.locales[0]
+    return remember(percent, locale) { NumberFormat.getPercentInstance(locale).format(percent / 100.0) }
 }

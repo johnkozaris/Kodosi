@@ -11,7 +11,6 @@ import android.util.Base64
 import androidx.core.net.toUri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.kodosi.mobile.AndroidWords
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.account.AccountState
 import com.kodosi.mobile.account.Device
@@ -24,6 +23,7 @@ import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.Ffi
 import com.kodosi.mobile.runtime.RuntimeEvent
 import com.kodosi.mobile.runtime.RuntimeJson
+import com.kodosi.mobile.runtime.Words
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.runtime.string
 import com.kodosi.mobile.runtime.strings
@@ -235,7 +235,7 @@ class ShareTest {
 
     private suspend fun submit(share: IncomingShare) = coroutineScope {
         val seen = mutableListOf<JsonObject>()
-        val commands = CommandSink(AndroidWords(context))
+        val commands = CommandSink(Words(context::getString))
         commands.transport = { bytes ->
             seen += RuntimeJson.parseToJsonElement(bytes.decodeToString()).jsonObject
             Ffi.OK

@@ -18,7 +18,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -36,8 +35,8 @@ import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.ProgressCaption
 import com.kodosi.mobile.ui.ReconnectingNotice
 import com.kodosi.mobile.ui.copyText
+import com.kodosi.mobile.ui.percentWords
 import com.kodosi.mobile.ui.well
-import java.text.NumberFormat
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
 
@@ -101,15 +100,13 @@ internal fun BoxScope.VideoCover(shows: VideoShows, retry: () -> Unit) {
 
 @Composable
 private fun Getting(percent: Int) {
-    val locale = LocalConfiguration.current.locales[0]
-    val words = remember(percent, locale) { NumberFormat.getPercentInstance(locale).format(percent / 100.0) }
     Column(
         Modifier.fillMaxSize().padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         ProgressCaption(stringResource(R.string.loading))
-        Text(words, style = KodosiType.footnote, color = KodosiTheme.colors.inkMuted)
+        Text(percentWords(percent), style = KodosiType.footnote, color = KodosiTheme.colors.inkMuted)
     }
 }
 

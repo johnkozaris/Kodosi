@@ -165,13 +165,7 @@ fun DosiScreen(
         Manifest.permission.POST_NOTIFICATIONS,
         model.preferences,
         ::notificationSettingsIntent
-    ) { granted ->
-        notificationsEnabled = model.notifications.notificationsEnabled
-        if (granted) {
-            DosiTalkService.refresh()
-            model.updatePush(force = true)
-        }
-    }
+    )
     LifecycleResumeEffect(Unit) {
         visible = true
         notificationsEnabled = model.notifications.notificationsEnabled
@@ -187,7 +181,7 @@ fun DosiScreen(
     }
     val canTalk = talk.available && state.talkComputer(account) != null
     val startTalk = key(draft, computer?.device) {
-        rememberTalkStart({ talk.permitted }, { talk.note = TalkNote.MICROPHONE }) {
+        rememberTalkStart({ talk.note = TalkNote.MICROPHONE }) {
             if (model.dosi.draft === draft && computer != null) model.startDosiTalk(computer.device)
         }
     }
@@ -443,11 +437,17 @@ fun DosiScreen(
         Unfolding(showNotificationNote) {
             val canAsk = !notificationPermission.granted && !notificationPermission.permanentlyDenied
             PermissionNote(R.string.dosi_talk_notifications_off, canAsk, { dismissedNotificationNote = true }) {
-                if (!notificationPermission.granted) {
-                    model.preferences.notificationPermissionAsked()
-                    notificationPermission.request(openSettingsOnSilentReject = true)
-                } else {
+                if (notificationPermission.granted) {
                     notificationPermission.openSettings()
+                } else {
+                    model.preferences.notificationPermissionAsked()
+                    notificationPermission.request(opensSettings = true) { granted ->
+                        notificationsEnabled = model.notifications.notificationsEnabled
+                        if (granted) {
+                            DosiTalkService.refresh()
+                            model.updatePush(force = true)
+                        }
+                    }
                 }
             }
         }

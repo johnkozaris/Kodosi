@@ -1,18 +1,18 @@
 package com.kodosi.mobile.sessions
 
+import androidx.compose.foundation.layout.size
 import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.InvalidEvent
 import com.kodosi.mobile.runtime.RuntimeEvent
 import com.kodosi.mobile.runtime.RuntimeFailure
-import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.runtime.UuidV7
 import com.kodosi.mobile.runtime.fields
+import com.kodosi.mobile.runtime.string
+import com.kodosi.mobile.runtime.value
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonElement
 
 data class SessionsState(
     val sessions: List<RuntimeSession> = emptyList(),
@@ -66,7 +66,7 @@ class SessionStore(private val commands: CommandSink) {
     fun list() {
         val request = UuidV7.generate()
         listing = request
-        commands.perform("session.list", mapOf("requestId" to JsonPrimitive(request)))
+        commands.perform("session.list", fields("requestId" to request))
     }
 
     fun absorb(event: RuntimeEvent) = settleList(event)
@@ -79,14 +79,9 @@ class SessionStore(private val commands: CommandSink) {
     }
 
     fun reportVisible() {
-        val visible = watching?.let { listOf(JsonPrimitive(it)) }.orEmpty()
         commands.perform(
             "session.visible",
-            mapOf(
-                "sessionIds" to JsonArray(visible),
-                "watching" to JsonPrimitive(watching != null),
-                "onScreen" to JsonPrimitive(true)
-            )
+            fields("sessionIds" to listOfNotNull(watching), "watching" to (watching != null), "onScreen" to true)
         )
     }
 
@@ -96,7 +91,7 @@ class SessionStore(private val commands: CommandSink) {
         openResults.update { it - sessionId }
         var result = OpenResult(failure = null)
         try {
-            commands.request("session.openRemote", mapOf("sessionId" to JsonPrimitive(sessionId)))
+            commands.request("session.openRemote", fields("sessionId" to sessionId))
         } catch (failure: RuntimeFailure) {
             result = OpenResult(failure.message.orEmpty())
         } finally {
@@ -119,7 +114,7 @@ class SessionStore(private val commands: CommandSink) {
     fun disconnect(sessionId: String) {
         opening.remove(sessionId)
         openResults.update { it - sessionId }
-        commands.perform("session.disconnect", mapOf("sessionId" to JsonPrimitive(sessionId)))
+        commands.perform("session.disconnect", fields("sessionId" to sessionId))
     }
 
     private fun target(session: RuntimeSession) =
@@ -139,18 +134,12 @@ class SessionStore(private val commands: CommandSink) {
         )
     )
 
-    suspend fun act(
-        operation: String,
-        session: RuntimeSession,
-        extra: Map<String, kotlinx.serialization.json.JsonElement> = emptyMap()
-    ) = commands.request(operation, target(session) + extra)
+    suspend fun act(operation: String, session: RuntimeSession, extra: Map<String, JsonElement> = emptyMap()) =
+        commands.request(operation, target(session) + extra)
 
     private fun receiveSnapshot(event: RuntimeEvent) {
-        val sessions = event["sessions"] ?: throw InvalidEvent("a terminal list has no terminals")
-        val received = RuntimeJson.decodeFromJsonElement(ListSerializer(RuntimeSession.serializer()), sessions)
-        if (received.distinctBy { it.id }.size !=
-            received.size
-        ) {
+        val received = event.value<List<RuntimeSession>>("sessions")
+        if (received.distinctBy { it.id }.size != received.size) {
             throw InvalidEvent("a terminal list repeats a terminal")
         }
         val known = state.value.sessions.associateBy(RuntimeSession::id)

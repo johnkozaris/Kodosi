@@ -27,9 +27,10 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.ProvideTextStyle
-import androidx.compose.material3.SheetState
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.SnackbarData
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
@@ -61,6 +62,7 @@ import androidx.compose.ui.window.SecureFlagPolicy
 import com.kodosi.mobile.R
 import com.kodosi.mobile.runtime.failureOf
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 
 @Composable
@@ -160,11 +162,16 @@ class Work internal constructor(private val scope: CoroutineScope, private val d
     var failure by mutableStateOf<String?>(null)
         private set
 
+    fun forgetFailure() {
+        failure = null
+    }
+
+    /** The first step runs at once, so what it sends is what the person saw when they asked. */
     fun start(steps: suspend () -> Unit) {
         if (busy) return
         busy = true
         failure = null
-        scope.launch {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 failure = failureOf(didNotWork) { steps() }
             } finally {
@@ -330,62 +337,56 @@ fun MenuKey(
 
 private val SheetShape = RoundedCornerShape(topStart = Radius.sheet, topEnd = Radius.sheet)
 
+/** A sheet from the bottom. While it is [busy], only its own keys close it. [content] gets what slides it away. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun KodosiSheet(
-    onDismissRequest: () -> Unit,
-    sheetState: SheetState,
-    sheetGesturesEnabled: Boolean = true,
-    properties: ModalBottomSheetProperties = ModalBottomSheetProperties(),
-    content: @Composable ColumnScope.() -> Unit
+    dismiss: () -> Unit,
+    busy: Boolean = false,
+    stopsHalfway: Boolean = false,
+    content: @Composable ColumnScope.(close: () -> Unit) -> Unit
 ) {
     val colors = KodosiTheme.colors
-    if (!colors.paper) {
-        ModalBottomSheet(
-            onDismissRequest = onDismissRequest,
-            sheetState = sheetState,
-            sheetMaxWidth = 600.dp,
-            sheetGesturesEnabled = sheetGesturesEnabled,
-            properties = properties,
-            shape = SheetShape,
-            containerColor = colors.surface,
-            tonalElevation = 0.dp,
-            content = content
-        )
-        return
-    }
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
+    val stops = setOf(SheetValue.Hidden, SheetValue.Expanded)
+    val sheet = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = if (stopsHalfway) stops + SheetValue.PartiallyExpanded else stops
+    )
+    val close: () -> Unit = {
+        scope.launch { sheet.hide() }.invokeOnCompletion { if (!sheet.isVisible) dismiss() }
+    }
+    val handle: @Composable () -> Unit = { BottomSheetDefaults.DragHandle() }
     ModalBottomSheet(
-        onDismissRequest = onDismissRequest,
-        sheetState = sheetState,
+        onDismissRequest = { if (!busy) dismiss() },
+        sheetState = sheet,
         sheetMaxWidth = 600.dp,
-        sheetGesturesEnabled = sheetGesturesEnabled,
-        properties = properties,
+        sheetGesturesEnabled = !busy,
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = !busy, shouldDismissOnClickOutside = !busy),
         shape = SheetShape,
         containerColor = colors.surface,
         tonalElevation = 0.dp,
-        scrimColor = Color.Transparent,
-        dragHandle = null,
-        contentWindowInsets = { WindowInsets(0) }
+        scrimColor = if (colors.paper) Color.Transparent else BottomSheetDefaults.ScrimColor,
+        dragHandle = handle.takeUnless { colors.paper },
+        contentWindowInsets = { if (colors.paper) WindowInsets(0) else BottomSheetDefaults.modalWindowInsets }
     ) {
+        if (!colors.paper) return@ModalBottomSheet content(close)
         Column(
             Modifier.fillMaxWidth().paperOutline(colors, SheetShape)
                 .windowInsetsPadding(BottomSheetDefaults.modalWindowInsets)
         ) {
             BottomSheetDefaults.DragHandle(
                 Modifier.align(Alignment.CenterHorizontally).semantics(mergeDescendants = true) {
-                    if (sheetGesturesEnabled) {
+                    if (!busy) {
                         dismiss {
-                            scope.launch { sheetState.hide() }.invokeOnCompletion {
-                                if (!sheetState.isVisible) onDismissRequest()
-                            }
+                            close()
                             true
                         }
                     }
                 }
             )
-            CompositionLocalProvider(LocalDensity provides density) { content() }
+            CompositionLocalProvider(LocalDensity provides density) { content(close) }
         }
     }
 }

@@ -54,7 +54,6 @@ internal class DeviceAsks {
     var checked by mutableStateOf<Pair<String, String>?>(null)
     var removing by mutableStateOf<Device?>(null)
     var creatingRecovery by mutableStateOf(false)
-    var recovery by mutableStateOf<String?>(null)
 }
 
 @Composable
@@ -235,18 +234,18 @@ internal fun DeviceQuestions(model: AppModel, account: AccountState, asks: Devic
             stringResource(if (replaces) R.string.replace_recovery_key_message else R.string.recovery_message),
             stringResource(R.string.create),
             { asks.creatingRecovery = false }
-        ) { model.act { asks.recovery = model.account.createRecoveryKey() } }
+        ) { model.act { model.account.createRecoveryKey() } }
     }
-    asks.recovery?.let { key ->
+    account.newRecoveryKey?.let { key ->
         val label = stringResource(R.string.recovery_key)
-        KodosiDialog(label, { asks.recovery = null }, keys = {
+        KodosiDialog(label, model.account::dismissRecoveryKey, keys = {
             KodosiTextButton(stringResource(R.string.copy)) {
                 val clip = ClipData.newPlainText(label, key)
                 clip.description.extras =
                     PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
                 context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
             }
-            KodosiTextButton(stringResource(R.string.close)) { asks.recovery = null }
+            KodosiTextButton(stringResource(R.string.close), onClick = model.account::dismissRecoveryKey)
         }, secure = true) {
             Text(stringResource(R.string.keep_recovery_key))
             // Copy only through the action that marks the clipboard content sensitive.

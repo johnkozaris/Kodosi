@@ -104,16 +104,10 @@ internal fun TakeoverBar(
     val scope = rememberCoroutineScope()
     val live = remember(control, active, feed) { Takeover(context, model, control, active, feed, scope) }
     LaunchedEffect(live, live.draft.text) { live.editing() }
-    var requested by remember(active) { mutableStateOf(false) }
+    var asking by remember(active) { mutableStateOf(false) }
     var microphone by remember(active) { mutableStateOf(false) }
     val denied = stringResource(R.string.talk_allow_microphone)
-    val permission = rememberRuntimePermission(Manifest.permission.RECORD_AUDIO, model.preferences) { granted ->
-        if (requested) {
-            requested = false
-            microphone = granted && !model.lock.locked.value
-            if (!granted) model.notify(denied)
-        }
-    }
+    val permission = rememberRuntimePermission(Manifest.permission.RECORD_AUDIO, model.preferences)
     DisposableEffect(live) { onDispose { live.end() } }
     LifecycleResumeEffect(live, microphone, microphoneBusy) {
         val job = if (microphone && !microphoneBusy) {
@@ -168,10 +162,14 @@ internal fun TakeoverBar(
                 if (microphone) {
                     microphone = false
                 } else {
-                    requested = true
-                    permission.request()
+                    asking = true
+                    permission.request { granted ->
+                        asking = false
+                        microphone = granted && !model.lock.locked.value
+                        if (!granted) model.notify(denied)
+                    }
                 }
-            }, enabled = !requested, solid = microphone)
+            }, enabled = !asking, solid = microphone)
         }
         ActionIcon(AppSymbol.CLOSE, R.string.close, control::closeTakeover)
     }

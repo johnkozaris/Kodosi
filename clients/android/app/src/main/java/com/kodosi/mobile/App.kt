@@ -126,6 +126,7 @@ import com.kodosi.mobile.ui.fade
 import com.kodosi.mobile.ui.groundBackdrop
 import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.rememberLocalNetworkGate
+import com.kodosi.mobile.ui.rememberWakeGate
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapNotNull
@@ -371,16 +372,11 @@ private fun Home(model: AppModel) {
         R.string.local_network_title,
         R.string.local_network_reason
     )
-    val wakeGate = rememberLocalNetworkGate(
-        model.preferences,
-        R.string.local_network_wake_title,
-        R.string.local_network_wake_reason,
-        rememberDecline = false
-    )
+    val wakeGate = rememberWakeGate(model.preferences)
     fun openSession(id: String, at: Int) {
         val own = model.sessions.state.value.sessions.any { it.id == id && it.isOwner }
         if (own) {
-            localNetwork.run {
+            localNetwork {
                 if (model.sessions.state.value.sessions.any { it.id == id }) {
                     showSession(id, at)
                 }
@@ -496,7 +492,7 @@ private fun Home(model: AppModel) {
                                 it.deviceId
                             }.toSet(),
                             account.power,
-                            { deviceId -> wakeGate.run { model.account.wakeComputer(deviceId) } },
+                            { deviceId -> wakeGate { model.account.wakeComputer(deviceId) } },
                             account.online,
                             summaryFirst = preferences.summaryFirst,
                             open = openHere,

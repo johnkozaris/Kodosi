@@ -176,7 +176,7 @@ internal fun ChatDock(
     }
     val sending = chat.draft.sending
     val startTalk = key(talk) {
-        rememberTalkStart({ talk.permitted }, { talk.note = TalkNote.MICROPHONE }) {
+        rememberTalkStart({ talk.note = TalkNote.MICROPHONE }) {
             if (view.canCompose && !sending) talk.start()
         }
     }

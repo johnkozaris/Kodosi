@@ -41,8 +41,10 @@ import com.kodosi.mobile.runtime.RuntimeEventFaults
 import com.kodosi.mobile.runtime.RuntimeEventInbox
 import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.runtime.RuntimeHandle
+import com.kodosi.mobile.runtime.Words
 import com.kodosi.mobile.runtime.failureOf
 import com.kodosi.mobile.runtime.fields
+import com.kodosi.mobile.runtime.string
 import com.kodosi.mobile.sessions.Launcher
 import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.sessions.SessionNotifications
@@ -126,7 +128,7 @@ class AppModel(
     }
 
     private val scope = MainScope()
-    val words = AndroidWords(application)
+    val words = Words(application::getString)
     val commands = CommandSink(words)
     private val presence = ActivityReport("app.presence", commands, scope)
     private val lifecycle = ActivityReport("app.lifecycle", commands, scope)

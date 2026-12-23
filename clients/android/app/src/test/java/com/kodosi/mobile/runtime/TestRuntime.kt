@@ -8,18 +8,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 
-object TestWords : Words {
-    override val unavailable = "unavailable"
-    override val takeoverFailed = "takeover failed"
-    override val didNotWork = "did not work"
-    override val accountChanged = "account changed"
-    override val otherAccount = "other account"
-    override val signInEnded = "sign-in ended"
-    override val accountDeleted = "account deleted"
-    override val outcomeUnknown = "outcome unknown"
-
-    override fun rejected(code: Int) = "rejected $code"
-}
+val TestWords = Words({ "words $it" }, { "rejected $it" })
 
 /** A canvas store for tests, which run without the runtime: its canvas views draw nothing. */
 fun testCanvasStore(sink: CommandSink, scope: CoroutineScope) =

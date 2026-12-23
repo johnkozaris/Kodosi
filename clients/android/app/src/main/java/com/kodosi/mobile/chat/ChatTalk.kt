@@ -205,13 +205,11 @@ internal class TalkStart(val microphone: RuntimePermission, private val run: () 
 }
 
 @Composable
-internal fun rememberTalkStart(permitted: () -> Boolean, denied: () -> Unit, start: () -> Unit): TalkStart {
+internal fun rememberTalkStart(denied: () -> Unit, start: () -> Unit): TalkStart {
     val context = LocalContext.current
     val preferences = remember(context) { appPreferences(context) }
-    val microphone = rememberRuntimePermission(Manifest.permission.RECORD_AUDIO, preferences) { granted ->
-        if (granted) start() else denied()
-    }
+    val microphone = rememberRuntimePermission(Manifest.permission.RECORD_AUDIO, preferences)
     return TalkStart(microphone) {
-        if (permitted() || microphone.granted) start() else microphone.request()
+        microphone.request { granted -> if (granted) start() else denied() }
     }
 }

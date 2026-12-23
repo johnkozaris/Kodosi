@@ -14,10 +14,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheetProperties
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -72,22 +69,10 @@ internal fun ShareSheet(model: AppModel, share: IncomingShare, visible: String?,
         catalog.sessions.filter { it.shareable }.sortedByDescending { it.id == preferred }
     }
     val computers = dosi.computers(account)
-    val close = { if (!share.sending) model.dismissShare(share) }
     val scope = rememberCoroutineScope()
     val files = share.attachments.items
 
-    KodosiSheet(
-        onDismissRequest = close,
-        sheetState = rememberBottomSheetState(
-            initialValue = SheetValue.Hidden,
-            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
-        ),
-        sheetGesturesEnabled = !share.sending,
-        properties = ModalBottomSheetProperties(
-            shouldDismissOnBackPress = !share.sending,
-            shouldDismissOnClickOutside = !share.sending
-        )
-    ) {
+    KodosiSheet({ model.dismissShare(share) }, busy = share.sending) { close ->
         val focus = LocalFocusManager.current
         fun choose(target: ShareDestination?) {
             focus.clearFocus()

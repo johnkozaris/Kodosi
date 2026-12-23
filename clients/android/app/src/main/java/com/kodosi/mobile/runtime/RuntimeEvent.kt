@@ -69,16 +69,3 @@ object UuidV7 {
         return Uuid.fromByteArray(bytes).toHexDashString()
     }
 }
-
-interface Words {
-    val unavailable: String
-    val takeoverFailed: String
-    val didNotWork: String
-    val accountChanged: String
-    val otherAccount: String
-    val signInEnded: String
-    val accountDeleted: String
-    val outcomeUnknown: String
-
-    fun rejected(code: Int): String
-}

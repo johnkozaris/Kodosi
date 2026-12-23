@@ -5,6 +5,7 @@ import com.kodosi.mobile.runtime.RuntimeEvent
 import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.runtime.Words
 import com.kodosi.mobile.runtime.fields
+import com.kodosi.mobile.runtime.string
 import com.kodosi.mobile.runtime.value
 import java.text.Collator
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -13,7 +14,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
-import kotlinx.serialization.json.JsonPrimitive
 
 @Serializable
 data class Device(val deviceId: String, val label: String, val recoveryKey: Boolean = false)
@@ -57,6 +57,8 @@ data class AccountState(
     val online: Boolean = true,
     val requests: List<DeviceRequest> = emptyList(),
     val reset: DeviceReset? = null,
+    /** A key that nobody has seen yet. The old one no longer works, so it stays until the person puts it away. */
+    val newRecoveryKey: String? = null,
     val deletionPage: String? = null,
     val deleting: Boolean = false
 ) {
@@ -223,10 +225,7 @@ class AccountStore(private val commands: CommandSink, private val words: Words, 
         state.update { it.copy(stage = SignInStage.Starting) }
         commands.perform(
             "auth.login.start",
-            mapOf(
-                "browser" to JsonPrimitive("app"),
-                "language" to JsonPrimitive(language())
-            )
+            fields("browser" to "app", "language" to language())
         )
     }
 
@@ -237,7 +236,7 @@ class AccountStore(private val commands: CommandSink, private val words: Words, 
     fun finishSignIn(answer: String) {
         if (state.value.stage != SignInStage.AwaitingBrowser) return
         state.update { it.copy(stage = SignInStage.Finalizing, signInPage = null) }
-        commands.perform("auth.login.finish", mapOf("url" to JsonPrimitive(answer)))
+        commands.perform("auth.login.finish", fields("url" to answer))
     }
 
     fun cancelSignIn() {
@@ -280,7 +279,7 @@ class AccountStore(private val commands: CommandSink, private val words: Words, 
         val trimmed = key.trim()
         if (trimmed.isEmpty()) return
         state.update { it.copy(stage = SignInStage.TrustingDevice(DeviceTrust.Recovering)) }
-        commands.perform("devices.recovery.use", mapOf("key" to JsonPrimitive(trimmed)))
+        commands.perform("devices.recovery.use", fields("key" to trimmed))
     }
 
     fun startFresh() {
@@ -324,7 +323,12 @@ class AccountStore(private val commands: CommandSink, private val words: Words, 
         commands.perform("power.keepAwake", fields("keepAwake" to choice, "computer" to deviceId))
     }
 
-    suspend fun createRecoveryKey(): String? = commands.request("devices.recovery.create").string("key")
+    suspend fun createRecoveryKey() {
+        val key = commands.request("devices.recovery.create").value<String>("key")
+        state.update { it.copy(newRecoveryKey = key) }
+    }
+
+    fun dismissRecoveryKey() = state.update { it.copy(newRecoveryKey = null) }
 
     fun stopReset() {
         val reset = state.value.reset ?: return

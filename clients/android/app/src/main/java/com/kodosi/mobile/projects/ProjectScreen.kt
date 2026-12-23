@@ -30,6 +30,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -78,6 +79,7 @@ import com.kodosi.mobile.ui.KodosiMenu
 import com.kodosi.mobile.ui.KodosiTextButton
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
+import com.kodosi.mobile.ui.Loading
 import com.kodosi.mobile.ui.MenuKey
 import com.kodosi.mobile.ui.MessageComposer
 import com.kodosi.mobile.ui.OfflineNote
@@ -93,6 +95,7 @@ import com.kodosi.mobile.ui.loadingRow
 import com.kodosi.mobile.ui.moving
 import com.kodosi.mobile.ui.personTint
 import com.kodosi.mobile.ui.raised
+import com.kodosi.mobile.ui.rememberLoading
 import com.kodosi.mobile.ui.tint
 import kotlinx.coroutines.launch
 
@@ -112,16 +115,8 @@ fun ProjectScreen(
     var section by rememberSaveable(projectId) { mutableIntStateOf(0) }
     var wideSection by rememberSaveable(projectId) { mutableIntStateOf(2) }
     var beforeInfo by rememberSaveable(projectId) { mutableIntStateOf(0) }
-    var failure by remember(projectId) { mutableStateOf<String?>(null) }
-    var loading by remember(projectId) { mutableStateOf(true) }
-    var attempt by remember(projectId) { mutableIntStateOf(0) }
+    val reading = key(projectId) { rememberLoading { model.projects.read(projectId) } }
     LaunchedEffect(projectId, projects.listsRead) { model.runAction { model.projects.open(projectId) } }
-    LaunchedEffect(projectId, attempt) {
-        loading = true
-        failure = null
-        failure = failureOf(model.words.didNotWork) { model.projects.read(projectId) }
-        loading = false
-    }
     BackHandler(section == 4) { section = beforeInfo }
     Column(Modifier.fillMaxSize().imePadding()) {
         PageHeader(project?.name ?: stringResource(R.string.projects), {
@@ -192,7 +187,7 @@ fun ProjectScreen(
                     Column(Modifier.weight(1f)) {
                         SectionDock(sections.drop(1), wideSection - 1) { wideSection = it + 1 }
                         Fading(wideSection, Modifier.weight(1f)) { shown ->
-                            ProjectWork(model, projectId, snapshot, shown, loading, terminal, start)
+                            ProjectWork(model, projectId, snapshot, shown, reading.busy, terminal, start)
                         }
                     }
                     val shape = RoundedCornerShape(Radius.xl)
@@ -201,7 +196,7 @@ fun ProjectScreen(
                             .raised(KodosiTheme.colors, shape, fill = KodosiTheme.colors.sheet)
                             .clip(shape)
                     ) {
-                        ProjectChat(model, projectId, snapshot, members.orEmpty(), failure, loading, terminal)
+                        ProjectChat(model, projectId, snapshot, members.orEmpty(), reading, terminal)
                     }
                 }
             } else {
@@ -214,18 +209,18 @@ fun ProjectScreen(
                     }
                     Fading(section, Modifier.weight(1f)) { shown ->
                         when (shown) {
-                            0 -> ProjectChat(model, projectId, snapshot, members.orEmpty(), failure, loading, terminal)
+                            0 -> ProjectChat(model, projectId, snapshot, members.orEmpty(), reading, terminal)
                             4 -> ProjectInfo(model, projectId, back)
-                            else -> ProjectWork(model, projectId, snapshot, shown, loading, terminal, start)
+                            else -> ProjectWork(model, projectId, snapshot, shown, reading.busy, terminal, start)
                         }
                     }
                 }
             }
         }
-        Unfolding(failure) { message ->
+        Unfolding(reading.failure) { message ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ErrorNote(message, Modifier.weight(1f))
-                KodosiTextButton(stringResource(R.string.try_again)) { attempt++ }
+                KodosiTextButton(stringResource(R.string.try_again), onClick = reading::again)
             }
         }
     }
@@ -237,8 +232,7 @@ private fun ProjectChat(
     projectId: String,
     snapshot: ProjectSnapshot?,
     members: List<ProjectMember>,
-    failure: String?,
-    loading: Boolean,
+    reading: Loading<Unit>,
     terminal: (String) -> Unit
 ) {
     val colors = KodosiTheme.colors
@@ -321,8 +315,8 @@ private fun ProjectChat(
                     )
                 }
             }
-            loadingRow(loading && snapshot == null)
-            emptyRow(!loading && failure == null && displayed.isEmpty()) {
+            loadingRow(reading.busy && snapshot == null)
+            emptyRow(!reading.busy && reading.failure == null && displayed.isEmpty()) {
                 EmptyState(stringResource(R.string.no_messages))
             }
         }

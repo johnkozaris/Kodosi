@@ -22,7 +22,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -74,8 +73,8 @@ import com.kodosi.mobile.ui.copyText
 import com.kodosi.mobile.ui.emptyRow
 import com.kodosi.mobile.ui.loadingRow
 import com.kodosi.mobile.ui.moving
+import com.kodosi.mobile.ui.rememberLoading
 import com.kodosi.mobile.ui.rememberWork
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
@@ -323,20 +322,8 @@ private const val REPORT_NOTE_BYTES = 1000
 private fun InviteDialog(model: AppModel, close: () -> Unit) {
     val context = LocalContext.current
     val label = stringResource(R.string.your_invite)
-    var invite by remember { mutableStateOf<Invite?>(null) }
-    var failed by remember { mutableStateOf(false) }
-    var attempt by remember { mutableIntStateOf(0) }
-    LaunchedEffect(attempt) {
-        failed = false
-        try {
-            invite = model.people.invite()
-            failed = invite == null
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            failed = true
-        }
-    }
+    val loading = rememberLoading { model.people.invite() }
+    val invite = loading.value
     KodosiDialog(label, close, keys = {
         KodosiTextButton(stringResource(R.string.copy_invite), enabled = invite != null) {
             invite?.let { context.copyText(it.text, label) }
@@ -352,7 +339,7 @@ private fun InviteDialog(model: AppModel, close: () -> Unit) {
             }
         }, enabled = invite != null)
     }) {
-        InviteCode(invite?.code, failed) { attempt++ }
+        InviteCode(invite?.code, loading.failure != null, loading::again)
         Text(stringResource(R.string.invite_code_hint), Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
     }
 }

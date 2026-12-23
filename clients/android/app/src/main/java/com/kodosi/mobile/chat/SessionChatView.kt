@@ -16,7 +16,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -31,7 +30,6 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.window.core.layout.WindowSizeClass
 import com.kodosi.mobile.AppModel
@@ -45,8 +43,8 @@ import com.kodosi.mobile.sessions.changesAgent
 import com.kodosi.mobile.sessions.rememberAgentModels
 import com.kodosi.mobile.ui.LinkOpener
 import com.kodosi.mobile.ui.LocalLinkOpener
+import com.kodosi.mobile.ui.WhileResumed
 import com.kodosi.mobile.ui.compactIme
-import kotlinx.coroutines.launch
 
 @Composable
 fun SessionChatView(
@@ -76,11 +74,7 @@ fun SessionChatView(
     val terminals = remember(view.peers, sessionIds) {
         MentionSessions(view.peers, sessionIds) { opening(it) }
     }
-    val scope = rememberCoroutineScope()
-    LifecycleResumeEffect(chat) {
-        val watching = scope.launch { chat.watch() }
-        onPauseOrDispose { watching.cancel() }
-    }
+    WhileResumed(chat) { chat.watch() }
     val draft = chat.field(view)
     val haptics = LocalHapticFeedback.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -130,17 +124,14 @@ fun SessionChatView(
     val compact = !currentWindowAdaptiveInfoV2()
         .windowSizeClass
         .isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
-    LifecycleResumeEffect(chat, destination, compact) {
-        val feedback = scope.launch {
-            chat.submitted.collect { sentTo ->
-                if (sentTo == destination && chat.view.value.chat?.destination == sentTo) {
-                    sent++
-                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                    if (compact && chat.field().text.isEmpty()) hideKeyboard()
-                }
+    WhileResumed(chat, destination, compact) {
+        chat.submitted.collect { sentTo ->
+            if (sentTo == destination && chat.view.value.chat?.destination == sentTo) {
+                sent++
+                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                if (compact && chat.field().text.isEmpty()) hideKeyboard()
             }
         }
-        onPauseOrDispose { feedback.cancel() }
     }
     val talk = rememberChatTalk(chat, session, view)
     CompositionLocalProvider(

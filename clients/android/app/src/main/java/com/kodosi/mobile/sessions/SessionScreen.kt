@@ -75,7 +75,7 @@ import com.kodosi.mobile.ui.TextEntryDialog
 import com.kodosi.mobile.ui.colors
 import com.kodosi.mobile.ui.compactIme
 import com.kodosi.mobile.ui.dropSent
-import com.kodosi.mobile.ui.rememberLocalNetworkGate
+import com.kodosi.mobile.ui.rememberWakeGate
 import com.kodosi.mobile.ui.terminalTile
 import java.io.File
 import kotlinx.coroutines.NonCancellable
@@ -132,12 +132,7 @@ fun SessionScreen(
         }
         return
     }
-    val wakeGate = rememberLocalNetworkGate(
-        model.preferences,
-        R.string.local_network_wake_title,
-        R.string.local_network_wake_reason,
-        rememberDecline = false
-    )
+    val wakeGate = rememberWakeGate(model.preferences)
     val connection = remember(sessionId, model.commands.accountEpoch) { model.connection(sessionId) } ?: return
     val state by connection.state.collectAsStateWithLifecycle()
     val keptScreen by connection.showsKeptScreen.collectAsStateWithLifecycle()
@@ -327,7 +322,7 @@ fun SessionScreen(
                         connect = connection::retry,
                         reconnect = model.account::retryConnection,
                         wake = {
-                            session.hostDeviceId?.let { id -> wakeGate.run { model.account.wakeComputer(id) } }
+                            session.hostDeviceId?.let { id -> wakeGate { model.account.wakeComputer(id) } }
                         }
                     )
                     val waiting = shown == Cover.KeptScreen ||

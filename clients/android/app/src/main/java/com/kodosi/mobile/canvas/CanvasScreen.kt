@@ -23,7 +23,6 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -44,7 +43,6 @@ import com.kodosi.mobile.R
 import com.kodosi.mobile.SentFiles
 import com.kodosi.mobile.runtime.NativeRuntime
 import com.kodosi.mobile.runtime.RuntimeFailure
-import com.kodosi.mobile.runtime.failureOf
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.scale
 import com.kodosi.mobile.sessions.SessionFace
@@ -65,6 +63,7 @@ import com.kodosi.mobile.ui.ProgressCaption
 import com.kodosi.mobile.ui.SectionDock
 import com.kodosi.mobile.ui.Unfolding
 import com.kodosi.mobile.ui.fade
+import com.kodosi.mobile.ui.rememberLoading
 import java.nio.ByteBuffer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -343,14 +342,8 @@ private fun CanvasFile(
     modifier: Modifier,
     selection: (suspend () -> String?) -> Unit
 ) {
-    var content by remember { mutableStateOf<ByteArray?>(null) }
-    var failure by remember { mutableStateOf<String?>(null) }
-    var retry by remember { mutableIntStateOf(0) }
-    LaunchedEffect(item.revision, retry) {
-        failure = failureOf(model.words.didNotWork) { content = model.canvas.content(session, item) }
-        if (failure != null) content = null
-    }
-    val bytes = content
+    val content = rememberLoading(item.revision) { model.canvas.content(session, item) }
+    val bytes = content.value
     when {
         bytes != null && item.kind == "page" -> PreviewPage(bytes, modifier, selection)
 
@@ -358,12 +351,9 @@ private fun CanvasFile(
 
         bytes != null -> NativeFile(bytes, item.name, item.kind, modifier)
 
-        failure != null -> Column(Modifier.padding(24.dp)) {
-            ErrorNote(failure.orEmpty())
-            KodosiTextButton(stringResource(R.string.try_again)) {
-                failure = null
-                retry++
-            }
+        content.failure != null -> Column(Modifier.padding(24.dp)) {
+            ErrorNote(content.failure.orEmpty())
+            KodosiTextButton(stringResource(R.string.try_again), onClick = content::again)
         }
 
         else -> Box(modifier, contentAlignment = Alignment.Center) { ProgressCaption(stringResource(R.string.loading)) }

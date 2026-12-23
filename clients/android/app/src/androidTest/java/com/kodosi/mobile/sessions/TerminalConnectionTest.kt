@@ -4,13 +4,13 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.kodosi.mobile.AndroidWords
 import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.Ffi
 import com.kodosi.mobile.runtime.RuntimeEvent
 import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.runtime.TerminalLink
 import com.kodosi.mobile.runtime.TerminalRuntime
+import com.kodosi.mobile.runtime.Words
 import java.nio.ByteBuffer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -332,7 +332,7 @@ class TerminalConnectionTest {
         val runtime = InputRuntime()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val focuses = Channel<Focus>(Channel.UNLIMITED)
-        private val words = AndroidWords(InstrumentationRegistry.getInstrumentation().targetContext)
+        private val words = Words(InstrumentationRegistry.getInstrumentation().targetContext::getString)
         val commands = CommandSink(words).apply {
             transport = { bytes ->
                 val command = RuntimeJson.parseToJsonElement(bytes.decodeToString()) as JsonObject
