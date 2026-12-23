@@ -117,15 +117,17 @@ export function openAccount(kcContext: KcContext): Account {
   const { authServerUrl, clientId, locale, realm, baseUrl } = kcContext;
   const realmUrl = `${authServerUrl.replace(/\/+$/, "")}/realms/${encodeURIComponent(realm.name)}`;
   const keycloak = new Keycloak({ url: authServerUrl, realm: realm.name, clientId });
-  const signedIn = clockSkew(realmUrl).then((skew) =>
-    keycloak.init({
+  let opened: Promise<unknown> | undefined;
+  const open = async () => {
+    const skew = await clockSkew(realmUrl);
+    await keycloak.init({
       onLoad: "login-required",
       checkLoginIframe: false,
       logoutMethod: "POST",
       locale,
       ...(skew !== null && { timeSkew: skew, dpopConfig: { mode: "auto" } }),
-    }),
-  );
+    });
+  };
 
   // The page is about to leave, so nobody waits for this answer.
   const signIn = () => {
@@ -135,7 +137,9 @@ export function openAccount(kcContext: KcContext): Account {
 
   const account: Account = {
     call: async (path, method, body) => {
-      await signedIn;
+      // The first request signs in. By then the page has its card, which the next one goes on from.
+      opened ??= open();
+      await opened;
       try {
         await keycloak.updateToken(5);
       } catch (error) {

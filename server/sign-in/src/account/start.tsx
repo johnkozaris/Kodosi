@@ -5,7 +5,7 @@ import type { KcContext } from "./KcContext";
 import type { Account } from "./keycloak";
 import { loadWords, say } from "./words";
 
-/** The account page with the words of its language. It signs in once, however often React draws. */
+/** The account page with the words of its language. The account is made once, not by a drawing. */
 export function startAccount(kcContext: KcContext, sample?: Account) {
   const Shown = lazy(async () => {
     const [{ default: KcPage }, { openAccount }] = await Promise.all([
