@@ -1,5 +1,5 @@
-import { language, say } from "@notes/words";
-import { dateOf, later, mondayOf } from "./dates";
+import { say } from "@notes/words";
+import { dateOf, format, later, mondayOf } from "./dates";
 import { button, hint, iconButton, make } from "./dom";
 
 interface Hooks {
@@ -14,8 +14,6 @@ interface Mark {
 
 export class Week {
   readonly root = make("nav", "week");
-  private readonly short = new Intl.DateTimeFormat(language(), { weekday: "short" });
-  private readonly whole = new Intl.DateTimeFormat(language(), { dateStyle: "full" });
   private readonly before = iconButton("step", "before", say("The week before"));
   private readonly after = iconButton("step", "after", say("The week after"));
   private readonly marks: readonly Mark[] = Array.from({ length: 7 }, () => {
@@ -55,9 +53,9 @@ export class Week {
       if (turned) {
         const shown = dateOf(day);
         key.dataset.day = day;
-        weekday.textContent = this.short.format(shown);
+        weekday.textContent = format(shown, { weekday: "short" });
         date.textContent = String(shown.getDate());
-        key.setAttribute("aria-label", this.whole.format(shown));
+        key.setAttribute("aria-label", format(shown, { dateStyle: "full" }));
       }
       const line = about(day);
       key.classList.toggle("today", day === today);
