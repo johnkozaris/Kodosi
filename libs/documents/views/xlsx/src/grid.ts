@@ -77,7 +77,7 @@ import {
 } from "./workbook";
 import "@univerjs/preset-sheets-core/lib/index.css";
 
-export interface Mutation {
+interface Mutation {
   id: string;
   params: object;
 }

@@ -15,7 +15,7 @@ export interface SheetLink extends Range {
 }
 
 /** The range that a name such as B2:C4 or $A$1 stands for. */
-export function rangeOf(name: string): Range | null {
+function rangeOf(name: string): Range | null {
   const cells = name.replaceAll("$", "").split(":").map(cellOf);
   const [first, last = first] = cells;
   if (!first || !last || cells.length > 2) return null;
