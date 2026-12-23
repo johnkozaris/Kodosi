@@ -1,0 +1,209 @@
+pragma ComponentBehavior: Bound
+pragma Translator: "CanvasPanel"
+
+import Kodosi 1.0
+import QtQuick
+import Kodosi.Models 1.0 as Models
+
+/// One thing on a canvas: the browser, the screen or a file. Another thing gets an item of its own.
+Item {
+    id: root
+
+    required property string sessionId
+    required property var session
+    required property var canvas
+    required property string key
+    required property string askTitle
+    readonly property bool local: session.kind === "local"
+    readonly property bool hostOffline: session.away === true
+    readonly property bool screenShared: canvas?.screen?.shared === true
+    /// What the canvas says about the file now, or null for the browser and the screen.
+    readonly property var file: (canvas?.items ?? []).find(item => item.key === key) ?? null
+    readonly property var viewers: ({ docx: "documents", xlsx: "sheets", pptx: "presentations", pdf: "pdfs", text: "texts" })
+    readonly property string documentView: file && file.missing !== true && Models.CanvasWeb.available
+        && Models.DesktopSettings.viewers[viewers[file.view]] === true ? file.view : ""
+    /// The version to read here. A document reads itself.
+    readonly property string wanted: file && file.missing !== true && documentView.length === 0 ? String(file.revision) : ""
+    property bool loaded: false
+    property int round: 0
+    property string failure: ""
+
+    signal asked(string words)
+
+    function load(): void {
+        failure = "";
+        if (wanted.length > 0 && Models.CanvasFiles.load(sessionId, key))
+            show();
+    }
+    function show(): void {
+        loaded = true;
+        ++round;
+    }
+    /// The words that someone selected in it.
+    function selection(done: var): void {
+        const page = body.item as CanvasPage;
+        if (documentView.length > 0)
+            DocumentViews.selection(sessionId, key, done);
+        else if (page)
+            page.selection(done);
+        else
+            done("");
+    }
+
+    onWantedChanged: load()
+
+    Connections {
+        function onLoaded(sessionId: string, key: string) {
+            if (sessionId === root.sessionId && key === root.key)
+                root.show();
+        }
+        function onFailed(sessionId: string, key: string, message: string) {
+            if (sessionId !== root.sessionId || key !== root.key)
+                return;
+            root.loaded = false;
+            root.failure = message;
+        }
+
+        target: Models.CanvasFiles
+    }
+    Loader {
+        id: body
+
+        anchors.fill: parent
+        sourceComponent: root.key === "browser" ? browserView
+            : root.key === "screen" ? (root.local ? hereScreenView : screenView)
+            : !root.file ? null
+            : root.file.missing === true ? missingView
+            : root.documentView.length > 0 ? (root.visible ? documentPlace : null)
+            : !root.loaded ? (root.failure.length > 0 ? failureView : loadingView)
+            : root.file.kind === "picture" ? pictureView
+            : FileKinds.isDocument(root.file.kind) || !Models.CanvasWeb.available ? fileView
+            : pageView
+    }
+    Component {
+        id: browserView
+
+        CanvasBrowser {
+            sessionId: root.sessionId
+            browser: root.canvas.browser
+            computer: root.session.hostLabel || ""
+            offline: root.hostOffline
+            askTitle: root.askTitle
+            onAsking: words => root.asked(words)
+        }
+    }
+    Component {
+        id: screenView
+
+        CanvasScreen {
+            sessionId: root.sessionId
+            computer: root.session.hostLabel || ""
+            shared: root.screenShared
+            offline: root.hostOffline
+        }
+    }
+    Component {
+        id: hereScreenView
+
+        Item {
+            EmptyState {
+                anchors.centerIn: parent
+                width: Math.min(340, parent.width - 32)
+                title: qsTr("This computer's screen")
+                message: root.screenShared ? qsTr("Your other devices show it on this canvas.") : qsTr("Sharing is off")
+                art: IconWell { iconName: "display" }
+
+                KButton {
+                    visible: !root.screenShared
+                    text: qsTr("Turn on")
+                    onClicked: Models.ScreenSharing.allow(true)
+                }
+            }
+        }
+    }
+    Component {
+        id: documentPlace
+
+        // The document lives on without a place for a while, and only one place holds it.
+        Item {
+            id: place
+
+            Component.onCompleted: DocumentViews.show(root.sessionId, root.key, root.documentView, place)
+            Component.onDestruction: DocumentViews.hide(root.sessionId, root.key, place)
+        }
+    }
+    Component {
+        id: pageView
+
+        CanvasPage {
+            sessionId: root.sessionId
+            session: root.session
+            address: root.round > 0 ? Models.CanvasFiles.pageAddress(root.sessionId, root.key) : ""
+            askTitle: root.askTitle
+            onAsked: words => root.asked(words)
+        }
+    }
+    Component {
+        id: pictureView
+
+        Item {
+            Image {
+                /// Empty while the next version loads. The picture on screen stays until then.
+                readonly property string address: root.round > 0 ? Models.CanvasFiles.pictureAddress(root.sessionId, root.key) : ""
+
+                onAddressChanged: if (address.length > 0) source = address
+                anchors.centerIn: parent
+                width: Math.min(implicitWidth, parent.width)
+                height: Math.min(implicitHeight, parent.height)
+                sourceSize: Qt.size(Math.round(Screen.width * Screen.devicePixelRatio), Math.round(Screen.height * Screen.devicePixelRatio))
+                fillMode: Image.PreserveAspectFit
+                cache: false
+                smooth: true
+                Accessible.role: Accessible.Graphic
+                Accessible.name: root.file ? root.file.name : ""
+            }
+        }
+    }
+    Component {
+        id: fileView
+
+        CanvasFile {
+            sessionId: root.sessionId
+            item: root.file
+            local: root.local
+        }
+    }
+    Component {
+        id: missingView
+
+        Item {
+            EmptyState {
+                anchors.centerIn: parent
+                width: Math.min(340, parent.width - 32)
+                title: qsTr("The file is missing")
+                message: root.key
+            }
+        }
+    }
+    Component {
+        id: failureView
+
+        Item {
+            EmptyState {
+                anchors.centerIn: parent
+                width: Math.min(340, parent.width - 32)
+                title: qsTr("This did not load")
+                message: root.failure
+
+                KButton { text: qsTr("Try again"); onClicked: root.load() }
+            }
+        }
+    }
+    Component {
+        id: loadingView
+
+        Item {
+            Spinner { anchors.centerIn: parent; size: 18 }
+        }
+    }
+}
