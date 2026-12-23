@@ -271,7 +271,7 @@ function scene() {
   window.addEventListener("submit", (event) => {
     if (event.defaultPrevented) return;
     event.preventDefault();
-    window.setTimeout(next, 700);
+    if (!bare) window.setTimeout(next, 700);
   });
   return (
     <>
