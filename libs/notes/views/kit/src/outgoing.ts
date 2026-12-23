@@ -24,10 +24,8 @@ const COPIED_FOR = 1200;
 
 /** A name that every system takes for a file. */
 function fileName(title: string): string {
-  return title
-    .replace(/[\\/:*?"<>|\p{Cc}]+/gu, "-")
-    .trim()
-    .slice(0, 60);
+  const name = title.replace(/[\\/:*?"<>|\p{Cc}]+/gu, "-").trim();
+  return [...name].slice(0, 60).join("");
 }
 
 /** What goes out of the notes: copies, files, and messages to agents. */

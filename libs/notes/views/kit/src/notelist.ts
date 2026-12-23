@@ -62,7 +62,7 @@ export function chosen(choices: Choices): (keyof Choices)[] {
   return (["date", "content", "sort"] as const).filter((name) => choices[name] !== USUAL[name]);
 }
 
-export interface View {
+interface View {
   readonly today: string;
   readonly leaf: string;
   readonly choices: Choices;

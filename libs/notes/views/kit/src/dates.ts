@@ -112,7 +112,7 @@ export function formatDayHeading(day: string) {
   };
 }
 
-export interface CalendarCell {
+interface CalendarCell {
   readonly day: string;
   readonly num: number;
   readonly inMonth: boolean;

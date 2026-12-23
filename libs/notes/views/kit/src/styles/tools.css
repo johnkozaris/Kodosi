@@ -11,16 +11,6 @@
   border-radius: 99px;
   background: var(--raised-plate);
   box-shadow: var(--shade-low);
-  opacity: 1;
-  transform: none;
-  transition:
-    opacity 140ms var(--out),
-    transform 140ms var(--out);
-
-  @starting-style {
-    opacity: 0;
-    transform: translateY(-4px) scale(0.98);
-  }
 }
 
 .tools-body {

@@ -59,16 +59,7 @@
 }
 
 .stationery,
-.paper-sample,
-.column:is(
-    [data-template="ruled"],
-    [data-template="narrow"],
-    [data-template="wide"],
-    [data-template="thin"],
-    [data-template="dotted"]
-  )
-  .text
-  > .ln {
+.paper-sample {
   background-image: var(--ruling, none);
   background-size: var(--repeat-width, 100%) var(--step);
 }
@@ -83,7 +74,9 @@
   .text
   > .ln {
   background-color: var(--canvas);
+  background-image: var(--ruling);
   background-position: left bottom;
+  background-size: var(--repeat-width, 100%) var(--step);
 }
 
 :is(.stationery, .paper-sample)[data-template="dots"] {

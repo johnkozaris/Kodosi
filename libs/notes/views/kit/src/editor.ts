@@ -1,7 +1,7 @@
 import type { Body, FileMeta, Kind, Paper } from "@notes/contract";
 import { type BlockHooks, Blocks } from "./blocks";
 import { Caret, type Selected } from "./caret";
-import { arrange, make } from "./dom";
+import { arrange, leave, make } from "./dom";
 import { NEW_DRAWING } from "./drawing";
 import { Hand, type HandHooks } from "./hand";
 import { PAGE, sameSketch, WIDE } from "./ink";
@@ -145,8 +145,7 @@ export class Editor {
     this.accepting = input;
     this.hand.drop();
     if (input === "handwriting") {
-      const active = document.activeElement;
-      if (active instanceof HTMLElement && this.root.contains(active)) active.blur();
+      leave(this.root);
       const selection = getSelection();
       if (selection?.anchorNode && this.root.contains(selection.anchorNode))
         selection.removeAllRanges();
@@ -402,8 +401,7 @@ export class Editor {
   /** Ends what is under way, while the page that it is for still shows. */
   finish(): void {
     this.hand.abandon();
-    const active = document.activeElement;
-    if (active instanceof HTMLElement && this.root.contains(active)) active.blur();
+    leave(this.root);
     if (this.typing.composes) this.typing.composed();
   }
 
