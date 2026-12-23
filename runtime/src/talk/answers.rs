@@ -5,7 +5,7 @@ use std::collections::{BTreeSet, HashMap};
 use tokio::time::Instant;
 use uuid::Uuid;
 
-use super::floor::Floor;
+use super::{fillers, floor::Floor};
 use crate::dosi::{DosiBody, DosiItem, DosiTone, DosiToolStatus};
 
 const OPTIONS_SAID: usize = 6;
@@ -84,15 +84,20 @@ impl Answers {
                     floor.answer_text_end(turn, id);
                 }
             }
-            DosiBody::Tool { status, .. } => {
+            DosiBody::Tool {
+                status,
+                action,
+                target,
+                ..
+            } => {
                 let first = self.told.insert(id.clone());
                 if *status != DosiToolStatus::Running {
                     return floor.step_ended(id);
                 }
-                let Some(line) = item.body.doing().filter(|_| first) else {
+                if !first {
                     return;
-                };
-                floor.answer_step(turn, id, &line, now);
+                }
+                floor.answer_step(turn, id, &fillers::step(*action, target.as_ref()), now);
             }
             DosiBody::Question {
                 question,

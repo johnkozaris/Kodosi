@@ -315,69 +315,6 @@ pub enum DosiToolStatus {
     Failed,
 }
 
-#[cfg(feature = "phone")]
-impl DosiBody {
-    pub(crate) fn doing(&self) -> Option<String> {
-        let Self::Tool { action, target, .. } = self else {
-            return None;
-        };
-        let kind = target.as_ref().map(|target| target.kind);
-        let name = target.as_ref().map_or("", |target| target.value.trim());
-        let named = match kind {
-            Some(DosiTargetKind::Terminal) if !name.is_empty() => {
-                Some(format!("the session {name}"))
-            }
-            Some(DosiTargetKind::Project) if !name.is_empty() => {
-                Some(format!("the project {name}"))
-            }
-            Some(DosiTargetKind::Terminals) => Some("your sessions".to_owned()),
-            Some(DosiTargetKind::Projects) => Some("your projects".to_owned()),
-            Some(DosiTargetKind::Agent) if *action == DosiAction::Look => {
-                Some("your agents".to_owned())
-            }
-            Some(DosiTargetKind::Agent) if *action == DosiAction::Start && !name.is_empty() => {
-                Some(format!("the agent {name}"))
-            }
-            _ => None,
-        };
-        let (phrase, prefix) = action.spoken();
-        Some(match prefix.zip(named) {
-            Some((prefix, named)) => format!("{prefix} {named}."),
-            _ if *action == DosiAction::Read && kind == Some(DosiTargetKind::File) => {
-                "Reading a file.".to_owned()
-            }
-            _ => format!("{phrase}."),
-        })
-    }
-}
-
-#[cfg(feature = "phone")]
-impl DosiAction {
-    // The full phrase and its prefix when a target is spoken.
-    const fn spoken(self) -> (&'static str, Option<&'static str>) {
-        match self {
-            Self::Look => ("Taking a look", Some("Looking at")),
-            Self::Read => ("Reading", Some("Reading")),
-            Self::Type => ("Writing", Some("Writing to")),
-            Self::Press => ("Pressing keys", Some("Pressing keys in")),
-            Self::Start => ("Starting it", Some("Starting")),
-            Self::Interrupt => ("Interrupting it", Some("Interrupting")),
-            Self::Close => ("Closing it", Some("Closing")),
-            Self::Show => ("Showing it", Some("Showing")),
-            Self::Wait => ("Waiting", Some("Waiting for")),
-            Self::Post => ("Posting", Some("Posting in")),
-            Self::Run => ("Running a command", None),
-            Self::Write => ("Writing a file", None),
-            Self::Edit => ("Changing a file", None),
-            Self::Search => ("I'm looking that up", None),
-            Self::Fetch => ("Reading a web page", None),
-            Self::Plan => ("Making a plan", None),
-            Self::Delegate => ("Asking a helper agent", None),
-            Self::Other => ("Working on it", None),
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum DosiTone {
