@@ -60,7 +60,15 @@ impl Cli {
 
     /// Asks the host, and shows on the way what a person has to know or do before the answer comes.
     pub(super) async fn request(&mut self, mut command: Value) -> Result<Value> {
-        let time = answer_time(command["type"].as_str().unwrap_or_default());
+        let operation = command["type"].as_str().unwrap_or_default();
+        let time = answer_time(operation);
+        // The host does not repeat in its answer what the command is about. A script reads it there.
+        let about = if operation.starts_with("project.") {
+            "projectId"
+        } else {
+            "sessionId"
+        };
+        let subject = command.get(about).cloned();
         let request_id = Uuid::now_v7().to_string();
         command["requestId"] = json!(request_id);
         command["accountUserId"] = json!(self.context.user);
@@ -80,7 +88,11 @@ impl Cli {
                 continue;
             }
             if let Some(answer) = answer(event, &request_id) {
-                return answer.map_err(Error::Other);
+                let mut answer = answer.map_err(Error::Other)?;
+                if let Some(subject) = subject {
+                    answer[about] = subject;
+                }
+                return Ok(answer);
             }
             if event["requestId"] != request_id {
                 continue;
