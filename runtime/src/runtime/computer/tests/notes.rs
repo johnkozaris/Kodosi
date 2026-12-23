@@ -55,7 +55,7 @@ async fn notes_can_only_pick_a_current_picture_from_the_owners_canvas() {
     show(&mut runtime).await;
 
     let ask = async |runtime: &mut Runtime, id: Option<&str>| {
-        let mut events = runtime.events.subscribe();
+        let mut events = runtime.clients.listen();
         let message = json!({"type":"artwork","view":"v","request":23,"id":id});
         runtime.notes_send(notebook, &message.to_string());
         let answer = timeout(Duration::from_secs(5), runtime.notes.said())
@@ -96,7 +96,7 @@ async fn notes_can_only_pick_a_current_picture_from_the_owners_canvas() {
 async fn the_notebook_of_a_computer_is_open_whatever_the_sign_in_does_and_each_account_has_its_own()
 {
     let (mut runtime, _root) = registry_fixture();
-    let mut events = runtime.events.subscribe();
+    let mut events = runtime.clients.listen();
     let client = Uuid::now_v7();
     let send = |runtime: &mut Runtime, envelope: CommandEnvelope| {
         runtime.command(&envelope, client, CancellationToken::new(), Origin::App);

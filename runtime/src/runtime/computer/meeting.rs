@@ -68,12 +68,9 @@ impl Runtime {
                     .meeting
                     .as_ref()
                     .map(|meeting| meeting.app)
-                    .or_else(|| self.apps().next())
+                    .or_else(|| self.clients.apps().next())
                     .ok_or_else(|| Error::Invalid("Open Kodosi on this Mac first.".into()))?;
-                self.answers
-                    .get_mut(request_id)
-                    .ok_or(Error::Stale)?
-                    .recorder = Some(app);
+                self.clients.answered_by(request_id, app)?;
                 let request = EventBody::MeetingRequest {
                     ticket: request_id.clone(),
                     target: target.clone(),
@@ -83,7 +80,7 @@ impl Runtime {
                 return Ok(());
             }
             Command::MeetingReply { ticket, report, .. } => {
-                if self.answers.get(ticket).and_then(|answer| answer.recorder) != Some(consumer) {
+                if self.clients.recorder(ticket) != Some(consumer) {
                     return Err(Error::Stale);
                 }
                 self.meeting_reply(ticket, report);
@@ -252,17 +249,10 @@ impl Runtime {
     }
 
     pub(super) fn fail_meeting_requests(&mut self, only_missing_apps: bool, message: &str) {
-        let lost: Vec<_> = self
-            .answers
-            .iter()
-            .filter(|(_, answer)| {
-                answer
-                    .recorder
-                    .is_some_and(|app| !only_missing_apps || !self.consumers.contains_key(&app))
-            })
-            .map(|(id, _)| id.clone())
-            .collect();
-        for ticket in lost {
+        for (ticket, app) in self.clients.asked_of_recorders() {
+            if only_missing_apps && self.clients.is_known(app) {
+                continue;
+            }
             self.meeting_reply(
                 &ticket,
                 &MeetingReport::Failed {

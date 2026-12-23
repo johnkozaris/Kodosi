@@ -43,11 +43,6 @@ impl From<ClientKind> for Origin {
     }
 }
 
-pub(super) struct Joined {
-    pub(super) origin: Origin,
-    pub(super) lifetime: CancellationToken,
-}
-
 pub(super) struct Requester {
     pub(super) consumer: Uuid,
     pub(super) lifetime: CancellationToken,
@@ -355,15 +350,8 @@ impl Runtime {
         Ok(Some(listed.host_device_id.clone()))
     }
 
-    pub(super) fn apps(&self) -> impl Iterator<Item = Uuid> + '_ {
-        self.consumers
-            .iter()
-            .filter(|(_, joined)| joined.origin == Origin::App && !joined.lifetime.is_cancelled())
-            .map(|(consumer, _)| *consumer)
-    }
-
     pub(super) fn tell_apps(&mut self, event: &EventBody) {
-        for app in self.apps().collect::<Vec<_>>() {
+        for app in self.clients.apps().collect::<Vec<_>>() {
             self.tell(app, event.clone());
         }
     }

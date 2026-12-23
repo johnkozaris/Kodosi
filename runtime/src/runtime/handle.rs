@@ -4,12 +4,11 @@ use std::{sync::Arc, time::Duration};
 
 use bytes::Bytes;
 use serde_json::Value;
-use sharing::Origin;
 use tokio::sync::{Semaphore, broadcast, mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{Ending, Runtime, sharing};
+use super::{Ending, Origin, Runtime};
 #[cfg(feature = "phone")]
 use super::{TalkInput, TalkLine};
 use crate::{
@@ -80,7 +79,7 @@ impl RuntimeHandle {
         let origin = self.consumer.origin;
         self.step(move |runtime| {
             if !lifetime.is_cancelled() {
-                runtime.know_consumer(consumer, origin, &lifetime);
+                runtime.clients.know(consumer, origin, &lifetime);
                 runtime.command(&command, consumer, lifetime, origin);
             }
         })
@@ -286,8 +285,6 @@ impl RuntimeHandle {
 
 pub(super) const COMMAND_CAPACITY: usize = 128;
 
-const DIRECT_QUEUE: usize = 256;
-
 impl Runtime {
     fn subscribe(&mut self, session: Uuid, reply: oneshot::Sender<Result<Subscription>>) {
         let target = self
@@ -306,7 +303,7 @@ impl Runtime {
 
     pub(super) fn observation(&mut self, consumer: Uuid) -> Observation {
         self.send_waiting_list();
-        let receiver = self.events.subscribe();
+        let receiver = self.clients.listen();
         let mut events = self.snapshot_events();
         events.extend(self.open_questions(consumer));
         (events, receiver)
@@ -319,35 +316,16 @@ impl Runtime {
         origin: Origin,
         reply: oneshot::Sender<mpsc::Receiver<Event>>,
     ) {
-        let (sender, receiver) = mpsc::channel(DIRECT_QUEUE);
-        self.direct.retain(|_, sender| !sender.is_closed());
-        self.direct.insert(consumer, sender);
-        drop(reply.send(receiver));
+        drop(reply.send(self.clients.listen_directly(consumer)));
         if !lifetime.is_cancelled() {
-            self.know_consumer(consumer, origin, lifetime);
+            self.clients.know(consumer, origin, lifetime);
             self.show_approvals(consumer);
         }
     }
 
     pub(super) fn consumer_left(&mut self) {
         self.prune_views();
-        self.consumers
-            .retain(|_, joined| !joined.lifetime.is_cancelled());
+        self.clients.forget_left();
         self.meeting_app_left();
-    }
-
-    pub(super) fn know_consumer(
-        &mut self,
-        consumer: Uuid,
-        origin: Origin,
-        lifetime: &CancellationToken,
-    ) {
-        if let std::collections::hash_map::Entry::Vacant(known) = self.consumers.entry(consumer) {
-            known.insert(sharing::Joined {
-                origin,
-                lifetime: lifetime.clone(),
-            });
-            self.leaving.push(lifetime.clone().cancelled_owned());
-        }
     }
 }

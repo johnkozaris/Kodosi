@@ -655,7 +655,11 @@ impl Runtime {
             _ => error,
         };
         let answered = crate::protocol::answers(command.operation());
-        if answered && let Err(error) = self.expect_answer(command, consumer, lifetime.clone()) {
+        if answered
+            && let Err(error) =
+                self.clients
+                    .expect_answer(command.request_id(), consumer, lifetime.clone())
+        {
             self.refuse(command, consumer, &rejected(error));
             return;
         }

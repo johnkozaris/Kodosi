@@ -7,7 +7,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{Runtime, Scope, sharing::Origin};
+use super::{Runtime, Scope};
 use crate::{
     Error, Result,
     canvas::PipeEnds,
@@ -20,7 +20,7 @@ mod delivery;
 mod messages;
 mod video;
 
-use delivery::{Carrier, ChatReader, Delivery, News};
+use delivery::{ChatReader, Delivery, News};
 pub(super) use messages::Unanswered;
 use video::{Outlet, Video};
 
@@ -147,25 +147,17 @@ impl Runtime {
         }
         let (news, heard) = mpsc::unbounded_channel();
         let (close, closed) = oneshot::channel();
-        let carrier = Carrier {
-            events: self.events.clone(),
-            direct: self
-                .direct
-                .get(&consumer)
-                .filter(|direct| !direct.is_closed())
-                .cloned(),
-            consumer,
-        };
         tokio::spawn(
             Delivery {
                 pipe,
                 chat: (key == crate::chat::CHAT_PIPE).then(|| {
-                    match self.consumers.get(&consumer) {
-                        Some(joined) if joined.origin == Origin::App => ChatReader::App(None),
-                        _ => ChatReader::Other,
+                    if self.clients.is_app(consumer) {
+                        ChatReader::App(None)
+                    } else {
+                        ChatReader::Other
                     }
                 }),
-                carrier,
+                carrier: self.clients.carrier(consumer),
                 scope: self.scope.clone(),
                 news: heard,
                 ended: self.changes.clone(),

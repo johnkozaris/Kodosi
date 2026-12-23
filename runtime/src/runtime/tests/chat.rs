@@ -145,7 +145,7 @@ async fn a_message_leaves_without_where_its_photo_was_taken_and_its_app_hears_wh
     let photo = root.path().join("photo.jpg");
     std::fs::write(&photo, PHOTO).unwrap();
     let photo = photo.to_string_lossy().into_owned();
-    let mut events = runtime.events.subscribe();
+    let mut events = runtime.clients.listen();
 
     let (request, taken, destination, sent_photo) =
         send_message(&mut runtime, &chat, ("a", &photo), &mut requests).await;
@@ -261,7 +261,7 @@ async fn a_dosi_upload_only_uses_the_chosen_owners_canvas_and_wont_join_a_replac
     );
     remote.dosi = true;
     runtime.replace_remotes(vec![remote.clone()]);
-    let mut events = runtime.events.subscribe();
+    let mut events = runtime.clients.listen();
     runtime.command(
         &as_client(&runtime, send.clone()),
         Uuid::now_v7(),
@@ -386,7 +386,7 @@ async fn a_message_sent_again_while_it_waits_goes_once_and_its_last_request_hear
     let photo = root.path().join("photo.jpg");
     std::fs::write(&photo, crate::terminal::picture_fixtures::PHOTO).unwrap();
     let photo = photo.to_string_lossy().into_owned();
-    let mut events = runtime.events.subscribe();
+    let mut events = runtime.clients.listen();
     let (_, id, destination, _) =
         send_message(&mut runtime, &chat, ("a", &photo), &mut requests).await;
 

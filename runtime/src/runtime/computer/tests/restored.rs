@@ -26,7 +26,7 @@ async fn a_busy_restore_waits_for_capacity_and_a_failed_start_keeps_the_session(
 
     runtime.jobs.shutdown().await;
     let (app, _lifetime) = joined(&mut runtime, Origin::App);
-    let mut events = runtime.events.subscribe();
+    let mut events = runtime.clients.listen();
     runtime.here.config.initial_shell = Some(
         runtime
             .here

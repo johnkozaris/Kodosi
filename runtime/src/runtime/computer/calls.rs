@@ -119,7 +119,7 @@ impl RuntimeHandle {
     async fn subscribe_scope(&self) -> Result<(Option<String>, u64, broadcast::Receiver<Event>)> {
         self.ask(|runtime, reply| {
             let scope = &runtime.scope;
-            drop(reply.send((scope.user.clone(), scope.epoch, runtime.events.subscribe())));
+            drop(reply.send((scope.user.clone(), scope.epoch, runtime.clients.listen())));
         })
         .await
     }

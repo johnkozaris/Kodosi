@@ -3,7 +3,7 @@ use super::*;
 #[tokio::test]
 async fn only_the_recording_app_writes_the_meeting_and_its_exit_ends_the_call() {
     let (mut runtime, _root) = registry_fixture();
-    let mut events = runtime.events.subscribe();
+    let mut events = runtime.clients.listen();
     let app = CancellationToken::new();
     let owner = Uuid::now_v7();
     let mut answer = |runtime: &mut Runtime, command: Command, origin: Origin| {
@@ -89,7 +89,7 @@ async fn a_failed_meeting_stop_keeps_the_last_line_and_waits_to_ask_for_notes() 
     let (mut runtime, root) = registry_fixture();
     let (id, terminal, _) = shared_agent(&mut runtime, root.path()).await;
     let (owner, app) = joined(&mut runtime, Origin::App);
-    let mut events = runtime.events.subscribe();
+    let mut events = runtime.clients.listen();
     let mut command = |runtime: &mut Runtime, command| {
         runtime.command(
             &as_client(runtime, command),
@@ -192,7 +192,7 @@ async fn a_shared_agent_meeting_without_dosi_cannot_follow_a_replacement_or_anot
     let (id, terminal, _) = shared_agent(&mut runtime, root.path()).await;
     let (owner, app) = joined(&mut runtime, Origin::App);
     let (other, other_app) = joined(&mut runtime, Origin::App);
-    let mut events = runtime.events.subscribe();
+    let mut events = runtime.clients.listen();
     let start = Command::MeetingStart {
         request_id: Uuid::now_v7().to_string(),
         target: Some(MeetingTarget {

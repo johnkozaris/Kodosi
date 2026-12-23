@@ -9,11 +9,10 @@ use std::{
     time::Duration,
 };
 
-use futures_util::{StreamExt as _, stream::FuturesUnordered};
 #[cfg(feature = "host")]
 use tokio::sync::oneshot;
 use tokio::sync::{Semaphore, broadcast, mpsc, watch};
-use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::{
@@ -25,7 +24,7 @@ use crate::{
 };
 use attention::Shown;
 use backend::Publications;
-use events::Answer;
+use clients::Clients;
 use handle::{COMMAND_CAPACITY, Consumer};
 use input::Inputs;
 use remotes::{Remote, Starting};
@@ -42,6 +41,7 @@ mod attention;
 mod backend;
 mod canvas;
 mod catalog;
+mod clients;
 mod commands;
 #[cfg(feature = "host")]
 mod computer;
@@ -101,12 +101,11 @@ struct Runtime {
     speech: speech::Speech,
     person: Option<String>,
     network: BackendClient,
-    events: broadcast::Sender<Event>,
+    clients: Clients,
     scope: Scope,
     pipes: HashMap<Uuid, pipes::Kept>,
     messages: HashMap<String, pipes::Unanswered>,
     coming: pictures::Coming,
-    direct: HashMap<Uuid, mpsc::Sender<Event>>,
     remotes: HashMap<Uuid, Remote>,
     starting: HashMap<Uuid, Starting>,
     views: HashMap<Uuid, remote_views::View>,
@@ -125,8 +124,6 @@ struct Runtime {
     next_reconnects: tokio::time::Instant,
     pausing: Option<CancellationToken>,
     online: bool,
-    consumers: HashMap<Uuid, sharing::Joined>,
-    leaving: FuturesUnordered<WaitForCancellationFutureOwned>,
     approvals: BTreeMap<Uuid, sharing::Approval>,
     lane: sharing::Lane,
     publications: Publications,
@@ -139,7 +136,6 @@ struct Runtime {
     /// The newest list of each kind, for an app that starts later.
     lists: BTreeMap<&'static str, EventBody>,
     catalog: catalog::Catalog,
-    answers: HashMap<String, Answer>,
 }
 
 /// How the runtime ends after the step that it is in.
@@ -220,7 +216,6 @@ impl Runtime {
             pipes: HashMap::new(),
             messages: HashMap::new(),
             coming: pictures::Coming::new(root),
-            direct: HashMap::new(),
             person: None,
             notes: crate::notes::Notebook::load(root, cfg!(feature = "host")),
             speech: speech::Speech::default(),
@@ -230,7 +225,7 @@ impl Runtime {
                 network_generation: parts.network.generation(),
             },
             network: parts.network,
-            events: parts.events,
+            clients: Clients::new(parts.events),
             remotes: HashMap::new(),
             starting: HashMap::new(),
             views: HashMap::new(),
@@ -250,8 +245,6 @@ impl Runtime {
             next_reconnects: tokio::time::Instant::now(),
             pausing: None,
             online: true,
-            consumers: HashMap::new(),
-            leaving: FuturesUnordered::new(),
             approvals: BTreeMap::new(),
             lane: sharing::Lane::default(),
             publications: Publications::default(),
@@ -263,7 +256,6 @@ impl Runtime {
             latest_auth: None,
             lists: BTreeMap::new(),
             catalog: catalog::Catalog::default(),
-            answers: HashMap::new(),
         }
     }
 
@@ -341,7 +333,9 @@ impl Runtime {
         if self.faces.expire(tokio::time::Instant::now()) {
             self.publish_catalog();
         }
-        self.prune_answers();
+        self.clients.forget_askers();
+        self.visible
+            .retain(|_, shown| !shown.lifetime.is_cancelled());
         self.expire_approvals();
         self.advance_lane();
         self.keep_pipes();
@@ -462,7 +456,7 @@ impl Runtime {
                     }
                 }
                 step = self.jobs.next() => step(&mut self),
-                Some(()) = self.leaving.next() => self.consumer_left(),
+                () = self.clients.left() => self.consumer_left(),
                 Some(sign_in) = sign_ins.recv() => self.sign_in_asked(sign_in),
                 Ok(()) = link.changed() => {}
                 () = &mut timer, if due.is_some() => {}

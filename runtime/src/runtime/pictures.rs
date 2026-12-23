@@ -47,7 +47,7 @@ impl Coming {
             .iter()
             .map(|fetch| fetch.waiting.len())
             .sum::<usize>()
-            >= super::events::MAX_ANSWERS
+            >= super::clients::MAX_ANSWERS
         {
             return Err(Error::Busy);
         }

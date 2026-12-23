@@ -136,7 +136,7 @@ async fn a_sign_in_of_the_kodosi_command_asks_before_another_account_takes_the_t
     sign_in(&mut runtime, false);
     let id = running_here(&mut runtime).await;
     runtime.here.terminals_owner = Some("owner".to_owned());
-    let mut events = runtime.events.subscribe();
+    let mut events = runtime.clients.listen();
     let signing = |user: &str| {
         let (reply, answer) = oneshot::channel();
         let sign_in = crate::network::SignIn {

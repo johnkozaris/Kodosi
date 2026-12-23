@@ -164,7 +164,7 @@ pub(in crate::runtime) fn sharing_fixture() -> Sharing {
         ..my_terminal("laptop")
     };
     runtime.replace_remotes(vec![terminal.clone()]);
-    let events = runtime.events.subscribe();
+    let events = runtime.clients.listen();
     Sharing {
         runtime,
         _root: root,
@@ -835,7 +835,7 @@ async fn cli_device_enrollment_requires_owner_approval() {
         runtime.gate(&approve, Origin::Command, &none).is_err(),
         "an approval never runs without the question, also when its device was not read"
     );
-    let mut events = runtime.events.subscribe();
+    let mut events = runtime.clients.listen();
     let (agent, agent_life) = joined(&mut runtime, Origin::Command);
     runtime.command(
         &as_client(&runtime, approve.clone()),
@@ -1556,7 +1556,8 @@ pub(in crate::runtime) async fn running_here(runtime: &mut Runtime) -> Uuid {
         size: None,
     };
     runtime
-        .expect_answer(&start, Uuid::now_v7(), CancellationToken::new())
+        .clients
+        .expect_answer(start.request_id(), Uuid::now_v7(), CancellationToken::new())
         .unwrap();
     runtime.apply(&start).unwrap();
     timeout(Duration::from_secs(20), async {

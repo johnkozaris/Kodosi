@@ -11,7 +11,7 @@ use tokio::{
 use uuid::Uuid;
 
 use super::{
-    super::Scope,
+    super::{Scope, clients::Carrier},
     video::{Outlet, Video, next_took},
 };
 use crate::{
@@ -35,25 +35,6 @@ pub(super) enum News {
         reason: Option<Text>,
         scope: Scope,
     },
-}
-
-#[derive(Clone)]
-pub(super) struct Carrier {
-    pub(super) events: broadcast::Sender<Event>,
-    pub(super) direct: Option<mpsc::Sender<Event>>,
-    pub(super) consumer: Uuid,
-}
-
-impl Carrier {
-    async fn send(&self, scope: &Scope, event: EventBody) -> bool {
-        let mut event = Event::new(scope.user.clone(), scope.epoch, event);
-        event.recipient = Some(self.consumer);
-        if let Some(direct) = &self.direct {
-            return direct.send(event).await.is_ok();
-        }
-        drop(self.events.send(event));
-        true
-    }
 }
 
 pub(super) enum ChatReader {

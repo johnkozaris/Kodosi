@@ -172,7 +172,7 @@ pub(in crate::runtime) fn changes_of(runtime: &mut Runtime) -> mpsc::Receiver<Se
 #[tokio::test]
 async fn an_app_that_fell_behind_gets_the_whole_state_again_also_after_an_account_change() {
     let (mut runtime, _root) = registry_fixture();
-    let mut events = runtime.events.subscribe();
+    let mut events = runtime.clients.listen();
     let (consumer, lifetime) = (Uuid::now_v7(), CancellationToken::new());
     let resync = CommandEnvelope {
         account_user_id: Some("an account that went away".to_owned()),
@@ -227,8 +227,7 @@ pub(in crate::runtime) fn open_pipe_as(
     origin: Origin,
 ) -> OpenDocument {
     let (consumer, lifetime) = joined(runtime, origin);
-    let (own, events) = mpsc::channel(64);
-    runtime.direct.insert(consumer, own);
+    let events = runtime.clients.listen_directly(consumer);
     let pipe = Uuid::now_v7();
     let open = Command::DocumentOpen {
         request_id: Uuid::now_v7().to_string(),
@@ -405,7 +404,7 @@ pub(in crate::runtime) fn joined(
     origin: Origin,
 ) -> (Uuid, CancellationToken) {
     let (consumer, lifetime) = (Uuid::now_v7(), CancellationToken::new());
-    runtime.know_consumer(consumer, origin, &lifetime);
+    runtime.clients.know(consumer, origin, &lifetime);
     (consumer, lifetime)
 }
 

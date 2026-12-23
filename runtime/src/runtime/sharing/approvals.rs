@@ -70,7 +70,7 @@ impl Runtime {
     }
 
     fn can_ask(&self) -> Result<()> {
-        if self.apps().next().is_none() {
+        if self.clients.apps().next().is_none() {
             return Err(Error::Refused(text!(
                 "Open Kodosi on this computer to approve, or start the action in Kodosi on another of your devices."
             )));
@@ -217,11 +217,7 @@ impl Runtime {
     }
 
     pub(in crate::runtime) fn open_questions(&self, consumer: Uuid) -> Vec<Event> {
-        if !self
-            .consumers
-            .get(&consumer)
-            .is_some_and(|joined| joined.origin == Origin::App)
-        {
+        if !self.clients.is_app(consumer) {
             return Vec::new();
         }
         let questions = self.approvals.values().map(|approval| {
@@ -244,7 +240,7 @@ impl Runtime {
             drop(sign_in.reply.send(Ok(())));
             return;
         }
-        let refusal = if self.apps().next().is_none() {
+        let refusal = if self.clients.apps().next().is_none() {
             Some(text!(
                 "Close the sessions on this computer, or sign in from the Kodosi app."
             ))
