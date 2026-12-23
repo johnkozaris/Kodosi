@@ -622,7 +622,7 @@ fn a_redaction_takes_every_attached_file_and_the_page_knows_before() {
 
 #[test]
 fn nothing_beside_the_pages_repeats_what_a_redaction_took() {
-    let ways: [(&str, usize, fn(&mut Document, Object, Object)); 6] = [
+    let ways: [(&str, usize, fn(&mut Document, Object, Object)); 7] = [
         ("description", 4, |document, secret, copy| {
             let info = document.trailer.get(b"Info").and_then(Object::as_reference);
             let info = document.get_dictionary_mut(info.unwrap()).unwrap();
@@ -667,6 +667,19 @@ fn nothing_beside_the_pages_repeats_what_a_redaction_took() {
                 document.objects.insert(id, note.into());
             }
             on_page(document, 1).set("Annots", ids.map(Object::Reference).to_vec());
+        }),
+        ("page that was taken out", 2, |document, secret, copy| {
+            let field = dictionary! { "Subtype" => "Widget", "V" => secret };
+            let field = document.add_object(field);
+            let page = document.add_object(dictionary! {
+                "Type" => "Page", "Contents" => copy, "Annots" => vec![field.into()],
+            });
+            in_catalog(document, "OpenAction", whole(page));
+            in_catalog(
+                document,
+                "AcroForm",
+                dictionary! { "Fields" => vec![field.into()] },
+            );
         }),
         ("signature", 1, |document, secret, _| {
             let signed = document.add_object(dictionary! { "Name" => secret });

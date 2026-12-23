@@ -227,6 +227,23 @@ pub(super) fn remove_notes(
     Ok(Some(gone))
 }
 
+/// Drops the pages that someone took out before. An entry or a link that leads to one would keep it.
+pub(super) fn forget_pages(document: &mut Document) {
+    let shown: HashSet<_> = document.page_iter().collect();
+    let is_page = |object: &Object| object.as_dict().is_ok_and(|page| page.has_type(b"Page"));
+    let pages = document.objects.iter();
+    let taken_out: Vec<_> = pages
+        .filter(|(id, object)| is_page(object) && !shown.contains(id))
+        .map(|(id, _)| *id)
+        .collect();
+    for page in taken_out {
+        if let Ok(Some(notes)) = remove_notes(document, page, |_, _| true) {
+            forget_values(document, &notes);
+        }
+        document.objects.insert(page, Object::Null);
+    }
+}
+
 /// The dictionary that this entry of another one is or points at.
 pub(super) fn held_by<'d>(
     document: &'d mut Document,

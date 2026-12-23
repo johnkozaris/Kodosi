@@ -8,7 +8,8 @@ use std::collections::HashSet;
 use contents::{forget_names, forget_titles};
 pub(crate) use files::take_files;
 use forget::{
-    forget_copies, forget_description, forget_undrawn, forget_values, forget_words, remove_notes,
+    forget_copies, forget_description, forget_pages, forget_undrawn, forget_values, forget_words,
+    remove_notes,
 };
 use lopdf::{
     DEFAULT_MAX_DECOMPRESSED_SIZE, Dictionary, Document, Object, ObjectId, Stream,
@@ -393,6 +394,7 @@ pub(crate) fn redact(file: &[u8], page: ObjectId, rects: &[[f64; 4]]) -> Result<
         forget_values(&mut document, &notes);
     }
     take_files(&mut document).map_err(failed)?;
+    forget_pages(&mut document);
     forget_names(&mut document);
     forget_titles(&mut document, page);
     forget_description(&mut document);
