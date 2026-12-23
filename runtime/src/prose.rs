@@ -164,21 +164,12 @@ fn read_blocks(
     drawn: usize,
     settle_before: usize,
 ) -> (Vec<Block>, Last) {
-    let mut reader = Reader {
-        writer: Writer::Agent {
-            folder,
-            shown: shown
-                .iter()
-                .filter_map(|path| {
-                    let name = path.rsplit(['/', '\\']).next()?;
-                    has_extension(name).then_some((name, *path))
-                })
-                .collect(),
-        },
-        room: MOST_TARGETS,
-        drawn,
-        ..Reader::default()
-    };
+    let shown = shown.iter().filter_map(|path| {
+        let name = path.rsplit(['/', '\\']).next()?;
+        has_extension(name).then_some((name, *path))
+    });
+    let shown = shown.collect();
+    let mut reader = Reader::new(Writer::Agent { folder, shown }, MOST_TARGETS, drawn);
     let markdown = if tables_fit(text) {
         MARKDOWN
     } else {
@@ -301,15 +292,13 @@ pub fn inline(text: &str, names: &[Vec<String>]) -> Vec<Run> {
         from = range.end;
     }
     keep(&mut said, &text[from..]);
-    let mut reader = Reader {
-        writer: Writer::Person {
-            line_start,
-            ampersand,
-            mentions,
-        },
-        room: MOST_TARGETS.max(PERSON_TARGETS * text.len()),
-        ..Reader::default()
+    let writer = Writer::Person {
+        line_start,
+        ampersand,
+        mentions,
     };
+    let room = MOST_TARGETS.max(PERSON_TARGETS * text.len());
+    let mut reader = Reader::new(writer, room, 0);
     let mut markdown = String::new();
     for (at, line) in said.split('\n').enumerate() {
         if at > 0 {
@@ -537,7 +526,16 @@ struct Table {
     row: Vec<Vec<Run>>,
 }
 
-impl Reader<'_> {
+impl<'a> Reader<'a> {
+    fn new(writer: Writer<'a>, room: usize, drawn: usize) -> Self {
+        Self {
+            writer,
+            room,
+            drawn,
+            ..Self::default()
+        }
+    }
+
     fn read(&mut self, event: Event<'_>) {
         match event {
             Event::Start(tag) => self.start(tag),
