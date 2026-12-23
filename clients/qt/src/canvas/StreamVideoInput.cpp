@@ -9,11 +9,15 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 using namespace Qt::StringLiterals;
 
 namespace kodosi {
 namespace {
+constexpr qint64 againWithin = 450;
+constexpr qreal againNear = 5;
+constexpr int mostClicks = 3;
 constexpr qsizetype mostTyped = 16 * 1024;
 constexpr qsizetype mostClipboardBytes = 1024 * 1024;
 }
@@ -92,20 +96,42 @@ void StreamVideo::step(const QVariantMap& input)
     this->input(QJsonObject::fromVariantMap(input));
 }
 
-void StreamVideo::pointer(const QString& action, qreal x, qreal y, int button, int clicks, int modifiers)
+void StreamVideo::pointer(const QString& action, qreal x, qreal y, int buttons, int modifiers)
 {
-    const auto at = streamPoint(QPointF(x, y), m_holding);
+    const QPointF point(x, y);
+    if (action == "press"_L1) {
+        const auto away = point - m_press.at;
+        const bool again = m_press.since.isValid() && m_press.since.elapsed() < againWithin
+            && std::abs(away.x()) < againNear && std::abs(away.y()) < againNear;
+        m_press.clicks = again ? std::min(m_press.clicks + 1, mostClicks) : 1;
+        m_press.at = point;
+        m_press.button = buttons;
+        m_press.since.start();
+    }
+    const auto at = streamPoint(point, m_holding);
     if (!at)
         return;
-    const bool moving = action == "move"_L1;
-    const auto name = button == Qt::LeftButton ? u"left"_s
-        : button == Qt::RightButton            ? u"right"_s
-        : button == Qt::MiddleButton           ? u"middle"_s
+    const auto name = buttons & Qt::LeftButton ? u"left"_s
+        : buttons & Qt::RightButton            ? u"right"_s
+        : buttons & Qt::MiddleButton           ? u"middle"_s
                                                : u"none"_s;
     input({ { u"kind"_s, u"mouse"_s }, { u"action"_s, action },
         { u"x"_s, at->x() }, { u"y"_s, at->y() }, { u"button"_s, name },
-        { u"clicks"_s, moving ? 0 : std::clamp(clicks, 0, 3) },
+        { u"clicks"_s, action == "move"_L1 ? 0 : m_press.clicks },
         { u"modifiers"_s, viewerModifiers(modifiers) } });
+}
+
+void StreamVideo::letGo()
+{
+    const auto down = std::exchange(m_down, {});
+    if (m_key == "browser"_L1) {
+        input({ { u"kind"_s, u"cancelInput"_s } });
+        return;
+    }
+    for (const auto& lift : down)
+        input(lift);
+    if (m_holding)
+        pointer(u"release"_s, m_press.at.x(), m_press.at.y(), m_press.button, 0);
 }
 
 void StreamVideo::wheel(qreal x, qreal y, QPoint pixels, QPoint angle, int phase, int modifiers)
@@ -142,19 +168,23 @@ void StreamVideo::press(int key, const QString& typed, bool down, int modifiers)
 {
     const auto found = viewerKey(key);
     const bool command = modifiers & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
-    QString text;
-    if (down && found->code == "Space"_L1)
-        text = u" "_s;
-    else if (down && found->named == "Enter"_L1)
-        text = u"\r"_s;
-    else if (down && found->named.isEmpty() && !command)
-        text = typed;
-    QJsonObject event { { u"kind"_s, u"key"_s },
-        { u"action"_s, down ? u"down"_s : u"up"_s },
+    QJsonObject event { { u"kind"_s, u"key"_s }, { u"action"_s, u"up"_s },
         { u"key"_s, found->named.isEmpty() ? typed : found->named }, { u"code"_s, found->code },
-        { u"keyCode"_s, found->windows }, { u"modifiers"_s, viewerModifiers(modifiers) } };
-    if (!text.isEmpty())
-        event.insert(u"text"_s, text);
+        { u"keyCode"_s, found->windows }, { u"modifiers"_s, 0 } };
+    if (down)
+        m_down.insert(key, event);
+    else
+        m_down.remove(key);
+    event[u"modifiers"_s] = viewerModifiers(modifiers);
+    if (down) {
+        event[u"action"_s] = u"down"_s;
+        if (found->code == "Space"_L1)
+            event[u"text"_s] = u" "_s;
+        else if (found->named == "Enter"_L1)
+            event[u"text"_s] = u"\r"_s;
+        else if (found->named.isEmpty() && !command && !typed.isEmpty())
+            event[u"text"_s] = typed;
+    }
     input(event);
 }
 

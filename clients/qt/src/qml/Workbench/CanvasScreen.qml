@@ -14,10 +14,6 @@ Item {
     required property bool offline
     property var controlled: null
     property var session: null
-    property real pressedAt: 0
-    property point pressedPoint: Qt.point(0, 0)
-    property int pressedButton: Qt.NoButton
-    property int clicks: 0
     property point mouseAt: Qt.point(0, 0)
     property bool panStopped: false
     property bool followingAgent: false
@@ -27,15 +23,6 @@ Item {
     readonly property real panBand: 36
     readonly property real fastestPan: 900
 
-    function press(mouse: MouseEvent): void {
-        const now = Date.now();
-        const near = Math.abs(mouse.x - pressedPoint.x) < 5 && Math.abs(mouse.y - pressedPoint.y) < 5;
-        clicks = now - pressedAt < 450 && near ? Math.min(3, clicks + 1) : 1;
-        pressedAt = now;
-        pressedPoint = Qt.point(mouse.x, mouse.y);
-        pressedButton = mouse.button;
-        video.pointer("press", mouse.x, mouse.y, mouse.button, clicks, mouse.modifiers);
-    }
     function displayName(index: int): string {
         return index <= 0 ? qsTr("Main display") : qsTr("Display %1").arg(index + 1);
     }
@@ -48,10 +35,6 @@ Item {
         if (source.kind === "display")
             return displayName(video.displays.findIndex(each => each.id === source.id));
         return qsTr("Screen");
-    }
-    function heldButton(buttons: int): int {
-        return buttons & Qt.LeftButton ? Qt.LeftButton : buttons & Qt.RightButton ? Qt.RightButton
-            : buttons & Qt.MiddleButton ? Qt.MiddleButton : Qt.NoButton;
     }
     function edgePan(along: real, length: real): real {
         const speed = depth => fastestPan * Math.min(Math.max(depth / panBand, 0), 1);
@@ -131,6 +114,10 @@ Item {
 
             Behavior on color { ColorAnimation { duration: KodosiTheme.motionFade } }
 
+            onActiveFocusChanged: {
+                if (!activeFocus)
+                    video.letGo();
+            }
             Keys.onPressed: event => {
                 if (!root.live || !root.controls)
                     return;
@@ -156,16 +143,16 @@ Item {
 
                 onPressed: mouse => {
                     surface.forceActiveFocus();
-                    root.press(mouse);
+                    video.pointer("press", mouse.x, mouse.y, mouse.button, mouse.modifiers);
                     if (manual.visible)
                         manual.click();
                 }
-                onReleased: mouse => video.pointer("release", mouse.x, mouse.y, mouse.button, root.clicks, mouse.modifiers)
-                onCanceled: video.pointer("release", root.pressedPoint.x, root.pressedPoint.y, root.pressedButton, root.clicks, 0)
+                onReleased: mouse => video.pointer("release", mouse.x, mouse.y, mouse.button, mouse.modifiers)
+                onCanceled: video.letGo()
                 onPositionChanged: mouse => {
                     root.mouseAt = Qt.point(mouse.x, mouse.y);
                     root.panStopped = false;
-                    video.pointer("move", mouse.x, mouse.y, root.heldButton(mouse.buttons), 0, mouse.modifiers);
+                    video.pointer("move", mouse.x, mouse.y, mouse.buttons, mouse.modifiers);
                 }
                 onWheel: wheel => {
                     if (wheel.modifiers & Qt.ControlModifier) {
@@ -228,7 +215,7 @@ Item {
                         root.panStopped = true;
                         return;
                     }
-                    video.pointer("move", root.mouseAt.x, root.mouseAt.y, root.heldButton(area.pressedButtons), 0, 0);
+                    video.pointer("move", root.mouseAt.x, root.mouseAt.y, area.pressedButtons, 0);
                 }
             }
             Image {

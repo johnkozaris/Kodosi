@@ -275,7 +275,7 @@ private slots:
                               { u"access"_s, QJsonObject { { u"screen"_s, true }, { u"input"_s, true } } } })
                 .toJson());
         QTRY_VERIFY(!video.property("source").toMap().isEmpty());
-        video.pointer(u"press"_s, 600, 120, Qt::LeftButton, 1, 0);
+        video.pointer(u"press"_s, 600, 120, Qt::LeftButton, 0);
         video.key(Qt::Key_A, u"a"_s, 0, true);
         QVERIFY(f.commands.told(u"input"_s).isEmpty());
 

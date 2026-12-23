@@ -1,7 +1,9 @@
 #pragma once
 
+#include <QElapsedTimer>
 #include <QImage>
 #include <QJsonObject>
+#include <QMap>
 #include <QPointer>
 #include <QQuickItem>
 #include <QTimer>
@@ -50,9 +52,12 @@ public:
     [[nodiscard]] QString showing() const;
     [[nodiscard]] QString problem() const { return m_problem; }
 
-    Q_INVOKABLE void pointer(const QString& action, qreal x, qreal y, int button, int clicks, int modifiers);
+    /// The action is press, move or release, with the buttons that it is about.
+    Q_INVOKABLE void pointer(const QString& action, qreal x, qreal y, int buttons, int modifiers);
     Q_INVOKABLE void wheel(qreal x, qreal y, QPoint pixels, QPoint angle, int phase, int modifiers);
     Q_INVOKABLE bool key(int key, const QString& text, int modifiers, bool down);
+    /// Nothing stays pressed on the other side, for when the person's hand goes elsewhere.
+    Q_INVOKABLE void letGo();
     Q_INVOKABLE void step(const QVariantMap& input);
     Q_INVOKABLE void retry();
 
@@ -127,6 +132,14 @@ private:
     void type(const QString& text);
     [[nodiscard]] QJsonObject sizeMessage() const;
 
+    /// Where the button went down last, and how many times in a row there.
+    struct Press {
+        QElapsedTimer since;
+        QPointF at;
+        int button = Qt::NoButton;
+        int clicks = 0;
+    };
+
     QString m_key;
     qint64 m_generation = 0;
     qint64 m_authorized = 0;
@@ -154,7 +167,10 @@ private:
     QString m_lastShowing;
     qreal m_rest = 0;
     QJsonObject m_sentSize;
+    Press m_press;
     bool m_holding = false;
+    /// What lifts each key that is down.
+    QMap<int, QJsonObject> m_down;
     std::shared_ptr<VideoStream> m_stream;
 };
 }

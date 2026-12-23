@@ -15,9 +15,6 @@ Item {
     required property string computer
     required property bool offline
     property string askTitle: ""
-    property real pressedAt: 0
-    property point pressedPoint: Qt.point(0, 0)
-    property int clicks: 0
     readonly property string browserState: browser.state || ""
     readonly property string failure: browser.problem || ""
     readonly property string showing: video.showing === "offline" ? "offline"
@@ -175,14 +172,6 @@ Item {
         case "ns-resize": return Qt.SizeVerCursor;
         default: return Qt.ArrowCursor;
         }
-    }
-    function press(mouse: MouseEvent): void {
-        const now = Date.now();
-        const near = Math.abs(mouse.x - pressedPoint.x) < 5 && Math.abs(mouse.y - pressedPoint.y) < 5;
-        clicks = now - pressedAt < 450 && near ? Math.min(3, clicks + 1) : 1;
-        pressedAt = now;
-        pressedPoint = Qt.point(mouse.x, mouse.y);
-        video.pointer("press", mouse.x, mouse.y, mouse.button, clicks, mouse.modifiers);
     }
 
     // A press with the mouse leaves the keyboard where it is.
@@ -493,8 +482,8 @@ Item {
             Behavior on color { ColorAnimation { duration: KodosiTheme.motionFade } }
 
             onActiveFocusChanged: {
-                if (!activeFocus && root.live)
-                    video.step({ kind: "cancelInput" });
+                if (!activeFocus)
+                    video.letGo();
             }
             Keys.onPressed: event => {
                 if (!root.pictured || root.missedClick)
@@ -575,15 +564,11 @@ Item {
                     surface.forceActiveFocus();
                     pointer.shown = null;
                     highlight.dismiss();
-                    root.press(mouse);
+                    video.pointer("press", mouse.x, mouse.y, mouse.button, mouse.modifiers);
                 }
-                onReleased: mouse => video.pointer("release", mouse.x, mouse.y, mouse.button, root.clicks, mouse.modifiers)
-                onCanceled: video.step({ kind: "cancelInput" })
-                onPositionChanged: mouse => {
-                    const held = mouse.buttons & Qt.LeftButton ? Qt.LeftButton : mouse.buttons & Qt.RightButton ? Qt.RightButton
-                        : mouse.buttons & Qt.MiddleButton ? Qt.MiddleButton : Qt.NoButton;
-                    video.pointer("move", mouse.x, mouse.y, held, 0, mouse.modifiers);
-                }
+                onReleased: mouse => video.pointer("release", mouse.x, mouse.y, mouse.button, mouse.modifiers)
+                onCanceled: video.letGo()
+                onPositionChanged: mouse => video.pointer("move", mouse.x, mouse.y, mouse.buttons, mouse.modifiers)
                 onWheel: wheel => {
                     pointer.shown = null;
                     highlight.dismiss();
