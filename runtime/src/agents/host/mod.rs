@@ -28,7 +28,6 @@ pub(crate) use known::{
     claude_limits, codex_instructions, codex_limits, copilot_limits,
 };
 pub use launch::Launcher;
-pub(crate) use mount::{mount_antigravity_plugin, unmount_antigravity_plugin};
 pub(crate) use quiet::QuietHold;
 pub(crate) use resume::{AgentLine, Front, only_shows};
 pub(crate) use runner::{Runner, runner};

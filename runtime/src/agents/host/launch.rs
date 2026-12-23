@@ -28,8 +28,10 @@ const CATALOG_LIFE: Duration = Duration::from_secs(30);
 /// Asks the agents and the shell, and keeps what they said.
 pub struct Launcher {
     pub(super) home: PathBuf,
+    /// Whether this home belongs to this host, so that it may put something into it.
+    pub(super) manages_home: bool,
     pub(super) shell: PathBuf,
-    notes: PathBuf,
+    pub(super) notes: PathBuf,
     saved: Mutex<Saved>,
     saver: Saver,
     pub(super) catalog: Kept<(AgentCatalog, Installed)>,
@@ -40,7 +42,7 @@ pub struct Launcher {
     /// The version that comes after the installed one.
     pub(super) newest: KeptBy<Agent, (Current, Option<String>)>,
     pub(super) tasks: watch::Sender<Tasks>,
-    pub(crate) quiet: Arc<QuietSettings>,
+    pub(super) quiet: Arc<QuietSettings>,
     codex_servers: OnceLock<String>,
 }
 
@@ -62,10 +64,11 @@ impl Saved {
 }
 
 impl Launcher {
-    pub fn load(data_root: &Path, home: &Path, shell: &Path) -> Self {
+    pub fn load(data_root: &Path, home: &Path, shell: &Path, manages_home: bool) -> Self {
         let (saved, saver) = Saver::load(data_root.join(FILE), "the launch choice");
         Self {
             home: home.to_owned(),
+            manages_home,
             shell: shell.to_owned(),
             notes: super::notes_folder(data_root),
             saved: Mutex::new(saved),

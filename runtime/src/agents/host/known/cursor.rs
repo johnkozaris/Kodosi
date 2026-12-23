@@ -1,6 +1,6 @@
 use super::{Flag, Known, Mode, PLAIN};
 use crate::agents::host::{
-    Agent, AgentModels, Notes, Permissions, as_shell_word, cursor_plugin,
+    Agent, AgentModels, Notes, Permissions, cursor_plugin,
     manage::{is_higher, page, version_in},
     models::{Cli, MOST_MODELS, model},
 };
@@ -40,7 +40,10 @@ pub(super) static KNOWN: Known = Known {
         ],
         usual: Some(Permissions::Ask),
     },
-    noted,
+    note_words: |notes| {
+        let plugin = plugin(notes).map(|plugin| ["--plugin-dir".to_owned(), plugin]);
+        plugin.into_iter().flatten().collect()
+    },
     lacks_note,
     models: |cli| Box::pin(models(cli)),
     ..PLAIN
@@ -71,11 +74,6 @@ fn is_newer(installed: &str, newest: &str) -> bool {
 
 fn plugin(notes: &Notes) -> Option<String> {
     cursor_plugin(&notes.folder).filter(|_| notes.installed.cursor_plugins)
-}
-
-fn noted(command: &str, notes: &Notes) -> Option<String> {
-    let plugin = as_shell_word(&notes.shell, &plugin(notes)?);
-    Some(format!("{command} --plugin-dir {plugin}"))
 }
 
 fn lacks_note(arguments: &[String], _: Option<&str>, notes: &Notes) -> bool {

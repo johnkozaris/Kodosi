@@ -4,10 +4,7 @@ use std::{path::PathBuf, sync::Arc};
 
 use uuid::Uuid;
 
-use super::{
-    Runtime,
-    creation::{allow_copilot_link, mount_antigravity_plugin},
-};
+use super::Runtime;
 use crate::{
     Command, Error, Result,
     agents::AgentStart,
@@ -202,36 +199,24 @@ impl Runtime {
             })
             .ok_or_else(|| Error::Text(run_on_host()))?;
         let launcher = Arc::clone(&self.here.launcher);
-        let antigravity_mount = self.here.config.manages_home().then(|| {
-            (
-                self.here.config.home.clone(),
-                crate::agents::notes_folder(&self.here.config.data_root),
-            )
-        });
         self.terminal_job(command, async move {
-            let (line, quiet, opens) = match (line, agent) {
-                (Some(line), None) => (line, None, None),
-                (None, Some(agent)) => {
-                    if agent.agent == crate::agents::Agent::Antigravity
-                        && let Some((home, notes)) = antigravity_mount
-                    {
-                        mount_antigravity_plugin(home, notes).await;
-                    }
-                    let launch = launcher.line(&agent, &name).await.map_err(Error::Invalid)?;
-                    if let (Some(home), Some(folder)) = (launch.copilot_home, folder) {
-                        allow_copilot_link(home, folder).await;
-                    }
-                    let opens = launch.opens_in.map(crate::agents::Agent::name);
-                    (launch.line, launch.quiet, Some(opens))
-                }
+            let is_agent = agent.is_some();
+            let launch = match (line, agent) {
+                (Some(line), None) => launcher.own_line(&line, None, None).await,
+                (None, Some(agent)) => launcher
+                    .line(&agent, &name, None)
+                    .await
+                    .map_err(Error::Invalid)?,
                 _ => {
                     return Err(Error::Invalid(
                         "Run either a command or an agent.".to_owned(),
                     ));
                 }
             };
-            terminal.run(line, quiet).await?;
-            if let Some(opens) = opens {
+            launcher.prepare(&launch, folder).await;
+            terminal.run(launch.line, launch.quiet).await?;
+            if is_agent {
+                let opens = launch.opens_in.map(crate::agents::Agent::name);
                 terminal.chat.opens_in(opens).await;
             }
             Ok(())

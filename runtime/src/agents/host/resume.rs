@@ -6,8 +6,7 @@ use std::{
 };
 
 use super::{
-    Agent, AgentSettings, Launcher, Notes, account_command, allow_copilot_link, as_shell_word,
-    start::server_mode,
+    Agent, AgentSettings, Launcher, Notes, account_command, as_shell_word, start::server_mode,
 };
 
 /// An agent in front of a terminal: what the system shows of it, and what its chat says.
@@ -83,12 +82,7 @@ impl Launcher {
         }
 
         let folder = front.folder.as_deref();
-        if agent == Agent::Copilot
-            && let Some(folder) = folder
-            && let Err(error) = allow_copilot_link(&account, folder)
-        {
-            tracing::warn!(%error, "Copilot will ask before its chat can answer its questions");
-        }
+        self.prepare_here(agent, Some(&account), folder);
         let shown = || (known.shown)(&account, front.group?, folder);
         let conversation = front.conversation.clone().or_else(shown);
         if let (Some(own), Some(conversation)) = (background, &conversation)
@@ -100,6 +94,21 @@ impl Launcher {
         let command = [vec![command], words].concat().join(" ");
         let line = agent.line_to(conversation.as_deref(), &command, &notes)?;
         Some((line, conversation.is_some()))
+    }
+
+    /// The words with which its program, started without a shell, goes on with a conversation.
+    pub(crate) async fn words_back(
+        self: &Arc<Self>,
+        agent: Agent,
+        account: PathBuf,
+        folder: PathBuf,
+        conversation: &str,
+    ) -> Option<Vec<String>> {
+        let back = agent.words_to(Some(conversation))?;
+        let launcher = Arc::clone(self);
+        let preparing = move || launcher.prepare_here(agent, Some(&account), Some(&folder));
+        drop(tokio::task::spawn_blocking(preparing).await);
+        Some([(agent.known().note_words)(&self.notes()), back].concat())
     }
 }
 
@@ -122,7 +131,7 @@ impl Agent {
     }
 
     /// The words that bring it to a conversation, or let the person choose one.
-    pub(crate) fn words_to(self, conversation: Option<&str>) -> Option<Vec<String>> {
+    fn words_to(self, conversation: Option<&str>) -> Option<Vec<String>> {
         let known = self.known();
         let word = known.resume?;
         let alone = word.trim_end_matches('=');

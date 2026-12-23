@@ -4,11 +4,12 @@
 use std::{
     fs, io,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 use serde_json::{Value, json};
 
-use super::quiet;
+use super::{Agent, Launch, Launcher, quiet};
 use crate::text::Text;
 
 pub(crate) const CONTEXT: &str = include_str!("../../../skills/kodosi/CONTEXT.md");
@@ -184,9 +185,10 @@ fn plugin(notes: &Path, name: &str, manifest: &str) -> Option<String> {
     plugin.to_str().filter(|_| made).map(str::to_owned)
 }
 
-pub(crate) fn copilot_arguments(notes: &Path) -> Option<[String; 3]> {
-    let plugin = plugin(notes, COPILOT_PLUGIN, "plugin.json")?;
-    Some(["--plugin-dir".into(), plugin, "--experimental".into()])
+pub(super) fn copilot_words(notes: &Path) -> Vec<String> {
+    let plugin = plugin(notes, COPILOT_PLUGIN, "plugin.json");
+    let words = |plugin| ["--plugin-dir".into(), plugin, "--experimental".into()];
+    plugin.map(words).into_iter().flatten().collect()
 }
 
 pub(super) fn cursor_plugin(notes: &Path) -> Option<String> {
@@ -200,7 +202,7 @@ pub(super) fn opencode_config(notes: &Path) -> Option<String> {
 }
 
 /// Lets Copilot CLI load Kodosi's extension in this folder's repository without a question.
-pub(crate) fn allow_copilot_link(home: &Path, folder: &Path) -> io::Result<()> {
+pub(super) fn allow_copilot_link(home: &Path, folder: &Path) -> io::Result<()> {
     const APPROVALS: &str = "permissions-config.json";
     const APPROVALS_LOCK: &str = "permissions-config.json.transaction.lock";
     let invalid = |message: &str| io::Error::new(io::ErrorKind::InvalidData, message);
@@ -257,6 +259,43 @@ pub(crate) fn copilot_chat_note(home: &Path) -> Option<Text> {
             "Copilot CLI turned off Kodosi's extension, so it has no chat. Turn it on in /extensions, then start it again."
         )
     })
+}
+
+impl Launcher {
+    /// Puts the note, the manuals and the plugins beside the agents.
+    pub(crate) fn settle_in(&self) {
+        if let Err(error) = write_notes(&self.notes) {
+            tracing::warn!(%error, "the note for agents was not written");
+        }
+        if let Err(error) = self.mount_plugin(false) {
+            tracing::warn!(%error, "Kodosi's plugin for Antigravity CLI was not linked");
+        }
+    }
+
+    /// Takes back what Kodosi changed in the agents' own folders.
+    pub(crate) async fn clear_up(&self) {
+        self.quiet.release_all().await;
+        if let Err(error) = self.unmount_plugin() {
+            tracing::warn!(%error, "Kodosi's plugin for Antigravity CLI was not removed");
+        }
+    }
+
+    /// Puts into the agent's own folders what it needs before the line starts it in this folder.
+    pub(crate) async fn prepare(self: &Arc<Self>, launch: &Launch, folder: Option<PathBuf>) {
+        let Some((agent, account)) = launch.agent.clone() else {
+            return;
+        };
+        let launcher = Arc::clone(self);
+        let preparing = move || launcher.prepare_here(agent, account.as_deref(), folder.as_deref());
+        drop(tokio::task::spawn_blocking(preparing).await);
+    }
+
+    pub(super) fn prepare_here(&self, agent: Agent, account: Option<&Path>, folder: Option<&Path>) {
+        if let Err(error) = (agent.known().prepare)(self, account, folder) {
+            let agent = agent.label();
+            tracing::warn!(%error, agent, "an agent starts without all that Kodosi has for it");
+        }
+    }
 }
 
 /// The settings of an agent, when they are a file of a usual size.

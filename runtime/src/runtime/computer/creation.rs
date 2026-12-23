@@ -15,7 +15,7 @@ use super::{
 };
 use crate::{
     Command, Config, Error, EventBody, Result,
-    agents::{AgentStart, Launch, Launcher, RunningAgent},
+    agents::{Launcher, RunningAgent},
     protocol::{Reply, SessionEntry, parse_id},
     provider::{self, ConversationIdentity},
     terminal::{NewSession, SessionChange, TerminalSession},
@@ -30,8 +30,8 @@ pub(super) fn shell(config: &Config) -> PathBuf {
 
 async fn session_program(
     config: &Config,
+    launcher: &Arc<Launcher>,
     directory: &Path,
-    notes: &Path,
     resume: Option<&ConversationIdentity>,
 ) -> Result<(PathBuf, Vec<String>)> {
     let Some(resume) = resume else {
@@ -51,72 +51,12 @@ async fn session_program(
     let executable = crate::agents::executable(&shell(config), resume.provider.executable())
         .await
         .ok_or_else(|| Error::Refused(text!("The provider CLI is not installed.")))?;
-    let agent = resume.provider.agent();
-    let resume_words = agent
-        .words_to(Some(&resume.native_conversation_id))
+    let conversation = &resume.native_conversation_id;
+    let arguments = launcher
+        .words_back(resume.provider.agent(), root, directory, conversation)
+        .await
         .ok_or_else(|| Error::Invalid("This agent continues no conversation.".to_owned()))?;
-    // A direct resume skips the shell launcher, but still needs the provider chat link.
-    let mut arguments = Vec::new();
-    if resume.provider == provider::Provider::Copilot
-        && let Some(plugin) = crate::agents::copilot_arguments(notes)
-    {
-        allow_copilot_link(root, directory).await;
-        arguments.extend(plugin);
-    }
-    arguments.extend(resume_words);
     Ok((executable, arguments))
-}
-
-async fn start_line(
-    config: &Config,
-    launcher: &Arc<Launcher>,
-    command: Option<&String>,
-    agent: Option<&AgentStart>,
-    prompt: Option<&String>,
-    name: &str,
-    quiet_settings: Option<PathBuf>,
-) -> Result<Option<Launch>> {
-    let quoted = prompt.map(|prompt| crate::agents::quote(&shell(config), prompt.trim()));
-    let Some(agent) = agent else {
-        let Some(line) = command else {
-            return Ok(None);
-        };
-        return Ok(Some(Launch {
-            line: [Some(line.clone()), quoted]
-                .into_iter()
-                .flatten()
-                .collect::<Vec<_>>()
-                .join(" "),
-            chat: false,
-            quiet: launcher.quiet.hold(quiet_settings).await,
-            copilot_home: None,
-            opens_in: None,
-        }));
-    };
-    if config.manages_home() && agent.agent == crate::agents::Agent::Antigravity {
-        mount_antigravity_plugin(
-            config.home.clone(),
-            crate::agents::notes_folder(&config.data_root),
-        )
-        .await;
-    }
-    let launch = launcher.line(agent, name).await.map_err(Error::Invalid)?;
-    let line = match &quoted {
-        Some(prompt) if launch.chat => {
-            launch
-                .line
-                .replacen("kodosi acp", &format!("kodosi acp --prompt {prompt}"), 1)
-        }
-        _ => {
-            let flag = agent.agent.known().prompt_flag.map(str::to_owned);
-            [Some(launch.line.clone()), quoted.as_ref().and(flag), quoted]
-                .into_iter()
-                .flatten()
-                .collect::<Vec<_>>()
-                .join(" ")
-        }
-    };
-    Ok(Some(Launch { line, ..launch }))
 }
 
 async fn start_folder(
@@ -227,21 +167,19 @@ async fn create_session(
             Some(running) => Some(launcher.start_like(running).await),
             None => agent.clone(),
         };
-        start_line(
-            &config,
-            launcher,
-            start.as_ref(),
-            agent.as_ref(),
-            prompt.as_ref(),
-            name,
-            quiet_settings,
-        )
-        .await
+        let prompt = prompt.as_deref();
+        match (agent, start) {
+            (Some(agent), _) => {
+                let launch = launcher.line(&agent, name, prompt).await;
+                launch.map(Some).map_err(Error::Invalid)
+            }
+            (None, Some(line)) => Ok(Some(launcher.own_line(line, prompt, quiet_settings).await)),
+            (None, None) => Ok(None),
+        }
     };
     let opened = Box::pin(async {
-        let notes = crate::agents::notes_folder(&config.data_root);
         let (program, arguments) =
-            session_program(&config, &directory, &notes, resume.as_ref()).await?;
+            session_program(&config, launcher, &directory, resume.as_ref()).await?;
         let worktree = match branch {
             Some(branch) => Some(
                 crate::worktree::create(&directory, branch, worktrees.as_deref().map(Path::new))
@@ -274,7 +212,7 @@ async fn create_session(
             arguments,
             directory: started.directory.clone(),
             prompt_marks: Some(config.data_root.join("shell")),
-            notes: Some(notes),
+            notes: Some(crate::agents::notes_folder(&config.data_root)),
             screen,
             grid,
             canvas: crate::canvas::CanvasHandle::spawn(
@@ -305,33 +243,14 @@ async fn create_session(
         chat_handle.opens_in(Some(agent.name())).await;
     }
     if let Some(start) = start {
-        if let Some(home) = start.copilot_home {
-            allow_copilot_link(home, started.directory.clone()).await;
-        }
+        launcher
+            .prepare(&start, Some(started.directory.clone()))
+            .await;
         let terminal = started.terminal.as_ref().ok_or(Error::Stopped)?;
         terminal.start(start.line, start.quiet)?;
     }
     started.opens_chat = opens_chat.is_some();
     Ok(started)
-}
-
-pub(super) async fn allow_copilot_link(home: PathBuf, folder: PathBuf) {
-    let allowed =
-        tokio::task::spawn_blocking(move || crate::agents::allow_copilot_link(&home, &folder))
-            .await;
-    if let Ok(Err(error)) = allowed {
-        tracing::warn!(%error, "Copilot will ask before its chat can answer its questions");
-    }
-}
-
-pub(super) async fn mount_antigravity_plugin(home: PathBuf, notes: PathBuf) {
-    let mounted = tokio::task::spawn_blocking(move || {
-        crate::agents::mount_antigravity_plugin(&home, &notes, true)
-    })
-    .await;
-    if let Ok(Err(error)) = mounted {
-        tracing::warn!(%error, "Kodosi's plugin for Antigravity CLI was not linked");
-    }
 }
 
 impl Runtime {

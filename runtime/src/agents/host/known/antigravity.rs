@@ -103,6 +103,7 @@ pub(super) static KNOWN: Known = Known {
         &["-c", "--continue"],
     ],
     chat: if cfg!(unix) { Chat::Served } else { Chat::None },
+    prepare: |launcher, _, _| launcher.mount_plugin(true),
     models: |cli| Box::pin(models(cli)),
     plan: Some(Plan {
         arguments: &["usage", "--json"],

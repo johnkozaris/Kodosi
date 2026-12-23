@@ -174,7 +174,7 @@ async fn a_restored_terminal_rejoins_its_project_for_its_account_and_leaves_a_re
 fn agents_of_ana() -> (Arc<crate::agents::Launcher>, tempfile::TempDir) {
     let root = tempfile::tempdir().unwrap();
     let (home, shell) = (Path::new("/home/ana"), Path::new("/bin/zsh"));
-    let launcher = crate::agents::Launcher::load(root.path(), home, shell);
+    let launcher = crate::agents::Launcher::load(root.path(), home, shell, false);
     (Arc::new(launcher), root)
 }
 
