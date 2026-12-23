@@ -67,6 +67,19 @@ pub(crate) struct Known {
     pub(super) always: &'static [&'static str],
     pub(super) model_line: Option<ModelLine>,
 
+    /// What stands before the conversation that it comes back to. After a `=` both are one word.
+    pub(super) resume: Option<&'static str>,
+    /// That word alone lets the person choose one of its conversations.
+    pub(super) lists_conversations: bool,
+    /// The flags with which its words say where it starts: with a value, and alone.
+    pub(super) starts_at: [&'static [&'static str]; 2],
+    /// The conversation that a running one shows, by the folder of its account, its process group and
+    /// the folder that it works in.
+    pub(super) shown: fn(&Path, u32, Option<&Path>) -> Option<String>,
+    pub(super) background: Option<Background>,
+    /// Whether it knows the permissions of a conversation by itself.
+    pub(super) keeps_permissions: fn(&Notes) -> bool,
+
     pub(super) chat: Chat,
     /// The questions on its screen that a typed line would answer.
     pub questions: &'static [&'static str],
@@ -111,6 +124,12 @@ const PLAIN: Known = Known {
     fast: Mode::NONE,
     always: &[],
     model_line: None,
+    resume: None,
+    lists_conversations: false,
+    starts_at: [&[], &[]],
+    shown: |_, _, _| None,
+    background: None,
+    keeps_permissions: |_| false,
     chat: Chat::None,
     questions: &[],
     model_named: |_| None,
@@ -135,6 +154,15 @@ pub(super) struct Plan {
     /// It answers requests. Another one says it by itself.
     pub is_asked: bool,
     pub read: for<'a> fn(&'a mut Process) -> BoxFuture<'a, Result<Vec<UsageLimit>, String>>,
+}
+
+/// How an agent shows a conversation that goes on without a terminal.
+pub(super) struct Background {
+    /// The word before the short name of its session.
+    pub word: &'static str,
+    /// The session that goes on with a conversation, by the folder of the account and the folder that
+    /// the agent works in.
+    pub session: fn(&Path, Option<&Path>, &str) -> Option<String>,
 }
 
 #[derive(PartialEq, Eq)]

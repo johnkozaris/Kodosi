@@ -51,11 +51,10 @@ async fn session_program(
     let executable = crate::agents::executable(&shell(config), resume.provider.executable())
         .await
         .ok_or_else(|| Error::Refused(text!("The provider CLI is not installed.")))?;
-    let resume_words = crate::agents::resume_words(
-        resume.provider.agent(),
-        Some(&resume.native_conversation_id),
-    )
-    .ok_or_else(|| Error::Invalid("This agent continues no conversation.".to_owned()))?;
+    let agent = resume.provider.agent();
+    let resume_words = agent
+        .words_to(Some(&resume.native_conversation_id))
+        .ok_or_else(|| Error::Invalid("This agent continues no conversation.".to_owned()))?;
     // A direct resume skips the shell launcher, but still needs the provider chat link.
     let mut arguments = Vec::new();
     if resume.provider == provider::Provider::Copilot

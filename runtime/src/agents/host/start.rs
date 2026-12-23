@@ -262,11 +262,8 @@ fn start_line(pick: &AgentPick, command: &str, name: &str, served: bool, shell: 
         .and_then(|mode| known.permissions.start(mode));
     let mode = mode.unwrap_or_default();
     let words = if served {
-        let (session, server) = match pick.permissions {
-            Some(Permissions::Ask) => (&["--mode="][..], &[][..]),
-            Some(Permissions::Auto) => (mode, &[][..]),
-            _ => (&[][..], mode),
-        };
+        let session = server_mode(pick.permissions);
+        let server = if session.is_empty() { mode } else { &[] };
         let server_line = ["--".to_owned(), command.to_owned(), "acp".to_owned()];
         [
             vec!["kodosi acp".to_owned()],
@@ -295,6 +292,15 @@ fn start_line(pick: &AgentPick, command: &str, name: &str, served: bool, shell: 
         }
     };
     words.join(" ")
+}
+
+/// How Kodosi's server starts a conversation with these permissions. Others are for the agent itself.
+pub(super) fn server_mode(permissions: Option<Permissions>) -> &'static [&'static str] {
+    match permissions {
+        Some(Permissions::Ask) => &["--mode="],
+        Some(Permissions::Auto) => &["--mode", "auto"],
+        Some(Permissions::Unrestricted) | None => &[],
+    }
 }
 
 /// Antigravity CLI takes only its last `--settings`, so several become one after the other words.

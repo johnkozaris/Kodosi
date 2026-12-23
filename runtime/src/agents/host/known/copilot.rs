@@ -15,6 +15,7 @@ use crate::agents::host::{
     shell::RUN_TIME,
     usage::{limit, moment},
 };
+use crate::provider::copilot_shown;
 
 pub(super) static KNOWN: Known = Known {
     home: Some((".copilot", "COPILOT_HOME")),
@@ -61,6 +62,9 @@ pub(super) static KNOWN: Known = Known {
         ..Mode::NONE
     },
     model_line: Some(ModelLine::Together("--effort=", "--context=")),
+    resume: Some("--resume="),
+    lists_conversations: true,
+    shown: |account, group, _| copilot_shown(account, group),
     chat: Chat::Linked,
     model_named: |name| Some(name),
     noted,
