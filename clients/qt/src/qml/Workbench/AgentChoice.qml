@@ -1,5 +1,5 @@
 import Kodosi 1.0
-import QtQml
+import QtQuick
 import Kodosi.Models 1.0 as Models
 
 /// What the next session of an agent starts with on one computer. Without an agent there is a plain terminal, and nothing to choose.

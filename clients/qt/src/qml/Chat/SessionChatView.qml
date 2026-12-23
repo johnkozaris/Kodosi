@@ -100,8 +100,8 @@ FocusScope {
                     root.canvasItemRequested(key)
             }
             onPictureOpened: name => viewer.show(name)
-            onFinishedFinding: dock.focusComposer()
-            onDraftRequested: words => {
+            onFindEnded: dock.focusComposer()
+            onDraftWritten: words => {
                 if (!root.shown || !root.chat.canWrite || root.chat.asking)
                     return
                 root.chat.write(words, true)
@@ -119,7 +119,7 @@ FocusScope {
             look: root.look
             agent: root.agent
             room: root.height
-            onSent: thread.toEnd(true)
+            onSent: thread.toEnd()
             onTerminalRequested: root.terminalRequested()
             onLinkActivated: link => root.open(link)
             onPictureOpened: name => viewer.show(name)
@@ -173,7 +173,7 @@ FocusScope {
         onMentionChosen: target => dock.mention(target)
         onHandOffChosen: target => {
             if (root.chat.handOff(target.id))
-                thread.toEnd(true)
+                thread.toEnd()
         }
     }
 }

@@ -148,7 +148,7 @@ Column {
                     text: root.line.text || ""
                     color: root.look.inkMuted
                     font.pixelSize: KodosiTheme.fontFootnote
-                    selectionColor: root.look.accent
+                    look: root.look
                 }
             }
         }

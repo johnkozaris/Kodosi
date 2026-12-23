@@ -35,6 +35,7 @@ ColumnLayout {
     readonly property string projectName: projectId ? projects.find(project => project.id === projectId)?.name || qsTr("Project unavailable")
         : qsTr("No project")
     readonly property string userId: Models.Account.userId
+    readonly property bool inFront: Application.state === Qt.ApplicationActive
 
     signal closeRequested
     signal resumeRequested
@@ -104,6 +105,7 @@ ColumnLayout {
     }
     onProjectIdChanged: launchRequest = ""
     onUserIdChanged: projectId = ""
+    onInFrontChanged: if (inFront && available) launcher.refresh(false)
     onVisibleChanged: {
         launchRequest = ""
         if (visible) {
@@ -159,27 +161,19 @@ ColumnLayout {
             }
         }
     }
-    Connections {
-        target: Qt.application
-
-        function onStateChanged() {
-            if (root.available && Qt.application.state === Qt.ApplicationActive)
-                root.launcher.refresh(false)
-        }
-    }
-
-    component CommandWord: Text {
-        height: KodosiTheme.scaled(26)
-        verticalAlignment: Text.AlignVCenter
-        textFormat: Text.PlainText
-        elide: Text.ElideMiddle
-        font: root.commandFont
-    }
 
     Item {
         id: preview
 
         readonly property real bodyHeight: Math.max(root.centered ? 124 : 92, terminalBody.implicitHeight + 32)
+
+        component CommandWord: Text {
+            height: KodosiTheme.scaled(26)
+            verticalAlignment: Text.AlignVCenter
+            textFormat: Text.PlainText
+            elide: Text.ElideMiddle
+            font: root.commandFont
+        }
 
         Layout.alignment: root.centered ? Qt.AlignHCenter : Qt.AlignLeft
         Layout.preferredWidth: Math.min(560, root.width)

@@ -456,10 +456,8 @@ Flickable {
 
                                 width: parent.width
                                 text: waiting.words
-                                color: root.look.ink
                                 font.pixelSize: KodosiTheme.fontFootnote
-                                selectionColor: root.look.accent
-                                selectedTextColor: root.look.accentInk
+                                look: root.look
                             }
                         }
                         Loader {

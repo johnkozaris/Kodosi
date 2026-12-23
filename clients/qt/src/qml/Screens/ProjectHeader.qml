@@ -102,11 +102,28 @@ RowLayout {
         }
     }
     KIconButton {
+        id: failureKey
+
         glyph: "warning"
         glyphColor: KodosiTheme.caution
         visible: !!root.presentation.failure
         Accessible.name: qsTr("Project action failed")
         onClicked: failure.open()
+
+        KPopover {
+            id: failure
+
+            x: failureKey.width - width
+            y: failureKey.height + 8
+            transformOrigin: Popup.TopRight
+            width: 320
+            padding: 16
+            contentItem: ColumnLayout {
+                spacing: 12
+                KReadOnlyText { Layout.fillWidth: true; text: root.presentation.failure || "" }
+                KButton { text: qsTr("Try again"); compact: true; onClicked: { Models.Projects.act({ type: "read" }); failure.close(); } }
+            }
+        }
     }
     ProjectPeople {
         owner: root.owner
@@ -213,19 +230,6 @@ RowLayout {
             color: KodosiTheme.inkMuted
             wraps: true
             text: root.owner ? qsTr("Kodosi deletes the chat and tasks for everyone. The sessions keep running.") : qsTr("You lose its sessions, chat and tasks.")
-        }
-    }
-    KPopover {
-        id: failure
-        x: Math.max(0, root.width - width - 8)
-        y: 52
-        transformOrigin: Popup.TopRight
-        width: 320
-        padding: 16
-        contentItem: ColumnLayout {
-            spacing: 12
-            KReadOnlyText { Layout.fillWidth: true; text: root.presentation.failure || "" }
-            KButton { text: qsTr("Try again"); compact: true; onClicked: { Models.Projects.act({ type: "read" }); failure.close(); } }
         }
     }
 }

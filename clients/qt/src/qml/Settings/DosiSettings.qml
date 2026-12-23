@@ -310,19 +310,13 @@ ColumnLayout {
                 page: root.page
                 editor: input
 
-                TextArea {
+                KTextArea {
                     id: input
-                    text: field.file.text
-                    rightPadding: 10
-                    color: KodosiTheme.ink
-                    selectionColor: KodosiTheme.accent
-                    selectedTextColor: KodosiTheme.accentInk
+                    draft: field.file.text
+                    onEdited: words => field.file.text = words
                     font.family: "monospace"
                     font.pixelSize: KodosiTheme.fontFootnote
-                    wrapMode: TextEdit.Wrap
-                    background: null
                     Accessible.name: field.title
-                    onTextChanged: field.file.text = text
                 }
             }
         }

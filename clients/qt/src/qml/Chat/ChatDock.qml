@@ -87,11 +87,11 @@ Item {
         if (chat.asking || !chat.attachments.empty)
             return false
         if (control === "model")
-            return factsRow.openModel()
+            return factsRow.model.show()
         if (control === "usage")
-            return factsRow.openUsage()
+            return factsRow.usage.show()
         if (control === "settings")
-            return factsRow.openSettings()
+            return factsRow.settings.show()
         return false
     }
     function move(step: int): bool {
@@ -411,17 +411,11 @@ Item {
 
                     draft: root.chat.draft
                     placeholderText: root.inTerminal ? "" : root.chat.asking ? qsTr("Or say what to do instead") : qsTr("Message %1").arg(root.agent)
-                    placeholderTextColor: root.look.inkFaint
-                    color: root.look.ink
-                    selectionColor: root.look.accent
-                    selectedTextColor: root.look.accentInk
-                    font.family: KodosiTheme.fontFamily
-                    font.pixelSize: KodosiTheme.fontBody
+                    look: root.look
                     topPadding: 7
                     bottomPadding: 4
                     leftPadding: 10
                     enabled: root.chat.canWrite && !root.inTerminal
-                    Accessible.name: placeholderText
                     onActiveFocusChanged: {
                         if (!activeFocus || root.chat.asking)
                             return

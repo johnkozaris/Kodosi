@@ -1,4 +1,5 @@
 pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
@@ -8,6 +9,7 @@ import Kodosi.Models 1.0 as Models
 Item {
     id: root
 
+    readonly property string projectId: Models.Projects.selectedProjectId
     readonly property var presentation: Models.Projects.presentation
     readonly property var content: Models.Projects.content
     readonly property var messages: Models.Projects.messages
@@ -27,16 +29,9 @@ Item {
     signal blockAsked(string handle, string name)
     signal reportAsked(string handle, string name)
 
-    function rememberPosition(): void {
-        Models.Projects.setPresentation("followLatest", transcript.atYEnd);
-        const position = transcript.readingPosition();
-        if (position) {
-            Models.Projects.setPresentation("chatAnchor", position.id);
-            Models.Projects.setPresentation("chatOffset", position.offset);
-        }
-    }
     function send(): void {
         Models.Projects.act({ type: "post", text: field.text.trim() });
+        transcript.toEnd();
     }
 
     NamePicker {
@@ -47,14 +42,7 @@ Item {
         selfId: Models.Account.userId
     }
 
-    onVisibleChanged: {
-        if (visible && root.presentation.followLatest !== false) {
-            Qt.callLater(function() {
-                transcript.forceLayout();
-                transcript.positionViewAtEnd();
-            });
-        }
-    }
+    onProjectIdChanged: transcript.open(Models.Projects.presentation.reading)
 
     ColumnLayout {
         anchors.fill: parent
@@ -146,29 +134,12 @@ Item {
                 anchors.fill: parent
                 anchors.leftMargin: 12
                 anchors.rightMargin: 4
-                clip: true
-                model: root.messages
+                thread: Models.KeyedList { values: root.messages }
+                paused: !root.visible
                 spacing: 4
                 rightMargin: 10
                 reuseItems: true
-                ScrollBar.vertical: KScrollBar {}
-                onModelChanged: {
-                    const projectId = Models.Projects.selectedProjectId;
-                    const following = root.presentation.followLatest !== false;
-                    const anchor = root.presentation.chatAnchor;
-                    const offset = root.presentation.chatOffset || 0;
-                    Qt.callLater(function() {
-                        if (projectId !== Models.Projects.selectedProjectId) return;
-                        transcript.forceLayout();
-                        if (following) {
-                            transcript.positionViewAtEnd();
-                        } else if (anchor) {
-                            transcript.restorePosition(anchor, offset, index =>
-                                projectId === Models.Projects.selectedProjectId && root.messages[index]?.id === anchor);
-                        }
-                    });
-                }
-                onMovementEnded: root.rememberPosition()
+                onReadingChanged: Models.Projects.setPresentation("reading", reading)
                 header: Item {
                     readonly property bool trimmed: !root.content.hasOlder && !!root.content.historyTrimmed && root.confirmed.length > 0
                     width: transcript.width - transcript.rightMargin
@@ -182,8 +153,7 @@ Item {
                         text: qsTr("Earlier")
                         Accessible.name: qsTr("Earlier messages")
                         onClicked: {
-                            root.rememberPosition();
-                            Models.Projects.setPresentation("followLatest", false);
+                            transcript.hold();
                             Models.Projects.act({ type: "read", before: root.confirmed[0].position });
                         }
                     }
@@ -197,253 +167,24 @@ Item {
                     }
                 }
                 footer: Item { width: 1; height: 8 }
-                delegate: Column {
-                    id: entry
-
-                    required property var modelData
-                    required property int index
-                    readonly property var previous: index > 0 ? root.messages[index - 1] : null
-                    readonly property date sent: new Date(modelData.createdAt)
-                    readonly property bool yours: modelData.authorId === Models.Account.userId
-                    readonly property bool own: yours && !modelData.agent
-                    readonly property bool pending: modelData.pending === true
-                    readonly property bool isAgent: !!modelData.agent
-                    readonly property bool deleted: !!modelData.deleted
-                    readonly property bool newDay: !previous || new Date(previous.createdAt).toDateString() !== sent.toDateString()
-                    readonly property bool grouped: !newDay && !!previous && !previous.deleted && previous.authorId === modelData.authorId
-                        && (previous.agent || "") === (modelData.agent || "") && sent.getTime() - new Date(previous.createdAt).getTime() < 300000
-                    readonly property var parts: Mentions.said(modelData.text, root.targets)
-                    readonly property bool mentionsMe: !own && Mentions.mentions(parts, Models.Account.userId)
-                    readonly property var terminal: modelData.terminalId ? (root.sessionsById[modelData.terminalId] || null) : null
-
-                    width: transcript.width - transcript.rightMargin
-                    topPadding: grouped ? 0 : 8
-                    spacing: 6
-
-                    DayDivider {
-                        width: parent.width
-                        visible: entry.newDay
-                        date: entry.sent
-                    }
-                    Footnote {
-                        width: parent.width
-                        visible: entry.deleted
-                        leftPadding: entry.own ? 0 : 38
-                        rightPadding: entry.own ? 4 : 0
-                        horizontalAlignment: entry.own ? Text.AlignRight : Text.AlignLeft
-                        text: qsTr("Message deleted")
-                        color: KodosiTheme.inkFaint
-                        font.italic: true
-                    }
-                    Item {
-                        width: parent.width
-                        height: row.implicitHeight + (entry.mentionsMe ? 12 : 0)
-                        visible: !entry.deleted
-
-                        Rectangle {
-                            anchors.fill: parent
-                            visible: entry.mentionsMe
-                            radius: KodosiTheme.radiusMd
-                            color: KodosiTheme.alpha(KodosiTheme.accentSoft, 0.7)
-                        }
-                        HoverHandler { id: hover }
-                        RowLayout {
-                            id: row
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.leftMargin: entry.mentionsMe ? 8 : 0
-                            anchors.rightMargin: entry.mentionsMe ? 8 : 0
-                            y: entry.mentionsMe ? 6 : 0
-                            spacing: 10
-
-                            Item {
-                                Layout.alignment: Qt.AlignTop
-                                Layout.preferredWidth: 28
-                                Layout.preferredHeight: entry.grouped ? 1 : 28
-                                visible: !entry.own
-
-                                AgentMark { visible: entry.isAgent && !entry.grouped; kind: Models.Agents.kindNamed(entry.modelData.agent || ""); size: 28 }
-                                PersonAvatar { visible: !entry.isAgent && !entry.grouped; name: entry.modelData.authorName; key: entry.modelData.authorId; size: 28 }
-                            }
-                            Item {
-                                visible: entry.own
-                                Layout.fillWidth: true
-                                Layout.minimumWidth: 44
-                                KIcon {
-                                    visible: entry.pending
-                                    anchors.right: parent.right
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    size: KodosiTheme.scaled(12)
-                                    name: "clock"
-                                    color: KodosiTheme.inkFaint
-                                    Accessible.role: Accessible.StaticText
-                                    Accessible.name: qsTranslate("ChatWords", "waiting")
-                                }
-                            }
-                            ColumnLayout {
-                                Layout.fillWidth: !entry.own
-                                Layout.maximumWidth: entry.own ? entry.width - 44 : -1
-                                spacing: 3
-
-                                RowLayout {
-                                    visible: !entry.own && !entry.grouped
-                                    spacing: 6
-                                    PlainLabel { text: entry.isAgent ? entry.modelData.agent : entry.modelData.authorName; font.weight: Font.DemiBold }
-                                    Caption {
-                                        readonly property var author: Models.Projects.members.find(member => member.userId === entry.modelData.authorId)
-                                        visible: !entry.isAgent && !!author
-                                        text: author ? "@" + author.handle : ""
-                                    }
-                                    Caption { visible: entry.isAgent; text: qsTr("for %1").arg(entry.modelData.authorName) }
-                                    KKey {
-                                        id: chip
-                                        visible: entry.terminal !== null
-                                        implicitHeight: 18
-                                        implicitWidth: chipLabel.implicitWidth + 14
-                                        radius: 9
-                                        Accessible.name: qsTr("Open %1").arg(entry.terminal ? entry.terminal.name : "")
-                                        contentItem: PlainLabel {
-                                            id: chipLabel
-                                            text: entry.terminal ? entry.terminal.name : ""
-                                            color: KodosiTheme.accentStrong
-                                            font.pixelSize: KodosiTheme.fontCaption2
-                                            font.weight: Font.DemiBold
-                                            horizontalAlignment: Text.AlignHCenter
-                                            verticalAlignment: Text.AlignVCenter
-                                        }
-                                        fill: chip.hovered ? KodosiTheme.mix(KodosiTheme.accentSoft, KodosiTheme.accent, 0.2) : KodosiTheme.accentSoft
-                                        onClicked: root.terminalRequested(entry.modelData.terminalId)
-                                    }
-                                    PlainLabel { text: Qt.formatTime(entry.sent, "hh:mm"); color: KodosiTheme.inkFaint; font.pixelSize: KodosiTheme.fontCaption2 }
-                                    Item { Layout.fillWidth: true }
-                                }
-                                Item {
-                                    Layout.fillWidth: !entry.own
-                                    Layout.alignment: entry.own ? Qt.AlignRight : Qt.AlignLeft
-                                    implicitWidth: Math.min(body.implicitWidth + (entry.own ? 24 : 0), entry.width - 44)
-                                    implicitHeight: body.implicitHeight + (entry.own ? 14 : 0)
-
-                                    Raised {
-                                        anchors.fill: parent
-                                        visible: entry.own
-                                        radius: 14
-                                        fill: KodosiTheme.lifted
-                                    }
-
-                                    MentionText {
-                                        id: body
-                                        anchors.fill: parent
-                                        anchors.leftMargin: entry.own ? 12 : 0
-                                        anchors.rightMargin: entry.own ? 12 : 0
-                                        anchors.topMargin: entry.own ? 7 : 0
-                                        text: Prose.styled(Mentions.html(entry.parts, Models.Account.userId, KodosiTheme.look), KodosiTheme.look)
-                                        parts: entry.parts
-                                        selfId: Models.Account.userId
-                                        Accessible.name: Mentions.plain(entry.parts)
-                                        onLinkActivated: link => {
-                                            const terminal = Mentions.terminal(link);
-                                            if (terminal.length > 0)
-                                                root.terminalRequested(terminal);
-                                            else
-                                                linkReview.follow(link, "");
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        Row {
-                            anchors.right: parent.right
-                            anchors.rightMargin: entry.own ? 0 : 4
-                            anchors.top: parent.top
-                            anchors.topMargin: -12
-                            visible: !entry.pending && (hover.hovered || authorMenu.opened || ownMenu.opened)
-                            spacing: 0
-                            z: 2
-
-                            Raised { width: actions.width + 6; height: 26; radius: 13; fill: KodosiTheme.lifted; elevation: 1
-                                Row {
-                                    id: actions
-                                    x: 3
-                                    KIconButton {
-                                        size: 26
-                                        glyph: "copy"
-                                        Accessible.name: qsTr("Copy")
-                                        onClicked: Models.DesktopFiles.copyText(entry.modelData.text)
-                                    }
-                                    KIconButton {
-                                        size: 26
-                                        glyph: "tasks"
-                                        Accessible.name: qsTr("Make this a task")
-                                        enabled: !Models.Projects.busy
-                                        onClicked: Models.Projects.act({ type: "createTask", title: entry.modelData.text.split("\n")[0].slice(0, 120), description: entry.modelData.text, repositoryIds: [] })
-                                    }
-                                    KIconButton {
-                                        id: authorMore
-
-                                        readonly property var author: Models.Projects.members.find(member => member.userId === entry.modelData.authorId && member.userId !== Models.Account.userId) || null
-                                        readonly property string fullName: author ? author.displayName || author.handle : ""
-
-                                        size: 26
-                                        glyph: "more"
-                                        visible: !!author
-                                        Accessible.name: qsTr("Options for %1").arg(fullName)
-                                        onClicked: authorMenu.popup(authorMore, 0, authorMore.height + 4)
-
-                                        KMenu {
-                                            id: authorMenu
-                                            KMenuItem {
-                                                text: qsTr("Block…")
-                                                iconName: "block"
-                                                destructive: true
-                                                onTriggered: root.blockAsked(authorMore.author.handle, authorMore.fullName)
-                                            }
-                                            KMenuItem {
-                                                text: qsTr("Report…")
-                                                iconName: "flag"
-                                                destructive: true
-                                                onTriggered: root.reportAsked(authorMore.author.handle, authorMore.fullName)
-                                            }
-                                        }
-                                    }
-                                    KIconButton {
-                                        id: ownMore
-                                        size: 26
-                                        glyph: "more"
-                                        visible: entry.yours
-                                        Accessible.name: qsTr("Message options")
-                                        onClicked: ownMenu.popup(ownMore, 0, ownMore.height + 4)
-
-                                        KMenu {
-                                            id: ownMenu
-                                            KMenuItem {
-                                                text: qsTr("Delete message…")
-                                                iconName: "trash"
-                                                destructive: true
-                                                onTriggered: deleteMessage.ask(entry.modelData.id)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                add: Transition {
-                    NumberAnimation { properties: "opacity"; from: 0; to: 1; duration: KodosiTheme.motionFade }
+                delegate: ProjectMessageRow {
+                    previous: index > 0 ? root.messages[index - 1] : null
+                    targets: root.targets
+                    terminal: modelData.terminalId ? root.sessionsById[modelData.terminalId] || null : null
+                    onTerminalRequested: id => root.terminalRequested(id)
+                    onLinkActivated: link => linkReview.follow(link, "")
+                    onDeleteAsked: deleteMessage.ask(modelData.id)
+                    onBlockAsked: (handle, name) => root.blockAsked(handle, name)
+                    onReportAsked: (handle, name) => root.reportAsked(handle, name)
                 }
             }
-            KButton {
+            LatestKey {
                 readonly property int unread: root.presentation.unread || 0
 
-                anchors.bottom: parent.bottom
-                anchors.horizontalCenter: parent.horizontalCenter
-                anchors.bottomMargin: 8
-                visible: !transcript.atYEnd && root.messages.length > 0
-                compact: true
+                shown: !transcript.following && !transcript.atYEnd
                 variant: unread > 0 ? KButton.Primary : KButton.Secondary
                 text: unread > 0 ? qsTr("%n new", "", unread) : qsTr("Latest")
-                iconName: "arrow-down"
-                onClicked: { transcript.positionViewAtEnd(); Models.Projects.setPresentation("followLatest", true); }
+                onClicked: transcript.toEnd()
             }
         }
         ColumnLayout {
@@ -523,17 +264,10 @@ Item {
                         draft: root.presentation.message || ""
                         onEdited: words => Models.Projects.setPresentation("message", words)
                         placeholderText: qsTr("Message the project")
-                        color: KodosiTheme.ink
-                        placeholderTextColor: KodosiTheme.inkFaint
-                        selectionColor: KodosiTheme.accent
-                        selectedTextColor: KodosiTheme.accentInk
-                        selectByMouse: true
-                        font.family: KodosiTheme.fontFamily
                         font.pixelSize: KodosiTheme.fontCallout
                         topPadding: 6
                         bottomPadding: 6
                         leftPadding: 2
-                        Accessible.name: qsTr("Message the project")
                         onSubmitted: {
                             if (!names.complete() && root.canSend)
                                 root.send();

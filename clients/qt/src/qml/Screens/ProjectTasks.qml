@@ -252,23 +252,11 @@ Item {
                         page: scroll
                         editor: noteInput
 
-                        TextArea {
+                        KTextArea {
                             id: noteInput
-                            wrapMode: TextEdit.Wrap
-                            rightPadding: 10
-                            selectByMouse: true
-                            text: card.note
-                            onTextChanged: {
-                                if (text !== card.note)
-                                    Models.Projects.setPresentation("note." + card.modelData.id, text);
-                            }
+                            draft: card.note
+                            onEdited: words => Models.Projects.setPresentation("note." + card.modelData.id, words)
                             placeholderText: qsTr("Result or pull request link")
-                            color: KodosiTheme.ink
-                            placeholderTextColor: KodosiTheme.inkFaint
-                            font.family: KodosiTheme.fontFamily
-                            font.pixelSize: KodosiTheme.fontBody
-                            background: null
-                            Accessible.name: qsTr("Result or pull request link")
                         }
                     }
                 }
@@ -348,23 +336,15 @@ Item {
                         spacing: 10
 
                         KIcon { size: KodosiTheme.scaled(14); name: "add"; color: root.adding ? KodosiTheme.accentStrong : KodosiTheme.inkFaint }
-                        TextInput {
+                        LineInput {
                             id: quick
                             Layout.fillWidth: true
                             focus: true
                             text: root.presentation.taskTitle || ""
-                            onTextEdited: Models.Projects.setPresentation("taskTitle", text)
-                            color: KodosiTheme.ink
-                            font.family: KodosiTheme.fontFamily
+                            placeholderText: qsTr("Add a task")
                             font.pixelSize: KodosiTheme.fontCallout
-                            selectionColor: KodosiTheme.accent
-                            selectedTextColor: KodosiTheme.accentInk
-                            clip: true
-                            Accessible.name: qsTr("Add a task")
-                            Accessible.role: Accessible.EditableText
+                            onTextEdited: Models.Projects.setPresentation("taskTitle", text)
                             onAccepted: root.add()
-
-                            PlainLabel { visible: quick.text.length === 0; text: qsTr("Add a task"); color: KodosiTheme.inkFaint; font.pixelSize: KodosiTheme.fontCallout }
                         }
                         KButton {
                             id: filterButton
@@ -439,26 +419,12 @@ Item {
                             page: scroll
                             editor: description
 
-                            TextArea {
+                            KTextArea {
                                 id: description
                                 leftPadding: 0
-                                rightPadding: 10
-                                text: root.presentation.taskDescription || ""
-                                onTextChanged: {
-                                    if (text !== (root.presentation.taskDescription || ""))
-                                        Models.Projects.setPresentation("taskDescription", text);
-                                }
-                                wrapMode: TextEdit.Wrap
-                                selectByMouse: true
+                                draft: root.presentation.taskDescription || ""
+                                onEdited: words => Models.Projects.setPresentation("taskDescription", words)
                                 placeholderText: qsTr("Context for whoever picks it up")
-                                color: KodosiTheme.ink
-                                placeholderTextColor: KodosiTheme.inkFaint
-                                selectionColor: KodosiTheme.accent
-                                selectedTextColor: KodosiTheme.accentInk
-                                font.family: KodosiTheme.fontFamily
-                                font.pixelSize: KodosiTheme.fontBody
-                                background: null
-                                Accessible.name: qsTr("Context for whoever picks it up")
                             }
                         }
                         Flow {

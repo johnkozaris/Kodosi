@@ -111,29 +111,15 @@ KSheet {
                 spacing: 10
 
                 KIcon { size: KodosiTheme.scaled(15); name: "search"; color: KodosiTheme.inkMuted }
-                TextInput {
+                LineInput {
                     id: query
                     Layout.fillWidth: true
-                    color: KodosiTheme.ink
-                    font.family: KodosiTheme.fontFamily
-                    font.pixelSize: KodosiTheme.fontBody
-                    selectionColor: KodosiTheme.accent
-                    selectedTextColor: KodosiTheme.accentInk
-                    clip: true
-                    Accessible.name: placeholder.text
-                    Accessible.role: Accessible.EditableText
+                    placeholderText: qsTr("Go to a session, a project or a person")
                     onTextChanged: root.index = 0
                     Keys.onDownPressed: root.move(1)
                     Keys.onUpPressed: root.move(-1)
                     Keys.onReturnPressed: root.run(root.results[root.index])
                     Keys.onEnterPressed: root.run(root.results[root.index])
-
-                    PlainLabel {
-                        id: placeholder
-                        visible: query.text.length === 0
-                        text: qsTr("Go to a session, a project or a person")
-                        color: KodosiTheme.inkFaint
-                    }
                 }
                 Keycap { text: "esc" }
             }
