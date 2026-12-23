@@ -4,10 +4,10 @@ mod read;
 mod redact;
 mod write;
 
-use document::{Answer, Assets, Format, Ordered, Refused, Snapshot, Unreadable, Unwritable};
+use document::{Assets, Format, Ordered, Refused, Unreadable, Unwritable};
 use serde_json::{Value, json};
 
-pub use model::{Change, Model, Note, Page, PageWork, Pdf, Query};
+pub use model::{Change, Model, Note, Page, PageWork, Part, Pdf};
 pub use ops::Op;
 
 /// Each op with its fields, as an agent reads them.
@@ -16,14 +16,14 @@ pub const GUIDE: &str = include_str!("../guide.txt");
 impl Format for Pdf {
     type Model = Model;
     type Change = Change;
-    type Query = Query;
+    type Part = Part;
 
     fn read(file: &[u8], assets: &mut Assets) -> Result<Model, Unreadable> {
         read::read(file, assets)
     }
 
-    fn snapshot(model: &Model) -> Snapshot {
-        Snapshot(model.snapshot())
+    fn snapshot(model: &Model) -> Value {
+        model.snapshot()
     }
 
     fn sendable(_model: &Model, change: &Change) -> Result<(), String> {
@@ -79,16 +79,17 @@ impl Format for Pdf {
         Ok(write::current(model)?.into_owned())
     }
 
-    fn query_place(model: &Model, query: &Query) -> Option<Value> {
-        let Query::Read { page: Some(page) } = query else {
-            return None;
-        };
-        let index = usize::try_from(page.checked_sub(1)?).ok()?;
+    fn place_of(model: &Model, part: &Part) -> Option<Value> {
+        let index = usize::try_from(part.page?.checked_sub(1)?).ok()?;
         Some(json!({"page": model.pages.get(index)?.id}))
     }
 
-    fn query(model: &Model, query: Query) -> Answer {
-        Answer(ops::answer(model, &query))
+    fn read_out(model: &Model, part: &Part) -> Value {
+        ops::read_out(model, part)
+    }
+
+    fn check(model: &Model) -> Value {
+        json!({ "pages": model.pages.len(), "openNotes": model.notes.len() })
     }
 
     fn seals(change: &Change) -> bool {

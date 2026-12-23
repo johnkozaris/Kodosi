@@ -6,7 +6,7 @@ use self::{
     office::{changed_parts, part, with},
     testing::Open,
 };
-use crate::{Pptx, Query, blank::slide_xml};
+use crate::{Part, Pptx, blank::slide_xml};
 
 #[path = "../../package/testing.rs"]
 mod office;
@@ -62,7 +62,7 @@ fn title(steps: Value) -> Value {
 
 /// The slides as an agent reads them: their ids and the words of their shapes.
 fn words(open: &Open<Pptx>) -> Vec<(String, Vec<String>)> {
-    let read = Pptx::query(open.model(), Query::Read { slide: None }).0;
+    let read = Pptx::read_out(open.model(), &Part::default());
     let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
     let slides = read["slides"].as_array().unwrap().iter();
     slides
@@ -103,7 +103,7 @@ fn an_edit_changes_its_shapes_and_nothing_else() {
     assert_eq!(part(&new, SLIDE), expected);
 
     // An undo brings a removed group back as it was moved.
-    let group = Pptx::snapshot(open.model()).0["slides"][0]["shapes"][2].clone();
+    let group = Pptx::snapshot(open.model())["slides"][0]["shapes"][2].clone();
     open.edit(ops(
         json!([{ "op": "removeShape", "slide": "256", "shape": "5" }]),
     ));
@@ -301,7 +301,7 @@ fn a_change_that_the_file_cannot_hold_or_only_the_host_makes_is_refused_as_a_who
         other[field] = value;
         shape(other)
     };
-    let mut copied = Pptx::snapshot(open.model()).0["slides"][0]["shapes"][1].clone();
+    let mut copied = Pptx::snapshot(open.model())["slides"][0]["shapes"][1].clone();
     copied["id"] = json!("13");
     let mut stray = box_of("11");
     stray["source"] = json!(unknown);

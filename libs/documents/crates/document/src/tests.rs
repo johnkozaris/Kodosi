@@ -1,12 +1,12 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::{
-    Answer, Assets, CONTRACT, Catchup, Changed, ClosedReason, Document, Effect, Format, Frame,
-    Input, Live as _, Ordered, PipeId, Refused, RefusedReason, Restored, Rev, Seq, Snapshot,
-    ToClient, ToDocument, Unreadable, Unwritable, Viewer, contract, journal_parts,
+    Assets, CONTRACT, Catchup, Changed, ClosedReason, Document, Effect, Format, Frame, Input,
+    Live as _, Ordered, PipeId, Refused, RefusedReason, Restored, Rev, Seq, ToClient, ToDocument,
+    Unreadable, Unwritable, Viewer, contract, journal_parts,
 };
 
 /// A format with cells, which have a name, and with lines, which only have a place.
@@ -28,14 +28,14 @@ enum Change {
 impl Format for Sheet {
     type Model = Model;
     type Change = Change;
-    type Query = String;
+    type Part = Value;
 
     fn read(file: &[u8], _assets: &mut Assets) -> Result<Model, Unreadable> {
         serde_json::from_slice(file).map_err(|error| Unreadable(error.to_string()))
     }
 
-    fn snapshot(model: &Model) -> Snapshot {
-        Snapshot(json!(model))
+    fn snapshot(model: &Model) -> Value {
+        json!(model)
     }
 
     fn apply(
@@ -77,8 +77,12 @@ impl Format for Sheet {
         serde_json::to_vec(model).map_err(|error| Unwritable(error.to_string()))
     }
 
-    fn query(model: &Model, query: String) -> Answer {
-        Answer(json!(model.cells.get(&query)))
+    fn read_out(model: &Model, _part: &Value) -> Value {
+        json!(model)
+    }
+
+    fn check(_model: &Model) -> Value {
+        Value::Null
     }
 
     fn seals(change: &Change) -> bool {

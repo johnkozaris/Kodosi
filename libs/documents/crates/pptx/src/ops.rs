@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use text::{Node, Step, places_of};
 
 use crate::{
-    model::{Change, Frame, Model, Query, SLIDE_IDS, Shape, ShapeFields, number_in, schema},
+    model::{Change, Frame, Model, Part, SLIDE_IDS, Shape, ShapeFields, number_in, schema},
     writable::writable_fill,
 };
 
@@ -389,53 +389,49 @@ fn shape_json(shape: &Shape) -> Value {
     })
 }
 
-pub(crate) fn answer(model: &Model, query: &Query) -> Value {
-    match query {
-        Query::Read { slide } => {
-            let slides: Vec<Value> = model
-                .slides
-                .iter()
-                .filter(|known| slide.as_deref().is_none_or(|slide| slide == known.id))
-                .map(|slide| {
-                    let shapes: Vec<Value> = slide.shapes.iter().map(shape_json).collect();
-                    json!({ "id": slide.id, "shapes": shapes })
-                })
-                .collect();
-            json!({
-                "width": model.width / EMU_PER_POINT,
-                "height": model.height / EMU_PER_POINT,
-                "slides": slides,
-            })
-        }
-        Query::Check => {
-            let mut problems = Vec::new();
-            for slide in &model.slides {
-                for shape in &slide.shapes {
-                    let outside = shape.frame.x + shape.frame.width > model.width
-                        || shape.frame.y + shape.frame.height > model.height
-                        || shape.frame.x < 0
-                        || shape.frame.y < 0;
-                    if outside {
-                        problems.push(json!({
-                            "slide": slide.id,
-                            "shape": shape.id,
-                            "problem": "The shape leaves the slide.",
-                        }));
-                    }
-                    let empty = shape.text.as_ref().is_some_and(|tree| {
-                        tree.text_content().len() < SMALL_TEXT
-                            && tree.text_content().trim().is_empty()
-                    });
-                    if empty && shape.placeholder.is_some() {
-                        problems.push(json!({
-                            "slide": slide.id,
-                            "shape": shape.id,
-                            "problem": "The placeholder is empty.",
-                        }));
-                    }
-                }
+pub(crate) fn read_out(model: &Model, Part { slide }: &Part) -> Value {
+    let slides: Vec<Value> = model
+        .slides
+        .iter()
+        .filter(|known| slide.as_deref().is_none_or(|slide| slide == known.id))
+        .map(|slide| {
+            let shapes: Vec<Value> = slide.shapes.iter().map(shape_json).collect();
+            json!({ "id": slide.id, "shapes": shapes })
+        })
+        .collect();
+    json!({
+        "width": model.width / EMU_PER_POINT,
+        "height": model.height / EMU_PER_POINT,
+        "slides": slides,
+    })
+}
+
+pub(crate) fn check(model: &Model) -> Value {
+    let mut problems = Vec::new();
+    for slide in &model.slides {
+        for shape in &slide.shapes {
+            let outside = shape.frame.x + shape.frame.width > model.width
+                || shape.frame.y + shape.frame.height > model.height
+                || shape.frame.x < 0
+                || shape.frame.y < 0;
+            if outside {
+                problems.push(json!({
+                    "slide": slide.id,
+                    "shape": shape.id,
+                    "problem": "The shape leaves the slide.",
+                }));
             }
-            json!({ "problems": problems })
+            let empty = shape.text.as_ref().is_some_and(|tree| {
+                tree.text_content().len() < SMALL_TEXT && tree.text_content().trim().is_empty()
+            });
+            if empty && shape.placeholder.is_some() {
+                problems.push(json!({
+                    "slide": slide.id,
+                    "shape": shape.id,
+                    "problem": "The placeholder is empty.",
+                }));
+            }
         }
     }
+    json!({ "problems": problems })
 }

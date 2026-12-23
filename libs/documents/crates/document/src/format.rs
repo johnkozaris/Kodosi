@@ -57,9 +57,6 @@ impl<C> Ordered<C> {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Snapshot(pub Value);
-
 /// Editor identities for parts that the file addresses by number.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileIds {
@@ -67,8 +64,13 @@ pub struct FileIds {
     pub aliases: BTreeMap<u32, String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Answer(pub Value);
+/// What an agent asks: to read a part of the document or all of it, or what needs a look.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Query<Part> {
+    Read(Part),
+    Check,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Refused {
@@ -89,7 +91,8 @@ pub struct Unwritable(pub String);
 pub trait Format: 'static {
     type Model: Clone + Send;
     type Change: Serialize + DeserializeOwned + Clone + Send + 'static;
-    type Query: DeserializeOwned;
+    /// What an agent can read by itself, such as a slide or some cells.
+    type Part: DeserializeOwned;
 
     fn opens(_file: &[u8]) -> Result<(), Unreadable> {
         Ok(())
@@ -97,7 +100,7 @@ pub trait Format: 'static {
 
     fn read(file: &[u8], assets: &mut Assets) -> Result<Self::Model, Unreadable>;
 
-    fn snapshot(model: &Self::Model) -> Snapshot;
+    fn snapshot(model: &Self::Model) -> Value;
 
     /// Check a new submission against the current file. File imports and journal
     /// replay go straight to apply, so existing content survives stricter edit rules.
@@ -146,11 +149,15 @@ pub trait Format: 'static {
         assets: &Assets,
     ) -> Result<Vec<u8>, Unwritable>;
 
-    fn query_place(_model: &Self::Model, _query: &Self::Query) -> Option<Value> {
+    /// Where the others see an agent that reads this part.
+    fn place_of(_model: &Self::Model, _part: &Self::Part) -> Option<Value> {
         None
     }
 
-    fn query(model: &Self::Model, query: Self::Query) -> Answer;
+    fn read_out(model: &Self::Model, part: &Self::Part) -> Value;
+
+    /// What in the document needs a look.
+    fn check(model: &Self::Model) -> Value;
 
     /// A sealing change such as a redaction saves at once, so no journal keeps what it removed.
     fn seals(_change: &Self::Change) -> bool {

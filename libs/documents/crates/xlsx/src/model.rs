@@ -391,24 +391,16 @@ impl Change {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(
-    tag = "kind",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase"
-)]
-pub enum Query {
-    Read {
-        #[serde(default)]
-        sheet: Option<String>,
-        #[serde(default)]
-        range: Option<String>,
-    },
-    Check,
+/// Some cells of a sheet, a whole one or all of them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Part {
+    pub sheet: Option<String>,
+    pub range: Option<String>,
 }
 
-impl Query {
-    pub fn read(place: Option<&str>) -> Self {
+impl Part {
+    pub fn named(place: Option<&str>) -> Self {
         let (sheet, range) = match place {
             None => (None, None),
             Some(place) if place.ends_with('\'') => (Some(sheet_name(place)), None),
@@ -420,7 +412,7 @@ impl Query {
                 None => (Some(place.to_owned()), None),
             },
         };
-        Self::Read { sheet, range }
+        Self { sheet, range }
     }
 }
 

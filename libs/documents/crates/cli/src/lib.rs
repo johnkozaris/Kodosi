@@ -9,6 +9,7 @@ use std::{
 };
 
 use clap::{Args, Subcommand};
+use document::Query;
 use documents::{Documents, Formats, OpenError, Viewer};
 use docx::Docx;
 use pdf::Pdf;
@@ -168,7 +169,7 @@ impl Kind {
     fn query(self, place: Option<&str>) -> Result<Value, Failed> {
         Ok(match self {
             Self::Docx => json!({ "kind": "read", "block": place }),
-            Self::Xlsx => json!(xlsx::Query::read(place)),
+            Self::Xlsx => json!(Query::Read(xlsx::Part::named(place))),
             Self::Pptx => json!({ "kind": "read", "slide": place }),
             Self::Pdf => json!({
                 "kind": "read",

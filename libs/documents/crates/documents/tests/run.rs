@@ -6,11 +6,11 @@ use std::{
 };
 
 use document::{
-    Answer, Assets, CONTRACT, Catchup, ClosedReason, Format, Frame, Live, Ordered, Refused,
-    Restored, Rev, Seq, Snapshot, ToClient, ToDocument, Unreadable, Unwritable, Viewer, contract,
+    Assets, CONTRACT, Catchup, ClosedReason, Format, Frame, Live, Ordered, Refused, Restored, Rev,
+    Seq, ToClient, ToDocument, Unreadable, Unwritable, Viewer, contract,
 };
 use documents::{Documents, Formats, Opener, Pipe};
-use serde_json::json;
+use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -22,14 +22,14 @@ struct Notes;
 impl Format for Notes {
     type Model = Model;
     type Change = (String, String);
-    type Query = String;
+    type Part = Value;
 
     fn read(file: &[u8], _assets: &mut Assets) -> Result<Model, Unreadable> {
         serde_json::from_slice(file).map_err(|error| Unreadable(error.to_string()))
     }
 
-    fn snapshot(model: &Model) -> Snapshot {
-        Snapshot(json!(model))
+    fn snapshot(model: &Model) -> Value {
+        json!(model)
     }
 
     fn apply(
@@ -57,8 +57,12 @@ impl Format for Notes {
         serde_json::to_vec(model).map_err(|error| Unwritable(error.to_string()))
     }
 
-    fn query(model: &Model, key: String) -> Answer {
-        Answer(json!(model.get(&key)))
+    fn read_out(model: &Model, _part: &Value) -> Value {
+        json!(model)
+    }
+
+    fn check(_model: &Model) -> Value {
+        Value::Null
     }
 
     fn seals(change: &(String, String)) -> bool {
@@ -92,8 +96,8 @@ impl Rig {
         std::fs::write(&self.file, file)
     }
 
-    fn holds(&self, expected: serde_json::Value) -> TestResult {
-        let file: serde_json::Value = serde_json::from_slice(&std::fs::read(&self.file)?)?;
+    fn holds(&self, expected: Value) -> TestResult {
+        let file: Value = serde_json::from_slice(&std::fs::read(&self.file)?)?;
         assert_eq!(file, expected);
         Ok(())
     }
@@ -203,7 +207,7 @@ impl Client {
 }
 
 /// The document as a client that joins gets it.
-fn shown(joined: &ToClient) -> &serde_json::Value {
+fn shown(joined: &ToClient) -> &Value {
     match joined {
         ToClient::Joined {
             catchup: Catchup::Snapshot { snapshot },

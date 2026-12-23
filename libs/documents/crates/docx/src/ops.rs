@@ -4,7 +4,7 @@ use text::{Failed, Mark, Node, Step, places_of};
 
 use crate::{
     apply::block_id,
-    model::{Model, Query, schema},
+    model::{Model, Part, schema},
     tracked::{self, is_paragraph},
 };
 
@@ -332,19 +332,14 @@ fn block_json(node: &Node) -> Value {
     })
 }
 
-pub(crate) fn answer(model: &Model, query: &Query) -> Value {
-    match query {
-        Query::Read { block } => {
-            let blocks: Vec<Value> = model
-                .doc
-                .content()
-                .children()
-                .iter()
-                .filter(|node| block.is_none() || block.as_deref() == block_id(node))
-                .map(block_json)
-                .collect();
-            json!({ "blocks": blocks })
-        }
-        Query::Check => json!({ "trackedChanges": tracked::count(&model.doc) }),
-    }
+pub(crate) fn read_out(model: &Model, Part { block }: &Part) -> Value {
+    let blocks: Vec<Value> = model
+        .doc
+        .content()
+        .children()
+        .iter()
+        .filter(|node| block.is_none() || block.as_deref() == block_id(node))
+        .map(block_json)
+        .collect();
+    json!({ "blocks": blocks })
 }
