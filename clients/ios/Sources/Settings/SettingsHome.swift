@@ -62,9 +62,18 @@ struct SettingsHome: View {
             }
         }
         .onChange(of: account.deletionPage) { _, page in showsDeletionPage = page != nil }
+        .task(id: account.computers.map(\.deviceId)) { await lookAtAgents() }
         .refreshable { await account.refreshDevices() }
         .task { await account.refreshDevices() }
-        .task(id: account.computers.map(\.deviceId)) { await model.refreshLaunchers() }
+    }
+
+    private func lookAtAgents() async {
+        let launchers = account.computers.map { model.launcher(for: $0.deviceId) }
+        await withDiscardingTaskGroup { group in
+            for launcher in launchers {
+                group.addTask { await launcher.look() }
+            }
+        }
     }
 }
 

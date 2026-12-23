@@ -201,13 +201,9 @@ private struct MachinePage: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .buttonStyle(.kodosi(.secondary))
         .animation(theme.motion.fade, value: machine.power?.problem != nil)
-        .animation(theme.motion.fade, value: launcher.catalog)
+        .animation(theme.motion.fade, value: launcher.agents)
         .task(id: "\(machine.id) \(machine.online)") {
-            guard machine.online else { return }
-            async let catalog: Void = launcher.refresh()
-            async let updates: Void = launcher.checkUpdates()
-            async let tasks: Void = launcher.watchTasks()
-            _ = await (catalog, updates, tasks)
+            if machine.online { await launcher.look(updates: true) }
         }
         .onChange(of: ready) {
             confirmingSleep = false

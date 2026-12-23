@@ -11,16 +11,19 @@ use super::{
 use crate::{Error, Result, agents::Agent};
 
 pub(super) async fn run(action: AgentAction, cli: &mut Cli) -> Result<()> {
-    let (command, words): (_, fn(&Value) -> String) = match action {
-        AgentAction::List => (json!({"type":"provider.agents"}), listed),
+    let (look, words): (_, fn(&Value) -> String) = match action {
+        AgentAction::List => (json!({"asked":true}), listed),
         AgentAction::Models { agent } => {
-            let agent = named(&agent)?;
-            let command = json!({"type":"provider.agentModels","agent":agent,"ask":true});
-            (command, models)
+            let look = json!({"asked":true,"models":[named(&agent)?]});
+            (look, |shown| {
+                let offer = rows(shown, "agents").find(|info| !info["models"].is_null());
+                models(&offer.unwrap_or_default()["models"])
+            })
         }
-        AgentAction::Usage => (json!({"type":"provider.usage"}), usage),
+        AgentAction::Usage => (json!({"asked":true,"usage":true}), usage),
     };
-    cli.run(command, |event, _| words(&event["result"])).await
+    let command = json!({"type":"agents.read","look":look});
+    cli.run(command, |event, _| words(&event["agents"])).await
 }
 
 /// The saved conversations of an agent, as JSON also for a person.
@@ -160,8 +163,9 @@ fn models(result: &Value) -> String {
         });
         lines.collect()
     };
-    let efforts = rows(result, "efforts").map(|effort| text(effort, "id"));
-    format!("Models: {models}\nEfforts: {}", list(efforts.collect()))
+    let efforts = rows(result, "efforts").filter_map(Value::as_str);
+    let efforts = list(efforts.map(str::to_owned).collect());
+    format!("Models: {models}\nEfforts: {efforts}")
 }
 
 fn usage(result: &Value) -> String {
@@ -185,12 +189,16 @@ fn usage(result: &Value) -> String {
             format!("{used} ({})", notes.join(", "))
         }
     };
-    let accounts = rows(result, "accounts").map(|account| {
-        let limits: Vec<_> = rows(account, "limits").map(limit).collect();
-        let (agent, name) = (text(account, "agent"), text(account, "account"));
-        format!("{agent}  {name}: {}", limits.join(", "))
-    });
-    let accounts: Vec<_> = accounts.collect();
+    let mut accounts = Vec::new();
+    for info in rows(result, "agents") {
+        for account in rows(info, "accounts") {
+            let limits: Vec<_> = rows(&account["usage"], "limits").map(limit).collect();
+            if !limits.is_empty() {
+                let (agent, name) = (text(info, "agent"), text(account, "name"));
+                accounts.push(format!("{agent}  {name}: {}", limits.join(", ")));
+            }
+        }
+    }
     if accounts.is_empty() {
         "No signed-in account reports plan limits.".to_owned()
     } else {

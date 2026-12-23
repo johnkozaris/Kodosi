@@ -8,7 +8,7 @@ use crate::agents::host::{
     Agent, AgentModels, CONTEXT_VARIABLE, Notes, Output, Permissions, UsageLimit,
     accounts::read_text,
     manage::newest_release,
-    models::{Cli, MOST_MODELS, every_level, model, options},
+    models::{Cli, MOST_MODELS, every_level, model},
     server::Process,
     usage::limit,
     variable_word,
@@ -214,7 +214,7 @@ async fn models(cli: &Cli<'_>) -> AgentModels {
     });
     let models = models.collect::<Vec<_>>();
     AgentModels {
-        efforts: options(Agent::Codex, &every_level(&models)),
+        efforts: every_level(&models),
         models,
     }
 }

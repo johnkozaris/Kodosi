@@ -4,7 +4,7 @@ use std::path::Path;
 
 use tokio::io::{AsyncRead, AsyncReadExt as _};
 
-use super::{Agent, AgentTaskKind, setup};
+use super::{Agent, AgentTaskFailure, AgentTaskKind, setup};
 use crate::text::{Text, without_escapes};
 
 const MOST_BYTES: usize = 64 * 1024;
@@ -19,17 +19,11 @@ const NAMES_A_FAILURE: [&str; 7] = [
     "unable",
 ];
 
-pub(super) struct Failure {
-    pub(super) message: Text,
-    /// The command to try by hand.
-    pub(super) typed: Option<String>,
-}
-
-impl From<Text> for Failure {
+impl From<Text> for AgentTaskFailure {
     fn from(message: Text) -> Self {
         Self {
             message,
-            typed: None,
+            command: None,
         }
     }
 }
@@ -76,7 +70,7 @@ pub(super) fn failure(
     err: &str,
     out: &str,
     typed: String,
-) -> Failure {
+) -> AgentTaskFailure {
     if err.contains("ESTRICTALLOWSCRIPTS") {
         return setup::blocked("npm", agent).into();
     }
@@ -125,9 +119,9 @@ pub(super) fn failure(
             (None, _) => failure_text(agent, kind),
         }
     };
-    Failure {
+    AgentTaskFailure {
         message,
-        typed: Some(typed),
+        command: Some(typed),
     }
 }
 

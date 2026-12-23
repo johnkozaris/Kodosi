@@ -22,10 +22,7 @@ KMenu {
         running: root.visible
         interval: 60000
         repeat: true
-        onTriggered: {
-            root.now = Date.now()
-            Models.Launcher.refreshUsage()
-        }
+        onTriggered: root.now = Date.now()
     }
     mark: Component {
         UsageRing {
@@ -223,7 +220,7 @@ KMenu {
                                                 delegate: Gauge {
                                                     required property var modelData
                                                     usage: account.usage
-                                                    loading: !account.usage && !!account.modelData.identity && Models.Launcher.loadingUsage
+                                                    loading: account.modelData.pending
                                                     period: modelData
                                                     scope: group.modelData
                                                 }

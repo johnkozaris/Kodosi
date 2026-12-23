@@ -6,7 +6,7 @@ use super::{Chat, Flag, Known, Mode, ModelLine, PLAIN, Plan};
 use crate::agents::host::{
     Agent, AgentModel, AgentModels, Output, Permissions, UsageLimit,
     manage::page,
-    models::{Cli, MOST_MODELS, model, options},
+    models::{Cli, MOST_MODELS, model},
     read_json,
     server::Process,
     usage::{
@@ -168,7 +168,7 @@ async fn models(cli: &Cli<'_>) -> AgentModels {
     levels.sort_by_key(rank);
     levels.dedup();
     AgentModels {
-        efforts: options(Agent::Antigravity, &levels),
+        efforts: levels,
         models,
     }
 }

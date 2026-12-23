@@ -2,13 +2,10 @@ package com.kodosi.mobile.sessions
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.runtime.fields
-import com.kodosi.mobile.ui.rememberLoading
+import com.kodosi.mobile.ui.WhileResumed
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -75,55 +72,32 @@ data class AgentModel(
 )
 
 @Serializable
-internal class AgentModels(
-    val models: List<AgentModel>,
-    private val efforts: List<Effort>,
-    val listed: Boolean,
-    val choice: AgentChoice
-) {
-    @Serializable
-    internal class Effort(val id: String)
-
+data class AgentModels(val models: List<AgentModel>, private val efforts: List<String>) {
     fun label(id: String?): String? = models.firstOrNull { it.id == id }?.label ?: id
 
-    fun levels(id: String?): List<String> {
-        val allowed = models.firstOrNull { it.id == id }?.efforts
-        return efforts.mapNotNull { effort -> effort.id.takeIf { allowed == null || it in allowed } }
-    }
+    fun levels(id: String?): List<String> = models.firstOrNull { it.id == id }?.efforts ?: efforts
 
     fun contexts(id: String?): List<ModelContext> = models.firstOrNull { it.id == id }?.contexts.orEmpty()
 }
 
-/** The models that a person can pick, and how asking for them goes. */
-internal class ModelPicker(
-    val catalog: AgentModels?,
-    val failure: String?,
-    val loading: Boolean,
-    val retry: () -> Unit,
-    val onOpen: (() -> Unit)?
-)
+/** The models that a person can pick. */
+internal class ModelPicker(val catalog: AgentModels?, val loading: Boolean, val onOpen: (() -> Unit)?)
 
+/** The models of the agent of a session, unless it is on somebody else's computer. */
 @Composable
 internal fun rememberAgentModels(model: AppModel, session: RuntimeSession, load: Boolean): ModelPicker {
-    val host = session.hostDeviceId?.takeIf { load && session.isOwner }
-    return rememberAgentModels(host?.let(model::launcher), session.agent.name.lowercase())
+    val host = session.hostDeviceId?.takeIf { load && session.isOwner } ?: return ModelPicker(null, false, null)
+    val launcher = model.launcher(host)
+    val agent = session.agent.name.lowercase()
+    WhileResumed(launcher, agent) { launcher.look(models = agent) }
+    val state by launcher.state.collectAsStateWithLifecycle()
+    return state.allAgents.firstOrNull { it.agent == agent }.picker(model, launcher)
 }
 
-@Composable
-internal fun rememberAgentModels(launcher: Launcher?, agent: String?): ModelPicker = key(launcher, agent) {
-    if (launcher == null || agent == null) ModelPicker(null, null, false, {}, null) else modelsOf(launcher, agent)
-}
-
-@Composable
-private fun modelsOf(launcher: Launcher, agent: String): ModelPicker {
-    // Asking may open the agent's own sign-in, so only the open picker does. What loads by itself never asks.
-    var ask by remember { mutableStateOf(false) }
-    val models = rememberLoading(ask) { launcher.models(agent, ask) }
-    return ModelPicker(
-        models.value,
-        models.failure,
-        models.busy,
-        retry = { if (ask) ask = false else models.again() },
-        onOpen = { if (ask) models.again() else ask = true }.takeIf { models.value?.listed == false }
-    )
-}
+/** Asking can open the agent's own sign-in, so only the open picker does. */
+internal fun AgentInfo?.picker(model: AppModel, launcher: Launcher): ModelPicker = ModelPicker(
+    this?.models,
+    this?.modelsPending == true,
+    onOpen = this?.takeIf { it.installed && it.models == null && !it.modelsPending }
+        ?.let { info -> { model.act { launcher.askModels(info.agent) } } }
+)

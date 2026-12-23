@@ -175,6 +175,13 @@ programs and the shell. It keeps each answer until the answer is old or the prog
 everybody who asks at the same time gets the same one. A new agent is one more description, beside its
 names in `Agent` and what it lets change in `AgentLive`.
 
+An app gets all of it with one question to the computer that has the agents, be it its own or another
+one: `agents.read` ([look](../runtime/src/agents/host/look.rs)). The question says what the open pages
+show, such as the models of one agent or the plans of all. The first answer comes at once with what is
+at hand, and each later one when something is new. Meanwhile the computer reads what is missing, and
+when somebody starts to look also what is old. The app keeps one such question open while a page shows
+agents, and draws the last answer. A choice shows at once and stands until that computer has it.
+
 Copilot's quiet settings belong to the line that starts it. The task of the terminal keeps them until
 that agent ends, and the last one that lets go restores them.
 

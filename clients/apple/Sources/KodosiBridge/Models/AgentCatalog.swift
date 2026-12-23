@@ -1,10 +1,5 @@
 import Foundation
 
-public struct AgentCatalog: Decodable, Equatable, Sendable {
-    public var agents: [AgentInfo]
-    public var kodosi: String?
-}
-
 public struct AgentInfo: Decodable, Equatable, Identifiable, Sendable {
     public var agent: String
     public var program: String
@@ -21,9 +16,33 @@ public struct AgentInfo: Decodable, Equatable, Identifiable, Sendable {
     public var chat: Bool
     public var ownChat: Bool
     public var dosi: Bool
+    /// Nil until it said so, and while no view asks.
+    public var models: AgentModels?
+    /// It is asked for its models now.
+    public var modelsPending: Bool
+    /// Its versions, once the computer compared them.
+    public var update: AgentUpdate?
+    /// An install or update that runs, or that failed.
+    public var task: AgentTask?
 
     public var id: String {
         agent
+    }
+
+    /// It is installed or updated now.
+    public var setsUp: Bool {
+        task != nil && task?.failure == nil
+    }
+
+    public var takesUpdate: Bool {
+        !setsUp && update?.updateAvailable == true && update?.canUpdate == true
+    }
+
+    /// The accounts with a plan to show, or the first one while nobody is signed in.
+    public var plans: [AgentAccount] {
+        guard installed, reportsUsage else { return [] }
+        let shown = accounts.filter { $0.usage != nil || $0.usagePending }
+        return shown.isEmpty && accounts.allSatisfy { $0.identity == nil } ? Array(accounts.prefix(1)) : shown
     }
 }
 
@@ -32,6 +51,9 @@ public struct AgentAccount: Decodable, Equatable, Identifiable, Sendable {
     public var command: String
     public var identity: String?
     public var folder: String?
+    public var usage: PlanUsage?
+    /// Its plan was not read yet.
+    public var usagePending: Bool
 
     public var id: String {
         name
@@ -53,16 +75,15 @@ public struct AgentAccount: Decodable, Equatable, Identifiable, Sendable {
 
 public struct AgentModels: Decodable, Equatable, Sendable {
     public var models: [AgentModel]
-    public var efforts: [AgentOption]
+    private var efforts: [AgentEffort]
 
-    public init(models: [AgentModel], efforts: [AgentOption]) {
+    public init(models: [AgentModel], efforts: [AgentEffort]) {
         self.models = models
         self.efforts = efforts
     }
 
-    public func efforts(for model: String?) -> [AgentOption] {
-        guard let allowed = models.first(where: { $0.id == model })?.efforts else { return efforts }
-        return efforts.filter { allowed.contains($0.id) }
+    public func efforts(for model: String?) -> [AgentEffort] {
+        models.first { $0.id == model }?.efforts ?? efforts
     }
 
     public func contexts(for model: String?) -> [ModelContext] {
@@ -73,10 +94,10 @@ public struct AgentModels: Decodable, Equatable, Sendable {
 public struct AgentModel: Decodable, Equatable, Identifiable, Sendable {
     public var id: String
     public var label: String
-    public var efforts: [String]
+    public var efforts: [AgentEffort]
     public var contexts: [ModelContext]
 
-    public init(id: String, label: String, efforts: [String], contexts: [ModelContext] = []) {
+    public init(id: String, label: String, efforts: [AgentEffort], contexts: [ModelContext] = []) {
         self.id = id
         self.label = label
         self.efforts = efforts
@@ -90,11 +111,15 @@ public struct ModelContext: Decodable, Equatable, Identifiable, Sendable {
     public var costsMore: Bool
 }
 
-public struct AgentOption: Decodable, Equatable, Identifiable, Sendable {
+public struct AgentEffort: Decodable, Equatable, Identifiable, Sendable {
     public var id: String
 
     public init(id: String) {
         self.id = id
+    }
+
+    public init(from decoder: any Decoder) throws {
+        id = try decoder.singleValueContainer().decode(String.self)
     }
 
     public var label: String {
@@ -111,54 +136,30 @@ public struct AgentOption: Decodable, Equatable, Identifiable, Sendable {
     }
 }
 
-public struct AgentUsageReply: Decodable, Sendable {
-    public var accounts: [AccountUsage]
-}
-
-public struct AgentUpdateInfo: Decodable, Equatable, Identifiable, Sendable {
-    public var agent: String
+public struct AgentUpdate: Decodable, Equatable, Sendable {
     public var installedVersion: String?
     public var latestVersion: String?
     public var updateAvailable: Bool
     public var canUpdate: Bool
+}
 
-    public var id: String {
-        agent
+/// An install or update of an agent. It runs as long as it has no failure.
+public struct AgentTask: Decodable, Equatable, Sendable {
+    public enum Kind: String, Decodable, Sendable {
+        case install, update
     }
-}
 
-public struct AgentUpdatesReply: Decodable, Equatable, Sendable {
-    public var agents: [AgentUpdateInfo]
-}
-
-public enum AgentTaskKind: String, Decodable, Equatable, Sendable {
-    case install, update
-}
-
-public enum AgentTaskStatus: String, Decodable, Equatable, Sendable {
-    case running, done, failed
-}
-
-public struct AgentTask: Decodable, Equatable, Identifiable, Sendable {
-    public var agent: String
-    public var kind: AgentTaskKind
-    public var status: AgentTaskStatus
-    public var message: String?
-    public var command: String?
-
-    public var id: String {
-        agent
+    public struct Failure: Decodable, Equatable, Sendable {
+        public var message: String
+        /// What the person can run in a session to see more.
+        public var command: String?
     }
+
+    public var kind: Kind
+    public var failure: Failure?
 }
 
-public struct AgentTasksReply: Decodable, Equatable, Sendable {
-    public var revision: UInt64
-    public var tasks: [AgentTask]
-}
-
-public struct AccountUsage: Decodable, Equatable, Sendable {
-    public var agent: String
-    public var account: String
+public struct PlanUsage: Decodable, Equatable, Sendable {
     public var limits: [UsageLimit]
     public var readAtMs: UInt64
 
@@ -168,10 +169,6 @@ public struct AccountUsage: Decodable, Equatable, Sendable {
 
     public var stale: Bool {
         Date().timeIntervalSince1970 - Double(readAtMs) / 1000 > 60
-    }
-
-    public static func key(_ agent: String, _ account: String) -> String {
-        "\(agent)/\(account)"
     }
 }
 
@@ -268,27 +265,18 @@ public enum UsageLevel: String, Decodable, Comparable, Sendable {
 public struct LaunchPlan {
     public let info: AgentInfo?
     public let pick: AgentPick?
-    public let models: AgentModels?
-    private let usage: [String: AccountUsage]
-    private let loadingUsage: Bool
 
     public init(launcher: LauncherState, agent: String? = nil) {
-        let agent = agent ?? launcher.choice.agent
-        info = launcher.agent(agent)
+        info = launcher.agent(agent ?? launcher.choice.agent)
         pick = info.map { launcher.choice.pick($0.agent) }
-        models = agent.flatMap { launcher.models[$0] }
-        usage = launcher.usage
-        loadingUsage = launcher.loadingUsage
+    }
+
+    public var models: AgentModels? {
+        info?.models
     }
 
     public func usage(of account: AgentAccount?) -> UsageLimit? {
-        guard let info, let account else { return nil }
-        return usage[AccountUsage.key(info.agent, account.name)]?.headline(for: pick?.model)
-    }
-
-    public func loadsUsage(of account: AgentAccount?) -> Bool {
-        guard loadingUsage, let info, info.reportsUsage, let account, account.identity != nil else { return false }
-        return usage[AccountUsage.key(info.agent, account.name)] == nil
+        account?.usage?.headline(for: pick?.model)
     }
 
     public var account: AgentAccount? {
@@ -303,7 +291,7 @@ public struct LaunchPlan {
         models?.models.isEmpty != true
     }
 
-    public var efforts: [AgentOption] {
+    public var efforts: [AgentEffort] {
         models?.efforts(for: pick?.model) ?? []
     }
 

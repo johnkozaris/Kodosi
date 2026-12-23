@@ -12,14 +12,13 @@ ListGroup {
         agent: root.info?.agent ?? ""
     }
 
-    function loadModels(): void {
-        if (visible)
-            Models.Launcher.loadModels(choice.agent)
-    }
-
     footer: qsTr("New sessions start with these. What you choose in the launcher changes them too.")
-    onVisibleChanged: loadModels()
-    onInfoChanged: loadModels()
+
+    Models.AgentsLook {
+        launcher: Models.Launcher
+        models: root.choice.agent
+        active: root.visible
+    }
 
     component ModeRow: ListRow {
         id: mode
@@ -86,7 +85,7 @@ ListGroup {
             compact: true
             iconName: "chevron-down"
             iconTrailing: true
-            working: !root.choice.modelSet && root.choice.loadingModels
+            working: root.choice.loadingModels
             text: root.choice.modelTitle || qsTr("Default")
             Accessible.name: qsTr("Model and effort")
             Accessible.description: [root.choice.effortLabel, root.choice.contextLabel].filter(part => part.length > 0).join(", ")
@@ -96,7 +95,7 @@ ListGroup {
                 id: modelMenu
 
                 x: modelButton.width - width
-                onAboutToShow: Models.Launcher.loadModels(root.choice.agent, true)
+                onAboutToShow: Models.Launcher.askModels(root.choice.agent)
                 onOpened: models.reset()
 
                 contentItem: ModelChoices {

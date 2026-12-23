@@ -31,7 +31,7 @@ Column {
         id: effort
         visible: options.length > 0
         width: parent.width
-        options: root.choice.efforts.map(entry => ({ id: entry.id, label: Models.Agents.effort(entry.id) }))
+        options: root.choice.efforts.map(id => ({ id: id, label: Models.Agents.effort(id) }))
         current: root.choice.plan?.effortId ?? ""
         onPicked: value => root.picked("effort", value)
     }

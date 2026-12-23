@@ -41,10 +41,7 @@ pub(super) fn installed(catalog: &agents::AgentCatalog) -> Vec<DosiAgent> {
         .into_iter()
         .map(|agent| DosiAgent {
             agent,
-            installed: catalog
-                .agents
-                .iter()
-                .any(|info| info.agent == agent && info.installed),
+            installed: catalog.get(agent).is_some(),
         })
         .collect()
 }
@@ -57,13 +54,10 @@ async fn prepare(
     account: &str,
 ) -> Result<agents::Runner, String> {
     let find = |catalog: &agents::AgentCatalog| {
-        let info = catalog
-            .agents
-            .iter()
-            .find(|info| info.agent == agent)
-            .filter(|info| info.installed)
-            .ok_or_else(|| format!("{} is not installed on this computer.", agent.label()))?;
-        info.account_named(account).cloned()
+        let here = catalog.get(agent);
+        here.ok_or_else(|| format!("{} is not installed on this computer.", agent.label()))?
+            .account_named(account)
+            .cloned()
     };
     let catalog = launcher.known_catalog(false).await;
     let account = match find(&catalog) {

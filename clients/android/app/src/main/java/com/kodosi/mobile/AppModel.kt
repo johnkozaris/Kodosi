@@ -481,7 +481,7 @@ class AppModel(
     fun canvasSession(id: String): RuntimeSession? =
         sessions.session(id) ?: dosi.state.value.canvases.firstOrNull { it.id == id }
 
-    fun launcher(computer: String): Launcher = launchers.getOrPut(computer) { Launcher(commands, computer) }
+    fun launcher(computer: String): Launcher = launchers.getOrPut(computer) { Launcher(commands, scope, computer) }
 
     /** The session that a notification of [target]'s account means now. */
     suspend fun resolve(target: SessionTarget): RuntimeSession? {

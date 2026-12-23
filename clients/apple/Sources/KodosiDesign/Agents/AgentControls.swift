@@ -36,14 +36,18 @@ public struct AgentControls {
     }
 
     public var models: AgentModels? {
-        launcher?.models[agent.rawValue]
+        launcher?.agent(agent.rawValue)?.models
+    }
+
+    public var loadsModels: Bool {
+        launcher?.agent(agent.rawValue)?.modelsPending == true
     }
 
     public var modelName: String? {
         current.model.map { id in models?.models.first { $0.id == id }?.label ?? id }
     }
 
-    public var efforts: [AgentOption] {
+    public var efforts: [AgentEffort] {
         models?.efforts(for: current.model) ?? []
     }
 
@@ -61,9 +65,5 @@ public struct AgentControls {
 
     public var changesAnything: Bool {
         changesModel || live.fast || !live.permissions.isEmpty
-    }
-
-    public func loadModels(ask: Bool = false) async {
-        await launcher?.loadModels(agent.rawValue, ask: ask)
     }
 }

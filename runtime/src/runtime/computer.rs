@@ -21,6 +21,7 @@ use crate::{
 };
 use local::{Local, remove_files};
 
+mod agents;
 mod branch;
 mod calls;
 mod canvas;
@@ -47,6 +48,7 @@ pub(super) type Dosi = crate::dosi::Engine;
 pub(super) struct Here {
     pub(super) config: Config,
     pub(super) launcher: Arc<crate::agents::Launcher>,
+    agents_news: watch::Receiver<u64>,
     pub(super) services: crate::canvas::CanvasServices,
     pub(super) links: crate::chat::Links,
     pub(super) local: HashMap<Uuid, Local>,
@@ -79,6 +81,7 @@ impl Here {
     ) -> Self {
         let root = &config.data_root;
         Self {
+            agents_news: launcher.listen(),
             launcher,
             services,
             links,
@@ -119,9 +122,20 @@ impl Here {
         (here, dosi)
     }
 
-    /// What Dosi's agent does.
+    /// What Dosi's agent does, and what is new of the agents here.
     pub(super) async fn hear(&mut self, dosi: &mut Dosi) -> Step<Dosi> {
-        dosi.next().await
+        tokio::select! {
+            step = dosi.next() => step,
+            Ok(()) = self.agents_news.changed() => {
+                self.power.installs(self.launcher.sets_up());
+                let catalog = self.launcher.last_catalog();
+                Box::new(move |dosi| {
+                    if let Some(catalog) = catalog {
+                        dosi.learn(&catalog);
+                    }
+                })
+            }
+        }
     }
 
     pub(super) const fn due(&self) -> Option<tokio::time::Instant> {
@@ -275,7 +289,6 @@ impl Runtime {
         self.type_agent_changes();
         self.continue_restored();
         self.count_branches();
-        self.here.follow_installs();
         self.tell_restart();
     }
 

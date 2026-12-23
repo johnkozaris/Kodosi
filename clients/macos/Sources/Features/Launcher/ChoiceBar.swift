@@ -114,7 +114,7 @@ struct ModelPicker: View {
     let loading: Bool
     let model: String?
     var listsModels = true
-    let efforts: [AgentOption]
+    let efforts: [AgentEffort]
     let effort: String?
     let contexts: [ModelContext]
     let context: String?
@@ -191,9 +191,9 @@ struct ModelPicker: View {
 
 extension ModelPicker {
     /// What a new session of an agent starts with.
-    init(_ plan: LaunchPlan, loading: Bool, fast: Bool = false, identifier: String, close: @escaping () -> Void, pick: @escaping ((inout AgentPick) -> Void) -> Void) {
+    init(_ plan: LaunchPlan, fast: Bool = false, identifier: String, close: @escaping () -> Void, pick: @escaping ((inout AgentPick) -> Void) -> Void) {
         self.init(
-            agent: plan.info?.kind.label ?? "", models: plan.models?.models, loading: loading, model: plan.pick?.model,
+            agent: plan.info?.kind.label ?? "", models: plan.models?.models, loading: plan.info?.modelsPending == true, model: plan.pick?.model,
             efforts: plan.efforts, effort: plan.pick?.effort, contexts: plan.contexts, context: plan.pick?.context, fast: fast ? plan.fast : nil,
             auto: true, identifier: identifier, close: close,
         ) { choice in

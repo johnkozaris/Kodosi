@@ -13,14 +13,11 @@ struct ChatModelKey: View {
 
     var body: some View {
         let launcher = deps.launcher(of: session)
-        let face = ChatModelFace(models: launcher?.models[session.agent.rawValue], model: name, effort: effort, opens: session.changesAgent)
+        let face = ChatModelFace(models: launcher?.agent(session.agent.rawValue)?.models, model: name, effort: effort, opens: session.changesAgent)
         if let controls = AgentControls(session, launcher: launcher) {
             Button { open.toggle() } label: { face }
                 .buttonStyle(.factKey(open: open))
-                .task(id: session.program) {
-                    await launcher?.refresh()
-                    await controls.loadModels()
-                }
+                .task(id: session.program) { await launcher?.look(models: session.agent.rawValue) }
                 .animation(theme.motion.snappy, value: open)
                 .help("Model")
                 .accessibilityLabel(Text("Model"))

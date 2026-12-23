@@ -1,17 +1,18 @@
 //! How much of its plan each signed-in account of this computer has used.
 
-use std::{sync::Arc, time::Duration};
+use std::time::{Duration, Instant};
 
 use futures_util::{StreamExt as _, stream};
 use serde_json::Value;
 
 use super::{
-    AccountUsage, Agent, AgentAccount, AgentInfo, AgentUsageReply, Launcher, UsageLevel,
-    UsageLimit, runner, server::Process, shell,
+    Agent, AgentAccount, Launcher, PlanUsage, UsageLevel, UsageLimit, accounts::AgentHere, runner,
+    server::Process, shell,
 };
 use crate::identity::now_ms;
 
-const READING_LIFE: Duration = Duration::from_secs(60);
+/// How long what a session said of the plan is as good as asking for it.
+const REPORT_LIFE: Duration = Duration::from_mins(1);
 const READS_AT_ONCE: usize = 3;
 const READ_TIME: Duration = Duration::from_secs(20);
 const MOST_SCOPE_CHARS: usize = 32;
@@ -29,6 +30,20 @@ pub(crate) struct PlanReading {
     pub(crate) limits: Vec<UsageLimit>,
 }
 
+impl AgentHere {
+    /// The accounts whose plan can be read. Antigravity CLI tells only itself whether it is signed
+    /// in.
+    pub(super) fn with_plan(&self) -> impl Iterator<Item = (Agent, AgentAccount)> {
+        let agent = self.agent;
+        let has_plan = move |own: &&AgentAccount| {
+            let signed_in = own.identity.is_some() || agent == Agent::Antigravity;
+            signed_in && agent.known().plan.is_some()
+        };
+        let accounts = self.accounts.iter().filter(has_plan);
+        accounts.map(move |own| (agent, own.clone()))
+    }
+}
+
 impl UsageLimit {
     pub(crate) fn active_at(&self, now_ms: u64) -> bool {
         self.resets_at_ms.is_none_or(|reset| reset > now_ms)
@@ -36,59 +51,73 @@ impl UsageLimit {
 }
 
 impl Launcher {
-    pub(crate) async fn usage(self: &Arc<Self>, reported: &[PlanReading]) -> AgentUsageReply {
-        let catalog = self.known_catalog(false).await;
-        let mut accounts = Vec::new();
-        let mut shown = Vec::new();
-        for info in &catalog.agents {
-            if !info.installed || !info.reports_usage {
-                continue;
-            }
-            if info.agent == Agent::Antigravity {
-                let now = now_ms();
-                let said = shown_by_sessions(info, reported, now);
-                let fresh = said.filter(|usage| {
-                    Duration::from_millis(now.saturating_sub(usage.read_at_ms)) < READING_LIFE
-                });
-                if fresh.is_some() {
-                    shown.extend(fresh);
-                } else if let Some(account) = self.antigravity_account(info).await {
-                    accounts.push((info.agent, account));
-                }
-                continue;
-            }
-            let signed_in = info.accounts.iter().filter(|own| own.identity.is_some());
-            accounts.extend(signed_in.map(|account| (info.agent, account.clone())));
-        }
-        self.plans.keep_only(|key| accounts.contains(key));
-        let read: Vec<_> = stream::iter(accounts)
-            .map(|(agent, account)| self.plan(agent, account))
-            .buffered(READS_AT_ONCE)
-            .collect()
-            .await;
-        let now = now_ms();
-        let read = read.into_iter().flatten();
-        shown.extend(read.filter_map(|usage| current(usage, now)));
-        AgentUsageReply { accounts: shown }
+    /// Reads the plans of these accounts, unless the last reading is good.
+    pub(super) async fn read_plans(
+        &self,
+        accounts: Vec<(Agent, AgentAccount)>,
+        is_good: impl Fn(Instant) -> bool,
+        reported: &[PlanReading],
+    ) {
+        let is_good = &is_good;
+        let reading = stream::iter(accounts).for_each_concurrent(
+            READS_AT_ONCE,
+            |(agent, account)| async move {
+                let kept = self.plans.of((agent, account.clone()));
+                let last = kept.last().and_then(|(_, usage)| usage);
+                let reading = self.plan(agent, &account, last, reported);
+                kept.get(|at, _| is_good(at), reading).await;
+            },
+        );
+        reading.await;
     }
 
-    async fn plan(&self, agent: Agent, account: AgentAccount) -> Option<AccountUsage> {
-        let kept = self.plans.of((agent, account.clone()));
-        let reading = async {
-            match self.read_plan(agent, &account).await {
-                Ok(limits) => Some(AccountUsage {
-                    agent,
-                    account: account.name.clone(),
-                    limits,
-                    read_at_ms: now_ms(),
-                }),
-                Err(error) => {
-                    tracing::warn!(%error, agent = agent.name(), "plan usage not read; the last reading stays");
-                    kept.last()?.1
-                }
+    async fn plan(
+        &self,
+        agent: Agent,
+        account: &AgentAccount,
+        last: Option<PlanUsage>,
+        reported: &[PlanReading],
+    ) -> Option<PlanUsage> {
+        if agent == Agent::Antigravity {
+            let said = said_by_sessions(agent, reported).filter(|said| {
+                Duration::from_millis(now_ms().saturating_sub(said.read_at_ms)) < REPORT_LIFE
+            });
+            if said.is_some() || !self.is_antigravity_signed_in().await {
+                return said;
             }
-        };
-        kept.get(|at, _| at.elapsed() < READING_LIFE, reading).await
+        }
+        match self.read_plan(agent, account).await {
+            Ok(limits) => Some(PlanUsage {
+                limits,
+                read_at_ms: now_ms(),
+            }),
+            Err(error) => {
+                tracing::warn!(%error, agent = agent.name(), "plan usage not read; the last reading stays");
+                // The one of Antigravity CLI could be of another account.
+                last.filter(|_| agent != Agent::Antigravity)
+            }
+        }
+    }
+
+    /// What is known of an account's plan now, and whether it was not read yet.
+    pub(super) fn plan_of(
+        &self,
+        agent: Agent,
+        account: &AgentAccount,
+    ) -> (Option<PlanUsage>, bool) {
+        let read = self.plans.last(&(agent, account.clone()));
+        let has_plan = agent.known().plan.is_some() && account.identity.is_some();
+        let pending = has_plan && read.is_none();
+        let now = now_ms();
+        let usage = read.and_then(|(_, usage)| usage).map(|usage| PlanUsage {
+            limits: usage
+                .limits
+                .into_iter()
+                .filter(|limit| limit.active_at(now))
+                .collect(),
+            ..usage
+        });
+        (usage.filter(|usage| !usage.limits.is_empty()), pending)
     }
 
     async fn read_plan(
@@ -111,28 +140,20 @@ impl Launcher {
         Ok(limits)
     }
 
-    /// Only `--status` is safe before a sign-in. What it says tells one account from the next here,
-    /// and no viewer gets it.
-    async fn antigravity_account(&self, info: &AgentInfo) -> Option<AgentAccount> {
-        let mut account = info.accounts.first()?.clone();
+    /// Only `--status` is safe before a sign-in.
+    async fn is_antigravity_signed_in(&self) -> bool {
         let facts = shell::facts(&self.shell, false).await;
-        let program = facts.executable(info.agent.program())?;
-        let status = facts.run(&program, &["login", "--status"]).await?;
-        let status = status.trim();
-        account.identity = Some(status.to_owned());
-        (!status.is_empty() && status.len() <= MOST_ACCOUNT_CHARS).then_some(account)
+        let Some(program) = facts.executable(Agent::Antigravity.program()) else {
+            return false;
+        };
+        let status = facts.run(&program, &["login", "--status"]).await;
+        status.is_some_and(|status| !status.trim().is_empty())
     }
 }
 
-/// What the sessions say, unless they are signed in to different accounts.
-pub(super) fn shown_by_sessions(
-    info: &AgentInfo,
-    reported: &[PlanReading],
-    now: u64,
-) -> Option<AccountUsage> {
-    let readings = reported
-        .iter()
-        .filter(|reading| reading.agent == info.agent);
+/// The newest that the sessions of an agent say, unless they are signed in to different accounts.
+pub(super) fn said_by_sessions(agent: Agent, reported: &[PlanReading]) -> Option<PlanUsage> {
+    let readings = reported.iter().filter(|reading| reading.agent == agent);
     let mut accounts = readings
         .clone()
         .filter_map(|reading| reading.account.as_ref());
@@ -143,18 +164,10 @@ pub(super) fn shown_by_sessions(
     let newest = readings
         .filter(|reading| reading.account.as_ref() == account)
         .max_by_key(|reading| reading.read_at_ms)?;
-    let usage = AccountUsage {
-        agent: info.agent,
-        account: info.accounts.first()?.name.clone(),
+    Some(PlanUsage {
         limits: newest.limits.clone(),
         read_at_ms: newest.read_at_ms,
-    };
-    current(usage, now)
-}
-
-fn current(mut usage: AccountUsage, now_ms: u64) -> Option<AccountUsage> {
-    usage.limits.retain(|limit| limit.active_at(now_ms));
-    (!usage.limits.is_empty()).then_some(usage)
+    })
 }
 
 /// One limit. Only a plan that is used up shows as full.

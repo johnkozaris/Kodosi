@@ -19,7 +19,7 @@ PickerKey {
             const title = launcher.accountTitle(entry.name, info.program)
             return { id: entry.name, kind: "choice", title: title, subtitle: entry.identity || qsTr("Signs in when it starts"),
                 icon: "account", initial: title.charAt(0), key: entry.folder || entry.command, signedIn: !!entry.identity,
-                tint: Identity.accountTint(choice.agent, place), usage: choice.usageOf(entry), loadsUsage: choice.loadsUsage(entry),
+                tint: Identity.accountTint(choice.agent, place), usage: choice.usageOf(entry), loadsUsage: entry.usagePending === true,
                 current: entry.name === account?.name }
         })
         if (info?.addsAccounts)
@@ -38,7 +38,7 @@ PickerKey {
         key: root.choice.accountKey
         signedIn: !!root.account?.identity
         usage: root.choice.usage
-        loading: root.info !== null && root.choice.loadsUsage(root.account)
+        loading: root.account?.usagePending === true
         tint: root.choice.accountTint
         look: root.look
 
@@ -48,10 +48,7 @@ PickerKey {
         id: dropdown
 
         parent: root
-        onAboutToShow: {
-            root.adding = false
-            root.launcher.refreshUsage()
-        }
+        onAboutToShow: root.adding = false
         onOpened: list.reset()
 
         contentItem: Item {

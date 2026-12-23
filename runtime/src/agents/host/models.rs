@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::{Agent, AgentModel, AgentModels, AgentOption, shell::Facts, shell_word};
+use super::{Agent, AgentModel, AgentModels, shell::Facts, shell_word};
 
 pub(super) const MOST_MODELS: usize = 500;
 
@@ -28,6 +28,7 @@ pub(super) async fn models(facts: &Facts, home: &Path, agent: Agent) -> AgentMod
     (agent.known().models)(&cli).await
 }
 
+/// A model that Kodosi can name on a command line, with those of its efforts that it can.
 pub(super) fn model(
     agent: Agent,
     id: &str,
@@ -38,31 +39,20 @@ pub(super) fn model(
     if id.len() > 128 || label.len() > 128 || label.chars().any(char::is_control) {
         return None;
     }
+    shell_word(id)?;
     Some(AgentModel {
         id: id.to_owned(),
         label: if label.is_empty() { id } else { label }.to_owned(),
-        argument: format!("{} {}", agent.known().model_flag, shell_word(id)?),
-        efforts,
+        efforts: levels(agent, efforts),
         contexts: Vec::new(),
     })
 }
 
-pub(super) fn options(agent: Agent, efforts: &[String]) -> Vec<AgentOption> {
-    let plain = |id: &&String| {
-        !id.is_empty()
-            && id.len() <= 32
-            && id
-                .bytes()
-                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
-    };
-    let flag = agent.known().effort_flag.into_iter();
-    flag.flat_map(|(flag, start)| {
-        efforts.iter().filter(plain).map(move |id| AgentOption {
-            id: id.clone(),
-            argument: format!("{flag} {start}{id}"),
-        })
-    })
-    .collect()
+pub(super) fn levels(agent: Agent, mut efforts: Vec<String>) -> Vec<String> {
+    let plain = |byte: u8| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-';
+    let takes_one = agent.known().effort_flag.is_some();
+    efforts.retain(|id| takes_one && (1..=32).contains(&id.len()) && id.bytes().all(plain));
+    efforts
 }
 
 /// The efforts that any of the models has, in the order of the models' own lists.

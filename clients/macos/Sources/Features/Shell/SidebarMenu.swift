@@ -101,9 +101,8 @@ private struct SidebarMenuList: View {
                 }
             }
             .onHover(perform: closeUsage)
-            if !deps.launcher.usageAccounts.isEmpty {
+            if showsUsage {
                 UsageMenuRow(launcher: deps.launcher, open: $usage)
-                    .task(id: deps.launcher.usageSourceID) { await deps.launcher.refreshUsage() }
                     .kodosiFlyout(isPresented: usage) {
                         UsagePanel(launcher: deps.launcher, start: start)
                     }
@@ -132,8 +131,12 @@ private struct SidebarMenuList: View {
         }
         .padding(6)
         .panelMenuWidth(224)
-        .task { await deps.launcher.refresh() }
-        .animation(theme.motion.fade, value: deps.launcher.usageAccounts.isEmpty)
+        .task { await deps.launcher.look(usage: true) }
+        .animation(theme.motion.fade, value: showsUsage)
+    }
+
+    private var showsUsage: Bool {
+        deps.launcher.installed.contains(where: \.reportsUsage)
     }
 
     private func closeUsage(_ inside: Bool) {

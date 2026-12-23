@@ -2,6 +2,7 @@
 //! chose last.
 
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, OnceLock},
     time::{Duration, Instant},
@@ -11,10 +12,11 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 
 use super::{
-    AccountUsage, Agent, AgentAccount, AgentCatalog, AgentChoice, AgentChoiceChange, AgentModels,
-    AgentModelsReply, AgentPick, Installed, Notes, accounts,
-    kept::{Kept, KeptBy, lock},
-    manage::{Current, Program, Tasks, major_of},
+    Agent, AgentAccount, AgentChoice, AgentChoiceChange, AgentModels, AgentPick, AgentTask,
+    AgentUpdate, Installed, Notes, PlanUsage,
+    accounts::{self, AgentCatalog},
+    kept::{Kept, KeptBy, News, lock},
+    manage::{Current, Program, major_of},
     models,
     quiet::QuietSettings,
     shell,
@@ -34,14 +36,18 @@ pub struct Launcher {
     pub(super) notes: PathBuf,
     saved: Mutex<Saved>,
     saver: Saver,
+    /// Counts what is new in the fields below that the apps see.
+    pub(super) news: News,
     pub(super) catalog: Kept<(AgentCatalog, Installed)>,
     pub(super) models: KeptBy<Agent, AgentModels>,
-    pub(super) plans: KeptBy<(Agent, AgentAccount), Option<AccountUsage>>,
+    pub(super) plans: KeptBy<(Agent, AgentAccount), Option<PlanUsage>>,
+    pub(super) updates: Kept<HashMap<Agent, AgentUpdate>>,
+    /// The installs and updates that run, and those that failed.
+    pub(super) tasks: Mutex<HashMap<Agent, AgentTask>>,
     /// What each program printed for an argument.
     pub(super) answers: KeptBy<(Agent, &'static str), (Program, Option<String>)>,
     /// The version that comes after the installed one.
     pub(super) newest: KeptBy<Agent, (Current, Option<String>)>,
-    pub(super) tasks: watch::Sender<Tasks>,
     pub(super) quiet: Arc<QuietSettings>,
     codex_servers: OnceLock<String>,
 }
@@ -66,6 +72,7 @@ impl Saved {
 impl Launcher {
     pub fn load(data_root: &Path, home: &Path, shell: &Path, manages_home: bool) -> Self {
         let (saved, saver) = Saver::load(data_root.join(FILE), "the launch choice");
+        let news = News::default();
         Self {
             home: home.to_owned(),
             manages_home,
@@ -73,12 +80,14 @@ impl Launcher {
             notes: super::notes_folder(data_root),
             saved: Mutex::new(saved),
             saver,
-            catalog: Kept::default(),
-            models: KeptBy::default(),
-            plans: KeptBy::default(),
+            catalog: Kept::telling(news.clone()),
+            models: KeptBy::telling(news.clone()),
+            plans: KeptBy::telling(news.clone()),
+            updates: Kept::telling(news.clone()),
+            tasks: Mutex::default(),
+            news,
             answers: KeptBy::default(),
             newest: KeptBy::default(),
-            tasks: watch::Sender::default(),
             quiet: QuietSettings::load(data_root),
             codex_servers: OnceLock::new(),
         }
@@ -97,15 +106,21 @@ impl Launcher {
         }
     }
 
+    /// Hears when something that the apps see is new.
+    pub(crate) fn listen(&self) -> watch::Receiver<u64> {
+        self.news.listen()
+    }
+
     /// What is installed now.
-    pub async fn catalog(&self) -> AgentCatalog {
+    pub(crate) async fn catalog(&self) -> AgentCatalog {
         let asked = Instant::now();
         let reading = self.catalog.get(|at, _| at >= asked, self.discover());
-        let (catalog, _) = reading.await;
-        AgentCatalog {
-            choice: self.choice(),
-            ..catalog
-        }
+        reading.await.0
+    }
+
+    /// What was found last. It waits for nothing.
+    pub(crate) fn last_catalog(&self) -> Option<AgentCatalog> {
+        self.catalog.last().map(|(_, (catalog, _))| catalog)
     }
 
     /// What was installed lately. An older answer is good for now, and a newer one follows beside.
@@ -142,16 +157,26 @@ impl Launcher {
         (catalog, installed)
     }
 
-    pub async fn add_account(&self, agent: Agent, name: &str) -> Result<AgentAccount, Text> {
+    /// Makes another account of an agent. The agent starts with it next.
+    pub(crate) async fn add_account(&self, agent: Agent, name: &str) -> Result<(), Text> {
         let catalog = self.catalog().await;
-        let accounts = catalog.info(agent).map_or(&[][..], |info| &info.accounts);
+        let accounts = catalog.get(agent).map_or(&[][..], |here| &here.accounts);
         let taken: Vec<_> = accounts.iter().map(|own| own.name.clone()).collect();
         let (home, name) = (self.home.clone(), name.to_owned());
         let adding =
             tokio::task::spawn_blocking(move || accounts::add(&home, agent, &name, &taken));
-        let added = adding.await;
-        self.catalog.forget().await;
-        added.map_err(|error| Text::plain(format!("Kodosi could not make the account: {error}")))?
+        let added = adding.await.map_err(|error| {
+            Text::plain(format!("Kodosi could not make the account: {error}"))
+        })??;
+        self.catalog().await;
+        self.change(|saved| {
+            let pick = AgentPick {
+                account: Some(added.name),
+                ..saved.choice.pick(agent)
+            };
+            saved.apply(&AgentChoiceChange::Pick(pick));
+        });
+        Ok(())
     }
 
     /// The place of the account with this folder in the list of the agent's accounts.
@@ -159,7 +184,7 @@ impl Launcher {
         let mut place = None;
         for refresh in [false, true] {
             let catalog = self.known_catalog(refresh).await;
-            let accounts = &catalog.info(agent)?.accounts;
+            let accounts = &catalog.get(agent)?.accounts;
             let found = accounts::place(accounts, &self.home, folder);
             place = Some(u8::try_from(found).unwrap_or(u8::MAX));
             if found < accounts.len() {
@@ -167,29 +192,6 @@ impl Launcher {
             }
         }
         place
-    }
-
-    pub async fn models(&self, agent: Agent, ask: bool) -> AgentModelsReply {
-        // Antigravity CLI opens the browser to sign in when it runs without a sign-in, so it runs
-        // for its models only when the person asks, and only a list that it gave counts.
-        let asked = Instant::now();
-        let has_models = |known: &AgentModels| !known.models.is_empty();
-        let said = if agent != Agent::Antigravity {
-            Some(self.read_models(agent, |at, _| at >= asked).await)
-        } else if ask {
-            let known = self.read_models(agent, |_, known| has_models(known));
-            Some(known.await).filter(has_models)
-        } else {
-            self.said_models(agent)
-        };
-        let listed = said.is_some();
-        let AgentModels { models, efforts } = said.unwrap_or_default();
-        AgentModelsReply {
-            models,
-            efforts,
-            choice: self.choice(),
-            listed,
-        }
     }
 
     /// The models that the agent named last, read again when `named` is not among them.
@@ -202,7 +204,7 @@ impl Launcher {
             .await
     }
 
-    async fn read_models(
+    pub(super) async fn read_models(
         &self,
         agent: Agent,
         good: impl FnOnce(Instant, &AgentModels) -> bool,
@@ -214,15 +216,22 @@ impl Launcher {
         self.models.of(agent).get(good, reading).await
     }
 
-    fn said_models(&self, agent: Agent) -> Option<AgentModels> {
-        let (_, said) = self.models.of(agent).last()?;
+    /// Without a sign-in Antigravity CLI names no models, and that says nothing about them.
+    pub(super) fn said_models(&self, agent: Agent) -> Option<AgentModels> {
+        let (_, said) = self.models.last(&agent)?;
         (agent != Agent::Antigravity || !said.models.is_empty()).then_some(said)
     }
 
-    pub fn choose(&self, change: &AgentChoiceChange) {
+    pub(crate) fn choose(&self, change: &AgentChoiceChange) {
+        self.change(|saved| saved.apply(change));
+    }
+
+    fn change(&self, change: impl FnOnce(&mut Saved)) {
         let mut saved = lock(&self.saved);
-        saved.apply(change);
+        change(&mut saved);
         self.saver.save_json(&*saved);
+        drop(saved);
+        self.news.tell();
     }
 
     pub(super) fn chosen(&self) -> Saved {
@@ -231,16 +240,16 @@ impl Launcher {
 
     /// Keeps what a start picked. What the person chose since `before` stays.
     pub(super) fn keep(&self, before: &Saved, pick: AgentPick) {
-        let mut saved = lock(&self.saved);
         let agent = pick.agent;
         let tab = |saved: &Saved| (saved.choice.agent, saved.plain_terminal);
-        if tab(&saved) == tab(before) {
-            saved.apply(&AgentChoiceChange::Tab { agent: Some(agent) });
-        }
-        if saved.choice.pick(agent) == before.choice.pick(agent) {
-            saved.apply(&AgentChoiceChange::Pick(pick));
-        }
-        self.saver.save_json(&*saved);
+        self.change(|saved| {
+            if tab(saved) == tab(before) {
+                saved.apply(&AgentChoiceChange::Tab { agent: Some(agent) });
+            }
+            if saved.choice.pick(agent) == before.choice.pick(agent) {
+                saved.apply(&AgentChoiceChange::Pick(pick));
+            }
+        });
     }
 
     pub(crate) async fn saved(&self) {
@@ -248,21 +257,17 @@ impl Launcher {
     }
 
     /// What the person chose last, as far as the agents still have it.
-    pub fn choice(&self) -> AgentChoice {
+    pub(crate) fn choice(&self) -> AgentChoice {
         let saved = self.chosen();
-        let catalog = self.catalog.last().map(|(_, (catalog, _))| catalog);
-        let info = |agent| catalog.as_ref().and_then(|catalog| catalog.info(agent));
-        let first = Agent::ALL
-            .into_iter()
-            .find(|agent| info(*agent).is_some_and(|info| info.installed));
+        let catalog = self.last_catalog().unwrap_or_default();
         let picks = Agent::ALL.into_iter().map(|agent| {
             let known = agent.known();
             let mut pick = saved.choice.pick(agent);
             pick.permissions = Some(known.permissions_of(&pick));
             pick.output = Some(known.output_of(&pick));
             pick.fast = known.fast_of(&pick);
-            if let Some(info) = info(agent) {
-                let account = info.usual_account(&pick);
+            if let Some(here) = catalog.get(agent) {
+                let account = here.usual_account(&pick);
                 pick.account = account.map(|account| account.name.clone());
             }
             if let Some(models) = self.said_models(agent) {
@@ -270,6 +275,7 @@ impl Launcher {
             }
             pick
         });
+        let first = catalog.agents().next().map(|here| here.agent);
         AgentChoice {
             picks: picks.collect(),
             agent: saved

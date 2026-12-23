@@ -21,34 +21,18 @@ KSheet {
     readonly property string keepAwake: own ? Models.Devices.keepAwake : power.keepAwake || ""
     readonly property string wake: power.wakes || ""
     readonly property var launcher: own ? Models.Launcher : Models.Launcher.of(machine.deviceId || "")
-    readonly property var allAgents: {
-        if (machine.online !== true)
-            return [];
-        const list = launcher.agents || [];
-        const tasks = launcher.tasks || ({});
-        const active = list.filter(agent => agent.installed === true || (tasks[agent.agent] && tasks[agent.agent].status === "running"));
-        const missing = list.filter(agent => agent.installed !== true && !(tasks[agent.agent] && tasks[agent.agent].status === "running"));
-        return active.concat(missing);
+    readonly property var shownAgents: {
+        const all = machine.online === true ? launcher.agents : []
+        const here = agent => agent.installed || setsUp(agent)
+        return all.filter(here).concat(all.filter(agent => !here(agent)))
     }
-    readonly property var failedTasks: {
-        const tasks = launcher.tasks || ({});
-        return allAgents
-            .map(agent => tasks[agent.agent])
-            .filter(task => task && task.status === "failed" && task.message && task.message.length > 0);
-    }
-    readonly property var updatableAgents: machine.online === true ? (launcher.updatableAgents || []) : []
-    readonly property string asked: opened && machine.online === true ? "asked " + (machine.deviceId || "") : ""
-    property var watchedLauncher: null
+    readonly property var updatableAgents: shownAgents
+        .filter(agent => !setsUp(agent) && agent.update?.updateAvailable === true && agent.update.canUpdate)
 
-    function syncWatch(): void {
-        const next = opened && machine.online === true ? launcher : null;
-        if (watchedLauncher && watchedLauncher !== next)
-            watchedLauncher.watchTasks(false);
-        watchedLauncher = next;
-        if (next)
-            next.watchTasks(true);
+    /// An agent is installed or updated as long as its task has no failure.
+    function setsUp(agent: var): bool {
+        return !!agent.task && !agent.task.failure
     }
-
     function openAt(computer: string): void {
         shown = computer;
         open();
@@ -57,17 +41,10 @@ KSheet {
     padding: 0
     widest: listed ? 760 : 520
 
-    onAskedChanged: {
-        syncWatch();
-        if (asked.length > 0) {
-            launcher.refresh(false);
-            launcher.checkUpdates(false);
-        }
-    }
-    onClosed: syncWatch()
-    Component.onDestruction: {
-        if (watchedLauncher)
-            watchedLauncher.watchTasks(false);
+    Models.AgentsLook {
+        launcher: root.launcher
+        updates: true
+        active: root.opened && root.machine.online === true
     }
 
     contentItem: ColumnLayout {
@@ -312,7 +289,7 @@ KSheet {
                         Layout.leftMargin: 22
                         Layout.rightMargin: 22
                         spacing: 8
-                        visible: root.allAgents.length > 0
+                        visible: root.shownAgents.length > 0
 
                         RowLayout {
                             Layout.fillWidth: true
@@ -326,20 +303,20 @@ KSheet {
                                 font.weight: Font.Medium
                             }
                             BreathingDot {
-                                visible: root.launcher.checkingUpdates === true
+                                visible: root.launcher.checkingUpdates
                                 color: KodosiTheme.glowOrange
                             }
                             Footnote {
-                                visible: root.launcher.checkingUpdates === true
+                                visible: root.launcher.checkingUpdates
                                 text: qsTr("Checking…")
                             }
                             KButton {
                                 compact: true
                                 variant: KButton.Ghost
                                 text: qsTr("Check for updates")
-                                visible: root.launcher.checkingUpdates !== true
+                                visible: !root.launcher.checkingUpdates
 
-                                onClicked: root.launcher.checkUpdates(true)
+                                onClicked: root.launcher.checkUpdates()
                             }
                             KButton {
                                 compact: true
@@ -347,47 +324,34 @@ KSheet {
                                 text: qsTr("Update all")
                                 visible: root.updatableAgents.length > 1
 
-                                onClicked: root.launcher.updateAllAgents()
+                                onClicked: root.updatableAgents.forEach(agent => root.launcher.setUp(agent.agent, "update"))
                             }
                         }
                         ListGroup {
                             Layout.fillWidth: true
 
                             Repeater {
-                                model: root.allAgents
+                                model: root.shownAgents
 
                                 delegate: ListRow {
                                     id: agentRow
 
                                     required property var modelData
-                                    readonly property string agentId: modelData.agent || ""
-                                    readonly property bool installed: modelData.installed === true
-                                    readonly property var updateInfo: (root.launcher.updates || ({}))[agentId] || ({})
-                                    readonly property var taskInfo: (root.launcher.tasks || ({}))[agentId] || ({})
-                                    readonly property bool running: taskInfo.status === "running"
-                                    readonly property bool updating: running && taskInfo.kind !== "install"
-                                    readonly property bool hasUpdate: installed && updateInfo.updateAvailable === true && updateInfo.canUpdate === true
-                                    readonly property bool upToDate: installed && updateInfo.updateAvailable !== true && root.launcher.updatesChecked === true && !!(updateInfo.installedVersion || "") && !!(updateInfo.latestVersion || "")
+                                    readonly property string agentId: modelData.agent
+                                    readonly property bool installed: modelData.installed
+                                    readonly property bool running: root.setsUp(modelData)
+                                    readonly property bool updating: running && modelData.task.kind === "update"
+                                    readonly property var versions: modelData.update ?? null
+                                    readonly property bool upToDate: installed && versions !== null && !versions.updateAvailable
+                                        && !!versions.installedVersion && !!versions.latestVersion
 
                                     minimumHeight: 56
                                     title: Models.Agents.label(agentId)
                                     titleColor: (installed || running) ? KodosiTheme.ink : KodosiTheme.inkMuted
                                     monoSubtitle: installed && subtitle.length > 0
-                                    subtitle: {
-                                        const cur = updateInfo.installedVersion || "";
-                                        const lat = updateInfo.latestVersion || "";
-                                        if (running) {
-                                            if (taskInfo.kind === "update")
-                                                return (cur && lat && cur !== lat) ? (cur + " → " + lat) : cur;
-                                            return "";
-                                        }
-                                        if (installed) {
-                                            if (updateInfo.updateAvailable === true && cur && lat)
-                                                return cur + " → " + lat;
-                                            return cur;
-                                        }
-                                        return qsTr("Not installed");
-                                    }
+                                    subtitle: !installed ? (running ? "" : qsTr("Not installed"))
+                                        : versions?.updateAvailable ? versions.installedVersion + " → " + versions.latestVersion
+                                                                    : versions?.installedVersion ?? ""
 
                                     leading: AgentMark {
                                         program: agentRow.agentId
@@ -411,30 +375,32 @@ KSheet {
                                         compact: true
                                         variant: KButton.Secondary
                                         text: qsTr("Update")
-                                        visible: !agentRow.running && agentRow.installed && (agentRow.hasUpdate || (root.launcher.updatesChecked === true && !agentRow.upToDate && agentRow.updateInfo.canUpdate === true))
+                                        visible: !agentRow.running && agentRow.installed && !agentRow.upToDate && agentRow.versions?.canUpdate === true
 
-                                        onClicked: root.launcher.updateAgent(agentRow.agentId)
+                                        onClicked: root.launcher.setUp(agentRow.agentId, "update")
                                     }
                                     AgentInstallKey {
                                         visible: !agentRow.installed && !agentRow.updating
                                         launcher: root.launcher
-                                        agent: agentRow.agentId
+                                        agent: agentRow.modelData
                                     }
                                 }
                             }
                         }
                         Repeater {
-                            model: root.failedTasks
+                            model: root.shownAgents.filter(agent => !!agent.task?.failure)
 
                             delegate: RowLayout {
                                 id: failedRow
 
                                 required property var modelData
+                                readonly property var failure: modelData.task.failure
+
                                 Layout.fillWidth: true
                                 spacing: 10
 
                                 PlainLabel {
-                                    text: failedRow.modelData.message || ""
+                                    text: failedRow.failure.message
                                     wraps: true
                                     padding: 10
                                     leftPadding: 12
@@ -444,7 +410,7 @@ KSheet {
                                     }
                                 }
                                 KButton {
-                                    readonly property string command: failedRow.modelData.command || ""
+                                    readonly property string command: failedRow.failure.command ?? ""
 
                                     compact: true
                                     variant: KButton.Secondary
@@ -454,10 +420,8 @@ KSheet {
                                         if (command.length > 0) {
                                             if (Models.SessionActions.create("", "", command, root.own ? "" : root.machine.deviceId))
                                                 root.close();
-                                        } else if (failedRow.modelData.kind === "install") {
-                                            root.launcher.installAgent(failedRow.modelData.agent);
                                         } else {
-                                            root.launcher.updateAgent(failedRow.modelData.agent);
+                                            root.launcher.setUp(failedRow.modelData.agent, failedRow.modelData.task.kind);
                                         }
                                     }
                                 }

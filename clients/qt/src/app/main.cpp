@@ -198,7 +198,11 @@ int main(int argc, char* argv[])
     lifecycle.setQuietRestartCheck([&presence] { return presence.quietForRestart(); });
     presence.setActive(QGuiApplication::applicationState() == Qt::ApplicationActive);
     QObject::connect(&app, &QGuiApplication::applicationStateChanged, &presence,
-        [&](Qt::ApplicationState state) { presence.setActive(state == Qt::ApplicationActive); });
+        [&](Qt::ApplicationState state) {
+            presence.setActive(state == Qt::ApplicationActive);
+            if (state == Qt::ApplicationActive)
+                launcher.lookAgain();
+        });
     TerminalSurfaceController surfaces(terminalSessions, runtime, sessions);
     DesktopTray tray(desktopSettings);
     installTerminalAccessibility();
@@ -224,8 +228,7 @@ int main(int argc, char* argv[])
         documents.renewPipes();
         chats.reopenWatched();
         emit notes.lost();
-        launcher.refresh(true);
-        launcher.resumeWatching();
+        launcher.lookAgain();
     });
     QObject::connect(&files, &DesktopFileIntegration::failed, &runtime, qOverload<const QString&>(&CommandSink::report));
     QObject::connect(&files, &DesktopFileIntegration::filesPicked, &workspace, &Workspace::addFiles);

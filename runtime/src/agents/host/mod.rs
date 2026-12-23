@@ -6,6 +6,7 @@ pub(crate) mod decisions;
 mod kept;
 mod known;
 mod launch;
+mod look;
 mod manage;
 mod models;
 mod mount;
@@ -22,7 +23,7 @@ mod start;
 mod tests;
 mod usage;
 
-pub(crate) use accounts::account_command;
+pub(crate) use accounts::{AgentCatalog, account_command};
 pub(crate) use known::{
     GroupedPlan, OwnTitle, antigravity_plan, antigravity_status, antigravity_title_command,
     claude_limits, codex_instructions, codex_limits, copilot_limits,

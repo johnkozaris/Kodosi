@@ -7,7 +7,7 @@ use uuid::Uuid;
 use super::{Here, Runtime, terminal};
 use crate::{
     Command, Error, Result,
-    agents::AgentStart,
+    agents::{AgentStart, AgentTaskKind},
     protocol::{Reply, WakeTest, parse_id},
     runtime::commands::run_on_host,
 };
@@ -114,16 +114,20 @@ impl Runtime {
             }
             Command::DiscoverConversations { .. }
             | Command::ReadConversation { .. }
-            | Command::InspectProvider { .. }
-            | Command::InspectAgents { .. }
-            | Command::InspectAgentModels { .. }
-            | Command::InspectUsage { .. }
-            | Command::InspectAgentUpdates { .. }
-            | Command::InstallAgent { .. }
-            | Command::UpdateAgent { .. }
-            | Command::InspectAgentTasks { .. }
-            | Command::AddAgentAccount { .. }
-            | Command::ChooseAgent { .. } => self.provider(command),
+            | Command::InspectProvider { .. } => self.provider(command),
+            Command::ReadAgents { after, look, .. } => self.read_agents(command, *after, look),
+            Command::ChooseAgent { change, .. } => self.choose_agent(command, change),
+            Command::InstallAgent { agent, .. } => {
+                self.set_up_agent(command, *agent, AgentTaskKind::Install);
+                Ok(())
+            }
+            Command::UpdateAgent { agent, .. } => {
+                self.set_up_agent(command, *agent, AgentTaskKind::Update);
+                Ok(())
+            }
+            Command::AddAgentAccount { agent, name, .. } => {
+                self.add_agent_account(command, *agent, name)
+            }
             Command::ListRepositories { project_id, .. } => {
                 self.list_repositories(command, project_id.as_deref())
             }

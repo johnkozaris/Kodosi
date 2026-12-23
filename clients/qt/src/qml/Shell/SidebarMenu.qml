@@ -92,13 +92,10 @@ KKey {
         count: Models.People.incoming.length
     }
 
-    Connections {
-        target: Models.Launcher
-        enabled: menu.visible
-
-        function onUsageSourcesChanged() {
-            Models.Launcher.refreshUsage()
-        }
+    Models.AgentsLook {
+        launcher: Models.Launcher
+        usage: true
+        active: menu.visible
     }
 
     KMenu {
@@ -110,10 +107,6 @@ KKey {
         cascade: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
         transformOrigin: root.opensRight ? Popup.BottomLeft : Popup.BottomRight
-        onAboutToShow: {
-            Models.Launcher.refresh(false)
-            Models.Launcher.refreshUsage()
-        }
 
         KMenuItem {
             text: qsTr("Machines")

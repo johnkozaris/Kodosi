@@ -8,7 +8,6 @@
 #include <utility>
 
 #include <QDateTime>
-#include <QJsonArray>
 
 using namespace Qt::StringLiterals;
 
@@ -108,36 +107,16 @@ bool AgentLauncherModel::usageAvailable() const
     });
 }
 
+// Nothing to show yet, and something is on its way.
 bool AgentLauncherModel::loadingUsage() const
 {
-    return !m_usageRead && m_commands.asks(this, "provider.usage"_L1);
-}
-
-void AgentLauncherModel::refreshUsage()
-{
-    if (!usageAvailable() || m_commands.asks(this, "provider.usage"_L1))
-        return;
-    ask("provider.usage"_L1, {}, [this](const CommandSink::Answer& answer) {
-        if (answer) {
-            QVariantMap usage;
-            for (const auto& value : answer->value("result"_L1).toObject()["accounts"_L1].toArray()) {
-                auto account = value.toObject().toVariantMap();
-                auto limits = account.value(u"limits"_s).toList();
-                for (auto& limit : limits)
-                    limit = describedLimit(limit.toMap());
-                account.insert(u"limits"_s, limits);
-                usage.insert(account.value(u"agent"_s).toString() + u'/' + account.value(u"account"_s).toString(), account);
-            }
-            if (std::exchange(m_usageRead, true) && usage == m_usage)
-                return;
-            m_usage = std::move(usage);
-        }
-        emit usageChanged();
+    return !usageNearest().isValid() && std::ranges::any_of(m_agents, [](const QVariant& agent) {
+        return std::ranges::any_of(agent.toMap().value(u"accounts"_s).toList(),
+            [](const QVariant& account) { return account.toMap().value(u"usagePending"_s).toBool(); });
     });
-    if (!m_usageRead)
-        emit usageChanged();
 }
 
+// The accounts of each agent with a plan to show, or the first one while nobody is signed in.
 QVariantList AgentLauncherModel::usageSections() const
 {
     QVariantList sections;
@@ -147,19 +126,18 @@ QVariantList AgentLauncherModel::usageSections() const
             continue;
         const auto agent = info.value(u"agent"_s).toString();
         const auto accounts = info.value(u"accounts"_s).toList();
-        const auto usageOf = [&](const QVariantMap& account) { return m_usage.value(agent + u'/' + account.value(u"name"_s).toString()); };
-        const auto signedIn = [](const QVariantMap& account) { return !account.value(u"identity"_s).toString().isEmpty(); };
-        const bool readable = std::ranges::any_of(accounts, [&](const QVariant& entry) {
+        const bool signedIn = std::ranges::any_of(accounts, [](const QVariant& entry) {
             const auto account = entry.toMap();
-            return signedIn(account) || usageOf(account).isValid();
+            return !account.value(u"identity"_s).toString().isEmpty() || !account.value(u"usage"_s).isNull();
         });
         QVariantList rows;
         QVariantList windows;
         QStringList seen;
         for (qsizetype place = 0; place < accounts.size(); ++place) {
             const auto account = accounts.at(place).toMap();
-            const auto usage = usageOf(account);
-            if (readable ? !usage.isValid() && (!signedIn(account) || m_usageRead) : place > 0)
+            const auto usage = account.value(u"usage"_s);
+            const bool pending = account.value(u"usagePending"_s).toBool();
+            if (signedIn ? usage.isNull() && !pending : place > 0)
                 continue;
             for (const auto& limit : usage.toMap().value(u"limits"_s).toList()) {
                 const auto id = limit.toMap().value(u"id"_s).toString();
@@ -173,7 +151,8 @@ QVariantList AgentLauncherModel::usageSections() const
             rows.append(QVariantMap { { u"name"_s, name },
                 { u"title"_s, accountTitle(name, info.value(u"program"_s).toString()) },
                 { u"key"_s, folder.isEmpty() ? account.value(u"command"_s) : folder },
-                { u"identity"_s, account.value(u"identity"_s).toString() }, { u"usage"_s, usage }, { u"place"_s, place } });
+                { u"identity"_s, account.value(u"identity"_s).toString() }, { u"usage"_s, usage }, { u"pending"_s, pending },
+                { u"place"_s, place } });
         }
         std::ranges::sort(windows, {}, [](const QVariant& limit) {
             const auto values = limit.toMap();

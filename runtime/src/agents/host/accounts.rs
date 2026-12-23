@@ -6,52 +6,37 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-use super::{
-    Agent, AgentAccount, AgentCatalog, AgentChoice, AgentInfo, AgentPick, shell::Facts, shell_word,
-    start::lacks,
-};
+use super::{Agent, AgentAccount, AgentPick, shell::Facts, shell_word, start::lacks};
 use crate::text::Text;
 
 const MAX_ACCOUNT_FILE: u64 = 8 * 1024 * 1024;
 const MAX_HOME_ENTRIES: usize = 8_192;
 
+/// The agents that are installed on this computer.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct AgentCatalog {
+    here: Vec<AgentHere>,
+    pub(super) finds_kodosi: bool,
+}
+
+/// An installed agent, with one account at least.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AgentHere {
+    pub agent: Agent,
+    pub accounts: Vec<AgentAccount>,
+}
+
 pub(super) fn catalog(home: &Path, facts: &Facts) -> AgentCatalog {
+    let installed = Agent::ALL
+        .into_iter()
+        .filter(|agent| facts.has(agent.program()));
+    let here = installed.map(|agent| AgentHere {
+        agent,
+        accounts: accounts(home, facts, agent),
+    });
     AgentCatalog {
-        kodosi: facts.executable("kodosi").map(|path| tilde(&path, home)),
-        agents: Agent::ALL
-            .into_iter()
-            .map(|agent| {
-                let known = agent.known();
-                let installed = facts.has(agent.program());
-                let outputs = known.output.choices();
-                AgentInfo {
-                    agent,
-                    program: agent.program().to_owned(),
-                    installed,
-                    accounts: if installed {
-                        accounts(home, facts, agent)
-                    } else {
-                        Vec::new()
-                    },
-                    install: known.install.to_owned(),
-                    adds_accounts: cfg!(unix) && known.home.is_some(),
-                    reports_usage: known.plan.is_some(),
-                    permissions: known.permissions.choices(),
-                    outputs: if outputs.len() > 1 {
-                        outputs
-                    } else {
-                        Vec::new()
-                    },
-                    default_permissions: known.usual_permissions,
-                    default_output: known.usual_output(),
-                    fast: !known.fast.starts.is_empty(),
-                    chat: agent.has_chat(),
-                    own_chat: agent.runs_in_chat(),
-                    dosi: crate::dosi::runs_on(agent),
-                }
-            })
-            .collect(),
-        choice: AgentChoice::default(),
+        here: here.collect(),
+        finds_kodosi: facts.executable("kodosi").is_some(),
     }
 }
 
@@ -110,12 +95,16 @@ fn account(agent: Agent, home: &Path, name: &str, command: &str, folder: &Path) 
 }
 
 impl AgentCatalog {
-    pub(crate) fn info(&self, agent: Agent) -> Option<&AgentInfo> {
-        self.agents.iter().find(|info| info.agent == agent)
+    pub(crate) fn agents(&self) -> impl Iterator<Item = &AgentHere> {
+        self.here.iter()
+    }
+
+    pub(crate) fn get(&self, agent: Agent) -> Option<&AgentHere> {
+        self.agents().find(|here| here.agent == agent)
     }
 }
 
-impl AgentInfo {
+impl AgentHere {
     pub(crate) fn account_named(&self, name: &str) -> Result<&AgentAccount, String> {
         let mut accounts = self.accounts.iter();
         accounts

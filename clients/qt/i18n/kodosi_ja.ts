@@ -1017,10 +1017,6 @@
         <translation>回答を確認できませんでした。再送する前にご確認ください。</translation>
     </message>
     <message>
-        <source>Remove</source>
-        <translation>削除</translation>
-    </message>
-    <message>
         <source>Command needs terminal view</source>
         <translation>ターミナル表示が必要なコマンド</translation>
     </message>
@@ -3380,10 +3376,6 @@
     <message>
         <source>Latest</source>
         <translation>最新</translation>
-    </message>
-    <message>
-        <source>Add to draft</source>
-        <translation>下書きに追加</translation>
     </message>
     <message>
         <source>Mention someone or a session</source>

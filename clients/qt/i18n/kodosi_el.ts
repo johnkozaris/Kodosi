@@ -1022,10 +1022,6 @@
         <translation>Η απάντησή σας δεν επιβεβαιώθηκε. Ελέγξτε την πριν τη στείλετε ξανά.</translation>
     </message>
     <message>
-        <source>Remove</source>
-        <translation>Αφαίρεση</translation>
-    </message>
-    <message>
         <source>Command needs terminal view</source>
         <translation>Η εντολή χρειάζεται την προβολή τερματικού</translation>
     </message>
@@ -3397,10 +3393,6 @@
     <message>
         <source>Latest</source>
         <translation>Πιο πρόσφατα</translation>
-    </message>
-    <message>
-        <source>Add to draft</source>
-        <translation>Προσθήκη στο πρόχειρο μήνυμα</translation>
     </message>
     <message>
         <source>Mention someone or a session</source>

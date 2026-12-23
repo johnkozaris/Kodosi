@@ -14,17 +14,15 @@ ColumnLayout {
     readonly property string agent: choice.agent || installed[0] || ""
     readonly property var setup: (choice.picks || []).find(entry => entry.agent === agent) || ({})
     readonly property var info: Models.Launcher.agents.find(entry => entry.agent === agent) || null
-    readonly property var modelSet: agent.length > 0 ? Models.Launcher.models[agent] : undefined
+    readonly property var modelSet: info?.models ?? null
     readonly property var efforts: effortsFor(setup.model)
-    readonly property bool shown: visible
-    readonly property string shownAgent: visible ? agent : ""
     property bool saved: false
 
     function effortsFor(id: var): var {
         return modelSet ? Models.Launcher.efforts(modelSet, id || "") : []
     }
     function chooseModel(id: string): void {
-        const kept = effortsFor(id).some(entry => entry.id === setup.effort)
+        const kept = effortsFor(id).includes(setup.effort)
         choose({ model: id, effort: (kept || !modelSet) ? setup.effort || "" : "" })
     }
 
@@ -33,9 +31,12 @@ ColumnLayout {
     }
 
     spacing: 22
-    onShownChanged: if (shown) Models.Launcher.refresh()
-    onShownAgentChanged: if (shownAgent.length > 0) Models.Launcher.loadModels(shownAgent)
 
+    Models.AgentsLook {
+        launcher: Models.Launcher
+        models: root.agent
+        active: root.visible
+    }
     Connections {
         function onSaved() {
             root.saved = true
@@ -127,7 +128,7 @@ ColumnLayout {
 
                 KPicker {
                     values: [{ value: "", label: qsTr("The agent's choice") }].concat(root.efforts
-                        .map(entry => ({ value: entry.id, label: Models.Agents.effort(entry.id) })))
+                        .map(id => ({ value: id, label: Models.Agents.effort(id) })))
                     current: root.setup.effort || ""
                     onPicked: value => root.choose({ effort: value })
                 }
@@ -190,21 +191,19 @@ ColumnLayout {
                 }
                 AgentInstallKey {
                     launcher: Models.Launcher
-                    agent: offer.modelData.agent
+                    agent: offer.modelData
                 }
             }
         }
     }
     Repeater {
         model: Models.DesktopState.dosiOn && root.agent.length === 0
-            ? Models.Launcher.agents.filter(entry => entry.dosi === true).map(entry => (Models.Launcher.tasks || ({}))[entry.agent])
-                .filter(task => task && task.status === "failed" && (task.message || "").length > 0)
-            : []
+            ? Models.Launcher.agents.filter(entry => entry.dosi === true && !!entry.task?.failure) : []
 
         PlainLabel {
             required property var modelData
 
-            text: modelData.message
+            text: modelData.task.failure.message
             wraps: true
             padding: 10
             leftPadding: 12

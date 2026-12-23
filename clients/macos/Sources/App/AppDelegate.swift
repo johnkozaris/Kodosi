@@ -140,9 +140,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     func applicationDidBecomeActive(_: Notification) {
-        if dependencies.phase == .ready {
-            Task { await dependencies.launcher.refresh() }
-        }
+        dependencies.lookAgain()
         dependencies.presence.update()
         dependencies.reportVisible()
         dependencies.projects.markShownRead()

@@ -127,7 +127,7 @@ impl Power {
         }
     }
 
-    fn installs(&mut self, installs: bool) {
+    pub(super) fn installs(&mut self, installs: bool) {
         if self.installs != installs {
             self.installs = installs;
             self.want();
@@ -163,10 +163,6 @@ fn agent_works(entry: &SessionEntry) -> bool {
 impl Here {
     pub(super) fn follow_agents(&mut self, entries: &[SessionEntry]) {
         self.power.agents_work(entries.iter().any(agent_works));
-    }
-
-    pub(super) fn follow_installs(&mut self) {
-        self.power.installs(self.launcher.installs());
     }
 }
 

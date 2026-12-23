@@ -430,7 +430,7 @@ private struct ChatModelMenu: View {
 
     var body: some View {
         let launcher = model.launcher(of: session)
-        let face = ChatModelFace(models: launcher?.models[session.agent.rawValue], model: name, effort: effort, opens: session.changesAgent)
+        let face = ChatModelFace(models: launcher?.agent(session.agent.rawValue)?.models, model: name, effort: effort, opens: session.changesAgent)
         if let controls = AgentControls(session, launcher: launcher) {
             Button { open = true } label: { face }
                 .buttonStyle(.factKey(open: open))

@@ -134,11 +134,7 @@ struct ComputerDetailView: View {
             confirmingTest = false
         }
         .task(id: "\(deviceId) \(online)") {
-            guard online else { return }
-            async let catalog: Void = launcher.refresh()
-            async let updates: Void = launcher.checkUpdates()
-            async let tasks: Void = launcher.watchTasks()
-            _ = await (catalog, updates, tasks)
+            if online { await launcher.look(updates: true) }
         }
     }
 

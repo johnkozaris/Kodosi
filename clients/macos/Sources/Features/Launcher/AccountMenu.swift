@@ -14,7 +14,7 @@ struct AccountMenu: View {
 
     var body: some View {
         if adding {
-            NewAccountForm(info: info, launcher: launcher, added: pick)
+            NewAccountForm(info: info, launcher: launcher, added: close)
         } else {
             PickerList(
                 rows: PickerRow.accounts(of: info, plan: plan, pick: pick) + (info.addsAccounts ? [PickerRow(
@@ -33,7 +33,7 @@ private struct NewAccountForm: View {
     @Environment(\.theme) private var theme
     let info: AgentInfo
     let launcher: LauncherState
-    let added: (String) -> Void
+    let added: () -> Void
     @State private var name = ""
     @State private var attempt = Attempt()
     @FocusState private var focused: Bool
@@ -81,6 +81,9 @@ private struct NewAccountForm: View {
 
     private func submit() {
         guard !slug.isEmpty else { return }
-        attempt.run { try await added(launcher.addAccount(info.agent, name: name).name) }
+        attempt.run {
+            try await launcher.addAccount(info.agent, name: name)
+            added()
+        }
     }
 }

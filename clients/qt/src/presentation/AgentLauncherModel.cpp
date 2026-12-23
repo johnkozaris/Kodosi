@@ -3,15 +3,12 @@
 #include <algorithm>
 #include <utility>
 
-#include <QDateTime>
 #include <QJsonArray>
 
 using namespace Qt::StringLiterals;
 
 namespace kodosi {
 namespace {
-constexpr qint64 RefreshMilliseconds = 8000;
-
 QString field(const QVariant& entry, const QString& key)
 {
     return entry.toMap().value(key).toString();
@@ -20,24 +17,6 @@ QString field(const QVariant& entry, const QString& key)
 auto named(const QVariantList& entries, const QString& key, const QString& value)
 {
     return std::ranges::find_if(entries, [&](const QVariant& entry) { return field(entry, key) == value; });
-}
-
-bool installed(const QVariant& info)
-{
-    return info.toMap().value(u"installed"_s).toBool();
-}
-
-QVariantMap usageSources(const QVariantList& agents)
-{
-    QVariantMap sources;
-    for (const auto& value : agents) {
-        const auto info = value.toMap();
-        if (!installed(info) || !info.value(u"reportsUsage"_s).toBool())
-            continue;
-        for (const auto& account : info.value(u"accounts"_s).toList())
-            sources.insert(field(info, u"agent"_s) + u'/' + field(account, u"name"_s), account);
-    }
-    return sources;
 }
 
 QVariant nullable(const QString& value)
@@ -51,12 +30,10 @@ AgentLauncherModel::AgentLauncherModel(CommandSink& commands, QObject* parent, Q
     , m_commands(commands)
     , m_computer(std::move(computer))
 {
-    for (const auto signal : { &AgentLauncherModel::agentsChanged, &AgentLauncherModel::modelsChanged,
-             &AgentLauncherModel::choiceChanged })
-        connect(this, signal, this, &AgentLauncherModel::plansChanged);
-    connect(this, &AgentLauncherModel::agentsChanged, this, &AgentLauncherModel::usageChanged);
-    connect(this, &AgentLauncherModel::agentsChanged, this, &AgentLauncherModel::updatesChanged);
-    connect(this, &AgentLauncherModel::tasksChanged, this, &AgentLauncherModel::updatesChanged);
+    connect(this, &AgentLauncherModel::agentsChanged, this, &AgentLauncherModel::plansChanged);
+    connect(this, &AgentLauncherModel::choiceChanged, this, &AgentLauncherModel::plansChanged);
+    m_next.setSingleShot(true);
+    connect(&m_next, &QTimer::timeout, this, &AgentLauncherModel::read);
 }
 
 AgentLauncherModel* AgentLauncherModel::of(const QString& computer)
@@ -64,10 +41,8 @@ AgentLauncherModel* AgentLauncherModel::of(const QString& computer)
     if (computer.isEmpty() || computer == m_computer)
         return this;
     auto*& known = m_computers[computer];
-    if (!known) {
+    if (!known)
         known = new AgentLauncherModel(m_commands, this, computer);
-        known->refresh(true);
-    }
     return known;
 }
 
@@ -78,78 +53,119 @@ QString AgentLauncherModel::ask(QLatin1StringView type, QJsonObject fields, Comm
     return m_commands.ask(type, std::move(fields), this, std::move(answered));
 }
 
-void AgentLauncherModel::refresh(bool force)
+void AgentLauncherModel::look(const QObject* page, const Look& look)
 {
-    if (m_commands.asks(this, "provider.agents"_L1)) {
-        m_refreshesAgain = m_refreshesAgain || force;
+    m_looks.insert(page, look);
+    m_seen = {};
+    m_next.start(0);
+}
+
+void AgentLauncherModel::forget(const QObject* page)
+{
+    m_looks.remove(page);
+}
+
+void AgentLauncherModel::lookAgain()
+{
+    for (auto* other : std::as_const(m_computers))
+        other->lookAgain();
+    m_seen = {};
+    m_next.start(0);
+}
+
+// The first answer comes at once, each later one with something new.
+void AgentLauncherModel::read()
+{
+    m_commands.forget(this, "agents.read"_L1);
+    if (m_looks.isEmpty())
         return;
+    QJsonArray models;
+    QJsonArray plans;
+    bool usage = false;
+    bool updates = false;
+    for (const auto& look : std::as_const(m_looks)) {
+        if (!look.models.isEmpty() && !models.contains(look.models))
+            models.append(look.models);
+        if (!look.plan.isEmpty() && !plans.contains(look.plan))
+            plans.append(look.plan);
+        usage = usage || look.usage;
+        updates = updates || look.updates;
     }
-    if (!force && QDateTime::currentMSecsSinceEpoch() - m_refreshedAt < RefreshMilliseconds)
-        return;
-    ask("provider.agents"_L1, {}, [this, asOf = m_changes](const CommandSink::Answer& answer) {
-        if (answer) {
-            m_refreshedAt = QDateTime::currentMSecsSinceEpoch();
-            const auto result = answer->value("result"_L1).toObject();
-            adopt(result["choice"_L1].toObject(), asOf);
-            adoptAgents(result["agents"_L1].toArray().toVariantList());
+    const QJsonObject wanted { { u"models"_s, models }, { u"plans"_s, plans }, { u"usage"_s, usage }, { u"updates"_s, updates } };
+    ask("agents.read"_L1, { { u"look"_s, wanted }, { u"after"_s, m_seen } }, [this](const CommandSink::Answer& answer) {
+        if (!answer) {
+            m_seen = {};
+            m_next.start(2000);
+            return;
         }
-        if (std::exchange(m_refreshesAgain, false))
-            refresh(true);
+        adopt(answer->value("agents"_L1).toObject());
+        read();
     });
 }
 
-void AgentLauncherModel::adoptAgents(QVariantList agents)
+void AgentLauncherModel::adopt(const QJsonObject& shown)
 {
-    if (agents == m_agents)
+    if (shown.isEmpty())
         return;
-    const auto before = usageSources(m_agents);
-    const auto after = usageSources(agents);
-    if (before != after) {
-        m_commands.forget(this, "provider.usage"_L1);
-        m_usage.removeIf([&](const auto& entry) {
-            return !after.contains(entry.key()) || after.value(entry.key()) != before.value(entry.key());
-        });
-        m_usageRead = false;
-    }
-    m_agents = std::move(agents);
-    m_models.removeIf([this](const auto& entry) {
-        const auto info = named(m_agents, u"agent"_s, entry.key());
-        return info == m_agents.cend() || !installed(*info);
-    });
-    emit agentsChanged();
-    emit modelsChanged();
-    if (before != after)
-        emit usageSourcesChanged();
-}
-
-void AgentLauncherModel::loadModels(const QString& agent, bool ask)
-{
-    if (agent.isEmpty() || m_models.contains(agent))
-        return;
-    if (m_loadingModels.contains(agent)) {
-        if (ask)
-            m_asksForModels.insert(agent);
-        return;
-    }
-    if (const auto info = named(m_agents, u"agent"_s, agent); info == m_agents.cend() || !installed(*info))
-        return;
-    m_loadingModels.append(agent);
-    emit modelsChanged();
-    this->ask("provider.agentModels"_L1, { { u"agent"_s, agent }, { u"ask"_s, ask } },
-        [this, agent, ask, asOf = m_changes](const CommandSink::Answer& answer) {
-            m_loadingModels.removeAll(agent);
-            if (answer) {
-                const auto result = answer->value("result"_L1).toObject();
-                if (result["listed"_L1].toBool())
-                    m_models.insert(agent,
-                        QVariantMap { { u"models"_s, result["models"_L1].toArray().toVariantList() },
-                            { u"efforts"_s, result["efforts"_L1].toArray().toVariantList() } });
-                adopt(result["choice"_L1].toObject(), asOf);
+    m_seen = shown["revision"_L1];
+    if (m_choosing == 0)
+        adoptChoice(shown["choice"_L1].toObject());
+    auto agents = shown["agents"_L1].toArray().toVariantList();
+    for (auto& value : agents) {
+        auto agent = value.toMap();
+        // The models that no page shows now do not come along.
+        if (agent.value(u"models"_s).isNull())
+            agent.insert(u"models"_s, info(field(agent, u"agent"_s)).value(u"models"_s));
+        auto accounts = agent.value(u"accounts"_s).toList();
+        for (auto& entry : accounts) {
+            auto account = entry.toMap();
+            auto usage = account.value(u"usage"_s).toMap();
+            auto limits = usage.value(u"limits"_s).toList();
+            for (auto& limit : limits)
+                limit = describedLimit(limit.toMap());
+            if (!limits.isEmpty()) {
+                usage.insert(u"limits"_s, limits);
+                account.insert(u"usage"_s, usage);
             }
-            if (m_asksForModels.remove(agent) && !ask)
-                loadModels(agent, true);
-            emit modelsChanged();
-        });
+            entry = account;
+        }
+        agent.insert(u"accounts"_s, accounts);
+        value = agent;
+    }
+    const bool checking = shown["checksUpdates"_L1].toBool();
+    if (agents == m_agents && checking == m_checkingUpdates)
+        return;
+    m_agents = std::move(agents);
+    m_checkingUpdates = checking;
+    emit agentsChanged();
+}
+
+QVariantMap AgentLauncherModel::info(const QString& agent) const
+{
+    const auto found = named(m_agents, u"agent"_s, agent);
+    return found == m_agents.cend() ? QVariantMap() : found->toMap();
+}
+
+void AgentLauncherModel::askModels(const QString& agent)
+{
+    const auto known = info(agent);
+    if (known.isEmpty() || !known.value(u"models"_s).isNull() || known.value(u"modelsPending"_s).toBool())
+        return;
+    const QJsonObject wanted { { u"models"_s, QJsonArray { agent } }, { u"asked"_s, true } };
+    ask("agents.read"_L1, { { u"look"_s, wanted } }, [](const CommandSink::Answer&) {});
+}
+
+void AgentLauncherModel::checkUpdates()
+{
+    ask("agents.read"_L1, { { u"look"_s, QJsonObject { { u"updates"_s, true }, { u"asked"_s, true } } } }, [](const CommandSink::Answer&) {});
+}
+
+void AgentLauncherModel::setUp(const QString& agent, const QString& kind)
+{
+    ask(kind == "install"_L1 ? "agents.install"_L1 : "agents.update"_L1, { { u"agent"_s, agent } }, [this](const CommandSink::Answer& answer) {
+        if (!answer)
+            m_commands.report(answer.error());
+    });
 }
 
 QVariantMap AgentLauncherModel::plans() const
@@ -170,7 +186,7 @@ QVariantMap AgentLauncherModel::plan(const QVariantMap& info) const
     const auto pick = picked == picks.end() ? QVariantMap() : picked->toMap();
     const auto accounts = info.value(u"accounts"_s).toList();
     const auto account = named(accounts, u"name"_s, field(pick, u"account"_s));
-    const auto offer = m_models.value(agent).toMap();
+    const auto offer = info.value(u"models"_s).toMap();
     const auto models = offer.value(u"models"_s).toList();
     const auto modelId = field(pick, u"model"_s);
     const auto model = named(models, u"id"_s, modelId);
@@ -183,7 +199,7 @@ QVariantMap AgentLauncherModel::plan(const QVariantMap& info) const
     const bool fast = pick.value(u"fast"_s).toBool();
     const bool chat = info.value(u"chat"_s).toBool() && pick.value(u"chat"_s, true).toBool();
     QVariant start;
-    if (installed(info)) {
+    if (info.value(u"installed"_s).toBool()) {
         QVariantMap starting { { u"agent"_s, agent }, { u"account"_s, nullable(field(pick, u"account"_s)) }, { u"model"_s, modelId },
             { u"effort"_s, effortId }, { u"context"_s, contextId }, { u"permissions"_s, permissions }, { u"fast"_s, fast } };
         if (info.value(u"chat"_s).toBool())
@@ -200,20 +216,16 @@ QVariantMap AgentLauncherModel::plan(const QVariantMap& info) const
         { u"chat"_s, chat }, { u"start"_s, start } };
 }
 
-QVariantList AgentLauncherModel::efforts(const QVariantMap& offer, const QString& modelId)
+QStringList AgentLauncherModel::efforts(const QVariantMap& offer, const QString& modelId)
 {
     const auto models = offer.value(u"models"_s).toList();
-    auto efforts = offer.value(u"efforts"_s).toList();
-    if (const auto model = named(models, u"id"_s, modelId); model != models.end()) {
-        const auto allowed = model->toMap().value(u"efforts"_s).toStringList();
-        efforts.removeIf([&allowed](const QVariant& effort) { return !allowed.contains(field(effort, u"id"_s)); });
-    }
-    return efforts;
+    const auto model = named(models, u"id"_s, modelId);
+    return (model == models.end() ? offer : model->toMap()).value(u"efforts"_s).toStringList();
 }
 
 bool AgentLauncherModel::addingAccount() const
 {
-    return m_commands.asks(this, "provider.addAccount"_L1);
+    return m_commands.asks(this, "agents.addAccount"_L1);
 }
 
 void AgentLauncherModel::addAccount(const QString& agent, const QString& name)
@@ -221,27 +233,13 @@ void AgentLauncherModel::addAccount(const QString& agent, const QString& name)
     if (addingAccount() || name.trimmed().isEmpty())
         return;
     m_accountError.clear();
-    ask("provider.addAccount"_L1, { { u"agent"_s, agent }, { u"name"_s, name.trimmed() } },
-        [this, agent](const CommandSink::Answer& answer) {
-            if (answer) {
-                const auto account = answer->value("result"_L1).toObject().toVariantMap();
-                for (auto& value : m_agents) {
-                    if (field(value, u"agent"_s) != agent)
-                        continue;
-                    auto info = value.toMap();
-                    info.insert(u"accounts"_s, info.value(u"accounts"_s).toList() << account);
-                    value = info;
-                    emit agentsChanged();
-                }
-                const auto name = field(account, u"name"_s);
-                choose(u"account"_s, agent, name);
-                emit accountAdded(agent, name);
-                refresh(true);
-            } else {
-                m_accountError = answer.error().message;
-            }
-            emit accountErrorChanged();
-        });
+    ask("agents.addAccount"_L1, { { u"agent"_s, agent }, { u"name"_s, name.trimmed() } }, [this](const CommandSink::Answer& answer) {
+        if (answer)
+            emit accountAdded();
+        else
+            m_accountError = answer.error().message;
+        emit accountErrorChanged();
+    });
     emit accountErrorChanged();
 }
 
@@ -254,10 +252,10 @@ void AgentLauncherModel::chooseAgent(const QString& agent)
 
 void AgentLauncherModel::choose(const QString& kind, const QString& agent, const QVariant& value)
 {
-    const auto info = named(m_agents, u"agent"_s, agent);
-    if (info == m_agents.cend())
+    const auto known = info(agent);
+    if (known.isEmpty())
         return;
-    const auto shown = plan(info->toMap());
+    const auto shown = plan(known);
     QVariantMap pick { { u"agent"_s, agent }, { u"account"_s, nullable(field(shown.value(u"account"_s), u"name"_s)) },
         { u"model"_s, nullable(field(shown, u"modelId"_s)) }, { u"effort"_s, nullable(field(shown, u"effortId"_s)) },
         { u"context"_s, nullable(field(shown, u"contextId"_s)) }, { u"permissions"_s, shown.value(u"permissions"_s) },
@@ -276,17 +274,17 @@ void AgentLauncherModel::choose(const QString& kind, const QString& agent, const
 
 void AgentLauncherModel::change(const QJsonObject& change)
 {
-    ++m_changes;
-    ask("provider.choose"_L1, { { u"change"_s, change } }, [this, asOf = m_changes](const CommandSink::Answer& answer) {
-        if (answer)
-            adopt(answer->value("result"_L1).toObject(), asOf);
+    ++m_choosing;
+    ask("agents.choose"_L1, { { u"change"_s, change } }, [this](const CommandSink::Answer& answer) {
+        if (--m_choosing == 0 && answer)
+            adoptChoice(answer->value("choice"_L1).toObject());
     });
 }
 
-void AgentLauncherModel::adopt(const QJsonObject& choice, int asOf)
+void AgentLauncherModel::adoptChoice(const QJsonObject& choice)
 {
     auto chosen = choice.toVariantMap();
-    if (asOf != m_changes || chosen == m_choice)
+    if (chosen == m_choice)
         return;
     m_choice = std::move(chosen);
     emit choiceChanged();
@@ -334,12 +332,5 @@ void AgentLauncherModel::reset()
         other->deleteLater();
     m_places.clear();
     closeFolders();
-    m_updates.clear();
-    m_updatesChecked = false;
-    m_serverTasks.clear();
-    m_localTaskErrors.clear();
-    m_tasksRevision = -1;
-    rebuildTasks();
-    emit updatesChanged();
 }
 }

@@ -9,7 +9,7 @@ QtObject {
     required property string agent
     readonly property var info: launcher.agents.find(entry => entry.agent === agent) ?? null
     readonly property var plan: info ? launcher.plans[agent] ?? null : null
-    readonly property var modelSet: info ? launcher.models[agent] : undefined
+    readonly property var modelSet: info?.models ?? null
     readonly property bool installed: info?.installed ?? false
     readonly property string label: info ? Models.Agents.label(agent) : ""
 
@@ -20,13 +20,13 @@ QtObject {
         : Identity.kindTint(agent)
     readonly property var usage: account ? usageOf(account) : null
 
-    readonly property bool loadingModels: info !== null && launcher.loadingModels.includes(agent)
+    readonly property bool loadingModels: info?.modelsPending === true
     readonly property bool listsModels: !modelSet || modelSet.models.length > 0
     readonly property string modelId: plan?.modelId ?? ""
     readonly property string modelTitle: plan?.model?.label ?? modelId
     readonly property var modelRows: AgentOptions.modelRows(modelSet, modelId, loadingModels, label)
     readonly property var efforts: plan?.efforts ?? []
-    readonly property int effortLevel: efforts.findIndex(entry => entry.id === plan.effortId)
+    readonly property int effortLevel: efforts.indexOf(plan?.effortId ?? "")
     readonly property string effortLabel: effortLevel >= 0 ? Models.Agents.effort(plan.effortId) : ""
     readonly property string contextLabel: plan?.contexts.find(entry => entry.id === plan.contextId)?.label ?? ""
     readonly property bool offersFast: info?.fast === true
@@ -43,10 +43,6 @@ QtObject {
         launcher.choose(kind, agent, value)
     }
     function usageOf(entry: var): var {
-        const usage = launcher.usage[agent + "/" + entry.name]
-        return usage ? launcher.headline(usage, modelId) ?? null : null
-    }
-    function loadsUsage(entry: var): bool {
-        return !!entry?.identity && info.reportsUsage === true && launcher.loadingUsage && !launcher.usage[agent + "/" + entry.name]
+        return entry.usage ? launcher.headline(entry.usage, modelId) ?? null : null
     }
 }

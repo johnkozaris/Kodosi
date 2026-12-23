@@ -182,7 +182,6 @@ public final class NewSession: Identifiable {
         } catch {
             guard launch == attempt else { return nil }
             failure = error.localizedDescription
-            await launcher.refresh(force: true)
             return nil
         }
     }

@@ -16,7 +16,6 @@ import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
 import com.kodosi.mobile.sessions.AgentInfo
 import com.kodosi.mobile.sessions.AgentTask
-import com.kodosi.mobile.sessions.AgentUpdateInfo
 import com.kodosi.mobile.sessions.Launcher
 import com.kodosi.mobile.sessions.LauncherState
 import com.kodosi.mobile.sessions.StatusForm
@@ -40,7 +39,7 @@ import com.kodosi.mobile.ui.StatusSign
 @Composable
 internal fun ComputerAgents(model: AppModel, launcher: Launcher, launched: LauncherState, terminal: (String) -> Unit) {
     val colors = KodosiTheme.colors
-    val tasks = launched.tasks
+    val updatable = launched.allAgents.filter { it.takesUpdate }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SpacedRow(8.dp, Modifier.fillMaxWidth().padding(start = 4.dp)) {
             Text(
@@ -53,37 +52,35 @@ internal fun ComputerAgents(model: AppModel, launcher: Launcher, launched: Launc
                 Busy(R.string.checking_wake)
             } else {
                 KodosiTextButton(stringResource(R.string.check_for_updates)) {
-                    model.act { launcher.checkUpdates(force = true) }
+                    model.act { launcher.checkUpdates() }
                 }
             }
-            if (launched.updatableAgents.size > 1) {
+            if (updatable.size > 1) {
                 KodosiButton(
                     stringResource(R.string.update_all),
-                    { model.act { launcher.updateAllAgents() } },
+                    { updatable.forEach { model.act { launcher.setUp(it.agent, AgentTask.Kind.UPDATE) } } },
                     kind = ButtonKind.PRIMARY,
                     size = ButtonSize.SMALL
                 )
             }
         }
         ListGroup {
-            launched.allAgents.sortedByDescending { it.installed || tasks[it.agent]?.running == true }.forEach { info ->
-                AgentRow(info, launched.updates?.get(info.agent), tasks[info.agent]) { kind ->
-                    model.act { launcher.startTask(info.agent, kind) }
-                }
+            launched.allAgents.sortedByDescending { it.installed || it.setsUp }.forEach { info ->
+                AgentRow(info) { kind -> model.act { launcher.setUp(info.agent, kind) } }
             }
         }
-        launched.allAgents.mapNotNull { tasks[it.agent] }.forEach { task ->
-            val message = task.message?.takeIf { task.failed && it.isNotBlank() } ?: return@forEach
-            val command = task.command
-            ErrorNote(message, Modifier.fillMaxWidth()) {
+        launched.allAgents.forEach { info ->
+            val task = info.task ?: return@forEach
+            val failure = task.failure ?: return@forEach
+            ErrorNote(failure.message, Modifier.fillMaxWidth()) {
                 KodosiButton(
-                    stringResource(if (command == null) R.string.try_again else R.string.run_in_session),
+                    stringResource(if (failure.command == null) R.string.try_again else R.string.run_in_session),
                     {
                         model.act {
-                            if (command == null) {
-                                launcher.startTask(task.agent, task.kind)
+                            if (failure.command == null) {
+                                launcher.setUp(info.agent, task.kind)
                             } else {
-                                launcher.run(command)?.let(terminal)
+                                launcher.run(failure.command)?.let(terminal)
                             }
                         }
                     },
@@ -96,33 +93,26 @@ internal fun ComputerAgents(model: AppModel, launcher: Launcher, launched: Launc
 }
 
 @Composable
-private fun AgentRow(agent: AgentInfo, update: AgentUpdateInfo?, task: AgentTask?, start: (AgentTask.Kind) -> Unit) {
+private fun AgentRow(agent: AgentInfo, setUp: (AgentTask.Kind) -> Unit) {
     val colors = KodosiTheme.colors
-    val running = task?.running == true
-    val from = update?.installedVersion?.takeIf { it.isNotBlank() }
-    val to = update?.latestVersion?.takeIf { it.isNotBlank() }
-    val current = update?.updateAvailable == false && from != null && to != null
-    val versions = if (from != null && to != null && from != to && (running || update.updateAvailable)) {
-        "$from \u2192 $to"
-    } else {
-        from
-    }
+    val update = agent.update
+    val current = update?.updateAvailable == false && update.installedVersion != null && update.latestVersion != null
     val subtitle = when {
-        running -> versions.takeIf { task.kind == AgentTask.Kind.UPDATE }
-        agent.installed -> versions
-        else -> stringResource(R.string.not_installed)
+        !agent.installed -> if (agent.setsUp) null else stringResource(R.string.not_installed)
+        update?.updateAvailable == true -> "${update.installedVersion} \u2192 ${update.latestVersion}"
+        else -> update?.installedVersion
     }
     ListLine(
         agentLabel(agent.kind),
         subtitle = subtitle,
         monoSubtitle = agent.installed && subtitle != null,
-        titleColor = if (agent.installed || running) colors.ink else colors.inkMuted,
+        titleColor = if (agent.installed || agent.setsUp) colors.ink else colors.inkMuted,
         leading = {
             AgentMark(
                 agent.kind,
                 28.dp,
                 activity = when {
-                    running -> MarkActivity.WORKING
+                    agent.setsUp -> MarkActivity.WORKING
                     agent.installed -> MarkActivity.AWAKE
                     else -> MarkActivity.ASLEEP
                 }
@@ -130,18 +120,18 @@ private fun AgentRow(agent: AgentInfo, update: AgentUpdateInfo?, task: AgentTask
         }
     ) {
         when {
-            running -> Busy(
-                if (task.kind == AgentTask.Kind.INSTALL) R.string.installing else R.string.updating
+            agent.setsUp -> Busy(
+                if (agent.task?.kind == AgentTask.Kind.INSTALL) R.string.installing else R.string.updating
             )
 
-            !agent.installed -> TaskKey(R.string.install) { start(AgentTask.Kind.INSTALL) }
-
-            update?.canUpdate == true && !current -> TaskKey(R.string.update) { start(AgentTask.Kind.UPDATE) }
+            !agent.installed -> TaskKey(R.string.install) { setUp(AgentTask.Kind.INSTALL) }
 
             current -> {
                 val words = stringResource(R.string.up_to_date)
                 StatusSign(StatusForm.DONE, 14.dp, Modifier.semantics { contentDescription = words })
             }
+
+            update?.canUpdate == true -> TaskKey(R.string.update) { setUp(AgentTask.Kind.UPDATE) }
         }
     }
 }

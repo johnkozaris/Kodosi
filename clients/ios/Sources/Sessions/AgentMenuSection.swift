@@ -22,7 +22,7 @@ struct AgentMenuSection: View {
         live.model ? controls.models?.models ?? [] : []
     }
 
-    private var effortLevels: [AgentOption] {
+    private var effortLevels: [AgentEffort] {
         live.effort ? controls.efforts : []
     }
 
@@ -39,11 +39,11 @@ struct AgentMenuSection: View {
         let pending = controls.pending
         if live.model, controls.models == nil, let launcher = controls.launcher {
             Button {
-                Task { await controls.loadModels(ask: true) }
+                Task { await launcher.askModels(agent.rawValue) }
             } label: {
                 Label("Load models", icon: .agent)
             }
-            .disabled(launcher.loadingModels.contains(agent.rawValue))
+            .disabled(controls.loadsModels)
             .accessibilityIdentifier("terminal.menu.models")
         }
         if !modelChoices.isEmpty {
@@ -119,8 +119,7 @@ private struct AgentModelsLoader: ViewModifier {
     func body(content: Content) -> some View {
         content.task(id: session.program) {
             guard session.canControl, let launcher = model.launcher(of: session) else { return }
-            await launcher.refresh()
-            await launcher.loadModels(session.agent.rawValue)
+            await launcher.look(models: session.agent.rawValue)
         }
     }
 }

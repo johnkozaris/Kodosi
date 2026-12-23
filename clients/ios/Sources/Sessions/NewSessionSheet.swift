@@ -114,7 +114,7 @@ struct NewSessionSheet: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 programs(launcher, chosen: agent)
-                    .animation(theme.motion.spring, value: launcher.catalog)
+                    .animation(theme.motion.spring, value: launcher.agents)
                 ListGroup {
                     if let computer = launcher.computer { computerRow(computer) }
                     folderRow(launcher)
@@ -144,21 +144,8 @@ struct NewSessionSheet: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom) { startBar(agent) }
-        .task(id: launcher.computer) { await load(launcher) }
-        .task(id: agent?.reportsUsage == true ? launcher.usageSourceID : nil) {
-            if agent?.reportsUsage == true { await launcher.refreshUsage() }
-        }
-        .task(id: "\(launcher.computer ?? "")|\(agent?.agent ?? "")") {
-            if let agent {
-                await launcher.loadModels(agent.agent)
-            }
-        }
-    }
-
-    private func load(_ launcher: LauncherState, again: Bool = false) async {
-        async let agents: Void = launcher.refresh(force: again)
-        _ = try? await launcher.folders()
-        await agents
+        .task(id: launcher.computer) { _ = try? await launcher.folders() }
+        .task(id: "\(launcher.computer ?? "")|\(agent?.agent ?? "")") { await launcher.look(models: agent?.agent, plan: agent?.agent) }
     }
 
     private func programs(_ launcher: LauncherState, chosen: AgentInfo?) -> some View {
@@ -174,18 +161,15 @@ struct NewSessionSheet: View {
                     }
                     .transition(AnyTransition.pop)
                 }
-                if launcher.catalog == nil, launcher.failure == nil {
+                if launcher.agents == nil, launcher.failure == nil {
                     ForEach(0 ..< 2, id: \.self) { _ in
                         SkeletonBlock(width: 112, height: 38, radius: 19)
                     }
                 }
             }
-            if launcher.catalog == nil, let failure = launcher.failure {
+            if launcher.agents == nil, let failure = launcher.failure {
                 ErrorNote(message: failure)
-                Button("Try again") { Task { await load(launcher, again: true) } }
-                    .buttonStyle(.kodosi(.secondary, size: .small))
-                    .accessibilityIdentifier("terminals.new.retry")
-            } else if draft.chatOnly, launcher.catalog != nil, programs.isEmpty {
+            } else if draft.chatOnly, launcher.agents != nil, programs.isEmpty {
                 ErrorNote(message: String(localized: "No agents on this computer support Chat."))
             }
         }
@@ -339,13 +323,13 @@ private struct AgentRows: View {
         }
         return ChoiceRow(
             title: String(localized: "Model"), value: label(plan.pick?.model),
-            loading: plan.models == nil && launcher.loadingModels.contains(agent.agent),
+            loading: agent.modelsPending,
             values: ids, selection: plan.pick?.model, label: label,
             choose: { model in draft.choose { $0.model = model } },
             actions: plan.models == nil ? [ChoiceAction(
                 id: "terminals.new.models", title: String(localized: "Load models"),
-                disabled: launcher.loadingModels.contains(agent.agent),
-            ) { Task { await launcher.loadModels(agent.agent, ask: true) } }] : [],
+                disabled: agent.modelsPending,
+            ) { Task { await launcher.askModels(agent.agent) } }] : [],
             leading: { IconTile(symbol: .agent, tint: agent.kind.tint, size: 28) },
         )
         .accessibilityIdentifier("terminals.new.model")

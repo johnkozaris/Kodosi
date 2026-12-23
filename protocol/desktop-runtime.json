@@ -34,6 +34,11 @@
   },
   "commands": {
     "by type": {
+      "agents.addAccount": {"agent":"Agent","name":"string","requestId":"string"},
+      "agents.choose": {"change":"AgentChoiceChange","requestId":"string"},
+      "agents.install": {"agent":"Agent","requestId":"string"},
+      "agents.read": {"after?":"u64 | null","look?":"AgentsLook","requestId":"string"},
+      "agents.update": {"agent":"Agent","requestId":"string"},
       "app.lifecycle": {"requestId":"string","state":"'foreground' | 'background'"},
       "app.look": {"look":"TerminalLook","requestId":"string"},
       "app.network": {"requestId":"string"},
@@ -179,12 +184,6 @@
       "project.seen": {"looking":"boolean","position":"u64","projectId":"string","requestId":"string"},
       "project.show": {"projectId":"string","requestId":"string"},
       "project.unread": {"projectId":"string","requestId":"string","unread":"boolean"},
-      "provider.addAccount": {"agent":"Agent","name":"string","requestId":"string"},
-      "provider.agentModels": {"agent":"Agent","ask?":"boolean","requestId":"string"},
-      "provider.agentTasks": {"after?":"u64 | null","requestId":"string"},
-      "provider.agentUpdates": {"force?":"boolean","requestId":"string"},
-      "provider.agents": {"requestId":"string"},
-      "provider.choose": {"change":"AgentChoiceChange","requestId":"string"},
       "provider.discoverConversations": {
         "cursor?": "string | null",
         "limit?": "usize | null",
@@ -194,7 +193,6 @@
         "workingDirectory?": "string | null"
       },
       "provider.inspect": {"provider":"Provider","requestId":"string","workingDirectory?":"string | null"},
-      "provider.installAgent": {"agent":"Agent","requestId":"string"},
       "provider.readConversation": {
         "beforeByte?": "u64 | null",
         "limit?": "usize | null",
@@ -204,8 +202,6 @@
         "requestId": "string",
         "workingDirectory": "string"
       },
-      "provider.updateAgent": {"agent":"Agent","requestId":"string"},
-      "provider.usage": {"requestId":"string"},
       "push.register": {"environment?":"PushEnvironment | null","platform":"PushPlatform","requestId":"string","token":"string"},
       "push.unregister": {"requestId":"string"},
       "repositories.list": {"projectId?":"string | null","requestId":"string"},
@@ -367,6 +363,8 @@
       "command.error": {"cause?":"ErrorCause | null","message":"string","operation":"string","requestId":"string"},
       "command.result": {
         "by operation": {
+          "agents.choose": {"choice":"AgentChoice"},
+          "agents.read": {"agents":"AgentsShown | null"},
           "browser.copy": {"sites":"u64"},
           "browser.forget": {"sites":"u64"},
           "browser.status": {
@@ -406,18 +404,9 @@
           "power.tested": {"wake":"WakeDetails"},
           "project.act": {"content?":"Snapshot | null","issues?":"[Issue] | null","itemId?":"string | null"},
           "project.open": {"members":"[ProjectMemberEntry]","project":"ProjectEntry"},
-          "provider.addAccount": {"result":"AgentAccount"},
-          "provider.agentModels": {"result":"AgentModelsReply"},
-          "provider.agentTasks": {"result":"AgentTasksReply"},
-          "provider.agentUpdates": {"result":"AgentUpdatesReply"},
-          "provider.agents": {"result":"AgentCatalog"},
-          "provider.choose": {"result":"AgentChoice"},
           "provider.discoverConversations": {"result":"ConversationListPage"},
           "provider.inspect": {"result":"ProviderInfo"},
-          "provider.installAgent": {"result":"AgentTasksReply"},
           "provider.readConversation": {"result":"ConversationPage"},
-          "provider.updateAgent": {"result":"AgentTasksReply"},
-          "provider.usage": {"result":"AgentUsageReply"},
           "repositories.list": {"repositories":"RepositoryList"},
           "screen.allow": {"access?":"ScreenAccess | null","allowed":"boolean","available":"boolean"},
           "screen.status": {"access?":"ScreenAccess | null","allowed":"boolean","available":"boolean"},
@@ -500,10 +489,18 @@
   "everyCommand": {"accountEpoch":"u64","accountUserId":"string | null","computer?":"string | null"},
   "everyEvent": {"accountEpoch":"u64","accountUserId":"string | null"},
   "ffiAbiVersion": 19,
-  "protocolVersion": 162,
+  "protocolVersion": 163,
   "terminal": {"rawInputMaxBytes":1048576},
   "types": {
     "AccountDeletion": {"page?":"string | null"},
+    "AccountInfo": {
+      "command": "string",
+      "folder": "string | null",
+      "identity": "string | null",
+      "name": "string",
+      "usage": "PlanUsage | null",
+      "usagePending": "boolean"
+    },
     "AccountState": {
       "code?": "string | null",
       "credentialFolder?": "string | null",
@@ -519,7 +516,6 @@
       "step": "AccountStep"
     },
     "AccountStep": "'restoring' | 'signedOut' | 'opening' | 'browser' | 'finishing' | 'choosing' | 'asking' | 'showingCode' | 'joining' | 'recovering' | 'startingFresh' | 'waiting' | 'ready'",
-    "AccountUsage": {"account":"string","agent":"Agent","limits":"[UsageLimit]","readAtMs":"u64"},
     "Action": {
       "by type": {
         "addRepository": {"provider?":"string | null","url":"string"},
@@ -551,7 +547,6 @@
     },
     "Agent": "'claude' | 'codex' | 'copilot' | 'cursor' | 'opencode' | 'antigravity'",
     "AgentAccount": {"command":"string","folder":"string | null","identity":"string | null","name":"string"},
-    "AgentCatalog": {"agents":"[AgentInfo]","choice":"AgentChoice","kodosi":"string | null"},
     "AgentChoice": {"agent":"Agent | null","picks":"[AgentPick]"},
     "AgentChoiceChange": {
       "by type": {
@@ -571,7 +566,7 @@
       }
     },
     "AgentInfo": {
-      "accounts": "[AgentAccount]",
+      "accounts": "[AccountInfo]",
       "addsAccounts": "boolean",
       "agent": "Agent",
       "chat": "boolean",
@@ -581,11 +576,15 @@
       "fast": "boolean",
       "install": "string",
       "installed": "boolean",
+      "models": "AgentModels | null",
+      "modelsPending": "boolean",
       "outputs": "[Output]",
       "ownChat": "boolean",
       "permissions": "[Permissions]",
       "program": "string",
-      "reportsUsage": "boolean"
+      "reportsUsage": "boolean",
+      "task": "AgentTask | null",
+      "update": "AgentUpdate | null"
     },
     "AgentLive": {
       "context": "boolean",
@@ -595,9 +594,8 @@
       "model": "boolean",
       "permissions": "[Permissions]"
     },
-    "AgentModel": {"argument":"string","contexts":"[ModelContext]","efforts":"[string]","id":"string","label":"string"},
-    "AgentModelsReply": {"choice":"AgentChoice","efforts":"[AgentOption]","listed":"boolean","models":"[AgentModel]"},
-    "AgentOption": {"argument":"string","id":"string"},
+    "AgentModel": {"contexts":"[ModelContext]","efforts":"[string]","id":"string","label":"string"},
+    "AgentModels": {"efforts":"[string]","models":"[AgentModel]"},
     "AgentPick": {
       "account": "string | null",
       "agent": "Agent",
@@ -639,24 +637,23 @@
       "output?": "Output | null",
       "permissions?": "Permissions | null"
     },
-    "AgentTask": {
-      "agent": "Agent",
-      "command?": "string | null",
-      "kind": "AgentTaskKind",
-      "message?": "string | null",
-      "status": "'running' | 'done' | 'failed'"
-    },
+    "AgentTask": {"failure":"AgentTaskFailure | null","kind":"AgentTaskKind"},
+    "AgentTaskFailure": {"command":"string | null","message":"string"},
     "AgentTaskKind": "'install' | 'update'",
-    "AgentTasksReply": {"revision":"u64","tasks":"[AgentTask]"},
-    "AgentUpdateInfo": {
-      "agent": "Agent",
+    "AgentUpdate": {
       "canUpdate": "boolean",
-      "installedVersion?": "string | null",
-      "latestVersion?": "string | null",
+      "installedVersion": "string | null",
+      "latestVersion": "string | null",
       "updateAvailable": "boolean"
     },
-    "AgentUpdatesReply": {"agents":"[AgentUpdateInfo]"},
-    "AgentUsageReply": {"accounts":"[AccountUsage]"},
+    "AgentsLook": {"asked":"boolean","models":"[Agent]","plans":"[Agent]","updates":"boolean","usage":"boolean"},
+    "AgentsShown": {
+      "agents": "[AgentInfo]",
+      "checksUpdates": "boolean",
+      "choice": "AgentChoice",
+      "findsKodosi": "boolean",
+      "revision": "u64"
+    },
     "ApprovalOutcome": "'allowed' | 'refused' | 'expired'",
     "AskAlways": {"by kind":{"mode":{"mode":"ChatMode","session":"boolean"},"rule":{"session":"boolean","text":"string"}}},
     "AskBody": {
@@ -1071,7 +1068,7 @@
         "tool": {
           "action": "DosiAction",
           "output": "string | null",
-          "status": "'running' | 'done' | 'failed'",
+          "status": "DosiToolStatus",
           "target": "DosiTarget | null",
           "text": "string | null",
           "words?": "DosiWords | null"
@@ -1113,6 +1110,7 @@
     "DosiTarget": {"canvas?":"CanvasTarget | null","kind":"DosiTargetKind","value":"string"},
     "DosiTargetKind": "'terminal' | 'terminals' | 'project' | 'projects' | 'agent' | 'file' | 'url' | 'query' | 'command' | 'tool'",
     "DosiTone": "'stopped' | 'failed' | 'signIn' | 'fresh' | 'unsent'",
+    "DosiToolStatus": "'running' | 'done' | 'failed'",
     "DosiVoice": "'local' | 'soniox'",
     "DosiWords": {"said":"string","step":"string"},
     "DraftPlace": {
@@ -1208,6 +1206,7 @@
     "PicturePart": {"data":"string","name":"string","offset":"u64","small?":"boolean","total":"u64"},
     "PlaceKind": "'remote' | 'container' | 'vm'",
     "PlanChoice": "'go' | 'ask' | 'edits' | 'auto' | 'alone' | 'helpers' | 'leave'",
+    "PlanUsage": {"limits":"[UsageLimit]","readAtMs":"u64"},
     "PowerBusy": "'waking' | 'testing'",
     "Presence": "'away' | 'idle' | 'here' | 'kodosi'",
     "ProgramState": "'idle' | 'working' | 'done' | 'blocked' | 'error'",

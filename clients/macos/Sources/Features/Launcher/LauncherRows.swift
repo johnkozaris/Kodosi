@@ -51,7 +51,7 @@ extension PickerRow {
             return PickerRow(
                 id: account.name, title: title, subtitle: account.identity ?? String(localized: "Signs in when it starts"),
                 icon: .account(initial: String(title.prefix(1)), key: account.signIn, signedIn: account.identity != nil, tint: info.kind.tint(account: place)),
-                usage: plan?.usage(of: account), loadsUsage: plan?.loadsUsage(of: account) == true,
+                usage: plan?.usage(of: account), loadsUsage: plan != nil && account.usagePending,
                 current: account.name == plan?.account?.name ?? current,
             ) { pick(account.name) }
         }

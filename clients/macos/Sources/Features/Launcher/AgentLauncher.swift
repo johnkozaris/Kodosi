@@ -97,7 +97,7 @@ struct AgentLauncher: View {
     }
 
     private var tabItems: [AgentTabs.Item] {
-        let agents = launcher.catalog?.agents ?? []
+        let agents = launcher.agents ?? []
         let shown = agents.filter { $0.installed || showsAll || $0.agent == choice.agent }
         return shown.map { AgentTabs.Item(id: $0.agent, kind: $0.kind, installed: $0.installed) }
             + [AgentTabs.Item(id: "shell", kind: .shell, installed: true)]
@@ -118,11 +118,7 @@ struct AgentLauncher: View {
         .animation(theme.motion.fade, value: computer == nil)
         .animation(theme.motion.fade, value: new.failure)
         .task(id: available ? computer ?? "" : nil) {
-            guard available else { return }
-            let launcher = launcher
-            await launcher.refresh()
-            guard !Task.isCancelled else { return }
-            _ = try? await launcher.folders()
+            if available { _ = try? await launcher.folders() }
         }
         .onChange(of: subject) { closeMenu() }
         .onChange(of: focus, initial: true) { new.settle() }
@@ -135,13 +131,8 @@ struct AgentLauncher: View {
                 try? await deps.projects.loadDetail(project)
             }
         }
-        .task(id: available ? launcher.usageSourceID : nil) {
-            if available { await launcher.refreshUsage() }
-        }
         .task(id: subject) {
-            if available, let agent = choice.agent {
-                await launcher.loadModels(agent)
-            }
+            if available { await launcher.look(models: choice.agent, plan: choice.agent) }
         }
     }
 
@@ -195,7 +186,7 @@ struct AgentLauncher: View {
         HStack(alignment: .bottom, spacing: 8) {
             AgentTabs(
                 items: tabItems, selection: choice.agent ?? "shell",
-                hidden: (launcher.catalog?.agents ?? []).count { !$0.installed && $0.agent != choice.agent },
+                hidden: (launcher.agents ?? []).count { !$0.installed && $0.agent != choice.agent },
                 showsAll: $showsAll,
             ) { id in
                 choose { new.choose(.tab(id == "shell" ? nil : id)) }
@@ -473,7 +464,7 @@ struct AgentLauncher: View {
     private func toggle(_ kind: Menu) {
         guard menu != kind else { return closeMenu() }
         if kind == .account {
-            Task { await launcher.refreshUsage() }
+            launcher.lookAgain()
         } else if kind == .project {
             Task { await deps.projects.prefetchDetails() }
         }
@@ -521,7 +512,7 @@ private extension AgentLauncher {
         let title = singleDefault ? String(localized: "Account") : fallback
         let initial = String((account?.identity ?? title).prefix(1))
         let usage = plan.usage(of: account)
-        let loading = plan.loadsUsage(of: account)
+        let loading = account?.usagePending == true
         let help = [account?.identity, usage?.spoken].compactMap(\.self).joined(separator: "\n")
         return LauncherKey(
             title: title, open: menu == .account, identifier: "launcher.account",
@@ -536,9 +527,9 @@ private extension AgentLauncher {
             toggle(.account)
         }
         .kodosiPopover(isPresented: presented(.account), alignment: .leading) {
-            AccountMenu(info: info, plan: plan, launcher: launcher, close: closeMenu) { name in
-                // Whatever else the person chose while an account was added closed the menu.
-                if menu == .account { change { $0.account = name } }
+            // Adding an account takes a while, and the person can be somewhere else then.
+            AccountMenu(info: info, plan: plan, launcher: launcher, close: { if menu == .account { closeMenu() } }) { name in
+                change { $0.account = name }
             }
         }
     }
@@ -589,7 +580,7 @@ private extension AgentLauncher {
         return LauncherKey(
             title: title,
             value: [title, level.map { plan.efforts[$0].label }, context?.label].compactMap(\.self).joined(separator: ", "),
-            loading: plan.models == nil && launcher.loadingModels.contains(info.agent),
+            loading: info.modelsPending,
             open: menu == .model, identifier: "launcher.model", label: String(localized: "Model and effort"),
         ) {} accessory: {
             if let level {
@@ -608,8 +599,8 @@ private extension AgentLauncher {
             toggle(.model)
         }
         .kodosiPopover(isPresented: presented(.model), alignment: .leading) {
-            ModelPicker(plan, loading: launcher.loadingModels.contains(info.agent), fast: info.fast, identifier: "launcher", close: closeMenu, pick: change)
-                .task { await launcher.loadModels(info.agent, ask: true) }
+            ModelPicker(plan, fast: info.fast, identifier: "launcher", close: closeMenu, pick: change)
+                .task { await launcher.askModels(info.agent) }
         }
     }
 }

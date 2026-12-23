@@ -285,11 +285,6 @@ final class AppDependencies: AppCore {
         sessions.entries.filter { $0.projectId == projectId && $0.status != .closing }
     }
 
-    override func refresh() {
-        Task { await launcher.refresh(force: true) }
-        super.refresh()
-    }
-
     @discardableResult
     func activateSession(_ id: String, inProject projectId: String? = nil, picked: Bool = true) -> Bool {
         deferredSelection = nil

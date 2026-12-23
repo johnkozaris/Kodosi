@@ -7,7 +7,7 @@ use crate::agents::host::{
     Agent, AgentModels, Output, Permissions, UsageLimit,
     accounts::read_text,
     manage::{Current, page},
-    models::{Cli, listed_values, model, options},
+    models::{Cli, levels, listed_values, model},
     server::Process,
     usage::{SESSION_MINUTES, WEEK_MINUTES, limit, moment, scope_name},
 };
@@ -169,7 +169,7 @@ async fn models(cli: &Cli<'_>) -> AgentModels {
             .iter()
             .filter_map(|(id, label)| model(Agent::Claude, id, label, efforts.clone()))
             .collect(),
-        efforts: options(Agent::Claude, &efforts),
+        efforts: levels(Agent::Claude, efforts),
     }
 }
 

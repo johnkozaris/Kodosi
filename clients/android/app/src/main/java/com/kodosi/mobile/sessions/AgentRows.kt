@@ -1,7 +1,6 @@
 package com.kodosi.mobile.sessions
 
 import androidx.annotation.StringRes
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,7 +20,6 @@ import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.ErrorNote
 import com.kodosi.mobile.ui.IconTile
-import com.kodosi.mobile.ui.KodosiTextButton
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.ListLine
@@ -44,9 +42,10 @@ internal class AgentRows(
 ) {
     @Composable
     fun Model(open: (() -> Unit)?) {
-        val models = catalog?.models ?: return
-        if (models.isEmpty() && catalog.listed) return
-        val shown = catalog.label(settings.model) ?: stringResource(R.string.default_value)
+        val models = catalog?.models.orEmpty()
+        if (models.isEmpty() && open == null) return
+        val shown = models.firstOrNull { it.id == settings.model }?.label ?: settings.model
+            ?: stringResource(R.string.default_value)
         val current = listOf(settings.model.orEmpty() to shown).takeIf { models.isEmpty() && waiting != null }
         Pick(
             R.string.model,
@@ -270,12 +269,5 @@ internal fun AgentSettingsSection(model: AppModel, session: RuntimeSession) {
             color = KodosiTheme.colors.inkMuted
         )
     }
-    (work.failure ?: models.failure)?.let {
-        Column(Modifier.padding(horizontal = 16.dp)) {
-            ErrorNote(it)
-            if (readsModels && models.catalog == null) {
-                KodosiTextButton(stringResource(R.string.try_again), onClick = models.retry)
-            }
-        }
-    }
+    work.failure?.let { ErrorNote(it, Modifier.padding(horizontal = 16.dp)) }
 }

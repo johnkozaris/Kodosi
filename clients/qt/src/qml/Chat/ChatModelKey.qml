@@ -15,38 +15,25 @@ ChatFactKey {
     required property bool named
     readonly property string agent: facts.agent || session.program || ""
     readonly property var launcher: actions.launcher
-    readonly property var models: launcher ? launcher.models[agent] || null : null
+    readonly property var models: launcher?.agents.find(entry => entry.agent === agent)?.models ?? null
     readonly property string model: facts.model || ""
     readonly property string modelName: Models.Chats.modelName(model, models || ({}))
     readonly property var levels: models ? Models.Launcher.efforts(models, model) : []
-    readonly property int level: levels.findIndex(option => option.id === facts.effort)
+    readonly property int level: levels.indexOf(facts.effort)
     readonly property string effortWords: level >= 0 ? Models.Agents.effort(facts.effort) : facts.effort || ""
     readonly property string modeWords: (facts.mode || "").length > 0 ? facts.modeLabel || "" : ""
     readonly property real wordsWidth: modeWords.length > 0 ? modeLabel.implicitWidth + mode.spacing : 0
-
-    function loadModels(): void {
-        if (launcher && agent.length > 0 && models === null)
-            launcher.loadModels(agent)
-    }
 
     visible: model.length > 0 || modeWords.length > 0
     opens: model.length > 0 && actions.changesAgent
     Accessible.name: model.length > 0 ? qsTr("Model") : modeWords
     Accessible.description: [modelName, effortWords, modeWords].filter(part => part.length > 0).join(", ")
     tip: open ? "" : barsHover.hovered ? effortWords : modeHover.hovered && !named ? modeWords : opens ? qsTr("Model") : ""
-    Component.onCompleted: {
-        launcher?.refresh(false)
-        loadModels()
-    }
-    onAgentChanged: loadModels()
-    onLauncherChanged: loadModels()
 
-    Connections {
-        function onAgentsChanged() {
-            root.loadModels()
-        }
-
-        target: root.launcher
+    Models.AgentsLook {
+        launcher: root.launcher
+        models: root.agent
+        active: root.visible
     }
 
     marks: [

@@ -8,8 +8,10 @@ use std::{
 use serde_json::{Map, Value};
 
 use super::{
-    Agent, AgentAccount, AgentInfo, AgentModels, AgentPick, AgentSettings, AgentStart, Launcher,
-    Notes, Output, Permissions, QuietHold, accounts, as_shell_word, quote,
+    Agent, AgentAccount, AgentModels, AgentPick, AgentSettings, AgentStart, Launcher, Notes,
+    Output, Permissions, QuietHold,
+    accounts::{self, AgentHere},
+    as_shell_word, quote,
 };
 
 /// A line for the shell of a session, and what goes with it.
@@ -65,8 +67,8 @@ impl AgentStart {
 impl Launcher {
     pub(crate) async fn start_like(self: &Arc<Self>, running: RunningAgent) -> AgentStart {
         let catalog = self.known_catalog(false).await;
-        let info = catalog.info(running.agent);
-        let start = running.start(info.map_or(&[], |info| &info.accounts), &self.home);
+        let here = catalog.get(running.agent);
+        let start = running.start(here.map_or(&[], |here| &here.accounts), &self.home);
         let models = self.known_models(start.agent, start.model.as_deref()).await;
         let saved = self.chosen().choice.pick(start.agent);
         // What the agent has no more gives way to the last choice.
@@ -106,16 +108,15 @@ impl Launcher {
         prompt: Option<&str>,
     ) -> Result<Launch, String> {
         let agent = start.agent;
-        let can_start = |info: &&AgentInfo| {
+        let can_start = |here: &&AgentHere| {
             let account = start.account.as_deref();
-            info.installed && account.is_none_or(|name| info.account_named(name).is_ok())
+            account.is_none_or(|name| here.account_named(name).is_ok())
         };
         let mut catalog = self.known_catalog(false).await;
-        if catalog.info(agent).filter(can_start).is_none() {
+        if catalog.get(agent).filter(can_start).is_none() {
             catalog = self.known_catalog(true).await;
         }
-        let info = catalog.info(agent).filter(|info| info.installed);
-        let info = info.ok_or_else(|| {
+        let here = catalog.get(agent).ok_or_else(|| {
             format!(
                 "{} is not installed. Install it with: {}",
                 agent.label(),
@@ -133,7 +134,7 @@ impl Launcher {
         } else {
             AgentModels::default()
         };
-        let (account, pick) = picked(info, &models, &saved, start)?;
+        let (account, pick) = picked(here, &models, &saved, start)?;
         let in_chat = start.chat.unwrap_or(saved.chat);
         let served = in_chat && agent.runs_in_chat();
         let notes = self.notes();
@@ -153,7 +154,7 @@ impl Launcher {
         self.saved().await;
         Ok(Launch {
             line,
-            opens_in: (info.chat && in_chat).then_some(agent),
+            opens_in: (agent.has_chat() && in_chat).then_some(agent),
             quiet: self.quiet.hold(quiet_settings).await,
             agent: Some((agent, folder)),
         })
@@ -188,9 +189,8 @@ pub(super) fn settle(
         .iter()
         .find(|own| Some(&own.id) == model.as_ref());
 
-    let efforts = models.efforts.iter().map(|own| &own.id);
-    let efforts = efforts.filter(|id| own.is_none_or(|model| model.efforts.contains(id)));
-    let has: Vec<_> = efforts.map(String::as_str).collect();
+    let efforts = own.map_or(&models.efforts, |model| &model.efforts);
+    let has: Vec<_> = efforts.iter().map(String::as_str).collect();
     let effort = choose(effort, &saved.effort, &has, "effort", " here", "Efforts");
 
     let contexts = own.into_iter().flat_map(|model| &model.contexts);
@@ -202,15 +202,15 @@ pub(super) fn settle(
 
 /// What a start picks, each part of which the agent has to have.
 fn picked<'a>(
-    info: &'a AgentInfo,
+    here: &'a AgentHere,
     models: &AgentModels,
     saved: &AgentPick,
     start: &AgentStart,
 ) -> Result<(&'a AgentAccount, AgentPick), String> {
-    let (agent, known) = (info.agent, info.agent.known());
+    let (agent, known) = (here.agent, here.agent.known());
     let account = match &start.account {
-        Some(name) => info.account_named(name)?,
-        None => info
+        Some(name) => here.account_named(name)?,
+        None => here
             .usual_account(saved)
             .ok_or_else(|| format!("{} has no account.", agent.label()))?,
     };
@@ -223,13 +223,18 @@ fn picked<'a>(
         .unwrap_or_else(|| known.permissions_of(saved));
     if known.permissions.start(permissions).is_none() {
         let what = format!("permissions {}", permissions.name());
-        let has: Vec<_> = info.permissions.iter().map(|own| own.name()).collect();
+        let has: Vec<_> = known
+            .permissions
+            .choices()
+            .iter()
+            .map(|own| own.name())
+            .collect();
         return Err(lacks(agent, &what, "Permissions", &has));
     }
     let output = start.output.unwrap_or_else(|| known.output_of(saved));
     if known.output.start(output).is_none() {
         let what = format!("output {}", output.name());
-        let has: Vec<_> = info.outputs.iter().map(|own| own.name()).collect();
+        let has: Vec<_> = known.outputs().iter().map(|own| own.name()).collect();
         return Err(lacks(agent, &what, "Outputs", &has));
     }
     let fast = start.fast.unwrap_or_else(|| known.fast_of(saved));

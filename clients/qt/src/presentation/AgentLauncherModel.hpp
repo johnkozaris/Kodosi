@@ -5,66 +5,69 @@
 #include <QHash>
 #include <QJsonObject>
 #include <QObject>
-#include <QSet>
 #include <QStringList>
+#include <QTimer>
 #include <QVariantList>
 #include <QVariantMap>
 
-#include <functional>
-
 namespace kodosi {
-/// The agents of one computer: which are there, how the next session starts, their plans' usage, their updates and
-/// the folders to start in.
+/// The agents of one computer: which there are, how the next session starts, what they offer and used of their plans,
+/// their installs, and the folders to start in. That computer keeps all of it. The app says what its pages show, and
+/// draws the last answer.
 class AgentLauncherModel final : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString computer MEMBER m_computer CONSTANT FINAL)
     Q_PROPERTY(QVariantList agents MEMBER m_agents NOTIFY agentsChanged FINAL)
-    Q_PROPERTY(QVariantMap models MEMBER m_models NOTIFY modelsChanged FINAL)
-    Q_PROPERTY(QStringList loadingModels MEMBER m_loadingModels NOTIFY modelsChanged FINAL)
+    Q_PROPERTY(bool checkingUpdates MEMBER m_checkingUpdates NOTIFY agentsChanged FINAL)
     Q_PROPERTY(QVariantMap choice MEMBER m_choice NOTIFY choiceChanged FINAL)
     Q_PROPERTY(QVariantMap plans READ plans NOTIFY plansChanged FINAL)
     Q_PROPERTY(QString accountError MEMBER m_accountError NOTIFY accountErrorChanged FINAL)
     Q_PROPERTY(bool addingAccount READ addingAccount NOTIFY accountErrorChanged FINAL)
-    Q_PROPERTY(QVariantMap usage READ usage NOTIFY usageChanged FINAL)
-    Q_PROPERTY(bool usageAvailable READ usageAvailable NOTIFY usageChanged FINAL)
-    Q_PROPERTY(QVariantList usageSections READ usageSections NOTIFY usageChanged FINAL)
-    Q_PROPERTY(QVariant usageNearest READ usageNearest NOTIFY usageChanged FINAL)
-    Q_PROPERTY(bool loadingUsage READ loadingUsage NOTIFY usageChanged FINAL)
+    Q_PROPERTY(bool usageAvailable READ usageAvailable NOTIFY agentsChanged FINAL)
+    Q_PROPERTY(QVariantList usageSections READ usageSections NOTIFY agentsChanged FINAL)
+    Q_PROPERTY(QVariant usageNearest READ usageNearest NOTIFY agentsChanged FINAL)
+    Q_PROPERTY(bool loadingUsage READ loadingUsage NOTIFY agentsChanged FINAL)
     Q_PROPERTY(QVariantMap places MEMBER m_places NOTIFY foldersChanged FINAL)
     Q_PROPERTY(QVariantMap listing MEMBER m_listing NOTIFY foldersChanged FINAL)
     Q_PROPERTY(bool openingFolder MEMBER m_openingFolder NOTIFY foldersChanged FINAL)
     Q_PROPERTY(QString folderError MEMBER m_folderError NOTIFY foldersChanged FINAL)
-    Q_PROPERTY(QVariantMap updates MEMBER m_updates NOTIFY updatesChanged FINAL)
-    Q_PROPERTY(bool updatesChecked MEMBER m_updatesChecked NOTIFY updatesChanged FINAL)
-    Q_PROPERTY(bool checkingUpdates READ checkingUpdates NOTIFY updatesChanged FINAL)
-    Q_PROPERTY(QVariantMap tasks READ tasks NOTIFY tasksChanged FINAL)
-    Q_PROPERTY(QVariantList updatableAgents READ updatableAgents NOTIFY updatesChanged FINAL)
 
 public:
+    /// What a page shows beside which agents there are.
+    struct Look {
+        QString models;
+        QString plan;
+        bool usage = false;
+        bool updates = false;
+    };
+
     explicit AgentLauncherModel(CommandSink& commands, QObject* parent = nullptr, QString computer = {});
 
     Q_INVOKABLE kodosi::AgentLauncherModel* of(const QString& computer);
     [[nodiscard]] QVariantMap plans() const;
     [[nodiscard]] bool addingAccount() const;
-    [[nodiscard]] QVariantMap usage() const { return m_usage; }
     [[nodiscard]] bool usageAvailable() const;
     [[nodiscard]] QVariantList usageSections() const;
     [[nodiscard]] QVariant usageNearest() const;
     [[nodiscard]] bool loadingUsage() const;
-    [[nodiscard]] bool checkingUpdates() const;
-    [[nodiscard]] QVariantMap tasks() const { return m_tasks; }
-    [[nodiscard]] QVariantList updatableAgents() const;
 
-    Q_INVOKABLE void refresh(bool force = false);
-    Q_INVOKABLE void loadModels(const QString& agent, bool ask = false);
-    Q_INVOKABLE [[nodiscard]] static QVariantList efforts(const QVariantMap& offer, const QString& modelId);
+    /// Keeps what this page shows up to date until it is forgotten.
+    void look(const QObject* page, const Look& look);
+    void forget(const QObject* page);
+    /// Asks anew what the pages show, here and on the other computers, so that they read again what is old.
+    void lookAgain();
+    /// Asks an agent for its models that says them only on request, because it can open its own sign-in there.
+    Q_INVOKABLE void askModels(const QString& agent);
+    Q_INVOKABLE void checkUpdates();
+    /// Installs or updates an agent.
+    Q_INVOKABLE void setUp(const QString& agent, const QString& kind);
+    Q_INVOKABLE [[nodiscard]] static QStringList efforts(const QVariantMap& offer, const QString& modelId);
     Q_INVOKABLE void addAccount(const QString& agent, const QString& name);
     Q_INVOKABLE void chooseAgent(const QString& agent);
     Q_INVOKABLE void choose(const QString& kind, const QString& agent, const QVariant& value);
     Q_INVOKABLE void listFolders(const QString& path = {}, bool browse = false);
     Q_INVOKABLE void closeFolders();
 
-    Q_INVOKABLE void refreshUsage();
     Q_INVOKABLE [[nodiscard]] QString accountTitle(const QString& name, const QString& program) const;
     Q_INVOKABLE [[nodiscard]] QVariant headline(const QVariantMap& usage, const QString& model) const;
     Q_INVOKABLE [[nodiscard]] QString resetIn(const QVariantMap& limit, double now) const;
@@ -73,26 +76,15 @@ public:
     [[nodiscard]] static QVariantMap describedLimit(QVariantMap limit);
     [[nodiscard]] static QVariant nearestLimit(const QVariantList& limits, const QString& model);
 
-    Q_INVOKABLE void checkUpdates(bool force = false);
-    Q_INVOKABLE void installAgent(const QString& agent);
-    Q_INVOKABLE void updateAgent(const QString& agent);
-    Q_INVOKABLE void updateAllAgents();
-    Q_INVOKABLE void watchTasks(bool active);
-    void resumeWatching();
     void reset();
 
 signals:
     void agentsChanged();
-    void modelsChanged();
     void choiceChanged();
     void plansChanged();
     void accountErrorChanged();
     void foldersChanged();
-    void usageSourcesChanged();
-    void usageChanged();
-    void updatesChanged();
-    void tasksChanged();
-    void accountAdded(QString agent, QString name);
+    void accountAdded();
 
 private:
     CommandSink& m_commands;
@@ -100,46 +92,29 @@ private:
     QHash<QString, AgentLauncherModel*> m_computers;
 
     QVariantList m_agents;
-    qint64 m_refreshedAt = 0;
-    bool m_refreshesAgain = false;
-    QVariantMap m_models;
-    QStringList m_loadingModels;
-    /// Agents whose provider is asked for its models when the quick answer has none.
-    QSet<QString> m_asksForModels;
+    bool m_checkingUpdates = false;
     QVariantMap m_choice;
-    /// Counts what the person chose here, so that an answer from before it changes nothing.
-    int m_changes = 0;
+    /// The choices that are on their way. What the person chose stands until the computer has them all.
+    int m_choosing = 0;
     QString m_accountError;
+
+    QHash<const QObject*, Look> m_looks;
+    QTimer m_next;
+    /// The revision of the last answer. The next question waits for another one.
+    QJsonValue m_seen;
 
     QVariantMap m_places;
     QVariantMap m_listing;
     bool m_openingFolder = false;
     QString m_folderError;
 
-    QVariantMap m_usage;
-    bool m_usageRead = false;
-
-    QVariantMap m_updates;
-    bool m_updatesChecked = false;
-    bool m_checksUpdatesAgain = false;
-    bool m_checksUpdatesForce = false;
-    QVariantMap m_serverTasks;
-    QVariantMap m_localTaskErrors;
-    QVariantMap m_tasks;
-    qint64 m_tasksRevision = -1;
-    bool m_watchingTasks = false;
-
     /// Asks the computer of this launcher.
     QString ask(QLatin1StringView type, QJsonObject fields, CommandSink::Answered answered);
-    void adoptAgents(QVariantList agents);
+    void read();
+    void adopt(const QJsonObject& shown);
+    void adoptChoice(const QJsonObject& choice);
+    [[nodiscard]] QVariantMap info(const QString& agent) const;
     [[nodiscard]] QVariantMap plan(const QVariantMap& info) const;
     void change(const QJsonObject& change);
-    void adopt(const QJsonObject& choice, int asOf);
-
-    void start(const QString& kind, QLatin1StringView type, const QString& agent);
-    /// Whether an agent finished.
-    bool adoptTasks(const QJsonObject& answer, qint64 requestedAt);
-    void rebuildTasks();
-    void pollTasks(bool initial);
 };
 }

@@ -277,15 +277,11 @@ impl Runtime {
                 Err(error) => error,
             },
             Command::CreateSession { .. }
-            | Command::InspectAgents { .. }
-            | Command::InspectAgentModels { .. }
-            | Command::InspectUsage { .. }
-            | Command::InspectAgentUpdates { .. }
+            | Command::ReadAgents { .. }
+            | Command::ChooseAgent { .. }
             | Command::InstallAgent { .. }
             | Command::UpdateAgent { .. }
-            | Command::InspectAgentTasks { .. }
             | Command::AddAgentAccount { .. }
-            | Command::ChooseAgent { .. }
             | Command::ListFolders { .. } => {
                 Error::Refused(text!("This device cannot start sessions."))
             }

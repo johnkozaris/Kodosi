@@ -9,21 +9,30 @@ import com.kodosi.mobile.runtime.quietly
 import com.kodosi.mobile.runtime.string
 import com.kodosi.mobile.runtime.value
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TimeMark
-import kotlin.time.TimeSource
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 
 @Serializable
-data class AgentAccount(val name: String, val identity: String? = null) {
+data class AgentAccount(
+    val name: String,
+    val identity: String? = null,
+    val usage: PlanUsage? = null,
+    /** Its plan was not read yet. */
+    val usagePending: Boolean = false
+) {
     val label: String get() = identity ?: name
 }
+
+@Serializable
+data class PlanUsage(val limits: List<UsageLimit>)
 
 @Serializable
 data class AgentInfo(
@@ -34,12 +43,41 @@ data class AgentInfo(
     val defaultPermissions: AgentPermissions,
     val defaultOutput: AgentOutput,
     val accounts: List<AgentAccount> = emptyList(),
-    val reportsUsage: Boolean = false,
     val fast: Boolean = false,
     val chat: Boolean = false,
-    val ownChat: Boolean = false
+    val ownChat: Boolean = false,
+    /** Null until it said so, and while no page asks. */
+    val models: AgentModels? = null,
+    /** It is asked for its models now. */
+    val modelsPending: Boolean = false,
+    /** Its versions, once the computer compared them. */
+    val update: AgentUpdate? = null,
+    val task: AgentTask? = null
 ) {
     val kind: AgentKind get() = AgentKind.of(agent)
+
+    /** It is installed or updated now. */
+    val setsUp: Boolean get() = task != null && task.failure == null
+
+    val takesUpdate: Boolean get() = !setsUp && update?.updateAvailable == true && update.canUpdate
+}
+
+@Serializable
+data class AgentUpdate(
+    val installedVersion: String? = null,
+    val latestVersion: String? = null,
+    val updateAvailable: Boolean = false,
+    val canUpdate: Boolean = false
+)
+
+/** An install or update of an agent. It runs as long as it has no failure. */
+@Serializable
+data class AgentTask(val kind: Kind, val failure: Failure? = null) {
+    enum class Kind { INSTALL, UPDATE }
+
+    /** [command] is what the person can run in a session to see more. */
+    @Serializable
+    data class Failure(val message: String, val command: String? = null)
 }
 
 /** How a person last started an agent on a computer. Null leaves the choice to the agent. */
@@ -57,26 +95,15 @@ data class AgentPick(
 ) {
     val settings: AgentSettings get() = AgentSettings(model, effort, context, permissions, output, fast)
 
-    /** An empty text takes a choice back. Another model keeps only what it offers too. */
-    internal fun with(change: AgentSettings, catalog: AgentModels?): AgentPick {
-        val model = change.model?.ifEmpty { null }
-        val kept = if (change.model == null) {
-            this
-        } else {
-            copy(
-                model = model,
-                effort = effort?.takeIf { it in catalog?.levels(model).orEmpty() },
-                context = context?.takeIf { id -> catalog?.contexts(model).orEmpty().any { it.id == id } }
-            )
-        }
-        return kept.copy(
-            effort = (change.effort ?: kept.effort)?.ifEmpty { null },
-            context = (change.context ?: kept.context)?.ifEmpty { null },
-            permissions = change.permissions ?: permissions,
-            output = change.output ?: output,
-            fast = change.fast ?: fast
-        )
-    }
+    /** An empty text takes a choice back. */
+    internal fun with(change: AgentSettings): AgentPick = copy(
+        model = (change.model ?: model)?.ifEmpty { null },
+        effort = (change.effort ?: effort)?.ifEmpty { null },
+        context = (change.context ?: context)?.ifEmpty { null },
+        permissions = change.permissions ?: permissions,
+        output = change.output ?: output,
+        fast = change.fast ?: fast
+    )
 
     fun fields(): JsonObject = fields(
         "agent" to agent,
@@ -101,9 +128,6 @@ data class AgentChoice(val agent: String? = null, val picks: List<AgentPick> = e
 }
 
 @Serializable
-private data class AgentCatalog(val agents: List<AgentInfo>, val choice: AgentChoice)
-
-@Serializable
 data class FolderList(
     val path: String,
     val home: String,
@@ -125,111 +149,128 @@ data class FolderList(
     }
 }
 
-@Serializable
-data class AgentUpdateInfo(
-    val agent: String,
-    val installedVersion: String? = null,
-    val latestVersion: String? = null,
-    val updateAvailable: Boolean = false,
-    val canUpdate: Boolean = false
-)
-
-@Serializable
-private data class AgentUpdatesReply(val agents: List<AgentUpdateInfo>)
-
-/** Installs or updates an agent. */
-@Serializable
-data class AgentTask(
-    val agent: String,
-    val kind: Kind,
-    val status: Status,
-    val message: String? = null,
-    val command: String? = null
-) {
-    enum class Kind { INSTALL, UPDATE }
-
-    enum class Status { RUNNING, DONE, FAILED }
-
-    val running: Boolean get() = status == Status.RUNNING
-
-    val failed: Boolean get() = status == Status.FAILED
-}
-
-@Serializable
-private data class AgentTasksReply(val revision: Long, val tasks: List<AgentTask>)
-
-@Serializable
-data class AccountUsage(val agent: String, val account: String, val limits: List<UsageLimit>)
-
-@Serializable
-private data class AgentUsageReply(val accounts: List<AccountUsage>)
-
 data class LauncherState(
-    /** What the computer can run. Null until it has said so, like the other answers. */
-    private val catalog: List<AgentInfo>? = null,
+    /** What the computer can run. Null until it has said so. */
+    private val shown: List<AgentInfo>? = null,
     val choice: AgentChoice = AgentChoice(),
-    val folders: FolderList? = null,
-    val usage: List<AccountUsage>? = null,
-    val readingUsage: Boolean = false,
-    val updates: Map<String, AgentUpdateInfo>? = null,
     val checkingUpdates: Boolean = false,
-    val served: Map<String, AgentTask> = emptyMap(),
-    val refused: Map<String, AgentTask> = emptyMap()
+    val folders: FolderList? = null,
+    /** Why nothing shows yet. */
+    val failure: String? = null
 ) {
-    val loaded: Boolean get() = catalog != null
+    val loaded: Boolean get() = shown != null
 
-    val allAgents: List<AgentInfo> get() = catalog.orEmpty()
+    val allAgents: List<AgentInfo> get() = shown.orEmpty()
 
     val agents: List<AgentInfo> get() = allAgents.filter { it.installed }
 
     /** The chosen agent. Null for the shell. */
     val agent: AgentInfo? get() = agents.firstOrNull { it.agent == choice.agent }
 
-    /** What the computer does, and what it did not even start. */
-    val tasks: Map<String, AgentTask> get() = served + refused.filterKeys { served[it]?.running != true }
-
-    val updatableAgents: List<AgentInfo>
-        get() = agents.filter { info ->
-            val update = updates?.get(info.agent)
-            update?.updateAvailable == true && update.canUpdate && tasks[info.agent]?.running != true
-        }
-
     val views: Set<Boolean> get() = agents.filter { it.chat }.map { choice.pick(it.agent).chat }.toSet()
+
+    /** The last answer. The models that no page shows now do not come along. */
+    internal fun with(answer: AgentsShown, keepsChoice: Boolean) = copy(
+        shown = answer.agents.map { info ->
+            info.copy(models = info.models ?: allAgents.firstOrNull { it.agent == info.agent }?.models)
+        },
+        choice = if (keepsChoice) choice else answer.choice,
+        checkingUpdates = answer.checksUpdates,
+        failure = null
+    )
 }
 
-/** What one computer can start, and what was chosen there. */
-class Launcher(private val commands: CommandSink, val computer: String) {
+@Serializable
+internal data class AgentsShown(
+    val revision: Long,
+    val agents: List<AgentInfo>,
+    val choice: AgentChoice,
+    val checksUpdates: Boolean
+)
+
+/**
+ * The agents of one computer: which there are, how the next session starts, what they offer and used of their plans,
+ * and their installs. That computer keeps all of it. The app says what its pages show, and draws the last answer.
+ */
+class Launcher(private val commands: CommandSink, private val scope: CoroutineScope, val computer: String) {
     val state: StateFlow<LauncherState>
         field = MutableStateFlow(LauncherState())
-    private var changes = 0
-    private var listed: TimeMark? = null
-    private var tasksRevision: Long? = null
-    private val checking = Mutex()
+
+    /** What a page shows beside which agents there are: the models and the plans of an agent, and newer versions. */
+    private class Look(val models: String?, val plan: String?, val updates: Boolean)
+
+    private val looks = mutableListOf<Look>()
+    private var following: Job? = null
+
+    /** The choices that are on their way. What the person chose stands until the computer has them all. */
+    private var choosing = 0
 
     private suspend fun request(operation: String, vararg extra: Pair<String, Any?>): RuntimeEvent =
         commands.request(operation, fields("computer" to computer, *extra))
 
-    private suspend inline fun <reified T> ask(operation: String, vararg extra: Pair<String, Any?>): T =
-        request(operation, *extra).value("result")
-
-    suspend fun agents(force: Boolean = false) {
-        if (!force && listed?.let { it.elapsedNow() < RELISTING } == true) return
-        val asOf = changes
-        val catalog = ask<AgentCatalog>("provider.agents")
-        state.update { it.copy(catalog = catalog.agents, choice = if (asOf == changes) catalog.choice else it.choice) }
-        listed = TimeSource.Monotonic.markNow()
+    /** Keeps what a page shows up to date for as long as this runs. */
+    suspend fun look(models: String? = null, plan: String? = null, updates: Boolean = false) {
+        val look = Look(models, plan, updates)
+        looks += look
+        following?.cancel()
+        following = scope.launch { follow() }
+        try {
+            awaitCancellation()
+        } finally {
+            looks -= look
+            if (looks.isEmpty()) following?.cancel()
+        }
     }
 
-    internal suspend fun models(agent: String, ask: Boolean): AgentModels {
-        val asOf = changes
-        return ask<AgentModels>("provider.agentModels", "agent" to agent, "ask" to ask).also { adopt(it.choice, asOf) }
+    /** The first answer comes at once, each later one with something new. */
+    private suspend fun follow() {
+        var seen: Long? = null
+        while (true) {
+            val wanted = fields(
+                "models" to looks.mapNotNull { it.models }.distinct(),
+                "plans" to looks.mapNotNull { it.plan }.distinct(),
+                "updates" to looks.any { it.updates }
+            )
+            var answered = false
+            val failure = failureOf("") {
+                seen = read(wanted, seen) ?: seen
+                answered = true
+            }
+            if (answered) continue
+            seen = null
+            state.update { if (it.loaded) it else it.copy(failure = failure) }
+            delay(2.seconds)
+        }
+    }
+
+    /** Answers which revision it was, or null when there was nothing new. */
+    private suspend fun read(look: JsonObject, after: Long? = null): Long? {
+        val answer =
+            request("agents.read", "look" to look, "after" to after).value<AgentsShown?>("agents") ?: return null
+        state.update { it.with(answer, keepsChoice = choosing > 0) }
+        return answer.revision
+    }
+
+    /** Asks an agent for its models that says them only on request, because it can open its own sign-in there. */
+    suspend fun askModels(agent: String) = quietly { read(fields("models" to listOf(agent), "asked" to true)) }
+
+    suspend fun checkUpdates() = quietly { read(fields("updates" to true, "asked" to true)) }
+
+    /** Installs or updates an agent. The state says how it goes. */
+    suspend fun setUp(agent: String, kind: AgentTask.Kind) {
+        request("agents.${kind.name.lowercase()}", "agent" to agent)
     }
 
     /** Shows a choice at once, and keeps it on the computer. */
     private suspend fun choose(change: JsonObject, chosen: (AgentChoice) -> AgentChoice) {
-        val asOf = ++changes
         state.update { it.copy(choice = chosen(it.choice)) }
-        adopt(ask<AgentChoice>("provider.choose", "change" to change), asOf)
+        choosing++
+        try {
+            val settled = request("agents.choose", "change" to change).value<AgentChoice>("choice")
+            if (choosing == 1) state.update { it.copy(choice = settled) }
+        } finally {
+            choosing--
+        }
     }
 
     suspend fun chooseAgent(agent: String?) =
@@ -242,87 +283,10 @@ class Launcher(private val commands: CommandSink, val computer: String) {
         choice.with(state.value.agents.filter { it.chat }.map { choice.pick(it.agent).copy(chat = chat) })
     }
 
-    /** The answer to an older question must not undo a newer choice. */
-    private fun adopt(answer: AgentChoice, asOf: Int) {
-        if (asOf == changes) state.update { it.copy(choice = it.choice.copy(picks = answer.picks)) }
-    }
-
     suspend fun folders(path: String? = null): FolderList {
         val folders = request("folders.list", "path" to path).value<FolderList>("folders")
         if (path == null) state.update { it.copy(folders = folders) }
         return folders
-    }
-
-    suspend fun usage() {
-        state.update { it.copy(readingUsage = true) }
-        try {
-            val usage = ask<AgentUsageReply>("provider.usage").accounts
-            state.update { it.copy(usage = usage) }
-        } finally {
-            state.update { it.copy(readingUsage = false) }
-        }
-    }
-
-    suspend fun checkUpdates(force: Boolean = false) = checking.withLock {
-        state.update { it.copy(checkingUpdates = true) }
-        try {
-            quietly {
-                val updates = ask<AgentUpdatesReply>("provider.agentUpdates", "force" to force).agents
-                state.update { it.copy(updates = updates.associateBy(AgentUpdateInfo::agent)) }
-                if (force) agents(force = true)
-            }
-        } finally {
-            state.update { it.copy(checkingUpdates = false) }
-        }
-    }
-
-    suspend fun updateAllAgents() {
-        state.value.updatableAgents.forEach { startTask(it.agent, AgentTask.Kind.UPDATE) }
-    }
-
-    /** Installs or updates an agent. The state says how it goes. */
-    suspend fun startTask(agent: String, kind: AgentTask.Kind) {
-        state.update { it.copy(refused = it.refused - agent) }
-        val askedAt = tasksRevision
-        val refusal = failureOf("") {
-            adopt(ask<AgentTasksReply>("provider.${kind.name.lowercase()}Agent", "agent" to agent), askedAt)
-        } ?: return
-        val refused = AgentTask(agent, kind, AgentTask.Status.FAILED, refusal)
-        state.update { it.copy(refused = it.refused + (agent to refused)) }
-    }
-
-    /** The first question is answered at once, each later one when something changed. */
-    suspend fun watchTasks() {
-        var after: Long? = null
-        while (true) {
-            val askedAt = tasksRevision
-            val failure = failureOf("") {
-                adopt(ask<AgentTasksReply>("provider.agentTasks", "after" to after), askedAt)
-                after = tasksRevision
-            }
-            if (failure != null) delay(2.seconds)
-        }
-    }
-
-    private suspend fun adopt(reply: AgentTasksReply, askedAt: Long?) {
-        val known = tasksRevision
-        // A computer that restarted counts from the start again. An answer that a newer one overtook is worth nothing.
-        if (known != null && known != askedAt && (reply.revision < known || (askedAt ?: 0) > known)) return
-        tasksRevision = reply.revision
-        val before = state.value.served
-        val served = reply.tasks.associateBy(AgentTask::agent)
-        state.update { state ->
-            state.copy(
-                served = served,
-                refused = state.refused.filterKeys {
-                    served[it] == null || served[it] == before[it]
-                }
-            )
-        }
-        if (before.values.any { it.running && served[it.agent]?.status == AgentTask.Status.DONE }) {
-            quietly { agents(force = true) }
-            checkUpdates(force = true)
-        }
     }
 
     suspend fun run(command: String): String? = request("session.create", "command" to command).string("sessionId")
@@ -353,5 +317,3 @@ class Launcher(private val commands: CommandSink, val computer: String) {
         ).string("sessionId")
     }
 }
-
-private val RELISTING = 8.seconds

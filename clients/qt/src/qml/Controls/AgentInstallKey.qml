@@ -7,9 +7,8 @@ Row {
 
     /// The launcher of the computer that gets the agent.
     required property var launcher
-    required property string agent
-    readonly property var task: (launcher.tasks || ({}))[agent] || ({})
-    readonly property bool installing: task.status === "running" && task.kind === "install"
+    required property var agent
+    readonly property bool installing: agent.task?.kind === "install" && !agent.task.failure
 
     spacing: 6
 
@@ -28,6 +27,6 @@ Row {
         compact: true
         variant: KButton.Secondary
         text: qsTr("Install")
-        onClicked: root.launcher.installAgent(root.agent)
+        onClicked: root.launcher.setUp(root.agent.agent, "install")
     }
 }

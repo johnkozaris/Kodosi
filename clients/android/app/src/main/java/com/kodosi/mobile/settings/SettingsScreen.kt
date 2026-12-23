@@ -14,7 +14,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -36,7 +35,6 @@ import com.kodosi.mobile.R
 import com.kodosi.mobile.RestPlaces
 import com.kodosi.mobile.account.AppLock
 import com.kodosi.mobile.notifications.FirebaseConfiguration
-import com.kodosi.mobile.runtime.quietly
 import com.kodosi.mobile.sessions.TerminalPreview
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
@@ -59,8 +57,10 @@ import com.kodosi.mobile.ui.RowArrow
 import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.SwitchRow
 import com.kodosi.mobile.ui.TileTint
+import com.kodosi.mobile.ui.WhileResumed
 import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.rememberLocalNetworkPermission
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 @Composable
@@ -95,10 +95,8 @@ internal fun SettingsScreen(
         canLock = AppLock.canLock(activity)
         onPauseOrDispose {}
     }
-    LaunchedEffect(launchers) {
-        // Without an answer the page shows nothing of that computer's agents.
-        launchers.forEach { launcher -> launch { quietly { launcher.agents() } } }
-    }
+    // Without an answer the page shows nothing of that computer's agents.
+    WhileResumed(launchers) { coroutineScope { launchers.forEach { launch { it.look() } } } }
     val deletionPage = account.signIn.deletion?.address
     SideEffect(deletionPage) { if (deletionPage != null && model.account.opens(deletionPage)) links.open(deletionPage) }
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {

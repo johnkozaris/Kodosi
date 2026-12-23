@@ -9,10 +9,7 @@ use super::{
 };
 use crate::{
     Error, Result,
-    agents::{
-        AgentAccount, AgentCatalog, AgentChoice, AgentModelsReply, AgentTasksReply,
-        AgentUpdatesReply, AgentUsageReply,
-    },
+    agents::{AgentChoice, AgentsShown},
     canvas::{CanvasAnswer, ScreenAccess},
     dosi::{DosiFileText, DosiFound, DosiLive, DosiPage},
     projects::{Issue, Snapshot},
@@ -138,24 +135,11 @@ pub enum Reply {
     Conversation { result: ConversationPage },
     #[serde(rename = "provider.inspect")]
     Provider { result: ProviderInfo },
-    #[serde(rename = "provider.agents")]
-    Agents { result: AgentCatalog },
-    #[serde(rename = "provider.agentModels")]
-    AgentModels { result: AgentModelsReply },
-    #[serde(rename = "provider.usage")]
-    AgentUsage { result: AgentUsageReply },
-    #[serde(rename = "provider.agentUpdates")]
-    AgentUpdates { result: AgentUpdatesReply },
-    #[serde(rename = "provider.installAgent")]
-    AgentInstalls { result: AgentTasksReply },
-    #[serde(rename = "provider.updateAgent")]
-    AgentUpdating { result: AgentTasksReply },
-    #[serde(rename = "provider.agentTasks")]
-    AgentTasks { result: AgentTasksReply },
-    #[serde(rename = "provider.addAccount")]
-    AgentAccount { result: AgentAccount },
-    #[serde(rename = "provider.choose")]
-    AgentChoice { result: AgentChoice },
+    /// Nothing when the asker has seen it all.
+    #[serde(rename = "agents.read")]
+    Agents { agents: Option<AgentsShown> },
+    #[serde(rename = "agents.choose")]
+    AgentChoice { choice: AgentChoice },
     #[serde(rename = "folders.list")]
     Folders { folders: FolderList },
     #[serde(rename = "repositories.list")]

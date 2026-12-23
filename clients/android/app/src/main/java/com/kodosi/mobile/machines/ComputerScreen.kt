@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -30,7 +29,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
-import com.kodosi.mobile.runtime.quietly
 import com.kodosi.mobile.sessions.StatusForm
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
@@ -52,7 +50,6 @@ import com.kodosi.mobile.ui.TileTint
 import com.kodosi.mobile.ui.WhileResumed
 import com.kodosi.mobile.ui.rememberLocalNetworkPermission
 import com.kodosi.mobile.ui.rememberWakeGate
-import kotlinx.coroutines.launch
 
 private class AwakeChoice(val value: String, @StringRes val title: Int, val symbol: AppSymbol, val tint: Color)
 
@@ -85,12 +82,7 @@ private fun ComputerDetail(model: AppModel, id: String, back: (() -> Unit)?, ter
     SideEffect(device == null) {
         if (device == null) back?.invoke()
     }
-    LaunchedEffect(launcher, online) {
-        if (!online) return@LaunchedEffect
-        launch { quietly { launcher.agents() } }
-        launch { launcher.checkUpdates() }
-    }
-    WhileResumed(launcher, online) { if (online) launcher.watchTasks() }
+    WhileResumed(launcher, online) { if (online) launcher.look(updates = true) }
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         PageHeader(device?.label.orEmpty(), back)
         if (device == null) return@Column

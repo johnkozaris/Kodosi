@@ -30,34 +30,34 @@ async fn antigravity_runs_for_its_models_only_when_the_person_asks() {
     );
     let launcher = Launcher::load(&root, &root, &shell, false);
 
-    assert!(!launcher.models(Agent::Antigravity, false).await.listed);
+    let mut look = AgentsLook {
+        models: vec![Agent::Antigravity],
+        ..AgentsLook::default()
+    };
+    let models = |look: &AgentsLook| {
+        let mut agents = launcher.shown(look).agents.into_iter();
+        agents
+            .find_map(|info| info.models)
+            .unwrap_or_default()
+            .models
+    };
+    launcher.read(&look, true, &[]).await;
+    assert!(models(&look).is_empty());
     assert!(
         !started.exists(),
         "without a sign-in it opens the browser when it runs"
     );
-    let asked = launcher.models(Agent::Antigravity, true).await;
-    assert_eq!(asked.models[0].id, "gemini-4");
-    assert!(launcher.models(Agent::Antigravity, false).await.listed);
+    look.asked = true;
+    launcher.read(&look, true, &[]).await;
+    look.asked = false;
+    launcher.read(&look, true, &[]).await;
+    assert_eq!(models(&look)[0].id, "gemini-4");
     assert_eq!(fs::read_to_string(started).unwrap(), "models\n");
 }
 
 #[cfg(unix)]
 #[test]
 fn sessions_of_different_accounts_show_no_plan_as_the_other_s() {
-    let info = accounts::catalog(Path::new("/"), &super::shell::Facts::default())
-        .agents
-        .into_iter()
-        .find(|info| info.agent == Agent::Antigravity)
-        .unwrap();
-    let info = AgentInfo {
-        accounts: vec![AgentAccount {
-            name: "agy".to_owned(),
-            command: "agy".to_owned(),
-            identity: None,
-            folder: None,
-        }],
-        ..info
-    };
     let reading = |account: Option<&str>, read_at_ms| PlanReading {
         agent: Agent::Antigravity,
         account: account.map(str::to_owned),
@@ -72,7 +72,7 @@ fn sessions_of_different_accounts_show_no_plan_as_the_other_s() {
         }],
     };
     let shown = |readings: &[PlanReading]| {
-        usage::shown_by_sessions(&info, readings, 9).map(|usage| usage.read_at_ms)
+        usage::said_by_sessions(Agent::Antigravity, readings).map(|usage| usage.read_at_ms)
     };
     let (ana, sam) = (reading(Some("ana"), 1), reading(Some("sam"), 2));
     assert_eq!(shown(std::slice::from_ref(&ana)), Some(1));

@@ -73,15 +73,15 @@ impl Decisions {
 
     async fn open(&self) -> Option<Process> {
         let catalog = self.launcher.known_catalog(false).await;
-        let info = catalog.info(AGENT).filter(|info| info.installed)?;
+        let here = catalog.get(AGENT)?;
         let (shell, home) = (&self.launcher.shell, &self.launcher.home);
         let account = match &self.account {
-            Account::Folder(path) => info
+            Account::Folder(path) => here
                 .accounts
                 .iter()
                 .find(|own| own.folder_in(home).as_ref() == Some(path))?,
-            Account::Dosi(Some(name)) => info.account_named(name).ok()?,
-            Account::Dosi(None) => info.accounts.first()?,
+            Account::Dosi(Some(name)) => here.account_named(name).ok()?,
+            Account::Dosi(None) => here.accounts.first()?,
         };
         let folder = account.folder_in(home)?;
         let runner = runner(shell, home, AGENT, account).await?;

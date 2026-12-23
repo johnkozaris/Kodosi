@@ -10,7 +10,7 @@ use crate::agents::host::{
     accounts::read_text,
     allow_copilot_link, copilot_chat_note, copilot_words,
     manage::{Current, newest_release, package_version, page, version_in},
-    models::{Cli, MOST_MODELS, every_level, listed_values, model, options},
+    models::{Cli, MOST_MODELS, every_level, levels, listed_values, model},
     quiet::settings_file,
     server::{COPILOT_SERVER, Process},
     shell::RUN_TIME,
@@ -164,7 +164,7 @@ async fn models(cli: &Cli<'_>) -> AgentModels {
         models: ids
             .filter_map(|id| model(Agent::Copilot, id, id, efforts.clone()))
             .collect(),
-        efforts: options(Agent::Copilot, &efforts),
+        efforts: levels(Agent::Copilot, efforts),
     }
 }
 
@@ -193,7 +193,7 @@ async fn listed(cli: &Cli<'_>) -> Option<AgentModels> {
     });
     let models = models.collect::<Vec<_>>();
     Some(AgentModels {
-        efforts: options(Agent::Copilot, &every_level(&models)),
+        efforts: every_level(&models),
         models,
     })
 }

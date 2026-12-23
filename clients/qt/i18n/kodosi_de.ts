@@ -1022,10 +1022,6 @@
         <translation>Deine Antwort wurde nicht bestätigt. Prüfe sie vor dem erneuten Senden.</translation>
     </message>
     <message>
-        <source>Remove</source>
-        <translation>Entfernen</translation>
-    </message>
-    <message>
         <source>Command needs terminal view</source>
         <translation>Befehl braucht die Terminalansicht</translation>
     </message>
@@ -3397,10 +3393,6 @@
     <message>
         <source>Latest</source>
         <translation>Neueste</translation>
-    </message>
-    <message>
-        <source>Add to draft</source>
-        <translation>Zum Entwurf hinzufügen</translation>
     </message>
     <message>
         <source>Mention someone or a session</source>

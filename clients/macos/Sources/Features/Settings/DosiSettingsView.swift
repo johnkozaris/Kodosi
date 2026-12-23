@@ -53,12 +53,7 @@ struct DosiSettingsView: View {
             Button("Start new chat", role: .destructive) { deps.dosi.renew() }
             Button("Cancel", role: .cancel) {}
         } message: { Text("Dosi forgets this chat, here and on your other computers.") }
-        .task { await deps.launcher.refresh(force: true) }
-        .task(id: agent) {
-            if let agent {
-                await deps.launcher.loadModels(agent)
-            }
-        }
+        .task(id: agent) { await deps.launcher.look(models: agent) }
         .task(id: saves) {
             guard saves > 0 else { return }
             withAnimation(theme.motion.snappy) { saved = true }
@@ -74,7 +69,7 @@ struct DosiSettingsView: View {
         if let agent {
             picks(agent)
         } else {
-            let offered = deps.launcher.catalog?.agents.filter(\.dosi) ?? []
+            let offered = deps.launcher.agents?.filter(\.dosi) ?? []
             ListGroup(footer: "Dosi runs on Claude Code, Codex, or Copilot CLI.") {
                 ForEach(offered) { info in
                     ListRow(title: info.kind.label, subtitle: info.install, monoSubtitle: true) {
@@ -84,14 +79,14 @@ struct DosiSettingsView: View {
                             IconButton(title: "Copy the command", symbol: .copy, identifier: "settings.dosi.\(info.agent).copy", size: 26) {
                                 Pasteboard.copy(info.install)
                             }
-                            AgentInstallKey(launcher: deps.launcher, agent: info.agent, identifier: "settings.dosi.\(info.agent)")
+                            AgentInstallKey(launcher: deps.launcher, agent: info, identifier: "settings.dosi.\(info.agent)")
                         }
                     }
                 }
             }
-            ForEach(offered.compactMap { deps.launcher.task(for: $0.agent) }.filter { $0.status == .failed }) { task in
-                if let message = task.message {
-                    ErrorNote(message: message)
+            ForEach(offered) { info in
+                if let failure = info.task?.failure {
+                    ErrorNote(message: failure.message)
                 }
             }
         }
@@ -129,7 +124,7 @@ struct DosiSettingsView: View {
 
     private func picks(_ agent: String) -> some View {
         let info = deps.launcher.agent(agent)
-        let models = deps.launcher.models[agent]
+        let models = info?.models
         let setup = choice.pick(agent)
         let efforts = models?.efforts(for: setup.model) ?? []
         return VStack(alignment: .leading, spacing: 8) {
@@ -180,7 +175,7 @@ struct DosiSettingsView: View {
         var next = choice.pick(agent)
         change(&next)
         // Another model can lack the effort that was chosen.
-        if let efforts = deps.launcher.models[agent]?.efforts(for: next.model), !efforts.contains(where: { $0.id == next.effort }) {
+        if let efforts = deps.launcher.agent(agent)?.models?.efforts(for: next.model), !efforts.contains(where: { $0.id == next.effort }) {
             next.effort = nil
         }
         choose(.pick(next))

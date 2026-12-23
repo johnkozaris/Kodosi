@@ -46,7 +46,7 @@ struct AgentDefaults: View {
                               options: plan.outputs.map { SegmentOption(value: $0, title: $0.label) }, identifier: "settings.agents.output")
             }
         }
-        .task(id: info.agent) { await launcher.loadModels(info.agent) }
+        .task(id: info.agent) { await launcher.look(models: info.agent) }
     }
 
     private func account(_ plan: LaunchPlan) -> some View {
@@ -71,7 +71,6 @@ struct AgentDefaults: View {
     }
 
     private func model(_ plan: LaunchPlan) -> some View {
-        let loading = launcher.loadingModels.contains(info.agent)
         let title = plan.model?.label ?? plan.pick?.model ?? String(localized: "Default")
         let level = plan.efforts.firstIndex { $0.id == plan.pick?.effort }
         let context = plan.context
@@ -79,11 +78,11 @@ struct AgentDefaults: View {
             ChoiceButton(
                 title: title,
                 value: [title, level.map { plan.efforts[$0].label }, context?.label].compactMap(\.self).joined(separator: ", "),
-                note: context?.label, loading: plan.models == nil && loading, bars: level.map { (level: $0, count: plan.efforts.count) },
+                note: context?.label, loading: info.modelsPending, bars: level.map { (level: $0, count: plan.efforts.count) },
                 open: $choosesModel, identifier: "settings.agents.model", label: String(localized: "Model and effort"),
             ) {
-                ModelPicker(plan, loading: loading, identifier: "settings.agents", close: { choosesModel = false }, pick: choosePick)
-                    .task { await launcher.loadModels(info.agent, ask: true) }
+                ModelPicker(plan, identifier: "settings.agents", close: { choosesModel = false }, pick: choosePick)
+                    .task { await launcher.askModels(info.agent) }
             }
         }
     }

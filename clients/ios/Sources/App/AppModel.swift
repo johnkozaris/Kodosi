@@ -201,15 +201,6 @@ final class AppModel: AppCore {
         return !withFiles || dosiTakesFiles(on: computer)
     }
 
-    func refreshLaunchers() async {
-        let launchers = account.computers.map { launcher(for: $0.deviceId) }
-        await withDiscardingTaskGroup { group in
-            for launcher in launchers {
-                group.addTask { await launcher.refresh() }
-            }
-        }
-    }
-
     override func shutdown(completion: @escaping @MainActor () -> Void = {}) {
         endDosiTalk()
         resetActivity()

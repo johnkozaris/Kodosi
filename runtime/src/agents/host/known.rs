@@ -308,6 +308,16 @@ impl Known {
         has.unwrap_or_else(|| self.usual_output())
     }
 
+    /// What a person can choose of how much it shows.
+    pub(super) fn outputs(&self) -> Vec<Output> {
+        let outputs = self.output.choices();
+        if outputs.len() > 1 {
+            outputs
+        } else {
+            Vec::new()
+        }
+    }
+
     pub(super) fn usual_output(&self) -> Output {
         let quiet = self.output.start(Output::Quiet);
         quiet.map_or(Output::Standard, |_| Output::Quiet)

@@ -183,6 +183,7 @@ open class AppCore {
     }
 
     open func refresh() {
+        lookAgain()
         sessions.list()
         guard account.userId != nil else { return }
         commands.perform("auth.refresh")
@@ -203,6 +204,11 @@ open class AppCore {
         let made = LauncherState(commands: commands, computer: computer)
         launchers[computer] = made
         return made
+    }
+
+    /// The person is back. Their computers look again at what is old, for what is on the screen.
+    public func lookAgain() {
+        launchers.values.forEach { $0.lookAgain() }
     }
 
     /// The programs of the session's computer, unless it is somebody else's.

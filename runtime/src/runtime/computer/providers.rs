@@ -1,4 +1,4 @@
-//! The agents of this computer: what is installed, their models, plans and saved conversations.
+//! What a session's agent is found to be, and the saved conversations of the agents here.
 
 use std::{
     path::{Path, PathBuf},
@@ -10,7 +10,7 @@ use uuid::Uuid;
 use super::{Here, Runtime, creation::shell};
 use crate::{
     Command, Error, Result,
-    agents::{Agent, AgentSettings, AgentTaskKind, Launcher, decisions::Account},
+    agents::{Agent, AgentSettings, decisions::Account},
     protocol::{Reply, SessionEntry, SessionStatus},
     provider,
     text::Text,
@@ -102,21 +102,6 @@ impl Here {
         running.sort_by_key(|(id, _)| std::cmp::Reverse(*id));
         running.into_iter().map(|(_, folder)| folder).collect()
     }
-
-    fn plans_shown(&self) -> Vec<crate::agents::PlanReading> {
-        let mut plans = Vec::new();
-        for local in self.local.values() {
-            let chat = &local.terminal.chat;
-            plans.extend(chat.app_plan());
-            plans.extend(
-                chat.linked()
-                    .borrow()
-                    .as_ref()
-                    .and_then(|agent| agent.plan.as_ref().map(|plan| plan.reading())),
-            );
-        }
-        plans
-    }
 }
 
 impl Runtime {
@@ -196,48 +181,9 @@ impl Runtime {
     }
 }
 
-async fn provider_reply(
-    home: &Path,
-    shell: &Path,
-    launcher: &Arc<Launcher>,
-    command: &Command,
-    shown: &[crate::agents::PlanReading],
-) -> Result<Reply> {
+async fn provider_reply(home: &Path, shell: &Path, command: &Command) -> Result<Reply> {
     let root = |provider| provider::state_root(home, provider).map_err(Error::Invalid);
     Ok(match command {
-        Command::InspectAgents { .. } => Reply::Agents {
-            result: launcher.catalog().await,
-        },
-        Command::ChooseAgent { .. } => {
-            launcher.saved().await;
-            Reply::AgentChoice {
-                result: launcher.choice(),
-            }
-        }
-        Command::InspectUsage { .. } => Reply::AgentUsage {
-            result: launcher.usage(shown).await,
-        },
-        Command::InspectAgentModels { agent, ask, .. } => Reply::AgentModels {
-            result: launcher.models(*agent, *ask).await,
-        },
-        Command::InspectAgentUpdates { force, .. } => Reply::AgentUpdates {
-            result: launcher.agent_updates(*force).await,
-        },
-        Command::InstallAgent { agent, .. } => Reply::AgentInstalls {
-            result: launcher.change_agent(*agent, AgentTaskKind::Install),
-        },
-        Command::UpdateAgent { agent, .. } => Reply::AgentUpdating {
-            result: launcher.change_agent(*agent, AgentTaskKind::Update),
-        },
-        Command::InspectAgentTasks { after, .. } => Reply::AgentTasks {
-            result: launcher.agent_tasks(*after).await,
-        },
-        Command::AddAgentAccount { agent, name, .. } => {
-            let account = launcher.add_account(*agent, name).await;
-            Reply::AgentAccount {
-                result: account.map_err(Error::Text)?,
-            }
-        }
         Command::DiscoverConversations {
             provider,
             working_directory,
@@ -301,30 +247,10 @@ async fn provider_reply(
 impl Runtime {
     pub(super) fn provider(&mut self, command: &Command) -> Result<()> {
         self.job_capacity()?;
-        if matches!(
-            command,
-            Command::InstallAgent { .. } | Command::UpdateAgent { .. }
-        ) {
-            self.postpone_restart();
-        }
-        if let Command::ChooseAgent { change, .. } = command {
-            self.here.launcher.choose(change);
-        }
-        let launcher = Arc::clone(&self.here.launcher);
         let asked = command.clone();
         let (home, shell) = (self.here.config.home.clone(), shell(&self.here.config));
-        let shown = self.here.plans_shown();
-        let reply = async move { provider_reply(&home, &shell, &launcher, &asked, &shown).await };
+        let reply = async move { provider_reply(&home, &shell, &asked).await };
         self.spawn_for(command, reply, |runtime, command, reply| {
-            if matches!(
-                command,
-                Command::InstallAgent { .. } | Command::UpdateAgent { .. }
-            ) {
-                runtime.here.follow_installs();
-            }
-            if let Reply::Agents { result } = &reply {
-                runtime.dosi.learn(result);
-            }
             runtime.reply(command, reply);
             Ok(())
         });

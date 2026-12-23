@@ -63,12 +63,33 @@ pub(crate) fn is_agent_name(name: &str) -> bool {
     Agent::named(name).is_some()
 }
 
+/// What somebody who looks at the agents of a computer wants to see beside which there are.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
+pub struct AgentsLook {
+    /// The models of these agents.
+    pub models: Vec<Agent>,
+    /// The plans of the accounts of these agents.
+    pub plans: Vec<Agent>,
+    /// All plans, read again while somebody looks.
+    pub usage: bool,
+    /// Which agents have a newer version.
+    pub updates: bool,
+    /// The person asks for it now: what was read before does not count, and the answer waits for it.
+    pub asked: bool,
+}
+
+/// The agents of a computer, as an app shows them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub struct AgentCatalog {
+pub struct AgentsShown {
+    /// Another one stands for something new.
+    pub revision: u64,
     pub agents: Vec<AgentInfo>,
-    pub kodosi: Option<String>,
     pub choice: AgentChoice,
+    pub checks_updates: bool,
+    /// The person's own shell finds the `kodosi` command.
+    pub finds_kodosi: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -77,7 +98,8 @@ pub struct AgentInfo {
     pub agent: Agent,
     pub program: String,
     pub installed: bool,
-    pub accounts: Vec<AgentAccount>,
+    pub accounts: Vec<AccountInfo>,
+    /// The command that installs it.
     pub install: String,
     pub adds_accounts: bool,
     pub reports_usage: bool,
@@ -89,6 +111,33 @@ pub struct AgentInfo {
     pub chat: bool,
     pub own_chat: bool,
     pub dosi: bool,
+    /// What it offers, when the look wants that and the agent said so.
+    pub models: Option<AgentModels>,
+    /// It is asked for its models.
+    pub models_pending: bool,
+    /// Its versions, once they were compared.
+    pub update: Option<AgentUpdate>,
+    /// An install or update that runs, or that failed.
+    pub task: Option<AgentTask>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountInfo {
+    #[serde(flatten)]
+    pub account: AgentAccount,
+    pub usage: Option<PlanUsage>,
+    /// Its plan was not read yet.
+    pub usage_pending: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentAccount {
+    pub name: String,
+    pub command: String,
+    pub identity: Option<String>,
+    pub folder: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -98,49 +147,29 @@ pub enum AgentTaskKind {
     Update,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "lowercase")]
-pub enum AgentTaskStatus {
-    Running,
-    Done,
-    Failed,
+/// It runs as long as it has no failure. One that ended well is gone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentTask {
+    pub kind: AgentTaskKind,
+    pub failure: Option<AgentTaskFailure>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub struct AgentTask {
-    pub agent: Agent,
-    pub kind: AgentTaskKind,
-    pub status: AgentTaskStatus,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub message: Option<crate::text::Text>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+pub struct AgentTaskFailure {
+    pub message: crate::text::Text,
+    /// What the person can run in a session to see more.
     pub command: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub struct AgentUpdateInfo {
-    pub agent: Agent,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+pub struct AgentUpdate {
     pub installed_version: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub latest_version: Option<String>,
     pub update_available: bool,
     pub can_update: bool,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct AgentUpdatesReply {
-    pub agents: Vec<AgentUpdateInfo>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct AgentTasksReply {
-    pub revision: u64,
-    pub tasks: Vec<AgentTask>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
@@ -185,20 +214,12 @@ impl Output {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct AgentAccount {
-    pub name: String,
-    pub command: String,
-    pub identity: Option<String>,
-    pub folder: Option<String>,
-}
-
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentModels {
     pub models: Vec<AgentModel>,
-    pub efforts: Vec<AgentOption>,
+    /// The efforts without a chosen model.
+    pub efforts: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -206,7 +227,6 @@ pub struct AgentModels {
 pub struct AgentModel {
     pub id: String,
     pub label: String,
-    pub argument: String,
     pub efforts: Vec<String>,
     pub contexts: Vec<ModelContext>,
 }
@@ -217,22 +237,6 @@ pub struct ModelContext {
     pub id: String,
     pub label: String,
     pub costs_more: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct AgentOption {
-    pub id: String,
-    pub argument: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct AgentModelsReply {
-    pub models: Vec<AgentModel>,
-    pub efforts: Vec<AgentOption>,
-    pub choice: AgentChoice,
-    pub listed: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -291,17 +295,10 @@ pub enum AgentChoiceChange {
     View { chat: bool },
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct AgentUsageReply {
-    pub accounts: Vec<AccountUsage>,
-}
-
+/// How much of its plan an account used.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub struct AccountUsage {
-    pub agent: Agent,
-    pub account: String,
+pub struct PlanUsage {
     pub limits: Vec<UsageLimit>,
     pub read_at_ms: u64,
 }

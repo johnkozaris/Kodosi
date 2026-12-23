@@ -1022,10 +1022,6 @@
         <translation>Votre réponse n’a pas été confirmée. Vérifiez-la avant de la renvoyer.</translation>
     </message>
     <message>
-        <source>Remove</source>
-        <translation>Retirer</translation>
-    </message>
-    <message>
         <source>Command needs terminal view</source>
         <translation>La commande demande la vue terminal</translation>
     </message>
@@ -3397,10 +3393,6 @@
     <message>
         <source>Latest</source>
         <translation>Plus récent</translation>
-    </message>
-    <message>
-        <source>Add to draft</source>
-        <translation>Ajouter au brouillon</translation>
     </message>
     <message>
         <source>Mention someone or a session</source>

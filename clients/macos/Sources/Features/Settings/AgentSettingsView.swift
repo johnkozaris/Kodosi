@@ -16,8 +16,8 @@ struct AgentSettingsView: View {
     }
 
     private var agents: [String] {
-        guard let catalog = launcher.catalog else { return Provider.allCases.map(\.rawValue) }
-        return catalog.agents.filter { $0.installed || Provider(rawValue: $0.agent) != nil }.map(\.agent)
+        guard let agents = launcher.agents else { return Provider.allCases.map(\.rawValue) }
+        return agents.filter { $0.installed || Provider(rawValue: $0.agent) != nil }.map(\.agent)
     }
 
     private var agent: String {
@@ -85,7 +85,7 @@ struct AgentSettingsView: View {
             }
         }
         .animation(theme.motion.spring, value: configuration?.files.map(\.id))
-        .task { await launcher.refresh() }
+        .task { await launcher.look() }
         .task(id: "\(agent):\(directory ?? ""):\(deps.accountEpoch)") { await inspect() }
     }
 

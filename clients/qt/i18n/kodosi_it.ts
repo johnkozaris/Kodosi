@@ -1022,10 +1022,6 @@
         <translation>La risposta non è stata confermata. Controlla prima di inviarla di nuovo.</translation>
     </message>
     <message>
-        <source>Remove</source>
-        <translation>Rimuovi</translation>
-    </message>
-    <message>
         <source>Command needs terminal view</source>
         <translation>Il comando richiede la vista terminale</translation>
     </message>
@@ -3397,10 +3393,6 @@
     <message>
         <source>Latest</source>
         <translation>Più recenti</translation>
-    </message>
-    <message>
-        <source>Add to draft</source>
-        <translation>Aggiungi alla bozza</translation>
     </message>
     <message>
         <source>Mention someone or a session</source>

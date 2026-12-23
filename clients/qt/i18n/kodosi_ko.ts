@@ -1017,10 +1017,6 @@
         <translation>답변이 확인되지 않았어요. 다시 보내기 전에 확인해 주세요.</translation>
     </message>
     <message>
-        <source>Remove</source>
-        <translation>제거</translation>
-    </message>
-    <message>
         <source>Command needs terminal view</source>
         <translation>터미널 보기가 필요한 명령</translation>
     </message>
@@ -3380,10 +3376,6 @@
     <message>
         <source>Latest</source>
         <translation>최신</translation>
-    </message>
-    <message>
-        <source>Add to draft</source>
-        <translation>초안에 추가</translation>
     </message>
     <message>
         <source>Mention someone or a session</source>

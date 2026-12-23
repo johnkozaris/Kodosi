@@ -3,7 +3,7 @@ use super::{
     MeetingAction, MeetingReport, MeetingTarget, Presence, PushEnvironment, PushPlatform,
     ResizeIdentity, SignInBrowser, StartSize, WakeDetails, area, check, parse_id,
 };
-use crate::agents::{Agent, AgentChoiceChange, AgentStart};
+use crate::agents::{Agent, AgentChoiceChange, AgentStart, AgentsLook};
 use crate::canvas::ENCODED_PART_BYTES;
 use crate::dosi::{DosiContext, MAX_ANSWER_BYTES, MAX_OPTION_BYTES, MAX_QUESTION_BYTES};
 use crate::identity::friends::parse_invite;
@@ -733,45 +733,31 @@ pub enum Command {
         #[check(directory)]
         working_directory: Option<String>,
     },
-    #[serde(rename = "provider.agents")]
-    InspectAgents { request_id: String },
-    #[serde(rename = "provider.agentModels")]
-    InspectAgentModels {
+    #[serde(rename = "agents.read")]
+    ReadAgents {
         request_id: String,
-        agent: Agent,
-        #[serde(default)]
-        ask: bool,
-    },
-    #[serde(rename = "provider.usage")]
-    InspectUsage { request_id: String },
-    #[serde(rename = "provider.agentUpdates")]
-    InspectAgentUpdates {
-        request_id: String,
-        #[serde(default)]
-        force: bool,
-    },
-    #[serde(rename = "provider.installAgent")]
-    InstallAgent { request_id: String, agent: Agent },
-    #[serde(rename = "provider.updateAgent")]
-    UpdateAgent { request_id: String, agent: Agent },
-    #[serde(rename = "provider.agentTasks")]
-    InspectAgentTasks {
-        request_id: String,
+        /// The revision that the asker has. The answer waits a while for another one.
         #[serde(default)]
         after: Option<u64>,
+        #[serde(default)]
+        look: AgentsLook,
     },
-    #[serde(rename = "provider.addAccount")]
+    #[serde(rename = "agents.choose")]
+    ChooseAgent {
+        request_id: String,
+        #[check]
+        change: AgentChoiceChange,
+    },
+    #[serde(rename = "agents.install")]
+    InstallAgent { request_id: String, agent: Agent },
+    #[serde(rename = "agents.update")]
+    UpdateAgent { request_id: String, agent: Agent },
+    #[serde(rename = "agents.addAccount")]
     AddAgentAccount {
         request_id: String,
         agent: Agent,
         #[check(text(64))]
         name: String,
-    },
-    #[serde(rename = "provider.choose")]
-    ChooseAgent {
-        request_id: String,
-        #[check]
-        change: AgentChoiceChange,
     },
     #[serde(rename = "folders.list")]
     ListFolders {
@@ -1130,15 +1116,11 @@ impl Command {
     pub const fn runs_on_other_computers(&self) -> bool {
         matches!(
             self,
-            Self::InspectAgents { .. }
-                | Self::InspectAgentModels { .. }
-                | Self::InspectUsage { .. }
-                | Self::InspectAgentUpdates { .. }
+            Self::ReadAgents { .. }
+                | Self::ChooseAgent { .. }
                 | Self::InstallAgent { .. }
                 | Self::UpdateAgent { .. }
-                | Self::InspectAgentTasks { .. }
                 | Self::AddAgentAccount { .. }
-                | Self::ChooseAgent { .. }
                 | Self::ListFolders { .. }
                 | Self::ListSessionDetails { .. }
                 | Self::DosiLive { .. }

@@ -75,6 +75,7 @@ import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.RowArrow
 import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.TileTint
+import com.kodosi.mobile.ui.WhileResumed
 import com.kodosi.mobile.ui.Work
 import com.kodosi.mobile.ui.compactIme
 import com.kodosi.mobile.ui.percentWords
@@ -133,17 +134,20 @@ fun NewSessionSheet(model: AppModel, request: NewSessionRequest, dismiss: () -> 
     }
     val chosen = account.computers.firstOrNull { it.deviceId == draft.computer }
     val launcher = chosen?.let { model.launcher(it.deviceId) }
-    val loading = rememberLoading(launcher, account.online) {
-        if (launcher != null && account.online) {
-            launcher.agents(force = true)
-            launcher.folders()
-            launcher.usage()
-        }
+    val launched = launcher?.state?.collectAsStateWithLifecycle()?.value
+    val agent = launched?.agent?.agent
+    WhileResumed(launcher, account.online, agent) {
+        if (account.online) launcher?.look(models = agent, plan = agent)
     }
+    val places = rememberLoading(launcher, account.online) { if (account.online) launcher?.folders() }
     val work = rememberWork()
     val wakeGate = rememberWakeGate(model.preferences)
     val wake: (String) -> Unit = { wakeGate { model.account.wakeComputer(it) } }
-    val recent = launcher?.state?.collectAsStateWithLifecycle()?.value?.folders?.recent
+    val recent = launched?.folders?.recent
+    fun choose(computer: String) {
+        draft.computer = computer
+        model.preferences.launchComputer = computer
+    }
     var opened by remember(launcher) { mutableStateOf<FolderPage?>(null) }
     val page = if (opened == FolderPage.RECENTS && recent?.isEmpty() == true) FolderPage.BROWSE else opened
     fun back() {
@@ -200,15 +204,15 @@ fun NewSessionSheet(model: AppModel, request: NewSessionRequest, dismiss: () -> 
 
                     is LaunchStep.Away -> Box(Modifier.fillMaxSize().padding(20.dp)) {
                         ListGroup {
-                            ComputerPicker(account, shown.computer, !work.busy, wake) { draft.computer = it }
+                            ComputerPicker(account, shown.computer, !work.busy, wake, ::choose)
                         }
                     }
 
                     is LaunchStep.Folders -> FolderStep(
                         shown.launcher,
                         page == FolderPage.RECENTS,
-                        launchFolder(model, draft, shown.launcher),
-                        loading,
+                        launchFolder(draft, shown.launcher),
+                        places,
                         browse = { opened = FolderPage.BROWSE }
                     ) {
                         draft.folders += shown.launcher.computer to it
@@ -219,12 +223,11 @@ fun NewSessionSheet(model: AppModel, request: NewSessionRequest, dismiss: () -> 
                         model,
                         draft,
                         shown.launcher,
-                        loading,
                         work,
                         short,
                         openFolders = { opened = FolderPage.RECENTS },
                         computer = {
-                            ComputerPicker(account, shown.launcher.computer, !work.busy, wake) { draft.computer = it }
+                            ComputerPicker(account, shown.launcher.computer, !work.busy, wake, ::choose)
                         }
                     ) { id ->
                         dismiss()
@@ -245,10 +248,9 @@ private fun SheetTitle(title: String, back: (() -> Unit)?) {
 }
 
 @Composable
-private fun launchFolder(model: AppModel, draft: NewSession, launcher: Launcher): String? {
+private fun launchFolder(draft: NewSession, launcher: Launcher): String? {
     val state by launcher.state.collectAsStateWithLifecycle()
-    return draft.folders[launcher.computer] ?: model.preferences.launchFolder(launcher.computer)
-        ?: state.folders?.recent?.firstOrNull()
+    return draft.folders[launcher.computer] ?: state.folders?.recent?.firstOrNull()
 }
 
 @Composable
@@ -318,7 +320,6 @@ private fun ProgramStep(
     model: AppModel,
     draft: NewSession,
     launcher: Launcher,
-    loading: Loading<Unit>,
     work: Work,
     short: Boolean,
     openFolders: () -> Unit,
@@ -329,10 +330,9 @@ private fun ProgramStep(
     val sessions by model.sessions.state.collectAsStateWithLifecycle()
     val programs = state.agents.filter { it.chat || !draft.chatOnly }
     val agent = state.agent?.takeIf { it in programs }
-    val picker = rememberAgentModels(launcher, state.agent?.agent)
-    val folder = launchFolder(model, draft, launcher)
+    val folder = launchFolder(draft, launcher)
     val focus = LocalFocusManager.current
-    val failure = work.failure ?: loading.failure
+    val failure = work.failure ?: state.failure
     val start: @Composable (Modifier) -> Unit = { modifier ->
         KodosiButton(
             when {
@@ -347,14 +347,10 @@ private fun ProgramStep(
                     val first = model.firstWords.now().takeIf { agent != null && !draft.chatOnly }
                     val session = launcher.start(agent, folder, first?.text, draft.project, draft.chatOnly)
                     if (first != null) model.firstWords.sent(first)
-                    if (session != null) {
-                        model.preferences.launched(launcher.computer, folder)
-                        started(session)
-                    }
+                    if (session != null) started(session)
                 }
             },
-            enabled = !work.busy && state.loaded &&
-                (if (agent == null) !draft.chatOnly else picker.catalog != null),
+            enabled = !work.busy && state.loaded && (agent != null || !draft.chatOnly),
             size = ButtonSize.LARGE,
             modifier = modifier
         )
@@ -382,7 +378,7 @@ private fun ProgramStep(
                 }
             }
             if (failure == null) {
-                if (!state.loaded || (agent != null && picker.loading)) {
+                if (!state.loaded || agent?.modelsPending == true) {
                     item { ProgressCaption(stringResource(R.string.loading)) }
                 } else if (draft.chatOnly && programs.isEmpty()) {
                     item { ErrorNote(stringResource(R.string.no_chat_agents)) }
@@ -403,21 +399,11 @@ private fun ProgramStep(
                     }
                     ProjectRow(model.projects, draft.project, !work.busy) { draft.project = it }
                     if (agent != null) {
-                        AgentOptions(model, launcher, state, agent, picker, !work.busy, draft.chatOnly)
+                        AgentOptions(model, launcher, state.choice.pick(agent.agent), agent, !work.busy, draft.chatOnly)
                     }
                 }
             }
-            (failure ?: picker.failure)?.let { error ->
-                item {
-                    Column {
-                        ErrorNote(error)
-                        KodosiTextButton(stringResource(R.string.try_again)) {
-                            work.forgetFailure()
-                            if (failure == null) picker.retry() else loading.again()
-                        }
-                    }
-                }
-            }
+            if (failure != null) item { ErrorNote(failure) }
         }
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = if (short) 4.dp else 12.dp),
@@ -507,13 +493,11 @@ private fun FirstPrompt(prompt: TextFieldState, enabled: Boolean, look: Terminal
 private fun AgentOptions(
     model: AppModel,
     launcher: Launcher,
-    state: LauncherState,
+    pick: AgentPick,
     agent: AgentInfo,
-    picker: ModelPicker,
     enabled: Boolean,
     chatOnly: Boolean
 ) {
-    val pick = state.choice.pick(agent.agent)
     val permissions = pick.permissions?.takeIf(agent.permissions::contains) ?: agent.defaultPermissions
     fun choose(next: AgentPick) = model.act { launcher.choose(next) }
     if (agent.accounts.size > 1) {
@@ -527,10 +511,8 @@ private fun AgentOptions(
         ) { choose(pick.copy(account = it)) }
     }
     val settings = pick.settings.copy(permissions = permissions)
-    val rows = AgentRows(agent.kind, picker.catalog, settings, waiting = null, enabled) {
-        choose(pick.with(it, picker.catalog))
-    }
-    rows.Model(picker.onOpen)
+    val rows = AgentRows(agent.kind, agent.models, settings, waiting = null, enabled) { choose(pick.with(it)) }
+    rows.Model(agent.picker(model, launcher).onOpen)
     rows.Effort()
     rows.ContextWindow()
     if (agent.fast) rows.Fast()
@@ -560,12 +542,12 @@ private fun AgentOptions(
             details = agent.outputs.associate { it.name to it.detail() }
         ) { choose(pick.copy(output = AgentOutput.valueOf(it))) }
     }
-    if (state.readingUsage && state.usage == null && agent.reportsUsage && agent.accounts.any { it.identity != null }) {
+    if (agent.accounts.any { it.usagePending }) {
         ProgressCaption(stringResource(R.string.reading_usage), Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
     }
-    state.usage.orEmpty().filter { it.agent == agent.agent }.forEach { usage ->
-        usage.limits.forEach { limit ->
-            ListLine(usage.account, subtitle = usageWindow(limit.minutes, limit.scope), leading = {
+    agent.accounts.forEach { account ->
+        account.usage?.limits.orEmpty().forEach { limit ->
+            ListLine(account.label, subtitle = usageWindow(limit.minutes, limit.scope), leading = {
                 UsageRing(limit.used / 100f, limit.level, Modifier.size(26.dp), stroke = 2.dp)
             }) { Text(percentWords(limit.used), style = KodosiType.mono, color = limit.level.tint()) }
         }

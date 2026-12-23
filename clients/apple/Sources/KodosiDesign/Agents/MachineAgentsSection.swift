@@ -11,22 +11,15 @@ public struct MachineAgentsSection: View {
         self.runInSession = runInSession
     }
 
-    private var orderedAgents: [AgentInfo] {
-        let all = launcher.allAgents
-        let active = all.filter { $0.installed || launcher.task(for: $0.agent)?.status == .running }
-        let missing = all.filter { !$0.installed && launcher.task(for: $0.agent)?.status != .running }
-        return active + missing
-    }
-
-    private var failedTasks: [AgentTask] {
-        orderedAgents.compactMap { info in
-            guard let task = launcher.task(for: info.agent), task.status == .failed, task.message != nil else { return nil }
-            return task
-        }
+    /// Those that are here or coming, then the others.
+    private var agents: [AgentInfo] {
+        let all = launcher.agents ?? []
+        let here = { (info: AgentInfo) in info.installed || info.setsUp }
+        return all.filter(here) + all.filter { !here($0) }
     }
 
     public var body: some View {
-        let agents = orderedAgents
+        let agents = agents
         if !agents.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 header
@@ -35,14 +28,18 @@ public struct MachineAgentsSection: View {
                         row(info)
                     }
                 }
-                ForEach(failedTasks) { task in
-                    if let message = task.message {
+                ForEach(agents) { info in
+                    if let task = info.task, let failure = task.failure {
                         HStack(alignment: .center, spacing: 10) {
-                            ErrorNote(message: message)
+                            ErrorNote(message: failure.message)
                             Button {
-                                next(task)
+                                if let command = failure.command {
+                                    runInSession(command)
+                                } else {
+                                    launcher.setUp(info.agent, task.kind)
+                                }
                             } label: {
-                                if task.command == nil {
+                                if failure.command == nil {
                                     Text("Try again", bundle: .module)
                                 } else {
                                     Text("Run in a session", bundle: .module)
@@ -50,14 +47,13 @@ public struct MachineAgentsSection: View {
                             }
                             .buttonStyle(.kodosi(.secondary, size: .small))
                             .fixedSize()
-                            .accessibilityIdentifier("machines.agent.\(task.agent).retry")
+                            .accessibilityIdentifier("machines.agent.\(info.agent).retry")
                         }
                         .transition(AnyTransition.rise)
                     }
                 }
             }
-            .animation(theme.motion.fade, value: launcher.updates)
-            .animation(theme.motion.fade, value: launcher.tasks)
+            .animation(theme.motion.fade, value: agents)
             .animation(theme.motion.fade, value: launcher.checkingUpdates)
         }
     }
@@ -74,16 +70,17 @@ public struct MachineAgentsSection: View {
                     .accessibilityIdentifier("machines.agents.checking")
             } else {
                 Button {
-                    Task { await launcher.checkUpdates(force: true) }
+                    launcher.checkUpdates()
                 } label: {
                     Text("Check for updates", bundle: .module)
                 }
                 .buttonStyle(.kodosi(.ghost, size: .small))
                 .accessibilityIdentifier("machines.agents.checkUpdates")
             }
-            if launcher.updatableAgents.count > 1 {
+            let updatable = agents.filter(\.takesUpdate)
+            if updatable.count > 1 {
                 Button {
-                    Task { await launcher.updateAllAgents() }
+                    updatable.forEach { launcher.setUp($0.agent, .update) }
                 } label: {
                     Text("Update all", bundle: .module)
                 }
@@ -95,94 +92,52 @@ public struct MachineAgentsSection: View {
     }
 
     private func row(_ info: AgentInfo) -> some View {
-        let update = launcher.updateInfo(for: info.agent)
-        let task = launcher.task(for: info.agent)
-        let running = task?.status == .running
-        let activity: AgentMark.Activity = running ? .working : info.installed ? .awake : .asleep
-        let subtitle = subtitleText(info: info, update: update, task: task)
-        let mono = info.installed && subtitle != nil
+        let activity: AgentMark.Activity = info.setsUp ? .working : info.installed ? .awake : .asleep
+        let subtitle = subtitle(of: info)
         return ListRow(
             title: info.kind.label,
             subtitle: subtitle,
-            monoSubtitle: mono,
-            titleColor: (info.installed || running) ? nil : theme.colors.inkMuted,
+            monoSubtitle: info.installed && subtitle != nil,
+            titleColor: (info.installed || info.setsUp) ? nil : theme.colors.inkMuted,
             leading: {
                 AgentMark(kind: info.kind, size: 28, activity: activity)
             },
             trailing: {
-                trailingControl(info: info, update: update, task: task)
+                control(of: info)
             },
         )
         .frame(minHeight: 56)
         .accessibilityIdentifier("machines.agent.\(info.agent)")
     }
 
-    private func subtitleText(info: AgentInfo, update: AgentUpdateInfo?, task: AgentTask?) -> String? {
-        if task?.status == .running {
-            if task?.kind == .update {
-                if let installed = update?.installedVersion, let latest = update?.latestVersion, installed != latest {
-                    return "\(installed) → \(latest)"
-                }
-                return update?.installedVersion
-            }
-            return nil
+    private func subtitle(of info: AgentInfo) -> String? {
+        guard info.installed else { return info.setsUp ? nil : String(localized: "Not installed", bundle: .module) }
+        if info.update?.updateAvailable == true, let installed = info.update?.installedVersion, let latest = info.update?.latestVersion {
+            return "\(installed) → \(latest)"
         }
-        if info.installed {
-            if update?.updateAvailable == true, let installed = update?.installedVersion, let latest = update?.latestVersion {
-                return "\(installed) → \(latest)"
-            }
-            return update?.installedVersion
-        }
-        return String(localized: "Not installed", bundle: .module)
+        return info.update?.installedVersion
     }
 
     @ContentBuilder
-    private func trailingControl(info: AgentInfo, update: AgentUpdateInfo?, task: AgentTask?) -> some View {
-        if let task, task.status == .running, task.kind == .update {
+    private func control(of info: AgentInfo) -> some View {
+        if info.setsUp, info.task?.kind == .update {
             ProgressCaption(text: String(localized: "Updating…", bundle: .module))
                 .accessibilityIdentifier("machines.agent.\(info.agent).busy")
-        } else if info.installed {
-            if update?.updateAvailable == true, update?.canUpdate == true {
-                Button {
-                    Task { await launcher.updateAgent(info.agent) }
-                } label: {
-                    Text("Update", bundle: .module)
-                }
-                .buttonStyle(.kodosi(.secondary, size: .small))
-                .accessibilityIdentifier("machines.agent.\(info.agent).update")
-            } else if launcher.updatesChecked, update?.updateAvailable == false,
-                      update?.installedVersion != nil, update?.latestVersion != nil
-            {
+        } else if !info.installed {
+            AgentInstallKey(launcher: launcher, agent: info, identifier: "machines.agent.\(info.agent)")
+        } else if let update = info.update {
+            if !update.updateAvailable, update.installedVersion != nil, update.latestVersion != nil {
                 StatusSign(form: .done)
                     .accessibilityLabel(Text("Up to date", bundle: .module))
                     .accessibilityIdentifier("machines.agent.\(info.agent).upToDate")
-            } else if launcher.updatesChecked, update?.canUpdate == true {
+            } else if update.canUpdate {
                 Button {
-                    Task { await launcher.updateAgent(info.agent) }
+                    launcher.setUp(info.agent, .update)
                 } label: {
                     Text("Update", bundle: .module)
                 }
                 .buttonStyle(.kodosi(.secondary, size: .small))
                 .accessibilityIdentifier("machines.agent.\(info.agent).update")
-            }
-        } else {
-            AgentInstallKey(launcher: launcher, agent: info.agent, identifier: "machines.agent.\(info.agent)")
-        }
-    }
-
-    private func next(_ task: AgentTask) {
-        if let command = task.command {
-            runInSession(command)
-        } else {
-            retry(task)
-        }
-    }
-
-    private func retry(_ task: AgentTask) {
-        Task {
-            switch task.kind {
-            case .install: await launcher.installAgent(task.agent)
-            case .update: await launcher.updateAgent(task.agent)
             }
         }
     }
@@ -191,22 +146,22 @@ public struct MachineAgentsSection: View {
 /// Installs an agent on a computer, and says so while it does. Machines and Dosi's settings share it.
 public struct AgentInstallKey: View {
     let launcher: LauncherState
-    let agent: String
+    let agent: AgentInfo
     let identifier: String
 
-    public init(launcher: LauncherState, agent: String, identifier: String) {
+    public init(launcher: LauncherState, agent: AgentInfo, identifier: String) {
         self.launcher = launcher
         self.agent = agent
         self.identifier = identifier
     }
 
     public var body: some View {
-        if let task = launcher.task(for: agent), task.status == .running, task.kind == .install {
+        if agent.setsUp {
             ProgressCaption(text: String(localized: "Installing…", bundle: .module))
                 .accessibilityIdentifier("\(identifier).busy")
         } else {
             Button {
-                Task { await launcher.installAgent(agent) }
+                launcher.setUp(agent.agent, .install)
             } label: {
                 Text("Install", bundle: .module)
             }

@@ -21,7 +21,7 @@ struct ThisMacSettings: View {
         guard let link = deps.commandLink else {
             return String(localized: "Agents in Kodosi terminals can always use the kodosi command.")
         }
-        if deps.launcher.catalog != nil, deps.launcher.catalog?.kodosi == nil {
+        if !deps.launcher.findsKodosi {
             return String(localized: "To use kodosi in other terminals, add \((link as NSString).deletingLastPathComponent) to your PATH.")
         }
         return String(localized: "Agents can use the kodosi command in any terminal.")

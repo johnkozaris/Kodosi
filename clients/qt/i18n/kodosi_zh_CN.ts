@@ -1017,10 +1017,6 @@
         <translation>你的回答尚未确认。请核实后再发送。</translation>
     </message>
     <message>
-        <source>Remove</source>
-        <translation>移除</translation>
-    </message>
-    <message>
         <source>Command needs terminal view</source>
         <translation>此命令需要终端视图</translation>
     </message>
@@ -3380,10 +3376,6 @@
     <message>
         <source>Latest</source>
         <translation>最新</translation>
-    </message>
-    <message>
-        <source>Add to draft</source>
-        <translation>添加到草稿</translation>
     </message>
     <message>
         <source>Mention someone or a session</source>

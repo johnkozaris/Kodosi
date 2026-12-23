@@ -35,7 +35,6 @@ ColumnLayout {
     readonly property string projectName: projectId ? projects.find(project => project.id === projectId)?.name || qsTr("Project unavailable")
         : qsTr("No project")
     readonly property string userId: Models.Account.userId
-    readonly property bool inFront: Application.state === Qt.ApplicationActive
 
     signal closeRequested
     signal resumeRequested
@@ -47,7 +46,12 @@ ColumnLayout {
         launcher: root.launcher
         agent: root.launcher.choice.agent || ""
         onAgentChanged: root.closeMenus()
-        onInfoChanged: launcher.loadModels(agent)
+    }
+    Models.AgentsLook {
+        launcher: root.launcher
+        models: chosen.agent
+        plan: chosen.agent
+        active: root.available && root.visible
     }
 
     /// Gives the prompt the keyboard while this launcher is what the person is at: shown, and not under a sheet.
@@ -77,39 +81,33 @@ ColumnLayout {
         launchRequest = Models.SessionActions.launch(computer, directory, projectId, chosen.installed ? chosen.plan.start : ({}),
             installs ? chosen.info.install : "")
     }
-    function refresh(): void {
-        if (!available)
-            return
-        launcher.listFolders()
-        launcher.refresh(false)
-        if (visible)
-            launcher.refreshUsage()
+    function listFolders(): void {
+        if (available)
+            launcher.listFolders()
     }
 
     spacing: centered ? 24 : 16
 
     Component.onCompleted: {
         showDraft()
-        refresh()
-        launcher.loadModels(chosen.agent)
+        listFolders()
     }
     onComputerChanged: {
         closeMenus()
-        refresh()
+        listFolders()
     }
     onAvailableChanged: {
         if (available && visible)
-            refresh()
+            listFolders()
         else if (!available && !where.menu.visible)
             closeMenus()
     }
     onProjectIdChanged: launchRequest = ""
     onUserIdChanged: projectId = ""
-    onInFrontChanged: if (inFront && available) launcher.refresh(false)
     onVisibleChanged: {
         launchRequest = ""
         if (visible) {
-            refresh()
+            listFolders()
             focusPrompt()
         }
     }
@@ -125,14 +123,6 @@ ColumnLayout {
             function onClosed() {
                 root.menuClosed()
             }
-        }
-    }
-    Connections {
-        target: root.launcher
-
-        function onUsageSourcesChanged() {
-            if (root.visible)
-                root.launcher.refreshUsage()
         }
     }
     Connections {

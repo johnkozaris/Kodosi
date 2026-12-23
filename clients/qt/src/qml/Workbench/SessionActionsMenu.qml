@@ -27,7 +27,6 @@ KMenu {
     signal findRequested()
 
     cascade: true
-    onAboutToShow: agentChanges.loadModels()
 
     KMenuItem {
         id: find
@@ -51,7 +50,7 @@ KMenu {
     AgentChoiceMenu {
         title: qsTr("Model")
         available: agentChanges.shown && agentChanges.changesModel && agentChanges.live.model === true
-        onAboutToShow: agentChanges.launcher.loadModels(agentChanges.agent, true)
+        onAboutToShow: agentChanges.launcher.askModels(agentChanges.agent)
         hint: agentChanges.modelHint
         options: agentChanges.modelOptions
         current: agentChanges.model
@@ -139,13 +138,10 @@ KMenu {
         onTriggered: Models.SessionActions.attachProject(root.sessionId, "")
     }
 
-    Connections {
-        function onAgentsChanged() {
-            if (root.opened)
-                agentChanges.loadModels()
-        }
-
-        target: agentChanges.launcher
+    Models.AgentsLook {
+        launcher: agentChanges.launcher
+        models: agentChanges.agent
+        active: root.visible && root.agentOnly && agentChanges.changesModel
     }
     QtObject {
         id: agentChanges
@@ -161,7 +157,7 @@ KMenu {
         readonly property var info: launcher ? launcher.agents.find(entry => entry.agent === agent) || ({}) : ({})
         readonly property bool changesModel: agent.length > 0 && (live.model === true || live.effort === true || live.context === true)
             && launcher !== null
-        readonly property var models: changesModel ? launcher.models[agent] || null : null
+        readonly property var models: changesModel ? info.models ?? null : null
         readonly property string output: settings.output ?? ""
         readonly property bool shown: root.agentOnly && root.session.canControl === true
             && (changesModel || changesModes || output.length > 0 || live.fast === true)
@@ -174,7 +170,7 @@ KMenu {
         readonly property string permissions: pending.permissions ?? settings.permissions ?? ""
         readonly property var modelOptions: (models ? models.models || [] : []).map(option => ({ id: option.id, label: option.label }))
         readonly property var effortOptions: (models ? Models.Launcher.efforts(models, model) : [])
-            .map(option => ({ id: option.id, label: Models.Agents.effort(option.id) }))
+            .map(id => ({ id: id, label: Models.Agents.effort(id) }))
         readonly property var contextOptions: (modelEntry.contexts || []).map(option => ({ id: option.id, label: option.label,
             detail: option.costsMore === true ? qsTr("Costs more with this model.") : "" }))
         readonly property var knownPermissions: changesModes ? info.permissions || [] : []
@@ -196,10 +192,6 @@ KMenu {
         readonly property string keepingNote: note(live.keeps === true)
         readonly property string turnNote: note(false)
 
-        function loadModels(): void {
-            if (root.agentOnly && changesModel)
-                launcher.loadModels(agent)
-        }
         function modelLabel(id: string): string {
             if (id.length === 0)
                 return qsTr("Default")

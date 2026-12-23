@@ -11,7 +11,7 @@ PickerKey {
     visible: choice.installed && (choice.listsModels || choice.efforts.length > 0 || choice.offersFast)
     title: choice.modelTitle || qsTr("Model")
     quiet: choice.modelTitle.length === 0
-    loading: !choice.modelSet && choice.loadingModels
+    loading: choice.loadingModels
     Accessible.name: qsTr("Model and effort")
     Accessible.description: [title, choice.effortLabel, choice.contextLabel, choice.fast ? qsTr("Fast mode") : ""]
         .filter(part => part.length > 0).join(", ")
@@ -49,7 +49,7 @@ PickerKey {
         id: dropdown
 
         parent: root
-        onAboutToShow: root.choice.launcher.loadModels(root.choice.agent, true)
+        onAboutToShow: root.choice.launcher.askModels(root.choice.agent)
         onOpened: models.reset()
 
         contentItem: Column {

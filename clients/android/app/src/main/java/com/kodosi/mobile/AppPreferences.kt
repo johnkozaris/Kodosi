@@ -71,16 +71,11 @@ class AppPreferences(context: Context) {
         saved.edit { putBoolean("permission/blocked/$permission", blocked) }
     }
 
-    val launchComputer: String? get() = saved.getString("launch/computer", null)
+    /** The computer that the person chose last for a new session. */
+    var launchComputer: String?
+        get() = saved.getString("launch/computer", null)
+        set(computer) = saved.edit { putString("launch/computer", computer) }
     val lastAccount: String? get() = saved.getString("launch/account", null)
-    fun launchFolder(computer: String): String? = saved.getString("launch/folder/$computer", null)
-
-    fun launched(computer: String, folder: String?) {
-        saved.edit {
-            putString("launch/computer", computer)
-            putString("launch/folder/$computer", folder)
-        }
-    }
 
     fun account(user: String?) {
         if (lastAccount == user) return

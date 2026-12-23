@@ -35,9 +35,7 @@ struct AgentActions: View {
         if controls.changesAnything || current.output != nil {
             PanelMenuHeader(verbatim: agent.label)
                 .task {
-                    if controls.changesModel {
-                        await controls.loadModels()
-                    }
+                    if controls.changesModel { await controls.launcher?.look(models: agent.rawValue) }
                 }
             if controls.changesModel {
                 row(.model, Text("Model"), .agent, modelValue, waits: pending.model != nil || pending.effort != nil || pending.context != nil)
@@ -116,7 +114,7 @@ struct AgentActions: View {
         VStack(spacing: 0) {
             ModelPicker(
                 agent: agent.label, models: controls.models?.models,
-                loading: controls.launcher?.loadingModels.contains(agent.rawValue) == true, model: current.model, listsModels: live.model,
+                loading: controls.loadsModels, model: current.model, listsModels: live.model,
                 efforts: live.effort ? controls.efforts : [], effort: current.effort,
                 contexts: live.context && controls.contexts.count > 1 ? controls.contexts : [], context: current.context,
                 auto: false, identifier: "\(stageId).agent", close: { flyout = nil },
@@ -131,7 +129,7 @@ struct AgentActions: View {
             note(keeps: live.keeps)
         }
         .frame(width: 310)
-        .task { await controls.loadModels(ask: true) }
+        .task { await controls.launcher?.askModels(agent.rawValue) }
     }
 
     private var permissionsFlyout: some View {
