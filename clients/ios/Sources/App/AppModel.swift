@@ -62,11 +62,9 @@ final class AppModel: AppCore {
                 if self?.inFront == true { self?.resolveShares() }
             }
         }
-        sessions.settled = { [visits, weak self] _ in
-            visits.settle()
-            self?.settleNotifications()
-        }
-        sessions.refreshed = { [weak self] in self?.settleNotifications() }
+        sessions.settled = { [visits] _ in visits.settle() }
+        // An old list says nothing about the notifications.
+        sessions.completed = { [push] in push.settle($0) }
         dosiTalk.notify = { [weak self] in self?.show($0) }
         dosiTalk.changed = { [weak self] in self?.reportLifecycle() }
     }
@@ -99,7 +97,6 @@ final class AppModel: AppCore {
             resolveShares()
         }
         if scenePhase == .background {
-            sessions.stale()
             visits.closeLeft()
         }
         reportPresence()
@@ -111,13 +108,9 @@ final class AppModel: AppCore {
         if scenePhase == .active {
             push.refresh()
         }
-        guard scenePhase == .active, phase == .ready else { return }
-        refresh()
-    }
-
-    /// Takes back the notifications that the list no longer calls for. An old list says nothing about them.
-    private func settleNotifications() {
-        if sessions.fresh { push.settle(sessions.entries) }
+        if scenePhase == .active, phase == .ready {
+            lookAgain()
+        }
     }
 
     private func reportPresence() {

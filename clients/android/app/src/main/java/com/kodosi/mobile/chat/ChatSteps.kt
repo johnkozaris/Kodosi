@@ -22,7 +22,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.kodosi.mobile.R
-import com.kodosi.mobile.sessions.StatusForm
+import com.kodosi.mobile.sessions.SessionSign
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
@@ -30,11 +30,11 @@ import com.kodosi.mobile.ui.StatusSign
 import com.kodosi.mobile.ui.Unfolding
 import com.kodosi.mobile.ui.fade
 
-private enum class WorkMark(val sign: StatusForm?) {
+private enum class WorkMark(val sign: SessionSign?) {
     DONE(null),
     QUIET(null),
-    FAILED(StatusForm.FAILED),
-    ASKING(StatusForm.QUESTION)
+    FAILED(SessionSign.FAILED),
+    ASKING(SessionSign.QUESTION)
 }
 
 internal sealed interface TrailRailEntry {
@@ -95,7 +95,7 @@ internal fun ChatWork(items: List<ChatItem>, trail: ChatTrail, findHit: ChatFind
     Column {
         TrailHeader(parts, trail.failed, trail.ms) {
             if (trail.asking) {
-                StatusSign(StatusForm.QUESTION, 11.dp, Modifier.clearAndSetSemantics {})
+                StatusSign(SessionSign.QUESTION, 11.dp, Modifier.clearAndSetSemantics {})
                 Spacer(Modifier.width(6.dp))
                 TrailSummary(stringResource(R.string.sign_question), colors.accent)
             } else {
@@ -237,7 +237,7 @@ private fun ChatStepLine(item: ChatItem, hold: () -> Unit, showAttention: Boolea
         lit = tool.state.isOpen,
         hold = hold,
         badge = { RailBadge(ChatWords.symbol(tool.kind), sign) },
-        failed = sign == StatusForm.FAILED,
+        failed = sign == SessionSign.FAILED,
         match = item.id.takeIf { selected },
         reveal = item.id.takeIf { showAttention || selected },
         state = { if (sign == null) StepState(tool.state) },

@@ -288,7 +288,6 @@ private fun PlacePages(
                 when (root.place) {
                     Place.SESSIONS -> SessionsScreen(
                         model.sessions,
-                        account.computers.map { it.deviceId }.toSet(),
                         account.power,
                         { computer -> wakeGate { model.account.wakeComputer(computer) } },
                         account.online,

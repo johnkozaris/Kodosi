@@ -9,16 +9,16 @@ import Kodosi.Models 1.0 as Models
 KKey {
     id: root
 
-    required property var group
+    required property var computer
     required property bool first
     required property bool folded
     /// What the folded computer holds.
     required property var sessions
     readonly property var machine: {
-        if (!visible || root.group.owner)
+        if (!visible || root.computer.owner)
             return null
-        return Models.Devices.machines.find(entry => root.group.computer === "local"
-            ? entry.own : !entry.own && entry.deviceId === root.group.computerId) || null
+        const device = root.computer.deviceId || ""
+        return Models.Devices.machines.find(entry => device ? !entry.own && entry.deviceId === device : entry.own) || null
     }
     readonly property bool showActions: machine !== null
         && (hover.hovered || visualFocus || machineSettings.visualFocus || wakeMachine.visualFocus)
@@ -28,8 +28,7 @@ KKey {
     height: first ? 26 : 42
     padding: 0
     underlined: true
-    Accessible.name: root.group.computerOffline === true
-        ? qsTr("%1 is offline").arg(root.group.computerTitle || "") : root.group.computerTitle || ""
+    Accessible.name: root.computer.away === true ? qsTr("%1 is offline").arg(root.computer.title || "") : root.computer.title || ""
     Accessible.description: root.folded ? qsTr("Collapsed") : qsTr("Expanded")
 
     contentItem: Item {}
@@ -44,26 +43,26 @@ KKey {
         spacing: 6
 
         PersonAvatar {
-            visible: !!root.group.owner
-            name: root.group.owner || ""
-            key: root.group.ownerUserId || ""
+            visible: !!root.computer.owner
+            name: root.computer.owner?.name ?? ""
+            key: root.computer.owner?.userId ?? ""
             size: 14
         }
         KIcon {
-            visible: !root.group.owner
+            visible: !root.computer.owner
             size: KodosiTheme.scaled(13)
-            name: Models.Devices.computerIcons[root.group.computerId || ""] || "machines"
+            name: Models.Devices.computerIcons[root.computer.deviceId || ""] || "machines"
             color: KodosiTheme.inkFaint
         }
         Footnote {
             Layout.fillWidth: true
             Layout.maximumWidth: Math.ceil(implicitWidth)
-            text: root.group.computerTitle || ""
+            text: root.computer.title || ""
             color: root.hovered ? KodosiTheme.ink : KodosiTheme.inkMuted
             font.weight: Font.DemiBold
         }
         KIcon {
-            visible: root.group.computerOffline === true
+            visible: root.computer.away === true
             size: KodosiTheme.scaled(10)
             name: "offline"
             color: KodosiTheme.inkFaint

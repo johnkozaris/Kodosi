@@ -75,7 +75,6 @@ import com.kodosi.mobile.ui.raised
 @Composable
 fun SessionsScreen(
     store: SessionStore,
-    onlineHosts: Set<String>,
     power: Map<String, ComputerPower>,
     wake: (String) -> Unit,
     online: Boolean,
@@ -89,13 +88,13 @@ fun SessionsScreen(
     val query = rememberTextFieldState()
     var folded by rememberSaveable { mutableStateOf(emptySet<String>()) }
     val agents = AgentKind.entries.associateWith { agentLabel(it) }
-    val listed = state.sessions.filter { !it.hidden }
-    val sessions = SessionCatalog.matching(listed, query.text.toString(), agents::getValue)
-    val groups = SessionCatalog.groups(
-        sessions,
-        stringResource(R.string.remote_computer),
-        stringResource(R.string.shared_with_you)
-    )
+    val byId = state.sessions.associateBy { it.id }
+    val search = SessionSearch(query.text.toString())
+    val computers = if (search.asks) {
+        state.computers.keeping { id -> byId[id]?.let { search.finds(it, agents.getValue(it.agent)) } == true }
+    } else {
+        state.computers
+    }
     LazyColumn(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
         modifier = Modifier.fillMaxSize().safeDrawingPadding()
@@ -112,87 +111,86 @@ fun SessionsScreen(
             }
         }
         item { SearchField(query) }
-        for (group in groups) {
-            val own = group.place is SessionGroup.Place.Computer
-            item(key = "group-$own-${group.place.id}") {
-                GroupHeader(
+        for (group in computers) {
+            val id = group.deviceId ?: continue
+            val own = group.owner == null
+            item(key = "computer-$id") {
+                ComputerHeader(
                     group,
-                    if (own && group.place.id in onlineHosts) {
-                        { start(NewSessionRequest(computer = group.place.id)) }
+                    if (group.canStart) {
+                        { start(NewSessionRequest(computer = id)) }
                     } else {
                         null
                     },
-                    power[group.place.id].takeIf { own },
-                    if (own && group.place.id in power) {
-                        { computer(group.place.id) }
+                    power[id].takeIf { own },
+                    if (own && id in power) {
+                        { computer(id) }
                     } else {
                         null
                     },
-                    { wake(group.place.id) },
+                    { wake(id) },
                     Modifier.moving(this)
                 )
             }
-            val hosts = group.sessions.groupBy { it.hostDeviceId }
-            for ((host, terminals) in hosts) {
-                if (!own && hosts.size > 1) {
-                    item(key = "computer-${group.place.id}-$host") {
-                        Text(
-                            terminals.first().hostName.orEmpty(),
-                            style = KodosiType.footnote,
-                            color = colors.inkMuted,
-                            modifier = Modifier.moving(this).padding(top = 12.dp)
-                        )
-                    }
-                }
-                for ((folder, entries) in SessionCatalog.folders(terminals)) {
-                    val key = "${group.place.id}/$host/$folder"
-                    if (folder != null) {
-                        item(key = "folder-$key") {
-                            SpacedRow(
-                                8.dp,
-                                Modifier.moving(this).fillMaxWidth().heightIn(min = 48.dp)
-                                    .combinedClickable(
-                                        onClick = { folded = if (key in folded) folded - key else folded + key },
-                                        onLongClick = if (own && host in onlineHosts) {
-                                            { start(NewSessionRequest(host, folder)) }
-                                        } else {
-                                            null
-                                        }
-                                    )
-                            ) {
-                                AppIcon(AppSymbol.FOLDER, tint = colors.inkFaint)
-                                OneLine(lastName(folder), KodosiType.footnote, colors.inkMuted, Modifier.weight(1f))
-                                Text(entries.size.toString(), style = KodosiType.caption, color = colors.inkFaint)
-                            }
-                        }
-                    }
-                    if (key !in folded || query.text.isNotBlank()) {
-                        items(entries, key = { it.id }) { session ->
-                            SessionCard(
-                                session,
-                                online,
-                                summaryFirst = summaryFirst,
-                                showsFolder = false,
-                                onClick = { open(session.id) },
-                                modifier = Modifier.moving(this).padding(vertical = 5.dp),
-                                markUnread = { store.markUnread(session.id, it) }
+            for (folder in group.folders) {
+                if (folder.directory != null) {
+                    item(key = "folder-${folder.id}") {
+                        SpacedRow(
+                            8.dp,
+                            Modifier.moving(this).fillMaxWidth().heightIn(min = 48.dp)
+                                .combinedClickable(
+                                    onClick = {
+                                        folded = if (folder.id in folded) folded - folder.id else folded + folder.id
+                                    },
+                                    onLongClick = if (group.canStart) {
+                                        { start(NewSessionRequest(id, folder.directory)) }
+                                    } else {
+                                        null
+                                    }
+                                )
+                        ) {
+                            AppIcon(AppSymbol.FOLDER, tint = colors.inkFaint)
+                            OneLine(
+                                folder.name ?: folder.directory,
+                                KodosiType.footnote,
+                                colors.inkMuted,
+                                Modifier.weight(1f)
+                            )
+                            Text(
+                                folder.sessionIds.size.toString(),
+                                style = KodosiType.caption,
+                                color = colors.inkFaint
                             )
                         }
                     }
                 }
+                if (folder.id !in folded || search.asks) {
+                    items(folder.sessionIds.mapNotNull(byId::get), key = { it.id }) { session ->
+                        SessionCard(
+                            session,
+                            online,
+                            summaryFirst = summaryFirst,
+                            showsFolder = false,
+                            onClick = { open(session.id) },
+                            modifier = Modifier.moving(this).padding(vertical = 5.dp),
+                            markUnread = { store.markUnread(session.id, it) }
+                        )
+                    }
+                }
             }
         }
-        if (sessions.isEmpty()) {
+        if (computers.isEmpty()) {
             item {
                 when {
-                    !state.loaded || !state.listed -> Box(
+                    // Without a connection nothing comes that would be worth the wait.
+                    !state.listed && online -> Box(
                         Modifier.fillMaxWidth().padding(top = 64.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         KodosiSpinner(Modifier.size(22.dp))
                     }
 
-                    query.text.isNotBlank() -> Text(
+                    search.asks -> Text(
                         stringResource(R.string.nothing_matches),
                         style = KodosiType.footnote,
                         color = colors.inkMuted,
@@ -221,8 +219,8 @@ private fun SearchField(query: TextFieldState) {
 }
 
 @Composable
-private fun GroupHeader(
-    group: SessionGroup,
+private fun ComputerHeader(
+    group: SessionComputer,
     start: (() -> Unit)?,
     power: ComputerPower?,
     open: (() -> Unit)?,
@@ -230,6 +228,7 @@ private fun GroupHeader(
     modifier: Modifier = Modifier
 ) {
     val colors = KodosiTheme.colors
+    val title = group.title.orEmpty()
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier.fillMaxWidth().padding(top = 18.dp, bottom = 4.dp)
@@ -240,7 +239,7 @@ private fun GroupHeader(
                 .then(if (open != null) Modifier.clickable(onClick = open) else Modifier)
                 .semantics(mergeDescendants = true) { heading() }
         ) {
-            val friend = group.place is SessionGroup.Place.Friend
+            val friend = group.owner != null
             AppIcon(
                 if (friend) AppSymbol.PERSON else computerSymbol(power?.system),
                 Modifier.size(18.dp),
@@ -248,9 +247,15 @@ private fun GroupHeader(
                 solid = friend
             )
             Spacer(Modifier.width(7.dp))
-            OneLine(group.place.name, KodosiType.subhead, colors.inkMuted, Modifier.weight(1f))
+            OneLine(title, KodosiType.subhead, colors.inkMuted, Modifier.weight(1f))
             Spacer(Modifier.width(7.dp))
-            Text(group.sessions.size.toString(), style = KodosiType.caption, color = colors.inkFaint)
+            Text(
+                group.folders.sumOf {
+                    it.sessionIds.size
+                }.toString(),
+                style = KodosiType.caption,
+                color = colors.inkFaint
+            )
             if (open != null) {
                 Spacer(Modifier.width(6.dp))
                 RowArrow()
@@ -260,7 +265,7 @@ private fun GroupHeader(
             Spacer(Modifier.width(10.dp))
             Text(stringResource(R.string.waking), style = KodosiType.caption, color = colors.inkMuted)
         } else if (power?.canWake == true) {
-            val wakeName = stringResource(R.string.wake_named, group.place.name)
+            val wakeName = stringResource(R.string.wake_named, title)
             KodosiTextButton(
                 stringResource(R.string.wake_computer),
                 Modifier.semantics { contentDescription = wakeName },
@@ -282,7 +287,6 @@ fun SessionCard(
     markUnread: ((unread: Boolean) -> Unit)? = null
 ) {
     val colors = KodosiTheme.colors
-    val sign = session.sign()
     UnreadMarkCard(session.unseen, markUnread, onClick, modifier.fillMaxWidth()) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -308,7 +312,7 @@ fun SessionCard(
             SpacedRow(8.dp) {
                 if (session.helpers > 0) HelperMarks(session.agent, session.helpers, account = session.programAccount)
                 when {
-                    sign != null -> StatusSign(sign, 13.dp)
+                    session.sign != null -> StatusSign(session.sign, 13.dp)
                     session.isTroubled -> Box(Modifier.size(6.dp).background(colors.caution, CircleShape))
                 }
             }
@@ -322,8 +326,9 @@ internal fun RuntimeSession.captionState(online: Boolean): CaptionState? {
     val troubled = isTroubled || connectionState == RuntimeSession.Connection.CONNECTING
     val reconnecting = status == RuntimeSession.Status.RECONNECTING
     val closing = status == RuntimeSession.Status.CLOSING
+    val cutOff = unreachable(online) && (isConnected || troubled || reconnecting || closing)
     return when {
-        unreachable(online) && (isConnected || troubled || reconnecting || closing) -> CaptionState.OFFLINE
+        hostOffline || cutOff -> CaptionState.OFFLINE
         troubled -> CaptionState.TROUBLED
         reconnecting -> CaptionState.RECONNECTING
         closing -> CaptionState.CLOSING

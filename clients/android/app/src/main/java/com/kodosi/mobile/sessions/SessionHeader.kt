@@ -153,7 +153,7 @@ internal fun SessionHeader(
                 NameSign(session.helpers.takeIf { it > 0 }) { count ->
                     HelperMarks(session.agent, count, account = session.programAccount)
                 }
-                NameSign(session.sign()) { sign -> StatusSign(sign, 13.dp) }
+                NameSign(session.sign) { sign -> StatusSign(sign, 13.dp) }
             }
             val line = if (session.unreachable(online)) {
                 captionOf(session, online).let { (words, color) -> HeaderLine.Caption(words, color) }

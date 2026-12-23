@@ -145,10 +145,11 @@ final class PushNotifications: NSObject, UNUserNotificationCenterDelegate {
         known.write()
     }
 
+    /// Takes back the notifications that the sessions no longer call for.
     func settle(_ sessions: [RuntimeSession]) {
         guard enabled else { return }
         let attention = Set(sessions.filter(\.attention).map(\.id))
-        let waiting = SessionCatalog.unseenWaits(sessions)
+        let waiting = sessions.count { $0.isOwner && $0.needsYou && $0.attention }
         if let lastSettled, lastSettled.attention == attention, lastSettled.waiting == waiting {
             return
         }

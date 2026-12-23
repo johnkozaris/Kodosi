@@ -60,7 +60,7 @@ import androidx.compose.ui.unit.dp
 import com.kodosi.mobile.R
 import com.kodosi.mobile.sessions.AgentKind
 import com.kodosi.mobile.sessions.AgentModels
-import com.kodosi.mobile.sessions.StatusForm
+import com.kodosi.mobile.sessions.SessionSign
 import com.kodosi.mobile.sessions.agentLabel
 import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AppIcon
@@ -289,7 +289,7 @@ internal fun ChatDock(
                     Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    StatusSign(StatusForm.FAILED, 11.dp)
+                    StatusSign(SessionSign.FAILED, 11.dp)
                     Spacer(Modifier.width(7.dp))
                     Text(
                         failure,
@@ -495,7 +495,7 @@ private fun QueuedSign(queued: ChatQueued, agent: AgentKind) {
         )
 
         refusal != null -> StatusSign(
-            StatusForm.FAILED,
+            SessionSign.FAILED,
             9.dp,
             Modifier.clearAndSetSemantics { contentDescription = refusal }
         )

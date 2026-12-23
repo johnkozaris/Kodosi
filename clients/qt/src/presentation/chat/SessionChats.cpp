@@ -41,7 +41,7 @@ SessionChats::SessionChats(CommandSink& commands, CanvasDocuments& documents, Se
         if (auto* chat = byPipe(pipe))
             chat->pipeClosed();
     });
-    connect(&sessions, &SessionCatalogModel::authoritativeSnapshotApplied, this, &SessionChats::forgetClosed);
+    connect(&sessions, &SessionCatalogModel::received, this, &SessionChats::forgetClosed);
     // A copy in another view or application supersedes an unfinished download.
     if (qobject_cast<QGuiApplication*>(QCoreApplication::instance()))
         connect(QGuiApplication::clipboard(), &QClipboard::dataChanged, this, [this] { ++m_copyRequest; });

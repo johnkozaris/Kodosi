@@ -4877,14 +4877,6 @@
 <context>
     <name>StageOverview</name>
     <message>
-        <source>The sessions did not load</source>
-        <translation>会话未能加载</translation>
-    </message>
-    <message>
-        <source>Try again</source>
-        <translation>重试</translation>
-    </message>
-    <message>
         <source>Loading</source>
         <translation>正在加载</translation>
     </message>
@@ -4918,13 +4910,6 @@
     <message>
         <source>Restart it and end its sessions</source>
         <translation>重启并结束其会话</translation>
-    </message>
-</context>
-<context>
-    <name>StatusSign</name>
-    <message>
-        <source>New activity</source>
-        <translation>新动态</translation>
     </message>
 </context>
 <context>
@@ -5816,20 +5801,12 @@
 <context>
     <name>kodosi::SessionCatalogModel</name>
     <message>
-        <source>Shared</source>
-        <translation>已共享</translation>
-    </message>
-    <message>
         <source>This computer</source>
         <translation>这台电脑</translation>
     </message>
     <message>
         <source>Remote computer</source>
         <translation>远程电脑</translation>
-    </message>
-    <message>
-        <source>%1 · %2</source>
-        <translation>%1 · %2</translation>
     </message>
     <message>
         <source>Needs your approval</source>
@@ -5846,6 +5823,10 @@
     <message>
         <source>Done</source>
         <translation>完成</translation>
+    </message>
+    <message>
+        <source>New activity</source>
+        <translation>新动态</translation>
     </message>
     <message>
         <source>Failed</source>

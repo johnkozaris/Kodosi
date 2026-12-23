@@ -44,8 +44,7 @@ struct AgentLauncher: View {
     private var computerName: String {
         guard let computer else { return String(localized: "This Mac") }
         guard let device = deps.account.devices.first(where: { $0.deviceId == computer }) else { return String(localized: "Offline") }
-        let name = deps.deviceLabels.device(device)
-        return available ? name : String(localized: "\(name) is offline")
+        return available ? device.label : String(localized: "\(device.label) is offline")
     }
 
     private var launcher: LauncherState {

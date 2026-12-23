@@ -161,7 +161,7 @@ async fn a_terminal_on_a_new_branch_keeps_its_folder_until_it_closes_unchanged()
         entry["workingDir"],
         branch_folder.to_string_lossy().as_ref()
     );
-    assert_eq!(entry["repository"], true);
+    assert_eq!(entry["repositoryDir"], folder.to_string_lossy().as_ref());
     assert!(branch_folder.join(".git").exists());
 
     runtime
@@ -272,7 +272,7 @@ pub(super) fn listed_session(fields: Value) -> SessionEntry {
     let mut entry = json!({
         "id": Uuid::nil(), "incarnationId": Uuid::nil(), "kind": "local", "name": "Build",
         "isOwner": true, "status": "running", "connectionState": "local", "prompt": false,
-        "repository": false, "working": false, "sharedWith": [], "attention": false,
+        "needsYou": false, "working": false, "sharedWith": [], "attention": false,
         "unread": false, "connectedUsers": [], "hidden": false, "look": "dark",
         "shownFace": "terminal",
     });

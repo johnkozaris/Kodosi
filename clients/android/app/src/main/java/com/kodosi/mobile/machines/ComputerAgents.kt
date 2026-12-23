@@ -18,7 +18,7 @@ import com.kodosi.mobile.sessions.AgentInfo
 import com.kodosi.mobile.sessions.AgentTask
 import com.kodosi.mobile.sessions.Launcher
 import com.kodosi.mobile.sessions.LauncherState
-import com.kodosi.mobile.sessions.StatusForm
+import com.kodosi.mobile.sessions.SessionSign
 import com.kodosi.mobile.sessions.agentLabel
 import com.kodosi.mobile.ui.AgentMark
 import com.kodosi.mobile.ui.BreathingDot
@@ -128,7 +128,7 @@ private fun AgentRow(agent: AgentInfo, setUp: (AgentTask.Kind) -> Unit) {
 
             current -> {
                 val words = stringResource(R.string.up_to_date)
-                StatusSign(StatusForm.DONE, 14.dp, Modifier.semantics { contentDescription = words })
+                StatusSign(SessionSign.DONE, 14.dp, Modifier.semantics { contentDescription = words })
             }
 
             update?.canUpdate == true -> TaskKey(R.string.update) { setUp(AgentTask.Kind.UPDATE) }

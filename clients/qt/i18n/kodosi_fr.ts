@@ -4900,14 +4900,6 @@
 <context>
     <name>StageOverview</name>
     <message>
-        <source>The sessions did not load</source>
-        <translation>Les sessions n&apos;ont pas pu être chargées</translation>
-    </message>
-    <message>
-        <source>Try again</source>
-        <translation>Réessayer</translation>
-    </message>
-    <message>
         <source>Loading</source>
         <translation>Chargement</translation>
     </message>
@@ -4941,13 +4933,6 @@
     <message>
         <source>Restart it and end its sessions</source>
         <translation>Le redémarrer et fermer ses sessions</translation>
-    </message>
-</context>
-<context>
-    <name>StatusSign</name>
-    <message>
-        <source>New activity</source>
-        <translation>Nouvelle activité</translation>
     </message>
 </context>
 <context>
@@ -5850,20 +5835,12 @@
 <context>
     <name>kodosi::SessionCatalogModel</name>
     <message>
-        <source>Shared</source>
-        <translation>Partagé</translation>
-    </message>
-    <message>
         <source>This computer</source>
         <translation>Cet ordinateur</translation>
     </message>
     <message>
         <source>Remote computer</source>
         <translation>Ordinateur distant</translation>
-    </message>
-    <message>
-        <source>%1 · %2</source>
-        <translation>%1 · %2</translation>
     </message>
     <message>
         <source>Needs your approval</source>
@@ -5880,6 +5857,10 @@
     <message>
         <source>Done</source>
         <translation>Terminé</translation>
+    </message>
+    <message>
+        <source>New activity</source>
+        <translation>Nouvelle activité</translation>
     </message>
     <message>
         <source>Failed</source>

@@ -48,7 +48,6 @@
     <string name="runtime_damaged">Cette copie de Kodosi est endommagée. Réinstallez-la.</string>
     <string name="runtime_unavailable">Kodosi n\'est pas prêt.</string>
     <string name="search_sessions">Rechercher des sessions</string>
-    <string name="shared_with_you">Partagé avec vous</string>
     <string name="sign_changed">Nouvelle activité</string>
     <string name="sign_done">Terminé</string>
     <string name="completed">Terminé</string>
@@ -124,7 +123,6 @@
     <string name="rename">Renommer</string>
     <string name="delete">Supprimer</string>
     <string name="working">En cours</string>
-    <string name="refresh">Actualiser</string>
     <string name="more">Plus</string>
     <string name="create">Créer</string>
     <string name="tasks">Tâches</string>

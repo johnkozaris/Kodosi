@@ -3,15 +3,10 @@
 #include "presentation/Agents.hpp"
 #include "runtime/CommandSink.hpp"
 
-#include <QCollator>
 #include <QCoreApplication>
 #include <QJsonArray>
-#include <QSet>
 #include <QTimer>
-#include <QUuid>
 #include <algorithm>
-#include <limits>
-#include <tuple>
 
 using namespace Qt::StringLiterals;
 
@@ -19,19 +14,41 @@ namespace kodosi {
 namespace {
 using Session = SessionCatalogModel::Session;
 
-QList<Session> arranged(QList<Session> sessions, const QStringList& ids)
+QString idOf(const QJsonValue& value)
 {
-    QList<Session> moved;
+    return value.isString() ? value.toString() : value["id"_L1].toString();
+}
+
+/// Those of a list that `ids` names, in that order, in the places that they had.
+QJsonArray inOrder(QJsonArray list, const QStringList& ids)
+{
+    QJsonArray moved;
     for (const auto& id : ids) {
-        if (const auto found = std::ranges::find(sessions, id, &Session::id); found != sessions.end())
+        if (const auto found = std::ranges::find(std::as_const(list), id, idOf); found != std::as_const(list).cend())
             moved.append(*found);
     }
-    auto next = moved.begin();
-    for (auto& session : sessions) {
-        if (ids.contains(session.id))
-            session = std::move(*next++);
+    for (auto entry : list) {
+        if (ids.contains(idOf(entry)))
+            entry = moved.takeAt(0);
     }
-    return sessions;
+    return list;
+}
+
+/// The list with these folders of a computer, or these sessions of a folder, in this order.
+QJsonArray arranged(QJsonArray computers, const QStringList& ids)
+{
+    for (auto entry : computers) {
+        auto computer = entry.toObject();
+        auto folders = inOrder(computer["folders"_L1].toArray(), ids);
+        for (auto value : folders) {
+            auto folder = value.toObject();
+            folder["sessionIds"_L1] = inOrder(folder["sessionIds"_L1].toArray(), ids);
+            value = folder;
+        }
+        computer["folders"_L1] = folders;
+        entry = computer;
+    }
+    return computers;
 }
 
 QString withSlashes(QString path)
@@ -103,84 +120,45 @@ SessionCatalogModel::SessionCatalogModel(CommandSink& commands, QObject* parent)
     });
 }
 
-QVariantList SessionCatalogModel::folderGroups() const
+QVariantList SessionCatalogModel::computers() const
 {
-    if (m_groups)
-        return *m_groups;
-    enum class Place { Here, Mine, Friend };
-    struct Folder {
-        Place place = Place::Here;
-        QString computer;
-        QString title;
-        QVariantMap group;
-    };
-    QHash<QString, Folder> folders;
-    QHash<QString, QSet<QString>> friendComputers;
-    for (const auto& session : m_sessions) {
-        if (session.hidden || session.closing())
-            continue;
-        const bool local = session.local();
-        const bool friends = !local && !session.isOwner;
-        const auto computer = local ? u"local"_s : !session.hostDeviceId.isEmpty() ? session.hostDeviceId : session.ownerUserId;
-        if (friends)
-            friendComputers[session.ownerUserId].insert(computer);
-        const auto directory = !session.repositoryDirectory.isEmpty() ? session.repositoryDirectory : session.workingDirectory;
-        const auto name = directory.isEmpty() ? QString {} : folderName(directory);
-        auto& entry = folders[computer + u'\n' + directory];
-        auto& group = entry.group;
-        entry.place = local ? Place::Here : friends ? Place::Friend : Place::Mine;
-        entry.computer = computer;
-        group.insert({ { u"key"_s, computer + u':' + directory }, { u"computer"_s, computer }, { u"name"_s, name },
-            { u"folder"_s, !name.isEmpty() }, { u"directory"_s, local ? withSlashes(directory) : directory },
-            { u"offline"_s, !local && session.away() && group.value(u"offline"_s, true).toBool() },
-            { u"host"_s, local ? QString {} : session.hostName },
-            { u"computerId"_s, local || friends ? QString {} : session.hostDeviceId },
-            { u"owner"_s, !friends ? QString {} : session.ownerName.isEmpty() ? tr("Shared") : session.ownerName },
-            { u"ownerUserId"_s, friends ? session.ownerUserId : QString {} } });
-        if (local && session.repository)
-            group.insert(u"repository"_s, true);
-        const auto like = group.value(u"like"_s).toString();
-        if (!session.program.isEmpty() && (like.isEmpty() || QUuid(like) < QUuid(session.id)))
-            group.insert({ { u"like"_s, session.id }, { u"likeAgent"_s, session.program } });
-        group.insert(u"sessions"_s, group.value(u"sessions"_s).toList() << session.fields);
+    if (m_shown)
+        return *m_shown;
+    m_shown.emplace();
+    for (const auto& listed : m_computers) {
+        auto computer = listed.toObject().toVariantMap();
+        const auto device = computer.value(u"deviceId"_s).toString();
+        QVariantList folders;
+        for (const auto& entry : listed["folders"_L1].toArray()) {
+            auto folder = entry.toObject().toVariantMap();
+            QVariantList sessions;
+            for (const auto& id : folder.value(u"sessionIds"_s).toStringList())
+                sessions.append(presentationForSession(id));
+            const auto* like = session(folder.value(u"like"_s).toString());
+            const auto directory = folder.value(u"directory"_s).toString();
+            folder.insert({ { u"sessions"_s, sessions }, { u"likeAgent"_s, like ? like->program : QString {} },
+                { u"directory"_s, device.isEmpty() ? withSlashes(directory) : directory } });
+            folders.append(folder);
+        }
+        if (device.isEmpty())
+            computer.insert(u"title"_s, tr("This computer"));
+        computer.insert({ { u"id"_s, device.isEmpty() ? u"local"_s : device }, { u"folders"_s, folders } });
+        m_shown->append(computer);
     }
-    QHash<QString, bool> computerOffline;
-    for (const auto& entry : std::as_const(folders)) {
-        const bool offline = entry.place != Place::Here && entry.group.value(u"offline"_s).toBool();
-        computerOffline.insert(entry.computer, computerOffline.value(entry.computer, true) && offline);
+    return *m_shown;
+}
+
+QVariantMap SessionCatalogModel::folder(const QString& id) const
+{
+    for (const auto& computer : computers()) {
+        for (const auto& entry : computer.toMap().value(u"folders"_s).toList()) {
+            if (auto folder = entry.toMap(); folder.value(u"id"_s) == id) {
+                folder.insert(u"device"_s, computer.toMap().value(u"deviceId"_s));
+                return folder;
+            }
+        }
     }
-    QList<Folder> sorted;
-    for (auto& entry : folders) {
-        auto& group = entry.group;
-        const auto owner = group.value(u"owner"_s).toString();
-        const auto host = group.value(u"host"_s).toString();
-        const bool several = friendComputers.value(group.value(u"ownerUserId"_s).toString()).size() > 1;
-        entry.title = entry.place == Place::Here ? tr("This computer")
-            : entry.place == Place::Mine ? (host.isEmpty() ? tr("Remote computer") : host)
-            : several && !host.isEmpty() ? tr("%1 · %2").arg(owner, host) : owner;
-        group.insert({ { u"computerTitle"_s, entry.title }, { u"computerOffline"_s, computerOffline.value(entry.computer) },
-            { u"canStart"_s, group.value(u"folder"_s).toBool() && entry.place != Place::Friend && !group.value(u"offline"_s).toBool() } });
-        sorted.append(entry);
-    }
-    QCollator collator;
-    collator.setCaseSensitivity(Qt::CaseInsensitive);
-    std::ranges::sort(sorted, [this, &collator](const Folder& a, const Folder& b) {
-        if (a.place != b.place)
-            return a.place < b.place;
-        if (const auto order = collator.compare(a.title, b.title); order != 0)
-            return order < 0;
-        const auto rest = [this](const Folder& folder) {
-            const bool named = folder.group.value(u"folder"_s).toBool();
-            const auto rank = named ? m_folderOrder.indexOf(folder.group.value(u"key"_s).toString()) : -1;
-            return std::tuple(folder.computer, named ? 0 : 1, rank < 0 ? std::numeric_limits<qsizetype>::max() : rank,
-                folder.group.value(u"directory"_s).toString());
-        };
-        return rest(a) < rest(b);
-    });
-    m_groups.emplace();
-    for (const auto& entry : std::as_const(sorted))
-        m_groups->append(entry.group);
-    return *m_groups;
+    return {};
 }
 
 QVariantList SessionCatalogModel::sessions() const
@@ -196,14 +174,6 @@ QVariantList SessionCatalogModel::listedSessions() const
 QVariantList SessionCatalogModel::dosiCanvases() const
 {
     return fieldsOfAll(m_dosiCanvases, [](const Session&) { return true; });
-}
-
-void SessionCatalogModel::setFolderOrder(const QStringList& order)
-{
-    if (m_folderOrder == order)
-        return;
-    m_folderOrder = order;
-    publish();
 }
 
 const Session* SessionCatalogModel::dosiCanvas(const QString& device) const
@@ -297,18 +267,6 @@ void SessionCatalogModel::receiveFile(const QJsonObject& event)
     }
 }
 
-QString SessionCatalogModel::sign(const QString& waiting, const QJsonObject& report)
-{
-    if (waiting == "done"_L1)
-        return waiting;
-    if (waiting == "error"_L1)
-        return u"failed"_s;
-    if (waiting != "blocked"_L1)
-        return {};
-    const auto kind = report["kind"_L1].toString();
-    return kind == "question"_L1 ? kind : kind == "auth"_L1 ? u"key"_s : u"hand"_s;
-}
-
 QString SessionCatalogModel::signLabel(const QString& form)
 {
     if (form == "hand"_L1)
@@ -319,12 +277,14 @@ QString SessionCatalogModel::signLabel(const QString& form)
         return tr("Needs you to sign in");
     if (form == "done"_L1)
         return tr("Done");
+    if (form == "changed"_L1)
+        return tr("New activity");
     return form == "failed"_L1 ? tr("Failed") : QString {};
 }
 
 QVariantMap SessionCatalogModel::signNamed(const QString& form)
 {
-    return { { u"sign"_s, form }, { u"signLabel"_s, signLabel(form) }, { u"asks"_s, true } };
+    return { { u"sign"_s, form }, { u"signLabel"_s, signLabel(form) } };
 }
 
 QString SessionCatalogModel::folderName(const QString& path)
@@ -369,7 +329,6 @@ Session SessionCatalogModel::read(const QJsonObject& entry)
         .sharedWith = entry["sharedWith"_L1].toVariant().toStringList(),
         .restoredFrom = text("restoredFrom"_L1),
         .canvas = entry["canvas"_L1].toObject(),
-        .repository = flag("repository"_L1),
         .stalled = flag("stalled"_L1),
         .isOwner = flag("isOwner"_L1),
         .attention = flag("attention"_L1),
@@ -382,7 +341,7 @@ Session SessionCatalogModel::read(const QJsonObject& entry)
     QStringList words { report["title"_L1].toString(), report["message"_L1].toString() };
     words.removeAll(QString {});
     if (!session.waiting.isEmpty())
-        session.attentionText = words.isEmpty() ? signLabel(sign(session.waiting, report)) : words.join(u": "_s);
+        session.attentionText = words.isEmpty() ? signLabel(text("sign"_L1)) : words.join(u": "_s);
     session.fields = fieldsOf(session, entry);
     return session;
 }
@@ -404,7 +363,7 @@ QVariantMap SessionCatalogModel::fieldsOf(const Session& session, const QJsonObj
     const bool troubled = !trouble.isEmpty() || (session.connectionState == "offline"_L1 && !session.message.isEmpty());
     const bool reports = !troubled && session.connectionState != "connecting"_L1 && session.status == "running"_L1
         && Agents::knows(session.program);
-    const auto form = sign(session.waiting, report);
+    const auto sign = text("sign"_L1);
     const auto face = text("face"_L1);
     const auto shownFace = entry["shownFace"_L1].toString(u"terminal"_s);
     // The app reads the revision of a controlled window itself, and it changes too often for a new list.
@@ -417,7 +376,8 @@ QVariantMap SessionCatalogModel::fieldsOf(const Session& session, const QJsonObj
         { u"noAccess"_s, session.blocked() }, { u"away"_s, away }, { u"trouble"_s, trouble }, { u"troubled"_s, troubled },
         { u"activity"_s, text("activity"_L1) }, { u"summary"_s, reports ? text("activity"_L1) : QString {} },
         { u"working"_s, working }, { u"progress"_s, working ? report["progress"_L1].toInt(-1) : -1 },
-        { u"sign"_s, form }, { u"signLabel"_s, signLabel(form) }, { u"asks"_s, session.waiting == "blocked"_L1 },
+        { u"sign"_s, sign }, { u"signLabel"_s, signLabel(sign) }, { u"waiting"_s, session.waiting },
+        { u"needsYou"_s, flag("needsYou"_L1) },
         { u"stopped"_s, stopped }, { u"offersContinue"_s, stopped && session.canType() && !working },
         { u"hostLabel"_s, local ? tr("This computer") : session.computer() },
         { u"hostDeviceId"_s, local ? QString {} : session.hostDeviceId }, { u"computerId"_s, session.hostDeviceId },
@@ -447,8 +407,9 @@ void SessionCatalogModel::receive(const QJsonObject& event)
     QList<Session> next;
     for (const auto& entry : event["sessions"_L1].toArray())
         next.append(read(entry.toObject()));
+    auto computers = event["computers"_L1].toArray();
     if (!m_arrangement.isEmpty())
-        next = arranged(std::move(next), m_arrangement);
+        computers = arranged(computers, m_arrangement);
     QStringList attention;
     QStringList unseen;
     QStringList hidden;
@@ -461,12 +422,11 @@ void SessionCatalogModel::receive(const QJsonObject& event)
             hidden.append(entry.id);
     }
     const bool attentionMoved = attention != m_attention || unseen != m_unseen;
-    const bool same = m_state == Loaded && std::ranges::equal(m_sessions, next, [](const Session& left, const Session& right) {
-        return left.repository == right.repository && left.repositoryDirectory == right.repositoryDirectory
-            && left.fields == right.fields;
-    });
+    const bool same = computers == m_computers && std::ranges::equal(m_sessions, next, {}, &Session::fields, &Session::fields);
     const auto counted = m_sessions.size();
     m_sessions = std::move(next);
+    m_computers = computers;
+    m_complete = event["complete"_L1].toBool();
     if (!same)
         publish();
     if (attentionMoved) {
@@ -476,57 +436,61 @@ void SessionCatalogModel::receive(const QJsonObject& event)
     }
     if (m_sessions.size() != counted)
         emit countChanged();
-    setState(Loaded);
-    emit authoritativeSnapshotApplied();
+    if (m_complete)
+        setListed(true);
+    emit received();
     if (!hidden.isEmpty())
         emit sessionsHidden(hidden);
 }
 
-void SessionCatalogModel::arrange(const QStringList& ids)
+void SessionCatalogModel::arrange(const QString& folder, const QStringList& ids)
 {
-    m_arrangedFrom.clear();
-    for (const auto& session : std::as_const(m_sessions)) {
-        if (ids.contains(session.id))
-            m_arrangedFrom.append(session.id);
-    }
-    m_arrangement = ids;
-    reorder(ids);
-    m_commands.forget(this, "session.arrange"_L1);
-    m_commands.ask("session.arrange"_L1, { { u"sessionIds"_s, QJsonArray::fromStringList(ids) } }, this,
-        [this](const CommandSink::Answer& answer) {
-            m_arrangement.clear();
-            if (answer)
-                return;
-            if (!answer.error().unknown())
-                reorder(m_arrangedFrom);
-            m_commands.report(answer.error());
-        });
+    arrange("session.arrange"_L1, { { u"folderId"_s, folder }, { u"sessionIds"_s, QJsonArray::fromStringList(ids) } }, ids);
 }
 
-void SessionCatalogModel::reorder(const QStringList& ids)
+void SessionCatalogModel::arrangeFolders(const QStringList& ids)
 {
-    if (m_state != Loaded)
-        return;
-    m_sessions = arranged(std::move(m_sessions), ids);
+    arrange("session.arrangeFolders"_L1, { { u"folderIds"_s, QJsonArray::fromStringList(ids) } }, ids);
+}
+
+void SessionCatalogModel::arrange(QLatin1StringView operation, QJsonObject fields, const QStringList& ids)
+{
+    const auto before = m_computers;
+    m_arrangement = ids;
+    m_computers = arranged(before, ids);
     publish();
+    m_commands.ask(operation, std::move(fields), this, [this, ids, before](const CommandSink::Answer& answer) {
+        if (m_arrangement != ids)
+            return;
+        m_arrangement.clear();
+        if (answer)
+            return;
+        m_computers = before;
+        publish();
+        m_commands.report(answer.error());
+    });
 }
 
 void SessionCatalogModel::publish()
 {
-    m_groups.reset();
+    m_shown.reset();
     emit changed();
 }
 
 void SessionCatalogModel::reset()
 {
     m_sessions.clear();
+    m_computers = {};
+    m_arrangement.clear();
     m_dosiCanvases.clear();
     m_sending.clear();
     m_views.clear();
     m_attention.clear();
     m_unseen.clear();
-    setState(Loading);
+    m_complete = false;
+    setListed(false);
     publish();
+    emit forgotten();
     emit sendingChanged();
     emit visibleChanged();
     emit attentionChanged();
@@ -534,20 +498,9 @@ void SessionCatalogModel::reset()
     emit countChanged();
 }
 
-void SessionCatalogModel::refresh()
+void SessionCatalogModel::setListed(bool listed)
 {
-    setState(Loading);
-    m_commands.ask("session.list"_L1, {}, this, [this](const CommandSink::Answer& answer) {
-        if (!answer && !answer.error().renewed())
-            setState(Failed, answer.error().message);
-    });
-}
-
-void SessionCatalogModel::setState(AuthorityState state, const QString& error)
-{
-    if (std::exchange(m_state, state) == state && m_error == error)
-        return;
-    m_error = error;
-    emit authorityStateChanged();
+    if (std::exchange(m_listed, listed) != listed)
+        emit listedChanged();
 }
 }

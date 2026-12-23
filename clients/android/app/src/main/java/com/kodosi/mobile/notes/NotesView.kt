@@ -66,7 +66,6 @@ import com.kodosi.mobile.runtime.number
 import com.kodosi.mobile.runtime.string
 import com.kodosi.mobile.sessions.NewSessionRequest
 import com.kodosi.mobile.sessions.NewSessionSheet
-import com.kodosi.mobile.sessions.ProgramStatus
 import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.sessions.SessionFace
 import com.kodosi.mobile.sessions.labelResource
@@ -294,7 +293,7 @@ private fun buildTargetsJson(
             val state = when {
                 session.isWorking -> "working"
                 session.needsUser -> "waiting"
-                session.waitState == ProgramStatus.State.DONE -> "done"
+                session.waiting == RuntimeSession.Waiting.DONE -> "done"
                 else -> "idle"
             }
             val target = fields(

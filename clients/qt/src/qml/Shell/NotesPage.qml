@@ -22,7 +22,7 @@ EditorWebView {
                 continue;
             const where = [Models.Agents.label(session.program), session.hostLabel].filter(part => part.length > 0);
             list.push({ id: id, name: session.name, subtitle: where.join(" · "), kind: "session",
-                state: session.working ? "working" : session.asks ? "waiting" : session.sign === "done" ? "done" : "idle" });
+                state: session.working ? "working" : session.waiting === "blocked" ? "waiting" : session.waiting === "done" ? "done" : "idle" });
         }
         return list;
     }

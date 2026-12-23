@@ -24,7 +24,6 @@ final class WorkbenchState {
         var canvas: String?
         var unreads: Set<String> = []
         var pins: [String] = []
-        var folderOrder: [String] = []
     }
 
     /// What the person opened over the window. There is one at a time.
@@ -85,7 +84,6 @@ final class WorkbenchState {
     var stageLayout: StageLayout { stage.layout }
     var unreadSection: Set<String> { stage.unreads }
     var pinnedSessionIds: [String] { stage.pins }
-    var folderOrder: [String] { stage.folderOrder }
     /// Runs when other sessions show, and when the person goes to another part of the window.
     @ObservationIgnored var restaged: () -> Void = {}
     @ObservationIgnored var moved: () -> Void = {}
@@ -353,7 +351,6 @@ final class WorkbenchState {
             "canvasOpen": .bool(defaults.bool(forKey: key + ".canvasOpen")),
             "origins": .object(origins.mapValues { .object($0.mapValues(JSONValue.string)) }),
             "pins": .strings(defaults.stringArray(forKey: key + ".pins") ?? []),
-            "folderOrder": .strings(defaults.stringArray(forKey: key + ".folders") ?? []),
         ])
         accountKey = key
         closeOverlays()
@@ -444,10 +441,6 @@ final class WorkbenchState {
         step(["type": "arrangePins", "ids": .strings(ids)])
     }
 
-    func arrangeFolders(_ keys: [String]) {
-        step(["type": "arrangeFolders", "keys": .strings(keys)])
-    }
-
     private struct Step: Decodable {
         struct Effect: Decodable {
             enum Kind: String, Decodable { case madeRoom, arrived, canvasClosed, full }
@@ -469,7 +462,6 @@ final class WorkbenchState {
         var selected: String?
         var canvasOpen = false
         var pins: [String] = []
-        var folderOrder: [String] = []
     }
 
     /// The runtime's rule for the stage (`runtime/src/stage.rs`).
@@ -512,7 +504,6 @@ final class WorkbenchState {
         defaults.set(next.selected, forKey: key + ".selected")
         defaults.set(next.canvasOpen, forKey: key + ".canvasOpen")
         defaults.set(next.pins, forKey: key + ".pins")
-        defaults.set(next.folderOrder, forKey: key + ".folders")
     }
 }
 

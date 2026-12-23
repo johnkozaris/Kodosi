@@ -11,20 +11,27 @@ Item {
     readonly property bool collapsed: !Models.DesktopState.sidebarOpen
     readonly property bool dosi: Models.DesktopState.dosiOpen && !collapsed
     readonly property var pins: Models.DesktopState.pinnedSessionIds
+    /// The parts of the list: what is unread, what is pinned, then each folder of each computer. A
+    /// session stands in one of them only.
     readonly property var groups: {
         const section = Models.DesktopState.unreadSection
         const listed = Models.Sessions.listedSessions
         const unreads = listed.filter(session => section.includes(session.id))
         const pinned = pins.filter(id => !section.includes(id)).map(id => listed.find(session => session.id === id)).filter(Boolean)
-        const rest = Models.Sessions.folderGroups.map(group => Object.assign({}, group, {
-            sessions: group.sessions.filter(session => !section.includes(session.id) && !pins.includes(session.id))
-        })).filter(group => group.sessions.length > 0)
-        rest.forEach((group, index) => group.computerStart = group.computer !== rest[index - 1]?.computer)
-        if (pinned.length > 0)
-            rest.unshift({ key: "pinned", name: qsTr("Pinned"), pinned: true, folder: true, sessions: pinned })
+        const groups = []
         if (unreads.length > 0)
-            rest.unshift({ key: "unreads", unreads: true, sessions: unreads })
-        return rest
+            groups.push({ unreads: true, sessions: unreads })
+        if (pinned.length > 0)
+            groups.push({ pinned: true, name: qsTr("Pinned"), sessions: pinned })
+        for (const computer of Models.Sessions.computers) {
+            const folders = computer.folders.map(folder => ({
+                computer: computer, folder: folder, name: folder.name || "",
+                sessions: folder.sessions.filter(session => !section.includes(session.id) && !pins.includes(session.id))
+            })).filter(group => group.sessions.length > 0)
+            folders.forEach((group, index) => group.first = index === 0)
+            groups.push(...folders)
+        }
+        return groups
     }
     readonly property var projects: Models.Projects.projects
     readonly property bool accountReady: Models.Account.ready

@@ -223,20 +223,7 @@ public struct HelperMarks: View {
 }
 
 public struct StatusSign: View {
-    public enum Form: Equatable, Sendable {
-        case changed, hand, question, key, done, failed
-
-        public var label: String {
-            switch self {
-            case .changed: String(localized: "New activity", bundle: .module)
-            case .hand: String(localized: "Needs your approval", bundle: .module)
-            case .question: String(localized: "Needs your answer", bundle: .module)
-            case .key: String(localized: "Needs you to sign in", bundle: .module)
-            case .done: String(localized: "Done", bundle: .module)
-            case .failed: String(localized: "Failed", bundle: .module)
-            }
-        }
-    }
+    public typealias Form = SessionSign
 
     @Environment(\.theme) private var theme
     public let form: Form

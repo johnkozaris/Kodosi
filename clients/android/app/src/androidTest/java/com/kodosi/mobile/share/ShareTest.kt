@@ -114,7 +114,7 @@ class ShareTest {
                 "working" to false, "face" to "chat", "shownFace" to "chat"
             )
             val sessions = listOf(session("studio", true), session("shared", false))
-            model.sessions.receive(RuntimeEvent("sessions.snapshot", "owner", 1, fields("sessions" to sessions)))
+            model.sessions.receive(RuntimeEvent("sessions.snapshot", "owner", 1, sessionList(*sessions.toTypedArray())))
             val chat = model.chats.chat("studio")
             val opened = mutableListOf<String?>()
             val target = "chat:studio:one:codex"
@@ -181,7 +181,7 @@ class ShareTest {
                 "program" to "codex", "isOwner" to true, "status" to "running", "connectionState" to "offline",
                 "working" to false
             )
-            model.sessions.receive(RuntimeEvent("sessions.snapshot", "owner", 1, fields("sessions" to listOf(session))))
+            model.sessions.receive(RuntimeEvent("sessions.snapshot", "owner", 1, sessionList(session)))
             val opened = mutableListOf<String?>()
             suspend fun choose(created: String?, now: Boolean) = sendFromNotes(
                 model,
@@ -200,7 +200,7 @@ class ShareTest {
                 assertEquals(listOf("fresh"), opened)
                 assertEquals("My note", model.chats.chat("fresh").draft.words.text.toString())
                 val known = JsonObject(session + fields("face" to "chat", "shownFace" to "chat"))
-                val updated = fields("sessions" to listOf(known))
+                val updated = sessionList(known)
                 model.sessions.receive(RuntimeEvent("sessions.snapshot", "owner", 1, updated))
                 assertFalse(choose(null, true))
                 assertTrue(choose(null, false))
@@ -315,4 +315,7 @@ class ShareTest {
             store.reset()
         }
     }
+
+    private fun sessionList(vararg sessions: JsonObject) =
+        fields("sessions" to sessions.toList(), "computers" to emptyList<JsonObject>(), "complete" to true)
 }

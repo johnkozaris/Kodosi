@@ -164,7 +164,7 @@ pub(crate) fn local_sessions(events: &[Event]) -> usize {
         .iter()
         .rev()
         .find_map(|event| match &event.event {
-            EventBody::SessionsSnapshot { sessions } => Some(
+            EventBody::SessionsSnapshot { sessions, .. } => Some(
                 sessions
                     .iter()
                     .filter(|session| session.kind == SessionKind::Local)

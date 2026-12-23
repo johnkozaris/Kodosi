@@ -6,7 +6,6 @@ import com.kodosi.mobile.runtime.InvalidEvent
 import com.kodosi.mobile.runtime.RuntimeEvent
 import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.runtime.fields
-import com.kodosi.mobile.runtime.quietly
 import com.kodosi.mobile.runtime.value
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -14,12 +13,17 @@ import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.JsonElement
 
 data class SessionsState(
+    /** All sessions, in the order of the list. The hidden and the closing ones come last. */
     val sessions: List<RuntimeSession> = emptyList(),
-    val loaded: Boolean = false,
+    /** The list as a person sees it. */
+    val computers: List<SessionComputer> = emptyList(),
+    /** No session is missing now. */
+    val complete: Boolean = false,
+    /** None was missing once, so an empty list means that there is none. */
     val listed: Boolean = false
 ) {
     /** How many sessions wait for this person. */
-    val waiting: Int get() = sessions.count { !it.hidden && it.needsUser && (it.isOwner || it.canControl) }
+    val waiting: Int get() = sessions.count { it.needsYou }
 
     fun replacementOf(id: String, owner: String?, host: String?): RuntimeSession? {
         if (owner == null || host == null || sessions.any { it.id == id }) return null
@@ -54,13 +58,6 @@ class SessionStore(private val commands: CommandSink) {
         openResults.value = emptyMap()
         opening.clear()
         watching = null
-    }
-
-    /** Asks every computer for its sessions. Only after that does an empty list mean that there are none. */
-    suspend fun list() {
-        val epoch = commands.accountEpoch
-        quietly { commands.request("session.list") }
-        if (epoch == commands.accountEpoch) state.update { it.copy(listed = true) }
     }
 
     fun watch(sessionId: String, shown: Boolean) {
@@ -137,6 +134,7 @@ class SessionStore(private val commands: CommandSink) {
         }
         val known = state.value.sessions.associateBy(RuntimeSession::id)
         val kept = received.map { session -> known[session.id]?.takeIf { it == session } ?: session }
-        state.update { it.copy(sessions = kept, loaded = true) }
+        val complete = event.value<Boolean>("complete")
+        state.update { SessionsState(kept, event.value("computers"), complete, complete || it.listed) }
     }
 }

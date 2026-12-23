@@ -74,7 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
 import com.kodosi.mobile.R
 import com.kodosi.mobile.sessions.AgentKind
-import com.kodosi.mobile.sessions.StatusForm
+import com.kodosi.mobile.sessions.SessionSign
 import com.kodosi.mobile.sessions.agentLabel
 import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AgentMark
@@ -287,11 +287,11 @@ private fun Note(note: ChatNote) {
             textAlign = TextAlign.Center
         )
 
-        is ChatNote.Failed -> Trouble(StatusForm.FAILED, note.error, ChatType.monoCaption) {
+        is ChatNote.Failed -> Trouble(SessionSign.FAILED, note.error, ChatType.monoCaption) {
             if (note.text.isNotEmpty()) SelectableWords(note.text)
         }
 
-        ChatNote.SignedOut -> Trouble(StatusForm.KEY, stringResource(R.string.sign_key), KodosiType.caption) {
+        ChatNote.SignedOut -> Trouble(SessionSign.KEY, stringResource(R.string.sign_key), KodosiType.caption) {
             Text(stringResource(R.string.chat_signed_out_detail), style = KodosiType.caption, color = colors.inkMuted)
         }
 
@@ -312,7 +312,7 @@ private fun Note(note: ChatNote) {
 }
 
 @Composable
-private fun Trouble(sign: StatusForm, title: String, style: TextStyle, detail: @Composable () -> Unit) {
+private fun Trouble(sign: SessionSign, title: String, style: TextStyle, detail: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             StatusSign(sign, 12.dp)

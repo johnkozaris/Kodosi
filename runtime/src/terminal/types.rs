@@ -316,9 +316,19 @@ impl TerminalMetadata {
 pub(crate) fn is_valid_folder(value: &str) -> bool {
     value.len() <= 4096
         && !value.chars().any(char::is_control)
-        && (value.starts_with('/')
-            || (value.len() > 2 && value.starts_with(r"\\"))
-            || matches!(value.as_bytes(), [drive, b':', b'\\' | b'/', ..] if drive.is_ascii_alphabetic()))
+        && (value.starts_with('/') || (value.len() > 2 && is_windows_path(value)))
+}
+
+fn is_windows_path(path: &str) -> bool {
+    path.starts_with(r"\\")
+        || matches!(path.as_bytes(), [drive, b':', b'\\' | b'/', ..] if drive.is_ascii_alphabetic())
+}
+
+/// The last name in the path of a folder on any computer. The root goes by its path.
+pub(crate) fn folder_name(path: &str) -> &str {
+    let windows = is_windows_path(path);
+    let mut names = path.rsplit(|sign| sign == '/' || (windows && sign == '\\'));
+    names.find(|name| !name.is_empty()).unwrap_or(path)
 }
 
 #[cfg(test)]

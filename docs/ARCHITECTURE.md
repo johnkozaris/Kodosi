@@ -133,6 +133,15 @@ any more, and the person hears so. A stale view never controls a session that re
 terminal takes the size of the view that a person used last, a person's typing takes priority over the
 `kodosi` command, and terminal traffic goes ahead of canvas traffic.
 
+The runtime puts the list of sessions together
+([catalog.rs](../runtime/src/runtime/catalog.rs)), and the apps draw it as it comes: the computers and
+their folders ([groups.rs](../runtime/src/runtime/groups.rs)), the order that the person gave them
+([order.rs](../runtime/src/runtime/order.rs)), a name for each computer that no other one of the same
+person has, and the sign that each session carries. The list also says whether a session is missing. It
+is complete once the server named all sessions on the connection that this device has now. No app asks
+for a list by itself: with each new connection the runtime reads the sessions, friends, devices and
+projects anew, after that the server tells every change, and an app that starts gets the last of each.
+
 The host saves its list of sessions as it changes and their screens when it stops, so after a restart
 sessions come back with their screens and the commands that resume their agents. After a crash they
 come back with empty screens. An agent that an update interrupted continues by itself; after any

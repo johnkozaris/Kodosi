@@ -55,7 +55,7 @@ Workspace::Workspace(CommandSink& commands, SessionCatalogModel& sessions, Canva
         connect(&desktop, signal, this, &Workspace::viewDosiCanvas);
 
     // One act changes several of these. The canvas follows the place where it ends.
-    connect(&sessions, &SessionCatalogModel::authoritativeSnapshotApplied, this, &Workspace::followCanvas, Qt::QueuedConnection);
+    connect(&sessions, &SessionCatalogModel::received, this, &Workspace::followCanvas, Qt::QueuedConnection);
     connect(&sessions, &SessionCatalogModel::visibleChanged, this, &Workspace::followCanvas, Qt::QueuedConnection);
     connect(&desktop, &DesktopStateModel::activeViewChanged, this, &Workspace::followCanvas, Qt::QueuedConnection);
     connect(&desktop, &DesktopStateModel::stageChanged, this, &Workspace::followCanvas, Qt::QueuedConnection);
@@ -111,24 +111,8 @@ void Workspace::followSignIn(const QString& before)
     const auto step = m_account.step();
     if (!before.isEmpty() && step == "signedOut"_L1 && !m_account.message().isEmpty())
         setError(m_account.message());
-    if (step == "ready"_L1 || step == "signedOut"_L1) {
+    if (step == "ready"_L1 || step == "signedOut"_L1 || step == "restoring"_L1)
         restoreSessions();
-        refresh();
-    } else if (step == "restoring"_L1) {
-        restoreSessions();
-    }
-}
-
-void Workspace::refresh()
-{
-    m_sessions.refresh();
-    if (!m_account.ready())
-        return;
-    m_commands.perform("friends.refresh"_L1);
-    m_commands.perform("devices.refresh"_L1);
-    m_commands.perform("project.list"_L1);
-    if (const auto selected = m_projects.selectedProjectId(); !selected.isEmpty())
-        m_projects.open(selected);
 }
 
 void Workspace::restoreSessions()

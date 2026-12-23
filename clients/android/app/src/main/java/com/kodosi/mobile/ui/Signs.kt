@@ -4,6 +4,7 @@ import android.graphics.RenderNode
 import android.os.SystemClock
 import android.view.Choreographer
 import android.view.View
+import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -60,7 +61,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.kodosi.mobile.R
-import com.kodosi.mobile.sessions.StatusForm
+import com.kodosi.mobile.sessions.SessionSign
 import kotlin.coroutines.resume
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -166,37 +167,38 @@ fun BreathingDot(color: Color, modifier: Modifier = Modifier) {
     }
 }
 
+val SessionSign.words: Int
+    @StringRes get() = when (this) {
+        SessionSign.CHANGED -> R.string.sign_changed
+        SessionSign.HAND -> R.string.sign_hand
+        SessionSign.QUESTION -> R.string.sign_question
+        SessionSign.KEY -> R.string.sign_key
+        SessionSign.DONE -> R.string.sign_done
+        SessionSign.FAILED -> R.string.sign_failed
+    }
+
 @Composable
-fun StatusSign(form: StatusForm, size: Dp, modifier: Modifier = Modifier) {
+fun StatusSign(form: SessionSign, size: Dp, modifier: Modifier = Modifier) {
     val colors = KodosiTheme.colors
-    val label = stringResource(
-        when (form) {
-            StatusForm.CHANGED -> R.string.sign_changed
-            StatusForm.HAND -> R.string.sign_hand
-            StatusForm.QUESTION -> R.string.sign_question
-            StatusForm.KEY -> R.string.sign_key
-            StatusForm.DONE -> R.string.sign_done
-            StatusForm.FAILED -> R.string.sign_failed
-        }
-    )
+    val label = stringResource(form.words)
     val area = modifier.size(size + 5.dp).semantics { contentDescription = label }
     val (symbol, tint) = when (form) {
-        StatusForm.CHANGED -> {
+        SessionSign.CHANGED -> {
             val sign = rememberSignNode()
             if (signsMove()) SignSteps { sign.fade(breathAlpha(it)) } else SideEffect { sign.fade(1f) }
             Spacer(area.sign(sign) { drawCircle(colors.accent, radius = size.toPx() * 0.31f) })
             return
         }
 
-        StatusForm.HAND -> AppSymbol.WAVE to colors.accent
+        SessionSign.HAND -> AppSymbol.WAVE to colors.accent
 
-        StatusForm.QUESTION -> AppSymbol.ASK to colors.accent
+        SessionSign.QUESTION -> AppSymbol.ASK to colors.accent
 
-        StatusForm.KEY -> AppSymbol.KEY to colors.accent
+        SessionSign.KEY -> AppSymbol.KEY to colors.accent
 
-        StatusForm.DONE -> AppSymbol.CHECK to colors.ready
+        SessionSign.DONE -> AppSymbol.CHECK to colors.ready
 
-        StatusForm.FAILED -> AppSymbol.WARNING to colors.caution
+        SessionSign.FAILED -> AppSymbol.WARNING to colors.caution
     }
     Box(area, contentAlignment = Alignment.Center) { AppIcon(symbol, Modifier.size(size), tint = tint, solid = true) }
 }

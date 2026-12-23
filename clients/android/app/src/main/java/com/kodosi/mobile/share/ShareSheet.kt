@@ -156,7 +156,7 @@ internal fun ShareSheet(model: AppModel, share: IncomingShare, visible: String?,
                     }
                 }
                 if (computers.isEmpty() && sessions.isEmpty()) {
-                    item { Text(stringResource(if (catalog.loaded) R.string.no_computer else R.string.connecting)) }
+                    item { Text(stringResource(if (catalog.listed) R.string.no_computer else R.string.connecting)) }
                 }
             } else if (target is ShareDestination.Dosi) {
                 val computer = dosi.computer(account)?.takeIf { it.device == target.device }
@@ -188,7 +188,7 @@ internal fun ShareSheet(model: AppModel, share: IncomingShare, visible: String?,
                     when {
                         !account.online -> Note(R.string.offline)
                         session == null -> Note(R.string.share_session_unavailable)
-                        session.programStatus?.kind != null -> Note(R.string.share_answer_first)
+                        session.needsUser -> Note(R.string.share_answer_first)
                         visible != session.id || !session.readyForShare() -> Note(R.string.share_not_ready)
                         else -> SessionAction(model, share, session)
                     }

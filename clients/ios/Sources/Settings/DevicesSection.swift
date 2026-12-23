@@ -84,7 +84,7 @@ struct DeviceRow: View {
     }
 
     var body: some View {
-        let name = model.deviceLabels.device(device)
+        let name = device.title
         if let power, !isThisDevice {
             NavigationLink(value: ComputerRoute(deviceId: device.deviceId)) {
                 ListRow(name, subtitle: subtitle, symbol: .computer(power.system), tint: TileTint.graphite) {

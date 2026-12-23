@@ -10,7 +10,7 @@ use crate::identity::link_code::{
 use crate::{network::AccountNews, protocol::DeviceLinkOutcome};
 
 const LINK_REQUESTS: usize = 5;
-pub(in super::super) const LINK_LIFE: Duration = Duration::from_mins(10);
+pub(crate) const LINK_LIFE: Duration = Duration::from_mins(10);
 const LINK_POLL: Duration = Duration::from_secs(2);
 
 #[derive(Clone)]
@@ -33,7 +33,7 @@ pub(crate) struct PendingOffer {
 #[serde(rename_all = "camelCase")]
 pub(in super::super) struct LinkRequest {
     pub(super) request_id: Uuid,
-    device_id: String,
+    pub(super) device_id: String,
     pub(super) device_label: String,
     signing_public_key: String,
     nonce: String,
@@ -356,9 +356,17 @@ impl BackendClient {
             })
     }
 
+    /// What the apps call the device that has this code.
     pub(crate) async fn link_label(&self, shown: &str) -> Result<String> {
         let credentials = self.credentials()?;
-        Ok(self.linked_device(&credentials, shown).await?.label)
+        let asking = self.linked_device(&credentials, shown).await?;
+        let mut devices = self.trusted_devices(&credentials).await?;
+        let mut waiting = self.link_requests(&credentials).await?;
+        tell_apart(&mut devices, &mut waiting);
+        let listed = waiting
+            .into_iter()
+            .find(|request| request.request_id == asking.request_id);
+        Ok(listed.map_or(asking.label, |request| request.device_label))
     }
 
     pub(in super::super) async fn approve_link(&self, shown: &str) -> Result<String> {

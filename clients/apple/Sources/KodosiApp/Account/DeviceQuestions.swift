@@ -17,15 +17,9 @@ public extension View {
 private struct ApprovalQuestion: ViewModifier {
     @Environment(AppCore.self) private var app
 
-    /// A name that another device has too says nothing, so the code tells which one it is.
-    private var title: Text {
-        let name = app.account.deviceToConfirm ?? ""
-        return app.deviceLabels.needsCodeContext(name) ? Text("Approve \(name) using the code you entered?") : Text("Approve \(name)?")
-    }
-
     func body(content: Content) -> some View {
         let account = app.account
-        content.confirmationDialog(title, isPresented: Binding { account.deviceToConfirm != nil } set: { _ in }, titleVisibility: .visible) {
+        content.confirmationDialog("Approve \(account.deviceToConfirm ?? "")?", isPresented: Binding { account.deviceToConfirm != nil } set: { _ in }, titleVisibility: .visible) {
             Button("Approve") { account.confirmApproval() }
                 .accessibilityIdentifier("settings.devices.confirmApprove")
             Button("Cancel", role: .cancel) { account.finishApproval() }
@@ -40,7 +34,7 @@ private struct RemovalQuestion: ViewModifier {
     @Binding var device: MyDeviceEntry?
 
     func body(content: Content) -> some View {
-        content.confirmationDialog("Remove \(device.map(app.deviceLabels.device) ?? "")?", item: $device, titleVisibility: .visible) { device in
+        content.confirmationDialog("Remove \(device?.title ?? "")?", item: $device, titleVisibility: .visible) { device in
             Button("Remove", role: .destructive) { app.account.revokeDevice(device) }
                 .accessibilityIdentifier("settings.devices.confirmRemove")
         } message: { device in
@@ -51,7 +45,6 @@ private struct RemovalQuestion: ViewModifier {
 
 /// A device that waits until the person approves it.
 public struct DeviceRequestRow: View {
-    @Environment(AppCore.self) private var app
     let request: DeviceLinkRequest
 
     public init(_ request: DeviceLinkRequest) {
@@ -59,7 +52,7 @@ public struct DeviceRequestRow: View {
     }
 
     public var body: some View {
-        ListRow(app.deviceLabels.request(request), subtitle: String(localized: "Waiting for approval"), symbol: .pair, tint: TileTint.graphite) {
+        ListRow(request.deviceLabel, subtitle: String(localized: "Waiting for approval"), symbol: .pair, tint: TileTint.graphite) {
             StatusSign(form: .hand)
         }
         .truncationMode(.middle)

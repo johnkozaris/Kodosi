@@ -26,11 +26,10 @@ struct Machine: Identifiable, Equatable {
 
 extension AppDependencies {
     var machines: [Machine] {
-        let labels = deviceLabels
         let listed = power.computers(of: account).map { device in
             let own = device.deviceId == account.selfDeviceId
             let online = own || (account.online && account.onlineHosts.contains(device.deviceId))
-            return Machine(id: device.deviceId, name: labels.device(device), own: own, online: online,
+            return Machine(id: device.deviceId, name: device.label, own: own, online: online,
                            power: power.computers[device.deviceId])
         }
         if listed.contains(where: \.own) || power.keepsAwake == nil {
@@ -72,11 +71,6 @@ struct MachinesSheet: View {
             .frame(height: listed ? 600 : 540, alignment: .top)
         }
         .frame(idealWidth: listed ? 760 : 520, maxWidth: listed ? 760 : 520)
-        .onAppear {
-            if deps.account.userId != nil {
-                deps.commands.perform("devices.refresh")
-            }
-        }
         .onChange(of: deps.accountEpoch) { _, _ in dismiss() }
     }
 }

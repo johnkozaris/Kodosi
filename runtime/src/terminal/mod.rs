@@ -68,7 +68,7 @@ pub use types::{
 pub(crate) use types::snapshot_limits;
 #[cfg(feature = "host")]
 pub(crate) use types::{AgentRuns, ChatAgent, TERMINAL_TITLE_MAX_BYTES};
-pub(crate) use types::{SessionView, ViewSize, is_valid_folder, no_helpers};
+pub(crate) use types::{SessionView, ViewSize, folder_name, is_valid_folder, no_helpers};
 
 /// A session as something to reach, here or on another computer.
 pub(crate) trait Terminal: Send + Sync {

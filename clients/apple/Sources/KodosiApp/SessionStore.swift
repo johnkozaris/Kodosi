@@ -9,17 +9,17 @@ import Observation
 @MainActor
 @Observable
 public final class SessionStore {
+    /// All sessions, in the order of the list. The hidden and the closing ones come last.
     public private(set) var entries: [RuntimeSession] = [] {
         didSet { changed(oldValue) }
     }
 
-    public private(set) var loaded = false
-    /// The runtime answered a request for the list, so an empty list means that there is no session.
+    /// The list as a person sees it.
+    public private(set) var computers: [SessionComputer] = []
+    /// No session is missing now.
+    public private(set) var complete = false
+    /// None was missing once, so an empty list means that there is none.
     public private(set) var listed = false
-    /// It answered since the last call of `stale`.
-    @ObservationIgnored public private(set) var fresh = false
-    /// The request for the list whose answer counts.
-    @ObservationIgnored private var listing: UUID?
     @ObservationIgnored private var dosiCanvases: [RuntimeSession] = []
     /// The order that the person chose, until the runtime has it.
     @ObservationIgnored private var arrangement: [String]?
@@ -34,8 +34,8 @@ public final class SessionStore {
     @ObservationIgnored public var changed: (_ before: [RuntimeSession]) -> Void = { _ in }
     /// Runs for a new list of the runtime, once the canvases, chats and terminals follow it.
     @ObservationIgnored public var settled: (_ before: [RuntimeSession]) -> Void = { _ in }
-    /// Runs when the runtime answered the last request for the list.
-    @ObservationIgnored public var refreshed: () -> Void = {}
+    /// Runs for each list in which no session is missing.
+    @ObservationIgnored public var completed: (_ sessions: [RuntimeSession]) -> Void = { _ in }
 
     public init(
         commands: CommandSink, runtime: RuntimeHandle, style: @escaping @MainActor (TerminalLook) -> TerminalStyle,
@@ -51,12 +51,11 @@ public final class SessionStore {
     public func reset() {
         live.reconcile(with: [])
         entries = []
+        computers = []
         dosiCanvases = []
         arrangement = nil
-        loaded = false
+        complete = false
         listed = false
-        fresh = false
-        listing = nil
         documentPages.closeAll()
         observe()
     }
@@ -65,10 +64,14 @@ public final class SessionStore {
         entries.first { $0.id == id }
     }
 
+    public func sessions(_ ids: [String]) -> [RuntimeSession] {
+        ids.compactMap(session)
+    }
+
     public func receive(_ event: RuntimeEvent) throws {
         switch event.type {
         case "sessions.snapshot":
-            try receiveList(event)
+            try event.sessionList.map(receive)
         case "session.file":
             try live.receiveFile(event)
         case let type where type.hasPrefix("document."):
@@ -78,23 +81,25 @@ public final class SessionStore {
         }
     }
 
-    private func receiveList(_ event: RuntimeEvent) throws {
-        var received: [RuntimeSession] = try event.value("sessions")
-        guard Set(received.map(\.id)).count == received.count else {
+    private func receive(_ list: SessionList) throws {
+        let (sessions, before) = (list.sessions, entries)
+        guard Set(sessions.map(\.id)).count == sessions.count else {
             throw RuntimeError.invalidResponse(String(localized: "Kodosi got a session list it cannot read."))
         }
-        if let arrangement {
-            received = received.arranging(arrangement)
+        if sessions != before { entries = sessions }
+        show(arrangement.map(list.computers.arranged) ?? list.computers)
+        if complete != list.complete { complete = list.complete }
+        if complete, !listed { listed = true }
+        if sessions != before {
+            observe()
+            live.reconcile(with: sessions)
+            settled(before)
         }
-        if !loaded {
-            loaded = true
-        }
-        guard received != entries else { return }
-        let before = entries
-        entries = received
-        observe()
-        live.reconcile(with: received)
-        settled(before)
+        if complete { completed(sessions) }
+    }
+
+    private func show(_ list: [SessionComputer]) {
+        if computers != list { computers = list }
     }
 
     /// Dosi's canvases belong to sessions that are not in the list.
@@ -111,26 +116,8 @@ public final class SessionStore {
         chats.keep(ids)
     }
 
-    public func list() {
-        let request = UUID()
-        listing = request
-        commands.request("session.list") { [weak self] result in
-            guard let self, listing == request else { return }
-            listing = nil
-            listed = true
-            guard case .success = result else { return }
-            fresh = true
-            refreshed()
-        }
-    }
-
     public func refresh() async {
         _ = try? await commands.request("session.list")
-    }
-
-    public func stale() {
-        listing = nil
-        fresh = false
     }
 
     public func start(_ session: SessionStart) async throws -> String? {
@@ -149,15 +136,25 @@ public final class SessionStore {
         commands.perform("session.face", ["sessionId": .string(id), "face": .string(face.rawValue)])
     }
 
-    public func arrange(_ ids: [String]) {
-        let before = entries.map(\.id).filter(Set(ids).contains)
+    /// Puts the sessions of a folder in this order.
+    public func arrange(_ ids: [String], in folder: SessionFolder) {
+        arrange(ids, "session.arrange", ["folderId": .string(folder.id), "sessionIds": .strings(ids)])
+    }
+
+    /// Puts the folders of a computer in this order.
+    public func arrange(folders ids: [String]) {
+        arrange(ids, "session.arrangeFolders", ["folderIds": .strings(ids)])
+    }
+
+    private func arrange(_ ids: [String], _ operation: String, _ fields: JSONValue) {
+        let before = computers
         arrangement = ids
-        entries = entries.arranging(ids)
-        commands.request("session.arrange", ["sessionIds": .strings(ids)]) { [weak self] result in
+        show(before.arranged(ids))
+        commands.request(operation, fields) { [weak self] result in
             guard let self, arrangement == ids else { return }
             arrangement = nil
             if case let .failure(error) = result {
-                entries = entries.arranging(before)
+                show(before)
                 commands.report(error)
             }
         }
@@ -207,15 +204,5 @@ public final class SessionStore {
 
     private func act(_ operation: String, on session: RuntimeSession, fields: JSONValue = [:]) {
         commands.attempt { [weak self] in try await self?.mutate(operation, session: session, fields: fields) }
-    }
-}
-
-private extension [RuntimeSession] {
-    func arranging(_ ids: [String]) -> [RuntimeSession] {
-        var seen: Set<String> = []
-        let order = ids.filter { seen.insert($0).inserted }
-        let moved = Dictionary(filter { seen.contains($0.id) }.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        var next = order.compactMap { moved[$0] }.makeIterator()
-        return map { moved[$0.id] == nil ? $0 : next.next() ?? $0 }
     }
 }

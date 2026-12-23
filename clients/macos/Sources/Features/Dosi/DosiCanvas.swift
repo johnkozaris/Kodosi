@@ -30,8 +30,7 @@ struct DosiCanvasComputer: View {
     @State private var hovered = false
 
     var body: some View {
-        let labels = deps.deviceLabels
-        let name = labels.host(canvas)
+        let name = canvas.hostLabel
         Button { open.toggle() } label: {
             HStack(spacing: 5) {
                 Image(icon: symbol(of: canvas)).font(scaled: 10.5, weight: .semibold)
@@ -56,7 +55,7 @@ struct DosiCanvasComputer: View {
                         deps.workbench.showDosiCanvas(on: other.hostDeviceId)
                     } label: {
                         HStack(spacing: 6) {
-                            MenuRow(title: labels.host(other), symbol: symbol(of: other), selected: other.id == canvas.id)
+                            MenuRow(title: other.hostLabel, symbol: symbol(of: other), selected: other.id == canvas.id)
                                 .truncationMode(.middle)
                             if other.id != canvas.id, deps.canvas.hasNews(other) {
                                 BreathingDot(color: theme.colors.glowOrange, size: 6).padding(.trailing, 6)

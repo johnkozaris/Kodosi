@@ -38,7 +38,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
 import com.kodosi.mobile.sessions.RuntimeSession
-import com.kodosi.mobile.sessions.sign
 import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AgentMark
 import com.kodosi.mobile.ui.AppSymbol
@@ -74,7 +73,6 @@ fun ProjectsScreen(model: AppModel, back: (() -> Unit)?, open: (String) -> Unit)
     var creating by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         PageHeader(stringResource(R.string.projects), back, actions = {
-            ActionIcon(AppSymbol.REFRESH, R.string.refresh, model.projects::refresh)
             ActionIcon(AppSymbol.ADD, R.string.new_project, { creating = true })
         })
         LazyVerticalGrid(
@@ -184,7 +182,7 @@ private fun ProjectCard(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
-                    sessions.firstOrNull { it.needsUser }?.sign()?.let { StatusSign(it, 13.dp) }
+                    sessions.firstOrNull { it.needsYou }?.sign?.let { StatusSign(it, 13.dp) }
                         ?: last?.let {
                             Text(projectTime(it.createdAt), style = KodosiType.caption, color = colors.inkFaint)
                         }

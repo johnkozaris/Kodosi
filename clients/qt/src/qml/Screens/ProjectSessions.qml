@@ -162,7 +162,7 @@ ColumnLayout {
                                 }
                                 AvatarStack { visible: tab.viewers.length > 0; userIds: tab.viewers; size: 16; limit: 2; look: tab.selected ? tab.look : KodosiTheme.look; ring: tab.selected ? tab.look.bandSelected : KodosiTheme.well }
                                 HelperMarks { session: tab.session }
-                                StatusSign { session: tab.session; look: tab.selected ? tab.look : KodosiTheme.look; unseen: Models.Sessions.unseen.indexOf(tab.sessionId) >= 0 && !tab.selected; size: 12 }
+                                StatusSign { session: tab.session; look: tab.selected ? tab.look : KodosiTheme.look; size: 12 }
                             }
                         }
                         background: Rectangle {
@@ -366,7 +366,6 @@ ColumnLayout {
 
                                     Layout.rightMargin: card.viewers.length > 0 ? 0 : 12
                                     session: card.session
-                                    unseen: Models.Sessions.unseen.indexOf(card.modelData) >= 0
                                     size: 13
                                 }
                                 AvatarStack { Layout.rightMargin: 12; visible: card.viewers.length > 0; userIds: card.viewers; size: 20; limit: 2; ring: KodosiTheme.raised }

@@ -170,8 +170,8 @@ struct SidebarView: View {
         let foldable = !deps.projects.entries.isEmpty || !deps.projects.invitations.isEmpty
         let collapsed = foldable && deps.workbench.projectsCollapsed
         let unread = collapsed && (!deps.projects.invitations.isEmpty || deps.projects.entries.contains(where: \.unread))
-        let waitingSign: StatusSign.Form? = collapsed && !unread
-            ? deps.sessions.entries.first { $0.projectId != nil && $0.status != .closing && $0.needsUser }?.sign(unseen: false)
+        let waitingSign = collapsed && !unread
+            ? deps.sessions.entries.first { $0.projectId != nil && $0.status != .closing && $0.needsYou }?.sign
             : nil
         return VStack(alignment: .leading, spacing: 2) {
             SidebarSectionHeader(
@@ -219,10 +219,10 @@ struct SidebarView: View {
         }
     }
 
-    private func terminals(_ listing: SessionListing) -> some View {
+    private func terminals(_ listing: SidebarListing) -> some View {
         let pinned = listing.pinned
         let computers = listing.computers
-        let titled = computers.contains { $0.computer != nil }
+        let titled = computers.contains { $0.deviceId != nil }
         return VStack(alignment: .leading, spacing: 2) {
             if !titled {
                 SidebarSectionHeader(title: "Sessions", identifier: "sidebar.terminals") {
@@ -239,26 +239,20 @@ struct SidebarView: View {
             ForEach(computers) { computer in
                 let collapsed = titled && collapsedComputers.contains(computer.id)
                 if titled {
-                    SidebarComputerHeader(group: computer, collapsed: collapsed, first: computer.id == computers.first?.id && pinned.isEmpty) {
+                    SidebarComputerHeader(computer: computer, collapsed: collapsed, first: computer.id == computers.first?.id && pinned.isEmpty) {
                         withAnimation(theme.motion.spring) {
                             collapsedComputers.formSymmetricDifference([computer.id])
                         }
                     }
                     .background(alignment: .leading) {
                         if collapsed {
-                            foldMarks(computer.sessions)
+                            foldMarks(computer.sessionIds)
                         }
                     }
                 }
                 if !collapsed {
-                    ArrangedFolders(
-                        computerId: computer.id,
-                        folders: computer.folders,
-                        collapsed: collapsedFolders,
-                        arrangeFolders: deps.workbench.arrangeFolders,
-                        arrangeSessions: deps.sessions.arrange,
-                    ) { group, isFirst in
-                        folderHeader(group, computerId: computer.id, reorderable: computer.folders.count { $0.directory != nil } > 1, underCaption: titled && isFirst)
+                    ArrangedFolders(computer: computer, collapsed: collapsedFolders, sessions: deps.sessions) { folder, isFirst in
+                        folderHeader(folder, on: computer, underCaption: titled && isFirst)
                     } row: { session in
                         SidebarSessionRow(session: session, selected: selection == .session(session.id), pill: pill, showsOwner: false)
                     }
@@ -268,18 +262,18 @@ struct SidebarView: View {
     }
 
     @ContentBuilder
-    private func folderHeader(_ group: SessionFolderGroup, computerId: String, reorderable: Bool, underCaption: Bool) -> some View {
-        if group.directory != nil {
-            let collapsed = collapsedFolders.contains(group.id)
-            SidebarFolderHeader(group: group, collapsed: collapsed, underCaption: underCaption) {
+    private func folderHeader(_ folder: SessionFolder, on computer: SessionComputer, underCaption: Bool) -> some View {
+        if let directory = folder.directory {
+            let collapsed = collapsedFolders.contains(folder.id)
+            SidebarFolderHeader(computer: computer, folder: folder, directory: directory, collapsed: collapsed, underCaption: underCaption) {
                 withAnimation(theme.motion.spring) {
-                    collapsedFolders.formSymmetricDifference([group.id])
+                    collapsedFolders.formSymmetricDifference([folder.id])
                 }
             }
-            .folderDrag(group, computerId: computerId, when: reorderable)
+            .folderDrag(folder, computerId: computer.id, when: computer.folders.count { $0.directory != nil } > 1)
             .background(alignment: .leading) {
                 if collapsed {
-                    foldMarks(group.sessions)
+                    foldMarks(folder.sessionIds)
                 }
             }
         }
@@ -295,10 +289,10 @@ struct SidebarView: View {
         .padding(.leading, SidebarIndent.header)
     }
 
-    private func foldMarks(_ sessions: [RuntimeSession]) -> some View {
+    private func foldMarks(_ sessions: [String]) -> some View {
         ZStack {
-            ForEach(sessions) { session in
-                Color.clear.frame(width: 22, height: 22).fold(.session(session.id), at: .row)
+            ForEach(sessions, id: \.self) { id in
+                Color.clear.frame(width: 22, height: 22).fold(.session(id), at: .row)
             }
         }
         .frame(width: 13)

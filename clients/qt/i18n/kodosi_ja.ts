@@ -4877,14 +4877,6 @@
 <context>
     <name>StageOverview</name>
     <message>
-        <source>The sessions did not load</source>
-        <translation>セッションを読み込めませんでした</translation>
-    </message>
-    <message>
-        <source>Try again</source>
-        <translation>再試行</translation>
-    </message>
-    <message>
         <source>Loading</source>
         <translation>読み込み中</translation>
     </message>
@@ -4918,13 +4910,6 @@
     <message>
         <source>Restart it and end its sessions</source>
         <translation>再起動してセッションを終了</translation>
-    </message>
-</context>
-<context>
-    <name>StatusSign</name>
-    <message>
-        <source>New activity</source>
-        <translation>新しいアクティビティ</translation>
     </message>
 </context>
 <context>
@@ -5816,20 +5801,12 @@
 <context>
     <name>kodosi::SessionCatalogModel</name>
     <message>
-        <source>Shared</source>
-        <translation>共有中</translation>
-    </message>
-    <message>
         <source>This computer</source>
         <translation>このコンピュータ</translation>
     </message>
     <message>
         <source>Remote computer</source>
         <translation>リモートコンピュータ</translation>
-    </message>
-    <message>
-        <source>%1 · %2</source>
-        <translation>%1 · %2</translation>
     </message>
     <message>
         <source>Needs your approval</source>
@@ -5846,6 +5823,10 @@
     <message>
         <source>Done</source>
         <translation>完了</translation>
+    </message>
+    <message>
+        <source>New activity</source>
+        <translation>新しいアクティビティ</translation>
     </message>
     <message>
         <source>Failed</source>

@@ -57,12 +57,12 @@ struct FolderDrag: Codable, Transferable {
 
 struct FolderDragPreview: View {
     @Environment(\.theme) private var theme
-    let group: SessionFolderGroup
+    let name: String
 
     var body: some View {
         HStack(spacing: 7) {
             Image(icon: .folder.fill).font(scaled: 11, weight: .medium).foregroundStyle(theme.colors.inkMuted)
-            Text(group.name).appTextStyle(.subhead).foregroundStyle(theme.colors.ink).lineLimit(1)
+            Text(name).appTextStyle(.subhead).foregroundStyle(theme.colors.ink).lineLimit(1)
         }
         .padding(.leading, 10).padding(.trailing, 13).frame(height: 30)
         .raised(Radius.lg, fill: theme.colors.lifted, elevation: .floating)
@@ -94,9 +94,9 @@ extension View {
     }
 
     @ContentBuilder
-    func folderDrag(_ group: SessionFolderGroup, computerId: String, when enabled: Bool) -> some View {
+    func folderDrag(_ folder: SessionFolder, computerId: String, when enabled: Bool) -> some View {
         if enabled {
-            draggable(FolderDrag.starting(group.id, computerId: computerId)) { FolderDragPreview(group: group) }
+            draggable(FolderDrag.starting(folder.id, computerId: computerId)) { FolderDragPreview(name: folder.name ?? "") }
         } else {
             self
         }

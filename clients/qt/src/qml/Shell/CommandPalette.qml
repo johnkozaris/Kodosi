@@ -34,7 +34,7 @@ KSheet {
     function terminals(): var {
         return Models.Sessions.listedSessions.map(session => ({
             id: "terminal." + session.id, group: qsTr("Sessions"), title: session.name, kind: "terminal", key: session.id,
-            program: session.program, working: session.working, sign: session.sign, asks: session.asks, progress: session.progress,
+            program: session.program, working: session.working, progress: session.progress,
             detail: [session.folderName, session.kind === "remote" ? session.hostLabel : ""].filter(part => !!part).join(" · ")
         }))
     }

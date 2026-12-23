@@ -4900,14 +4900,6 @@
 <context>
     <name>StageOverview</name>
     <message>
-        <source>The sessions did not load</source>
-        <translation>Οι συνεδρίες δεν φορτώθηκαν</translation>
-    </message>
-    <message>
-        <source>Try again</source>
-        <translation>Δοκιμάστε ξανά</translation>
-    </message>
-    <message>
         <source>Loading</source>
         <translation>Φόρτωση</translation>
     </message>
@@ -4941,13 +4933,6 @@
     <message>
         <source>Restart it and end its sessions</source>
         <translation>Επανεκκίνηση και κλείσιμο των συνεδριών του</translation>
-    </message>
-</context>
-<context>
-    <name>StatusSign</name>
-    <message>
-        <source>New activity</source>
-        <translation>Νέα δραστηριότητα</translation>
     </message>
 </context>
 <context>
@@ -5850,20 +5835,12 @@
 <context>
     <name>kodosi::SessionCatalogModel</name>
     <message>
-        <source>Shared</source>
-        <translation>Σε κοινή χρήση</translation>
-    </message>
-    <message>
         <source>This computer</source>
         <translation>Αυτός ο υπολογιστής</translation>
     </message>
     <message>
         <source>Remote computer</source>
         <translation>Απομακρυσμένος υπολογιστής</translation>
-    </message>
-    <message>
-        <source>%1 · %2</source>
-        <translation>%1 · %2</translation>
     </message>
     <message>
         <source>Needs your approval</source>
@@ -5880,6 +5857,10 @@
     <message>
         <source>Done</source>
         <translation>Τέλος</translation>
+    </message>
+    <message>
+        <source>New activity</source>
+        <translation>Νέα δραστηριότητα</translation>
     </message>
     <message>
         <source>Failed</source>

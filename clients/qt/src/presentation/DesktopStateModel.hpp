@@ -105,7 +105,6 @@ public:
     void cancelClosing(const QString& id);
     Q_INVOKABLE void togglePin(const QString& id);
     Q_INVOKABLE void arrangePins(const QStringList& ids);
-    Q_INVOKABLE void arrangeFolders(const QStringList& keys);
 
     [[nodiscard]] QString canvasSessionId() const { return m_canvas; }
     void setCanvasWide(bool value);

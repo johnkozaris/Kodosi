@@ -1,68 +1,57 @@
+//! The order that a person gave to the sessions of a folder and to the folders of a computer.
+
 use std::{
-    cmp::Reverse,
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{BTreeMap, HashMap},
     path::Path,
 };
 
 use serde::{Deserialize, Serialize};
 
-use super::saver::{MOST_SETTINGS_BYTES, Saver};
-use crate::protocol::{SessionEntry, SessionKind};
+use super::{
+    entry::keep_newest,
+    groups::{device_of, folder_of, is_on},
+    saver::Saver,
+};
+use crate::protocol::SessionEntry;
 
 const MOST_PLACES: usize = 128;
 
-type List<'a> = [Option<&'a str>; 3];
-
-fn group_dir(entry: &SessionEntry) -> Option<&str> {
-    entry
-        .repository_dir
-        .as_deref()
-        .or(entry.working_dir.as_deref())
+#[derive(Default, Serialize, Deserialize)]
+struct Given {
+    sessions: Vec<Place>,
+    folders: Vec<String>,
 }
 
-fn list_of(entry: &SessionEntry) -> List<'_> {
-    let remote = entry.kind != SessionKind::Local;
-    [
-        group_dir(entry),
-        entry.owner_user_id.as_deref().filter(|_| remote),
-        entry.host_device_id.as_deref().filter(|_| remote),
-    ]
-}
-
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// A place counts as long as the session stays in its folder.
+#[derive(Serialize, Deserialize)]
 struct Place {
     id: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    owner: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    host: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    folder: Option<String>,
-}
-
-impl Place {
-    fn of(entry: &SessionEntry) -> Self {
-        let [folder, owner, host] = list_of(entry).map(|part| part.map(str::to_owned));
-        Self {
-            id: entry.id.clone(),
-            owner,
-            host,
-            folder,
-        }
-    }
-
-    fn list(&self) -> List<'_> {
-        [
-            self.folder.as_deref(),
-            self.owner.as_deref(),
-            self.host.as_deref(),
-        ]
-    }
+    folder: String,
 }
 
 pub(super) struct Order {
-    accounts: BTreeMap<String, Vec<Place>>,
+    accounts: BTreeMap<String, Given>,
     saver: Saver,
+}
+
+/// The place of each thing that a person arranged. The others come after them.
+#[derive(Default)]
+pub(super) struct Ranks<'a> {
+    sessions: HashMap<(&'a str, &'a str), usize>,
+    folders: HashMap<&'a str, usize>,
+}
+
+impl Ranks<'_> {
+    pub(super) fn session(&self, id: &str, folder: &str) -> usize {
+        self.sessions
+            .get(&(id, folder))
+            .copied()
+            .unwrap_or(usize::MAX)
+    }
+
+    pub(super) fn folder(&self, id: &str) -> usize {
+        self.folders.get(id).copied().unwrap_or(usize::MAX)
+    }
 }
 
 impl Order {
@@ -74,157 +63,115 @@ impl Order {
         Self { accounts, saver }
     }
 
-    pub(super) fn arrange(&mut self, user: Option<&str>, ids: &[String], entries: &[SessionEntry]) {
-        let mut seen = HashSet::new();
-        let arranged = ids
-            .iter()
-            .filter(|id| seen.insert(id.as_str()))
-            .filter_map(|id| entries.iter().find(|entry| entry.id == *id))
-            .collect::<Vec<_>>();
-        let Some(list) = arranged
-            .iter()
-            .map(|entry| list_of(entry))
-            .min_by_key(|list| {
-                let members = arranged.iter().filter(|other| list_of(other) == *list);
-                let left_out = entries
-                    .iter()
-                    .filter(|entry| list_of(entry) == *list && !seen.contains(entry.id.as_str()));
-                (Reverse(members.count()), left_out.count())
-            })
-        else {
-            return;
+    pub(super) fn ranks(&self, user: Option<&str>) -> Ranks<'_> {
+        let Some(given) = self.accounts.get(user.unwrap_or_default()) else {
+            return Ranks::default();
         };
-        let moved = arranged.into_iter().filter(|entry| list_of(entry) == list);
-        let mut ordered = entries
-            .iter()
-            .filter(|entry| list_of(entry) == list)
-            .collect::<Vec<_>>();
-        let slots = ordered
-            .iter_mut()
-            .filter(|entry| seen.contains(entry.id.as_str()));
-        for (slot, entry) in slots.zip(moved) {
-            *slot = entry;
+        let sessions = given.sessions.iter().enumerate();
+        let folders = given.folders.iter().enumerate();
+        Ranks {
+            sessions: sessions
+                .map(|(rank, place)| ((place.id.as_str(), place.folder.as_str()), rank))
+                .collect(),
+            folders: folders.map(|(rank, id)| (id.as_str(), rank)).collect(),
         }
-        let places = self
-            .accounts
-            .entry(user.unwrap_or_default().to_owned())
-            .or_default();
-        places.retain(|place| {
-            place.list() != list && !ordered.iter().any(|entry| entry.id == place.id)
-        });
-        places.extend(ordered.into_iter().map(Place::of));
-        if places.len() > MOST_PLACES {
-            let listed = entries
-                .iter()
-                .map(|entry| entry.id.as_str())
-                .collect::<HashSet<_>>();
-            while places.len() > MOST_PLACES {
-                let oldest = places
-                    .iter()
-                    .position(|place| !listed.contains(place.id.as_str()))
-                    .unwrap_or(0);
-                places.remove(oldest);
-            }
-        }
-        self.save();
     }
 
-    pub(super) fn follow(&mut self, user: Option<&str>, entries: &[SessionEntry]) -> bool {
-        let Some(places) = self.accounts.get_mut(user.unwrap_or_default()) else {
-            return false;
+    /// Puts sessions of this folder in the order in which they are named.
+    pub(super) fn arrange(
+        &mut self,
+        user: Option<&str>,
+        folder: &str,
+        ids: &[String],
+        entries: &[SessionEntry],
+    ) {
+        let ranks = self.ranks(user);
+        let inside = entries.iter().filter(|entry| folder_of(entry) == folder);
+        let mut inside = inside.map(|entry| entry.id.clone()).collect::<Vec<_>>();
+        inside.sort_by_cached_key(|id| (ranks.session(id, folder), id.clone()));
+        let moved = ids.iter().filter(|id| inside.contains(id)).cloned();
+        let moved = moved.collect();
+        rearrange(&mut inside, moved);
+        let sessions = &mut self.given(user).sessions;
+        sessions.retain(|place| place.folder != folder && !inside.contains(&place.id));
+        sessions.extend(inside.into_iter().map(|id| Place {
+            id,
+            folder: folder.to_owned(),
+        }));
+        forget_oldest(sessions, |place| {
+            entries.iter().any(|entry| entry.id == place.id)
+        });
+        self.saver.save_json(&self.accounts);
+    }
+
+    /// Puts folders of one computer in the order in which they are named.
+    pub(super) fn arrange_folders(
+        &mut self,
+        user: Option<&str>,
+        ids: &[String],
+        entries: &[SessionEntry],
+    ) {
+        let listed = entries.iter().map(folder_of).collect::<Vec<_>>();
+        let moved = ids.iter().filter(|id| listed.contains(id)).cloned();
+        let folders = &mut self.given(user).folders;
+        rearrange(folders, moved.collect());
+        forget_oldest(folders, |id| listed.contains(id));
+        self.saver.save_json(&self.accounts);
+    }
+
+    fn given(&mut self, user: Option<&str>) -> &mut Given {
+        let user = user.unwrap_or_default().to_owned();
+        self.accounts.entry(user).or_default()
+    }
+
+    /// A session that starts again after its computer did takes the place that it had.
+    pub(super) fn follow(&mut self, user: Option<&str>, entries: &[SessionEntry]) {
+        let Some(given) = self.accounts.get_mut(user.unwrap_or_default()) else {
+            return;
         };
-        let restored = entries
-            .iter()
-            .filter(|entry| entry.restored_from.is_some())
-            .collect::<Vec<_>>();
+        let restored = entries.iter().filter_map(|entry| {
+            let before = entry.restored_from.as_deref()?;
+            Some((before, entry))
+        });
         let mut moved = false;
-        for place in places.iter_mut() {
-            if let Some(entry) = restored.iter().find(|entry| {
-                super::entry::continues(
-                    entry,
-                    &place.id,
-                    place.owner.as_deref(),
-                    place.host.as_deref(),
-                )
-            }) && !entries.iter().any(|listed| listed.id == place.id)
-            {
-                *place = Place {
-                    folder: place.folder.take(),
-                    ..Place::of(entry)
-                };
+        for (before, entry) in restored {
+            let gone = entries.iter().all(|listed| listed.id != before);
+            let mut places = given.sessions.iter_mut();
+            let place =
+                places.find(|place| place.id == before && is_on(&place.folder, device_of(entry)));
+            if let Some(place) = place.filter(|_| gone) {
+                place.id.clone_from(&entry.id);
                 moved = true;
             }
         }
         if moved {
-            super::entry::keep_newest(places, |place| place.id.as_str());
-            self.save();
-        }
-        moved
-    }
-
-    pub(super) fn sort(&self, user: Option<&str>, entries: &mut [SessionEntry]) {
-        let Some(places) = self
-            .accounts
-            .get(user.unwrap_or_default())
-            .filter(|places| !places.is_empty())
-        else {
-            return;
-        };
-        let ranks: HashMap<&str, (usize, Option<&str>)> = places
-            .iter()
-            .enumerate()
-            .map(|(rank, place)| (place.id.as_str(), (rank, place.folder.as_deref())))
-            .collect();
-        let rank = |entry: &SessionEntry| {
-            ranks
-                .get(entry.id.as_str())
-                .filter(|(_, folder)| *folder == group_dir(entry))
-                .map_or(usize::MAX, |(rank, _)| *rank)
-        };
-        let mut lists = HashMap::<List<'_>, Vec<usize>>::new();
-        for (at, entry) in entries.iter().enumerate() {
-            lists.entry(list_of(entry)).or_default().push(at);
-        }
-        let mut destination = (0..entries.len()).collect::<Vec<_>>();
-        for slots in lists.into_values().filter(|slots| slots.len() > 1) {
-            let mut members = slots.clone();
-            members.sort_by_cached_key(|at| rank(&entries[*at]));
-            for (member, slot) in members.into_iter().zip(slots) {
-                destination[member] = slot;
-            }
-        }
-        for at in 0..entries.len() {
-            while destination[at] != at {
-                let to = destination[at];
-                entries.swap(at, to);
-                destination.swap(at, to);
-            }
-        }
-    }
-
-    fn save(&mut self) {
-        loop {
-            match serde_json::to_vec(&self.accounts) {
-                Ok(bytes) if bytes.len() <= MOST_SETTINGS_BYTES => return self.saver.save(bytes),
-                Ok(_) => {
-                    let Some(places) = self
-                        .accounts
-                        .values_mut()
-                        .max_by_key(|places| places.len())
-                        .filter(|places| !places.is_empty())
-                    else {
-                        return;
-                    };
-                    places.remove(0);
-                }
-                Err(error) => {
-                    return tracing::warn!(%error, "could not save the order of sessions");
-                }
-            }
+            keep_newest(&mut given.sessions, |place| place.id.as_str());
+            self.saver.save_json(&self.accounts);
         }
     }
 
     pub(super) async fn saved(&self) {
         self.saver.saved().await;
+    }
+}
+
+/// Gives these things the slots that they have now, in their new order. New ones follow the last.
+fn rearrange(kept: &mut Vec<String>, mut moved: Vec<String>) {
+    keep_newest(&mut moved, String::as_str);
+    let slots = (0..kept.len()).filter(|slot| moved.contains(&kept[*slot]));
+    let slots = slots.collect::<Vec<_>>();
+    let end = slots.last().map_or(kept.len(), |last| last + 1);
+    let mut moved = moved.into_iter();
+    for (slot, id) in slots.into_iter().zip(moved.by_ref()) {
+        kept[slot] = id;
+    }
+    kept.splice(end..end, moved);
+}
+
+/// Keeps the list short: what the person sees now goes last.
+fn forget_oldest<T>(kept: &mut Vec<T>, seen: impl Fn(&T) -> bool) {
+    while kept.len() > MOST_PLACES {
+        let oldest = kept.iter().position(|one| !seen(one));
+        kept.remove(oldest.unwrap_or_default());
     }
 }

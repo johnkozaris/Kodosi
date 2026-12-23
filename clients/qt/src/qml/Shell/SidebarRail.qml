@@ -189,7 +189,6 @@ Item {
                                 anchors.right: parent.right
                                 anchors.top: parent.top
                                 session: mark.session
-                                unseen: Models.Sessions.unseen.indexOf(mark.session.id) >= 0
                                 size: 9
                                 backing: KodosiTheme.ground
                             }

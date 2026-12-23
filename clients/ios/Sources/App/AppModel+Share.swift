@@ -113,7 +113,7 @@ extension AppModel {
             if session.hostOffline || session.unreachable(online: account.online) { return .unavailable(session.statusLabel(online: account.online)) }
             guard session.canControl, !session.waitsForConnection, session.startingChat != true,
                   visits.watchingSessionId == session.id else { return connecting }
-            if session.programStatus?.kind != nil { return waiting }
+            if session.needsUser { return waiting }
             if session.shownFace == .chat {
                 let chat = sessions.chats.chat(session.id)
                 if let failure = chat.failure { return .unavailable(failure) }

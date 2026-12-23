@@ -195,13 +195,8 @@ impl BackendClient {
                 Done::with(Reply::DeviceLabel { device_label })
             }
             Command::ApproveDevice { code, .. } => {
-                let approved = EventBody::DeviceLinkResolved {
-                    device_label: self.approve_link(code).await?,
-                    outcome: DeviceLinkOutcome::Approved,
-                };
-                let mut events = vec![approved.into()];
-                events.extend(self.device_events_after_change().await);
-                events.into()
+                self.approve_link(code).await?;
+                self.device_events_after_change().await.into()
             }
             Command::RevokeDevice { device_id, .. } => {
                 self.revoke_device(device_id).await?;

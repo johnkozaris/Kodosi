@@ -11,7 +11,7 @@ private func testApp(prefix: String) throws -> AppDependencies {
     let app = AppDependencies(defaults: defaults, storageBootstrap: bootstrap)
     app.canvas.viewStep = { _, _ in nil }
     app.workbench.stageStep = { before, action in
-        let empty: [String: Any] = ["staged": [], "layout": "single", "unreads": [], "pins": [], "folderOrder": []]
+        let empty: [String: Any] = ["staged": [], "layout": "single", "unreads": [], "pins": []]
         var state = empty.merging((try? JSONSerialization.jsonObject(with: before) as? [String: Any]) ?? [:]) { _, kept in kept }
         guard let asked = try? JSONSerialization.jsonObject(with: action) as? [String: Any],
               let type = asked["type"] as? String
@@ -28,7 +28,7 @@ private func testApp(prefix: String) throws -> AppDependencies {
         default:
             break
         }
-        let saved: [String: Any] = ["terminals": [], "origins": [:], "canvasOpen": false, "pins": [], "folderOrder": []]
+        let saved: [String: Any] = ["terminals": [], "origins": [:], "canvasOpen": false, "pins": []]
         return try? JSONSerialization.data(withJSONObject: ["stage": state, "effects": [], "saved": saved])
     }
     return app
@@ -100,14 +100,7 @@ private func `a late remote open cannot take the stage back from a newer choice`
     try app.receive(runtimeEvent("account.state", fields: ["step": "ready", "done": .uint(3), "deviceId": "this"]))
     let first = UUIDv7.generate()
     let last = UUIDv7.generate()
-    let catalog = try runtimeEvent("sessions.snapshot", fields: ["sessions": .array([first, last].map { id in
-        .object([
-            "id": .string(id), "incarnationId": .string(UUIDv7.generate()),
-            "kind": "remote", "name": "Remote terminal", "isOwner": true,
-            "status": "running", "attention": false, "hidden": false, "working": false,
-            "connectionState": "connected", "sharedWith": [], "shownFace": "terminal",
-        ])
-    })])
+    let catalog = try sessionsSnapshot(first, last, connection: "connected")
     if choice == .listed { try app.receive(catalog) }
     app.pendingDeepLink = DeepLinkDestination(sessionId: first)
     let firstRequest = try #require(await sent.next())
@@ -213,23 +206,6 @@ private func `a late remote open cannot take the stage back from a newer choice`
     try app.receive(runtimeReady(epoch: 500, userId: nil))
     try app.receive(runtimeEvent("account.state", epoch: 500, userId: nil, fields: ["step": "signedOut", "done": .uint(0)]))
     #expect(restores.map { $0["accountEpoch"]?.uint64Value } == [100, 101, 500])
-}
-
-@Test func `a sign-in request cannot borrow an enrolled device's identity when names and short IDs collide`() throws {
-    let account = AccountStore(commands: CommandSink(), browser: "system")
-    let ids = ["local", "device-a12345678", "device-b12345678"]
-    try account.receiveAccount(runtimeEvent("account.state", fields: ["step": "ready", "done": .uint(3), "deviceId": .string(ids[0])]))
-    try account.receiveDevices(runtimeEvent("devices.list", fields: [
-        "devices": .array(ids.map { .object(["deviceId": .string($0), "label": "Studio", "certIssuedAtMs": .uint(1), "recoveryKey": false]) }),
-    ]))
-    try account.receiveDevices(runtimeEvent("devices.link.snapshot", fields: [
-        "requests": .array(ids.dropFirst().map { .object(["requestId": .string($0), "deviceLabel": "Studio"]) }),
-    ]))
-    let labels = DeviceLabels(account: account, hosts: [])
-    let enrolled = account.devices.map(labels.device)
-    let pending = account.deviceRequests.map(labels.request)
-    #expect(enrolled[0] == String(localized: "This Mac"))
-    #expect(Set(enrolled + pending).count == 5)
 }
 
 @Test func `keys wait after a pick until the session has the keyboard, but not after a click in a tile that is there`() throws {

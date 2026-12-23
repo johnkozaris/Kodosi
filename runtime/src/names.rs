@@ -1,4 +1,5 @@
-//! Names that Kodosi makes up, the order that names stand in, and the names that a text mentions.
+//! Names that Kodosi makes up, what tells equal names apart, their order, and the names that a text
+//! mentions.
 
 use std::{
     cmp::Ordering,
@@ -52,6 +53,35 @@ pub(crate) fn in_order(left: &str, right: &str) -> Ordering {
         }
     }
     one.len().cmp(&other.len())
+}
+
+/// Gives each thing a name of its own. The end of its id follows a name that several have.
+pub(crate) fn tell_apart<'a>(things: impl IntoIterator<Item = (&'a str, &'a mut String)>) {
+    const SHORT: usize = 8;
+    let mut named = HashMap::<String, Vec<(&str, &mut String)>>::new();
+    for (id, name) in things {
+        let same = named.entry(name.trim().to_lowercase()).or_default();
+        same.push((id, name));
+    }
+    for same in named.into_values().filter(|same| same.len() > 1) {
+        let end = |id: &'a str, length: usize| {
+            let start = id.len().saturating_sub(length);
+            id.get(start..).unwrap_or(id)
+        };
+        let differ = |length: &usize| {
+            let ends = same.iter().map(|(id, _)| end(id, *length));
+            ends.collect::<HashSet<_>>().len() == same.len()
+        };
+        let longest = same
+            .iter()
+            .map(|(id, _)| id.len())
+            .max()
+            .unwrap_or_default();
+        let length = (SHORT..longest).find(differ).unwrap_or(longest);
+        for (id, name) in same {
+            *name = format!("{} · {}", name.trim(), end(id, length));
+        }
+    }
 }
 
 /// The digits that a text starts with, without zeros in front, and what follows them.
@@ -208,6 +238,24 @@ fn in_a_word(character: char) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The person approves a device by its name, so it must never look like one that they trust.
+    #[test]
+    fn a_device_that_asks_for_approval_cannot_look_like_a_trusted_one() {
+        let ids = ["local", "device-a12345678", "device-b12345678"];
+        let mut trusted = ["Studio", "Studio", "studio "].map(str::to_owned);
+        let mut asking = ["Studio", "Phone"].map(str::to_owned);
+        let requests = ["request-a12345678", "request-c12345678"];
+        tell_apart(
+            ids.into_iter()
+                .zip(&mut trusted)
+                .chain(requests.into_iter().zip(&mut asking)),
+        );
+        let names = trusted.iter().chain(&asking).collect::<HashSet<_>>();
+        assert_eq!(names.len(), 5, "{names:?}");
+        assert!(trusted.iter().all(|name| name.contains('·')));
+        assert_eq!(asking[1], "Phone");
+    }
 
     #[test]
     fn a_tied_mention_does_not_route_to_either_session_or_a_shorter_name() {

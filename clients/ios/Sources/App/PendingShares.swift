@@ -219,7 +219,7 @@ private struct ShareReview: View {
                 .disabled(session.hostOffline)
             }
             if sessions.isEmpty, model.dosiComputers.isEmpty {
-                Text(model.sessions.loaded ? "No computer is online" : "Loading sessions")
+                Text(model.sessions.listed ? "No computer is online" : "Loading sessions")
                     .appTextStyle(.body).foregroundStyle(theme.colors.inkMuted)
             }
         }

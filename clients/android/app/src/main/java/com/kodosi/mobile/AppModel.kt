@@ -307,24 +307,6 @@ class AppModel(
         offerTalk()
     }
 
-    fun refresh() {
-        if (phase.value != Phase.Ready) return
-        listSessions()
-        if (account.state.value.userId == null) return
-        commands.perform("auth.refresh")
-        refreshAccount()
-    }
-
-    private fun listSessions() {
-        scope.launch(start = CoroutineStart.UNDISPATCHED) { sessions.list() }
-    }
-
-    private fun refreshAccount() {
-        commands.perform("devices.refresh")
-        people.refresh()
-        projects.refresh()
-    }
-
     private fun acceptAccount(event: RuntimeEvent): Boolean {
         if (!accountKnown || event.accountEpoch > commands.accountEpoch) {
             if (event.type !in setOf("account.state", "system.ready")) return false
@@ -451,7 +433,6 @@ class AppModel(
         reportPresence()
         reportLifecycle()
         sessions.reportVisible()
-        refresh()
     }
 
     private fun receiveAccount(event: RuntimeEvent) {
@@ -467,8 +448,6 @@ class AppModel(
         }
         val changed = !before.heard || before.signIn.step != now.signIn.step
         updatePush(force = now.isReady && changed)
-        if (changed && (now.isReady || signedOut)) listSessions()
-        if (changed && now.isReady) refreshAccount()
     }
 
     private fun observeCanvases() {
@@ -488,8 +467,8 @@ class AppModel(
         fun shown() = sessions.notificationTarget(target.id)
             ?.takeIf { account.state.value.isReady && account.state.value.userId == target.account }
         if (!account.state.value.isReady || account.state.value.userId != target.account) return null
-        shown()?.let { return it }
-        sessions.list()
+        // A session that is not in a complete list has ended.
+        withTimeoutOrNull(10_000) { sessions.state.first { shown() != null || it.complete } }
         return shown()
     }
 
@@ -533,7 +512,6 @@ class AppModel(
     /** Registers for messages in the background, where no page starts the app. */
     internal suspend fun synchronizePush(): Boolean = withContext(Dispatchers.Main) {
         if (phase.value is Phase.Failed) retry() else start()
-        refresh()
         withTimeoutOrNull(45_000) {
             val restored = combine(phase, account.state) { phase, account ->
                 when {

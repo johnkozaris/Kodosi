@@ -176,7 +176,7 @@ struct FoldFlights: View {
         }
         if let frames {
             let live = Set(
-                deps.sidebarListing.sessions.flatMap { [FoldMark.session($0.id).id(.row), FoldMark.session($0.id).id(.rail)] }
+                deps.sidebarListing.ids.flatMap { [FoldMark.session($0).id(.row), FoldMark.session($0).id(.rail)] }
                     + deps.projects.entries.flatMap { [FoldMark.project($0.id).id(.row), FoldMark.project($0.id).id(.rail)] },
             )
             frames.prune(keeping: live)
@@ -200,7 +200,7 @@ struct FoldFlights: View {
         let current = flight
         // Keep this flight open while the destination layout is still settling.
         pending = 1
-        let marks = deps.sidebarListing.sessions.map { FoldMark.session($0.id) } + deps.projects.entries.map { FoldMark.project($0.id) }
+        let marks = deps.sidebarListing.ids.map(FoldMark.session) + deps.projects.entries.map { FoldMark.project($0.id) }
         var start = flights
         var starts = lanes
         var fresh: Set<FoldMark> = []
@@ -300,7 +300,7 @@ struct SessionFoldMarks: View {
     let sessions: [RuntimeSession]
 
     var body: some View {
-        let sign = sessions.first(where: \.needsUser)?.sign(unseen: false) ?? sessions.lazy.compactMap(\.sign).first
+        let sign = (sessions.first(where: \.needsYou) ?? sessions.first { $0.sign != nil })?.sign
         FoldMarks(items: sessions, sign: sign) { session in
             let tint = session.agent.tint(account: session.programAccount)
             let awake = session.isConnected && deps.workbench.stagedSessionIds.contains(session.id)

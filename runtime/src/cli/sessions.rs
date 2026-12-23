@@ -335,7 +335,7 @@ fn targeted(action: &SessionAction) -> Option<&str> {
     }
 }
 
-/// Asks for the list again when the command needs a session that the host did not name yet.
+/// Waits until the host knows all sessions, when the command needs one that it did not name yet.
 pub(super) async fn refresh(action: &Action, cli: &mut Cli) {
     let context = &cli.context;
     let needed = match action {
@@ -345,9 +345,14 @@ pub(super) async fn refresh(action: &Action, cli: &mut Cli) {
         }
         _ => false,
     };
-    if needed && context.user.is_some() {
-        let asked = cli.request(json!({"type":"session.list"}));
-        drop(timeout(Duration::from_secs(5), asked).await);
+    if needed {
+        let complete = async {
+            while !cli.context.lists_all() {
+                cli.next().await?;
+            }
+            Result::Ok(())
+        };
+        drop(timeout(Duration::from_secs(5), complete).await);
     }
 }
 
@@ -387,7 +392,7 @@ pub(super) async fn wait(
     let id = cli.context.session_id(session)?;
     let entry_of = |context: &Context| context.session(id).ok().cloned();
     let reached = timeout(Duration::from_secs(seconds), async {
-        // Only a new list says that the session is gone.
+        // Only a new list with all sessions says that this one is gone.
         let mut listed = true;
         loop {
             let entry = entry_of(&cli.context);
@@ -401,7 +406,7 @@ pub(super) async fn wait(
                     return Err(Error::Other(ended));
                 }
             }
-            listed = cli.next().await?["type"] == "sessions.snapshot";
+            listed = cli.next().await?["type"] == "sessions.snapshot" && cli.context.lists_all();
         }
     });
     if let Ok(reached) = reached.await {

@@ -1,11 +1,12 @@
 //! How far the sign-in of this device is, step by step. The apps show it as it is.
 
 use tokio::time::{Duration, Instant};
+use uuid::Uuid;
 
 use super::Runtime;
 use crate::{
     Command, Error, EventBody, Result,
-    network::{AccountNews, Identity, Over, SavedSignIn, Waits},
+    network::{AccountNews, Identity, LINK_LIFE, Over, SavedSignIn, Waits},
     protocol::{AccountDeletion, AccountState, AccountStep, CredentialStore, DeviceReset},
     text::Text,
 };
@@ -25,6 +26,8 @@ pub(super) struct SignIn {
     /// This device waits until it may start fresh.
     reset: Option<DeviceReset>,
     reset_due: Option<Instant>,
+    /// When the oldest device that asks for approval has run out of time. The server says nothing.
+    requests_due: Option<Instant>,
     deleting: Option<Deleting>,
     /// Something happened since the apps heard of it.
     news: bool,
@@ -193,8 +196,16 @@ impl SignIn {
         }
     }
 
-    pub(super) const fn due(&self) -> Option<Instant> {
-        self.reset_due
+    /// Other devices ask for approval, or none does any more.
+    pub(super) fn hear_requests(&mut self, any: bool) {
+        self.requests_due = any.then(|| {
+            let due = Instant::now() + LINK_LIFE;
+            self.requests_due.unwrap_or(due)
+        });
+    }
+
+    pub(super) fn due(&self) -> Option<Instant> {
+        self.reset_due.into_iter().chain(self.requests_due).min()
     }
 
     /// The wait for a new start can be over.
@@ -334,6 +345,15 @@ impl Runtime {
         if self.sign_in.told.as_ref() != Some(&state) {
             self.sign_in.told = Some(state.clone());
             self.emit(EventBody::Account { state });
+        }
+    }
+
+    pub(super) fn tend_requests(&mut self) {
+        let due = |at: &mut Instant| *at <= Instant::now();
+        if self.sign_in.requests_due.take_if(due).is_some() {
+            self.refresh(Command::RefreshDevices {
+                request_id: Uuid::now_v7().to_string(),
+            });
         }
     }
 

@@ -121,7 +121,6 @@ class MainActivity : ComponentActivity() {
         privacy(background = false)
         lifecycleScope.launch { model.lock.unlock(this@MainActivity, automatic = true) }
         model.languageChanged()
-        model.refresh()
         model.updatePush()
     }
 

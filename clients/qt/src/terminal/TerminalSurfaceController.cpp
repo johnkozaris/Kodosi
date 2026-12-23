@@ -32,12 +32,8 @@ TerminalSurfaceController::TerminalSurfaceController(
     m_attachmentRetryTimer.setInterval(250);
     connect(&m_attachmentRetryTimer, &QTimer::timeout, this, &TerminalSurfaceController::retryPendingAttachments);
     connect(&runtime, &RuntimeBridge::runningChanged, this, &TerminalSurfaceController::waitForCatalog);
-    connect(&sessions, &SessionCatalogModel::authoritativeSnapshotApplied, this, &TerminalSurfaceController::reconcile);
-    connect(&sessions, &SessionCatalogModel::changed, this, [this] {
-        if (!m_sessions.hasAuthoritativeSnapshot()) {
-            waitForCatalog();
-        }
-    });
+    connect(&sessions, &SessionCatalogModel::received, this, &TerminalSurfaceController::reconcile);
+    connect(&sessions, &SessionCatalogModel::forgotten, this, &TerminalSurfaceController::waitForCatalog);
 }
 
 bool TerminalSurfaceController::bind(TerminalView* view, const QString& sessionId)

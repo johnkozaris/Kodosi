@@ -42,8 +42,8 @@ ProjectsModel::ProjectsModel(
             show(id);
         }
     });
-    connect(&sessions, &SessionCatalogModel::authorityStateChanged, this, &ProjectsModel::refreshSessions);
-    connect(&sessions, &SessionCatalogModel::authoritativeSnapshotApplied, this, &ProjectsModel::refreshSessions);
+    connect(&sessions, &SessionCatalogModel::forgotten, this, &ProjectsModel::refreshSessions);
+    connect(&sessions, &SessionCatalogModel::received, this, &ProjectsModel::refreshSessions);
     connect(&desktop, &DesktopStateModel::activeViewChanged, this, &ProjectsModel::readWatched, Qt::QueuedConnection);
     connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, &ProjectsModel::readWatched);
 }
@@ -168,7 +168,7 @@ void ProjectsModel::open(const QString& id)
 void ProjectsModel::refreshSessions()
 {
     QStringList ids;
-    if (!m_selectedId.isEmpty() && m_sessions.hasAuthoritativeSnapshot()) {
+    if (!m_selectedId.isEmpty()) {
         for (const auto& session : m_sessions.all()) {
             if (session.projectId == m_selectedId && !session.closing())
                 ids.append(session.id);

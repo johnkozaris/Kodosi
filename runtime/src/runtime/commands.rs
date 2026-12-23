@@ -95,7 +95,6 @@ impl Runtime {
         }
         match command {
             Command::ListSessions { .. } => {
-                self.publish_asked_catalog();
                 self.refresh_details();
                 if self.scope.user.is_some() {
                     self.job_capacity()?;
@@ -251,10 +250,19 @@ impl Runtime {
                 self.publish_catalog();
                 self.result(command);
             }
-            Command::ArrangeSessions { session_ids, .. } => {
-                let entries = self.entries();
-                self.order
-                    .arrange(self.scope.user.as_deref(), session_ids, &entries);
+            Command::ArrangeSessions {
+                folder_id,
+                session_ids,
+                ..
+            } => {
+                let (user, entries) = (self.scope.user.as_deref(), self.entries());
+                self.order.arrange(user, folder_id, session_ids, &entries);
+                self.publish_catalog();
+                self.result(command);
+            }
+            Command::ArrangeFolders { folder_ids, .. } => {
+                let (user, entries) = (self.scope.user.as_deref(), self.entries());
+                self.order.arrange_folders(user, folder_ids, &entries);
                 self.publish_catalog();
                 self.result(command);
             }

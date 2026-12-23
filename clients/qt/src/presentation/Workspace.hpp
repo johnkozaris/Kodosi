@@ -44,8 +44,6 @@ public:
 
     Q_INVOKABLE void clearError() { setError({}); }
     void setTerminalLook(const QString& look);
-    /// Asks for everything that the lists of the account show.
-    Q_INVOKABLE void refresh();
 
     /// The session the person works in: the one a command acts on.
     Q_INVOKABLE [[nodiscard]] QString frontSessionId() const;

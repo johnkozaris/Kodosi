@@ -16,7 +16,7 @@ extension AppDependencies {
                 return .reset(reset)
             }
             let waiting = account.deviceRequests.filter { !workbench.dismissedDeviceRequests.contains($0.id) }
-            return waiting.isEmpty ? nil : .requests(waiting.map(deviceLabels.request))
+            return waiting.isEmpty ? nil : .requests(waiting.map(\.deviceLabel))
         }
         guard account.state.isUntrusted, !workbench.approvalNoticeDismissed else { return nil }
         return account.state.step == .showingCode ? .approvalWaiting : .approvalNeeded

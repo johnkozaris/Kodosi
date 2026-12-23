@@ -34,7 +34,7 @@ struct AppModelTests {
         model.push.opened = .init(session: "s1")
         try deliver("system.ready", userId: nil, epoch: 0, ["protocolVersion": RuntimeHandle.expectedProtocolVersion])
         try deliver("account.state", ["step": "ready", "done": .uint(3), "deviceId": "iphone"])
-        try deliver("sessions.snapshot", ["sessions": []])
+        try deliver("sessions.snapshot", ["sessions": [], "computers": [], "complete": true])
         #expect(model.push.opened?.session == "s1")
         try deliver("account.state", userId: "user-2", epoch: 2, ["step": "ready", "done": .uint(3), "deviceId": "iphone"])
         #expect(model.push.opened == nil)
@@ -102,7 +102,7 @@ struct AppModelTests {
 
     @Test func `newer account epoch clears earlier state`() throws {
         try deliver("account.state", ["step": "ready", "done": .uint(3), "deviceId": "iphone"])
-        try deliver("sessions.snapshot", ["sessions": [session(id: "s1")]])
+        try deliver("sessions.snapshot", ["sessions": [session(id: "s1")], "computers": [], "complete": true])
         try deliver("sharing.approval", [
             "approvalId": UUID().uuidString.lowercased(), "operation": "project.invite", "title": "Invite Ana to Release?",
             "message": "Ana sees its chat and tasks and gets full control of your terminal in it.",
@@ -110,7 +110,7 @@ struct AppModelTests {
         ])
         #expect(model.sessions.entries.count == 1)
         #expect(model.approvals.current?.confirm == "Invite")
-        try deliver("sessions.snapshot", userId: "user-2", epoch: 2, ["sessions": []])
+        try deliver("sessions.snapshot", userId: "user-2", epoch: 2, ["sessions": [], "computers": [], "complete": true])
         #expect(model.sessions.entries.count == 1)
         try deliver("account.state", userId: "user-2", epoch: 2, ["step": "ready", "done": .uint(3), "deviceId": "iphone"])
         #expect(model.sessions.entries.isEmpty)
@@ -122,7 +122,7 @@ struct AppModelTests {
         [
             "id": id, "incarnationId": "\(id)-1", "kind": "remote", "program": "claude",
             "programStatus": ["state": "working"], "working": true, "name": id, "isOwner": true, "status": "running",
-            "attention": false, "hidden": false, "connectionState": "connected", "sharedWith": [], "shownFace": "terminal",
+            "attention": false, "needsYou": false, "hidden": false, "connectionState": "connected", "sharedWith": [], "shownFace": "terminal",
         ]
     }
 }

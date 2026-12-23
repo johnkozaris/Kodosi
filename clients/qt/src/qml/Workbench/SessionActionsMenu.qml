@@ -204,7 +204,7 @@ KMenu {
             if (!shown)
                 return ""
             const label = Models.Agents.label(agent)
-            const busy = root.session.working === true || root.session.asks === true
+            const busy = root.session.working === true || root.session.waiting === "blocked"
             return [busy ? qsTr("%1 changes when it finishes its turn.").arg(label) : "",
                 keeps ? qsTr("%1 also keeps the model, effort and fast mode the next time it starts.").arg(label) : ""]
                 .filter(text => text.length > 0).join(" ")

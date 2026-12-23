@@ -119,7 +119,6 @@ impl Local {
             restored_from: self.restored_from.map(|id| id.to_string()),
             joined: self.joined.clone(),
             prompt: self.prompt,
-            repository: self.record.repository_dir.is_some(),
             program_outside: self.program.outside,
             program_note: self.program.note.clone(),
             ..SessionEntry::default()

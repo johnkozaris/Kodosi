@@ -48,7 +48,6 @@
     <string name="runtime_damaged">此 Kodosi 副本已损坏。请重新安装。</string>
     <string name="runtime_unavailable">Kodosi 尚未就绪。</string>
     <string name="search_sessions">搜索会话</string>
-    <string name="shared_with_you">与你共享</string>
     <string name="sign_changed">新动态</string>
     <string name="sign_done">完成</string>
     <string name="completed">已完成</string>
@@ -124,7 +123,6 @@
     <string name="rename">重命名</string>
     <string name="delete">删除</string>
     <string name="working">工作中</string>
-    <string name="refresh">刷新</string>
     <string name="more">更多</string>
     <string name="create">创建</string>
     <string name="tasks">任务</string>

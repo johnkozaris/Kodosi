@@ -34,7 +34,7 @@ CanvasFiles::CanvasFiles(CommandSink& commands, SessionCatalogModel& sessions, Q
     , m_commands(commands)
     , m_sessions(sessions)
 {
-    connect(&sessions, &SessionCatalogModel::authoritativeSnapshotApplied, this, &CanvasFiles::observe);
+    connect(&sessions, &SessionCatalogModel::received, this, &CanvasFiles::observe);
     connect(&sessions, &SessionCatalogModel::dosiCanvasesChanged, this, &CanvasFiles::observe);
 }
 

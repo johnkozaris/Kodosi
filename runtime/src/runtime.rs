@@ -43,6 +43,7 @@ mod drafts;
 mod entry;
 mod events;
 mod faces;
+mod groups;
 mod handle;
 mod input;
 mod lists;
@@ -308,6 +309,7 @@ impl Runtime {
 
     fn catch_up(&mut self) {
         self.tell_account();
+        self.tend_requests();
         if self
             .drafts
             .due
@@ -330,6 +332,7 @@ impl Runtime {
         }
         self.reconnect_views();
         self.publish_connection();
+        self.follow_completeness();
         self.attend();
         self.watch_details();
         self.watch_dosi();

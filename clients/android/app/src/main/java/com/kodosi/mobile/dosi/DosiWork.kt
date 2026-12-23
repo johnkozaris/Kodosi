@@ -49,7 +49,7 @@ import com.kodosi.mobile.chat.trailSummary
 import com.kodosi.mobile.projects.Project
 import com.kodosi.mobile.runtime.string
 import com.kodosi.mobile.sessions.RuntimeSession
-import com.kodosi.mobile.sessions.StatusForm
+import com.kodosi.mobile.sessions.SessionSign
 import com.kodosi.mobile.ui.AgentMark
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
@@ -408,7 +408,7 @@ private fun DosiRailBadge(tool: DosiBody.Tool, named: Named?) {
     val session = named?.session
     val project = named?.project
     when {
-        failed -> RailBadge(tool.symbol, StatusForm.FAILED)
+        failed -> RailBadge(tool.symbol, SessionSign.FAILED)
         session != null -> RailBadge { AgentMark(session.agent, 20.dp, account = session.programAccount) }
         project != null -> RailBadge { ProjectMark(project.id, 20.dp) }
         else -> RailBadge(tool.symbol)

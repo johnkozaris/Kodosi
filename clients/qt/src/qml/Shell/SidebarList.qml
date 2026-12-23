@@ -17,14 +17,14 @@ Flickable {
     required property bool accountReady
     required property var approvalSign
     readonly property bool collapsed: !Models.DesktopState.sidebarOpen
-    readonly property bool titled: groups.some(group => !group.unreads && !group.pinned && group.computer !== "local")
+    readonly property bool titled: groups.some(group => !!group.computer?.deviceId)
     readonly property int firstRegular: groups[0]?.unreads ? 1 : 0
     readonly property var invitations: Models.Projects.invitations
     readonly property bool projectsFoldable: projects.length > 0 || invitations.length > 0
     readonly property bool projectsFolded: projectsFoldable && Models.DesktopState.projectsCollapsed
     readonly property bool projectsUnread: projectsFolded && (invitations.length > 0 || Models.Projects.unreadProjects.length > 0)
     readonly property var projectsWaitingSession: projectsFolded && !projectsUnread
-        ? Models.Sessions.sessions.find(session => !!session.projectId && session.status !== "closing" && session.asks === true) || null
+        ? Models.Sessions.sessions.find(session => !!session.projectId && session.status !== "closing" && session.needsYou === true) || null
         : null
     readonly property var projectWork: {
         if (projectsFolded)
@@ -34,7 +34,7 @@ Flickable {
             if (!session.projectId)
                 continue
             const project = work[session.projectId] || (work[session.projectId] = { asks: false, working: false })
-            project.asks = project.asks || session.asks === true
+            project.asks = project.asks || session.needsYou === true
             project.working = project.working || session.working === true
         }
         return work
@@ -59,22 +59,23 @@ Flickable {
         return arranged
     }
     function computerSessions(computer: string): var {
-        return root.groups.filter(group => !group.pinned && group.computer === computer)
-            .reduce((all, group) => all.concat(group.sessions || []), [])
+        return root.groups.filter(group => group.computer?.id === computer)
+            .reduce((all, group) => all.concat(group.sessions), [])
     }
-    function computerFolderKeys(computer: string): var {
-        return root.groups.filter(group => !group.pinned && group.folder === true && group.computer === computer)
-            .map(group => group.key)
+    /// The named folders of a computer, which the person can put in another order.
+    function computerFolders(computer: string): var {
+        return root.groups.filter(group => group.computer?.id === computer && !!group.folder.directory)
+            .map(group => group.folder.id)
     }
-    function moveFolder(computer: string, draggedKey: string, targetKey: string, after: bool): void {
-        const keys = root.computerFolderKeys(computer)
-        if (keys.length < 2 || draggedKey === targetKey || keys.indexOf(draggedKey) < 0 || keys.indexOf(targetKey) < 0)
+    function moveFolder(computer: string, dragged: string, target: string, after: bool): void {
+        const folders = root.computerFolders(computer)
+        if (folders.length < 2 || dragged === target || !folders.includes(dragged) || !folders.includes(target))
             return
-        const next = keys.filter(key => key !== draggedKey)
-        const targetIndex = next.indexOf(targetKey)
-        next.splice(after ? targetIndex + 1 : targetIndex, 0, draggedKey)
-        if (next.join("\n") !== keys.join("\n"))
-            Models.DesktopState.arrangeFolders(next)
+        const next = folders.filter(folder => folder !== dragged)
+        const targetIndex = next.indexOf(target)
+        next.splice(after ? targetIndex + 1 : targetIndex, 0, dragged)
+        if (next.join("\n") !== folders.join("\n"))
+            Models.Sessions.arrangeFolders(next)
     }
     function toggled(folds: var, key: string): var {
         const next = Object.assign({}, folds)
@@ -195,8 +196,13 @@ Flickable {
                 required property int index
                 readonly property var group: root.groups[index] || ({})
                 readonly property bool unreads: group.unreads === true
-                readonly property bool folded: group.folder === true && root.collapsedFolders[group.key] === true
-                readonly property bool computerFolded: root.titled && !unreads && !group.pinned && root.collapsedComputers[group.computer] === true
+                readonly property bool pinned: group.pinned === true
+                /// The computer and the folder on it, for a part that belongs to one.
+                readonly property var computer: group.computer || ({})
+                readonly property var place: group.folder || ({})
+                readonly property bool named: !!place.directory
+                readonly property bool folded: (pinned || named) && root.collapsedFolders[place.id || "pinned"] === true
+                readonly property bool computerFolded: root.titled && root.collapsedComputers[computer.id || ""] === true
                 readonly property bool firstComputer: index === root.firstRegular
 
                 width: content.width
@@ -219,41 +225,41 @@ Flickable {
                         }
                     }
                     SidebarComputer {
-                        id: computer
+                        id: computerHeader
 
                         width: parent.width
-                        visible: root.titled && folder.group.computerStart === true && !folder.group.pinned
-                        group: folder.group
+                        visible: root.titled && folder.group.first === true
+                        computer: folder.computer
                         first: folder.firstComputer
                         folded: folder.computerFolded
-                        sessions: folder.computerFolded ? root.computerSessions(folder.group.computer) : []
-                        onClicked: root.collapsedComputers = root.toggled(root.collapsedComputers, folder.group.computer)
+                        sessions: folder.computerFolded ? root.computerSessions(folder.computer.id) : []
+                        onClicked: root.collapsedComputers = root.toggled(root.collapsedComputers, folder.computer.id)
                         onSettingsRequested: root.machinesRequested(machine.deviceId)
                         T.ContextMenu.onRequested: position => {
-                            if (!computer.machine)
+                            if (!computerHeader.machine)
                                 return
-                            machineMenu.computer = computer.machine.deviceId
-                            machineMenu.popupFor(computer, position)
+                            machineMenu.computer = computerHeader.machine.deviceId
+                            machineMenu.popupFor(computerHeader, position)
                         }
                     }
                     Item {
                         width: 1
                         height: 6
-                        visible: folder.group.folder === true && !folder.computerFolded && !folder.group.pinned && !(root.titled && folder.group.computerStart === true) && !folder.firstComputer
+                        visible: folder.named && !folder.computerFolded && !(root.titled && folder.group.first === true) && !folder.firstComputer
                     }
                     KKey {
                         id: folderHeader
                         width: parent.width
                         height: 24
-                        visible: folder.group.folder === true && !folder.computerFolded
+                        visible: folder.pinned || (folder.named && !folder.computerFolded)
                         underlined: true
-                        Accessible.name: folder.group.host ? qsTr("%1 on %2").arg(folderLabel.text, folder.group.host) : folderLabel.text
+                        Accessible.name: folder.computer.name ? qsTr("%1 on %2").arg(folderLabel.text, folder.computer.name) : folderLabel.text
                         contentItem: RowLayout {
                             spacing: 6
                             KIcon {
                                 Layout.leftMargin: 8
                                 size: KodosiTheme.scaled(12)
-                                name: folder.group.pinned ? "pin" : "folder"
+                                name: folder.pinned ? "pin" : "folder"
                                 solid: true
                                 color: KodosiTheme.inkFaint
                             }
@@ -277,33 +283,33 @@ Flickable {
                                 id: branchButton
                                 size: 20
                                 glyph: "branch"
-                                visible: folder.group.repository === true
-                                    && (folderHover.hovered || (branchPopover.visible && branchPopover.directory === folder.group.directory))
-                                open: branchPopover.visible && branchPopover.directory === folder.group.directory
+                                visible: folder.computer.id === "local" && folder.place.repository === true
+                                    && (folderHover.hovered || (branchPopover.visible && branchPopover.directory === folder.place.directory))
+                                open: branchPopover.visible && branchPopover.directory === folder.place.directory
                                 Accessible.name: qsTr("New session on a new branch in %1").arg(folder.group.name)
                                 tip: branchPopover.visible ? "" : qsTr("New session on a new branch")
-                                onClicked: branchPopover.openAt(branchButton, folder.group.directory)
+                                onClicked: branchPopover.openAt(branchButton, folder.place.directory)
                             }
                             KIconButton {
-                                readonly property string agent: folder.group.likeAgent || ""
+                                readonly property string agent: folder.place.likeAgent || ""
 
                                 Layout.rightMargin: 2
                                 size: 20
                                 glyph: "add"
-                                visible: folder.group.canStart === true && folderHover.hovered
+                                visible: folder.named && folder.computer.canStart === true && folderHover.hovered
                                 Accessible.name: agent.length > 0
                                     ? qsTr("New %1 in %2").arg(Models.Agents.label(agent), folder.group.name)
                                     : qsTr("New session in %1").arg(folder.group.name)
-                                onClicked: Models.SessionActions.createInFolder(folder.group.key)
+                                onClicked: Models.SessionActions.createInFolder(folder.place.id)
                             }
                             KIconButton {
                                 Layout.rightMargin: 2
                                 size: 20
                                 glyph: "close"
                                 destructive: true
-                                visible: folder.group.offline === true && folderHover.hovered
+                                visible: folder.computer.away === true && folderHover.hovered
                                 Accessible.name: qsTr("Close sessions")
-                                onClicked: closeDialog.askOffline((folder.group.sessions || []).map(session => session.id), folder.group.host || "")
+                                onClicked: closeDialog.askOffline((folder.group.sessions || []).map(session => session.id), folder.computer.name || "")
                             }
                         }
                         HoverHandler { id: folderHover }
@@ -313,19 +319,18 @@ Flickable {
                             Drag.dragType: Drag.Automatic
                             Drag.supportedActions: Qt.MoveAction
                             Drag.mimeData: ({
-                                "application/x-kodosi-sidebar-folder": folder.group.key || "",
-                                "application/x-kodosi-sidebar-folder-computer": folder.group.computer || ""
+                                "application/x-kodosi-sidebar-folder": folder.place.id || "",
+                                "application/x-kodosi-sidebar-folder-computer": folder.computer.id || ""
                             })
                             Drag.active: folderDrag.active
 
                             DragHandler {
                                 id: folderDrag
-                                enabled: folder.group.folder === true && !folder.group.pinned
-                                    && root.computerFolderKeys(folder.group.computer || "").length > 1
+                                enabled: folder.named && root.computerFolders(folder.computer.id).length > 1
                                 target: null
                             }
                         }
-                        onClicked: root.collapsedFolders = root.toggled(root.collapsedFolders, folder.group.key)
+                        onClicked: root.collapsedFolders = root.toggled(root.collapsedFolders, folder.place.id || "pinned")
                     }
                     DropArea {
                         id: rows
@@ -378,10 +383,10 @@ Flickable {
                                 drop.accept(Qt.MoveAction)
                             if (ids.length > 0 && ids.join() !== rows.sessions.map(session => session.id).join()) {
                                 const focused = Array.from({ length: rowRepeater.count }, (_, at) => rowRepeater.itemAt(at)).find(row => row && row.activeFocus)?.sessionId
-                                if (folder.group.pinned)
+                                if (folder.pinned)
                                     Models.DesktopState.arrangePins(ids)
                                 else
-                                    Models.Sessions.arrange(ids)
+                                    Models.Sessions.arrange(folder.place.id, ids)
                                 if (focused)
                                     Qt.callLater(() => rowRepeater.itemAt(rows.shown.findIndex(session => session.id === focused))?.forceActiveFocus())
                             }
@@ -408,7 +413,7 @@ Flickable {
                                     width: parent ? parent.width : 0
                                     session: rows.shown[index] || ({})
                                     selected: root.selection === "terminal:" + sessionId
-                                    sharedBy: (folder.unreads || folder.group.pinned === true) && session.isOwner === false && !!session.ownerName
+                                    sharedBy: (folder.unreads || folder.pinned) && session.isOwner === false && !!session.ownerName
                                     renaming: root.renamingId === sessionId && sessionId.length > 0
                                     lifted: rows.moving !== null && rows.moving.sessionId === sessionId
                                     instant: rows.shuffling
@@ -438,14 +443,14 @@ Flickable {
                     id: folderDrop
 
                     property bool dropAfter: false
-                    readonly property bool reorderable: folder.group.folder === true && !folder.group.pinned && !folder.computerFolded
+                    readonly property bool reorderable: folder.named && !folder.computerFolded
 
                     function accepts(drag: var): bool {
                         if (!reorderable)
                             return false
                         const draggedKey = drag.getDataAsString("application/x-kodosi-sidebar-folder")
                         const draggedComputer = drag.getDataAsString("application/x-kodosi-sidebar-folder-computer")
-                        return draggedKey.length > 0 && draggedKey !== folder.group.key && draggedComputer === (folder.group.computer || "")
+                        return draggedKey.length > 0 && draggedKey !== folder.place.id && draggedComputer === folder.computer.id
                     }
 
                     anchors.fill: parent
@@ -463,9 +468,8 @@ Flickable {
                         if (!accepts(drop))
                             return
                         drop.accept(Qt.MoveAction)
-                        root.moveFolder(folder.group.computer || "",
-                            drop.getDataAsString("application/x-kodosi-sidebar-folder"),
-                            folder.group.key || "", drop.y >= height / 2)
+                        root.moveFolder(folder.computer.id, drop.getDataAsString("application/x-kodosi-sidebar-folder"),
+                            folder.place.id, drop.y >= height / 2)
                     }
 
                     Rectangle {

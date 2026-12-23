@@ -29,7 +29,7 @@ SessionNotifications::SessionNotifications(CommandSink& commands, SessionCatalog
         emit sessionRequested(id, activationToken);
     });
     connect(&driver, &DesktopNotificationDriver::closed, this, [this](const QString& id) { m_shown.remove(id); });
-    connect(&sessions, &SessionCatalogModel::authoritativeSnapshotApplied, this, &SessionNotifications::prune);
+    connect(&sessions, &SessionCatalogModel::received, this, &SessionNotifications::prune);
     connect(&sessions, &SessionCatalogModel::attentionChanged, this, &SessionNotifications::prune);
 }
 
@@ -73,7 +73,7 @@ void SessionNotifications::prune()
 bool SessionNotifications::stands(const QString& sessionId, const QString& run) const
 {
     const auto* session = m_sessions.session(sessionId);
-    if (!m_sessions.hasAuthoritativeSnapshot() || !session || !m_sessions.attention().contains(sessionId))
+    if (!session || !m_sessions.attention().contains(sessionId))
         return false;
     return run.isEmpty() ? !session->waiting.isEmpty() : session->local() && session->incarnationId == run;
 }

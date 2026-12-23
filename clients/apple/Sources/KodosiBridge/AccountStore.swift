@@ -165,8 +165,6 @@ public final class AccountStore {
             } else {
                 offer = event.string("message").map(Offer.failed) ?? .ended
             }
-        case "devices.link.resolved":
-            commands.perform("devices.refresh")
         default:
             break
         }

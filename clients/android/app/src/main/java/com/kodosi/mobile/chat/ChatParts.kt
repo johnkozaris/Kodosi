@@ -45,7 +45,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kodosi.mobile.R
-import com.kodosi.mobile.sessions.StatusForm
+import com.kodosi.mobile.sessions.SessionSign
 import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.KodosiSpinner
@@ -149,7 +149,7 @@ internal fun RollingText(text: String, style: TextStyle, color: Color) {
 }
 
 @Composable
-internal fun PoppingSign(form: StatusForm?, size: Dp) =
+internal fun PoppingSign(form: SessionSign?, size: Dp) =
     Popping(form) { shown -> if (shown != null) StatusSign(shown, size) }
 
 @Composable
@@ -190,7 +190,7 @@ internal fun WavingHand(cue: Any, size: Dp) {
         )
     }
     StatusSign(
-        StatusForm.HAND,
+        SessionSign.HAND,
         size,
         Modifier.graphicsLayer {
             rotationZ = turn.value

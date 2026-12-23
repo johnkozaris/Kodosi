@@ -115,8 +115,6 @@ class AccountStore(
             "devices.link.snapshot" -> state.update { it.copy(requests = event.value("requests")) }
 
             "devices.hosts" -> state.update { it.copy(onlineHosts = event.value<List<String>>("deviceIds").toSet()) }
-
-            "devices.link.resolved" -> commands.perform("devices.refresh")
         }
     }
 

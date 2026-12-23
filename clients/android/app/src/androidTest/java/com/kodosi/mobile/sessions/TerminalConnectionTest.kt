@@ -355,7 +355,7 @@ class TerminalConnectionTest {
             store.receive(
                 RuntimeEvent.parse(
                     """
-                    {"type":"sessions.snapshot","accountUserId":null,"accountEpoch":0,"sessions":[{
+                    {"type":"sessions.snapshot","accountUserId":null,"accountEpoch":0,"complete":true,"computers":[],"sessions":[{
                     "id":"fixture","incarnationId":"$incarnation","kind":"remote","name":"Fixture",
                     "ownerUserId":"$owner","isOwner":true,"status":"running","connectionState":"connected",
                     "working":false,"attention":false,"hidden":false,"sharedWith":[],"stalled":$stalled,

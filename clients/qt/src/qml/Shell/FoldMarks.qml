@@ -16,8 +16,7 @@ RowLayout {
     readonly property var list: sessions || []
     readonly property var keys: projects || []
     readonly property int count: list.length + keys.length
-    readonly property var urgentSession: waitingSession || list.find(entry => entry.asks) || null
-    readonly property var unseenSession: urgentSession ? null : (list.find(entry => Models.Sessions.unseen.indexOf(entry.id) >= 0) || null)
+    readonly property var signed: waitingSession || list.find(entry => entry.needsYou) || list.find(entry => entry.sign) || null
 
     spacing: 5
 
@@ -79,7 +78,6 @@ RowLayout {
     }
     StatusSign {
         size: 10
-        session: root.unread ? null : (root.urgentSession || root.unseenSession)
-        unseen: root.urgentSession === null && root.unseenSession !== null
+        session: root.unread ? null : root.signed
     }
 }

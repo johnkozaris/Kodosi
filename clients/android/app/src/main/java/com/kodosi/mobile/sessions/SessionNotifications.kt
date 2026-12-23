@@ -19,6 +19,7 @@ import com.kodosi.mobile.account.AccountState
 import com.kodosi.mobile.chat.plain
 import com.kodosi.mobile.notifications.PushedSession
 import com.kodosi.mobile.runtime.RuntimeJson
+import com.kodosi.mobile.ui.words
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
@@ -41,14 +42,14 @@ class SessionNotifications(private val application: Context, private val prefere
     @Serializable
     private data class Cache(val user: String? = null, val terminals: List<NotifiedSession> = emptyList())
 
-    private class Post(val id: String, val status: ProgramStatus, val notification: Notification)
+    private class Post(val id: String, val sign: SessionSign, val notification: Notification)
 
     private val manager = application.getSystemService(NotificationManager::class.java)
     private val saved = application.getSharedPreferences("terminal-notifications", Context.MODE_PRIVATE)
 
     @Volatile
     private var cache = read<Cache>("cache") ?: Cache()
-    private var posted = read<Map<String, ProgramStatus>>("posted") ?: emptyMap()
+    private var posted = read<Map<String, SessionSign>>("posted") ?: emptyMap()
     private var attention: Map<String, Boolean>? = null
     private var observed: List<RuntimeSession>? = null
 
@@ -97,7 +98,8 @@ class SessionNotifications(private val application: Context, private val prefere
 
     /** Follows the sessions, to take back what no longer needs an answer. Call it on the thread that changes both. */
     suspend fun follow(sessions: Flow<SessionsState>, account: StateFlow<AccountState>) {
-        sessions.filter { it.loaded }.map { it.sessions }.distinctUntilChanged().collect { list ->
+        // A session that is only missing in the list still calls for its notification.
+        sessions.filter { it.complete }.map { it.sessions }.distinctUntilChanged().collect { list ->
             val user = account.value.userId.takeIf { account.value.isReady }
             withContext(Dispatchers.IO) { observe(list, user) }
         }
@@ -129,8 +131,8 @@ class SessionNotifications(private val application: Context, private val prefere
         val posts = if (foreground || !allowed) {
             emptyList()
         } else {
-            pushed.filter { posted[it.session] != it.status }.mapNotNull { entry ->
-                notification(entry)?.let { Post(entry.session, entry.status, it) }
+            pushed.filter { posted[it.session] != it.sign }.mapNotNull { entry ->
+                notification(entry)?.let { Post(entry.session, entry.sign, it) }
             }
         }
         if (posts.isNotEmpty()) channels()
@@ -148,7 +150,7 @@ class SessionNotifications(private val application: Context, private val prefere
         val gone = (before.keys + posted.keys).filterNot(stays).toSet()
         gone.forEach { manager.cancel(it, SHOWN) }
         posts.forEach { manager.notify(it.id, SHOWN, it.notification) }
-        record(posted.filterKeys(stays) + posts.associate { it.id to it.status })
+        record(posted.filterKeys(stays) + posts.associate { it.id to it.sign })
         val shown = before.filterKeys(stays) + posts.associate { it.id to it.notification }
         val groups = shown.values.mapNotNull { it.group?.takeIf { group -> group.startsWith(COMPUTER) } }.toSet()
         active.filter { it.id == SUMMARY && it.tag !in groups }.forEach { manager.cancel(it.tag, SUMMARY) }
@@ -164,22 +166,11 @@ class SessionNotifications(private val application: Context, private val prefere
         val session = current.terminals.firstOrNull { it.id == entry.session }
         if (session?.hidden == true) return null
         val context = application
-        val waiting = entry.status.state == ProgramStatus.State.BLOCKED
-        val label = when (entry.status.state) {
-            ProgramStatus.State.BLOCKED -> when (entry.status.kind) {
-                ProgramStatus.Kind.AUTH -> R.string.sign_key
-                ProgramStatus.Kind.QUESTION -> R.string.sign_question
-                else -> R.string.sign_hand
-            }
-
-            ProgramStatus.State.DONE -> R.string.sign_done
-
-            else -> R.string.sign_failed
-        }
+        val waiting = entry.sign != SessionSign.DONE && entry.sign != SessionSign.FAILED
         val provider = entry.agent.takeUnless { it == AgentKind.SHELL }?.let { context.getString(it.labelResource) }
         val computer = session?.computerName
         val group = session?.computer?.takeIf { computer != null }?.let { COMPUTER + it }
-        val message = listOfNotNull(provider, context.getString(label), computer).joinToString(" \u00B7 ")
+        val message = listOfNotNull(provider, context.getString(entry.sign.words), computer).joinToString(" \u00B7 ")
         val open = Intent(context, MainActivity::class.java)
             .setData("kodosi://session/$user/${entry.session}".toUri())
             .putExtra(SESSION, entry.session)
@@ -245,7 +236,7 @@ class SessionNotifications(private val application: Context, private val prefere
         )
     }
 
-    private fun record(next: Map<String, ProgramStatus>) {
+    private fun record(next: Map<String, SessionSign>) {
         if (posted == next) return
         posted = next
         saved.edit { putString("posted", RuntimeJson.encodeToString(next)) }

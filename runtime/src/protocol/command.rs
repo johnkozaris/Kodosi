@@ -403,11 +403,20 @@ pub enum Command {
         session_id: String,
         face: crate::terminal::TerminalFace,
     },
+    /// Puts sessions of a folder in this order.
     #[serde(rename = "session.arrange")]
     ArrangeSessions {
         request_id: String,
+        folder_id: String,
         #[check(at_most(128), id)]
         session_ids: Vec<String>,
+    },
+    /// Puts folders of one computer in this order.
+    #[serde(rename = "session.arrangeFolders")]
+    ArrangeFolders {
+        request_id: String,
+        #[check(at_most(128))]
+        folder_ids: Vec<String>,
     },
     #[serde(rename = "session.unread")]
     MarkSession {

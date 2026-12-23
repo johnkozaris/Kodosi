@@ -141,7 +141,7 @@ private struct TerminalAsk: View {
     }
 
     private var asking: some View {
-        let sign = session.sign(unseen: false) ?? .hand
+        let sign = session.sign ?? .hand
         return HStack(spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 StatusSign(form: sign, size: 13)

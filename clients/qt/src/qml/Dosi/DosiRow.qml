@@ -111,7 +111,7 @@ Item {
                 }
                 StatusSign {
                     visible: face.asking
-                    session: ({ sign: "question", asks: true, signLabel: qsTr("Dosi has a question") })
+                    session: ({ sign: "question", signLabel: qsTr("Dosi has a question") })
                 }
                 NewDot {
                     visible: !face.asking && face.unseen

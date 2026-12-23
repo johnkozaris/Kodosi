@@ -90,9 +90,15 @@ impl Runtime {
             self.lists.keep(event.clone());
         }
         match event {
+            EventBody::DeviceLinksSnapshot { requests } => {
+                self.sign_in.hear_requests(!requests.is_empty());
+                self.emit(EventBody::DeviceLinksSnapshot { requests });
+            }
             EventBody::DevicesList { .. } => {
                 self.devices_listed();
                 self.emit(event);
+                self.remotes.name_own_computers(&self.lists.device_names());
+                self.publish_catalog();
             }
             EventBody::ProjectSnapshot { content } => {
                 self.emit(EventBody::ProjectSnapshot {

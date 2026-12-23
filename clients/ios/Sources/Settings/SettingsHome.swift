@@ -64,7 +64,6 @@ struct SettingsHome: View {
         .onChange(of: account.deletionPage) { _, page in showsDeletionPage = page != nil }
         .task(id: account.computers.map(\.deviceId)) { await lookAtAgents() }
         .refreshable { await account.refreshDevices() }
-        .task { await account.refreshDevices() }
     }
 
     private func lookAtAgents() async {

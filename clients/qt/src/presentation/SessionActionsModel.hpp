@@ -58,7 +58,7 @@ public:
     /// Starts what the draft of the launcher says. The id that it gives comes back with `launched`.
     Q_INVOKABLE QString launch(const QString& computer, const QString& directory, const QString& projectId,
         const QVariantMap& agent, const QString& install);
-    Q_INVOKABLE bool createInFolder(const QString& key);
+    Q_INVOKABLE bool createInFolder(const QString& id);
     Q_INVOKABLE bool createQuick() { return openQuick({}); }
     Q_INVOKABLE bool createSameAgent();
     Q_INVOKABLE bool createOnBranch(const QString& directory, const QString& branch);

@@ -448,6 +448,12 @@ impl Link {
         self.line.borrow().connects
     }
 
+    /// The connection that this device has now.
+    pub(crate) fn connection(&self) -> Option<u64> {
+        let line = self.line.borrow();
+        line.outgoing.is_some().then_some(line.connects)
+    }
+
     pub(crate) fn ups_and_downs(&self) -> watch::Receiver<Line> {
         self.line.subscribe()
     }

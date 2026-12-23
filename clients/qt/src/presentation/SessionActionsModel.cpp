@@ -40,8 +40,8 @@ SessionActionsModel::SessionActionsModel(CommandSink& commands, SessionCatalogMo
         m_desktop.answerShowRequest();
         showWhenListed(event["sessionId"_L1].toString());
     });
-    connect(&sessions, &SessionCatalogModel::authoritativeSnapshotApplied, this, &SessionActionsModel::showAwaited);
-    connect(&sessions, &SessionCatalogModel::authoritativeSnapshotApplied, this, &SessionActionsModel::showNotified);
+    connect(&sessions, &SessionCatalogModel::received, this, &SessionActionsModel::showAwaited);
+    connect(&sessions, &SessionCatalogModel::received, this, &SessionActionsModel::showNotified);
     connect(&sessions, &SessionCatalogModel::sessionsHidden, this, [this](const QStringList& ids) {
         for (const auto& id : ids)
             minimize(id);
@@ -153,7 +153,7 @@ void SessionActionsModel::openNotified(const QString& id, const QString& activat
 
 void SessionActionsModel::showNotified()
 {
-    if (!m_notified || !m_sessions.hasAuthoritativeSnapshot())
+    if (!m_notified || !m_sessions.complete())
         return;
     if (m_notified->until.hasExpired()) {
         m_notified.reset();
@@ -273,16 +273,12 @@ QString SessionActionsModel::launch(const QString& computer, const QString& dire
     });
 }
 
-bool SessionActionsModel::createInFolder(const QString& key)
+bool SessionActionsModel::createInFolder(const QString& id)
 {
-    const auto groups = m_sessions.folderGroups();
-    const auto group = std::ranges::find_if(
-        groups, [&](const QVariant& entry) { return entry.toMap().value(u"key"_s).toString() == key; });
-    if (group == groups.end())
-        return false;
-    const auto text = [folder = group->toMap()](const QString& field) { return folder.value(field).toString(); };
-    return !start({ { u"workingDir"_s, text(u"directory"_s) }, { u"computer"_s, text(u"computerId"_s) }, { u"like"_s, text(u"like"_s) } })
-                .isEmpty();
+    const auto text = [folder = m_sessions.folder(id)](const QString& field) { return folder.value(field).toString(); };
+    const auto directory = text(u"directory"_s);
+    return !directory.isEmpty()
+        && !start({ { u"workingDir"_s, directory }, { u"computer"_s, text(u"device"_s) }, { u"like"_s, text(u"like"_s) } }).isEmpty();
 }
 
 bool SessionActionsModel::createSameAgent()
@@ -343,7 +339,7 @@ bool SessionActionsModel::resume(const QString& provider, const QString& nativeC
 bool SessionActionsModel::act(QLatin1StringView type, const QString& id, QJsonObject fields, CommandSink::Answered answered)
 {
     const auto* session = m_sessions.session(id);
-    if (!m_sessions.hasAuthoritativeSnapshot() || !session || session->blocked()) {
+    if (!session || session->blocked()) {
         m_commands.report(tr("You cannot do this in the selected session."));
         return false;
     }

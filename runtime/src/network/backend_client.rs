@@ -173,8 +173,10 @@ impl BackendClient {
         }
     }
 
+    /// The app is back on the screen. The sign-in can have run out meanwhile.
     pub(crate) fn resume(&self) {
         self.inner.link.set_background(false);
+        self.inner.look.notify_one();
     }
 
     pub(crate) fn network_changed(&self) {
@@ -464,6 +466,7 @@ pub(crate) use session_close::close_signature_holds;
 mod session_projects;
 mod sessions;
 mod sign_in;
+pub(crate) use enrollment::LINK_LIFE;
 pub(crate) use sign_in::{SIGN_IN_LIFE, SignIn};
 #[cfg(test)]
 mod tests;

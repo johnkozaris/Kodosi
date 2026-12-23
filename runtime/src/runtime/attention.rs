@@ -34,7 +34,6 @@ pub(super) struct Attention {
     elsewhere: Elsewhere,
     present: bool,
     sounded: Option<Instant>,
-    listed: Option<u64>,
 }
 
 struct Kept {
@@ -173,14 +172,6 @@ impl Attention {
         before == Some(true) && !spinning
     }
 
-    pub(super) fn listed(&mut self, connects: u64) -> bool {
-        self.listed.replace(connects) == Some(connects)
-    }
-
-    pub(super) fn hears_live(&self, connects: u64) -> bool {
-        self.listed == Some(connects)
-    }
-
     pub(super) fn report(&mut self, id: &str, status: Option<&TerminalStatus>, live: bool) {
         let wait = status.and_then(TerminalStatus::waiting);
         let marked = wait.is_some() && status.is_some_and(|status| status.attention);
@@ -308,7 +299,6 @@ impl Attention {
 
     pub(super) fn forget_account(&mut self) {
         self.lose_elsewhere();
-        self.listed = None;
     }
 
     pub(super) fn call_waits(&mut self, now: Instant) -> Vec<(String, Cue)> {

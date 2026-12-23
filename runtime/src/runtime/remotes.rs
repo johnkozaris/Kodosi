@@ -1,7 +1,7 @@
 //! The sessions of other computers in the list, and commands for those computers.
 
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     time::Duration,
 };
 
@@ -13,10 +13,10 @@ use super::{
     views::{Loss, View},
 };
 use crate::{
-    Command, Error, EventBody, Result,
+    Command, Error, EventBody, Result, names,
     network::{RemoteSession, TerminalNotice, TerminalStatus},
     protocol::{Joined, Reply, SessionEntry, SessionKind, SessionStatus},
-    terminal::TerminalMetadata,
+    terminal::{ProgramState, TerminalMetadata},
     text::Text,
 };
 
@@ -33,14 +33,19 @@ pub(super) struct Remote {
 
 impl Remote {
     pub(super) fn new(listed: RemoteSession, before: Option<Self>) -> Self {
-        let (record, joined) = before
-            .filter(|before| before.listed.incarnation_id == listed.incarnation_id)
-            .map_or_default(|before| (before.record, before.joined));
-        Self {
-            listed,
-            record,
-            joined,
+        let run = listed.incarnation_id;
+        let Some(before) = before.filter(|before| before.listed.incarnation_id == run) else {
+            return Self {
+                listed,
+                record: TerminalMetadata::default(),
+                joined: None,
+            };
+        };
+        let mut remote = Self { listed, ..before };
+        if !remote.listed.online && remote.listed.status.is_none() {
+            remote.listed.status = before.listed.status;
         }
+        remote
     }
 }
 
@@ -50,6 +55,8 @@ pub(super) struct Remotes {
     known: HashMap<Uuid, Remote>,
     /// The ones that start there for somebody here, until the server lists them.
     starting: HashMap<Uuid, Starting>,
+    /// The connection to the server on which it listed them last.
+    pub(super) listed_on: Option<u64>,
 }
 
 impl Remotes {
@@ -93,6 +100,15 @@ impl Remotes {
         self.get(id).is_none_or(|remote| remote.listed.online)
     }
 
+    /// Calls the person's other computers what their devices are called.
+    pub(super) fn name_own_computers(&mut self, devices: &BTreeMap<String, String>) {
+        for remote in self.known.values_mut() {
+            if let Some(name) = devices.get(&remote.listed.host_device_id) {
+                remote.listed.host_name.clone_from(name);
+            }
+        }
+    }
+
     pub(super) fn offline(&self, id: Uuid) -> Error {
         Error::Text(self.computer_is(id, false))
     }
@@ -108,6 +124,22 @@ impl Remotes {
     }
 }
 
+/// Computers of one person never share a name.
+fn tell_computers_apart(remotes: &mut [RemoteSession]) {
+    let mut people = HashMap::<String, BTreeMap<String, String>>::new();
+    for remote in remotes.iter() {
+        let computers = people.entry(remote.owner_user_id.clone()).or_default();
+        computers.insert(remote.host_device_id.clone(), remote.host_name.clone());
+    }
+    for computers in people.values_mut() {
+        names::tell_apart(computers.iter_mut().map(|(id, name)| (id.as_str(), name)));
+    }
+    for remote in remotes {
+        let name = people[&remote.owner_user_id].get(&remote.host_device_id);
+        remote.host_name = name.cloned().unwrap_or_default();
+    }
+}
+
 struct Starting {
     answer: EventBody,
     until: tokio::time::Instant,
@@ -116,7 +148,8 @@ struct Starting {
 
 impl Runtime {
     pub(super) fn replace_remotes(&mut self, remotes: Vec<RemoteSession>) {
-        let remotes = self.end_orphaned_publications(remotes);
+        let mut remotes = self.end_orphaned_publications(remotes);
+        tell_computers_apart(&mut remotes);
         self.server_listed(&remotes);
         let desired = remotes
             .iter()
@@ -139,7 +172,8 @@ impl Runtime {
             .filter(|remote| remote.marked_unread)
             .map(|remote| remote.id.to_string())
             .collect();
-        let live = self.attention.listed(self.network.link().connects());
+        let connection = self.network.link().connects();
+        let live = self.remotes.listed_on.replace(connection) == Some(connection);
         let looked = if live {
             self.watched()
         } else {
@@ -165,6 +199,7 @@ impl Runtime {
             .map(|listed| (listed.id, known.remove(&listed.id), listed))
             .map(|(id, before, listed)| (id, Remote::new(listed, before)))
             .collect();
+        self.remotes.name_own_computers(&self.lists.device_names());
         for id in returned {
             self.views.retry_now(id);
         }
@@ -200,6 +235,7 @@ impl Runtime {
 
     pub(super) fn terminal_changed(&mut self, notice: TerminalNotice) {
         let id = notice.session;
+        let live = self.remotes.listed_on == Some(self.network.link().connects());
         let Some(listed) = self
             .remotes
             .get_mut(id)
@@ -210,10 +246,11 @@ impl Runtime {
         };
         let returned = notice.online && !listed.online;
         listed.online = notice.online;
-        listed.status = notice.status;
+        if notice.online {
+            listed.status = notice.status;
+        }
         listed.hidden &= !notice.online;
         if notice.online && self.scope.user.as_ref() == Some(&listed.owner_user_id) {
-            let live = self.attention.hears_live(self.network.link().connects());
             self.attention
                 .report(&id.to_string(), listed.status.as_ref(), live);
         }
@@ -310,14 +347,15 @@ impl Runtime {
     }
 
     /// What still holds of a session's own words. While no view follows them, the server says
-    /// what runs there, and the last title stays only with its program.
+    /// what runs there, and the last title stays only with its program. While its computer is away,
+    /// a session shows what it said last, but nothing works there.
     fn present_record(&self, remote: &Remote) -> TerminalMetadata {
         let Remote { listed, record, .. } = remote;
         let view = self.views.get(listed.id);
         let viewed = self.views.session(listed.id).is_some();
         let mut record = record.clone();
         if view.is_none_or(View::rests) {
-            let shared = listed.status.as_ref().filter(|_| listed.online);
+            let shared = listed.status.as_ref();
             if shared.is_some_and(|status| status.program != record.program) {
                 record.title = None;
             }
@@ -341,7 +379,9 @@ impl Runtime {
         }
         if !listed.online {
             record.connected_users.clear();
-            record.status = None;
+            record.status = record
+                .status
+                .filter(|status| status.state != ProgramState::Working);
             record.helpers = 0;
         }
         record

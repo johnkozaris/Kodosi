@@ -4877,14 +4877,6 @@
 <context>
     <name>StageOverview</name>
     <message>
-        <source>The sessions did not load</source>
-        <translation>세션을 불러오지 못했어요</translation>
-    </message>
-    <message>
-        <source>Try again</source>
-        <translation>다시 시도</translation>
-    </message>
-    <message>
         <source>Loading</source>
         <translation>불러오는 중</translation>
     </message>
@@ -4918,13 +4910,6 @@
     <message>
         <source>Restart it and end its sessions</source>
         <translation>다시 시작하고 세션 종료</translation>
-    </message>
-</context>
-<context>
-    <name>StatusSign</name>
-    <message>
-        <source>New activity</source>
-        <translation>새 활동</translation>
     </message>
 </context>
 <context>
@@ -5816,20 +5801,12 @@
 <context>
     <name>kodosi::SessionCatalogModel</name>
     <message>
-        <source>Shared</source>
-        <translation>공유됨</translation>
-    </message>
-    <message>
         <source>This computer</source>
         <translation>이 컴퓨터</translation>
     </message>
     <message>
         <source>Remote computer</source>
         <translation>원격 컴퓨터</translation>
-    </message>
-    <message>
-        <source>%1 · %2</source>
-        <translation>%1 · %2</translation>
     </message>
     <message>
         <source>Needs your approval</source>
@@ -5846,6 +5823,10 @@
     <message>
         <source>Done</source>
         <translation>완료</translation>
+    </message>
+    <message>
+        <source>New activity</source>
+        <translation>새 활동</translation>
     </message>
     <message>
         <source>Failed</source>

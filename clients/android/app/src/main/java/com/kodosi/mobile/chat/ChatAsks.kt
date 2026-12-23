@@ -40,7 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kodosi.mobile.R
 import com.kodosi.mobile.sessions.AgentKind
-import com.kodosi.mobile.sessions.StatusForm
+import com.kodosi.mobile.sessions.SessionSign
 import com.kodosi.mobile.ui.AgentMark
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
@@ -133,7 +133,7 @@ private fun AskHeader(
             }
             Box(Modifier.weight(1f)) { title() }
             Spacer(Modifier.width(8.dp))
-            if (symbol != null) WavingHand(cue, 14.dp) else PoppingSign(StatusForm.QUESTION, 14.dp)
+            if (symbol != null) WavingHand(cue, 14.dp) else PoppingSign(SessionSign.QUESTION, 14.dp)
         }
         if (helper.isNotEmpty()) {
             Row(verticalAlignment = Alignment.CenterVertically) {

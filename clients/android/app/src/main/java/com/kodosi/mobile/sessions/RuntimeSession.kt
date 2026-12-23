@@ -4,14 +4,9 @@ import com.kodosi.mobile.canvas.Canvas
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
+/** What a session wants from the person, for the sign beside its name. */
 @Serializable
-data class ProgramStatus(val state: State, val kind: Kind? = null) {
-    @Serializable
-    enum class State { IDLE, WORKING, DONE, BLOCKED, ERROR }
-
-    @Serializable
-    enum class Kind { PERMISSION, QUESTION, AUTH }
-}
+enum class SessionSign { HAND, QUESTION, KEY, DONE, FAILED, CHANGED }
 
 @Serializable
 data class BranchChanges(val added: Int, val removed: Int)
@@ -24,7 +19,6 @@ data class RuntimeSession(
     val name: String,
     val program: String? = null,
     val programAccount: Int? = null,
-    val programStatus: ProgramStatus? = null,
     val programSettings: AgentSettings? = null,
     val programLive: AgentLive? = null,
     val programPending: AgentSettings? = null,
@@ -42,13 +36,15 @@ data class RuntimeSession(
     val showsScreen: Boolean = false,
     @SerialName("working")
     val isWorking: Boolean,
-    @SerialName("waiting")
-    val waitState: ProgramStatus.State? = null,
+    val waiting: Waiting? = null,
     val activity: String? = null,
     val message: String? = null,
     val projectName: String? = null,
     val attention: Boolean = false,
     val unread: Boolean = false,
+    val sign: SessionSign? = null,
+    /** It cannot go on without this person. */
+    val needsYou: Boolean = false,
     val hidden: Boolean = false,
     val projectId: String? = null,
     val sharedWith: List<String> = emptyList(),
@@ -70,6 +66,9 @@ data class RuntimeSession(
     enum class Status { RUNNING, RECONNECTING, OFFLINE, CLOSING }
 
     @Serializable
+    enum class Waiting { BLOCKED, DONE, ERROR }
+
+    @Serializable
     enum class Connection { LOCAL, CONNECTING, CONNECTED, OFFLINE, BLOCKED }
 
     val isConnected: Boolean get() = connectionState == Connection.LOCAL || connectionState == Connection.CONNECTED
@@ -87,7 +86,8 @@ data class RuntimeSession(
 
     fun unreachable(online: Boolean): Boolean = !online && kind == Kind.REMOTE && connectionState != Connection.BLOCKED
 
-    val needsUser: Boolean get() = waitState == ProgramStatus.State.BLOCKED
+    val needsUser: Boolean get() = waiting == Waiting.BLOCKED
+    val unseen: Boolean get() = attention || unread
 
     val agent: AgentKind get() = AgentKind.of(program)
 

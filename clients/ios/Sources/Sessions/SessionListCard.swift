@@ -57,7 +57,7 @@ struct SessionCaption: View {
     var body: some View {
         HStack(spacing: 5) {
             if session.isTroubled || session.connectionState == .connecting {
-                Text(session.statusLabel)
+                Text(session.hostOffline ? String(localized: "Offline") : session.statusLabel)
                     .foregroundStyle(session.isTroubled ? theme.colors.caution : theme.colors.inkFaint)
                     .shimmer(session.connectionState == .connecting)
             } else if session.status == .reconnecting {

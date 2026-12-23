@@ -37,7 +37,8 @@ func sessionFields(_ id: String, kind: String = "remote", connection: String = "
     var fields: [String: JSONValue] = [
         "id": .string(id), "incarnationId": .string("01992e43-53db-7040-8e02-f6ebf4149b29"),
         "kind": .string(kind), "name": .string("Terminal"), "workingDir": .string("/remote/project"),
-        "isOwner": .bool(true), "status": .string("running"), "attention": .bool(false), "hidden": .bool(false), "working": .bool(false),
+        "isOwner": .bool(true), "status": .string("running"), "attention": .bool(false), "needsYou": .bool(false),
+        "hidden": .bool(false), "working": .bool(false),
         "connectionState": .string(connection),
         "sharedWith": .array([]), "shownFace": .string("terminal"),
     ]
@@ -46,6 +47,8 @@ func sessionFields(_ id: String, kind: String = "remote", connection: String = "
     return fields
 }
 
-func sessionsSnapshot(_ ids: String...) throws -> RuntimeEvent {
-    try runtimeEvent("sessions.snapshot", fields: ["sessions": .array(ids.map { .object(sessionFields($0)) })])
+func sessionsSnapshot(_ ids: String..., connection: String = "offline") throws -> RuntimeEvent {
+    try runtimeEvent("sessions.snapshot", fields: [
+        "sessions": .array(ids.map { .object(sessionFields($0, connection: connection)) }), "computers": [], "complete": true,
+    ])
 }

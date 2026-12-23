@@ -38,7 +38,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.kodosi.mobile.R
 import com.kodosi.mobile.sessions.AgentKind
-import com.kodosi.mobile.sessions.StatusForm
+import com.kodosi.mobile.sessions.SessionSign
 import com.kodosi.mobile.ui.AgentMark
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
@@ -112,7 +112,7 @@ private fun TaskLine(task: ChatTask) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(14.dp), contentAlignment = Alignment.Center) {
             when (task.state) {
-                TaskState.DONE -> StatusSign(StatusForm.DONE, 10.dp)
+                TaskState.DONE -> StatusSign(SessionSign.DONE, 10.dp)
 
                 TaskState.WORKING -> Canvas(Modifier.size(7.dp)) { drawCircle(colors.ink) }
 

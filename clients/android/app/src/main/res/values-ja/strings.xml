@@ -48,7 +48,6 @@
     <string name="runtime_damaged">この Kodosi は破損しています。もう一度インストールしてください。</string>
     <string name="runtime_unavailable">Kodosi の準備ができていません。</string>
     <string name="search_sessions">セッションを検索</string>
-    <string name="shared_with_you">共有されたもの</string>
     <string name="sign_changed">新しいアクティビティ</string>
     <string name="sign_done">完了</string>
     <string name="completed">完了</string>
@@ -124,7 +123,6 @@
     <string name="rename">名前を変更</string>
     <string name="delete">削除</string>
     <string name="working">作業中</string>
-    <string name="refresh">更新</string>
     <string name="more">その他</string>
     <string name="create">作成</string>
     <string name="tasks">タスク</string>

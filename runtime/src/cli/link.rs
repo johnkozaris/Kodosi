@@ -198,6 +198,11 @@ impl Context {
         rows(self.latest("sessions.snapshot"), "sessions")
     }
 
+    /// Whether no session is missing in the list.
+    pub(super) fn lists_all(&self) -> bool {
+        self.latest("sessions.snapshot")["complete"] == true
+    }
+
     pub(super) fn names(&self) -> HashSet<&str> {
         self.sessions()
             .filter_map(|session| session["name"].as_str())

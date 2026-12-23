@@ -48,7 +48,6 @@
     <string name="runtime_damaged">Diese Kodosi-Installation ist beschädigt. Installiere es neu.</string>
     <string name="runtime_unavailable">Kodosi ist noch nicht bereit.</string>
     <string name="search_sessions">Sessions suchen</string>
-    <string name="shared_with_you">Mit dir geteilt</string>
     <string name="sign_changed">Neue Aktivität</string>
     <string name="sign_done">Fertig</string>
     <string name="completed">Erledigt</string>
@@ -124,7 +123,6 @@
     <string name="rename">Umbenennen</string>
     <string name="delete">Löschen</string>
     <string name="working">Arbeitet</string>
-    <string name="refresh">Aktualisieren</string>
     <string name="more">Mehr</string>
     <string name="create">Erstellen</string>
     <string name="tasks">Aufgaben</string>

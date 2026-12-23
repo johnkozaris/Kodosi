@@ -19,11 +19,10 @@ KKey {
     required property Flickable view
     readonly property string sessionId: session.id || ""
     readonly property bool staged: Models.DesktopState.stagedSessionIds.indexOf(sessionId) >= 0
-    readonly property bool unseen: Models.Sessions.unseen.indexOf(sessionId) >= 0
     readonly property var viewers: Identity.viewers(session)
     readonly property bool connected: session.connectionState === "local" || session.connectionState === "connected"
     readonly property bool unreachable: Identity.unreachable(session) && (session.away === true || !connected)
-    readonly property string detail: unreachable ? qsTr("Offline") : session.away ? session.trouble
+    readonly property string detail: unreachable || session.away ? qsTr("Offline")
         : session.activity || (connected ? "" : session.message || session.trouble || "")
     readonly property string summary: Models.DesktopSettings.summaryFirst && !unreachable ? session.summary || "" : ""
     readonly property bool signed: sign.form.length > 0
@@ -142,7 +141,6 @@ KKey {
         StatusSign {
             id: sign
             session: root.session
-            unseen: root.unseen
             instant: root.instant
             visible: form.length > 0 && !actions.visible
         }

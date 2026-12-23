@@ -48,7 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kodosi.mobile.R
-import com.kodosi.mobile.sessions.StatusForm
+import com.kodosi.mobile.sessions.SessionSign
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.KodosiTheme
@@ -294,7 +294,7 @@ internal fun RailBadge(mark: @Composable () -> Unit) {
 }
 
 @Composable
-internal fun RailBadge(symbol: AppSymbol, sign: StatusForm? = null) {
+internal fun RailBadge(symbol: AppSymbol, sign: SessionSign? = null) {
     val colors = KodosiTheme.colors
     RailBadge {
         Box(

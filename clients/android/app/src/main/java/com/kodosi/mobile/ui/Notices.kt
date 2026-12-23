@@ -30,7 +30,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.kodosi.mobile.R
-import com.kodosi.mobile.sessions.StatusForm
+import com.kodosi.mobile.sessions.SessionSign
 import kotlin.time.Duration
 import kotlinx.coroutines.delay
 
@@ -117,7 +117,7 @@ fun ErrorNote(message: String, modifier: Modifier = Modifier, action: (@Composab
             .raised(colors, RoundedCornerShape(Radius.md))
             .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
-        StatusSign(StatusForm.FAILED, size = 14.dp)
+        StatusSign(SessionSign.FAILED, size = 14.dp)
         Spacer(Modifier.width(10.dp))
         Text(message, style = KodosiType.footnote, color = colors.ink, modifier = Modifier.weight(1f))
         if (action != null) {

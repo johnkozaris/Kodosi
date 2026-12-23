@@ -15,26 +15,26 @@ struct SessionsHome: View {
     }
 
     var body: some View {
-        let sessions = SessionCatalog.matching(store.entries, query: query)
-        let computers = SessionListing(sessions).computers
-        let placeholder = Placeholder(isEmpty: sessions.isEmpty, listed: store.loaded && store.listed, searching: !query.isEmpty)
+        let words = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let computers = words.isEmpty ? store.computers : store.computers.keeping { store.session($0)?.matches(words) == true }
+        // Without a connection nothing comes that would be worth the wait.
+        let listed = store.listed || !model.account.online
+        let placeholder = Placeholder(isEmpty: computers.isEmpty, listed: listed, searching: !words.isEmpty)
         List {
             ForEach(computers) { computer in
-                let power = computer.computerId.flatMap { model.power.computers[$0] }
-                ComputerHeader(group: computer, newSession: computer.owner == nil ? starting(on: computer.computerId) : nil,
-                               power: power, open: power.map { power in { openRoute(ComputerRoute(deviceId: power.deviceId)) } })
+                let power = computer.owner == nil ? model.power.computers[computer.id] : nil
+                ComputerHeader(computer: computer, newSession: starting(on: computer), power: power,
+                               open: power.map { power in { openRoute(ComputerRoute(deviceId: power.deviceId)) } })
                 {
-                    if let id = computer.computerId {
-                        model.power.wake(id)
-                    }
+                    model.power.wake(computer.id)
                 }
                 .cardRow(top: computer.id == computers.first?.id ? 4 : 18, bottom: 0)
                 ForEach(computer.folders) { folder in
-                    if folder.directory != nil {
-                        FolderHeader(folder: folder, newSession: folder.canStartTerminal ? starting(on: folder.computerId, in: folder.directory) : nil)
+                    if let directory = folder.directory {
+                        FolderHeader(id: folder.id, name: folder.name ?? directory, newSession: starting(on: computer, in: directory))
                             .cardRow(top: folder.id == computer.folders.first?.id ? 0 : 6, bottom: 0, indent: Self.folderIndent)
                     }
-                    ForEach(folder.sessions) { session in
+                    ForEach(store.sessions(folder.sessionIds)) { session in
                         row(session, indent: folder.directory == nil ? 0 : Self.folderIndent)
                     }
                 }
@@ -68,7 +68,7 @@ struct SessionsHome: View {
         }
         .sessionPrompts($prompt)
         .newSessionSheet($newSession)
-        .sensoryFeedback(.impact(weight: .medium), trigger: store.listed ? store.needsYou.map(\.id) : nil) { old, new in
+        .sensoryFeedback(.impact(weight: .medium), trigger: store.listed ? store.entries.filter(\.needsYou).map(\.id) : nil) { old, new in
             arrived(old, new)
         }
         .sensoryFeedback(.success, trigger: store.listed ? finished : nil) { old, new in
@@ -84,9 +84,8 @@ struct SessionsHome: View {
 
     private static let folderIndent: CGFloat = 8
 
-    private func starting(on computer: String?, in folder: String? = nil) -> (() -> Void)? {
-        guard let computer, model.account.computers.contains(where: { $0.deviceId == computer }) else { return nil }
-        return { newSession = NewSession(model, computer: computer, folder: folder) }
+    private func starting(on computer: SessionComputer, in folder: String? = nil) -> (() -> Void)? {
+        computer.canStart ? { newSession = NewSession(model, computer: computer.id, folder: folder) } : nil
     }
 
     private func arrived(_ old: [String]?, _ new: [String]?) -> Bool {
@@ -175,13 +174,18 @@ struct SessionsHome: View {
 
 private struct ComputerHeader: View {
     @Environment(\.theme) private var theme
-    let group: SessionComputerGroup
+    let computer: SessionComputer
     let newSession: (() -> Void)?
     let power: ComputerPower?
     let open: (() -> Void)?
     let wake: () -> Void
 
+    private var title: String {
+        computer.title ?? ""
+    }
+
     var body: some View {
+        let token = AccessibilityIdentifier.token(computer.id)
         HStack(spacing: 7) {
             Group {
                 if let open {
@@ -193,23 +197,20 @@ private struct ComputerHeader: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
-            .accessibilityIdentifier("terminals.computer.\(AccessibilityIdentifier.token(group.id))")
+            .accessibilityIdentifier("terminals.computer.\(token)")
             Spacer(minLength: 0)
             if power?.busy == .waking {
                 Text("Waking…").appTextStyle(.caption)
-                    .accessibilityIdentifier("terminals.group.waking.\(AccessibilityIdentifier.token(group.id))")
+                    .accessibilityIdentifier("terminals.group.waking.\(token)")
             } else if power?.canWake == true {
                 Button("Wake", action: wake)
                     .buttonStyle(.kodosi(.ghost, size: .small))
-                    .accessibilityLabel(Text("Wake \(group.title)"))
-                    .accessibilityIdentifier("terminals.group.wake.\(AccessibilityIdentifier.token(group.id))")
+                    .accessibilityLabel(Text("Wake \(title)"))
+                    .accessibilityIdentifier("terminals.group.wake.\(token)")
             }
             if let newSession {
-                IconButton(
-                    title: "New session", symbol: .add, identifier: "terminals.group.new.\(AccessibilityIdentifier.token(group.id))", size: 28,
-                    action: newSession,
-                )
-                .accessibilityValue(Text(verbatim: group.title))
+                IconButton(title: "New session", symbol: .add, identifier: "terminals.group.new.\(token)", size: 28, action: newSession)
+                    .accessibilityValue(Text(verbatim: title))
             }
         }
         .foregroundStyle(theme.colors.inkMuted)
@@ -218,9 +219,9 @@ private struct ComputerHeader: View {
 
     private var caption: some View {
         HStack(spacing: 7) {
-            ComputerCaption(title: group.title, system: power?.system, ownerName: group.owner?.name, ownerKey: group.owner?.userId, away: group.away, size: 18,
-                            style: .subhead)
-            Text(group.sessions.count, format: .number)
+            ComputerCaption(title: title, system: power?.system, ownerName: computer.owner?.name, ownerKey: computer.owner?.userId,
+                            away: computer.away, size: 18, style: .subhead)
+            Text(computer.sessionIds.count, format: .number)
                 .appTextStyle(.caption)
                 .monospacedDigit()
                 .foregroundStyle(theme.colors.inkFaint)
@@ -236,7 +237,8 @@ private struct ComputerHeader: View {
 
 private struct FolderHeader: View {
     @Environment(\.theme) private var theme
-    let folder: SessionFolderGroup
+    let id: String
+    let name: String
     let newSession: (() -> Void)?
 
     var body: some View {
@@ -244,7 +246,7 @@ private struct FolderHeader: View {
             Image(icon: .folder.fill)
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(theme.colors.inkFaint)
-            Text(folder.name)
+            Text(name)
                 .appTextStyle(.footnote)
                 .fontWeight(.medium)
                 .foregroundStyle(theme.colors.inkMuted)
@@ -265,7 +267,7 @@ private struct FolderHeader: View {
                 Button("New session here", action: newSession)
             }
         }
-        .accessibilityIdentifier("terminals.folder.\(AccessibilityIdentifier.token(folder.id))")
+        .accessibilityIdentifier("terminals.folder.\(AccessibilityIdentifier.token(id))")
     }
 }
 

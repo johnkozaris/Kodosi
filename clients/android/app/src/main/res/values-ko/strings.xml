@@ -48,7 +48,6 @@
     <string name="runtime_damaged">이 Kodosi가 손상됐어요. 다시 설치하세요.</string>
     <string name="runtime_unavailable">Kodosi가 아직 준비되지 않았어요.</string>
     <string name="search_sessions">세션 검색</string>
-    <string name="shared_with_you">나에게 공유됨</string>
     <string name="sign_changed">새 활동</string>
     <string name="sign_done">완료</string>
     <string name="completed">완료</string>
@@ -124,7 +123,6 @@
     <string name="rename">이름 변경</string>
     <string name="delete">삭제</string>
     <string name="working">작업 중</string>
-    <string name="refresh">새로고침</string>
     <string name="more">더 보기</string>
     <string name="create">만들기</string>
     <string name="tasks">작업</string>

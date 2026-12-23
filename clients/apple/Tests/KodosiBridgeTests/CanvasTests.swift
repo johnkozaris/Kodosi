@@ -29,7 +29,7 @@ func canvasTerminal(canvas: JSONValue?, remote: Bool = false, overrides: [String
     var fields: JSONValue = [
         "id": "01992e43-53db-7040-8e02-f6ebf4149b28", "incarnationId": "01992e43-53db-7040-8e02-f6ebf4149b29",
         "kind": remote ? "remote" : "local", "name": "checkout", "program": "claude",
-        "isOwner": true, "status": "running", "attention": false, "hidden": false, "working": false,
+        "isOwner": true, "status": "running", "attention": false, "needsYou": false, "hidden": false, "working": false,
         "connectionState": remote ? "connected" : "local", "sharedWith": [], "shownFace": "terminal", "canvas": canvas,
     ]
     for (key, value) in overrides {

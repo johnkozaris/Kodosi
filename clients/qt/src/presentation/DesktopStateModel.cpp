@@ -67,7 +67,7 @@ DesktopStateModel::DesktopStateModel(std::unique_ptr<QSettings> settings, Sessio
     m_stage.insert("layout"_L1, m_mode == Grid ? u"grid"_s : u"single"_s);
     for (const auto* place : { &m_place, &m_notesPlace })
         connect(place, &WindowPlace::notSaved, this, [this] { emit failed(tr("Kodosi could not save the window preferences.")); });
-    connect(&sessions, &SessionCatalogModel::authoritativeSnapshotApplied, this, &DesktopStateModel::reconcile);
+    connect(&sessions, &SessionCatalogModel::received, this, &DesktopStateModel::reconcile);
     connect(&sessions, &SessionCatalogModel::attentionChanged, this, [this] {
         if (m_groupUnreads)
             updateUnreads();
@@ -317,11 +317,6 @@ void DesktopStateModel::arrangePins(const QStringList& ids)
     step(act(u"arrangePins"_s, {}, { { u"ids"_s, QJsonArray::fromStringList(ids) } }));
 }
 
-void DesktopStateModel::arrangeFolders(const QStringList& keys)
-{
-    step(act(u"arrangeFolders"_s, {}, { { u"keys"_s, QJsonArray::fromStringList(keys) } }));
-}
-
 void DesktopStateModel::openCanvas(const QString& id, const QString& section)
 {
     if (!selectSession(id))
@@ -390,7 +385,6 @@ void DesktopStateModel::show(const QJsonObject& next)
     const bool modeChanged = std::exchange(m_mode, mode) != mode;
     const bool pinsChanged = std::exchange(m_pins, pins) != pins;
     const bool unreadsChanged = std::exchange(m_unreadSection, unreads) != unreads;
-    m_sessions.setFolderOrder(strings(next["folderOrder"_L1]));
     if (canvasMoved || wideEnded)
         emit canvasChanged();
     if (stagedChanged || selectedChanged || modeChanged)
@@ -425,7 +419,6 @@ void DesktopStateModel::save(const QJsonObject& saved)
     keepIn(u"canvasOpen"_s, "canvasOpen"_L1);
     keepIn(u"origins"_s, "origins"_L1);
     keepIn(u"pins"_s, "pins"_L1);
-    keepIn(u"folders"_s, "folderOrder"_L1);
 }
 
 void DesktopStateModel::switchAccount(const QString& userId)
@@ -440,8 +433,7 @@ void DesktopStateModel::switchAccount(const QString& userId)
     step(act(u"account"_s, {},
         { { u"terminals"_s, list(u"stage"_s) }, { u"selected"_s, selected.isEmpty() ? QJsonValue() : QJsonValue(selected) },
             { u"canvasOpen"_s, kept(u"canvasOpen"_s).toBool() },
-            { u"origins"_s, QJsonObject::fromVariantMap(kept(u"origins"_s).toMap()) }, { u"pins"_s, list(u"pins"_s) },
-            { u"folderOrder"_s, list(u"folders"_s) } }));
+            { u"origins"_s, QJsonObject::fromVariantMap(kept(u"origins"_s).toMap()) }, { u"pins"_s, list(u"pins"_s) } }));
     m_account = account;
     m_notedOutside.clear();
     emit notedOutsideChanged();

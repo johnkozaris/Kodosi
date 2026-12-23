@@ -29,7 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
-import com.kodosi.mobile.sessions.StatusForm
+import com.kodosi.mobile.sessions.SessionSign
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.ButtonKind
@@ -180,8 +180,8 @@ private fun ComputerDetail(model: AppModel, id: String, back: (() -> Unit)?, ter
                             leading = { IconTile(AppSymbol.ALARM, TileTint.teal) }
                         ) {
                             when (wakes) {
-                                "tested" -> StatusSign(StatusForm.DONE, 14.dp)
-                                "blocked" -> StatusSign(StatusForm.FAILED, 14.dp)
+                                "tested" -> StatusSign(SessionSign.DONE, 14.dp)
+                                "blocked" -> StatusSign(SessionSign.FAILED, 14.dp)
                             }
                             if (ready?.canTest == true) {
                                 KodosiButton(

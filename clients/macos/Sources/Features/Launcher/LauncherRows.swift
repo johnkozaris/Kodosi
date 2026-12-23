@@ -31,13 +31,12 @@ extension PickerRow {
         func row(_ place: NewSession.Place, _ title: String, _ system: ComputerPower.System?) -> PickerRow {
             PickerRow(id: place.computer ?? "menu.here", title: title, icon: .device(system), current: current == place) { pick(place) }
         }
-        let labels = deps.deviceLabels
         return [row(.here, String(localized: "This Mac"), .mac)]
-            + deps.account.computers.map { row(.computer($0.deviceId), labels.device($0), deps.power.computers[$0.deviceId]?.system) }
+            + deps.account.computers.map { row(.computer($0.deviceId), $0.label, deps.power.computers[$0.deviceId]?.system) }
             + deps.power.asleep(among: deps.account.devices).map { device in
                 let power = deps.power.computers[device.deviceId]
                 let waking = power?.busy == .waking
-                let name = labels.device(device)
+                let name = device.label
                 return PickerRow(
                     id: "menu.wake.\(device.deviceId)", title: waking ? String(localized: "Waking \(name)…") : String(localized: "Wake \(name)"),
                     icon: .device(power?.system), adds: true, pick: waking ? nil : { deps.power.wake(device.deviceId) },

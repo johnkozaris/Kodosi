@@ -6,10 +6,8 @@ import Kodosi.Models 1.0 as Models
 Item {
     id: root
 
-    /// The sessions are not here yet, and why.
-    readonly property bool loading: Models.Sessions.authorityState === Models.Sessions.Loading && Models.Sessions.count === 0
-    readonly property bool failed: Models.Sessions.authorityState === Models.Sessions.Failed && Models.Sessions.count === 0
-    readonly property bool pending: loading || failed
+    /// The sessions are not here yet, and this computer is about to hear of them.
+    readonly property bool pending: !Models.Sessions.listed && Models.Sessions.count === 0 && Models.Account.online
 
     signal resumeRequested
 
@@ -20,28 +18,9 @@ Item {
         return true
     }
 
-    EmptyState {
-        anchors.centerIn: parent
-        width: Math.min(420, parent.width - 48)
-        visible: root.failed
-        title: qsTr("The sessions did not load")
-        message: Models.Sessions.authorityError
-        art: Well {
-            width: 52
-            height: 52
-            KIcon { anchors.centerIn: parent; size: 22; name: "warning"; color: KodosiTheme.caution }
-        }
-
-        KButton {
-            variant: KButton.Primary
-            iconName: "refresh"
-            text: qsTr("Try again")
-            onClicked: Models.AppState.refresh()
-        }
-    }
     ColumnLayout {
         anchors.centerIn: parent
-        visible: root.loading
+        visible: root.pending
         spacing: 14
 
         CursorBlock { Layout.alignment: Qt.AlignHCenter; Layout.preferredWidth: 12; Layout.preferredHeight: 22; blinks: visible }

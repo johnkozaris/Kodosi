@@ -14,7 +14,7 @@ struct SessionControllerTests {
             return Int32(KODOSI_FFI_OK)
         }
         try deliver("account.state", ["step": "ready", "done": .uint(3), "deviceId": "iphone"])
-        try deliver("sessions.snapshot", ["sessions": [sessionEntry("s1")]])
+        try deliver("sessions.snapshot", ["sessions": [sessionEntry("s1")], "computers": [], "complete": true])
     }
 
     @Test(arguments: [false, true])
@@ -25,11 +25,11 @@ struct SessionControllerTests {
             sessionEntry("elsewhere", host: "Air", restoredFrom: "s1"),
             sessionEntry("someone", owner: false, restoredFrom: "s1"),
             sessionEntry("other", restoredFrom: "s9"),
-        ]])
+        ], "computers": [], "complete": true])
         controller.refresh()
         #expect(controller.sessionId == "s1")
         if ending { controller.noteEnding() }
-        try deliver("sessions.snapshot", ["sessions": [sessionEntry("s2", restoredFrom: "s1")]])
+        try deliver("sessions.snapshot", ["sessions": [sessionEntry("s2", restoredFrom: "s1")], "computers": [], "complete": true])
         controller.refresh()
         #expect(controller.sessionId == (ending ? "s1" : "s2"))
         controller.disappear()
@@ -54,7 +54,7 @@ private func sessionEntry(
     var entry: [String: Any] = [
         "id": id, "incarnationId": "\(id)-1", "kind": "remote", "program": "claude",
         "programStatus": ["state": "working"], "working": true, "name": id, "isOwner": owner, "status": "running",
-        "attention": false, "hidden": false, "connectionState": "connected", "sharedWith": [], "shownFace": "terminal", "hostName": host, "hostDeviceId": "device-\(host)",
+        "attention": false, "needsYou": false, "hidden": false, "connectionState": "connected", "sharedWith": [], "shownFace": "terminal", "hostName": host, "hostDeviceId": "device-\(host)",
         "ownerUserId": owner ? "user-1" : "user-2", "ownerName": owner ? "Me" : "Maria",
     ]
     if let restoredFrom {

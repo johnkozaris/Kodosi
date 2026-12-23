@@ -182,20 +182,6 @@ open class AppCore {
         return event.accountEpoch == accountEpoch && event.accountUserId == account.userId
     }
 
-    open func refresh() {
-        lookAgain()
-        sessions.list()
-        guard account.userId != nil else { return }
-        commands.perform("auth.refresh")
-        refreshAccount()
-    }
-
-    private func refreshAccount() {
-        commands.perform("friends.refresh")
-        commands.perform("devices.refresh")
-        commands.perform("project.list")
-    }
-
     /// The programs of a computer, or of this one.
     public func launcher(for computer: String?) -> LauncherState {
         if let known = launchers[computer] {
@@ -296,7 +282,7 @@ open class AppCore {
         phase = .ready
         try becameReady(event)
         reportNetwork()
-        refresh()
+        lookAgain()
     }
 
     private func receiveAccount(_ event: RuntimeEvent) throws {
@@ -304,16 +290,8 @@ open class AppCore {
         try account.receiveAccount(event)
         let state = account.state
         signInChanged(from: before)
-        guard state.step != before.step || !heard else { return }
-        switch state.step {
-        case .ready:
-            sessions.list()
-            refreshAccount()
-        case .signedOut:
-            sessions.list()
-            if heard, !showsSignIn, let problem = state.message { show(problem) }
-        default: break
-        }
+        guard heard, state.step != before.step, state.step == .signedOut, !showsSignIn else { return }
+        if let problem = state.message { show(problem) }
     }
 }
 

@@ -5,14 +5,12 @@ Item {
     id: root
 
     property var session: null
-    property bool unseen: false
     property real size: 14
     property color backing: "transparent"
     property Look look: KodosiTheme.look
-    readonly property string form: session && session.sign ? (session.asks || unseen ? session.sign : "")
-        : unseen ? "changed" : ""
+    readonly property string form: session?.sign ?? ""
     readonly property color tint: form === "done" ? look.ready : form === "failed" ? look.caution : look.accent
-    readonly property string label: form === "changed" ? qsTr("New activity") : form.length > 0 && session ? session.signLabel || "" : ""
+    readonly property string label: session?.signLabel ?? ""
     property real drawn: 1
     property bool ready: false
     property bool instant: false

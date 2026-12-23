@@ -103,10 +103,13 @@ struct MainTabView: View {
         .onChange(of: alertTarget, initial: true) { _, target in
             if let target, target == alertTarget { openAlert(target) }
         }
+        .onChange(of: pendingAlert != nil && model.sessions.complete, initial: true) { _, known in
+            // A session that is not in a complete list has ended.
+            if known, pendingAlert != nil { openAlert(alertTarget) }
+        }
         .task(id: pendingAlert) {
+            // Without a connection nobody knows whether the session still runs.
             guard let opened = pendingAlert, alertTarget == nil else { return }
-            model.sessions.list()
-            // A list result can precede the remote snapshot. Bound the wait for a session that has ended.
             try? await Task.sleep(for: .seconds(10))
             guard !Task.isCancelled, pendingAlert == opened else { return }
             openAlert(alertTarget)
@@ -258,7 +261,7 @@ extension AppModel {
     func calls(_ place: MainTab) -> Int {
         switch place {
         case .sessions:
-            return sessions.needsYou.count
+            return sessions.entries.count(where: \.needsYou)
         case .projects:
             return projects.invitations.count + projects.entries.count(where: \.unread)
         case .dosi:

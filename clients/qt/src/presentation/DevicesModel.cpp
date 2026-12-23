@@ -77,7 +77,6 @@ DevicesModel::DevicesModel(CommandSink& commands, const AccountModel& account)
         m_requests = event["requests"_L1].toArray().toVariantList();
         emit changed();
     });
-    commands.hear("devices.link.resolved"_L1, this, [this](const QJsonObject&) { act("devices.refresh"); });
     commands.hear("devices.link.offerResolved"_L1, this, [this](const QJsonObject& event) {
         if (m_offerState != "shown"_L1)
             return;

@@ -55,9 +55,6 @@ struct AccountSettingsView: View {
         .asksBeforeRemoving($removing)
         .asksBeforeApproving()
         .onAppear {
-            if account.userId != nil {
-                deps.commands.perform("devices.refresh")
-            }
             if deps.workbench.focusesDeviceCode {
                 codeFocused = true
                 deps.workbench.focusesDeviceCode = false
@@ -66,13 +63,12 @@ struct AccountSettingsView: View {
     }
 
     private var devices: some View {
-        let labels = deps.deviceLabels
-        return ListGroup(title: "Your devices") {
+        ListGroup(title: "Your devices") {
             ForEach(account.devices) { device in
-                let name = labels.device(device)
+                let name = device.title
                 let here = device.deviceId == account.selfDeviceId
                 ListRow(name, subtitle: device.recoveryKey ? String(localized: "Approves a new device when you have no other device")
-                    : here && name != ThisDevice.title ? ThisDevice.title : nil,
+                    : here ? ThisDevice.title : nil,
                     symbol: device.recoveryKey ? .key : here ? .computerMac
                         : deps.power.computers[device.deviceId].map { .computer($0.system) } ?? .pair,
                     tint: here ? TileTint.orange : TileTint.graphite)

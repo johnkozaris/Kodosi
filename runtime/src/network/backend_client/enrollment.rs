@@ -12,8 +12,10 @@ use crate::{
 
 mod linking;
 
+pub(crate) use linking::LINK_LIFE;
+pub(super) use linking::LinkRequest;
 #[cfg(test)]
-pub(super) use linking::{LinkRequest, request_with_secret};
+pub(super) use linking::request_with_secret;
 pub(super) use linking::{PendingLink, PendingOffer, offer_resolved};
 
 #[derive(Deserialize)]
@@ -24,6 +26,15 @@ struct PendingReset {
     device_label: String,
     ready_at_ms: i64,
     ready: bool,
+}
+
+/// Gives each device a name of its own. One that waits for an approval has it already.
+fn tell_apart(devices: &mut [DeviceEntry], waiting: &mut [LinkRequest]) {
+    let devices = devices.iter_mut().filter(|device| !device.recovery_key);
+    let devices = devices.map(|device| (device.device_id.as_str(), &mut device.label));
+    let waiting = waiting.iter_mut();
+    let waiting = waiting.map(|request| (request.device_id.as_str(), &mut request.device_label));
+    names::tell_apart(devices.chain(waiting));
 }
 
 impl BackendClient {
@@ -38,22 +49,8 @@ impl BackendClient {
         self.settle_offer(&credentials).await;
         let own = &credentials.keys.device_id;
         let mut devices = if self.pins()?.contains(&credentials.user_id) {
-            match self
-                .fetch_identity(&credentials, &credentials.user_id)
-                .await
-            {
-                Ok(verified) => verified
-                    .devices
-                    .values()
-                    .map(|certificate| DeviceEntry {
-                        device_id: certificate.device_id.clone(),
-                        label: certificate.device_label.clone(),
-                        cert_issued_at_ms: certificate.issued_at_ms.cast_signed(),
-                        recovery_key: identity::recovery::is_recovery_device(
-                            &certificate.device_id,
-                        ),
-                    })
-                    .collect(),
+            match self.trusted_devices(&credentials).await {
+                Ok(devices) => devices,
                 Err(
                     Error::Invalid { .. } | Error::Trust(_) | Error::Backend { status: 404, .. },
                 ) if !credentials.enrolled => Vec::new(),
@@ -68,6 +65,13 @@ impl BackendClient {
         } else {
             Vec::new()
         };
+        let reset = self.pending_reset(&credentials).await?;
+        let mut waiting = if credentials.enrolled {
+            self.link_requests(&credentials).await?
+        } else {
+            Vec::new()
+        };
+        tell_apart(&mut devices, &mut waiting);
         // This device first, then the others by name, and the recovery key at the end.
         devices.sort_by(|left, right| {
             let place = |device: &DeviceEntry| (device.recovery_key, device.device_id != *own);
@@ -76,7 +80,6 @@ impl BackendClient {
                 .then_with(|| names::in_order(&left.label, &right.label))
                 .then_with(|| left.device_id.cmp(&right.device_id))
         });
-        let reset = self.pending_reset(&credentials).await?;
         let here = reset.as_ref().is_some_and(|reset| reset.device_id == *own);
         let reset = reset.map(|reset| DeviceReset {
             reset_id: reset.request_id,
@@ -94,18 +97,26 @@ impl BackendClient {
             .into(),
         ];
         if credentials.enrolled {
-            let requests = self
-                .link_requests(&credentials)
-                .await?
-                .into_iter()
-                .map(|request| DeviceLinkRequest {
-                    request_id: request.request_id.to_string(),
-                    device_label: request.device_label,
-                })
-                .collect();
+            let requests = waiting.into_iter().map(|request| DeviceLinkRequest {
+                request_id: request.request_id.to_string(),
+                device_label: request.device_label,
+            });
+            let requests = requests.collect();
             result.push(EventBody::DeviceLinksSnapshot { requests }.into());
         }
         Ok(result)
+    }
+
+    async fn trusted_devices(&self, credentials: &Credentials) -> Result<Vec<DeviceEntry>> {
+        let own = self.fetch_identity(credentials, &credentials.user_id);
+        let certificates = own.await?.devices;
+        let entry = |certificate: &identity::device_cert::DeviceCertificate| DeviceEntry {
+            device_id: certificate.device_id.clone(),
+            label: certificate.device_label.clone(),
+            cert_issued_at_ms: certificate.issued_at_ms.cast_signed(),
+            recovery_key: identity::recovery::is_recovery_device(&certificate.device_id),
+        };
+        Ok(certificates.values().map(entry).collect())
     }
 
     pub(super) async fn device_events_after_change(&self) -> Vec<NetworkEvent> {

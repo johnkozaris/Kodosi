@@ -72,6 +72,11 @@ public enum SessionFace: String, Decodable, Hashable, Sendable {
     case terminal, chat
 }
 
+/// What a session wants from the person, for the sign beside its name.
+public enum SessionSign: String, Decodable, Sendable {
+    case hand, question, key, done, failed, changed
+}
+
 public struct RuntimeSession: Decodable, Equatable, Identifiable, Sendable {
     public enum Kind: String, Decodable, Sendable { case local, remote }
     public enum Status: String, Decodable, Sendable { case running, reconnecting, offline, closing }
@@ -88,7 +93,6 @@ public struct RuntimeSession: Decodable, Equatable, Identifiable, Sendable {
     public let programSettings: AgentSettings?
     public let programLive: AgentLive?
     public let programPending: AgentSettings?
-    public let repository: Bool?
     public let programStatus: ProgramStatus?
     public let working: Bool
     public let waiting: Waiting?
@@ -124,15 +128,14 @@ public struct RuntimeSession: Decodable, Equatable, Identifiable, Sendable {
     public let changes: BranchChanges?
     public let attention: Bool
     private let unread: Bool?
+    public let sign: SessionSign?
+    /// It cannot go on without this person.
+    public let needsYou: Bool
     public let hidden: Bool
     private let dosi: Bool?
 
     public var isDosi: Bool {
         dosi == true
-    }
-
-    public var groupDir: String? {
-        repositoryDir.flatMap { $0.isEmpty ? nil : $0 } ?? workingDir
     }
 
     public var repositoryName: String? {
@@ -214,10 +217,6 @@ public struct RuntimeSession: Decodable, Equatable, Identifiable, Sendable {
 
     public var canOpen: Bool {
         status != .closing && connectionState != .blocked
-    }
-
-    public var canCall: Bool {
-        isOwner || isConnected
     }
 
     public var localDirectory: String? {

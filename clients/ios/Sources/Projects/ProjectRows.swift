@@ -19,7 +19,7 @@ struct ProjectListCard: View {
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                if sessions.contains(where: \.needsUser) {
+                if sessions.contains(where: \.needsYou) {
                     StatusSign(form: .hand)
                 } else if let date = last.flatMap({ ProjectDates.parse($0.createdAt) }) {
                     Text(ProjectDates.short(date))

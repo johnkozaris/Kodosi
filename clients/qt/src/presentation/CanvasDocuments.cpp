@@ -54,7 +54,7 @@ CanvasDocuments::CanvasDocuments(CommandSink& commands, VideoWatcher& videos, Se
     , m_videos(videos)
     , m_sessions(sessions)
 {
-    connect(&sessions, &SessionCatalogModel::authoritativeSnapshotApplied, this, &CanvasDocuments::observe);
+    connect(&sessions, &SessionCatalogModel::received, this, &CanvasDocuments::observe);
     connect(&sessions, &SessionCatalogModel::dosiCanvasesChanged, this, &CanvasDocuments::observe);
     hear("document.opened"_L1, [this](const QString& pipe, Pipe& open, const QJsonObject&) {
         open.parts.open();

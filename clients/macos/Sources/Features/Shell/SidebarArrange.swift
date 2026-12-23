@@ -5,10 +5,27 @@ import UniformTypeIdentifiers
 
 private let rowSpacing: CGFloat = 2
 
+/// The session list with the two sections of the sidebar above it. A session stands in one place only.
+struct SidebarListing {
+    let unreads: [RuntimeSession]
+    let pinned: [RuntimeSession]
+    let computers: [SessionComputer]
+
+    var ids: [String] {
+        unreads.map(\.id) + pinned.map(\.id) + computers.flatMap(\.sessionIds)
+    }
+}
+
 extension AppDependencies {
-    var sidebarListing: SessionListing {
-        SessionListing(listedSessions, unreadSection: workbench.unreadSection, pins: workbench.pinnedSessionIds,
-                       folderOrder: workbench.folderOrder, hostLabel: deviceLabels.host)
+    var sidebarListing: SidebarListing {
+        let unread = workbench.unreadSection
+        let pins = workbench.pinnedSessionIds.filter { !unread.contains($0) }
+        let listed = listedSessions
+        return SidebarListing(
+            unreads: listed.filter { unread.contains($0.id) },
+            pinned: pins.compactMap { id in listed.first { $0.id == id } },
+            computers: sessions.computers.keeping { !unread.contains($0) && !pins.contains($0) },
+        )
     }
 }
 
@@ -126,40 +143,31 @@ private struct ArrangeDrop: DropDelegate {
 
 struct ArrangedFolders<Header: View, Row: View>: View {
     @Environment(\.theme) private var theme
-    let computerId: String
-    let folders: [SessionFolderGroup]
+    let computer: SessionComputer
     let collapsed: Set<String>
-    let arrangeFolders: ([String]) -> Void
-    let arrangeSessions: ([String]) -> Void
-    @ContentBuilder let header: (SessionFolderGroup, _ first: Bool) -> Header
+    let sessions: SessionStore
+    @ContentBuilder let header: (SessionFolder, _ first: Bool) -> Header
     @ContentBuilder let row: (RuntimeSession) -> Row
     @State private var folderMove: ListMove?
     @State private var sessionMove: ListMove?
     @State private var heights: [String: CGFloat] = [:]
     @State private var rowFrames: [String: CGRect] = [:]
 
-    private var namedFolders: [SessionFolderGroup] {
-        folders.filter { $0.directory != nil }
-    }
-
-    private var trailingFolders: [SessionFolderGroup] {
-        folders.filter { $0.directory == nil }
-    }
-
     var body: some View {
-        let space = "sidebar.folders.\(computerId)"
-        let shown = (folderMove?.applied(to: namedFolders) ?? namedFolders) + trailingFolders
+        let space = "sidebar.folders.\(computer.id)"
+        let named = computer.folders.filter { $0.directory != nil }
+        let shown = (folderMove?.applied(to: named) ?? named) + computer.folders.filter { $0.directory == nil }
         VStack(alignment: .leading, spacing: rowSpacing) {
             ForEach(shown) { group in
                 let lifted = folderMove?.id == group.id
                 let isCollapsed = group.directory != nil && collapsed.contains(group.id)
                 let groupMove = sessionMove.flatMap { move in
-                    group.sessions.contains(where: { $0.id == move.id }) ? move : nil
+                    group.sessionIds.contains(move.id) ? move : nil
                 }
                 VStack(alignment: .leading, spacing: rowSpacing) {
                     header(group, group.id == shown.first?.id)
                     if !isCollapsed {
-                        SessionRowStack(sessions: group.sessions, move: groupMove, row: row)
+                        SessionRowStack(sessions: sessions.sessions(group.sessionIds), move: groupMove, row: row)
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(space)) } action: { rowFrames[group.id] = $0 }
                             .transition(AnyTransition.rise)
                     }
@@ -174,9 +182,8 @@ struct ArrangedFolders<Header: View, Row: View>: View {
         .onDrop(
             of: [.kodosiFolder, .kodosiSession],
             delegate: ArrangeFoldersDrop(
-                computerId: computerId, folders: folders, namedFolders: namedFolders, collapsed: collapsed,
+                computer: computer, namedFolders: named, collapsed: collapsed, sessions: sessions,
                 heights: heights, rowFrames: rowFrames, folderMove: $folderMove, sessionMove: $sessionMove,
-                arrangeFolders: arrangeFolders, arrangeSessions: arrangeSessions,
             ),
         )
         .animation(theme.motion.snappy, value: folderMove)
@@ -184,32 +191,30 @@ struct ArrangedFolders<Header: View, Row: View>: View {
 }
 
 private struct ArrangeFoldersDrop: DropDelegate {
-    let computerId: String
-    let folders: [SessionFolderGroup]
-    let namedFolders: [SessionFolderGroup]
+    let computer: SessionComputer
+    let namedFolders: [SessionFolder]
     let collapsed: Set<String>
+    let sessions: SessionStore
     let heights: [String: CGFloat]
     let rowFrames: [String: CGRect]
     @Binding var folderMove: ListMove?
     @Binding var sessionMove: ListMove?
-    let arrangeFolders: ([String]) -> Void
-    let arrangeSessions: ([String]) -> Void
 
     private func draggedFolder(_ info: DropInfo) -> String? {
         guard info.hasItemsConforming(to: [.kodosiFolder]),
-              FolderDrag.computerId == computerId, namedFolders.count > 1,
+              FolderDrag.computerId == computer.id, namedFolders.count > 1,
               let id = FolderDrag.current, namedFolders.contains(where: { $0.id == id })
         else { return nil }
         return id
     }
 
-    private func draggedSession(_ info: DropInfo) -> (id: String, folder: SessionFolderGroup)? {
+    private func draggedSession(_ info: DropInfo) -> (id: String, folder: SessionFolder)? {
         guard info.hasItemsConforming(to: [.kodosiSession]),
               SessionDrag.fromSidebar, let id = SessionDrag.current,
-              let folder = folders.first(where: {
+              let folder = computer.folders.first(where: {
                   ($0.directory == nil || !collapsed.contains($0.id))
-                      && $0.sessions.count > 1
-                      && $0.sessions.contains { $0.id == id }
+                      && $0.sessionIds.count > 1
+                      && $0.sessionIds.contains(id)
               })
         else { return nil }
         return (id, folder)
@@ -242,8 +247,12 @@ private struct ArrangeFoldersDrop: DropDelegate {
         }
         FolderDrag.end()
         SessionDrag.end()
-        folder?.drop(.kodosiFolder, info, in: namedFolders, arrange: arrangeFolders)
-        landing?.drop(.kodosiSession, info, in: session?.folder.sessions ?? [], arrange: arrangeSessions)
+        folder?.drop(.kodosiFolder, info, in: namedFolders) { sessions.arrange(folders: $0) }
+        if let session {
+            landing?.drop(.kodosiSession, info, in: sessions.sessions(session.folder.sessionIds)) {
+                sessions.arrange($0, in: session.folder)
+            }
+        }
         return folder != nil || landing != nil
     }
 
@@ -282,11 +291,11 @@ private struct ArrangeFoldersDrop: DropDelegate {
         return ListMove(id: dragged, place: others.count)
     }
 
-    private func sessionLanding(_ info: DropInfo, dragged: (id: String, folder: SessionFolderGroup)) -> ListMove? {
+    private func sessionLanding(_ info: DropInfo, dragged: (id: String, folder: SessionFolder)) -> ListMove? {
         guard let frame = rowFrames[dragged.folder.id],
               info.location.y >= frame.minY - 32, info.location.y <= frame.maxY + 24
         else { return nil }
         return ListMove.landing(dragged.id, y: min(max(info.location.y - frame.minY, 0), frame.height), height: frame.height,
-                                count: dragged.folder.sessions.count)
+                                count: dragged.folder.sessionIds.count)
     }
 }

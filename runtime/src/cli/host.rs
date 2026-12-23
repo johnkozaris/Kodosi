@@ -29,7 +29,7 @@ impl IdleWatch {
 
     fn observe(&mut self, event: &EventBody) {
         match event {
-            EventBody::SessionsSnapshot { sessions } => {
+            EventBody::SessionsSnapshot { sessions, .. } => {
                 self.has_sessions = sessions
                     .iter()
                     .any(|session| session.kind == SessionKind::Local);

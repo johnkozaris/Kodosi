@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QHash>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QObject>
 #include <QStringList>
@@ -15,17 +16,14 @@ class CommandSink;
 class SessionCatalogModel final : public QObject {
     Q_OBJECT
     Q_PROPERTY(int count READ count NOTIFY countChanged FINAL)
-    Q_PROPERTY(QVariantList folderGroups READ folderGroups NOTIFY changed FINAL)
+    Q_PROPERTY(QVariantList computers READ computers NOTIFY changed FINAL)
     Q_PROPERTY(QVariantList sessions READ sessions NOTIFY changed FINAL)
     Q_PROPERTY(QVariantList listedSessions READ listedSessions NOTIFY changed FINAL)
     Q_PROPERTY(QStringList unseen READ unseen NOTIFY attentionChanged FINAL)
     Q_PROPERTY(QVariantMap sending MEMBER m_sending NOTIFY sendingChanged FINAL)
-    Q_PROPERTY(AuthorityState authorityState MEMBER m_state NOTIFY authorityStateChanged FINAL)
-    Q_PROPERTY(QString authorityError MEMBER m_error NOTIFY authorityStateChanged FINAL)
+    Q_PROPERTY(bool listed MEMBER m_listed NOTIFY listedChanged FINAL)
     Q_PROPERTY(QVariantList dosiCanvases READ dosiCanvases NOTIFY dosiCanvasesChanged FINAL)
 public:
-    enum AuthorityState { Loading, Loaded, Failed };
-    Q_ENUM(AuthorityState)
     struct Session {
         QString id;
         QString incarnationId;
@@ -48,7 +46,6 @@ public:
         QStringList sharedWith;
         QString restoredFrom;
         QJsonObject canvas;
-        bool repository = false;
         bool stalled = false;
         bool isOwner = false;
         bool attention = false;
@@ -76,14 +73,18 @@ public:
     };
 
     explicit SessionCatalogModel(CommandSink& commands, QObject* parent = nullptr);
-    [[nodiscard]] QVariantList folderGroups() const;
+    /// The list as a person sees it. The runtime decides where each session stands.
+    [[nodiscard]] QVariantList computers() const;
+    /// The folder of a computer with this id, and the computer as `device`.
+    [[nodiscard]] QVariantMap folder(const QString& id) const;
     [[nodiscard]] QVariantList sessions() const;
     [[nodiscard]] QVariantList listedSessions() const;
     [[nodiscard]] QVariantList dosiCanvases() const;
     [[nodiscard]] QStringList attention() const { return m_attention; }
     [[nodiscard]] QStringList unseen() const { return m_unseen; }
     [[nodiscard]] int count() const { return static_cast<int>(m_sessions.size()); }
-    [[nodiscard]] bool hasAuthoritativeSnapshot() const { return m_state == Loaded; }
+    /// No session is missing now.
+    [[nodiscard]] bool complete() const { return m_complete; }
 
     [[nodiscard]] const QList<Session>& all() const { return m_sessions; }
     /// The sessions and Dosi's canvases.
@@ -99,16 +100,20 @@ public:
 
     [[nodiscard]] QStringList visible() const;
     Q_INVOKABLE void setVisible(const QString& id, bool visible);
-    void setFolderOrder(const QStringList& order);
-    /// Shows the sessions in this order. The runtime keeps it, or they go back.
-    Q_INVOKABLE void arrange(const QStringList& ids);
-    void refresh();
+    /// Puts the sessions of a folder in this order.
+    Q_INVOKABLE void arrange(const QString& folder, const QStringList& ids);
+    /// Puts the folders of a computer in this order.
+    Q_INVOKABLE void arrangeFolders(const QStringList& ids);
     void reset();
 signals:
     void changed();
     void countChanged();
-    void authorityStateChanged();
-    void authoritativeSnapshotApplied();
+    /// Every session was named once, so an empty list means that there is none.
+    void listedChanged();
+    /// The runtime sent its list.
+    void received();
+    /// The sessions of the account before are gone, and the new list is not here yet.
+    void forgotten();
     void dosiCanvasesChanged();
     void attentionChanged();
     void visibleChanged();
@@ -120,25 +125,24 @@ private:
     CommandSink& m_commands;
     QList<Session> m_sessions;
     QList<Session> m_dosiCanvases;
-    QStringList m_folderOrder;
+    QJsonArray m_computers;
+    /// The order that the person chose, until the runtime has it.
     QStringList m_arrangement;
-    QStringList m_arrangedFrom;
-    mutable std::optional<QVariantList> m_groups;
+    mutable std::optional<QVariantList> m_shown;
     QStringList m_attention;
     QStringList m_unseen;
     QVariantMap m_sending;
     QHash<QString, int> m_views;
-    AuthorityState m_state = Loading;
-    QString m_error;
+    bool m_complete = false;
+    bool m_listed = false;
     [[nodiscard]] static Session read(const QJsonObject& entry);
     [[nodiscard]] static QVariantMap fieldsOf(const Session& session, const QJsonObject& entry);
-    [[nodiscard]] static QString sign(const QString& waiting, const QJsonObject& report);
     [[nodiscard]] static QString signLabel(const QString& form);
     [[nodiscard]] static QString placeLabel(const QJsonObject& place);
     void receive(const QJsonObject& event);
     void receiveFile(const QJsonObject& event);
-    void reorder(const QStringList& ids);
-    void setState(AuthorityState state, const QString& error = {});
+    void arrange(QLatin1StringView operation, QJsonObject fields, const QStringList& ids);
+    void setListed(bool listed);
     void publish();
 };
 

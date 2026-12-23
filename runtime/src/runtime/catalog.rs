@@ -1,16 +1,18 @@
-use std::time::Duration;
+use std::{collections::HashMap, time::Duration};
 
 use tokio::time::Instant;
 use uuid::Uuid;
 
 use super::{
     Runtime,
-    entry::{calls, reachable, reads_title, reported_by_host},
+    entry::{calls, reachable, reads_title, reported_by_host, sign},
+    groups,
 };
 use crate::{
     Event,
-    protocol::{EventBody, SessionEntry, SessionStatus},
-    terminal::SessionView,
+    network::SavedSignIn,
+    protocol::{EventBody, SessionComputer, SessionEntry, SessionStatus},
+    terminal::{SessionView, Waiting},
 };
 
 pub(super) const PACE: Duration = Duration::from_millis(250);
@@ -19,7 +21,8 @@ pub(super) const PACE: Duration = Duration::from_millis(250);
 pub(super) struct Catalog {
     sent: Option<(Instant, Listing)>,
     waiting: Option<(Instant, Listing)>,
-    asked: bool,
+    /// Whether the last list was complete.
+    complete: bool,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -27,16 +30,14 @@ pub(super) struct Listing {
     pub(super) user: Option<String>,
     pub(super) epoch: u64,
     pub(super) sessions: Vec<SessionEntry>,
+    pub(super) computers: Vec<SessionComputer>,
+    pub(super) complete: bool,
 }
 
 impl Catalog {
-    pub(super) fn ask(&mut self) {
-        self.asked = true;
-    }
-
     pub(super) fn changed(&mut self, listing: Listing, now: Instant) -> Option<Event> {
-        if !self.asked
-            && let Some((at, sent)) = &self.sent
+        self.complete = listing.complete;
+        if let Some((at, sent)) = &self.sent
             && now < *at + PACE
             && !listing.awaited(sent)
         {
@@ -64,10 +65,9 @@ impl Catalog {
     }
 
     fn send(&mut self, listing: Listing, now: Instant) -> Option<Event> {
-        if !self.asked && self.sent.as_ref().is_some_and(|(_, sent)| sent == &listing) {
+        if self.sent.as_ref().is_some_and(|(_, sent)| sent == &listing) {
             return None;
         }
-        self.asked = false;
         self.sent = Some((now, listing.clone()));
         Some(listing.event())
     }
@@ -75,7 +75,8 @@ impl Catalog {
 
 impl Listing {
     fn awaited(&self, sent: &Self) -> bool {
-        self.sessions.len() != sent.sessions.len()
+        self.complete != sent.complete
+            || self.sessions.len() != sent.sessions.len()
             || self
                 .sessions
                 .iter()
@@ -97,6 +98,8 @@ impl Listing {
             account_epoch: self.epoch,
             event: EventBody::SessionsSnapshot {
                 sessions: self.sessions,
+                computers: self.computers,
+                complete: self.complete,
             },
             recipient: None,
         }
@@ -119,7 +122,6 @@ impl Runtime {
     pub(super) fn entries(&self) -> Vec<SessionEntry> {
         let mut entries: Vec<_> = self.session_entries().collect();
         entries.sort_by(|left, right| left.id.cmp(&right.id));
-        self.order.sort(self.scope.user.as_deref(), &mut entries);
         for entry in &mut entries {
             if entry.message.is_none() {
                 entry.message = self.inputs.notice(&entry.id);
@@ -130,7 +132,7 @@ impl Runtime {
 
     pub(super) fn publish_catalog(&mut self) {
         self.before_listing();
-        let mut entries = self.entries();
+        let entries = self.entries();
         let watched = self.watched();
         let now = tokio::time::Instant::now();
         for entry in &entries {
@@ -153,9 +155,7 @@ impl Runtime {
             .retain(&entries.iter().map(|entry| entry.id.as_str()).collect());
         self.faces.follow(self.scope.user.as_deref(), &entries);
         self.drafts.follow(self.scope.user.as_deref(), &entries);
-        if self.order.follow(self.scope.user.as_deref(), &entries) {
-            self.order.sort(self.scope.user.as_deref(), &mut entries);
-        }
+        self.order.follow(self.scope.user.as_deref(), &entries);
         self.listed_here(&entries);
         let listing = self.listing(entries);
         self.send_list(|catalog, now| catalog.changed(listing, now));
@@ -163,22 +163,52 @@ impl Runtime {
         self.call_started();
     }
 
-    pub(super) fn publish_asked_catalog(&mut self) {
-        self.catalog.ask();
-        self.dosi_watch.canvases_told = None;
-        self.publish_catalog();
+    /// Tells the apps when the list gets complete, and when it is not any more.
+    pub(super) fn follow_completeness(&mut self) {
+        if self.catalog.complete != self.lists_all() {
+            self.publish_catalog();
+        }
     }
 
+    /// Whether no session is missing: the server named them on the connection that this computer
+    /// has now, or nobody is signed in who could have others.
+    fn lists_all(&self) -> bool {
+        if self.is_trusted() {
+            let connection = self.network.link().connection();
+            connection.is_some() && self.remotes.listed_on == connection
+        } else {
+            self.network.saved_sign_in() == SavedSignIn::Settled
+        }
+    }
+
+    /// Puts the list together as the apps get it.
     pub(super) fn listing(&self, mut sessions: Vec<SessionEntry>) -> Listing {
+        let user = self.scope.user.as_deref();
         for entry in &mut sessions {
             entry.attention = self.attention.signed(&entry.id);
             entry.unread = self.unread.contains(&entry.id);
-            self.faces.present(self.scope.user.as_deref(), entry);
+            entry.sign = sign(entry);
+            entry.needs_you =
+                entry.waiting == Some(Waiting::Blocked) && calls(entry) && reachable(entry);
+            self.faces.present(user, entry);
         }
+        let computers = groups::computers(&sessions, &self.order.ranks(user));
+        let folders = computers.iter().flat_map(|computer| &computer.folders);
+        let shown = folders.flat_map(|folder| &folder.session_ids);
+        let places = shown
+            .enumerate()
+            .map(|(place, id)| (id.as_str(), place))
+            .collect::<HashMap<_, _>>();
+        sessions.sort_by_key(|entry| {
+            let place = places.get(entry.id.as_str());
+            place.copied().unwrap_or(usize::MAX)
+        });
         Listing {
             user: self.scope.user.clone(),
             epoch: self.scope.epoch,
             sessions,
+            computers,
+            complete: self.lists_all(),
         }
     }
 }

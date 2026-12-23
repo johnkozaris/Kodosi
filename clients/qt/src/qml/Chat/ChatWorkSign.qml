@@ -21,7 +21,7 @@ Loader {
     Component {
         id: statusGlyph
         StatusSign {
-            session: ({ sign: root.mark, signLabel: root.label, asks: true })
+            session: ({ sign: root.mark, signLabel: root.label })
             size: root.size
             look: root.look
             Accessible.ignored: true

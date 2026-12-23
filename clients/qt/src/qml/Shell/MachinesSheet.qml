@@ -369,7 +369,7 @@ KSheet {
                                     }
                                     StatusSign {
                                         visible: !agentRow.running && agentRow.upToDate
-                                        session: ({ sign: "done", asks: true, signLabel: qsTr("Up to date") })
+                                        session: ({ sign: "done", signLabel: qsTr("Up to date") })
                                     }
                                     KButton {
                                         compact: true

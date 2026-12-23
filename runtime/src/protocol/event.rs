@@ -6,7 +6,7 @@ use super::{
     AccountState, ApprovalOutcome, BlockedEntry, Command, ComputerPower, Cue, DeviceEntry,
     DeviceLinkOutcome, DeviceLinkRequest, DeviceReset, ErrorCause, FileState, FocusResult,
     FriendEntry, FriendRequestEntry, KeepAwake, MeetingAction, MeetingTarget, ProjectEntry,
-    ProjectInvitationEntry, Reply, ResizeResult, SessionEntry, Talk, is_final,
+    ProjectInvitationEntry, Reply, ResizeResult, SessionComputer, SessionEntry, Talk, is_final,
 };
 use crate::{Result, text::Text};
 
@@ -82,11 +82,6 @@ pub enum EventBody {
     DevicesHosts { device_ids: Vec<String> },
     #[serde(rename = "devices.link.snapshot")]
     DeviceLinksSnapshot { requests: Vec<DeviceLinkRequest> },
-    #[serde(rename = "devices.link.resolved")]
-    DeviceLinkResolved {
-        device_label: String,
-        outcome: DeviceLinkOutcome,
-    },
     #[serde(rename = "devices.link.offerResolved")]
     DeviceLinkOfferResolved {
         outcome: DeviceLinkOutcome,
@@ -96,7 +91,14 @@ pub enum EventBody {
         message: Option<Text>,
     },
     #[serde(rename = "sessions.snapshot")]
-    SessionsSnapshot { sessions: Vec<SessionEntry> },
+    SessionsSnapshot {
+        /// All sessions, in the order of the list. The hidden and the closing ones come last.
+        sessions: Vec<SessionEntry>,
+        /// The list as a person sees it.
+        computers: Vec<SessionComputer>,
+        /// No session is missing: the server named them since this computer connected to it.
+        complete: bool,
+    },
     #[serde(rename = "session.show")]
     SessionShow { session_id: String },
     #[serde(rename = "session.notice")]

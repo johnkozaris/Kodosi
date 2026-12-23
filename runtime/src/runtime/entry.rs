@@ -3,8 +3,11 @@
 use std::collections::BTreeSet;
 
 use crate::{
-    protocol::{ConnectionState, Joined, SessionEntry, SessionKind, SessionStatus},
-    terminal::{ProgramState, ProgramStatus, TerminalMetadata, title_spins, title_words},
+    protocol::{ConnectionState, Joined, SessionEntry, SessionKind, SessionSign, SessionStatus},
+    terminal::{
+        BlockedKind, ProgramState, ProgramStatus, TerminalMetadata, Waiting, title_spins,
+        title_words,
+    },
 };
 
 /// Puts what a session says about itself into an entry that tells already where the session is.
@@ -57,6 +60,22 @@ fn activity(entry: &SessionEntry) -> Option<String> {
         let title = entry.title.as_deref().and_then(title_words);
         title.filter(|words| *words != entry.name)
     })
+}
+
+/// What a session waits for shows until somebody answers. The rest shows until the person saw it.
+pub(super) fn sign(entry: &SessionEntry) -> Option<SessionSign> {
+    let kind = || entry.program_status.as_ref()?.kind;
+    match entry.waiting {
+        Some(Waiting::Blocked) => Some(match kind() {
+            Some(BlockedKind::Question) => SessionSign::Question,
+            Some(BlockedKind::Auth) => SessionSign::Key,
+            Some(BlockedKind::Permission) | None => SessionSign::Hand,
+        }),
+        _ if !entry.attention && !entry.unread => None,
+        Some(Waiting::Done) => Some(SessionSign::Done),
+        Some(Waiting::Error) => Some(SessionSign::Failed),
+        None => Some(SessionSign::Changed),
+    }
 }
 
 pub(super) fn connected(entry: &SessionEntry) -> bool {

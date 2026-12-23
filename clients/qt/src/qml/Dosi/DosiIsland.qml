@@ -42,7 +42,7 @@ KKey {
                 y: -height / 2 - 2
                 visible: face.asking
                 size: 9
-                session: ({ sign: "question", asks: true, signLabel: qsTr("Dosi has a question") })
+                session: ({ sign: "question", signLabel: qsTr("Dosi has a question") })
             }
             NewDot {
                 x: parent.width - width / 2 + 1

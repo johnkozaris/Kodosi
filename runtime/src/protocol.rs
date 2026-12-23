@@ -11,6 +11,7 @@ mod meetings;
 mod people;
 mod power;
 mod reply;
+mod session;
 #[cfg(test)]
 mod tests;
 mod validate;
@@ -21,6 +22,7 @@ pub use meetings::*;
 pub use people::*;
 pub use power::*;
 pub use reply::{ErrorCause, Reply, SharedScreen};
+pub use session::*;
 pub(crate) use validate::MAX_LISTEN_TIME;
 
 // Membership is a set. Reordering it during a refresh must not invalidate an owner's review.
@@ -28,7 +30,7 @@ pub(crate) fn same_participants(current: &[String], expected: &[String]) -> bool
     current.len() == expected.len() && expected.iter().all(|person| current.contains(person))
 }
 
-pub const VERSION: u32 = 163;
+pub const VERSION: u32 = 164;
 include!(concat!(env!("OUT_DIR"), "/protocol_contract.rs"));
 pub const MAX_COMMAND_BYTES: usize = 2 * 1024 * 1024;
 pub const APPROVAL_WAIT: std::time::Duration = std::time::Duration::from_mins(5);
@@ -141,102 +143,6 @@ pub struct ResizeIdentity {
     pub cell_height_pixels: u32,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct SessionEntry {
-    pub attention: bool,
-    pub unread: bool,
-    pub connected_users: Vec<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub joined: Option<Joined>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub program: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub program_account: Option<u8>,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub program_outside: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub program_note: Option<Text>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub program_settings: Option<crate::agents::AgentSettings>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub program_live: Option<crate::agents::AgentLive>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub program_pending: Option<crate::agents::AgentSettings>,
-    pub prompt: bool,
-    pub repository: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub title: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub program_status: Option<crate::terminal::ProgramStatus>,
-    pub working: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub waiting: Option<crate::terminal::Waiting>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub activity: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub context: Option<crate::terminal::TerminalContext>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub canvas: Option<crate::canvas::Canvas>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub face: Option<crate::terminal::TerminalFace>,
-    pub shown_face: crate::terminal::TerminalFace,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub starting_chat: bool,
-    #[serde(default, skip_serializing_if = "crate::terminal::no_helpers")]
-    pub helpers: u8,
-    pub look: crate::terminal::TerminalLook,
-    pub id: String,
-    pub incarnation_id: String,
-    pub kind: SessionKind,
-    pub name: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub working_dir: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub repository_dir: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub owner_user_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub owner_name: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub host_device_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub host_name: Option<String>,
-    pub is_owner: bool,
-    pub status: SessionStatus,
-    pub connection_state: ConnectionState,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub stalled: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub direct: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub shows_screen: bool,
-    pub hidden: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub message: Option<Text>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub project_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub project_name: Option<String>,
-    pub shared_with: Vec<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub restored_from: Option<String>,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub stopped: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub changes: Option<crate::worktree::WorktreeChanges>,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub dosi: bool,
-}
-
-/// Who came to look at a session last, while this device looked on.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct Joined {
-    pub user_id: String,
-    pub at: u64,
-}
-
 #[derive(
     Debug,
     Clone,
@@ -264,33 +170,6 @@ pub enum Presence {
 pub enum AppLifecycle {
     Foreground,
     Background,
-}
-
-#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
-#[serde(rename_all = "lowercase")]
-pub enum SessionKind {
-    #[default]
-    Local,
-    Remote,
-}
-#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
-#[serde(rename_all = "lowercase")]
-pub enum SessionStatus {
-    #[default]
-    Running,
-    Reconnecting,
-    Offline,
-    Closing,
-}
-#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
-#[serde(rename_all = "lowercase")]
-pub enum ConnectionState {
-    #[default]
-    Local,
-    Connecting,
-    Connected,
-    Offline,
-    Blocked,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]

@@ -48,7 +48,6 @@
     <string name="runtime_damaged">Αυτό το αντίγραφο του Kodosi είναι κατεστραμμένο. Εγκαταστήστε το ξανά.</string>
     <string name="runtime_unavailable">Το Kodosi δεν είναι έτοιμο.</string>
     <string name="search_sessions">Αναζήτηση συνεδριών</string>
-    <string name="shared_with_you">Κοινόχρηστες μαζί σας</string>
     <string name="sign_changed">Νέα δραστηριότητα</string>
     <string name="sign_done">Τέλος</string>
     <string name="completed">Ολοκληρώθηκε</string>
@@ -124,7 +123,6 @@
     <string name="rename">Μετονομασία</string>
     <string name="delete">Διαγραφή</string>
     <string name="working">Δουλεύει</string>
-    <string name="refresh">Ανανέωση</string>
     <string name="more">Περισσότερα</string>
     <string name="create">Δημιουργία</string>
     <string name="tasks">Εργασίες</string>

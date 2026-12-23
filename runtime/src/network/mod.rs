@@ -37,8 +37,8 @@ pub(crate) use backend_client::BackendClient;
 pub(crate) use backend_client::device_label;
 pub(crate) use backend_client::host_label;
 pub(crate) use backend_client::{
-    DELETION_LIFE, Marked, NoteWrite, NotesPage, Over, ProjectMember, SIGN_IN_LIFE, SavedSignIn,
-    SignIn, Waits, shareable,
+    DELETION_LIFE, LINK_LIFE, Marked, NoteWrite, NotesPage, Over, ProjectMember, SIGN_IN_LIFE,
+    SavedSignIn, SignIn, Waits, shareable,
 };
 pub use error::Error;
 pub(crate) use error::{Result, invalid, unconfirmed, untrusted};

@@ -57,7 +57,7 @@ CanvasModel::CanvasModel(CommandSink& commands, SessionCatalogModel& sessions, q
     , m_sessions(sessions)
     , m_started(started)
 {
-    connect(&sessions, &SessionCatalogModel::authoritativeSnapshotApplied, this, &CanvasModel::observe);
+    connect(&sessions, &SessionCatalogModel::received, this, &CanvasModel::observe);
     connect(&sessions, &SessionCatalogModel::dosiCanvasesChanged, this, &CanvasModel::observe);
 }
 
