@@ -81,7 +81,7 @@ pub enum EventBody {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         credential_folder: Option<String>,
     },
-    #[serde(rename = "auth.device_code")]
+    #[serde(rename = "auth.deviceCode")]
     AuthDeviceCode {
         request_id: String,
         user_code: String,
@@ -91,7 +91,7 @@ pub enum EventBody {
     AuthBrowser { request_id: String, url: String },
     #[serde(rename = "auth.finalizing")]
     AuthFinalizing {},
-    #[serde(rename = "auth.deletion_pending")]
+    #[serde(rename = "auth.deletionPending")]
     AuthDeletionPending {
         request_id: String,
         confirmation_uri: String,

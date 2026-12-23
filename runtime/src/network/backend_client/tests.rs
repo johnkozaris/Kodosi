@@ -544,7 +544,7 @@ async fn a_deletion_confirmed_in_the_browser_ends_the_account_on_this_computer()
         .unwrap();
     assert_eq!(
         reply.events[0].told(),
-        json!({"type":"auth.deletion_pending","requestId":REQUEST,"confirmationUri":page})
+        json!({"type":"auth.deletionPending","requestId":REQUEST,"confirmationUri":page})
     );
     assert!(matches!(reply.answer, Answered::Later));
     assert!(device_key_kept(&network, &user).await);

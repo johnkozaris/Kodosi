@@ -115,7 +115,7 @@ class AccountStore(
     }
 
     fun receiveAuth(event: RuntimeEvent) {
-        if (event.type != "auth.restoring" && event.type != "auth.deletion_pending") {
+        if (event.type != "auth.restoring" && event.type != "auth.deletionPending") {
             state.update { it.copy(restoring = null) }
         }
         when (event.type) {
@@ -132,7 +132,7 @@ class AccountStore(
 
             "auth.finalizing" -> state.update { it.copy(stage = SignInStage.Finalizing, signInPage = null) }
 
-            "auth.deletion_pending" -> state.update {
+            "auth.deletionPending" -> state.update {
                 it.copy(deletionPage = event.string("confirmationUri")?.let(ExternalAuthUrl::parse), deleting = true)
             }
         }

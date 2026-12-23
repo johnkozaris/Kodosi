@@ -259,7 +259,7 @@ final class AppDependencies: AppCore {
             consumeDeepLink()
         case "auth.required", "auth.restoring":
             askRestore()
-        case "auth.deletion_pending":
+        case "auth.deletionPending":
             if let page = account.deletionPage {
                 openExternalURL(page)
                 account.closeDeletionPage()
