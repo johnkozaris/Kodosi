@@ -12,8 +12,7 @@ final class ProjectWorkspace {
     var renaming = false
     var selectedTerminal: String?
     var showsCanvas = false
-    var canvasWide = false
-    var canvasWidth: CGFloat?
+    var canvasArrangement = CanvasArrangement()
     var task = ProjectTaskDraft()
     var selectedRepository: String?
     var showsRepositoryPicker = false

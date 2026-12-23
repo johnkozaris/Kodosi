@@ -12,13 +12,13 @@ extension AppDependencies {
     var deviceNotice: DeviceNotice? {
         guard !signInPresented, workbench.section != .settings || workbench.settingsSection != .account else { return nil }
         if account.isReady {
-            if let reset = account.otherDeviceReset, workbench.dismissedReset != reset.resetId {
+            if let reset = account.otherDeviceReset, workbench.dismissed.reset != reset.resetId {
                 return .reset(reset)
             }
-            let waiting = account.deviceRequests.filter { !workbench.dismissedDeviceRequests.contains($0.id) }
+            let waiting = account.deviceRequests.filter { !workbench.dismissed.deviceRequests.contains($0.id) }
             return waiting.isEmpty ? nil : .requests(waiting.map(\.deviceLabel))
         }
-        guard account.state.isUntrusted, !workbench.approvalNoticeDismissed else { return nil }
+        guard account.state.isUntrusted, !workbench.dismissed.approval else { return nil }
         return account.state.step == .showingCode ? .approvalWaiting : .approvalNeeded
     }
 
@@ -28,10 +28,10 @@ extension AppDependencies {
 
     func dismissDeviceNotice() {
         if account.isReady {
-            workbench.dismissedReset = account.otherDeviceReset?.resetId
-            workbench.dismissedDeviceRequests = Set(account.deviceRequests.map(\.id))
+            workbench.dismissed.reset = account.otherDeviceReset?.resetId
+            workbench.dismissed.deviceRequests = Set(account.deviceRequests.map(\.id))
         } else {
-            workbench.approvalNoticeDismissed = true
+            workbench.dismissed.approval = true
         }
     }
 

@@ -7,30 +7,30 @@ struct TilingStage: View {
 
     @Environment(AppDependencies.self) private var deps
     @Environment(\.theme) private var theme
-    @Bindable var workbench: WorkbenchState
+    @Bindable var stage: StageState
     @State private var dropTarget: String?
 
     var body: some View {
-        let ids = workbench.stagedSessionIds.filter { deps.session($0).map { $0.status != .closing } == true }
+        let listed = deps.sessions.ids
+        let ids = stage.staged.filter(listed.contains)
         if ids.isEmpty {
             StageOverview().transition(.opacity)
                 .onGeometryChange(for: CGSize.self, of: \.size) { size in
-                    workbench.tileRoom = CGSize(width: size.width - 2 * Self.edge, height: size.height - 2 * Self.edge)
+                    stage.room = CGSize(width: size.width - 2 * Self.edge, height: size.height - 2 * Self.edge)
                 }
         } else {
-            let alone = workbench.focusedSessionId != nil || ids.count == 1
+            let alone = stage.focused != nil || ids.count == 1
             let presented: (String) -> RuntimeSession? = { ids.contains($0) ? deps.session($0) : nil }
-            let canvasSession = workbench.canvasSessionId.flatMap(presented)
-            let activeSession = canvasSession ?? workbench.focusedSessionId.flatMap(presented)
-                ?? workbench.selectedSessionId.flatMap(presented) ?? ids.first.flatMap(deps.session)
+            let canvasSession = stage.canvas.flatMap(presented)
+            let activeSession = canvasSession ?? stage.focused.flatMap(presented)
+                ?? stage.selected.flatMap(presented) ?? ids.first.flatMap(deps.session)
             let place = deps.stageCanvasPlace
-            CanvasStage(canvas: canvasSession, look: activeSession?.terminalLook ?? .dark, wide: $workbench.canvasWide,
-                        width: $workbench.canvasWidth, always: alone,
-                        chat: activeSession.map(workbench.showsChat) ?? false,
-                        isFocused: canvasSession.map { workbench.focusedSessionId == $0.id } ?? false,
+            CanvasStage(canvas: canvasSession, look: activeSession?.terminalLook ?? .dark, arrangement: $stage.canvasArrangement, always: alone,
+                        chat: activeSession?.showsChat == true,
+                        isFocused: canvasSession.map { stage.focused == $0.id } ?? false,
                         hide: place.hide)
             {
-                tiles(ids, alone: alone).onGeometryChange(for: CGSize.self, of: \.size) { workbench.tileRoom = $0 }
+                tiles(ids, alone: alone).onGeometryChange(for: CGSize.self, of: \.size) { stage.room = $0 }
             }
             .padding(Self.edge)
             .environment(\.canvasPlace, CanvasPlace(open: canvasSession?.id, show: place.show, hide: place.hide))
@@ -42,8 +42,8 @@ struct TilingStage: View {
         SessionTilesLayout {
             ForEach(ids, id: \.self) { id in
                 if let session = deps.session(id) {
-                    let visible = workbench.focusedSessionId == nil || workbench.focusedSessionId == id
-                    SessionTileView(session: session, isFocused: workbench.focusedSessionId == id)
+                    let visible = stage.focused == nil || stage.focused == id
+                    SessionTileView(session: session, isFocused: stage.focused == id)
                         .equatable()
                         .disabled(!visible)
                         .layoutValue(key: SessionTileID.self, value: id)

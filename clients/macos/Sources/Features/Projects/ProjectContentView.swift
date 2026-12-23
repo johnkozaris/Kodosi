@@ -54,7 +54,7 @@ private struct ProjectSessions: View {
 
     var body: some View {
         let sessions = sessions
-        let current = sessions.first { $0.id == workspace.selectedTerminal && deps.workbench.stagedSessionIds.contains($0.id) }
+        let current = sessions.first { $0.id == workspace.selectedTerminal && deps.stage.staged.contains($0.id) }
         let friendOnly = deps.projects.friendOnly(in: projectId)
         VStack(spacing: 0) {
             if !friendOnly.isEmpty {
@@ -137,9 +137,9 @@ private struct ProjectSessions: View {
     @ContentBuilder
     private func pair(_ current: RuntimeSession) -> some View {
         let place = deps.canvasPlace(in: workspace, showing: current)
-        CanvasStage(canvas: place.open == nil ? nil : current, look: current.terminalLook, wide: $workspace.canvasWide,
-                    width: $workspace.canvasWidth, tab: tabFrame?.offsetBy(dx: -stageFrame.minX, dy: -stageFrame.minY), always: true,
-                    chat: deps.workbench.showsChat(current), projectEmbedded: true, hide: place.hide)
+        CanvasStage(canvas: place.open == nil ? nil : current, look: current.terminalLook, arrangement: $workspace.canvasArrangement,
+                    tab: tabFrame?.offsetBy(dx: -stageFrame.minX, dy: -stageFrame.minY), always: true,
+                    chat: current.showsChat, projectEmbedded: true, hide: place.hide)
         {
             SessionTileView(session: current, isFocused: false, projectEmbedded: true)
                 .environment(\.terminalStageVisible, deps.workbench.section == .projects)
@@ -196,7 +196,7 @@ private struct ProjectSessions: View {
                     }
                 }
             }
-            if deps.workbench.stagedSessionIds.contains(session.id) {
+            if deps.stage.staged.contains(session.id) {
                 Button("Minimize") { deps.dismissSession(session.id) }
             }
             removeButton(session)

@@ -13,7 +13,7 @@ extension AppDependencies {
     }
 
     var selectedAgentTerminal: String? {
-        workbench.selectedSessionId.flatMap(session).flatMap { $0.kind == .local && $0.program != nil ? $0.id : nil }
+        stage.selected.flatMap(session).flatMap { $0.kind == .local && $0.program != nil ? $0.id : nil }
     }
 
     func openQuickTerminal(like: String? = nil) {
@@ -23,7 +23,7 @@ extension AppDependencies {
         guard !startsQuickTerminal else { return }
         workbench.overlay = nil
         let started = UUID().uuidString
-        guard workbench.hasRoom(for: started) else {
+        guard stage.hasRoom(for: started) else {
             show(stageFullMessage)
             return
         }

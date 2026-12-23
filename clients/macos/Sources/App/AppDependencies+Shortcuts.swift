@@ -16,7 +16,7 @@ extension AppDependencies {
             typeAhead.interrupt()
             return false
         }
-        workbench.keepShown()
+        stage.keepShown()
         return handleKey(event) || waits(event)
     }
 
@@ -62,8 +62,8 @@ extension AppDependencies {
             }
         }
         let shown = workbench.keyboard.stageTakesKeys && workbench.section == .sessions && !showsDosiCanvas
-        let selected = shown && workbench.selectedSessionId != nil
-        let staged = shown && !workbench.stagedSessionIds.isEmpty
+        let selected = shown && stage.selected != nil
+        let staged = shown && !stage.staged.isEmpty
         return switch action {
         case .details, .zoom, .minimize: selected
         case .share: sessionInFront != nil
@@ -78,7 +78,7 @@ extension AppDependencies {
         case .close: workbench.keyboard.stageTakesKeys
         case .newProject: account.isReady
         case .dosi: dosi.status.on
-        case .stopDosi: dosi.status.busy && workbench.dosiOpen
+        case .stopDosi: dosi.status.busy && workbench.sidebar.dosiOpen
         case .notes: notes.notebook != nil
         default: true
         }
@@ -100,7 +100,7 @@ extension AppDependencies {
         case .newProject: workbench.overlay = .newProject
         case .machines: workbench.showMachines()
         case .friends: workbench.togglePage(.people)
-        case .sidebar: workbench.sidebarCollapsed.toggle()
+        case .sidebar: workbench.sidebar.collapsed.toggle()
         case .dosi: toggleDosi()
         case .stopDosi: dosi.stop()
         case .notes: toggleNotes()
@@ -114,7 +114,7 @@ extension AppDependencies {
         case .canvas: showCanvas(at: nil)
         case .canvasFiles: showCanvas(at: .files)
         case .canvasBrowser: showCanvas(at: .browser)
-        case .layout: workbench.setStageLayout(workbench.stageLayout == .single ? .grid : .single)
+        case .layout: stage.setLayout(stage.layout == .single ? .grid : .single)
         default: move(action, number: number)
         }
     }
@@ -134,10 +134,10 @@ extension AppDependencies {
     }
 
     private func performOnSelected(_ action: AppShortcut) {
-        guard let selected = workbench.selectedSessionId else { return }
+        guard let selected = stage.selected else { return }
         switch action {
         case .minimize: dismissSession(selected)
-        case .zoom: workbench.toggleFocus(selected)
+        case .zoom: stage.toggleFocus(selected)
         default: workbench.overlay = .details(selected)
         }
     }
@@ -155,10 +155,10 @@ extension AppDependencies {
     /// Dosi takes Find while the keyboard is in its panel or no session is in front. Otherwise the chat of that session does.
     private var findTarget: WorkbenchState.FindTarget? {
         let session = sessionInFront
-        if workbench.showsDosi, !dosi.items.isEmpty, workbench.keyboard.writing == .dosi || session == nil {
+        if workbench.sidebar.showsDosi, !dosi.items.isEmpty, workbench.keyboard.writing == .dosi || session == nil {
             return .dosi
         }
-        guard let session, workbench.showsChat(session), !session.showsChatProgress else { return nil }
+        guard let session, session.showsChat, !session.showsChatProgress else { return nil }
         return .session(session.id)
     }
 
@@ -195,8 +195,8 @@ extension AppDependencies {
 
     private func move(_ action: AppShortcut, number: Int?) {
         switch action {
-        case .previousTerminal: workbench.selectAdjacentSession(offset: -1)
-        case .nextTerminal: workbench.selectAdjacentSession(offset: 1)
+        case .previousTerminal: stage.select(next: -1)
+        case .nextTerminal: stage.select(next: 1)
         case .leftTerminal: selectSession(.left)
         case .rightTerminal: selectSession(.right)
         case .upTerminal: selectSession(.up)
@@ -208,8 +208,8 @@ extension AppDependencies {
     private func closeSelected() {
         let main = AppWindow.main.window
         let window = NSApp.keyWindow ?? main
-        if window === main, workbench.section == .sessions, let selected = workbench.selectedSessionId,
-           workbench.stagedSessionIds.contains(selected)
+        if window === main, workbench.section == .sessions, let selected = stage.selected,
+           stage.staged.contains(selected)
         {
             workbench.request = .close(selected)
         } else {
@@ -218,19 +218,19 @@ extension AppDependencies {
     }
 
     private func selectSession(number: Int) {
-        let staged = workbench.stagedSessionIds
+        let staged = stage.staged
         guard !staged.isEmpty else { return }
         workbench.showSession(number == 9 ? staged[staged.count - 1] : staged[min(number, staged.count) - 1])
     }
 
     private func selectSession(_ direction: SessionTilesLayout.Direction) {
-        guard workbench.focusedSessionId == nil, let room = workbench.tileRoom,
-              let selected = workbench.selectedSessionId,
-              let index = workbench.stagedSessionIds.firstIndex(of: selected),
+        guard stage.focused == nil, let room = stage.room,
+              let selected = stage.selected,
+              let index = stage.staged.firstIndex(of: selected),
               let next = SessionTilesLayout.neighbor(
-                  of: index, count: workbench.stagedSessionIds.count, in: CGRect(origin: .zero, size: room), direction,
+                  of: index, count: stage.staged.count, in: CGRect(origin: .zero, size: room), direction,
               )
         else { return }
-        workbench.selectSession(workbench.stagedSessionIds[next])
+        stage.select(stage.staged[next])
     }
 }

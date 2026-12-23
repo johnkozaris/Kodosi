@@ -16,6 +16,13 @@ extension EnvironmentValues {
     @Entry var canvasPlace = CanvasPlace()
 }
 
+/// How the person arranged a canvas and its session.
+struct CanvasArrangement {
+    /// The canvas has the whole place, and its session shows small above it.
+    var wide = false
+    var width: CGFloat?
+}
+
 struct CanvasPair {
     static let narrowest: CGFloat = 380
 
@@ -43,8 +50,7 @@ struct CanvasStage<Terminal: View>: View {
     @Environment(\.tileRadius) private var radius
     let canvas: RuntimeSession?
     let look: TerminalLook
-    @Binding var wide: Bool
-    @Binding var width: CGFloat?
+    @Binding var arrangement: CanvasArrangement
     var tab: CGRect?
     var always = false
     var chat = false
@@ -53,14 +59,13 @@ struct CanvasStage<Terminal: View>: View {
     let hide: () -> Void
     let terminal: Terminal
 
-    init(canvas: RuntimeSession?, look: TerminalLook, wide: Binding<Bool>, width: Binding<CGFloat?>,
+    init(canvas: RuntimeSession?, look: TerminalLook, arrangement: Binding<CanvasArrangement>,
          tab: CGRect? = nil, always: Bool = false, chat: Bool = false, isFocused: Bool = false, projectEmbedded: Bool = false,
          hide: @escaping () -> Void, @ContentBuilder terminal: () -> Terminal)
     {
         self.canvas = canvas
         self.look = look
-        _wide = wide
-        _width = width
+        _arrangement = arrangement
         self.tab = tab
         self.always = always
         self.chat = chat
@@ -73,10 +78,10 @@ struct CanvasStage<Terminal: View>: View {
     var body: some View {
         GeometryReader { geometry in
             let size = geometry.size
-            let pair = CanvasPair(width: size.width, chosen: width)
+            let pair = CanvasPair(width: size.width, chosen: arrangement.width)
             let open = canvas != nil
             let beside = open && !pair.narrow
-            let zoomed = open && (wide || pair.narrow)
+            let zoomed = open && (arrangement.wide || pair.narrow)
             let tile = CGSize(width: beside ? size.width - pair.panel : size.width, height: size.height)
             let zoom = CanvasPair.zoom(tile: tile, stage: size)
             let seam = size.width - pair.panel
@@ -93,30 +98,30 @@ struct CanvasStage<Terminal: View>: View {
                     .modifier(ZoomedOut(away: zoomed, look: look, zoom: zoom, radius: radius,
                                         offset: CGSize(width: size.width - Self.corner - tile.width, height: -Self.corner),
                                         name: canvas?.name ?? "", chat: chat, narrow: pair.narrow,
-                                        grow: pair.narrow ? hide : { wide = false }))
+                                        grow: pair.narrow ? hide : { arrangement.wide = false }))
                     .padding(.trailing, beside ? pair.panel : 0)
                     .transaction(value: open) { $0.animation = nil }
-                    .transaction(value: wide) { $0.animation = nil }
+                    .transaction(value: arrangement.wide) { $0.animation = nil }
                     .zIndex(open ? 2 : 0)
                 if let canvas {
                     CanvasPanel(session: canvas, look: look, wide: zoomed, isFocused: isFocused, projectEmbedded: projectEmbedded,
-                                widen: pair.narrow ? nil : { wide = $0 }, hide: hide)
+                                widen: pair.narrow ? nil : { arrangement.wide = $0 }, hide: hide)
                         .frame(width: zoomed ? nil : pair.panel)
                         .id(canvas.id)
                         .zIndex(1)
                 }
                 if beside, !zoomed {
-                    CanvasHandle(look: look, width: $width, current: pair.panel,
+                    CanvasHandle(look: look, width: $arrangement.width, current: pair.panel,
                                  widest: max(CanvasPair.narrowest, size.width - CanvasPair.narrowest))
                     {
-                        wide = true
+                        arrangement.wide = true
                     }
                     .padding(.trailing, pair.panel - CanvasHandle.reach / 2)
                     .zIndex(3)
                 }
             }
         }
-        .onChange(of: wide) { _, wide in
+        .onChange(of: arrangement.wide) { _, wide in
             if wide {
                 NSApp.keyWindow?.makeFirstResponder(nil)
             }

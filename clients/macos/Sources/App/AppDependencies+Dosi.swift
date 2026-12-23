@@ -39,7 +39,7 @@ extension AppDependencies {
 
     func dictateToDosi() {
         guard dosi.status.takesMessages, dosiDictation.available, !listener.busy, !talkingToWindow else { return }
-        workbench.openDosi()
+        workbench.sidebar.openDosi()
         let names = ["Dosi"] + sessions.shown.map(\.name) + projects.entries.map(\.name)
         dosiDictation.dictate(names: names) { [weak dosi] in dosi?.write($0) }
     }
@@ -56,7 +56,7 @@ extension AppDependencies {
 
     /// The conversation with Dosi is on the screen.
     var showsDosi: Bool {
-        workbench.showsDosi && windowShown()
+        workbench.sidebar.showsDosi && windowShown()
     }
 
     var dosiCanvas: RuntimeSession? {
@@ -64,7 +64,7 @@ extension AppDependencies {
     }
 
     var showsDosiCanvas: Bool {
-        workbench.showsDosi && workbench.dosiCanvasShown && dosiCanvas != nil
+        workbench.sidebar.showsDosi && workbench.dosiCanvasShown && dosiCanvas != nil
     }
 
     var dosiCanvasNews: Bool {

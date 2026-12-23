@@ -76,7 +76,7 @@ struct CanvasPanel: View {
                 SessionTileTrailingControls(
                     session: session, isFocused: isFocused, projectEmbedded: projectEmbedded,
                     showsActions: true, isClosing: false, canvasWide: wide, widen: widen,
-                    find: deps.workbench.showsChat(session) && !session.showsChatProgress ? {
+                    find: session.showsChat && !session.showsChatProgress ? {
                         if wide {
                             uncover()
                         }
@@ -116,7 +116,7 @@ struct CanvasPanel: View {
             deps.workbench.askDosi()
         } else {
             uncover()
-            deps.workbench.selectSession(session.id)
+            deps.stage.select(session.id)
         }
     }
 

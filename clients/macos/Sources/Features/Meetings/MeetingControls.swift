@@ -349,7 +349,7 @@ private struct MeetingBar: View {
         if let target = deps.listener.target, let session = deps.session(target.sessionId) {
             Button {
                 if deps.activateSession(session.id) {
-                    deps.workbench.openCanvas(session.id, at: .files)
+                    deps.stage.openCanvas(session.id, at: .files)
                 }
             } label: {
                 HStack(spacing: 6) {

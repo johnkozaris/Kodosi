@@ -4,11 +4,11 @@ import KodosiBridge
 extension AppDependencies {
     /// The canvas beside the sessions of the stage.
     var stageCanvasPlace: CanvasPlace {
-        CanvasPlace(open: workbench.canvasSessionId) { [self] session, section in
-            workbench.openCanvas(session.id, at: section)
+        CanvasPlace(open: stage.canvas) { [self] session, section in
+            stage.openCanvas(session.id, at: section)
         } hide: { [self] in
-            workbench.canvasSessionId.map(canvas.closeCanvas)
-            workbench.hideCanvas()
+            stage.canvas.map(canvas.closeCanvas)
+            stage.hideCanvas()
         }
     }
 
@@ -25,7 +25,7 @@ extension AppDependencies {
         } hide: { [self] in
             canvas.closeCanvas(current.id)
             workspace.showsCanvas = false
-            workspace.canvasWide = false
+            workspace.canvasArrangement.wide = false
         }
     }
 

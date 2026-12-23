@@ -302,7 +302,7 @@ struct SidebarSessionRow: View {
     @State private var renaming = false
 
     private var staged: Bool {
-        deps.workbench.stagedSessionIds.contains(session.id)
+        deps.stage.staged.contains(session.id)
     }
 
     private var sharing: String? {
@@ -452,8 +452,8 @@ struct SidebarSessionRow: View {
             Button("Minimize") { deps.dismissSession(session.id) }
         }
         Divider()
-        Button(deps.workbench.isPinned(session.id) ? "Unpin" : "Pin") {
-            withAnimation(theme.motion.spring) { deps.workbench.togglePin(session.id) }
+        Button(deps.stage.isPinned(session.id) ? "Unpin" : "Pin") {
+            withAnimation(theme.motion.spring) { deps.stage.togglePin(session.id) }
         }
         Button(session.unseen ? "Mark as read" : "Mark as unread") { deps.sessions.markUnread(session, !session.unseen) }
         if session.isOwner {
@@ -463,12 +463,12 @@ struct SidebarSessionRow: View {
         if session.canControl, session.canOpen {
             Button("Open Browser") {
                 guard deps.activateSession(session.id) else { return }
-                deps.workbench.openCanvas(session.id, at: .browser)
+                deps.stage.openCanvas(session.id, at: .browser)
                 deps.openBrowser(of: session)
             }
             Button("Add a File…") {
                 if deps.activateSession(session.id), deps.addFile(to: session) {
-                    deps.workbench.openCanvas(session.id, at: .files)
+                    deps.stage.openCanvas(session.id, at: .files)
                 }
             }
         }

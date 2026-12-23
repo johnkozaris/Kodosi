@@ -10,7 +10,7 @@ private func testApp(prefix: String) throws -> AppDependencies {
     let bootstrap = RuntimeStorageBootstrap(dataRoot: URL.temporaryDirectory.appending(path: prefix), defaultWorkingDirectory: nil, defaults: defaults)
     let app = AppDependencies(defaults: defaults, storageBootstrap: bootstrap)
     app.canvas.viewStep = { _, _ in nil }
-    app.workbench.stageStep = { before, action in
+    app.workbench.stage.decide = { before, action in
         let empty: [String: Any] = ["staged": [], "layout": "single", "unreads": [], "pins": []]
         var state = empty.merging((try? JSONSerialization.jsonObject(with: before) as? [String: Any]) ?? [:]) { _, kept in kept }
         guard let asked = try? JSONSerialization.jsonObject(with: action) as? [String: Any],
@@ -108,7 +108,7 @@ private func `a late remote open cannot take the stage back from a newer choice`
     let selected: String?
     switch choice {
     case .listed, .pickedWhileOpening:
-        #expect(app.workbench.selectedSessionId == (choice == .listed ? first : nil))
+        #expect(app.workbench.stage.selected == (choice == .listed ? first : nil))
         app.workbench.showSession(last)
         selected = last
     case .settings:
@@ -130,21 +130,21 @@ private func `a late remote open cannot take the stage back from a newer choice`
             "requestId": #require(command["requestId"]), "operation": "session.openRemote",
         ]))
         await opening.value
-        if id != selected { #expect(app.workbench.selectedSessionId != id) }
+        if id != selected { #expect(app.workbench.stage.selected != id) }
     }
     commands.finish()
     let disconnect = await sent.next()
     #expect(disconnect?["type"] == "session.disconnect")
     #expect(disconnect?["sessionId"] == .string(selected == first ? last : first))
-    #expect(app.workbench.selectedSessionId == selected)
+    #expect(app.workbench.stage.selected == selected)
 }
 
 @Test func `changed account drops old catalog and directory state`() throws {
     let app = try testApp(prefix: "AccountFence")
     app.commands.transport = { _ in 0 }
-    let step = app.workbench.stageStep
+    let step = app.workbench.stage.decide
     var stageEmptied = false
-    app.workbench.stageStep = { before, action in
+    app.workbench.stage.decide = { before, action in
         stageEmptied = stageEmptied || String(decoding: action, as: UTF8.self).contains(#""sessions":[]"#)
         return step(before, action)
     }
@@ -219,7 +219,7 @@ private func `a late remote open cannot take the stage back from a newer choice`
     app.workbench.showSession(id)
     #expect(app.typeAhead.session == id)
     app.typeAhead.drop()
-    app.workbench.selectSession(id, inTile: true)
+    app.workbench.stage.select(id, inTile: true)
     #expect(app.typeAhead.session == nil)
 }
 

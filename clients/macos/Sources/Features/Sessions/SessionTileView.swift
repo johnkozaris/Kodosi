@@ -41,11 +41,11 @@ struct SessionTileView: View, Equatable {
     @State private var inTitleBar = false
 
     private var isSelected: Bool {
-        deps.workbench.selectedSessionId == session.id
+        deps.stage.selected == session.id
     }
 
     private var showsChat: Bool {
-        deps.workbench.showsChat(session)
+        session.showsChat
     }
 
     private var headerFill: Color {
@@ -57,7 +57,7 @@ struct SessionTileView: View, Equatable {
     }
 
     private var chatKeys: Int? {
-        isSelected && chatInteractive ? deps.workbench.keyRequest : nil
+        isSelected && chatInteractive ? deps.stage.keyRequest : nil
     }
 
     var body: some View {
@@ -176,9 +176,9 @@ struct SessionTileView: View, Equatable {
                 CautionNote(message: message, identifier: "\(AccessibilityIdentifier.stageSession(session.id)).input") { live.inputError = nil }
                     .padding(.top, 5)
             }
-            let outside = session.programOutside == true && session.kind == .local && !deps.workbench.notedOutside.contains(session.id)
+            let outside = session.programOutside == true && session.kind == .local && !deps.workbench.dismissed.outside.contains(session.id)
             let programNote = !outside && session.kind == .local && session.face == nil
-                ? session.programNote.flatMap { deps.workbench.dismissedNotes[session.id] != $0 ? $0 : nil }
+                ? session.programNote.flatMap { deps.workbench.dismissed.notes[session.id] != $0 ? $0 : nil }
                 : nil
             if outside {
                 SessionNote(
@@ -186,7 +186,7 @@ struct SessionTileView: View, Equatable {
                     identifier: "\(AccessibilityIdentifier.stageSession(session.id)).outside",
                     lineLimit: 2,
                 ) {
-                    deps.workbench.notedOutside.insert(session.id)
+                    deps.workbench.dismissed.outside.insert(session.id)
                 }
                 .padding(.top, 5)
             } else if let note = programNote {
@@ -195,7 +195,7 @@ struct SessionTileView: View, Equatable {
                     identifier: "\(AccessibilityIdentifier.stageSession(session.id)).note",
                     lineLimit: 3,
                 ) {
-                    deps.workbench.dismissedNotes[session.id] = note
+                    deps.workbench.dismissed.notes[session.id] = note
                 }
                 .padding(.top, 5)
             }
@@ -208,7 +208,7 @@ struct SessionTileView: View, Equatable {
             TerminalSurfaceWrapper(
                 renderer: live.renderer, sessionId: session.id, sessionName: session.name, connection: live.connection,
                 isFocused: isSelected && state == .rendered && !renaming,
-                focusRequest: isSelected ? deps.workbench.keyRequest : 0,
+                focusRequest: isSelected ? deps.stage.keyRequest : 0,
                 allowsInput: session.canControl && state == .rendered,
                 asksBeforeClipboardRead: !session.isOwner,
                 otherComputer: session.otherComputer,
@@ -267,7 +267,7 @@ struct SessionTileView: View, Equatable {
     }
 
     private func select() {
-        deps.workbench.selectSession(session.id, inTile: true)
+        deps.stage.select(session.id, inTile: true)
     }
 
     private func closeSession() {

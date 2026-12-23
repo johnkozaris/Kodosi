@@ -5,11 +5,11 @@ import KodosiTerminalSessions
 
 extension AppDependencies {
     func startSize(computer: String?, projectId: String?) -> JSONValue? {
-        guard computer == nil, projectId == nil, let room = workbench.tileRoom,
+        guard computer == nil, projectId == nil, let room = stage.room,
               let scale = AppWindow.main.window?.backingScaleFactor,
               let cell = terminalCell(scale: scale),
               let grid = Self.startGrid(
-                  room: room, tiles: workbench.stageLayout == .grid && workbench.focusedSessionId == nil ? workbench.stagedSessionIds.count + 1 : 1,
+                  room: room, tiles: stage.layout == .grid && stage.focused == nil ? stage.staged.count + 1 : 1,
                   scale: scale, cell: cell, style: KodosiTerminalStyle.make(settings: settings.terminalSettings, look: terminalLook),
               )
         else { return nil }

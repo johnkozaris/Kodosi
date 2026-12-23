@@ -318,7 +318,7 @@ struct SessionFoldMarks: View {
         let sign = (sessions.first(where: \.needsYou) ?? sessions.first { $0.sign != nil })?.sign
         FoldMarks(items: sessions, sign: sign) { session in
             let tint = session.agent.tint(account: session.programAccount)
-            let awake = session.isConnected && deps.workbench.stagedSessionIds.contains(session.id)
+            let awake = session.isConnected && deps.stage.staged.contains(session.id)
             awake ? tint : theme.colors.raised.mix(with: tint, by: 0.25)
         }
     }

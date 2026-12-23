@@ -22,12 +22,12 @@ extension AppDependencies {
     }
 
     func place(_ id: String, at target: String) -> Bool {
-        guard id != target, workbench.stagedSessionIds.contains(target) else { return false }
-        if !workbench.stagedSessionIds.contains(id) {
+        guard id != target, stage.staged.contains(target) else { return false }
+        if !stage.staged.contains(id) {
             activateSession(id)
         }
-        guard workbench.stagedSessionIds.contains(id) else { return false }
-        workbench.moveStaged(id, to: target)
+        guard stage.staged.contains(id) else { return false }
+        stage.move(id, to: target)
         return true
     }
 }

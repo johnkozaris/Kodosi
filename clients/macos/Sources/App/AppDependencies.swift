@@ -126,7 +126,7 @@ final class AppDependencies: AppCore {
         sessions.settled = { [weak self] before in self?.sessionsSettled(from: before) }
         workbench.restaged = { [weak self] in self?.sessions.live.reconcile(with: self?.sessions.entries ?? []) }
         workbench.moved = { [weak self] in self?.dismissProblem() }
-        workbench.onPick = { [weak self] in self?.holdKeys(for: $0, $1) }
+        stage.onPick = { [weak self] in self?.holdKeys(for: $0, $1) }
         projects.onDeparture = { [weak workbench] projects in
             if let selected = workbench?.selectedProjectId, projects.contains(selected) { workbench?.selectedProjectId = nil }
         }
@@ -274,6 +274,10 @@ final class AppDependencies: AppCore {
         try follow(event, conversation: conversation)
     }
 
+    var stage: StageState {
+        workbench.stage
+    }
+
     func session(_ id: String) -> RuntimeSession? {
         sessions.session(id)
     }
@@ -281,7 +285,7 @@ final class AppDependencies: AppCore {
     @discardableResult
     func activateSession(_ id: String, inProject projectId: String? = nil, picked: Bool = true) -> Bool {
         deferredSelection = nil
-        guard workbench.hasRoom(for: id) else {
+        guard stage.hasRoom(for: id) else {
             show(stageFullMessage)
             return false
         }
@@ -290,35 +294,35 @@ final class AppDependencies: AppCore {
                 show(String(localized: "This session is not available. Check that its computer is on."))
                 return false
             }
-            stage(id, inProject: projectId, picked: picked)
+            showSession(id, inProject: projectId, picked: picked)
             if current.kind == .remote { openRemote(id) }
         } else if account.userId != nil {
             workbench.keyboard.stopWriting()
             holdKeys(for: id, .moved)
             // Multiple connections can finish in any order. Only the last choice owns selection.
-            deferredSelection = DeferredSelection(id: id, project: projectId, picks: workbench.picks,
+            deferredSelection = DeferredSelection(id: id, project: projectId, picks: stage.picks,
                                                   section: workbench.section, selectedProject: workbench.selectedProjectId)
             openRemote(id)
         }
-        return workbench.stagedSessionIds.contains(id)
+        return stage.staged.contains(id)
     }
 
-    private func stage(_ id: String, inProject projectId: String?, picked: Bool) {
+    private func showSession(_ id: String, inProject projectId: String?, picked: Bool) {
         if let leaving = workbench.showSession(id, inProject: projectId, picked: picked) {
             release(leaving)
         }
-        if let projectId, workbench.stagedSessionIds.contains(id) {
+        if let projectId, stage.staged.contains(id) {
             projectWorkspace(projectId).selectedTerminal = id
         }
         reportScreen()
     }
 
     var stageFullMessage: String {
-        String(localized: "\(workbench.stagedSessionIds.count) sessions are open. Minimize one to open another.")
+        String(localized: "\(stage.staged.count) sessions are open. Minimize one to open another.")
     }
 
     func dismissSession(_ id: String) {
-        workbench.dismissSession(id)
+        stage.dismiss(id)
         release(id)
     }
 
@@ -332,12 +336,12 @@ final class AppDependencies: AppCore {
     }
 
     var selectedLocalDirectory: String? {
-        workbench.selectedSessionId.flatMap(session)?.localDirectory
+        stage.selected.flatMap(session)?.localDirectory
     }
 
     func openLauncher(projectId: String? = nil) {
         newSession.project = projectId
-        let onHome = workbench.section == .sessions && !workbench.stagedSessionIds.contains { session($0) != nil }
+        let onHome = workbench.section == .sessions && !stage.staged.contains { session($0) != nil }
         if onHome, projectId == nil {
             workbench.launcherFocus += 1
         } else {
@@ -365,7 +369,7 @@ final class AppDependencies: AppCore {
     override var dosiContext: DosiContext {
         switch workbench.section {
         case .sessions:
-            return DosiContext(terminal: workbench.focusedSessionId ?? workbench.selectedSessionId)
+            return DosiContext(terminal: stage.focused ?? stage.selected)
         case .projects:
             guard let project = workbench.selectedProjectId else { return DosiContext() }
             return DosiContext(terminal: projectWorkspace(project).selectedTerminal, project: project)
@@ -454,17 +458,17 @@ extension AppDependencies {
             activationTasks.removeValue(forKey: id)
             if let choice = deferredSelection, choice.id == id {
                 deferredSelection = nil
-                if workbench.picks == choice.picks, workbench.section == choice.section,
+                if stage.picks == choice.picks, workbench.section == choice.section,
                    workbench.selectedProjectId == choice.selectedProject
                 {
                     if let failure {
                         show(failure)
                     } else if session(id)?.canOpen == true {
-                        stage(id, inProject: choice.project, picked: false)
+                        showSession(id, inProject: choice.project, picked: false)
                     }
                 }
             }
-            if !workbench.stagedSessionIds.contains(id) {
+            if !stage.staged.contains(id) {
                 sessions.disconnect(id)
             }
         }

@@ -63,7 +63,7 @@ extension AppDependencies {
             dosiDictation.end()
         }
         guard !dosi.status.on else { return }
-        workbench.closeDosi()
+        workbench.sidebar.dosiOpen = false
         if listener.busy, listener.target == nil { listener.drop() }
     }
 
@@ -129,10 +129,10 @@ extension AppDependencies {
     }
 
     func groupUnreads(from before: [RuntimeSession]) {
-        guard workbench.groupUnreads else { return }
+        guard stage.groupUnreads else { return }
         let unseen = sessions.entries.unseenIds
         if unseen != before.unseenIds {
-            workbench.updateUnreads(unseen, viewing: inFront && !showsDosiCanvas ? frontSessionId : nil)
+            stage.updateUnreads(unseen, viewing: inFront && !showsDosiCanvas ? frontSessionId : nil)
         }
     }
 
@@ -157,18 +157,18 @@ extension AppDependencies {
 
     var shownSessionIds: [String] {
         guard windowShown() else { return [] }
-        return (workbench.stagedSessionIds.filter { session($0) != nil && isShown($0) } + [viewedDosiCanvas].compactMap(\.self)).sorted()
+        return (stage.staged.filter { session($0) != nil && isShown($0) } + [viewedDosiCanvas].compactMap(\.self)).sorted()
     }
 
     var frontSessionId: String? {
         guard windowShown() else { return nil }
-        let staged = workbench.stagedSessionIds
+        let staged = stage.staged
         switch workbench.section {
         case .sessions:
-            if let focused = workbench.focusedSessionId {
+            if let focused = stage.focused {
                 return staged.contains(focused) ? focused : nil
             }
-            if let selected = workbench.selectedSessionId, staged.contains(selected) {
+            if let selected = stage.selected, staged.contains(selected) {
                 return selected
             }
             return staged.count == 1 ? staged.first : nil
@@ -194,7 +194,7 @@ extension AppDependencies {
     private func canvasOpen(_ id: String) -> Bool {
         guard session(id) != nil else { return false }
         switch workbench.section {
-        case .sessions: return workbench.canvasSessionId == id
+        case .sessions: return stage.canvas == id
         case .projects: return workbench.selectedProjectId.flatMap { projectWorkspaces[$0] }?.showsCanvas == true
         case .people, .settings: return false
         }
@@ -203,7 +203,7 @@ extension AppDependencies {
     func showCanvas(_ id: String) {
         switch workbench.section {
         case .sessions:
-            workbench.showCanvas(id)
+            stage.showCanvas(id)
         case .projects:
             workbench.selectedProjectId.flatMap { projectWorkspaces[$0] }?.showsCanvas = true
         case .people, .settings:
@@ -212,9 +212,9 @@ extension AppDependencies {
     }
 
     func isShown(_ id: String) -> Bool {
-        guard workbench.stagedSessionIds.contains(id) else { return false }
+        guard stage.staged.contains(id) else { return false }
         switch workbench.section {
-        case .sessions: return workbench.focusedSessionId == nil || workbench.focusedSessionId == id
+        case .sessions: return stage.focused == nil || stage.focused == id
         case .projects:
             guard let project = workbench.selectedProjectId, session(id)?.projectId == project, let workspace = projectWorkspaces[project] else {
                 return false

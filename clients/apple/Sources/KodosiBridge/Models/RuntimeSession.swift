@@ -182,6 +182,10 @@ public struct RuntimeSession: Decodable, Equatable, Identifiable, Sendable {
         connectionState == .local || connectionState == .connected
     }
 
+    public var showsChat: Bool {
+        isConnected && shownFace == .chat
+    }
+
     public var showsChatProgress: Bool {
         shownFace == .chat && (startingChat == true || status == .closing)
     }

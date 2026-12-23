@@ -414,7 +414,7 @@ private struct SessionActions: View {
                              icon: isFocused ? .shrink : .expand,
                              identifier: "\(stageId).focus")
                 {
-                    deps.workbench.toggleFocus(session.id)
+                    deps.stage.toggleFocus(session.id)
                 }
             }
             if let widen {
@@ -472,9 +472,9 @@ struct DosiKeys: View {
             }
             HStack(spacing: 4) {
                 face
-                Button("Answer") { deps.workbench.openDosi() }.buttonStyle(.kodosi(.tinted, size: .small))
+                Button("Answer") { deps.workbench.sidebar.openDosi() }.buttonStyle(.kodosi(.tinted, size: .small))
             }
-            Button { deps.workbench.openDosi() } label: {
+            Button { deps.workbench.sidebar.openDosi() } label: {
                 GhostKeyFace(lit: hovered) { DosiFace(mood: .asking, size: 16) }
             }
             .buttonStyle(PressScaleStyle(scale: 0.9))

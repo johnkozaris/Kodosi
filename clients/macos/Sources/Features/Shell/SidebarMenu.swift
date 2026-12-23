@@ -85,7 +85,7 @@ private struct SidebarMenuList: View {
         func eligible(_ session: RuntimeSession) -> Bool {
             session.kind == .local && session.hasPrivateDesktop && !deps.canvas.watchingWindow(session)
         }
-        if let selected = deps.workbench.selectedSessionId.flatMap(deps.session), eligible(selected) { return selected }
+        if let selected = deps.stage.selected.flatMap(deps.session), eligible(selected) { return selected }
         return deps.dosi.canvases.first(where: eligible)
     }
 

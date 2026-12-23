@@ -75,7 +75,7 @@ struct DosiComposer: View {
                     .frame(width: 30, height: 30)
                 DosiInput(String(localized: "Ask Dosi"), text: draft, focus: focus, enabled: deps.dosi.status.takesMessages, submit: send) {
                     if talk.phase == .off {
-                        deps.workbench.closeDosi()
+                        deps.workbench.sidebar.dosiOpen = false
                     } else {
                         talk.end(keepingWords: false)
                     }

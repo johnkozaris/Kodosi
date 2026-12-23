@@ -28,7 +28,7 @@ struct SidebarView: View {
     private var selection: SidebarSelection {
         let workbench = deps.workbench
         switch workbench.section {
-        case .sessions: return workbench.selectedSessionId.map(SidebarSelection.session) ?? .none
+        case .sessions: return workbench.stage.selected.map(SidebarSelection.session) ?? .none
         case .projects: return workbench.selectedProjectId.map(SidebarSelection.project) ?? .none
         case .people: return .people
         case .settings: return .settings
@@ -38,14 +38,14 @@ struct SidebarView: View {
     private var shouldEndDictation: Bool {
         let phase = deps.dosiDictation.phase
         guard phase != .off else { return false }
-        return !deps.workbench.showsDosi || !onScreen || deps.notesFront
+        return !deps.workbench.sidebar.showsDosi || !onScreen || deps.notesFront
             || scenePhase == .background || (scenePhase == .inactive && phase == .listening)
     }
 
     var body: some View {
         let workbench = deps.workbench
         ZStack(alignment: .topLeading) {
-            if workbench.sidebarCollapsed {
+            if workbench.sidebar.collapsed {
                 SidebarRail(selection: selection, pill: pill).frame(width: Metrics.sidebarRailWidth).leaving(theme)
             } else {
                 VStack(spacing: 0) {
@@ -55,20 +55,20 @@ struct SidebarView: View {
                             workbench.overlay = .palette
                         }
                         IconButton(title: "Hide sidebar", symbol: .sidebar, identifier: "sidebar.toggle") {
-                            workbench.sidebarCollapsed.toggle()
+                            workbench.sidebar.collapsed.toggle()
                         }
                     }
                     .frame(height: Metrics.titleBarHeight).padding(.trailing, 8)
                     header
-                    let dosiWidth = min(workbench.dosiWidth, limit)
-                    let expandedWidth = min(workbench.sidebarWidth, limit)
-                    if workbench.dosiOpen {
+                    let dosiWidth = min(workbench.sidebar.dosiWidth, limit)
+                    let expandedWidth = min(workbench.sidebar.width, limit)
+                    if workbench.sidebar.dosiOpen {
                         DosiPanel().frame(width: dosiWidth).leaving(theme)
                     } else {
                         expanded.frame(width: expandedWidth).leaving(theme)
                     }
                 }
-                .frame(width: min(workbench.dosiOpen ? workbench.dosiWidth : workbench.sidebarWidth, limit), alignment: .leading)
+                .frame(width: min(workbench.sidebar.dosiOpen ? workbench.sidebar.dosiWidth : workbench.sidebar.width, limit), alignment: .leading)
                 .leaving(theme)
             }
         }
@@ -76,7 +76,7 @@ struct SidebarView: View {
         .clipped()
         .overlay(alignment: .topLeading) {
             if !theme.motion.reduced {
-                FoldFlights(place: workbench.foldPlace, moving: $moving)
+                FoldFlights(place: workbench.sidebar.foldPlace, moving: $moving)
             }
         }
         .coordinateSpace(.named(FoldFrames.space))
@@ -96,31 +96,31 @@ struct SidebarView: View {
             }
         }
         .onDisappear { deps.dosiDictation.end() }
-        .animation(theme.motion.soft, value: workbench.dosiOpen)
-        .animation(theme.motion.soft, value: workbench.sidebarCollapsed)
+        .animation(theme.motion.soft, value: workbench.sidebar.dosiOpen)
+        .animation(theme.motion.soft, value: workbench.sidebar.collapsed)
         .animation(theme.motion.select, value: selection)
         .animation(theme.motion.spring, value: deps.sessions.ids)
         .animation(theme.motion.spring, value: deps.projects.invitations.map(\.id))
         .animation(theme.motion.spring, value: deps.projects.entries.map(\.id))
-        .animation(theme.motion.spring, value: workbench.unreadSection)
+        .animation(theme.motion.spring, value: workbench.stage.unreads)
     }
 
     private var header: some View {
         HStack(spacing: 8) {
-            if deps.workbench.dosiOpen {
+            if deps.workbench.sidebar.dosiOpen {
                 DosiBackButton().transition(Self.back(theme))
             }
             KodosiWordmark(size: 16)
             Spacer(minLength: 8)
-            if deps.workbench.dosiOpen, deps.dosiCanvas != nil {
+            if deps.workbench.sidebar.dosiOpen, deps.dosiCanvas != nil {
                 DosiCanvasKey().transition(Self.back(theme))
             }
-            if deps.workbench.dosiOpen, deps.dosi.hasItems {
+            if deps.workbench.sidebar.dosiOpen, deps.dosi.hasItems {
                 DosiNewChatButton().transition(Self.back(theme))
             }
         }
         .frame(height: 30)
-        .padding(.leading, deps.workbench.dosiOpen ? 10 : 14).padding(.trailing, 8).padding(.top, 4)
+        .padding(.leading, deps.workbench.sidebar.dosiOpen ? 10 : 14).padding(.trailing, 8).padding(.top, 4)
     }
 
     private static func back(_ theme: AppTheme) -> AnyTransition {
@@ -168,13 +168,13 @@ struct SidebarView: View {
 
     private var projects: some View {
         let foldable = !deps.projects.entries.isEmpty || !deps.projects.invitations.isEmpty
-        let collapsed = foldable && deps.workbench.projectsCollapsed
+        let collapsed = foldable && deps.workbench.sidebar.projectsCollapsed
         return VStack(alignment: .leading, spacing: 2) {
             SidebarSectionHeader(
                 title: "Projects", identifier: "sidebar.projects", collapsed: foldable ? collapsed : nil,
                 open: foldable ? {
                     withAnimation(theme.motion.spring) {
-                        deps.workbench.projectsCollapsed.toggle()
+                        deps.workbench.sidebar.projectsCollapsed.toggle()
                     }
                 } : nil,
             ) {
@@ -223,7 +223,7 @@ struct SidebarView: View {
             }
             if !pinned.isEmpty {
                 SidebarPinnedHeader()
-                ArrangedRows(sessions: pinned, arrange: deps.workbench.arrangePins) { session in
+                ArrangedRows(sessions: pinned, arrange: deps.stage.arrangePins) { session in
                     SidebarSessionRow(session: session, selected: selection == .session(session.id), pill: pill)
                 }
                 .transition(AnyTransition.rise)
@@ -471,12 +471,12 @@ struct NewSessionButton: View {
 struct StageLayoutSwitch: View {
     @Environment(AppDependencies.self) private var deps
 
-    private var layout: Binding<WorkbenchState.StageLayout> {
+    private var layout: Binding<StageState.Layout> {
         Binding {
-            deps.workbench.stageLayout
+            deps.stage.layout
         } set: { mode in
             deps.workbench.section = .sessions
-            deps.workbench.setStageLayout(mode)
+            deps.stage.setLayout(mode)
         }
     }
 

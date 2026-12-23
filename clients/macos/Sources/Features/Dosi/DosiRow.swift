@@ -147,7 +147,7 @@ struct DosiBackButton: View {
     @Environment(AppDependencies.self) private var deps
 
     var body: some View {
-        Button { deps.workbench.closeDosi() } label: {
+        Button { deps.workbench.sidebar.dosiOpen = false } label: {
             HStack(spacing: 5) {
                 Image(icon: .chevronLeft).font(scaled: 10, weight: .bold)
                 Text("Back")
@@ -237,9 +237,9 @@ struct SidebarResizeHandle: View {
             .gesture(
                 DragGesture(minimumDistance: 1, coordinateSpace: .global)
                     .onChanged { drag in
-                        let origin = start ?? min(limit, deps.workbench.shownSidebarWidth)
+                        let origin = start ?? min(limit, deps.workbench.sidebar.shownWidth)
                         start = origin
-                        deps.workbench.resizeSidebar(to: min(limit, origin + drag.translation.width))
+                        deps.workbench.sidebar.resize(to: min(limit, origin + drag.translation.width))
                     }
                     .onEnded { _ in start = nil },
             )

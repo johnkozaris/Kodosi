@@ -13,7 +13,7 @@ struct SidebarRail: View {
         VStack(spacing: 10) {
             Color.clear.frame(height: Metrics.titleBarHeight - 10).titleBarGap()
             IconButton(title: "Show sidebar", symbol: .sidebar, identifier: "sidebar.toggle") {
-                deps.workbench.sidebarCollapsed.toggle()
+                deps.workbench.sidebar.collapsed.toggle()
             }
             Button { deps.openLauncher() } label: {
                 Image(icon: .add).font(.system(size: 14, weight: .bold)).foregroundStyle(theme.colors.onAccent)

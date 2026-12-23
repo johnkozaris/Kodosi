@@ -18,9 +18,9 @@ struct SidebarListing {
 
 extension AppDependencies {
     var sidebarListing: SidebarListing {
-        let unread = workbench.unreadSection
+        let unread = workbench.stage.unreads
         let listed = sessions.ids
-        let pins = workbench.pinnedSessionIds.filter { !unread.contains($0) && listed.contains($0) }
+        let pins = workbench.stage.pins.filter { !unread.contains($0) && listed.contains($0) }
         return SidebarListing(
             unreads: listed.filter(unread.contains),
             pinned: pins,

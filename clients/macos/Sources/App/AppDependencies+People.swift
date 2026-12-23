@@ -4,15 +4,15 @@ import KodosiDesign
 
 extension AppDependencies {
     func activity(of session: RuntimeSession) -> AgentMark.Activity {
-        session.mark(rested: session.isConnected && workbench.stagedSessionIds.contains(session.id) ? .awake : .asleep)
+        session.mark(rested: session.isConnected && stage.staged.contains(session.id) ? .awake : .asleep)
     }
 
     func close(_ session: RuntimeSession) async {
-        workbench.noteClosing(session.id)
+        stage.noteClosing(session.id)
         do {
             try await sessions.mutate("session.close", session: session)
         } catch {
-            workbench.cancelClosing(session.id)
+            stage.cancelClosing(session.id)
             commands.report(error)
         }
     }

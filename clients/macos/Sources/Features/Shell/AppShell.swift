@@ -14,13 +14,13 @@ struct AppShell: View {
             GroundBackdrop()
             GeometryReader { window in
                 let extra = max(0, window.size.width - AppDelegate.minimumWindowSize.width)
-                let limit = WorkbenchState.dosiWidths.lowerBound + extra
-                let width = min(workbench.shownSidebarWidth, limit)
+                let limit = SidebarState.dosiWidths.lowerBound + extra
+                let width = min(workbench.sidebar.shownWidth, limit)
                 HStack(spacing: 0) {
                     SidebarView(limit: limit)
                         .frame(width: width)
                         .overlay(alignment: .trailing) {
-                            if !workbench.sidebarCollapsed {
+                            if !workbench.sidebar.collapsed {
                                 SidebarResizeHandle(limit: limit).offset(x: 4)
                             }
                         }
@@ -29,7 +29,7 @@ struct AppShell: View {
                         destination.frame(maxWidth: .infinity, maxHeight: .infinity)
                             .environment(\.terminalInteractionEnabled, terminalsInteractive)
                             .environment(\.takesKeys, workbench.keyboard.writing == nil)
-                        if deps.listener.target != nil || !workbench.showsDosi,
+                        if deps.listener.target != nil || !workbench.sidebar.showsDosi,
                            deps.listener.busy || deps.listener.audioIssue != nil
                         {
                             MeetingStatus().padding(.vertical, 8)
@@ -103,7 +103,7 @@ struct AppShell: View {
         } else {
             switch workbench.section {
             case .sessions:
-                TilingStage(workbench: workbench)
+                TilingStage(stage: deps.stage)
             case .projects: ProjectsView()
             case .people: PeopleView()
             case .settings: SettingsView()

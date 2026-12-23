@@ -48,7 +48,7 @@ struct GeneralSettingsView: View {
     }
 
     private var groupsUnreads: Binding<Bool> {
-        Binding { deps.workbench.groupUnreads } set: { deps.workbench.setGroupUnreads($0) }
+        Binding { deps.stage.groupUnreads } set: { deps.stage.setGroupUnreads($0) }
     }
 
     var body: some View {

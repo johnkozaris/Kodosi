@@ -14,7 +14,7 @@ struct HeldKey {
 extension AppDependencies {
     /// What the person types from now on is for this session. It waits until a view of the session has the keyboard, because the
     /// last one keeps it for a moment.
-    func holdKeys(for id: String, _ pick: WorkbenchState.Pick) {
+    func holdKeys(for id: String, _ pick: StageState.Pick) {
         let ready = switch pick {
         case .tile: takesKeys(id)
         case .same: keyView(of: id) != nil
@@ -30,14 +30,14 @@ extension AppDependencies {
 
     private func takesKeys(_ id: String) -> Bool {
         guard let session = session(id) else { return false }
-        return workbench.showsChat(session) ? chats.chat(id).canWrite : sessions.live[id]?.state == .rendered
+        return session.showsChat ? chats.chat(id).canWrite : sessions.live[id]?.state == .rendered
     }
 
     /// The view that has the keyboard, if what a person types there goes to this session.
     private func keyView(of id: String) -> NSView? {
         guard let session = session(id), let window = AppWindow.main.window, window.isKeyWindow,
               let view = window.firstResponder as? NSView, !view.isHiddenOrHasHiddenAncestor else { return nil }
-        let takes = if workbench.showsChat(session) {
+        let takes = if session.showsChat {
             (view as? ComposerTextView)?.types(in: chats.chat(id))
         } else {
             sessions.live[id]?.renderer.acceptsInput(from: view)
@@ -67,7 +67,7 @@ extension AppDependencies {
         DispatchQueue.main.async { [self] in
             guard let session = session(id), let view = keyView(of: id) else { return }
             // Words that were typed blindly never answer a question.
-            let takes = !workbench.showsChat(session) || chats.chat(id).canWriteMessage
+            let takes = !session.showsChat || chats.chat(id).canWriteMessage
             for key in typeAhead.arrive(at: id, takes: takes) {
                 guard keyView(of: id) === view else { return }
                 guard let clipboard = key.clipboard else {

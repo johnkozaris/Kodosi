@@ -74,7 +74,7 @@ extension AppDependencies {
             guard session(target.sessionId).flatMap(MeetingTarget.init) == target else { return }
         } else {
             guard dosi.status.takesMessages else { return }
-            workbench.openDosi()
+            workbench.sidebar.openDosi()
         }
         dosiDictation.end()
         listener.start(source, target: target, notes: notes, speech: speech)

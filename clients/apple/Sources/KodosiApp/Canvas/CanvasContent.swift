@@ -182,7 +182,7 @@ public struct CanvasContent: View {
             let question = shown.question(about: words)
             if session.isDosi {
                 app.dosi.ask(about: question)
-            } else if session.isConnected, session.shownFace == .chat, session.face != nil {
+            } else if session.showsChat, session.face != nil {
                 app.chats.chat(session.id).write(question)
             } else {
                 try await app.sessions.mutate("session.input", session: session, fields: ["text": .string(question)])
