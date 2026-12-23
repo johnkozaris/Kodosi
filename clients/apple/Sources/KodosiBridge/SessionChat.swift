@@ -380,13 +380,7 @@ public final class SessionChat {
         attach()
         defer { detach() }
         if link != nil, !linked || facts.agent == nil {
-            let ready = Observations { self.failure != nil || (self.linked && self.facts.agent != nil) }
-            await withTaskGroup(of: Void.self) { group in
-                group.addTask { for await done in ready where done { return } }
-                group.addTask { try? await Task.sleep(for: .seconds(8)) }
-                _ = await group.next()
-                group.cancelAll()
-            }
+            await waitUntil(atMost: .seconds(8)) { self.failure != nil || (self.linked && self.facts.agent != nil) }
         }
         guard !Task.isCancelled, facts.agent == promptFor.agent, let destination = messageDestination, let link else { return false }
         do {

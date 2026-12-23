@@ -243,10 +243,7 @@ final class CallListener {
 
     func end(within limit: Duration) async {
         stop()
-        let deadline = ContinuousClock.now + limit
-        while phase != .off, ContinuousClock.now < deadline {
-            try? await Task.sleep(for: .milliseconds(50))
-        }
+        await waitUntil(atMost: limit) { self.phase == .off }
     }
 
     private func open(_ source: ListenSource, target: MeetingTarget?, notes: Bool, events: AsyncStream<ListenEvent>.Continuation, speech: UInt64?) async {
@@ -439,23 +436,18 @@ final class CallListener {
             return
         }
         phase = .stopping
-        Task { [weak self] in
-            let delays = [0, 60, 180, 500]
-            for delay in delays {
-                if delay > 0 { try? await Task.sleep(for: .milliseconds(delay)) }
-                guard let self, call?.call == id else { return }
-                do {
+        Task {
+            do {
+                try await Busy.retry {
+                    guard call?.call == id else { return }
                     try sendWords(to: id)
                     try await commands.stopMeeting(id, incomplete: incomplete)
                     if call?.call == id { follow(nil) }
-                    return
-                } catch {
-                    guard call?.call == id else { return }
-                    if error as? RuntimeError == .rejected(Int32(KODOSI_FFI_BUSY)), delay != delays.last { continue }
-                    phase = .stopFailed(error.localizedDescription)
-                    commands.onFailure(error.localizedDescription)
-                    return
                 }
+            } catch {
+                guard call?.call == id else { return }
+                phase = .stopFailed(error.localizedDescription)
+                commands.onFailure(error.localizedDescription)
             }
         }
     }
