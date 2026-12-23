@@ -8,15 +8,17 @@ public final class TalkRecognizer: ChatRecognizer {
         case unsupported
     }
 
+    private typealias Reader = @Sendable (@escaping @MainActor (TalkResult) -> Void) async throws -> Void
+
     private struct Transcription {
         let module: any SpeechModule
-        let read: @Sendable (@escaping @MainActor (TalkResult) -> Void) async throws -> Void
+        let read: Reader
         let hints: AnalysisContext?
     }
 
     public let format: AVAudioFormat
     private let analyzer: SpeechAnalyzer
-    private let read: @Sendable (@escaping @MainActor (TalkResult) -> Void) async throws -> Void
+    private let read: Reader
     private let input: AsyncStream<AnalyzerInput>
     private nonisolated let feed: AsyncStream<AnalyzerInput>.Continuation
     private var reading: Task<Void, Never>?
@@ -24,10 +26,7 @@ public final class TalkRecognizer: ChatRecognizer {
 
     private static let mostUnheard = 100
 
-    private init(
-        analyzer: SpeechAnalyzer, format: AVAudioFormat,
-        read: @escaping @Sendable (@escaping @MainActor (TalkResult) -> Void) async throws -> Void,
-    ) {
+    private init(analyzer: SpeechAnalyzer, format: AVAudioFormat, read: @escaping Reader) {
         self.analyzer = analyzer
         self.format = format
         self.read = read
@@ -95,6 +94,12 @@ public final class TalkRecognizer: ChatRecognizer {
         try? await analyzer.finalize(through: nil)
     }
 
+    public func finish() async {
+        feed.finish()
+        try? await analyzer.finalizeAndFinishThroughEndOfInput()
+        await reading?.value
+    }
+
     public func stop() async {
         stopped = true
         feed.finish()
@@ -116,30 +121,27 @@ public final class TalkRecognizer: ChatRecognizer {
         switch await Transcriber.chosen(among: languages, shortForm: shortForm) {
         case let .speech(locale)?:
             let transcriber = SpeechTranscriber(locale: locale, preset: .progressiveTranscription)
-            let read: @Sendable (@escaping @MainActor (TalkResult) -> Void) async throws -> Void = { emit in
-                var lastEnd = 0.0
-                for try await result in transcriber.results {
-                    let words = TalkResult(result.text, final: result.isFinal, range: result.range, fallback: lastEnd)
-                    lastEnd = max(lastEnd, words.end)
-                    await emit(words)
-                }
-            }
-            return Transcription(module: transcriber, read: read, hints: nil)
+            return Transcription(module: transcriber, read: reader(transcriber.results, \.text), hints: nil)
         case let .dictation(locale)?:
             let transcriber = DictationTranscriber(locale: locale, preset: shortForm ? .progressiveShortDictation : .progressiveLongDictation)
-            let read: @Sendable (@escaping @MainActor (TalkResult) -> Void) async throws -> Void = { emit in
-                var lastEnd = 0.0
-                for try await result in transcriber.results {
-                    let words = TalkResult(result.text, final: result.isFinal, range: result.range, fallback: lastEnd)
-                    lastEnd = max(lastEnd, words.end)
-                    await emit(words)
-                }
-            }
             let hints = AnalysisContext()
             hints.contextualStrings[.general] = Array(spokenNames(names).prefix(100))
-            return Transcription(module: transcriber, read: read, hints: hints)
+            return Transcription(module: transcriber, read: reader(transcriber.results, \.text), hints: hints)
         case nil:
             throw Failure.unsupported
+        }
+    }
+
+    private nonisolated static func reader<Results: AsyncSequence & Sendable>(
+        _ results: Results, _ text: @escaping @Sendable (Results.Element) -> AttributedString,
+    ) -> Reader where Results.Element: SpeechModuleResult {
+        { emit in
+            var lastEnd = 0.0
+            for try await result in results {
+                let words = TalkResult(text(result), final: result.isFinal, range: result.range, fallback: lastEnd)
+                lastEnd = max(lastEnd, words.end)
+                await emit(words)
+            }
         }
     }
 

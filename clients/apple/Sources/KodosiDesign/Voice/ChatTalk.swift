@@ -21,7 +21,6 @@ public final class ChatTalk {
     @ObservationIgnored private var listener: TalkListener?
     @ObservationIgnored private var opening: Task<Void, Never>?
     @ObservationIgnored private var silence: Task<Void, Never>?
-    @ObservationIgnored private var lastWords: CheckedContinuation<Void, Never>?
     @ObservationIgnored private var attempt = 0
 
     @ObservationIgnored private let microphone = TalkMicrophone()
@@ -61,38 +60,19 @@ public final class ChatTalk {
         }
     }
 
-    /// Done. A recognizer still holds the last words then. It writes them at once when it is asked.
+    /// Done. A recognizer still holds the last words then. It writes them down, and its end is the end of the dictation.
     public func finish() async {
-        if phase == .listening, lastWords == nil, let listener {
+        if phase == .listening, let listener {
             silence?.cancel()
             let attempt = attempt
-            await withCheckedContinuation { waiting in
-                lastWords = waiting
-                Task {
-                    await listener.settle()
-                    // The cloud only takes the question here. Its answer is its next final phrase.
-                    guard !usingSoniox else { return }
-                    try? await Task.sleep(for: .milliseconds(50))
-                    lastWordsCame(attempt)
-                }
-                Task {
-                    try? await Task.sleep(for: .seconds(1))
-                    lastWordsCame(attempt)
-                }
-            }
+            Task { await listener.finish() }
+            await waitUntil(atMost: .seconds(1)) { self.phase == .off }
             guard self.attempt == attempt else { return }
         }
         end()
     }
 
-    private func lastWordsCame(_ attempt: Int) {
-        guard self.attempt == attempt else { return }
-        lastWords?.resume()
-        lastWords = nil
-    }
-
     public func end(keepingWords: Bool = true) {
-        lastWordsCame(attempt)
         guard let keep else { return }
         self.keep = nil
         let draft = words.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -154,7 +134,6 @@ public final class ChatTalk {
     private func hear(_ result: TalkResult, attempt: Int) {
         guard self.attempt == attempt, phase == .listening else { return }
         turn.hear(result)
-        if usingSoniox, result.final { lastWordsCame(attempt) }
     }
 
     private func hearSound(_ decibels: Double, attempt: Int) {
