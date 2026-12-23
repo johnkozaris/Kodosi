@@ -1,3 +1,5 @@
+#!/usr/bin/env bash
+
 # Goes to clients/qt, puts the tools there and names cmake and ctest. For the scripts that build the app.
 qt=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 cd "$qt"
