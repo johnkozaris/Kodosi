@@ -152,6 +152,7 @@ fn launcher(config: &Config) -> Arc<crate::agents::Launcher> {
         &config.data_root,
         &config.home,
         &creation::shell(config),
+        config.manages_home(),
     ))
 }
 
@@ -177,15 +178,7 @@ pub(super) async fn open(
     let root = config.data_root.clone();
     let lock = crate::local_host::lock_data_root(&root).await?;
     let launcher = launcher(&config);
-    let notes = crate::agents::notes_folder(&root);
-    if let Err(error) = crate::agents::write_notes(&notes) {
-        tracing::warn!(%error, "the note for agents was not written");
-    }
-    if config.manages_home()
-        && let Err(error) = crate::agents::mount_antigravity_plugin(&config.home, &notes, false)
-    {
-        tracing::warn!(%error, "Kodosi's plugin for Antigravity CLI was not linked");
-    }
+    launcher.settle_in();
     let restore = restore::Restore::load(&root);
     crate::canvas::close_left(&root).await;
     restore.keep_returning(&root).await;
@@ -256,17 +249,9 @@ impl Runtime {
         self.stop_locals().await;
         self.here.links.shutdown().await;
         self.stop_dosi_canvas().await;
-        self.here.launcher.quiet.release_all().await;
-        let config = &self.here.config;
-        if config.manages_home()
-            && let Err(error) = crate::agents::unmount_antigravity_plugin(
-                &config.home,
-                &crate::agents::notes_folder(&config.data_root),
-            )
-        {
-            tracing::warn!(%error, "Kodosi's plugin for Antigravity CLI was not removed");
-        }
+        self.here.launcher.clear_up().await;
         self.here.services.close().await;
+        let config = &self.here.config;
         crate::canvas::close_left(&config.data_root).await;
         remove_files(crate::terminal::pictures_root(&config.data_root)).await;
         self.here.restore.finish(for_update).await;

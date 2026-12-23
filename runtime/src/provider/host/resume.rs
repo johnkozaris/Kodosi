@@ -54,7 +54,8 @@ fn claude_inactive(state_root: &Path, directory: &Path, id: &str) -> Result<(), 
     Ok(())
 }
 
-pub(super) fn claude_conversation(state_root: &Path, group: u32) -> Option<String> {
+/// The conversation that a running Claude Code of this process group shows.
+pub(crate) fn claude_shown(state_root: &Path, group: u32) -> Option<String> {
     let mut records = claude_records(state_root).ok()?.into_iter().flatten();
     records.find_map(|record| {
         let shown = pid(&record).is_some_and(|pid| is_in(group, pid));
@@ -62,7 +63,18 @@ pub(super) fn claude_conversation(state_root: &Path, group: u32) -> Option<Strin
     })
 }
 
-pub(super) fn claude_continuation(state_root: &Path, folder: &Path, id: &str) -> Option<String> {
+/// The session in the background that goes on with a conversation of Claude Code.
+pub(crate) fn claude_background(
+    state_root: &Path,
+    folder: Option<&Path>,
+    id: &str,
+) -> Option<String> {
+    folder
+        .and_then(|folder| claude_continuation(state_root, folder, id))
+        .or_else(|| claude_job(state_root, id).then(|| id.to_owned()))
+}
+
+fn claude_continuation(state_root: &Path, folder: &Path, id: &str) -> Option<String> {
     let folder = storage::canonical_directory(folder.to_str()?).ok()?;
     let mut file = storage::conversation_file(state_root, Provider::Claude, &folder, id).ok()?;
     let (end, _) = storage::read_end(&mut file, CLAUDE_TAIL_BYTES).ok()?;
@@ -79,7 +91,7 @@ pub(super) fn claude_continuation(state_root: &Path, folder: &Path, id: &str) ->
     None
 }
 
-pub(super) fn claude_job(state_root: &Path, id: &str) -> bool {
+fn claude_job(state_root: &Path, id: &str) -> bool {
     let records = claude_records(state_root).unwrap_or_default();
     records.into_iter().flatten().any(|record| {
         let kind = record["kind"].as_str();
@@ -148,7 +160,8 @@ fn claude_record(root: &File, name: &str) -> Result<Value, String> {
         .map_err(|error| format!("Could not read Claude conversation activity: {error}"))
 }
 
-pub(super) fn copilot_conversation(state_root: &Path, group: u32) -> Option<String> {
+/// The conversation that a running Copilot CLI of this process group shows.
+pub(crate) fn copilot_shown(state_root: &Path, group: u32) -> Option<String> {
     let root = storage::transcript_root(state_root, Provider::Copilot);
     let shown = storage::listed(&root).filter_map(|conversation| {
         let id = storage::conversation_id(conversation.file_name().to_str()?).ok()?;

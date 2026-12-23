@@ -13,6 +13,7 @@ use crate::agents::host::{
     usage::limit,
     variable_word,
 };
+use crate::provider::codex_shown;
 
 const SANDBOXES: &[(&str, Permissions)] = &[
     ("read-only", Permissions::Ask),
@@ -139,6 +140,10 @@ pub(super) static KNOWN: Known = Known {
         ..Mode::NONE
     },
     model_line: Some(ModelLine::Together("--reasoning=", "")),
+    resume: Some("resume"),
+    lists_conversations: true,
+    shown: codex_shown,
+    keeps_permissions: |notes| notes.codex_servers.is_some(),
     chat: Chat::Linked,
     model_named: |name| Some(name),
     noted,

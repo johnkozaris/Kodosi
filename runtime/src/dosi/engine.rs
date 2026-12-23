@@ -141,9 +141,8 @@ impl Engine {
     }
 
     pub(crate) fn desktop_decisions(&self) -> Option<agents::decisions::Account> {
-        (self.saved.on && self.agent() == Some(Agent::Copilot)).then(|| {
-            agents::decisions::Account::Dosi(self.saved.setup.pick(Agent::Copilot).account)
-        })
+        let agent = self.agent().filter(|_| self.saved.on)?;
+        agents::decisions::Account::of_dosi(agent, self.saved.setup.pick(agent).account)
     }
 
     pub(crate) fn desktop_process(&self) -> Option<kodosi_os::process::Identity> {

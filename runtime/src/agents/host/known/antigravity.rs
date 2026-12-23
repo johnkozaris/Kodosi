@@ -91,7 +91,19 @@ pub(super) static KNOWN: Known = Known {
     },
     always: &["--settings", TITLE],
     model_line: Some(ModelLine::Apart),
+    resume: if cfg!(unix) { Some("--resume") } else { None },
+    starts_at: [
+        &[
+            "-r",
+            "--resume",
+            "--conversation",
+            "-i",
+            "--prompt-interactive",
+        ],
+        &["-c", "--continue"],
+    ],
     chat: if cfg!(unix) { Chat::Served } else { Chat::None },
+    prepare: |launcher, _, _| launcher.mount_plugin(true),
     models: |cli| Box::pin(models(cli)),
     plan: Some(Plan {
         arguments: &["usage", "--json"],

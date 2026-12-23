@@ -225,7 +225,6 @@ impl Runtime {
         self.drafts.forget(&id.to_string());
         self.here.mentions.forget(id);
         self.here.agent_changes.forget(id);
-        self.here.launcher.quiet.release(id);
         if let Some(local) = self.here.local.remove(&id) {
             self.here
                 .cleanup

@@ -9,15 +9,19 @@ use serde_json::{Map, Value};
 
 use super::{
     Agent, AgentAccount, AgentInfo, AgentModels, AgentPick, AgentSettings, AgentStart, Launcher,
-    Output, Permissions, accounts, as_shell_word, quiet,
+    Notes, Output, Permissions, QuietHold, accounts, as_shell_word, quote,
 };
 
+/// A line for the shell of a session, and what goes with it.
+#[derive(Default)]
 pub(crate) struct Launch {
     pub(crate) line: String,
-    pub(crate) chat: bool,
-    pub(crate) quiet_settings: Option<PathBuf>,
-    pub(crate) copilot_home: Option<PathBuf>,
+    /// The agent whose chat the session shows first.
     pub(crate) opens_in: Option<Agent>,
+    /// These settings stay quiet while the agent of the line runs.
+    pub(crate) quiet: Option<QuietHold>,
+    /// The agent of the line, and the folder of its account.
+    pub(super) agent: Option<(Agent, Option<PathBuf>)>,
 }
 
 pub(crate) struct RunningAgent {
@@ -76,10 +80,30 @@ impl Launcher {
         }
     }
 
+    /// A line that is whole already, with a prompt behind it and with settings that stay quiet.
+    pub(crate) async fn own_line(
+        &self,
+        line: &str,
+        prompt: Option<&str>,
+        quiet_settings: Option<PathBuf>,
+    ) -> Launch {
+        let prompt = prompt.map(|prompt| quote(&self.shell, prompt.trim()));
+        Launch {
+            line: [Some(line), prompt.as_deref()]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(" "),
+            quiet: self.quiet.hold(quiet_settings).await,
+            ..Launch::default()
+        }
+    }
+
     pub(crate) async fn line(
         self: &Arc<Self>,
         start: &AgentStart,
         name: &str,
+        prompt: Option<&str>,
     ) -> Result<Launch, String> {
         let agent = start.agent;
         let can_start = |info: &&AgentInfo| {
@@ -112,14 +136,13 @@ impl Launcher {
         let (account, pick) = picked(info, &models, &saved, start)?;
         let in_chat = start.chat.unwrap_or(saved.chat);
         let served = in_chat && agent.runs_in_chat();
-        let line = start_line(&pick, &account.command, name, served, &self.shell);
-        let copilot_home = account
-            .folder_in(&self.home)
-            .filter(|_| agent == Agent::Copilot);
-        let quiet_settings = copilot_home
+        let notes = self.notes();
+        let line = start_line(&pick, &account.command, name, served, prompt, &notes);
+        let folder = account.folder_in(&self.home);
+        let quiet_settings = folder
             .as_deref()
             .filter(|_| pick.output == Some(Output::Quiet))
-            .and_then(quiet::settings_file);
+            .and_then(agent.known().quiet_settings);
         self.keep(
             &before,
             AgentPick {
@@ -129,11 +152,10 @@ impl Launcher {
         );
         self.saved().await;
         Ok(Launch {
-            line: agent.with_context(&line, &self.notes()),
-            chat: served,
-            quiet_settings,
-            copilot_home,
+            line,
             opens_in: (info.chat && in_chat).then_some(agent),
+            quiet: self.quiet.hold(quiet_settings).await,
+            agent: Some((agent, folder)),
         })
     }
 }
@@ -238,8 +260,16 @@ pub(super) fn lacks(agent: Agent, what: &str, all: &str, has: &[&str]) -> String
 }
 
 /// The line for the person's shell. A `served` agent answers the chat in place of its terminal.
-fn start_line(pick: &AgentPick, command: &str, name: &str, served: bool, shell: &Path) -> String {
-    let (agent, known) = (pick.agent, pick.agent.known());
+fn start_line(
+    pick: &AgentPick,
+    command: &str,
+    name: &str,
+    served: bool,
+    prompt: Option<&str>,
+    notes: &Notes,
+) -> String {
+    let (agent, known, shell) = (pick.agent, pick.agent.known(), &notes.shell);
+    let prompt = prompt.map(|prompt| quote(shell, prompt.trim()));
     let quoted = |words: &[&str]| -> Vec<_> {
         let words = words.iter().map(|word| as_shell_word(shell, word));
         words.collect()
@@ -260,40 +290,50 @@ fn start_line(pick: &AgentPick, command: &str, name: &str, served: bool, shell: 
         .permissions
         .and_then(|mode| known.permissions.start(mode));
     let mode = mode.unwrap_or_default();
-    let words = if served {
-        let (session, server) = match pick.permissions {
-            Some(Permissions::Ask) => (&["--mode="][..], &[][..]),
-            Some(Permissions::Auto) => (mode, &[][..]),
-            _ => (&[][..], mode),
-        };
+    if served {
+        let prompt = prompt.map(|prompt| format!("--prompt {prompt}"));
+        let session = server_mode(pick.permissions);
+        let server = if session.is_empty() { mode } else { &[] };
         let server_line = ["--".to_owned(), command.to_owned(), "acp".to_owned()];
-        [
+        let words = [
             vec!["kodosi acp".to_owned()],
+            Vec::from_iter(prompt),
             chosen,
             quoted(session),
             server_line.to_vec(),
             quoted(server),
-        ]
-        .concat()
-    } else {
-        let output = pick.output.and_then(|output| known.output.start(output));
-        let fast = known.fast.start(pick.fast);
-        let modes = [
-            mode,
-            output.unwrap_or_default(),
-            fast.unwrap_or_default(),
-            known.always,
         ];
-        let command = vec![command.to_owned()];
-        match one_settings(&modes) {
-            Some((others, settings)) => {
-                let settings = quoted(&["--settings", &settings]);
-                [command, chosen, quoted(&others), settings].concat()
-            }
-            None => [command, chosen, quoted(&modes.concat())].concat(),
+        return words.concat().join(" ");
+    }
+    let output = pick.output.and_then(|output| known.output.start(output));
+    let fast = known.fast.start(pick.fast);
+    let modes = [
+        mode,
+        output.unwrap_or_default(),
+        fast.unwrap_or_default(),
+        known.always,
+    ];
+    let command = vec![command.to_owned()];
+    let words = match one_settings(&modes) {
+        Some((others, settings)) => {
+            let settings = quoted(&["--settings", &settings]);
+            [command, chosen, quoted(&others), settings].concat()
         }
+        None => [command, chosen, quoted(&modes.concat())].concat(),
     };
-    words.join(" ")
+    let line = agent.with_context(&words.join(" "), notes);
+    let flag = known.prompt_flag.filter(|_| prompt.is_some());
+    let words = [Some(line.as_str()), flag, prompt.as_deref()];
+    words.into_iter().flatten().collect::<Vec<_>>().join(" ")
+}
+
+/// How Kodosi's server starts a conversation with these permissions. Others are for the agent itself.
+pub(super) fn server_mode(permissions: Option<Permissions>) -> &'static [&'static str] {
+    match permissions {
+        Some(Permissions::Ask) => &["--mode="],
+        Some(Permissions::Auto) => &["--mode", "auto"],
+        Some(Permissions::Unrestricted) | None => &[],
+    }
 }
 
 /// Antigravity CLI takes only its last `--settings`, so several become one after the other words.

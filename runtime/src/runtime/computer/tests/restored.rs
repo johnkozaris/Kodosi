@@ -170,98 +170,78 @@ async fn a_restored_terminal_rejoins_its_project_for_its_account_and_leaves_a_re
     drop(terminal);
 }
 
-#[test]
-fn a_restored_agent_continues_its_conversation_or_lists_them() {
+/// The agents of a computer where `home` belongs to nobody.
+fn agents_of_ana() -> (Arc<crate::agents::Launcher>, tempfile::TempDir) {
+    let root = tempfile::tempdir().unwrap();
+    let (home, shell) = (Path::new("/home/ana"), Path::new("/bin/zsh"));
+    let launcher = crate::agents::Launcher::load(root.path(), home, shell, false);
+    (Arc::new(launcher), root)
+}
+
+fn front(arguments: &[&str], conversation: Option<&str>) -> crate::agents::Front {
+    crate::agents::Front {
+        arguments: arguments.iter().map(ToString::to_string).collect(),
+        conversation: conversation.map(str::to_owned),
+        ..crate::agents::Front::default()
+    }
+}
+
+#[tokio::test]
+async fn a_restored_agent_continues_its_conversation_or_lists_them() {
     use crate::agents::Agent;
     let id = "0198f0c4-5e6f-7a8b-9c0d-1e2f3a4b5c6d";
-    let line = |agent, command, conversation| restore::resume_line(agent, command, conversation);
-    let zsh = crate::agents::Notes {
-        shell: "/bin/zsh".into(),
-        ..crate::agents::Notes::default()
+    let (launcher, _root) = agents_of_ana();
+    let usual = |agent: Agent| agent.usual_line_back(&launcher.notes()).unwrap();
+    assert_eq!(usual(Agent::Copilot), "copilot --resume");
+    assert_eq!(usual(Agent::Claude), "claude --resume");
+    let back = async |agent, arguments: &[&str], conversation| {
+        let line = launcher.line_back(agent, front(arguments, conversation));
+        line.await.unwrap().line
     };
-    let zsh = &zsh;
+    let claude = ["claude", "--model", "opus", "--effort", "high"];
     assert_eq!(
-        restore::usual_line("copilot", zsh).unwrap(),
-        "copilot --resume"
-    );
-    assert_eq!(
-        restore::usual_line("claude", zsh).unwrap(),
-        "claude --resume"
-    );
-    assert_eq!(restore::usual_line("vim", zsh), None);
-    let home = Path::new("/home/ana");
-    let restart = |agent, account: &str, arguments: &[&str]| {
-        let arguments = arguments
-            .iter()
-            .map(|argument| (*argument).to_owned())
-            .collect::<Vec<_>>();
-        restore::restart_command(
-            agent,
-            home,
-            &home.join(account),
-            &arguments,
-            &crate::agents::AgentSettings::default(),
-            zsh,
-        )
-    };
-    let claude = restart(
-        Agent::Claude,
-        ".claude",
-        &["claude", "--model", "opus", "--effort", "high"],
-    );
-    assert_eq!(
-        line(Agent::Claude, &claude, Some(id)).unwrap(),
+        back(Agent::Claude, &claude, Some(id)).await,
         format!("claude --model opus --effort high --resume {id}")
     );
-    let codex = restart(
-        Agent::Codex,
-        ".codex",
-        &[
-            "codex",
-            "-m",
-            "gpt-5.6-sol",
-            "-c",
-            "model_reasoning_effort=high",
-        ],
-    );
     assert_eq!(
-        line(Agent::Codex, &codex, None).unwrap(),
+        back(Agent::Claude, &["claude"], Some("$(id)")).await,
+        "claude --resume '$(id)'"
+    );
+    let codex = [
+        "codex",
+        "-m",
+        "gpt-5.6-sol",
+        "-c",
+        "model_reasoning_effort=high",
+    ];
+    assert_eq!(
+        back(Agent::Codex, &codex, None).await,
         "codex -m gpt-5.6-sol -c model_reasoning_effort=high --no-daemon -c \"developer_instructions=$KODOSI_AGENT_CONTEXT\" resume"
     );
 }
 
-#[test]
-fn a_codex_that_comes_back_through_its_server_keeps_the_permissions_of_its_conversation() {
-    use crate::agents::Agent;
+#[tokio::test]
+async fn a_codex_that_comes_back_through_its_server_keeps_the_permissions_of_its_conversation() {
+    use crate::agents::{Agent, AgentSettings, Permissions};
     let id = "019f0000-0000-7000-8000-000000000001";
-    let home = Path::new("/home/ana");
-    let served = crate::agents::Notes {
-        shell: "/bin/zsh".into(),
-        codex_servers: Some("unix:///tmp/kodosi-501-a/codex-".to_owned()),
-        ..crate::agents::Notes::default()
+    let (launcher, _root) = agents_of_ana();
+    launcher.serve_codex("unix:///tmp/kodosi-501-a/codex-".to_owned());
+    let words = [
+        "codex",
+        "-m",
+        "gpt-5.6-sol",
+        "-a",
+        "on-request",
+        "-s",
+        "read-only",
+    ];
+    let mut front = front(&words, Some(id));
+    front.changed = AgentSettings {
+        permissions: Some(Permissions::Auto),
+        ..AgentSettings::default()
     };
-    let command = restore::restart_command(
-        Agent::Codex,
-        home,
-        &home.join(".codex"),
-        &[
-            "codex",
-            "-m",
-            "gpt-5.6-sol",
-            "-a",
-            "on-request",
-            "-s",
-            "read-only",
-        ]
-        .map(str::to_owned),
-        &crate::agents::AgentSettings {
-            permissions: Some(crate::agents::Permissions::Auto),
-            ..crate::agents::AgentSettings::default()
-        },
-        &served,
-    );
     assert_eq!(
-        restore::resume_line(Agent::Codex, &command, Some(id)).unwrap(),
+        launcher.line_back(Agent::Codex, front).await.unwrap().line,
         format!("codex -m gpt-5.6-sol --remote \"$KODOSI_CODEX_SERVER\" resume {id}")
     );
 }

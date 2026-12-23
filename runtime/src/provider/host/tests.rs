@@ -177,15 +177,14 @@ async fn a_conversation_that_may_still_be_open_is_not_resumed() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
-async fn a_process_group_names_the_conversation_that_comes_back_in_its_terminal() {
+#[test]
+fn a_process_group_names_the_conversation_that_comes_back_in_its_terminal() {
     let home = Home::new();
     let root = home.state(Provider::Claude);
     let sessions = root.join("sessions");
     fs::create_dir_all(&sessions).unwrap();
     let own = std::process::id();
     let group = kodosi_pty::process_group(own).unwrap();
-    let shown = || shown_conversation(Agent::Claude, root.clone(), group, None);
     for (name, conversation, pid) in [
         ("other.json", id(1), u32::MAX - 1),
         ("broken.json", "not an id".to_owned(), own),
@@ -194,16 +193,13 @@ async fn a_process_group_names_the_conversation_that_comes_back_in_its_terminal(
         let record = serde_json::json!({"sessionId": conversation, "pid": pid});
         fs::write(sessions.join(name), record.to_string()).unwrap();
     }
-    assert_eq!(shown().await, None);
+    assert_eq!(claude_shown(&root, group), None);
     let record = serde_json::json!({"sessionId": id(2), "pid": own, "kind": "bg"});
     fs::write(sessions.join("shown.json"), record.to_string()).unwrap();
-    assert_eq!(shown().await, Some(id(2)));
+    assert_eq!(claude_shown(&root, group), Some(id(2)));
     // A job in the background goes on there. A second one in the terminal would split the conversation.
-    assert_eq!(
-        claude_background(root.clone(), None, id(2)).await,
-        Some(id(2))
-    );
-    assert_eq!(claude_background(root.clone(), None, id(1)).await, None);
+    assert_eq!(claude_background(&root, None, &id(2)), Some(id(2)));
+    assert_eq!(claude_background(&root, None, &id(1)), None);
 }
 
 #[test]
