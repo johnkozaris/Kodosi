@@ -3,7 +3,7 @@
 use super::{
     ChatQuestion, ChatStep, ChatTool, MOST_OUTPUT, MOST_TARGET, MOST_TEXT, ToolDetail, ToolKind,
     ToolState,
-    state::{ends_of, start_of},
+    cut::{ends_of, start_of},
 };
 use crate::{deeds::step, dosi::DosiAction, text::Text};
 

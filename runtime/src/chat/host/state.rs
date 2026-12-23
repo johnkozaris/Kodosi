@@ -3,6 +3,7 @@
 mod history;
 mod news;
 mod retention;
+mod status;
 
 use std::collections::{HashMap, HashSet};
 
@@ -10,24 +11,17 @@ use super::{
     ChatBody, ChatChild, ChatClip, ChatCommand, ChatFacts, ChatGiven, ChatHelper, ChatItem,
     ChatNote, ChatNow, ChatPeer, ChatPerson, ChatPicture, ChatSetting, ChatSnapshot, ChatSource,
     ChatState, ChatStep, ChatTask, ChatTool, FileChange, MOST_COMMANDS, MOST_MESSAGE, MOST_OUTPUT,
-    MOST_SETTINGS, MOST_TEXT, ToolDetail, ToolKind, ToolState,
+    MOST_SETTINGS, ToolDetail, ToolKind, ToolState,
     asks::Asks,
+    cut::{append, append_output},
     mention::{Message, picture},
     places::Places,
     queue::{Queue, Waiting},
 };
 use news::News;
+pub(super) use status::Doing;
 
 const MOST_SIZES: usize = 1024;
-
-/// What an agent does, as far as its chat shows it.
-#[derive(Default)]
-pub(super) enum Doing {
-    #[default]
-    Away,
-    Rests,
-    Works(Option<ChatNow>),
-}
 
 #[derive(Default)]
 pub(super) struct Chat {
@@ -495,131 +489,6 @@ impl Chat {
             }
         }
     }
-
-    /// Whether a stop is for the turn that runs, and not for one before it.
-    pub(super) fn can_stop(&self, revision: u64) -> bool {
-        matches!(self.state(), ChatState::Working | ChatState::Asking)
-            && (self.turn_since..=self.told.revision).contains(&revision)
-    }
-
-    pub(super) fn does(&mut self, doing: Doing) {
-        if matches!(self.state(), ChatState::Idle | ChatState::Away) {
-            self.turn_since = self.told.revision + 1;
-        }
-        self.doing = doing;
-    }
-
-    fn state(&self) -> ChatState {
-        match self.doing {
-            _ if !self.linked => ChatState::Away,
-            Doing::Away => ChatState::Away,
-            _ if !self.asks.is_empty() => ChatState::Asking,
-            Doing::Works(_) => ChatState::Working,
-            Doing::Rests => ChatState::Idle,
-        }
-    }
-
-    /// What the agent does right now, unless its words show it already.
-    fn now(&self) -> Option<&ChatNow> {
-        let now = match (self.state(), &self.doing) {
-            (ChatState::Idle, _) if self.queue.starts_a_turn() => return Some(&ChatNow::Waiting),
-            (ChatState::Working, Doing::Works(now)) => now.as_ref(),
-            _ => return None,
-        };
-        let now = now.filter(|now| match now {
-            ChatNow::Tool { item } => self.tool(item).is_some_and(|tool| tool.state.is_open()),
-            _ => true,
-        });
-        if matches!(
-            now,
-            Some(ChatNow::Retrying | ChatNow::Waiting | ChatNow::Compacting)
-        ) {
-            return now;
-        }
-        if let Some(ChatItem {
-            id,
-            body: ChatBody::Tool { tool },
-            ..
-        }) = self.items.last()
-            && tool.state.is_open()
-            && tool.state != ToolState::Asking
-            && matches!(&tool.detail, Some(ToolDetail::Plan { text }) if !text.is_empty())
-            && (now.is_none() || matches!(now, Some(ChatNow::Tool { item }) if item == id))
-        {
-            return None;
-        }
-        if matches!(now, Some(ChatNow::Tool { .. })) {
-            return now;
-        }
-        for item in self.items.iter().rev() {
-            match &item.body {
-                ChatBody::Person { .. } | ChatBody::Turn { .. } | ChatBody::Note { .. } => break,
-                ChatBody::Text { live: true, .. }
-                    if matches!(now, None | Some(ChatNow::Writing)) =>
-                {
-                    return None;
-                }
-                ChatBody::Reasoning { text, live: true }
-                    if !text.is_empty() && matches!(now, None | Some(ChatNow::Thinking)) =>
-                {
-                    return None;
-                }
-                _ => {}
-            }
-        }
-        now.or(Some(&ChatNow::Thinking))
-    }
-
-    /// The helpers that work now, and how many commands run in the background.
-    pub(super) fn helpers(&self) -> (Vec<ChatHelper>, u32) {
-        let mut helpers = Vec::<ChatHelper>::new();
-        let mut background = 0;
-        for item in &self.items {
-            let ChatBody::Tool { tool } = &item.body else {
-                continue;
-            };
-            background += u32::from(tool.state.is_open() && tool.in_background());
-            let Some(ToolDetail::Agent {
-                name,
-                steps,
-                doing,
-                said,
-                children,
-            }) = &tool.detail
-            else {
-                continue;
-            };
-            for child in children {
-                let id = format!("child:{}", child.id);
-                if child.state != ToolState::Running || helpers.iter().any(|known| known.id == id) {
-                    continue;
-                }
-                let name = Some(&child.name).filter(|name| !name.is_empty());
-                helpers.push(ChatHelper {
-                    id,
-                    name: name.unwrap_or(&child.id).clone(),
-                    task: child.model.clone(),
-                    steps: 0,
-                    doing: None,
-                    said: child.text.clone(),
-                });
-            }
-            if children.is_empty()
-                && tool.state == ToolState::Running
-                && tool.name != super::codex::DELEGATION
-            {
-                helpers.push(ChatHelper {
-                    id: item.id.clone(),
-                    name: name.clone(),
-                    task: tool.target.clone(),
-                    steps: *steps,
-                    doing: doing.clone(),
-                    said: said.clone(),
-                });
-            }
-        }
-        (helpers, background)
-    }
 }
 
 impl ChatCommand {
@@ -631,73 +500,4 @@ impl ChatCommand {
             .take(MOST_COMMANDS)
             .collect()
     }
-}
-
-pub(super) fn start_of(text: &str, most: usize) -> &str {
-    &text[..text.floor_char_boundary(most)]
-}
-
-pub(super) fn joined<'a>(
-    parts: impl Iterator<Item = &'a str>,
-    separator: &str,
-    most: usize,
-) -> String {
-    let mut result = String::new();
-    for part in parts.filter(|part| !part.is_empty()) {
-        if !result.is_empty() {
-            result.push_str(start_of(separator, most - result.len()));
-        }
-        let room = most - result.len();
-        result.push_str(start_of(part, room));
-        if part.len() >= room {
-            break;
-        }
-    }
-    result
-}
-
-/// Adds what has room, and says what that is.
-fn append<'a>(text: &mut String, more: &'a str) -> &'a str {
-    let more = start_of(more, MOST_TEXT.saturating_sub(text.len()));
-    text.push_str(more);
-    more
-}
-
-const BREAK: &str = "\n…\n";
-
-fn ends(text: &str, budget: usize) -> (&str, &str) {
-    let head = start_of(text, budget * 3 / 5);
-    let tail = text.ceil_char_boundary(text.len() - (budget - head.len()));
-    (head, &text[tail..])
-}
-
-fn append_output(output: &mut String, more: &str) -> Option<ChatClip> {
-    if more.len() > 2 * MOST_OUTPUT {
-        output.push_str(start_of(more, MOST_OUTPUT));
-        output.push_str(&more[more.ceil_char_boundary(more.len() - MOST_OUTPUT)..]);
-    } else {
-        output.push_str(more);
-    }
-    if output.len() <= MOST_OUTPUT {
-        return None;
-    }
-    let (head, tail) = ends(output, MOST_OUTPUT - BREAK.len());
-    let clip = ChatClip {
-        head: news::units(head),
-        tail: news::units(tail),
-        separator: BREAK.to_owned(),
-    };
-    output.replace_range(head.len()..output.len() - tail.len(), BREAK);
-    Some(clip)
-}
-
-pub(super) fn ends_of(text: &str, most: usize) -> String {
-    if text.len() <= most {
-        return text.to_owned();
-    }
-    let Some(budget) = most.checked_sub(BREAK.len()) else {
-        return start_of(text, most).to_owned();
-    };
-    let (head, tail) = ends(text, budget);
-    format!("{head}{BREAK}{tail}")
 }

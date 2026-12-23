@@ -1,0 +1,278 @@
+//! What travels between the host of a session and the people who look at its chat.
+
+use serde::{Deserialize, Serialize};
+
+use super::*;
+
+pub type ChatFrame = Frame<Box<ChatSnapshot>, ChatUpdate>;
+
+/// The delivery pipe reads facts without building another copy of a conversation.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+#[specta(inline)]
+pub enum Frame<Snapshot, Update> {
+    Snapshot(Snapshot),
+    Update(Update),
+    AnswerRejected(String),
+    #[serde(rename_all = "camelCase")]
+    Sent {
+        id: String,
+        destination: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        refusal: Option<crate::text::Text>,
+    },
+    Picture(PicturePart),
+    /// The unsent message that this device keeps for the conversation that the next frame names. It never comes from
+    /// the session's host.
+    Draft {
+        key: String,
+        draft: crate::protocol::ChatDraft,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
+pub struct PicturePart {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub small: bool,
+    pub offset: u64,
+    pub total: u64,
+    pub data: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatSnapshot {
+    pub destination: String,
+    pub revision: u64,
+    pub state: ChatState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub now: Option<ChatNow>,
+    pub facts: ChatFacts,
+    pub items: Vec<ChatItem>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rows: Vec<ChatLine>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub asks: Vec<ChatAsk>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub queued: Vec<ChatQueued>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tasks: Vec<ChatTask>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub helpers: Vec<ChatHelper>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commands: Vec<ChatCommand>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub settings: Vec<ChatSetting>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub peers: Vec<ChatPeer>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatUpdate {
+    pub revision: u64,
+    pub changes: Vec<ChatChange>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outline: Option<ChatOutline>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
+#[serde(tag = "change", rename_all = "camelCase")]
+pub enum ChatChange {
+    Insert {
+        index: u32,
+        items: Vec<ChatItem>,
+    },
+    Item {
+        item: ChatItem,
+    },
+    Text {
+        id: String,
+        text: String,
+    },
+    ToolText {
+        id: String,
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        clip: Option<ChatClip>,
+    },
+    Remove {
+        id: String,
+    },
+    Asks {
+        asks: Vec<ChatAsk>,
+    },
+    Queued {
+        queued: Vec<ChatQueued>,
+    },
+    Tasks {
+        tasks: Vec<ChatTask>,
+    },
+    Helpers {
+        helpers: Vec<ChatHelper>,
+    },
+    Commands {
+        commands: Vec<ChatCommand>,
+    },
+    Settings {
+        settings: Vec<ChatSetting>,
+    },
+    Peers {
+        peers: Vec<ChatPeer>,
+    },
+    Facts {
+        facts: Box<ChatFacts>,
+    },
+    State {
+        state: ChatState,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        now: Option<ChatNow>,
+    },
+    Reset {
+        destination: String,
+    },
+}
+
+/// Replace the row suffix starting at `from` after applying this revision's item changes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ChatOutline {
+    pub from: u32,
+    pub rows: Vec<ChatLine>,
+}
+
+/// Positions refer to items in the same revision. The first item supplies the stable row ID.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ChatLine {
+    pub item: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rest: Vec<ChatSpan>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub live: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work: Option<ChatTrail>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<ChatEnd>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ChatSpan {
+    pub start: u32,
+    pub end: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ChatEnd {
+    pub how: TurnEnd,
+    pub ms: u64,
+    pub separate: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ChatTrail {
+    pub steps: u32,
+    pub decisions: u32,
+    pub helpers: u32,
+    pub failed: u32,
+    pub asking: bool,
+    pub ms: u64,
+    /// Half-open ranges in this trail, not in the whole conversation.
+    pub batches: Vec<ChatSpan>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ChatClip {
+    pub head: u32,
+    pub tail: u32,
+    pub separator: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(tag = "do", rename_all = "camelCase", deny_unknown_fields)]
+pub enum ChatRequest {
+    Send {
+        destination: String,
+        id: String,
+        text: String,
+        #[serde(rename = "promptFor", default, skip_serializing_if = "Option::is_none")]
+        prompt_for: Option<crate::agents::Agent>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        literal: bool,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pictures: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        files: Vec<ChatSentFile>,
+    },
+    HandOff {
+        destination: String,
+        terminal: String,
+    },
+    Unqueue {
+        id: String,
+    },
+    Answer {
+        ask: String,
+        answer: ChatAnswer,
+    },
+    Stop {
+        destination: String,
+        revision: u64,
+    },
+    Settings {
+        destination: String,
+    },
+    Set {
+        destination: String,
+        key: String,
+        value: String,
+    },
+    Picture {
+        name: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        small: bool,
+        #[serde(default)]
+        offset: u64,
+    },
+}
+
+impl ChatRequest {
+    pub(crate) fn message_frame(
+        destination: String,
+        id: String,
+        text: String,
+        prompt_for: Option<crate::agents::Agent>,
+        literal: bool,
+        attached: &crate::terminal::Attached,
+    ) -> Vec<u8> {
+        use base64::Engine as _;
+        let base64 = |bytes: &[u8]| crate::canvas::BASE64.encode(bytes);
+        let message = Self::Send {
+            destination,
+            id,
+            text,
+            prompt_for,
+            literal,
+            pictures: attached
+                .pictures
+                .iter()
+                .map(|picture| base64(&picture.bytes))
+                .collect(),
+            files: attached
+                .files
+                .iter()
+                .map(|file| ChatSentFile {
+                    name: file.name.clone(),
+                    data: base64(&file.bytes),
+                })
+                .collect(),
+        };
+        serde_json::to_vec(&message).unwrap_or_default()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ChatSentFile {
+    pub name: String,
+    pub data: String,
+}
