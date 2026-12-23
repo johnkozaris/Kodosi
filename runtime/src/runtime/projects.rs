@@ -1,0 +1,176 @@
+//! What is new for this person in their projects.
+
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap},
+    path::Path,
+};
+
+use tokio::time::Instant;
+use uuid::Uuid;
+
+use super::{Runtime, saver::Saver, unread::UnreadMarks};
+use crate::{
+    EventBody,
+    network::Marked,
+    projects::Snapshot,
+    protocol::{ProjectEntry, ProjectNews},
+};
+
+/// How far each account has seen its projects, by the position of a message.
+pub(super) struct Seen {
+    accounts: BTreeMap<String, BTreeMap<String, u64>>,
+    saver: Saver,
+}
+
+impl Seen {
+    fn load(data_root: &Path) -> Self {
+        let (accounts, saver) = Saver::load(
+            data_root.join("network").join("room-seen.json"),
+            "which project messages were seen",
+        );
+        Self { accounts, saver }
+    }
+
+    fn of(&self, user: &str, project: &str) -> Option<u64> {
+        self.accounts.get(user)?.get(project).copied()
+    }
+
+    fn raise(&mut self, user: &str, project: &str, position: u64) {
+        if self.of(user, project).is_none_or(|seen| seen < position) {
+            let seen = self.accounts.entry(user.to_owned()).or_default();
+            seen.insert(project.to_owned(), position);
+            self.saver.save_json(&self.accounts);
+        }
+    }
+
+    pub(super) async fn saved(&self) {
+        self.saver.saved().await;
+    }
+}
+
+pub(super) struct Projects {
+    pub(super) seen: Seen,
+    /// The projects that the person marked as unread.
+    pub(super) marks: UnreadMarks,
+    /// Where the messages of others stand that the person did not see.
+    news: HashMap<String, BTreeSet<u64>>,
+}
+
+impl Projects {
+    pub(super) fn load(data_root: &Path) -> Self {
+        Self {
+            seen: Seen::load(data_root),
+            marks: UnreadMarks::default(),
+            news: HashMap::new(),
+        }
+    }
+
+    pub(super) fn forget_account(&mut self) {
+        self.marks = UnreadMarks::default();
+        self.news.clear();
+    }
+
+    /// Writes what is new into the entry of a project. Says whether that changed.
+    pub(super) fn note(&self, project: &mut ProjectEntry) -> bool {
+        let news = self.news.get(&project.id).map_or(0, BTreeSet::len);
+        let new_messages = u32::try_from(news).unwrap_or(u32::MAX);
+        let unread = news > 0 || self.marks.contains(&project.id);
+        let before = (project.unread, project.new_messages);
+        (project.unread, project.new_messages) = (unread, new_messages);
+        before != (unread, new_messages)
+    }
+
+    fn hear(&mut self, user: &str, content: &Snapshot) {
+        let id = &content.project_id;
+        let news = self.news.entry(id.clone()).or_default();
+        let changed = content.messages.iter().chain(&content.replacements);
+        for message in changed.filter(|message| !message.is_by(user)) {
+            if message.deleted {
+                news.remove(&message.position);
+            } else {
+                news.insert(message.position);
+            }
+        }
+        let seen = self.seen.of(user, id);
+        // What was there before the person came is not new.
+        let history = seen.or_else(|| news.last().copied()).unwrap_or_default();
+        let seen = history.max(content.cleared_position);
+        self.seen.raise(user, id, seen);
+        news.retain(|position| *position > seen);
+    }
+
+    /// The person saw all of the project.
+    fn see(&mut self, user: &str, project: &str) {
+        let news = self.news.remove(project).unwrap_or_default();
+        if let Some(newest) = news.last() {
+            self.seen.raise(user, project, *newest);
+        }
+    }
+}
+
+impl Runtime {
+    pub(super) fn take_project_marks(
+        &mut self,
+        projects: &[ProjectEntry],
+        truncated: bool,
+        mut marked: BTreeSet<String>,
+    ) {
+        let present = projects.iter().map(|project| project.id.clone()).collect();
+        if truncated {
+            self.projects.marks.keep_unlisted(&present, &mut marked);
+        } else {
+            self.projects.news.retain(|id, _| present.contains(id));
+            self.here.projects_listed(&present);
+        }
+        let looked = self.looked_projects();
+        self.projects.marks.listed(marked, &looked);
+    }
+
+    /// Tells the apps what is new in the projects, as far as that changed.
+    pub(super) fn tell_project_news(&mut self) {
+        let mut news = Vec::new();
+        for project in self.lists.projects_mut() {
+            if self.projects.note(project) {
+                news.push(ProjectNews {
+                    id: project.id.clone(),
+                    unread: project.unread,
+                    new_messages: project.new_messages,
+                });
+            }
+        }
+        if !news.is_empty() {
+            self.emit(EventBody::ProjectsNews { news });
+        }
+    }
+
+    pub(super) fn content_changed(&mut self, content: &Snapshot) {
+        let Some(user) = self.scope.user.as_deref() else {
+            return;
+        };
+        self.projects.hear(user, content);
+        if self.looked_projects().contains(&content.project_id) {
+            self.projects.see(user, &content.project_id);
+        }
+        self.tell_project_news();
+    }
+
+    pub(super) fn see_project(&mut self, project: &str) {
+        if let Some(user) = self.scope.user.as_deref() {
+            self.projects.see(user, project);
+            self.tell_project_news();
+        }
+    }
+
+    /// While the person has the end of a conversation before them, nothing in it is new.
+    pub(super) fn see_projects(&mut self, now: Instant) {
+        let looked = self.looked_projects();
+        for id in &looked {
+            self.see_project(id);
+        }
+        for id in self.projects.marks.look(&looked, now) {
+            if let Ok(id) = Uuid::parse_str(&id) {
+                self.take_back_mark(Marked::Project(id));
+            }
+        }
+    }
+}

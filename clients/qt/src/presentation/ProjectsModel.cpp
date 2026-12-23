@@ -27,13 +27,13 @@ QString ProjectsModel::kindOf(const QJsonObject& fields)
 
 ProjectsModel::ProjectsModel(
     CommandSink& commands, SessionCatalogModel& sessions, DesktopStateModel& desktop, AccountModel& account)
-    : isFront([] { return QGuiApplication::applicationState() == Qt::ApplicationActive; })
-    , m_commands(commands)
+    : m_commands(commands)
     , m_sessions(sessions)
     , m_desktop(desktop)
     , m_account(account)
 {
     commands.hear("projects.snapshot"_L1, this, [this](const QJsonObject& event) { applyCatalog(event); });
+    commands.hear("projects.news"_L1, this, [this](const QJsonObject& event) { applyNews(event["news"_L1].toArray()); });
     commands.hear("project.snapshot"_L1, this,
         [this](const QJsonObject& event) { applyContent(event["content"_L1].toObject().toVariantMap(), false); });
     commands.hear("project.show"_L1, this, [this](const QJsonObject& event) {
@@ -44,8 +44,7 @@ ProjectsModel::ProjectsModel(
     });
     connect(&sessions, &SessionCatalogModel::forgotten, this, &ProjectsModel::refreshSessions);
     connect(&sessions, &SessionCatalogModel::received, this, &ProjectsModel::refreshSessions);
-    connect(&desktop, &DesktopStateModel::activeViewChanged, this, &ProjectsModel::readWatched, Qt::QueuedConnection);
-    connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, &ProjectsModel::readWatched);
+    connect(&desktop, &DesktopStateModel::activeViewChanged, this, &ProjectsModel::followReading, Qt::QueuedConnection);
 }
 
 bool ProjectsModel::validName(const QString& name)
@@ -103,6 +102,24 @@ void ProjectsModel::applyCatalog(const QJsonObject& event)
         open(truncated || present.contains(m_selectedId) ? m_selectedId : QString {});
 }
 
+void ProjectsModel::applyNews(const QJsonArray& news)
+{
+    for (const auto& value : news) {
+        const auto change = value.toObject().toVariantMap();
+        const auto project = std::ranges::find(m_projects, idOf(change), idOf);
+        if (project == m_projects.end())
+            continue;
+        auto entry = project->toMap();
+        entry.insert(change);
+        *project = entry;
+        if (idOf(entry) == m_selectedId) {
+            m_selected = entry;
+            emit selectionChanged();
+        }
+    }
+    emit catalogChanged();
+}
+
 void ProjectsModel::clearSelection()
 {
     m_selected.clear();
@@ -139,7 +156,7 @@ void ProjectsModel::open(const QString& id)
     if (changed)
         emit contentChanged();
     emit selectionChanged();
-    readWatched();
+    followReading();
     m_commands.forget(this, [&id](const QString& type, const QJsonObject& fields) {
         return type == "project.open"_L1 || (kindOf(fields) == "issues"_L1 && fields["projectId"_L1] != id);
     });
@@ -254,8 +271,6 @@ void ProjectsModel::declineInvitation(const QString& id)
 
 void ProjectsModel::markUnread(const QString& projectId, bool unread)
 {
-    if (!unread && m_presentations[projectId].remove(u"unread"_s) > 0 && projectId == m_selectedId)
-        emit presentationChanged();
     m_commands.perform("project.unread"_L1, { { u"projectId"_s, projectId }, { u"unread"_s, unread } });
 }
 
@@ -311,7 +326,6 @@ void ProjectsModel::reset()
     m_presentations.clear();
     for (auto* words : std::exchange(m_unsent, {}))
         words->deleteLater();
-    m_reading.clear();
     clearSelection();
     refreshMessages();
     if (onScreen())
@@ -320,5 +334,6 @@ void ProjectsModel::reset()
     emit presentationChanged();
     emit catalogChanged();
     emit selectionChanged();
+    followReading();
 }
 }

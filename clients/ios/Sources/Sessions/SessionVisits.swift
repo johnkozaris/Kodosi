@@ -13,7 +13,7 @@ final class SessionVisits {
 
     private var watching: (id: String, surface: UUID?)? {
         didSet {
-            if watching?.id != oldValue?.id { reportVisible() }
+            if watching?.id != oldValue?.id { changed() }
         }
     }
 
@@ -22,11 +22,12 @@ final class SessionVisits {
     /// The person has the conversation with Dosi before them.
     var showsDosi = false {
         didSet {
-            if showsDosi != oldValue { reportVisible() }
+            if showsDosi != oldValue { changed() }
         }
     }
 
     @ObservationIgnored let sessions: SessionStore
+    @ObservationIgnored var changed: () -> Void = {}
     @ObservationIgnored private var left: (id: String, closing: Task<Void, Never>)?
     @ObservationIgnored private var shown: [String: Set<UUID>] = [:]
     @ObservationIgnored private var memoryWarning: any NSObjectProtocol?
@@ -54,13 +55,6 @@ final class SessionVisits {
         left = nil
         shown.removeAll()
         watching = nil
-    }
-
-    func reportVisible() {
-        let visible = watchingSessionId.map { [JSONValue.string($0)] } ?? []
-        sessions.commands.perform("session.visible", [
-            "sessionIds": .array(visible), "dosi": .bool(showsDosi), "watching": .bool(showsDosi || !visible.isEmpty), "onScreen": true,
-        ])
     }
 
     func watch(_ sessionId: String, _ visible: Bool, on surface: UUID? = nil) {

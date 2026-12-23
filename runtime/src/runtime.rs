@@ -52,7 +52,7 @@ mod order;
 #[cfg(feature = "phone")]
 mod phone;
 mod pipes;
-mod project_seen;
+mod projects;
 mod remotes;
 pub(crate) mod saver;
 mod session_change;
@@ -123,7 +123,7 @@ struct Runtime {
     sign_in: sign_in::SignIn,
     online: bool,
     wakes: wake::Wakes,
-    projects: project_seen::Projects,
+    projects: projects::Projects,
     notes: crate::notes::Notebook,
     speech: speech::Speech,
     dosi: here::Dosi,
@@ -235,7 +235,7 @@ impl Runtime {
             sign_in: sign_in::SignIn::default(),
             online: true,
             wakes: wake::Wakes::load(root),
-            projects: project_seen::Projects::load(root),
+            projects: projects::Projects::load(root),
             notes: crate::notes::Notebook::load(root, cfg!(feature = "host")),
             speech: speech::Speech::default(),
             dosi: parts.dosi,
@@ -359,7 +359,7 @@ impl Runtime {
             offline,
             attention,
             self.unread.due(&watched),
-            self.projects.due(),
+            self.projects.marks.due(&self.looked_projects()),
             self.pipes.due(),
             self.catalog.due(),
             self.faces.due(),

@@ -119,11 +119,11 @@ fun DosiScreen(
     var visible by remember { mutableStateOf(false) }
     LifecycleResumeEffect(Unit) {
         visible = true
-        onPauseOrDispose { visible = false }
-    }
-    DisposableEffect(visible) {
-        model.sessions.showsDosi = visible
-        onDispose { model.sessions.showsDosi = false }
+        model.screen.dosi = true
+        onPauseOrDispose {
+            visible = false
+            model.screen.dosi = false
+        }
     }
     val talking = talk.phase != DosiTalk.Phase.OFF
     val canTalk = talk.available && state.talkComputer(account) != null
@@ -207,7 +207,10 @@ fun DosiScreen(
             }
         }
         if (!finding && !compactIme()) {
-            LatestKey(following, scroll, end, Modifier.align(Alignment.CenterHorizontally))
+            LatestKey({ following.behind }, Modifier.align(Alignment.CenterHorizontally)) {
+                following.on = true
+                scroll.animateScrollToItem(end)
+            }
         }
         if (shown != null) WindowControls(model, shown, microphoneBusy = talking)
         val reachable = computer != null && account.online && computer.device in account.onlineHosts &&

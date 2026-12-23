@@ -183,7 +183,10 @@ internal fun ChatThread(
             }
         }
         if (!finding && !compact) {
-            LatestKey(following, list, end, Modifier.align(Alignment.CenterHorizontally))
+            LatestKey({ following.behind }, Modifier.align(Alignment.CenterHorizontally)) {
+                following.on = true
+                list.animateScrollToItem(end)
+            }
         }
     }
 }

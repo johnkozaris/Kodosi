@@ -20,7 +20,7 @@ RowLayout {
     readonly property var tasks: content.tasks || []
     readonly property int doneTasks: tasks.filter(task => task.closed).length
     readonly property var fresh: presentation.fresh || []
-    readonly property int unread: presentation.unread || 0
+    readonly property int unread: Models.Projects.selectedProject.newMessages || 0
     readonly property bool conversation: presentation.conversation !== false
     readonly property bool owner: project.ownerUserId === Models.Account.userId
     property bool renaming: false

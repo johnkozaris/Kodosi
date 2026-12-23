@@ -71,7 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         configureMainWindow()
         Task { [dependencies] in
             for await _ in NotificationCenter.default.notifications(named: NSWindow.didChangeOcclusionStateNotification) {
-                dependencies.reportVisible()
+                dependencies.reportScreen()
                 dependencies.followCanvas()
                 dependencies.viewDosiCanvas()
                 dependencies.followDosiCanvas()
@@ -142,13 +142,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     func applicationDidBecomeActive(_: Notification) {
         dependencies.lookAgain()
         dependencies.presence.update()
-        dependencies.reportVisible()
-        dependencies.projects.markShownRead()
+        dependencies.reportScreen()
     }
 
     func applicationDidResignActive(_: Notification) {
         dependencies.presence.update()
-        dependencies.reportVisible()
+        dependencies.reportScreen()
     }
 
     func applicationShouldTerminate(_ application: NSApplication) -> NSApplication.TerminateReply {

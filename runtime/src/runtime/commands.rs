@@ -50,9 +50,10 @@ impl Runtime {
                 self.result(command);
                 Ok(())
             }
-            Command::Visible {
+            Command::Shows {
                 session_ids,
                 dosi,
+                project_id,
                 watching,
                 on_screen,
                 ..
@@ -63,6 +64,7 @@ impl Runtime {
                         lifetime: client.lifetime.clone(),
                         ids: session_ids.iter().cloned().collect(),
                         dosi: *dosi,
+                        project: project_id.clone(),
                         watching: *watching,
                         on_screen: *on_screen,
                     },
@@ -214,24 +216,14 @@ impl Runtime {
             }
             command if command.is_dosi() => self.dosi_command(command)?,
             command if command.is_talk() => self.talk_command(command)?,
-            Command::SeeProject {
-                project_id,
-                position,
-                looking,
-                ..
-            } => {
-                self.see_project(project_id, *position, *looking)?;
-                self.result(command);
-            }
             Command::MarkProject {
                 project_id, unread, ..
             } => {
                 if *unread {
-                    self.projects.looked.remove(project_id);
-                    self.projects.unread.marking(project_id, false);
+                    let looked = self.looked_projects().contains(project_id);
+                    self.projects.marks.marking(project_id, looked);
                 } else {
-                    let latest = self.projects.latest.get(project_id).copied();
-                    self.raise_seen(project_id, latest.unwrap_or_default())?;
+                    self.see_project(project_id);
                 }
                 self.job_capacity()?;
                 self.network_command(command.clone());
@@ -275,7 +267,7 @@ impl Runtime {
             Command::ShowChanges { .. } => self.show_changes(command)?,
             Command::OpenRemote { .. }
             | Command::DisconnectRemote { .. }
-            | Command::Visible { .. }
+            | Command::Shows { .. }
             | Command::Presence { .. }
             | Command::Resync { .. } => {
                 return Err(Error::Invalid(

@@ -6,7 +6,6 @@ import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.RuntimeEvent
 import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.runtime.UuidV7
-import com.kodosi.mobile.runtime.clippedUtf8
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.runtime.value
 import java.time.Instant
@@ -21,7 +20,6 @@ import kotlinx.serialization.json.JsonObject
 class ProjectStore(private val commands: CommandSink, private val scope: CoroutineScope) {
     // A reply belongs to the membership that requested it, even if the person later rejoins.
     private class Membership {
-        var seen = 0L
         var pendingDeletes: MutableMap<String, ProjectMessage>? = null
     }
 
@@ -30,7 +28,6 @@ class ProjectStore(private val commands: CommandSink, private val scope: Corouti
     private val drafts = mutableMapOf<String, ProjectDraft>()
     private val memberships = mutableMapOf<String, Membership>()
     private var userId: String? = null
-    private var reading: String? = null
 
     fun reset(userId: String?) {
         this.userId = userId
@@ -38,7 +35,6 @@ class ProjectStore(private val commands: CommandSink, private val scope: Corouti
         drafts.values.forEach { it.unsent.close() }
         drafts.clear()
         memberships.clear()
-        reading = null
     }
 
     fun project(id: String): Project? =
@@ -62,6 +58,18 @@ class ProjectStore(private val commands: CommandSink, private val scope: Corouti
                         listsRead = it.listsRead + 1,
                         projectsTruncated = truncated,
                         invitationsTruncated = event.bool("invitationsTruncated") == true
+                    )
+                }
+            }
+
+            "projects.news" -> {
+                val news = event.value<List<ProjectNews>>("news").associateBy { it.id }
+                state.update { known ->
+                    known.copy(
+                        projects = known.projects.map { project ->
+                            news[project.id]?.let { project.copy(unread = it.unread, newMessages = it.newMessages) }
+                                ?: project
+                        }
                     )
                 }
             }
@@ -126,31 +134,6 @@ class ProjectStore(private val commands: CommandSink, private val scope: Corouti
         val page = reply.value<ProjectSnapshot>("content")
         if (page.projectId != id) return
         state.update { it.withContent(page.copy(replacements = page.replacements + deletes.values)) }
-    }
-
-    fun startReading(id: String) {
-        reading = id
-        see(id, looking = true)
-    }
-
-    fun keepReading(id: String) {
-        if (reading == id) see(id, looking = false)
-    }
-
-    fun stopReading(id: String) {
-        if (reading == id) reading = null
-    }
-
-    private fun see(id: String, looking: Boolean) {
-        val membership = memberships[id] ?: return
-        val position = state.value.snapshots[id]?.messages?.lastOrNull()?.position ?: 0
-        val sent = membership.seen
-        val unreadLook = looking && state.value.projects.any { it.id == id && it.unread }
-        if (position <= sent && !unreadLook) return
-        val read = maxOf(position, sent)
-        commands.perform("project.seen", fields("projectId" to id, "position" to read, "looking" to looking)) {
-            membership.seen = read
-        }
     }
 
     fun markUnread(id: String, unread: Boolean) {
@@ -220,9 +203,7 @@ class ProjectStore(private val commands: CommandSink, private val scope: Corouti
     }
 
     suspend fun createTask(id: String, message: ProjectMessage) {
-        val line = message.text.trim().lineSequence().first()
-        val title = line.take(120).trimEnd { it.isHighSurrogate() }.clippedUtf8(256)
-        createTask(id, title, message.text, emptySet())
+        act(id, fields("type" to "taskFromMessage", "position" to message.position))
     }
 
     suspend fun createTask(id: String, title: String, description: String, repositories: Set<String>) {

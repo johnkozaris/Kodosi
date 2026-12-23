@@ -34,7 +34,7 @@ class ProjectsModel final : public QObject {
     Q_PROPERTY(QVariantList messages READ messages NOTIFY messagesChanged FINAL)
     /// The message that the person writes in the project that is open.
     Q_PROPERTY(kodosi::UnsentWords* message READ message NOTIFY selectionChanged FINAL)
-    /// What the person left in each project: their drafts, their place and what they have not seen.
+    /// What the person left in each project: their drafts, their place and the tabs with something new.
     Q_PROPERTY(QVariantMap presentation READ presentation NOTIFY presentationChanged FINAL)
     Q_PROPERTY(QVariantMap issuesByRepository MEMBER m_issuesByRepository NOTIFY issuesChanged FINAL)
     Q_PROPERTY(QVariantMap repositoryChoices READ repositoryChoices NOTIFY repositoryChoicesChanged FINAL)
@@ -47,6 +47,8 @@ public:
     [[nodiscard]] QVariantList projects() const { return m_projects; }
     [[nodiscard]] QStringList unreadProjects() const;
     [[nodiscard]] QString selectedProjectId() const { return m_selectedId; }
+    /// The project whose conversation shows down to its end.
+    [[nodiscard]] QString readingId() const { return m_reading; }
     [[nodiscard]] QStringList sessionIds() const { return m_sessionIds; }
     [[nodiscard]] QVariantMap content() const { return m_memberships.value(m_selectedId).content; }
     [[nodiscard]] QVariantList messages() const { return m_messages; }
@@ -80,9 +82,8 @@ public:
     Q_INVOKABLE void listRepositories();
     void reset();
 
-    std::function<bool()> isFront;
-
 signals:
+    void readingChanged();
     void busyChanged();
     void asked();
     void contentChanged();
@@ -97,7 +98,6 @@ signals:
 private:
     struct Membership {
         QVariantMap content;
-        quint64 seen = 0;
         /// The older page that is on its way, and the messages before it that changed meanwhile.
         struct Earlier {
             quint64 before = 0;
@@ -139,16 +139,14 @@ private:
     void read(quint64 before);
     void loadIssues(const QString& repository);
     void applyCatalog(const QJsonObject& event);
+    void applyNews(const QJsonArray& news);
     void applyContent(const QVariantMap& content, bool earlier);
-    void countUnread(QVariantMap& view, const QVariantMap& previous, const QVariantMap& content) const;
     void retire(const QString& id);
     void clearSelection();
     void refreshSessions();
     void refreshMessages();
     [[nodiscard]] bool onScreen() const;
-    [[nodiscard]] bool watching(const QString& projectId) const;
-    void readWatched();
-    void see(const QString& projectId, bool startedReading);
+    void followReading();
     void seeSection();
 };
 }

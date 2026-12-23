@@ -44,6 +44,14 @@
       "app.network": {"requestId":"string"},
       "app.presence": {"requestId":"string","state":"Presence"},
       "app.resync": {"requestId":"string"},
+      "app.shows": {
+        "dosi": "boolean",
+        "onScreen": "boolean",
+        "projectId?": "string | null",
+        "requestId": "string",
+        "sessionIds": "[string]",
+        "watching": "boolean"
+      },
       "auth.deleteAccount": {"requestId":"string"},
       "auth.deleteAccount.cancel": {"requestId":"string"},
       "auth.login.cancel": {"requestId":"string"},
@@ -181,7 +189,6 @@
       "project.open": {"projectId":"string","requestId":"string"},
       "project.removeMember": {"projectId":"string","requestId":"string","userId":"string"},
       "project.rename": {"name":"string","projectId":"string","requestId":"string"},
-      "project.seen": {"looking":"boolean","position":"u64","projectId":"string","requestId":"string"},
       "project.show": {"projectId":"string","requestId":"string"},
       "project.unread": {"projectId":"string","requestId":"string","unread":"boolean"},
       "provider.discoverConversations": {
@@ -321,7 +328,6 @@
       "session.show": {"requestId":"string","sessionId":"string"},
       "session.suggestBranch": {"requestId":"string"},
       "session.unread": {"requestId":"string","sessionId":"string","unread":"boolean"},
-      "session.visible": {"dosi":"boolean","onScreen":"boolean","requestId":"string","sessionIds":"[string]","watching":"boolean"},
       "sharing.answer": {"allow":"boolean","approvalId":"string","requestId":"string"},
       "speech.feed": {"feed":"Feed","requestId":"string","stream":"string"},
       "speech.open": {"requestId":"string","revision":"u64","source":"Source","stream":"string"},
@@ -446,6 +452,7 @@
       "power.state": {"computers":"[ComputerPower]","keepAwake?":"KeepAwake | null"},
       "project.show": {"projectId":"string"},
       "project.snapshot": {"content":"Snapshot"},
+      "projects.news": {"news":"[ProjectNews]"},
       "projects.snapshot": {
         "invitations": "[ProjectInvitationEntry]",
         "invitationsTruncated": "boolean",
@@ -490,7 +497,7 @@
   "everyCommand": {"accountEpoch":"u64","accountUserId":"string | null","computer?":"string | null"},
   "everyEvent": {"accountEpoch":"u64","accountUserId":"string | null"},
   "ffiAbiVersion": 19,
-  "protocolVersion": 165,
+  "protocolVersion": 166,
   "terminal": {"rawInputMaxBytes":1048576},
   "types": {
     "AccountDeletion": {"page?":"string | null"},
@@ -533,6 +540,7 @@
         "issues": {"repositoryId":"string"},
         "post": {"agent?":"string | null","terminalId?":"string | null","text":"string"},
         "read": {"before?":"u64 | null"},
+        "taskFromMessage": {"position":"u64"},
         "updateTask": {"change":"TaskChange","note?":"string | null","taskId":"string","terminalId?":"string | null"}
       }
     },
@@ -1226,7 +1234,7 @@
       "state": "ProgramState",
       "title?": "string | null"
     },
-    "ProjectEntry": {"id":"string","name":"string","ownerUserId":"string","unread":"boolean"},
+    "ProjectEntry": {"id":"string","name":"string","newMessages":"u32","ownerUserId":"string","unread":"boolean"},
     "ProjectInvitationEntry": {
       "createdAt": "string",
       "id": "string",
@@ -1236,6 +1244,7 @@
       "projectName": "string"
     },
     "ProjectMemberEntry": {"displayName":"string","friendOnlyTerminals":"u32","handle":"string","isOwner":"boolean","userId":"string"},
+    "ProjectNews": {"id":"string","newMessages":"u32","unread":"boolean"},
     "Provider": "'claude' | 'copilot'",
     "ProviderInfo": {"executable":"string | null","files":"[ConfigFile]","message":"string | null","provider":"Provider"},
     "PushEnvironment": "'development' | 'production'",

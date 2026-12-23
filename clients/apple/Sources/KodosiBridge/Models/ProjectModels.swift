@@ -38,11 +38,6 @@ extension ProjectSnapshot {
         }
         self.tasks = tasks.values.sorted { $0.id < $1.id }
     }
-
-    func newMessages(after previous: ProjectSnapshot, userId: String?) -> Int {
-        let latest = max(previous.messages.last?.position ?? 0, clearedPosition)
-        return messages.count { $0.position > latest && !$0.deleted && !$0.isWritten(by: userId) }
-    }
 }
 
 public struct ProjectMessage: Decodable, Identifiable {

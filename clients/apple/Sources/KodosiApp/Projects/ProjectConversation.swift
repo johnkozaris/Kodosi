@@ -58,6 +58,7 @@ public struct ProjectConversation: View {
         @Bindable var state = state
         let messages = state.displayedMessages(snapshot.messages)
         let pending = state.pendingPost?.id
+        let new = app.projects.newMessages(in: projectId)
         return SteadyScrollView {
             if messages.isEmpty {
                 ProjectWelcome(name: app.projects.project(projectId)?.name ?? "", key: projectId, steps: steps)
@@ -104,7 +105,7 @@ public struct ProjectConversation: View {
         .overlay(alignment: .bottom) {
             ZStack {
                 if !state.followsLatest, !messages.isEmpty {
-                    LatestKey(unread: state.unread) {
+                    LatestKey(unread: new) {
                         restoringEarlier = false
                         state.followsLatest = true
                         withAnimation(theme.motion.soft) { position.scrollTo(edge: .bottom) }
@@ -113,7 +114,7 @@ public struct ProjectConversation: View {
                 }
             }
             .animation(theme.motion.spring, value: state.followsLatest)
-            .animation(theme.motion.snappy, value: state.unread)
+            .animation(theme.motion.snappy, value: new)
         }
     }
 

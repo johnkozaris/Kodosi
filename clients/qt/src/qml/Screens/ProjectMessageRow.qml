@@ -193,7 +193,7 @@ Column {
                         glyph: "tasks"
                         Accessible.name: qsTr("Make this a task")
                         enabled: !Models.Projects.busy
-                        onClicked: Models.Projects.act({ type: "createTask", title: root.modelData.text.split("\n")[0].slice(0, 120), description: root.modelData.text, repositoryIds: [] })
+                        onClicked: Models.Projects.act({ type: "taskFromMessage", position: root.modelData.position })
                     }
                     KIconButton {
                         id: authorMore

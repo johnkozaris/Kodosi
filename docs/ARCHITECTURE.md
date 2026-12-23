@@ -142,6 +142,10 @@ is complete once the server named all sessions on the connection that this devic
 for a list by itself: with each new connection the runtime reads the sessions, friends, devices and
 projects anew, after that the server tells every change, and an app that starts gets the last of each.
 
+An app says what it has on its screen: the sessions, the conversation with Dosi, the project whose chat
+shows down to its end, and whether the person has the app before them. From that the runtime alone knows
+what the person has seen, so an app keeps no marks and no counts of its own.
+
 The host saves its list of sessions as it changes and their screens when it stops, so after a restart
 sessions come back with their screens and the commands that resume their agents. After a crash they
 come back with empty screens. An agent that an update interrupted continues by itself; after any

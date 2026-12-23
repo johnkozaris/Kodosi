@@ -78,6 +78,7 @@ private:
     struct Visible {
         QStringList sessionIds;
         bool dosi = false;
+        QString project;
         bool watching = false;
         bool onScreen = false;
         bool operator==(const Visible&) const = default;
@@ -96,7 +97,7 @@ private:
     void forgetAccount();
     /// Brings the sessions back that ran when this computer stopped.
     void restoreSessions();
-    void reportVisible();
+    void reportScreen();
     void reportLook();
     [[nodiscard]] bool shownInProject(const QString& sessionId) const;
     void followCanvas();

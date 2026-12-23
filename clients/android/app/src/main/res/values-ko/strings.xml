@@ -635,6 +635,9 @@
     <string name="chat_retrying">다시 시도 중</string>
     <string name="chat_compacting">대화 압축 중</string>
     <string name="chat_latest">최신</string>
+    <plurals name="new_count">
+        <item quantity="other">새 메시지 %1$d개</item>
+    </plurals>
     <string name="chat_context_used">컨텍스트: %1$d%% 사용</string>
     <string name="chat_show_tasks">작업 보기</string>
     <string name="chat_hide_tasks">작업 숨기기</string>

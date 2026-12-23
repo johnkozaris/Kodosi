@@ -114,11 +114,8 @@ struct RootView: View {
         }
         .onChange(of: model.lock.locked) { _, locked in
             model.resolveShares()
-            if locked {
-                model.reviewingShares = false
-            } else {
-                model.projects.markShownRead()
-            }
+            model.reportScreen()
+            if locked { model.reviewingShares = false }
         }
         .onChange(of: model.push.shareReminders) { model.resolveShares() }
         .onChange(of: model.push.openedShare, initial: true) { _, opened in

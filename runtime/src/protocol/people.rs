@@ -175,8 +175,21 @@ pub struct ProjectEntry {
     pub id: String,
     pub name: String,
     pub owner_user_id: String,
+    /// There is something new, or the person marked it as unread.
     #[serde(default)]
     pub unread: bool,
+    /// How many messages of others the person did not see.
+    #[serde(default)]
+    pub new_messages: u32,
+}
+
+/// What is new in a project now.
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ProjectNews {
+    pub id: String,
+    pub unread: bool,
+    pub new_messages: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]

@@ -172,7 +172,7 @@ struct ProjectScreen: View {
             switch section {
             case .conversation:
                 DockItem(id: section.rawValue, title: String(localized: "Chat"), symbol: .chats,
-                         count: state.unread)
+                         count: projects.newMessages(in: projectId))
             case .tasks:
                 DockItem.projectTasks(id: section.rawValue, tasks: projects.snapshots[projectId]?.tasks ?? [], fresh: state.fresh.contains(.tasks))
             case .sessions:

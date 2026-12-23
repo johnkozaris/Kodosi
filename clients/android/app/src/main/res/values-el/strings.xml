@@ -649,6 +649,10 @@
     <string name="chat_retrying">προσπαθεί ξανά</string>
     <string name="chat_compacting">συμπτύσσει τη συνομιλία</string>
     <string name="chat_latest">Πιο πρόσφατα</string>
+    <plurals name="new_count">
+        <item quantity="one">%1$d νέο</item>
+        <item quantity="other">%1$d νέα</item>
+    </plurals>
     <string name="chat_context_used">Συμφραζόμενα: %1$d%% σε χρήση</string>
     <string name="chat_show_tasks">Εμφάνιση εργασιών</string>
     <string name="chat_hide_tasks">Απόκρυψη εργασιών</string>

@@ -341,13 +341,18 @@ pub enum Command {
         request_id: String,
         session_id: String,
     },
-    #[serde(rename = "session.visible")]
-    Visible {
+    /// What an app has on its screen.
+    #[serde(rename = "app.shows")]
+    Shows {
         request_id: String,
         #[check(at_most(256), id)]
         session_ids: Vec<String>,
-        /// Whether the conversation with Dosi shows too.
+        /// The conversation with Dosi.
         dosi: bool,
+        /// The project whose conversation shows down to its end.
+        #[serde(default)]
+        #[check(id)]
+        project_id: Option<String>,
         watching: bool,
         on_screen: bool,
     },
@@ -658,13 +663,6 @@ pub enum Command {
     OpenProject {
         request_id: String,
         project_id: String,
-    },
-    #[serde(rename = "project.seen")]
-    SeeProject {
-        request_id: String,
-        project_id: String,
-        position: u64,
-        looking: bool,
     },
     #[serde(rename = "project.unread")]
     MarkProject {
@@ -1106,7 +1104,7 @@ impl Command {
     pub(crate) const fn is_about_the_client(&self) -> bool {
         matches!(
             self,
-            Self::Visible { .. }
+            Self::Shows { .. }
                 | Self::Presence { .. }
                 | Self::Lifecycle { .. }
                 | Self::NetworkChanged { .. }

@@ -1,5 +1,6 @@
 package com.kodosi.mobile.canvas
 
+import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.sessions.RuntimeSession
@@ -82,6 +83,9 @@ internal class DesktopControl(
     val changing = MutableStateFlow(false)
     val failure = MutableStateFlow<String?>(null)
     val decisions = MutableStateFlow(false)
+
+    /** How often somebody at the computer used the window in between. */
+    val touches = MutableStateFlow(0)
     private val account = canvas.account
     private var revision: Long? = null
     private var closed = false
@@ -236,6 +240,7 @@ internal class DesktopControl(
         val previous = state.value
         if (revision != null && (previous?.revision ?: 0) > (answer.revision ?: 0)) return
         if (takeover.value?.owns(answer) == false) takeover.value = null
+        if (answer.result == "interrupted" && answer.revision != previous?.revision) touches.value++
         if (previous?.run != answer.run || previous?.computer?.device != answer.computer?.device ||
             !answer.watchable || answer.phase == "stopping"
         ) {
@@ -281,10 +286,10 @@ internal class DesktopControl(
                 after?.invoke(answer)
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (problem: Exception) {
                 if (action == operation && (!refresh || wanted == revision)) {
                     endTakeover()
-                    failure.value = canvas.unavailable
+                    failure.value = (problem as? RuntimeFailure)?.message ?: canvas.unavailable
                 }
             } finally {
                 if (refresh) {

@@ -635,6 +635,9 @@
     <string name="chat_retrying">正在重试</string>
     <string name="chat_compacting">正在压缩对话</string>
     <string name="chat_latest">最新</string>
+    <plurals name="new_count">
+        <item quantity="other">%1$d 条新消息</item>
+    </plurals>
     <string name="chat_context_used">上下文：已用 %1$d%%</string>
     <string name="chat_show_tasks">显示任务</string>
     <string name="chat_hide_tasks">隐藏任务</string>

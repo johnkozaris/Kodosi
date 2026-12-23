@@ -178,7 +178,7 @@ Item {
                 }
             }
             LatestKey {
-                readonly property int unread: root.presentation.unread || 0
+                readonly property int unread: Models.Projects.selectedProject.newMessages || 0
 
                 shown: !transcript.following && !transcript.atYEnd
                 variant: unread > 0 ? KButton.Primary : KButton.Secondary

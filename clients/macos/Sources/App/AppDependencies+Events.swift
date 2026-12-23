@@ -4,13 +4,6 @@ import KodosiBridge
 import KodosiDesign
 import KodosiTerminalSessions
 
-struct VisibleReport: Equatable {
-    var sessionIds: [String]
-    var dosi: Bool
-    var watching: Bool
-    var onScreen: Bool
-}
-
 extension AppDependencies {
     func consumeDeepLink() {
         guard let link = pendingDeepLink, session(link.sessionId) != nil || (account.userId != nil && !account.state.isUnderWay) else { return }
@@ -156,21 +149,11 @@ extension AppDependencies {
             dismissSession(value.id)
         }
         let restored = workbench.reconcile(received)
-        reportVisible()
+        reportScreen()
         restored.forEach(openStaged)
         followCanvas()
         consumeDeepLink()
         showNotifiedSession()
-    }
-
-    func reportVisible() {
-        let report = VisibleReport(sessionIds: shownSessionIds, dosi: showsDosi, watching: inFront, onScreen: windowShown())
-        guard accountKnown, report != reportedVisible, commands.transport != nil else { return }
-        reportedVisible = report
-        commands.perform("session.visible", [
-            "sessionIds": .strings(report.sessionIds), "dosi": .bool(report.dosi),
-            "watching": .bool(report.watching), "onScreen": .bool(report.onScreen),
-        ])
     }
 
     var shownSessionIds: [String] {

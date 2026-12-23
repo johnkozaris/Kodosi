@@ -66,17 +66,20 @@ impl Runtime {
         }
     }
 
-    fn hear_projects(&mut self, list: EventBody, marked: BTreeSet<String>) {
+    fn hear_projects(&mut self, mut list: EventBody, marked: BTreeSet<String>) {
         if let EventBody::ProjectsSnapshot {
             projects,
             projects_truncated,
             ..
-        } = &list
+        } = &mut list
         {
             self.take_project_marks(projects, *projects_truncated, marked);
+            for project in projects {
+                self.projects.note(project);
+            }
         }
-        self.lists.keep(list);
-        self.publish_projects();
+        self.lists.keep(list.clone());
+        self.emit(list);
     }
 
     fn app_event(&mut self, event: EventBody) {

@@ -4,6 +4,9 @@ use specta::Type;
 pub(crate) mod crypto;
 pub(crate) mod providers;
 
+const MAX_TITLE_BYTES: usize = 256;
+const MAX_TEXT_BYTES: usize = 16_384;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(
     tag = "type",
@@ -37,6 +40,10 @@ pub enum Action {
         terminal_id: Option<String>,
         #[serde(default)]
         issue_repository_id: Option<String>,
+    },
+    /// Makes a task out of the message at this position.
+    TaskFromMessage {
+        position: u64,
     },
     UpdateTask {
         task_id: String,
@@ -81,6 +88,31 @@ pub struct Message {
     pub text: String,
     pub deleted: bool,
     pub created_at: String,
+}
+
+impl Message {
+    /// Whether the person wrote it, and not an agent for them.
+    pub(crate) fn is_by(&self, user: &str) -> bool {
+        self.agent.is_none() && self.author_id == user
+    }
+
+    /// The title and the description of a task that comes from it. The title is its first line with words.
+    pub(crate) fn as_task(&self) -> (String, String) {
+        let mut lines = self.text.lines().map(str::trim);
+        let line = lines.find(|line| !line.is_empty()).unwrap_or_default();
+        let mut title = line.chars().take(120).collect();
+        clip(&mut title, MAX_TITLE_BYTES);
+        let author = self.agent.as_ref().unwrap_or(&self.author_name);
+        let text = self.text.as_str();
+        let mut description = text!("From {author}: {text}", author = author, text = text)
+            .in_language(crate::text::language());
+        clip(&mut description, MAX_TEXT_BYTES);
+        (title, description)
+    }
+}
+
+fn clip(words: &mut String, bytes: usize) {
+    words.truncate(words.floor_char_boundary(bytes));
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -248,7 +280,7 @@ impl Action {
                 agent,
                 terminal_id,
             } => {
-                text(value, 16_384)?;
+                text(value, MAX_TEXT_BYTES)?;
                 if let Some(agent) = agent {
                     text(agent, 128)?;
                 }
@@ -263,8 +295,8 @@ impl Action {
                 terminal_id,
                 issue_repository_id,
             } => {
-                text(title, 256)?;
-                if description.len() > 16_384 || repository_ids.len() > 64 {
+                text(title, MAX_TITLE_BYTES)?;
+                if description.len() > MAX_TEXT_BYTES || repository_ids.len() > 64 {
                     return Err(crate::Error::Refused(text!("Task details are too long.")));
                 }
                 for id in repository_ids
@@ -283,7 +315,7 @@ impl Action {
             } => {
                 crate::protocol::parse_id(task_id)?;
                 if let Some(note) = note {
-                    text(note, 16_384)?;
+                    text(note, MAX_TEXT_BYTES)?;
                 }
                 if let Some(id) = terminal_id {
                     crate::protocol::parse_id(id)?;
@@ -304,7 +336,7 @@ impl Action {
             Self::DeleteMessage { message_id } => {
                 crate::protocol::parse_id(message_id)?;
             }
-            Self::Read { .. } | Self::ClearConversation => {}
+            Self::Read { .. } | Self::ClearConversation | Self::TaskFromMessage { .. } => {}
         }
         Ok(())
     }

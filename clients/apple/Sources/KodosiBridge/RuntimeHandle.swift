@@ -47,7 +47,7 @@ public final class RuntimeHandle: Sendable {
 
     public static let expectedFFIABIVersion: Int32 = 20
 
-    public static let expectedProtocolVersion: UInt32 = 165
+    public static let expectedProtocolVersion: UInt32 = 166
 
     public enum StartOutcome: Equatable {
         case started

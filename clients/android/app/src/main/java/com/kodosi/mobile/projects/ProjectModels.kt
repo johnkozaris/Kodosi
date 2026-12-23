@@ -4,7 +4,17 @@ import com.kodosi.mobile.people.Person
 import kotlinx.serialization.Serializable
 
 @Serializable
-data class Project(val id: String, val name: String, val ownerUserId: String, val unread: Boolean = false)
+data class Project(
+    val id: String,
+    val name: String,
+    val ownerUserId: String,
+    val unread: Boolean = false,
+    /** How many messages of others the person did not see. */
+    val newMessages: Int = 0
+)
+
+@Serializable
+data class ProjectNews(val id: String, val unread: Boolean, val newMessages: Int)
 
 @Serializable
 data class ProjectInvitation(val id: String, val projectId: String, val projectName: String, val inviterName: String)

@@ -368,6 +368,7 @@ pub(super) struct Shown {
     pub(super) lifetime: CancellationToken,
     pub(super) ids: BTreeSet<String>,
     pub(super) dosi: bool,
+    pub(super) project: Option<String>,
     pub(super) watching: bool,
     pub(super) on_screen: bool,
 }
@@ -417,6 +418,12 @@ impl Runtime {
             .collect()
     }
 
+    pub(super) fn looked_projects(&self) -> BTreeSet<String> {
+        self.looked_at()
+            .filter_map(|shown| shown.project.clone())
+            .collect()
+    }
+
     pub(super) fn looks_at_dosi(&self) -> bool {
         self.looked_at().any(|shown| shown.dosi)
     }
@@ -438,7 +445,7 @@ impl Runtime {
                 self.take_back_mark(crate::network::Marked::Session(id));
             }
         }
-        self.take_back_projects(now);
+        self.see_projects(now);
     }
 
     pub(super) fn take_back_mark(&mut self, marked: crate::network::Marked) {
@@ -452,10 +459,8 @@ impl Runtime {
                     }
                 }
                 (Ok(()), Marked::Project(id)) => {
-                    let id = id.to_string();
-                    runtime.projects.looked.remove(&id);
-                    if runtime.projects.unread.taken_back(&id) {
-                        runtime.publish_projects();
+                    if runtime.projects.marks.taken_back(&id.to_string()) {
+                        runtime.tell_project_news();
                     }
                 }
                 (Err(error), marked) => {

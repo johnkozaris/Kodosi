@@ -649,6 +649,10 @@
     <string name="chat_retrying">versucht es erneut</string>
     <string name="chat_compacting">kürzt den Verlauf</string>
     <string name="chat_latest">Neueste</string>
+    <plurals name="new_count">
+        <item quantity="one">%1$d neu</item>
+        <item quantity="other">%1$d neu</item>
+    </plurals>
     <string name="chat_context_used">Kontext: %1$d %% genutzt</string>
     <string name="chat_show_tasks">Aufgaben anzeigen</string>
     <string name="chat_hide_tasks">Aufgaben ausblenden</string>

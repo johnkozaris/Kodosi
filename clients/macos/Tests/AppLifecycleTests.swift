@@ -190,7 +190,7 @@ private func `a late remote open cannot take the stage back from a newer choice`
         sent.filter { $0["type"] == "session.restore" }
     }
     app.finishStart(.started)
-    app.reportVisible()
+    app.reportScreen()
     #expect(app.phase == .launching && sent.isEmpty)
     try app.receive(runtimeReady(epoch: 100, userId: nil))
     try app.receive(runtimeEvent("account.state", epoch: 100, userId: nil, fields: ["step": "signedOut", "done": .uint(0)]))

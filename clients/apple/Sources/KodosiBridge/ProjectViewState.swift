@@ -28,29 +28,28 @@ public final class ProjectViewState {
     public private(set) var shown: Set<ProjectPart> = [] {
         didSet {
             fresh.subtract(shown)
-            if shown.contains(.conversation), !oldValue.contains(.conversation), followsLatest {
-                startedReading()
+            if shown.contains(.conversation) != oldValue.contains(.conversation), followsLatest {
+                readingChanged(reading)
             }
         }
     }
 
     public var followsLatest = true {
         didSet {
-            if followsLatest, !oldValue, shown.contains(.conversation) {
-                startedReading()
+            if followsLatest != oldValue, shown.contains(.conversation) {
+                readingChanged(reading)
             }
         }
     }
 
     public var readingMessage: String?
-    public internal(set) var unread = 0
     public internal(set) var fresh: Set<ProjectPart> = []
     public var notes: [String: String] = [:]
     public var showsDone = false
     public var repositoryFilter: String?
     public internal(set) var issues: [String: ProjectIssueList] = [:]
 
-    @ObservationIgnored var startedReading: () -> Void = {}
+    @ObservationIgnored var readingChanged: (Bool) -> Void = { _ in }
     @ObservationIgnored private var showing: [ProjectPart: Int] = [:]
 
     init(commands: CommandSink) {
@@ -76,7 +75,7 @@ public final class ProjectViewState {
         }
     }
 
-    public var reading: Bool {
+    private var reading: Bool {
         shown.contains(.conversation) && followsLatest
     }
 

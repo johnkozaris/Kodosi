@@ -47,16 +47,11 @@ impl Lists {
             .collect()
     }
 
-    /// Changes the projects in their list, and gives the list back as the apps get it.
-    pub(super) fn change_projects(
-        &mut self,
-        change: impl FnOnce(&mut [ProjectEntry]),
-    ) -> Option<EventBody> {
-        let list = self.0.get_mut("projects.snapshot")?;
-        if let EventBody::ProjectsSnapshot { projects, .. } = list {
-            change(projects);
+    pub(super) fn projects_mut(&mut self) -> &mut [ProjectEntry] {
+        match self.0.get_mut("projects.snapshot") {
+            Some(EventBody::ProjectsSnapshot { projects, .. }) => projects,
+            _ => &mut [],
         }
-        Some(list.clone())
     }
 
     #[cfg(all(test, feature = "host"))]

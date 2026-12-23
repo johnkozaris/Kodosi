@@ -99,7 +99,7 @@ extension AppDependencies {
             sessions.disconnect(old)
         }
         dosiCanvasViewed = wanted
-        reportVisible()
+        reportScreen()
         guard let wanted else { return }
         Task {
             try? await sessions.open(wanted)

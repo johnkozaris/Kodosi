@@ -233,9 +233,9 @@ private struct VisibleReporter: View {
     var body: some View {
         Color.clear
             .onChange(of: deps.shownSessionIds, initial: true) { _, _ in
-                Task { @MainActor in deps.reportVisible() }
+                Task { @MainActor in deps.reportScreen() }
             }
-            .onChange(of: deps.showsDosi) { _, _ in deps.reportVisible() }
+            .onChange(of: deps.showsDosi) { _, _ in deps.reportScreen() }
             .onChange(of: deps.frontSessionId) { _, _ in deps.followCanvas() }
             .onChange(of: deps.viewedDosiCanvas, initial: true) { _, _ in deps.viewDosiCanvas() }
             .onChange(of: deps.dosi.canvases) { _, _ in deps.followDosiCanvas() }

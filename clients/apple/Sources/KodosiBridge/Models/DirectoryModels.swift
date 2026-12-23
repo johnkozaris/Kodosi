@@ -147,7 +147,15 @@ public struct ProjectEntry: Decodable, Equatable, Identifiable, Sendable {
     public let id: String
     public let name: String
     public let ownerUserId: String
-    public let unread: Bool
+    public internal(set) var unread: Bool
+    /// How many messages of others the person did not see.
+    public internal(set) var newMessages: Int
+}
+
+struct ProjectNews: Decodable {
+    let id: String
+    let unread: Bool
+    let newMessages: Int
 }
 
 public struct ProjectMemberEntry: Person, Decodable, Equatable, Sendable {

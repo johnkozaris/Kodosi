@@ -3,7 +3,7 @@
 use super::*;
 use crate::{
     network::Answered,
-    projects::{Issue, Repository, Task, TaskChange, providers},
+    projects::{Issue, Message, Repository, Task, TaskChange, providers},
 };
 
 /// The item that an action is about, and the place of what it wrote.
@@ -118,6 +118,12 @@ impl BackendClient {
                 }
                 write(request, 0, Payload::Task { task }).await?
             }
+            Action::TaskFromMessage { position } => {
+                let message = self.message_at(&credentials, project, position).await?;
+                let (title, description) = message.as_task();
+                let task = new_task(request, title, description, Vec::new());
+                write(request, 0, Payload::Task { task }).await?
+            }
             Action::UpdateTask {
                 task_id,
                 change,
@@ -222,6 +228,28 @@ impl BackendClient {
             events: vec![shown.into()],
             answer,
         })
+    }
+
+    /// The message can stand on an older page that only the app holds.
+    async fn message_at(
+        &self,
+        credentials: &Credentials,
+        project: Uuid,
+        position: u64,
+    ) -> Result<Message> {
+        let kept = credentials.projects().await?.message_at(project, position);
+        let message = match kept {
+            Some(message) => Some(message),
+            None => {
+                let before = position.saturating_add(1);
+                let page = self.older_messages(credentials, project, before).await?;
+                let mut messages = page.messages.into_iter();
+                messages.find(|message| message.position == position)
+            }
+        };
+        message
+            .filter(|message| !message.deleted)
+            .ok_or_else(|| Error::Text(text!("This message is unavailable.")))
     }
 
     /// Reads messages from before those that a person sees. `refreshed` says that the project

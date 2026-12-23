@@ -24,17 +24,6 @@ enum ProjectAction {
         ]
     }
 
-    static func createTask(from message: ProjectMessage) -> JSONValue {
-        let line = message.text.split(whereSeparator: \.isNewline)
-            .lazy.map { $0.trimmingCharacters(in: .whitespaces) }
-            .first { !$0.isEmpty } ?? message.text
-        let author = message.agent ?? message.authorName
-        var draft = ProjectTaskDraft()
-        draft.title = ProductInput.clip(String(line.prefix(120)), bytes: 256)
-        draft.description = ProductInput.clip(String(localized: "From \(author): \(message.text)", bundle: .module), bytes: 16384)
-        return createTask(draft)
-    }
-
     static func updateTask(_ taskId: String, change: ProjectTaskChange, note: String? = nil) -> JSONValue {
         let note = note?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return [

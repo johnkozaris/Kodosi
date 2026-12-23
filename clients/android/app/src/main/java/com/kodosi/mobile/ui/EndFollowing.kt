@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -64,29 +65,34 @@ internal fun rememberEndFollowing(list: LazyListState, end: Int): EndFollowing {
 }
 
 @Composable
-internal fun LatestKey(following: EndFollowing, list: LazyListState, end: Int, modifier: Modifier = Modifier) {
-    val colors = KodosiTheme.colors
+internal fun LatestKey(behind: () -> Boolean, modifier: Modifier = Modifier, new: Int = 0, go: suspend () -> Unit) {
     val scope = rememberCoroutineScope()
-    val behind by remember(following) { computedStateOf { following.behind } }
+    val shows by rememberUpdatedState(behind)
+    val shown by remember { computedStateOf { shows() } }
     val sliding = snappy<IntOffset>()
     val fading = fade<Float>()
     AnimatedVisibility(
-        behind,
+        shown,
         modifier.padding(horizontal = 8.dp),
         enter = fadeIn(fading) + slideInVertically(sliding) { it / 2 },
         exit = fadeOut(fading) + slideOutVertically(sliding) { it / 2 }
     ) {
         KodosiButton(
-            onClick = {
-                following.on = true
-                scope.launch { list.animateScrollToItem(end) }
-            },
-            kind = ButtonKind.SECONDARY,
+            onClick = { scope.launch { go() } },
+            kind = if (new > 0) ButtonKind.PRIMARY else ButtonKind.SECONDARY,
             size = ButtonSize.SMALL
         ) {
-            AppIcon(AppSymbol.ARROW_DOWN, Modifier.size(11.dp), tint = colors.ink)
+            AppIcon(AppSymbol.ARROW_DOWN, Modifier.size(11.dp))
             Spacer(Modifier.width(6.dp))
-            Text(stringResource(R.string.chat_latest))
+            Text(
+                if (new >
+                    0
+                ) {
+                    pluralStringResource(R.plurals.new_count, new, new)
+                } else {
+                    stringResource(R.string.chat_latest)
+                }
+            )
         }
     }
 }

@@ -14,15 +14,16 @@ public final class ProjectStore {
     public private(set) var detailFailures: [String: String] = [:]
     public private(set) var departed: Set<String> = []
     public var visibleProjectId: String?
+    /// The project whose conversation shows down to its end.
+    public private(set) var reading: String?
 
-    @ObservationIgnored public var isFront: () -> Bool = { true }
+    @ObservationIgnored public var readingChanged: () -> Void = {}
     /// Tells of projects that the person is no longer in.
     @ObservationIgnored public var onDeparture: (Set<String>) -> Void = { _ in }
     @ObservationIgnored public let commands: CommandSink
     @ObservationIgnored private var views: [String: ProjectViewState] = [:]
     /// Rejoining the same project starts a new membership. Earlier reads belong to the old one.
     private final class Membership {
-        var seen: UInt64 = 0
         var detailLoad: UUID?
         /// Deletions can reach the live stream before the page they belong to.
         var pagingDeletions: [String: ProjectMessage]?
@@ -45,6 +46,7 @@ public final class ProjectStore {
         detailFailures = [:]
         departed = []
         visibleProjectId = nil
+        reading = nil
         views = [:]
         memberships = [:]
     }
@@ -55,13 +57,17 @@ public final class ProjectStore {
         }
         let state = ProjectViewState(commands: commands)
         state.unsent.open(.project(projectId))
-        state.startedReading = { [weak self] in self?.see(projectId, looking: true) }
+        state.readingChanged = { [weak self] in self?.follow(projectId, reading: $0) }
         views[projectId] = state
         return state
     }
 
     public func project(_ projectId: String) -> ProjectEntry? {
         entries.first { $0.id == projectId } ?? details[projectId]?.project
+    }
+
+    public func newMessages(in projectId: String) -> Int {
+        project(projectId)?.newMessages ?? 0
     }
 
     public func isOwner(of projectId: String) -> Bool {
@@ -106,33 +112,26 @@ public final class ProjectStore {
         return current
     }
 
-    private func see(_ projectId: String, looking: Bool) {
-        guard let member = membership(projectId) else { return }
-        view(projectId).unread = 0
-        let position = max(snapshots[projectId]?.messages.last?.position ?? 0, member.seen)
-        let listedUnread = entries.first { $0.id == projectId }?.unread == true
-        guard isFront(), (looking && listedUnread) || position > member.seen else { return }
-        commands.request("project.seen", [
-            "projectId": .string(projectId), "position": .uint(position), "looking": .bool(looking),
-        ]) { [weak self] result in
-            guard let self, memberships[projectId] === member else { return }
-            switch result {
-            case .success: member.seen = max(member.seen, position)
-            case let .failure(error): commands.report(error)
-            }
+    private func follow(_ projectId: String, reading reads: Bool) {
+        if reads {
+            reading = projectId
+        } else if reading == projectId {
+            reading = nil
         }
-    }
-
-    public func markShownRead() {
-        for (projectId, state) in views where state.reading {
-            see(projectId, looking: true)
-        }
+        readingChanged()
     }
 
     public func receive(_ event: RuntimeEvent) throws {
         switch event.type {
         case "projects.snapshot":
             try receiveList(event)
+        case "projects.news":
+            let news: [ProjectNews] = try event.value("news")
+            for change in news {
+                guard let index = entries.firstIndex(where: { $0.id == change.id }) else { continue }
+                entries[index].unread = change.unread
+                entries[index].newMessages = change.newMessages
+            }
         case "project.snapshot":
             try receiveSnapshot(event.value("content"))
         default:
@@ -276,7 +275,6 @@ public final class ProjectStore {
             if let state = views[project] {
                 state.loading = false
                 state.readFailure = nil
-                state.unread = 0
                 state.fresh = []
                 state.readingMessage = nil
                 state.repositoryFilter = nil
@@ -301,12 +299,6 @@ public final class ProjectStore {
             state.confirmPost(post.id)
         }
         if let previous = snapshots[projectId] {
-            if next.clearedPosition > previous.clearedPosition {
-                state.unread = 0
-            }
-            if !state.reading {
-                state.unread += next.newMessages(after: previous, userId: userId)
-            }
             next.merge(previous)
             if previous.tasks.map(\.version) != next.tasks.map(\.version), !state.shown.contains(.tasks) {
                 state.fresh.insert(.tasks)
@@ -320,8 +312,5 @@ public final class ProjectStore {
         }
         next.replacements = []
         snapshots[projectId] = next
-        if state.reading {
-            see(projectId, looking: false)
-        }
     }
 }

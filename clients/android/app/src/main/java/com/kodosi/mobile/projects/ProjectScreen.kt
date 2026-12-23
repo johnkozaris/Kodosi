@@ -27,7 +27,6 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -76,6 +75,7 @@ import com.kodosi.mobile.ui.KodosiMenu
 import com.kodosi.mobile.ui.KodosiTextButton
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
+import com.kodosi.mobile.ui.LatestKey
 import com.kodosi.mobile.ui.Loading
 import com.kodosi.mobile.ui.MenuKey
 import com.kodosi.mobile.ui.MessageComposer
@@ -161,7 +161,7 @@ fun ProjectScreen(
             return@Column
         }
         val sections = listOf(
-            DockItem(stringResource(R.string.chat), AppSymbol.CHATS),
+            DockItem(stringResource(R.string.chat), AppSymbol.CHATS, project?.newMessages ?: 0),
             DockItem(stringResource(R.string.tasks), AppSymbol.TASKS, snapshot?.tasks?.count { !it.closed } ?: 0),
             DockItem(stringResource(R.string.sessions), AppSymbol.TERMINAL),
             DockItem(stringResource(R.string.repositories), AppSymbol.REPOSITORY)
@@ -246,11 +246,8 @@ private fun ProjectChat(
     }
     val following by remember { computedStateOf { !scroll.canScrollBackward } }
     LifecycleResumeEffect(projectId, following) {
-        if (following) model.projects.startReading(projectId)
-        onPauseOrDispose { model.projects.stopReading(projectId) }
-    }
-    SideEffect(messages.lastOrNull()?.id, following) {
-        if (following) model.projects.keepReading(projectId)
+        if (following) model.screen.project = projectId
+        onPauseOrDispose { model.screen.project = null }
     }
     Column(Modifier.fillMaxSize().background(colors.sheet)) {
         LazyColumn(
@@ -303,6 +300,8 @@ private fun ProjectChat(
                 EmptyState(stringResource(R.string.no_messages))
             }
         }
+        val new = model.projects.project(projectId)?.newMessages ?: 0
+        LatestKey({ !following }, Modifier.align(Alignment.CenterHorizontally), new) { scroll.animateScrollToItem(0) }
         Unfolding(draft.failure) { ErrorNote(it, Modifier.padding(horizontal = 12.dp)) }
         MessageComposer(
             draft.words,

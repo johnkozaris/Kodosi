@@ -22,7 +22,8 @@ func canvasStore(commands: CommandSink, videoPipes: VideoPipes = VideoPipes()) -
 
 @MainActor
 func chatStore(commands: CommandSink = CommandSink()) -> ChatStore {
-    ChatStore(commands: commands, links: DocumentLinks(commands: commands))
+    UnsentWords.rule = draftRule
+    return ChatStore(commands: commands, links: DocumentLinks(commands: commands))
 }
 
 func canvasTerminal(canvas: JSONValue?, remote: Bool = false, overrides: [String: JSONValue] = [:]) throws -> RuntimeSession {

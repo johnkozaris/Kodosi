@@ -6,7 +6,8 @@ use super::{
     AccountState, ApprovalOutcome, BlockedEntry, Command, ComputerPower, Cue, DeviceEntry,
     DeviceLinkOutcome, DeviceLinkRequest, DeviceReset, ErrorCause, FileState, FocusResult,
     FriendEntry, FriendRequestEntry, KeepAwake, MeetingAction, MeetingTarget, ProjectEntry,
-    ProjectInvitationEntry, Reply, ResizeResult, SessionComputer, SessionEntry, Talk, is_final,
+    ProjectInvitationEntry, ProjectNews, Reply, ResizeResult, SessionComputer, SessionEntry, Talk,
+    is_final,
 };
 use crate::{Result, text::Text};
 
@@ -124,6 +125,9 @@ pub enum EventBody {
         #[serde(default)]
         invitations_truncated: bool,
     },
+    /// The projects in the list with more or less that is new.
+    #[serde(rename = "projects.news")]
+    ProjectsNews { news: Vec<ProjectNews> },
     #[serde(rename = "sharing.approval")]
     SharingApproval {
         approval_id: String,

@@ -45,13 +45,14 @@ Workspace::Workspace(CommandSink& commands, SessionCatalogModel& sessions, Canva
         [this](const QJsonObject&) { setError(tr("This version of Kodosi is too old for the server. Update Kodosi.")); });
     commands.hear("session.notice"_L1, this, [this](const QJsonObject& event) { setError(event["message"_L1].toString()); });
 
-    connect(&sessions, &SessionCatalogModel::visibleChanged, this, &Workspace::reportVisible);
-    connect(&desktop, &DesktopStateModel::watchingChanged, this, &Workspace::reportVisible);
+    connect(&sessions, &SessionCatalogModel::visibleChanged, this, &Workspace::reportScreen);
+    connect(&desktop, &DesktopStateModel::watchingChanged, this, &Workspace::reportScreen);
+    connect(&m_projects, &ProjectsModel::readingChanged, this, &Workspace::reportScreen);
 
     connect(&m_dosi, &DosiModel::canvasChanged, this, &Workspace::viewDosiCanvas);
     for (const auto signal : { &DesktopStateModel::dosiOpenChanged, &DesktopStateModel::sidebarOpenChanged,
              &DesktopStateModel::onScreenChanged }) {
-        connect(&desktop, signal, this, &Workspace::reportVisible);
+        connect(&desktop, signal, this, &Workspace::reportScreen);
         connect(&desktop, signal, this, &Workspace::viewDosiCanvas);
     }
 
@@ -103,7 +104,7 @@ void Workspace::welcome(const QJsonObject& event)
     m_sharing.reset();
     m_sessionActions.draft()->open();
     reportLook();
-    reportVisible();
+    reportScreen();
     emit hostReady(event["awaySeconds"_L1].toInt());
 }
 
@@ -128,15 +129,18 @@ void Workspace::restoreSessions()
     });
 }
 
-void Workspace::reportVisible()
+void Workspace::reportScreen()
 {
     const bool onScreen = m_desktop.onScreen();
-    const Visible visible { m_sessions.visible(), m_desktop.showsDosi() && onScreen, m_desktop.watching(), onScreen };
+    const Visible visible { .sessionIds = m_sessions.visible(), .dosi = m_desktop.showsDosi() && onScreen, .project = m_projects.readingId(),
+        .watching = m_desktop.watching(), .onScreen = onScreen };
     if (!m_told || m_told->visible == visible)
         return;
-    if (m_commands.perform("session.visible"_L1,
-            { { u"sessionIds"_s, QJsonArray::fromStringList(visible.sessionIds) }, { u"dosi"_s, visible.dosi },
-                { u"watching"_s, visible.watching }, { u"onScreen"_s, visible.onScreen } }))
+    QJsonObject shows { { u"sessionIds"_s, QJsonArray::fromStringList(visible.sessionIds) }, { u"dosi"_s, visible.dosi },
+        { u"watching"_s, visible.watching }, { u"onScreen"_s, visible.onScreen } };
+    if (!visible.project.isEmpty())
+        shows.insert("projectId"_L1, visible.project);
+    if (m_commands.perform("app.shows"_L1, shows))
         m_told->visible = visible;
 }
 

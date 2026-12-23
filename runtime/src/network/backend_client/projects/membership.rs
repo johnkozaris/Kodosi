@@ -33,6 +33,7 @@ impl Catalog {
                 name: project.name,
                 owner_user_id: project.owner_user_id,
                 unread: false,
+                new_messages: 0,
             }
         });
         NetworkEvent::Projects {

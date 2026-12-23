@@ -158,7 +158,7 @@ struct ProjectHeader: View {
                 }
                 .transition(.opacity)
             } else {
-                ConversationKey(projectId: projectId, state: state, workspace: workspace)
+                ConversationKey(projectId: projectId, workspace: workspace)
                     .transition(theme.motion.reduced ? .opacity : .scale(scale: 0.6, anchor: .trailing).combined(with: .opacity))
             }
             IconButton(title: "Project options", symbol: .more, identifier: "project.options", size: 30, open: workspace.optionsVisible) {
@@ -192,7 +192,7 @@ struct ProjectHeader: View {
             }
         }
         .padding(.leading, 16).padding(.trailing, 10).frame(height: Metrics.headerHeight)
-        .animation(theme.motion.snappy, value: state.unread)
+        .animation(theme.motion.snappy, value: deps.projects.newMessages(in: projectId))
         .animation(theme.motion.soft, value: workspace.conversationVisible)
         .confirmationDialog("Delete \(detail.project.name)?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete project", role: .destructive) { run { try await $0.delete(projectId) } }
@@ -358,7 +358,6 @@ struct ConversationKey: View {
     @Environment(\.theme) private var theme
     @State private var hovered = false
     let projectId: String
-    let state: ProjectViewState
     let workspace: ProjectWorkspace
 
     private var last: ProjectMessage? {
@@ -366,17 +365,18 @@ struct ConversationKey: View {
     }
 
     var body: some View {
+        let new = deps.projects.newMessages(in: projectId)
         Button { workspace.conversationVisible = true } label: {
             HStack(spacing: 6) {
                 face.id(last?.id)
                     .transition(theme.motion.reduced ? .opacity : .scale(scale: 0.7).combined(with: .opacity))
-                if state.unread > 0 {
-                    Text(state.unread, format: .number).appTextStyle(.caption).monospacedDigit()
+                if new > 0 {
+                    Text(new, format: .number).appTextStyle(.caption).monospacedDigit()
                         .foregroundStyle(theme.colors.accentStrong)
                         .transition(AnyTransition.pop)
                 }
             }
-            .padding(.leading, 5).padding(.trailing, state.unread > 0 ? 9 : 5).frame(height: 30)
+            .padding(.leading, 5).padding(.trailing, new > 0 ? 9 : 5).frame(height: 30)
             .background {
                 RaisedBackground(shape: Capsule(), fill: hovered ? theme.colors.lifted : theme.colors.raised,
                                  elevation: hovered ? .lifted : .resting)
@@ -386,11 +386,11 @@ struct ConversationKey: View {
         .buttonStyle(PressScaleStyle())
         .onHover { hovered = $0 }
         .animation(theme.motion.snappy, value: last?.id)
-        .animation(theme.motion.snappy, value: state.unread)
+        .animation(theme.motion.snappy, value: new)
         .animation(theme.motion.hover, value: hovered)
         .help(last.map { String(localized: "Show conversation. Last message from \($0.agent ?? $0.authorName)") } ?? String(localized: "Show conversation"))
         .accessibilityLabel(Text("Show conversation"))
-        .accessibilityValue(state.unread > 0 ? Text("\(state.unread) new") : Text(verbatim: ""))
+        .accessibilityValue(new > 0 ? Text("\(new) new") : Text(verbatim: ""))
         .accessibilityIdentifier("project.conversation.toggle")
     }
 

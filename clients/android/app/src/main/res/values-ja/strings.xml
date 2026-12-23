@@ -635,6 +635,9 @@
     <string name="chat_retrying">再試行中</string>
     <string name="chat_compacting">会話を圧縮中</string>
     <string name="chat_latest">最新</string>
+    <plurals name="new_count">
+        <item quantity="other">新着 %1$d 件</item>
+    </plurals>
     <string name="chat_context_used">コンテキスト：%1$d%% 使用</string>
     <string name="chat_show_tasks">タスクを表示</string>
     <string name="chat_hide_tasks">タスクを非表示</string>

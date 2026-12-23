@@ -31,12 +31,6 @@ bool showsLatest(const QVariantMap& view)
 {
     return view.value(u"conversation"_s, true).toBool() && view.value(reading).toMap().isEmpty();
 }
-
-quint64 lastPosition(const QVariantMap& content)
-{
-    const auto messages = content.value(u"messages"_s).toList();
-    return messages.isEmpty() ? 0 : number(messages.last(), position);
-}
 }
 
 QVariantMap ProjectsModel::merged(const QVariantMap& previous, QVariantMap next, bool earlier)
@@ -176,14 +170,13 @@ void ProjectsModel::post()
     if (id.isEmpty())
         return;
     auto& view = m_presentations[m_selectedId];
-    view.remove(u"unread"_s);
     view.remove(reading);
     view.insert(pendingPost, QVariantMap { { u"id"_s, id }, { u"authorId"_s, m_account.userId() },
         { u"authorName"_s, m_account.displayName() }, { u"text"_s, text },
         { u"createdAt"_s, QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs) }, { u"pending"_s, true } });
     emit presentationChanged();
     refreshMessages();
-    readWatched();
+    followReading();
 }
 
 void ProjectsModel::read(quint64 before)
@@ -221,11 +214,9 @@ void ProjectsModel::setPresentation(const QString& key, const QVariant& value)
     const bool reads = key == "conversation"_L1 || key == reading;
     if (taskDraft.contains(key))
         view.insert(taskRevision, view.value(taskRevision).toULongLong() + 1);
-    if (reads && showsLatest(view))
-        view.remove(u"unread"_s);
     emit presentationChanged();
     if (reads)
-        readWatched();
+        followReading();
     if (key == "section"_L1)
         seeSection();
 }
@@ -269,10 +260,6 @@ void ProjectsModel::applyContent(const QVariantMap& content, bool earlier)
     auto& view = m_presentations[projectId];
     const auto before = view;
     if (!previous.isEmpty()) {
-        if (number(next, clearedPosition) > number(previous, clearedPosition))
-            view.remove(u"unread"_s);
-        if (!earlier && !(projectId == m_selectedId && onScreen() && showsLatest(view)))
-            countUnread(view, previous, content);
         auto fresh = view.value(u"fresh"_s).toList();
         const auto mark = [&](const QString& field, int section) {
             const bool shown = projectId == m_selectedId && onScreen() && view.value(u"section"_s).toInt() == section;
@@ -305,20 +292,6 @@ void ProjectsModel::applyContent(const QVariantMap& content, bool earlier)
         if (viewChanged)
             emit presentationChanged();
     }
-    see(projectId, false);
-}
-
-void ProjectsModel::countUnread(QVariantMap& view, const QVariantMap& previous, const QVariantMap& content) const
-{
-    const auto latest = std::max(number(m_memberships.value(content.value(u"projectId"_s).toString()).content, clearedPosition),
-        lastPosition(previous));
-    const auto added = std::ranges::count_if(content.value(u"messages"_s).toList(), [&](const QVariant& value) {
-        const auto message = value.toMap();
-        const bool own = message.value(u"agent"_s).toString().isEmpty() && message.value(u"authorId"_s).toString() == m_account.userId();
-        return number(message, position) > latest && !own && !message.value(u"deleted"_s).toBool();
-    });
-    if (added > 0)
-        view.insert(u"unread"_s, view.value(u"unread"_s).toInt() + static_cast<int>(added));
 }
 
 bool ProjectsModel::onScreen() const
@@ -326,29 +299,12 @@ bool ProjectsModel::onScreen() const
     return m_desktop.activeView() == DesktopStateModel::Projects;
 }
 
-bool ProjectsModel::watching(const QString& projectId) const
+void ProjectsModel::followReading()
 {
-    return !projectId.isEmpty() && projectId == m_selectedId && onScreen() && showsLatest(m_presentations.value(projectId)) && isFront();
-}
-
-void ProjectsModel::readWatched()
-{
-    const auto before = std::exchange(m_reading, watching(m_selectedId) ? m_selectedId : QString {});
-    see(m_selectedId, m_reading != before);
+    const auto now = onScreen() && showsLatest(presentation()) ? m_selectedId : QString {};
+    if (std::exchange(m_reading, now) != now)
+        emit readingChanged();
     seeSection();
-}
-
-void ProjectsModel::see(const QString& projectId, bool startedReading)
-{
-    const auto membership = m_memberships.find(projectId);
-    if (!watching(projectId) || membership == m_memberships.end())
-        return;
-    const auto latest = lastPosition(membership->content);
-    if (latest <= membership->seen && !(startedReading && unreadProjects().contains(projectId)))
-        return;
-    if (m_commands.perform("project.seen"_L1,
-            { { u"projectId"_s, projectId }, { u"position"_s, static_cast<qint64>(latest) }, { u"looking"_s, startedReading } }))
-        membership->seen = latest;
 }
 
 void ProjectsModel::seeSection()

@@ -299,7 +299,7 @@ async fn open_remote(cli: &mut Cli, session: Uuid) -> Result<()> {
 async fn attach(cli: &mut Cli, data_root: &Path, session: Uuid) -> Result<()> {
     open_remote(cli, session).await?;
     cli.request(
-        json!({"type":"session.visible","sessionIds":[session],"dosi":false,"watching":true,"onScreen":false}),
+        json!({"type":"app.shows","sessionIds":[session],"dosi":false,"watching":true,"onScreen":false}),
     )
     .await?;
     let attached = terminal::attach(data_root, session);

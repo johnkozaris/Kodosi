@@ -141,6 +141,14 @@ internal class Takeover(
         status = ""
     }
 
+    /** Somebody at the computer used the window, so what was said before no longer fits. */
+    fun touched() {
+        last = null
+        if (microphone) return mute()
+        interrupt()
+        status = ""
+    }
+
     fun cancel() {
         interrupt()
         last = null

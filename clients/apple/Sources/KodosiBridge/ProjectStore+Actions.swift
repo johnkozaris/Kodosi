@@ -28,7 +28,7 @@ public extension ProjectStore {
     }
 
     func makeTask(from message: ProjectMessage, in projectId: String) async throws {
-        try await act(projectId, ProjectAction.createTask(from: message))
+        try await act(projectId, ["type": "taskFromMessage", "position": .uint(message.position)])
     }
 
     func delete(_ message: ProjectMessage, in projectId: String) async throws {
@@ -132,9 +132,6 @@ public extension ProjectStore {
     }
 
     func markUnread(_ projectId: String, _ unread: Bool) {
-        if !unread {
-            view(projectId).unread = 0
-        }
         commands.perform("project.unread", ["projectId": .string(projectId), "unread": .bool(unread)])
     }
 }

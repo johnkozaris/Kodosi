@@ -35,6 +35,7 @@ open class AppCore {
     @ObservationIgnored private var launchers: [String?: LauncherState] = [:]
     @ObservationIgnored private var network: NetworkWatch?
     @ObservationIgnored private var routeChanged = false
+    @ObservationIgnored private var reportedScreen: ScreenReport?
 
     public init(commands: CommandSink, runtime: RuntimeHandle, sessions: SessionStore, dosi: DosiStore, browser: String) {
         self.commands = commands
@@ -49,10 +50,24 @@ open class AppCore {
         notes = MyNotes(commands: commands)
         firstWords = UnsentWords(commands: commands)
         commands.onFailure = { [weak self] message in self?.show(message) }
-        projects.isFront = { [weak self] in self?.inFront == true }
+        projects.readingChanged = { [weak self] in self?.reportScreen() }
     }
 
     open var inFront: Bool { true }
+
+    /// What this app has on its screen now.
+    open var screen: ScreenReport { ScreenReport() }
+
+    /// Tells the runtime what is on the screen, when that changed. From it the runtime knows what the person sees.
+    public final func reportScreen() {
+        let screen = screen
+        guard accountKnown, screen != reportedScreen, commands.transport != nil else { return }
+        reportedScreen = screen
+        commands.perform("app.shows", [
+            "sessionIds": .strings(screen.sessionIds), "dosi": .bool(screen.dosi), "projectId": screen.project.map(JSONValue.string),
+            "watching": .bool(screen.watching), "onScreen": .bool(screen.onScreen),
+        ])
+    }
 
     /// The app waits for its owner, and shows nothing of a computer until then.
     open var locked: Bool { false }
@@ -163,6 +178,7 @@ open class AppCore {
         dosi.reset()
         sessions.reset()
         firstWords.forget()
+        reportedScreen = nil
     }
 
     private func acceptAccount(_ event: RuntimeEvent) -> Bool {
@@ -280,7 +296,9 @@ open class AppCore {
         notes.renewAfterLoss()
         approvals.reset()
         phase = .ready
+        reportedScreen = nil
         try becameReady(event)
+        reportScreen()
         reportNetwork()
         lookAgain()
     }

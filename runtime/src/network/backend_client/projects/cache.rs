@@ -143,6 +143,11 @@ impl ProjectCache {
         messages.find(|message| message.id == id)
     }
 
+    pub(super) fn message_at(&self, project: Uuid, position: u64) -> Option<projects::Message> {
+        let content = self.contents.get(&project)?;
+        content.messages.get(&position).cloned()
+    }
+
     pub(super) fn forget(&mut self, project: Uuid) {
         self.projects.remove(&project);
         self.contents.remove(&project);

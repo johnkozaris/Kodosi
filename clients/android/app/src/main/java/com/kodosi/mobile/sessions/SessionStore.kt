@@ -5,6 +5,7 @@ import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.InvalidEvent
 import com.kodosi.mobile.runtime.RuntimeEvent
 import com.kodosi.mobile.runtime.RuntimeFailure
+import com.kodosi.mobile.runtime.ScreenReport
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.runtime.value
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,7 +36,7 @@ data class SessionsState(
 
 data class OpenResult(val failure: String?)
 
-class SessionStore(private val commands: CommandSink) {
+class SessionStore(private val commands: CommandSink, private val screen: ScreenReport) {
     val state: StateFlow<SessionsState>
         field = MutableStateFlow(SessionsState())
 
@@ -43,8 +44,7 @@ class SessionStore(private val commands: CommandSink) {
         field = MutableStateFlow(emptyMap())
 
     private val opening = HashMap<String, Any>()
-    internal var watching: String? = null
-        private set
+    internal val watching: String? get() = screen.session
 
     fun session(id: String): RuntimeSession? = state.value.sessions.firstOrNull { it.id == id }
 
@@ -57,34 +57,11 @@ class SessionStore(private val commands: CommandSink) {
         state.value = SessionsState()
         openResults.value = emptyMap()
         opening.clear()
-        watching = null
+        screen.session = null
     }
 
     fun watch(sessionId: String, shown: Boolean) {
-        val next = if (shown) sessionId else watching.takeIf { it != sessionId }
-        if (next == watching) return
-        watching = next
-        reportVisible()
-    }
-
-    /** The person has the conversation with Dosi before them. */
-    var showsDosi = false
-        set(value) {
-            if (field == value) return
-            field = value
-            reportVisible()
-        }
-
-    fun reportVisible() {
-        commands.perform(
-            "session.visible",
-            fields(
-                "sessionIds" to listOfNotNull(watching),
-                "dosi" to showsDosi,
-                "watching" to (showsDosi || watching != null),
-                "onScreen" to true
-            )
-        )
+        screen.session = if (shown) sessionId else watching.takeIf { it != sessionId }
     }
 
     suspend fun open(sessionId: String): OpenResult {

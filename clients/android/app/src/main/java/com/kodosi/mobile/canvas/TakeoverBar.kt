@@ -47,6 +47,7 @@ import com.kodosi.mobile.ui.WorkingLight
 import com.kodosi.mobile.ui.reducedMotion
 import com.kodosi.mobile.ui.rememberRuntimePermission
 import com.kodosi.mobile.ui.snappy
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -103,6 +104,7 @@ internal fun TakeoverBar(
     val scope = rememberCoroutineScope()
     val live = remember(control, active, feed) { Takeover(context, model, control, active, feed, scope) }
     LaunchedEffect(live, live.draft.text) { live.editing() }
+    LaunchedEffect(live) { control.touches.drop(1).collect { live.touched() } }
     var asking by remember(active) { mutableStateOf(false) }
     var microphone by remember(active) { mutableStateOf(false) }
     val denied = stringResource(R.string.talk_allow_microphone)

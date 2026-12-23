@@ -17,7 +17,6 @@ final class AppDependencies: AppCore {
     let dosiDictation: ChatTalk
     let listener: CallListener
     @ObservationIgnored var projectWorkspaces: [String: ProjectWorkspace] = [:]
-    var reportedVisible: VisibleReport?
     @ObservationIgnored var dosiCanvasViewed: String?
     var systemDark = false
     var themePreference = ThemePreference.defaultValue
@@ -31,8 +30,7 @@ final class AppDependencies: AppCore {
     var notesFront = false {
         didSet {
             guard notesFront != oldValue else { return }
-            reportVisible()
-            projects.markShownRead()
+            reportScreen()
         }
     }
 
@@ -144,6 +142,12 @@ final class AppDependencies: AppCore {
 
     override var inFront: Bool { isFront() && !notesFront }
 
+    override var screen: ScreenReport {
+        let shown = windowShown()
+        return ScreenReport(sessionIds: shownSessionIds, dosi: showsDosi, project: shown ? projects.reading : nil,
+                            watching: inFront, onScreen: shown)
+    }
+
     override func start() {
         guard !runtime.active else { return }
         startShortcuts()
@@ -215,7 +219,6 @@ final class AppDependencies: AppCore {
         dosiTouches.removeAll()
         dosiTouched.removeAll()
         super.resetStores(userId: userId)
-        reportedVisible = nil
         dosiCanvasViewed = nil
     }
 
@@ -245,8 +248,6 @@ final class AppDependencies: AppCore {
         presence.connected(awaySeconds: TimeInterval(awaySeconds))
         reportedLook = nil
         reportLook()
-        reportedVisible = nil
-        reportVisible()
         dosiCanvasViewed = nil
         viewDosiCanvas()
     }
@@ -317,7 +318,7 @@ final class AppDependencies: AppCore {
         if let projectId, workbench.stagedSessionIds.contains(id) {
             projectWorkspace(projectId).selectedTerminal = id
         }
-        reportVisible()
+        reportScreen()
     }
 
     var stageFullMessage: String {

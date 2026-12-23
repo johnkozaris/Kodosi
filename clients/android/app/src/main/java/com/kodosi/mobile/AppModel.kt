@@ -39,6 +39,7 @@ import com.kodosi.mobile.runtime.RuntimeEvent
 import com.kodosi.mobile.runtime.RuntimeEventFaults
 import com.kodosi.mobile.runtime.RuntimeEventInbox
 import com.kodosi.mobile.runtime.RuntimeHandle
+import com.kodosi.mobile.runtime.ScreenReport
 import com.kodosi.mobile.runtime.Words
 import com.kodosi.mobile.runtime.failureOf
 import com.kodosi.mobile.runtime.string
@@ -99,7 +100,8 @@ class AppModel(
     val people = PeopleStore(commands)
     val projects = ProjectStore(commands, scope)
     val sharing = SharingApprovals(commands)
-    val sessions = SessionStore(commands)
+    val screen = ScreenReport(commands)
+    val sessions = SessionStore(commands, screen)
     val visits = SessionVisits(commands, sessions, scope, words, notifications::showing)
     val links = DocumentLinks(commands, scope)
     val canvas = CanvasStore(commands, words, scope)
@@ -432,7 +434,7 @@ class AppModel(
         lifecycle.reset()
         reportPresence()
         reportLifecycle()
-        sessions.reportVisible()
+        screen.tell()
     }
 
     private fun receiveAccount(event: RuntimeEvent) {

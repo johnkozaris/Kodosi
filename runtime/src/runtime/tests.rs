@@ -415,6 +415,7 @@ pub(in crate::runtime) fn show(runtime: &mut Runtime, client: &Client, ids: &[Uu
             lifetime: client.lifetime.clone(),
             ids: ids.iter().map(ToString::to_string).collect(),
             dosi: false,
+            project: None,
             watching: true,
             on_screen: false,
         },
