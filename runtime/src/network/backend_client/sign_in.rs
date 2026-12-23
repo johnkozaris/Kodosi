@@ -48,10 +48,13 @@ impl BackendClient {
 
     /// Ends the sign-in that runs. The new one gets the token that is returned.
     pub(super) fn sign_in_anew(&self) -> CancellationToken {
-        self.stop_signing_in();
-        let cancel = self.inner.shutdown.child_token();
-        self.signing_in().cancel = cancel.clone();
-        cancel
+        let mut signing_in = self.signing_in();
+        signing_in.cancel.cancel();
+        *signing_in = SigningIn {
+            cancel: self.inner.shutdown.child_token(),
+            page: None,
+        };
+        signing_in.cancel.clone()
     }
 
     pub(super) async fn restore_saved(&self, account: &Arc<Account>) -> Result<()> {
