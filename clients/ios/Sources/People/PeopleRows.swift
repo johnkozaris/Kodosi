@@ -26,13 +26,13 @@ struct IncomingRequestRow: View {
         } accept: {
             accept()
         }
-        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+        .swipeKeys(edge: .leading, allowsFullSwipe: true) {
             Button(action: accept) {
                 Label("Accept", icon: .check)
             }
             .tint(theme.colors.accent)
         }
-        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+        .swipeKeys(edge: .trailing, allowsFullSwipe: false) {
             Button { people.decline(request) } label: {
                 Label("Not now", icon: .close)
             }
@@ -75,7 +75,7 @@ struct OutgoingRequestRow: View {
         OutgoingRequestCard(request: request, busy: people.isBusy(request.handle), identifier: "people.request.cancel.\(request.handle)") {
             people.cancel(request)
         }
-        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+        .swipeKeys(edge: .trailing, allowsFullSwipe: true) {
             Button { people.cancel(request) } label: {
                 Label("Cancel request", icon: .close)
             }

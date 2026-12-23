@@ -208,13 +208,13 @@ private struct FriendListItem: View {
             EmptyView()
         }
         .accessibilityIdentifier("people.friend.\(friend.handle)")
-        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+        .swipeKeys(edge: .trailing, allowsFullSwipe: false) {
             Button { removing = friend } label: {
                 Label("Remove", icon: .personRemove)
             }
             .tint(theme.colors.danger)
         }
-        .swipeActions(edge: .leading, allowsFullSwipe: false) {
+        .swipeKeys(edge: .leading, allowsFullSwipe: false) {
             if friend.identityChanged, !friend.inviteNeeded {
                 Button { people.trust(friend) } label: {
                     Label("Trust", icon: .verified)

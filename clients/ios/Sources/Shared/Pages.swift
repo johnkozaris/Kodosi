@@ -12,6 +12,11 @@ extension View {
         modifier(ReadableWidth(width: width))
     }
 
+    /// The keys behind a row. The button style of the app would switch them off.
+    func swipeKeys(edge: HorizontalEdge = .trailing, allowsFullSwipe: Bool = true, @ContentBuilder keys: () -> some View) -> some View {
+        swipeActions(edge: edge, allowsFullSwipe: allowsFullSwipe) { Group(content: keys).buttonStyle(.automatic) }
+    }
+
     func pageFacts(_ facts: String?) -> some View {
         navigationSubtitle(facts ?? "")
     }

@@ -62,11 +62,11 @@ struct ProjectInvitationRow: View {
             answer(true)
         }
         .disabled(answering != nil)
-        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+        .swipeKeys(edge: .leading, allowsFullSwipe: true) {
             Button { answer(true) } label: { Label("Join", icon: .check) }
                 .tint(theme.colors.accent)
         }
-        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+        .swipeKeys(edge: .trailing, allowsFullSwipe: true) {
             Button { answer(false) } label: { Label("Not now", icon: .close) }
                 .tint(TileTint.graphite)
         }

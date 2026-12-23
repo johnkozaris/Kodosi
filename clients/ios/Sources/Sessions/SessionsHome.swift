@@ -91,14 +91,14 @@ struct SessionsHome: View {
         ) {
             openRoute(SessionRoute(sessionId: session.id))
         }
-        .swipeActions(edge: .leading) {
+        .swipeKeys(edge: .leading) {
             if session.isOwner {
                 Button("Rename", icon: .edit) { prompt = .rename(session) }
                     .tint(TileTint.graphite)
                     .accessibilityIdentifier("\(identifier).rename")
             }
         }
-        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+        .swipeKeys(edge: .trailing, allowsFullSwipe: false) {
             if session.isOwner {
                 Button("Close", icon: .close, role: .destructive) { prompt = .closing(session) }
                     .tint(theme.colors.danger)

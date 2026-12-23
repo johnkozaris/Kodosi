@@ -115,7 +115,7 @@ struct ProjectsHome: View {
         let owner = projects.isOwner(of: project.id)
         return ProjectListCard(project: project) { openRoute(ProjectRoute(projectId: project.id)) }
             .cardRow(top: 6, bottom: 6)
-            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            .swipeKeys(edge: .trailing, allowsFullSwipe: false) {
                 Button(role: .destructive) { confirming = project } label: {
                     if owner {
                         Label("Delete", icon: .trash)
