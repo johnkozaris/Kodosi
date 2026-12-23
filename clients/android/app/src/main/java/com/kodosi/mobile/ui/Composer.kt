@@ -122,7 +122,7 @@ fun MessageComposer(
             !empty || talk == null -> TrailingKey.SEND
             else -> TrailingKey.NONE
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        SpacedRow(2.dp) {
             if (talk != null) {
                 KodosiQuietKey(AppSymbol.MIC, talkLabel, {
                     talk.invoke()

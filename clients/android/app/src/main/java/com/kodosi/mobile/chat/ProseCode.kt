@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.DisableSelection
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -28,12 +27,12 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.kodosi.mobile.ui.KodosiColors
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
+import com.kodosi.mobile.ui.OneLine
 import com.kodosi.mobile.ui.Radius
 
 @Composable
@@ -46,14 +45,7 @@ internal fun ProseCode(language: String, text: String, modifier: Modifier) {
                     Modifier.fillMaxWidth().height(CodeBarHeight).padding(start = CodePadding),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        language,
-                        Modifier.weight(1f),
-                        style = ChatType.mono,
-                        color = colors.inkFaint,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    OneLine(language, ChatType.mono, colors.inkFaint, Modifier.weight(1f))
                     CopyKey(text, 24.dp)
                 }
             }

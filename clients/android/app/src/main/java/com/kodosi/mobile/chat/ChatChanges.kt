@@ -45,6 +45,8 @@ import com.kodosi.mobile.sessions.lastName
 import com.kodosi.mobile.ui.KodosiField
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
+import com.kodosi.mobile.ui.OneLine
+import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.raised
 
 private const val SHOWN_CHANGE_LINES = 40
@@ -117,13 +119,12 @@ internal fun ChangedFilesExplorer(files: List<ChangedFileEntry>, findPath: Strin
         val only = files.first()
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
+                OneLine(
                     only.displayPath,
-                    style = ChatType.monoCaption,
-                    color = colors.inkMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.MiddleEllipsis,
-                    modifier = Modifier.weight(1f, fill = false)
+                    ChatType.monoCaption,
+                    colors.inkMuted,
+                    Modifier.weight(1f, fill = false),
+                    cut = TextOverflow.MiddleEllipsis
                 )
                 LineCounts(only.added, only.removed)
             }
@@ -178,13 +179,12 @@ internal fun ChangedFilesExplorer(files: List<ChangedFileEntry>, findPath: Strin
         }
         if (dirs.size > 1) {
             val trackShape = RoundedCornerShape(50)
-            Row(
+            SpacedRow(
+                2.dp,
                 Modifier.horizontalScroll(rememberScrollState())
                     .clip(trackShape)
                     .background(colors.well, trackShape)
-                    .padding(3.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(3.dp)
             ) {
                 ScopeTab(stringResource(R.string.chat_all_files, files.size), active = scope.isEmpty()) { scope = "" }
                 dirs.forEach { (dir, count) ->
@@ -208,13 +208,12 @@ internal fun ChangedFilesExplorer(files: List<ChangedFileEntry>, findPath: Strin
                             .padding(horizontal = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
+                        OneLine(
                             file.displayPath,
-                            style = ChatType.monoCaption,
-                            color = colors.ink,
-                            maxLines = 1,
-                            overflow = TextOverflow.StartEllipsis,
-                            modifier = Modifier.weight(1f)
+                            ChatType.monoCaption,
+                            colors.ink,
+                            Modifier.weight(1f),
+                            cut = TextOverflow.StartEllipsis
                         )
                         Spacer(Modifier.width(6.dp))
                         LineCounts(file.added, file.removed)

@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -68,13 +67,12 @@ import kotlinx.coroutines.launch
 @Composable
 fun KodosiNotice(data: SnackbarData) {
     val colors = KodosiTheme.colors
-    Row(
+    SpacedRow(
+        10.dp,
         Modifier.padding(16.dp).widthIn(max = 560.dp).fillMaxWidth()
             .raised(colors, RoundedCornerShape(Radius.lg), elevation = Elevation.FLOATING)
             .semantics { liveRegion = LiveRegionMode.Polite }
-            .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp)
     ) {
         Text(data.visuals.message, Modifier.weight(1f), style = KodosiType.callout, color = colors.ink)
         data.visuals.actionLabel?.let { label ->
@@ -261,7 +259,8 @@ class MenuScope internal constructor(column: ColumnScope, val close: () -> Unit)
     ) {
         val colors = KodosiTheme.colors
         val touch = rememberTouch()
-        Row(
+        SpacedRow(
+            12.dp,
             modifier.fillMaxWidth().padding(horizontal = 6.dp)
                 .background(
                     if (enabled && touch.lit) colors.ink.copy(alpha = 0.08f) else Color.Transparent,
@@ -272,9 +271,7 @@ class MenuScope internal constructor(column: ColumnScope, val close: () -> Unit)
                     choose()
                 }
                 .defaultMinSize(minHeight = 48.dp)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = 12.dp, vertical = 8.dp)
         ) {
             leading?.invoke()
             Column(Modifier.weight(1f).widthIn(max = 320.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

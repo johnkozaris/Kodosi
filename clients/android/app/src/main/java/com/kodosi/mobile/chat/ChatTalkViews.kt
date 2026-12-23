@@ -33,7 +33,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kodosi.mobile.R
 import com.kodosi.mobile.ui.ActionIcon
@@ -42,6 +41,7 @@ import com.kodosi.mobile.ui.Elevation
 import com.kodosi.mobile.ui.KodosiTextButton
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
+import com.kodosi.mobile.ui.OneLine
 import com.kodosi.mobile.ui.Unfolding
 import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.snappy
@@ -61,13 +61,11 @@ internal fun TalkBar(talk: ChatTalk) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             VoiceLevel(talk.listening, { talk.level })
-            Text(
+            OneLine(
                 stringResource(if (talk.listening) R.string.talk_listening else R.string.talk_getting_ready),
-                style = KodosiType.body,
-                color = colors.inkMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 8.dp)
+                KodosiType.body,
+                colors.inkMuted,
+                Modifier.padding(start = 8.dp)
             )
         }
         if (talk.usingSoniox) {

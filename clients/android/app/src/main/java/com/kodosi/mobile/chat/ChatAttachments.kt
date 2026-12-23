@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -66,7 +65,9 @@ import com.kodosi.mobile.ui.KodosiQuietKey
 import com.kodosi.mobile.ui.KodosiSpinner
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
+import com.kodosi.mobile.ui.OneLine
 import com.kodosi.mobile.ui.Radius
+import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.Unfolding
 import com.kodosi.mobile.ui.bezel
 import com.kodosi.mobile.ui.rememberTouch
@@ -237,21 +238,14 @@ private fun DraftFileChip(file: DraftFile) {
     val colors = KodosiTheme.colors
     val shape = RoundedCornerShape(Radius.md)
     val name = file.file.name
-    Row(
+    SpacedRow(
+        8.dp,
         Modifier.height(DraftThumbnailSide).widthIn(max = DraftFileWidth)
             .background(lerp(colors.lifted, colors.ink, 0.04f), shape).border(0.5.dp, colors.hairline, shape)
-            .padding(start = 10.dp, end = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(start = 10.dp, end = 14.dp)
     ) {
         FileIcon(name, "", 30.dp)
-        Text(
-            name,
-            style = KodosiType.footnote,
-            color = colors.ink,
-            maxLines = 1,
-            overflow = TextOverflow.MiddleEllipsis
-        )
+        OneLine(name, KodosiType.footnote, colors.ink, cut = TextOverflow.MiddleEllipsis)
     }
 }
 
@@ -288,21 +282,14 @@ internal fun FileTiles(files: List<ChatFile>, fill: Color) {
     val colors = KodosiTheme.colors
     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         files.forEach { file ->
-            Row(
+            SpacedRow(
+                4.dp,
                 Modifier.heightIn(min = Tile).widthIn(max = FileTileWidth)
                     .background(lerp(fill, colors.ink, 0.08f), RoundedCornerShape(Radius.xs))
-                    .padding(start = 5.dp, end = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    .padding(start = 5.dp, end = 7.dp)
             ) {
                 AppIcon(AppSymbol.FILE, Modifier.size(13.dp), tint = colors.inkMuted)
-                Text(
-                    file.name,
-                    style = KodosiType.caption,
-                    color = colors.inkMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.MiddleEllipsis
-                )
+                OneLine(file.name, KodosiType.caption, colors.inkMuted, cut = TextOverflow.MiddleEllipsis)
             }
         }
     }

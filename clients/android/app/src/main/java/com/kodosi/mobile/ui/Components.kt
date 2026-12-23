@@ -301,10 +301,9 @@ fun ReconnectingNotice(shown: Boolean, modifier: Modifier = Modifier, patience: 
     if (presence <= 0f || (!shown && patience > Duration.ZERO)) return
     val worded = waited || patience <= Duration.ZERO
     val shape = RoundedCornerShape(percent = 50)
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = modifier
+    SpacedRow(
+        8.dp,
+        modifier
             .graphicsLayer {
                 alpha = presence.coerceIn(0f, 1f)
                 translationY = (presence - 1f) * 8.dp.toPx()
@@ -350,11 +349,7 @@ fun ErrorNote(message: String, modifier: Modifier = Modifier, action: (@Composab
 
 @Composable
 fun OfflineNote(retry: () -> Unit, modifier: Modifier = Modifier) {
-    Row(
-        modifier.semantics { liveRegion = LiveRegionMode.Polite },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
+    SpacedRow(8.dp, modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
         Text(
             stringResource(R.string.account_restore_offline),
             Modifier.weight(1f),

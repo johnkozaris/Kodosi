@@ -52,7 +52,9 @@ import com.kodosi.mobile.ui.KodosiSheet
 import com.kodosi.mobile.ui.KodosiSpinner
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
+import com.kodosi.mobile.ui.OneLine
 import com.kodosi.mobile.ui.Radius
+import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.raised
 import kotlinx.coroutines.launch
 
@@ -273,15 +275,14 @@ private fun TargetRow(
 ) {
     val colors = KodosiTheme.colors
     val shape = RoundedCornerShape(Radius.md)
-    Row(
+    SpacedRow(
+        12.dp,
         Modifier.fillMaxWidth().raised(colors, shape, fill = colors.lifted).clip(shape)
-            .clickable(enabled = enabled, onClick = choose).padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+            .clickable(enabled = enabled, onClick = choose).padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
         leading()
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = KodosiType.body, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            OneLine(title, KodosiType.body, colors.ink)
             Text(
                 subtitle,
                 style = KodosiType.footnote,

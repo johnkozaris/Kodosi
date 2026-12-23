@@ -23,7 +23,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
@@ -43,7 +42,9 @@ import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.ListButton
 import com.kodosi.mobile.ui.ListLine
+import com.kodosi.mobile.ui.OneLine
 import com.kodosi.mobile.ui.RowArrow
+import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.compactIme
 
 @Composable
@@ -192,26 +193,10 @@ private fun FolderList.name(folder: String): String =
 @Composable
 private fun Location(listing: FolderList, enabled: Boolean, up: (String) -> Unit) {
     val colors = KodosiTheme.colors
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
+    SpacedRow(12.dp, Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(
-                listing.name(listing.path),
-                style = KodosiType.headline,
-                color = colors.ink,
-                maxLines = 1,
-                overflow = TextOverflow.MiddleEllipsis
-            )
-            Text(
-                listing.shown(listing.path),
-                style = KodosiType.mono,
-                color = colors.inkMuted,
-                maxLines = 1,
-                overflow = TextOverflow.MiddleEllipsis
-            )
+            OneLine(listing.name(listing.path), KodosiType.headline, colors.ink, cut = TextOverflow.MiddleEllipsis)
+            OneLine(listing.shown(listing.path), KodosiType.mono, colors.inkMuted, cut = TextOverflow.MiddleEllipsis)
         }
         listing.parent?.let { parent ->
             KodosiButton(

@@ -1,8 +1,6 @@
 package com.kodosi.mobile.settings
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,17 +28,14 @@ import com.kodosi.mobile.ui.KodosiButton
 import com.kodosi.mobile.ui.KodosiMenu
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.MenuScope
+import com.kodosi.mobile.ui.SpacedRow
 
 @Composable
 internal fun BarKeys(layout: BarLayout, change: (BarLayout) -> Unit) {
     val colors = KodosiTheme.colors
     val sessions = stringResource(Place.SESSIONS.title)
     val none = stringResource(R.string.bar_no_place)
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    SpacedRow(8.dp, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
         Box(
             Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).semantics { contentDescription = sessions },
             contentAlignment = Alignment.Center

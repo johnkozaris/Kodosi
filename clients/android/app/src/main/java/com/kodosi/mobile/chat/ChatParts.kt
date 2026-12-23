@@ -11,11 +11,9 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -57,6 +55,7 @@ import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.LocalPowerSaving
 import com.kodosi.mobile.ui.Popping
 import com.kodosi.mobile.ui.Radius
+import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.StatusSign
 import com.kodosi.mobile.ui.copyText
 import com.kodosi.mobile.ui.fade
@@ -126,11 +125,7 @@ internal fun Capsule(text: String, modifier: Modifier = Modifier) {
 
 @Composable
 internal fun WorkingLabel(words: String, modifier: Modifier = Modifier) {
-    Row(
-        modifier,
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    SpacedRow(7.dp, modifier) {
         KodosiSpinner(Modifier.size(14.dp))
         RollingText(words, KodosiType.footnote.copy(fontWeight = FontWeight.SemiBold), KodosiTheme.colors.accentStrong)
     }

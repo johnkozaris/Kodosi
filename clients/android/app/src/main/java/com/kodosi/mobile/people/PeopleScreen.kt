@@ -33,7 +33,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.AppModel
@@ -60,6 +59,7 @@ import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.ListLine
 import com.kodosi.mobile.ui.MarkActivity
+import com.kodosi.mobile.ui.OneLine
 import com.kodosi.mobile.ui.PageHeader
 import com.kodosi.mobile.ui.PersonAvatar
 import com.kodosi.mobile.ui.Radius
@@ -67,6 +67,7 @@ import com.kodosi.mobile.ui.RowArrow
 import com.kodosi.mobile.ui.ScanCode
 import com.kodosi.mobile.ui.ScanCodeCard
 import com.kodosi.mobile.ui.SectionTitle
+import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.TextEntryDialog
 import com.kodosi.mobile.ui.Utf8Limit
 import com.kodosi.mobile.ui.WorkDialog
@@ -338,18 +339,8 @@ private fun FriendCard(person: Person, shared: List<RuntimeSession>, open: (() -
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
                 PersonAvatar(person.name, person.userId, 46.dp)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            person.name,
-                            Modifier.weight(1f, fill = false),
-                            style = KodosiType.headline,
-                            color = colors.ink,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    SpacedRow(5.dp) {
+                        OneLine(person.name, KodosiType.headline, colors.ink, Modifier.weight(1f, fill = false))
                         if (person.trusted) {
                             AppIcon(
                                 AppSymbol.VERIFIED,
@@ -369,10 +360,7 @@ private fun FriendCard(person: Person, shared: List<RuntimeSession>, open: (() -
             } else if (shared.isEmpty()) {
                 Text(stringResource(R.string.nothing_shared), style = KodosiType.footnote, color = colors.inkFaint)
             } else {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                SpacedRow(6.dp) {
                     shared.take(4).forEach {
                         AgentMark(
                             it.agent,

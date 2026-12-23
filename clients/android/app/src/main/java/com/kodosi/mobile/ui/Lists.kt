@@ -147,14 +147,7 @@ fun MenuPicker(
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        value,
-                        modifier = Modifier.weight(1f, fill = false),
-                        style = KodosiType.body,
-                        color = colors.inkMuted,
-                        maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                    )
+                    OneLine(value, KodosiType.body, colors.inkMuted, Modifier.weight(1f, fill = false))
                     if (opens) AppIcon(AppSymbol.CHEVRONS, Modifier.size(10.dp), tint = colors.inkFaint)
                 }
             }

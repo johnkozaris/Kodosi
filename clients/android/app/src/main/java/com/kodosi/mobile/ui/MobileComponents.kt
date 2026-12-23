@@ -55,7 +55,6 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.constrainHeight
@@ -165,13 +164,11 @@ fun PageHeader(
             Modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
+            OneLine(
                 title,
-                style = KodosiType.large,
-                color = colors.ink,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).padding(top = 24.dp, bottom = 14.dp).semantics { heading() }
+                KodosiType.large,
+                colors.ink,
+                Modifier.weight(1f).padding(top = 24.dp, bottom = 14.dp).semantics { heading() }
             )
             actions()
         }
@@ -186,14 +183,7 @@ fun PageHeader(
             if (titleContent != null) {
                 titleContent()
             } else {
-                Text(
-                    title,
-                    style = KodosiType.headline,
-                    color = colors.ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.semantics { heading() }
-                )
+                OneLine(title, KodosiType.headline, colors.ink, Modifier.semantics { heading() })
             }
         }
         actions()

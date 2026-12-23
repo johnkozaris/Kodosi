@@ -53,6 +53,8 @@ import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
+import com.kodosi.mobile.ui.OneLine
+import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.StatusSign
 import com.kodosi.mobile.ui.Unfolding
 import com.kodosi.mobile.ui.raised
@@ -145,14 +147,7 @@ internal fun TrailHeader(trail: TrailState, failed: Int, ms: Long, label: @Compo
 
 @Composable
 internal fun RowScope.TrailSummary(words: String, color: Color) {
-    Text(
-        words,
-        Modifier.weight(1f, fill = false),
-        style = KodosiType.footnote,
-        color = color,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis
-    )
+    OneLine(words, KodosiType.footnote, color, Modifier.weight(1f, fill = false))
 }
 
 @Composable
@@ -209,28 +204,25 @@ internal fun TrailChip(
 ) {
     val colors = KodosiTheme.colors
     val shape = RoundedCornerShape(50)
-    Row(
+    SpacedRow(
+        5.dp,
         Modifier.heightIn(min = 36.dp)
             .raised(colors, shape, fill = if (active) colors.lifted else colors.raised)
             .clip(shape)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
+            .padding(horizontal = 11.dp)
     ) {
         if (caution) FailedDot()
         lead()
-        Text(
+        OneLine(
             label,
-            Modifier.weight(1f, fill = false),
-            style = KodosiType.caption,
-            color = when {
+            KodosiType.caption,
+            when {
                 caution -> colors.caution
                 active -> colors.ink
                 else -> colors.inkMuted
             },
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            Modifier.weight(1f, fill = false)
         )
         extra()
     }
@@ -239,12 +231,11 @@ internal fun TrailChip(
 @Composable
 private fun TrailToggle(open: Boolean, count: Int, toggle: () -> Unit) {
     val colors = KodosiTheme.colors
-    Row(
+    SpacedRow(
+        4.dp,
         Modifier.heightIn(min = 36.dp).clip(RoundedCornerShape(50))
             .clickable(role = Role.Button, onClick = toggle)
-            .padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
+            .padding(horizontal = 10.dp)
     ) {
         Text(
             if (open) {
@@ -359,13 +350,12 @@ internal fun TrailStep(
         ) {
             badge()
             Spacer(Modifier.width(8.dp))
-            Text(
+            OneLine(
                 words,
-                style = style,
-                color = if (lit || failed) colors.ink else colors.inkMuted,
-                maxLines = 1,
-                overflow = TextOverflow.MiddleEllipsis,
-                modifier = Modifier.weight(1f)
+                style,
+                if (lit || failed) colors.ink else colors.inkMuted,
+                Modifier.weight(1f),
+                cut = TextOverflow.MiddleEllipsis
             )
             Spacer(Modifier.width(6.dp))
             state()

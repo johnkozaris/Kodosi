@@ -65,7 +65,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -87,7 +86,9 @@ import com.kodosi.mobile.ui.KodosiSpinner
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.MenuKey
+import com.kodosi.mobile.ui.OneLine
 import com.kodosi.mobile.ui.ProgressCaption
+import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.rememberHideKeyboard
 import com.kodosi.mobile.ui.ring
@@ -231,11 +232,7 @@ fun BrowserScreen(
         }
     }
     Column(Modifier.fillMaxSize().imePadding()) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        SpacedRow(4.dp, Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp)) {
             BoxWithConstraints(Modifier.weight(1f)) {
                 val tabWidth = maxWidth
                 LazyRow(state = strip, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -282,28 +279,17 @@ fun BrowserScreen(
             )
             ActionIcon(AppSymbol.KEY, R.string.browser_sign_in_options, { signInHelp = true }, enabled = awake)
             if (browser.ownSignIns) {
-                Row(
+                SpacedRow(
+                    4.dp,
                     Modifier.clickable(role = Role.Button) { explaining = true }
-                        .widthIn(max = 100.dp).heightIn(min = 48.dp).padding(horizontal = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .widthIn(max = 100.dp).heightIn(min = 48.dp).padding(horizontal = 6.dp)
                 ) {
                     AppIcon(AppSymbol.SHARED, Modifier.size(11.dp), tint = colors.inkMuted, solid = true)
-                    Text(
-                        stringResource(R.string.shared),
-                        style = KodosiType.footnote,
-                        color = colors.inkMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    OneLine(stringResource(R.string.shared), KodosiType.footnote, colors.inkMuted)
                 }
             }
         }
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        SpacedRow(4.dp, Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
             if (!addressFocused) BrowserNavigation(feed, awake)
             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                 Box(Modifier.widthIn(max = 620.dp).fillMaxWidth()) {
@@ -332,10 +318,7 @@ fun BrowserScreen(
                         ),
                         onKeyboardAction = { open(address.state.text.toString()) },
                         decorator = { input ->
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
+                            SpacedRow(7.dp) {
                                 AppIcon(
                                     if (addressFocused) {
                                         AppSymbol.SEARCH

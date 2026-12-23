@@ -49,7 +49,9 @@ import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
+import com.kodosi.mobile.ui.OneLine
 import com.kodosi.mobile.ui.Radius
+import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.fade
 import com.kodosi.mobile.ui.rememberTouch
 import com.kodosi.mobile.ui.ring
@@ -161,18 +163,13 @@ internal fun WorkPictures(items: List<ChatItem>, showReferences: Boolean) {
         }
     }
     if (showReferences && references.isNotEmpty()) {
-        Row(
-            Modifier.padding(bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
+        SpacedRow(6.dp, Modifier.padding(bottom = 6.dp)) {
             AppIcon(AppSymbol.PICTURE, Modifier.size(14.dp), tint = colors.inkMuted)
-            Text(
+            OneLine(
                 references.joinToString(" · "),
-                style = ChatType.monoCaption,
-                color = colors.inkMuted,
-                maxLines = 1,
-                overflow = TextOverflow.MiddleEllipsis
+                ChatType.monoCaption,
+                colors.inkMuted,
+                cut = TextOverflow.MiddleEllipsis
             )
         }
     }

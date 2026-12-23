@@ -59,6 +59,7 @@ import com.kodosi.mobile.ui.ProgressCaption
 import com.kodosi.mobile.ui.ProjectMark
 import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.SectionTitle
+import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.StatusSign
 import com.kodosi.mobile.ui.UnreadMarkCard
 import com.kodosi.mobile.ui.WorkDialog
@@ -171,10 +172,7 @@ private fun ProjectCard(
                 overflow = TextOverflow.Ellipsis
             )
             if (snapshot != null) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                SpacedRow(8.dp) {
                     val preview = when {
                         last == null -> stringResource(R.string.no_messages)
                         last.deleted -> stringResource(R.string.message_deleted)
@@ -194,7 +192,7 @@ private fun ProjectCard(
                         }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+            SpacedRow(7.dp) {
                 Row(horizontalArrangement = Arrangement.spacedBy((-4).dp)) {
                     sessions.distinctBy { it.agent to it.programAccount }.take(3).forEach {
                         AgentMark(

@@ -45,7 +45,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.R
@@ -63,8 +62,10 @@ import com.kodosi.mobile.ui.KodosiTextButton
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.MarkActivity
+import com.kodosi.mobile.ui.OneLine
 import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.RowArrow
+import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.StatusSign
 import com.kodosi.mobile.ui.Still
 import com.kodosi.mobile.ui.UnreadMarkCard
@@ -147,7 +148,8 @@ fun SessionsScreen(
                     val key = "${group.place.id}/$host/$folder"
                     if (folder != null) {
                         item(key = "folder-$key") {
-                            Row(
+                            SpacedRow(
+                                8.dp,
                                 moving().fillMaxWidth().heightIn(min = 48.dp)
                                     .combinedClickable(
                                         onClick = { folded = if (key in folded) folded - key else folded + key },
@@ -156,19 +158,10 @@ fun SessionsScreen(
                                         } else {
                                             null
                                         }
-                                    ),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    )
                             ) {
                                 AppIcon(AppSymbol.FOLDER, tint = colors.inkFaint)
-                                Text(
-                                    lastName(folder),
-                                    style = KodosiType.footnote,
-                                    color = colors.inkMuted,
-                                    modifier = Modifier.weight(1f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                OneLine(lastName(folder), KodosiType.footnote, colors.inkMuted, Modifier.weight(1f))
                                 Text(entries.size.toString(), style = KodosiType.caption, color = colors.inkFaint)
                             }
                         }
@@ -255,14 +248,7 @@ private fun GroupHeader(
                 solid = friend
             )
             Spacer(Modifier.width(7.dp))
-            Text(
-                group.place.name,
-                style = KodosiType.subhead,
-                color = colors.inkMuted,
-                modifier = Modifier.weight(1f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            OneLine(group.place.name, KodosiType.subhead, colors.inkMuted, Modifier.weight(1f))
             Spacer(Modifier.width(7.dp))
             Text(group.sessions.size.toString(), style = KodosiType.caption, color = colors.inkFaint)
             if (open != null) {
@@ -315,17 +301,11 @@ fun SessionCard(
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 val (title, detail) = session.cardLines(online, summaryFirst)
-                Text(
-                    title,
-                    style = KodosiType.subhead,
-                    color = if (session.canOpen) colors.ink else colors.inkMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                OneLine(title, KodosiType.subhead, if (session.canOpen) colors.ink else colors.inkMuted)
                 SessionCaption(session, online, detail, showsFolder)
             }
             Spacer(Modifier.width(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            SpacedRow(8.dp) {
                 if (session.helpers > 0) HelperMarks(session.agent, session.helpers, account = session.programAccount)
                 when {
                     sign != null -> StatusSign(sign, 13.dp)
@@ -365,7 +345,7 @@ fun SessionCaption(
     showsFolder: Boolean = true
 ) {
     val (words, color) = captionOf(session, online, detail, showsFolder)
-    Text(words, style = KodosiType.footnote, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    OneLine(words, KodosiType.footnote, color)
 }
 
 @Composable

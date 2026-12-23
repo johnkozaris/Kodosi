@@ -73,6 +73,7 @@ import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.MessageComposer
 import com.kodosi.mobile.ui.ProgressCaption
+import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.StatusSign
 import com.kodosi.mobile.ui.Unfolding
 import com.kodosi.mobile.ui.compactIme
@@ -444,10 +445,7 @@ private fun Queued(chat: SessionChat, queued: ChatQueued, agent: AgentKind, show
             ) {
                 Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
+                        SpacedRow(6.dp) {
                             QueuedSign(queued, agent)
                             val handoff = queued.handoff
                             if (handoff != null || queued.text.isNotEmpty()) {

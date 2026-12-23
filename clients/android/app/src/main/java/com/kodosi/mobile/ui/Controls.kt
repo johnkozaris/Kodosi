@@ -334,10 +334,7 @@ fun KodosiField(
                 .padding(horizontal = 12.dp, vertical = if (compact) 8.dp else 12.dp)
                 .semantics { (label ?: placeholder)?.let { contentDescription = it } },
             decorator = { input ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
+                SpacedRow(10.dp) {
                     leading?.invoke()
                     Box(Modifier.weight(1f)) {
                         if (state.text.isEmpty() && placeholder != null) {
@@ -405,7 +402,8 @@ fun ChoicePill(
 ) {
     val colors = KodosiTheme.colors
     val touch = rememberTouch()
-    Row(
+    SpacedRow(
+        8.dp,
         modifier
             .selectable(selected, touch.source, null, enabled, Role.RadioButton, choose)
             .sinking(touch.pressed)
@@ -417,18 +415,14 @@ fun ChoicePill(
                 }
             )
             .ring(touch.focused || (touch.pressed && colors.paper), CircleShape, colors.accentStrong)
-            .defaultMinSize(minHeight = 38.dp).padding(start = 8.dp, end = 13.dp, top = 4.dp, bottom = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .defaultMinSize(minHeight = 38.dp).padding(start = 8.dp, end = 13.dp, top = 4.dp, bottom = 4.dp)
     ) {
         mark()
-        Text(
+        OneLine(
             label,
-            style = KodosiType.subhead,
-            color = if (selected) colors.ink else colors.inkMuted,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false)
+            KodosiType.subhead,
+            if (selected) colors.ink else colors.inkMuted,
+            Modifier.weight(1f, fill = false)
         )
         if (selected) AppIcon(AppSymbol.CHECK, Modifier.size(10.dp), tint = colors.accentStrong)
     }

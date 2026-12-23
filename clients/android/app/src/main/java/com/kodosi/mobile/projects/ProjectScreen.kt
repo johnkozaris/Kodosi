@@ -82,11 +82,13 @@ import com.kodosi.mobile.ui.Loading
 import com.kodosi.mobile.ui.MenuKey
 import com.kodosi.mobile.ui.MessageComposer
 import com.kodosi.mobile.ui.OfflineNote
+import com.kodosi.mobile.ui.OneLine
 import com.kodosi.mobile.ui.PageHeader
 import com.kodosi.mobile.ui.PersonAvatar
 import com.kodosi.mobile.ui.ProjectMark
 import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.SectionDock
+import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.Unfolding
 import com.kodosi.mobile.ui.emptyRow
 import com.kodosi.mobile.ui.fade
@@ -122,7 +124,7 @@ fun ProjectScreen(
         PageHeader(project?.name ?: stringResource(R.string.projects), {
             if (section == 4) section = beforeInfo else back()
         }, titleContent = {
-            Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
+            SpacedRow(9.dp) {
                 ProjectMark(projectId, 28.dp)
                 Column {
                     Crossfade(
@@ -130,20 +132,10 @@ fun ProjectScreen(
                         animationSpec = fade(),
                         label = "name"
                     ) {
-                        Text(
-                            it,
-                            style = KodosiType.headline,
-                            color = KodosiTheme.colors.ink,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        OneLine(it, KodosiType.headline, KodosiTheme.colors.ink)
                     }
                     val membersShown by animateFloatAsState(if (members != null) 1f else 0f, fade(), label = "members")
-                    Row(
-                        Modifier.graphicsLayer { alpha = membersShown },
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    SpacedRow(4.dp, Modifier.graphicsLayer { alpha = membersShown }) {
                         AppIcon(AppSymbol.LOCK, Modifier.size(9.dp), tint = KodosiTheme.colors.inkFaint, solid = true)
                         Text(
                             members?.let { pluralStringResource(R.plurals.member_count, it.size, it.size) }.orEmpty(),
@@ -445,7 +437,7 @@ private fun MessageRow(
                     terminal
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            SpacedRow(4.dp) {
                 Text(projectTime(message.createdAt), style = KodosiType.caption, color = colors.inkFaint)
                 if (pending) {
                     AppIcon(
@@ -581,13 +573,12 @@ private fun ProjectSessions(model: AppModel, projectId: String, terminal: (Strin
 @Composable
 private fun FriendOnlyNote(name: String, asked: Boolean, add: () -> Unit, modifier: Modifier = Modifier) {
     val colors = KodosiTheme.colors
-    Row(
+    SpacedRow(
+        10.dp,
         modifier
             .clip(RoundedCornerShape(Radius.md))
             .background(colors.raised)
-            .padding(start = 14.dp, end = if (asked) 14.dp else 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(start = 14.dp, end = if (asked) 14.dp else 4.dp)
     ) {
         AppIcon(AppSymbol.FRIENDS, tint = colors.inkMuted)
         Text(
