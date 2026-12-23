@@ -9,7 +9,7 @@ import { Gallery } from "./gallery";
 import { Handover, type InkHost } from "./handover";
 import { Head } from "./head";
 import { Incoming, noRoom, type Source } from "./incoming";
-import { blocks, countWords, parse } from "./lines";
+import { blocks, countWords } from "./lines";
 import { blankPage } from "./list";
 import { Margin } from "./margin";
 import { Outgoing, type Sink } from "./outgoing";
@@ -166,19 +166,15 @@ export class Sheet {
       copied: (text, key) => void this.outgoing.copy(text, key),
     });
 
-    this.sidebar = new Sidebar({
+    this.sidebar = new Sidebar(this.book, {
       close: () => this.setSidebarCollapsed(true),
       modeChanged: (mode) => this.switchMode(mode),
       picked: (leaf) => this.selectLeaf(leaf, this.fine.matches),
       created: () => this.createNote(),
-      pinned: (leaf) => this.togglePin(leaf),
       removed: (leaf) => void this.removePage(leaf),
-      addCategory: (name) => this.book.addCategory(name),
-      removeCategory: (name) => this.book.removeCategory(name),
       importMarkdown: () => this.incoming.pickNotes(),
       droppedMarkdown: (files) => this.incoming.addNotes(files),
       contextMenu: (leaf, x, y, source) => this.openListMenu(leaf, x, y, source),
-      searched: (query) => this.book.search(query),
       queryChanged: (query) => this.editor.setSearchQuery(query),
     });
 
@@ -195,7 +191,7 @@ export class Sheet {
           this.syncLayout();
         },
         attachFile: () => this.incoming.pickFiles(),
-        togglePin: () => this.togglePin(this.leaf),
+        togglePin: () => this.book.pin(this.leaf),
         togglePromptMode: () =>
           this.book.change(this.leaf, { kind: this.page?.kind === "copy" ? "notes" : "copy" }),
         deleteNote: () => void this.removePage(this.leaf),
@@ -687,25 +683,8 @@ export class Sheet {
   }
 
   private drawSidebar(): void {
-    if (this.sidebarCollapsed) return;
-    this.sidebar.draw({
-      mode: this.mode,
-      today: this.today,
-      activeLeaf: this.leaf,
-      pages: this.book.pages,
-      categories: this.book.categories,
-      days: this.book.days,
-      bodyOf: (leaf) => {
-        const preview = this.book.preview(leaf);
-        if (preview) return { ...preview, text: `${preview.title}\n${preview.preview}` };
-        const body = this.book.body(leaf);
-        return {
-          text: body.text,
-          hasInk: Object.keys(body.ink).length > 0,
-          hasFiles: Object.keys(body.files).length > 0,
-        };
-      },
-    });
+    const { mode, today, leaf } = this;
+    if (!this.sidebarCollapsed) this.sidebar.draw({ mode, today, leaf });
   }
 
   private switchMode(next: RailMode): void {
@@ -908,10 +887,6 @@ export class Sheet {
     if (!this.penFirst) requestAnimationFrame(() => this.head.focusName());
   }
 
-  private togglePin(leaf: string): void {
-    this.book.change(leaf, { pinned: !this.book.page(leaf)?.pinned });
-  }
-
   private async removePage(leaf: string): Promise<void> {
     // Everything that Undo brings back has to be here first.
     const whole =
@@ -1058,7 +1033,7 @@ export class Sheet {
         {
           icon: "pin",
           label: page.pinned ? say("Unpin note") : say("Pin note"),
-          run: () => this.togglePin(leaf),
+          run: () => this.book.pin(leaf),
         },
         {
           icon: "trash",
@@ -1083,18 +1058,7 @@ export class Sheet {
   private drawWeek(): void {
     this.week.root.hidden = !this.isDay;
     if (!this.isDay) return;
-    this.week.draw(this.day, this.today, (day) => {
-      const leaf = `day:${day}`;
-      const preview = this.book.preview(leaf);
-      if (preview) return preview.title;
-      const body = this.book.body(leaf);
-      if (!body.text.trim()) return Object.keys(body.ink).length ? "" : undefined;
-      return (
-        parse(body.text).find(
-          (line) => line.kind !== "ink" && line.kind !== "file" && line.text.trim(),
-        )?.text ?? ""
-      );
-    });
+    this.week.draw(this.day, this.today, (day) => this.book.summary(`day:${day}`)?.title);
   }
 
   private dress(): void {

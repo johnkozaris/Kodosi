@@ -79,6 +79,11 @@ export class Drafts {
     return this.drafts.has(leaf) || this.known.has(leaf);
   }
 
+  /** The pages that are here. */
+  get leaves(): string[] {
+    return [...this.known.keys(), ...this.drafts.keys()];
+  }
+
   body(leaf: string): Body {
     return this.drafts.get(leaf)?.body ?? this.known.get(leaf)?.body ?? BLANK;
   }

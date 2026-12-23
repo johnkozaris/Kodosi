@@ -13,6 +13,7 @@ import { BLANK, Drafts } from "./drafts";
 import { Files } from "./files";
 import { Answer } from "./frames";
 import { carried, type List, sameList, touched, whole } from "./list";
+import { summaryOf, unmarked } from "./summary";
 import { Soon, Waits } from "./time";
 
 const QUIET = 250;
@@ -44,7 +45,6 @@ export class Book {
   readonly view = crypto.randomUUID();
   readonly files: Files;
   readonly drafts: Drafts;
-  days: readonly DayEntry[] = [];
   ready = false;
   full = false;
   oversized: string | undefined;
@@ -56,7 +56,9 @@ export class Book {
   private posted: (List & { again: boolean }) | undefined;
   private patience: ReturnType<typeof setTimeout> | undefined;
   private readonly listing = new Soon(() => this.sendList());
-  private previews: Readonly<Record<string, LeafSummary>> = {};
+  /** What the notebook said of the pages and days, for those that are not here. */
+  private pageSummaries: ReadonlyMap<string, LeafSummary> = new Map();
+  private daySummaries: ReadonlyMap<string, LeafSummary> = new Map();
   private readonly weeks = new Set<string>();
   private readonly deferred = new Set<string>();
   /** What the notebook did not answer yet, by name. */
@@ -127,11 +129,23 @@ export class Book {
     return this.drafts.body(leaf);
   }
 
-  preview(leaf: string): LeafSummary | undefined {
-    if (this.drafts.has(leaf)) return undefined;
-    return leaf.startsWith("day:")
-      ? this.days.find((entry) => entry.day === leaf.slice(4))
-      : this.previews[leaf];
+  /** What a list says of a page, if there is something on it. */
+  summary(leaf: string): LeafSummary | undefined {
+    if (this.drafts.has(leaf)) return summaryOf(this.drafts.body(leaf));
+    return this.daySummaries.get(leaf) ?? this.pageSummaries.get(leaf);
+  }
+
+  /** The days that have something on them, the last one first. */
+  get calendar(): [string, LeafSummary][] {
+    const leaves = [...this.daySummaries.keys(), ...this.drafts.leaves];
+    const days = new Set(leaves.filter((leaf) => leaf.startsWith("day:")));
+    return [...days]
+      .sort()
+      .reverse()
+      .flatMap((leaf) => {
+        const summary = this.summary(leaf);
+        return summary ? [[leaf.slice(4), summary]] : [];
+      });
   }
 
   isLoaded(leaf: string): boolean {
@@ -226,6 +240,10 @@ export class Book {
     this.relist({ pages: this.pagesWith(leaf, what) }, typing);
   }
 
+  pin(leaf: string): void {
+    this.change(leaf, { pinned: !this.page(leaf)?.pinned });
+  }
+
   rename(leaf: string, name: string): void {
     const page = this.page(leaf);
     if (page && page.name !== name) this.change(leaf, { name, ...touched(page) }, true);
@@ -300,8 +318,10 @@ export class Book {
         const replaced = this.ready && this.epoch !== message.epoch;
         this.ready = true;
         this.epoch = message.epoch;
-        this.days = message.days;
-        this.previews = message.previews;
+        this.takeDays(message.days);
+        this.pageSummaries = new Map(
+          Object.entries(message.previews).map(([leaf, summary]) => [leaf, unmarked(summary)]),
+        );
         this.weeks.clear();
         this.deferred.clear();
         if (message.week) this.weeks.add(message.week);
@@ -347,7 +367,7 @@ export class Book {
         break;
       }
       case "days":
-        this.days = message.days;
+        this.takeDays(message.days);
         this.hooks.listed();
         break;
       case "file":
@@ -376,6 +396,10 @@ export class Book {
         this.hooks.standing();
         break;
     }
+  }
+
+  private takeDays(days: readonly DayEntry[]): void {
+    this.daySummaries = new Map(days.map(({ day, ...said }) => [`day:${day}`, unmarked(said)]));
   }
 
   private sync({ oversized, unsent, reach }: SyncState): void {

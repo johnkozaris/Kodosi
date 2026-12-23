@@ -55,14 +55,18 @@ function byId(pages: readonly PageEntry[]): ReadonlyMap<string, PageEntry> {
   return new Map(pages.map((page) => [page.id, page]));
 }
 
-/** What was done to a list since it was `from`, done to the list of `now`. */
+/**
+ * What was done to a list since it was `from`, done to the list of `now`. A note that stays as it is
+ * stays the same object, so that nobody has to draw it again.
+ */
 export function carried(from: List, to: List, now: List): List {
   const [was, mine, there] = [byId(from.pages), byId(to.pages), byId(now.pages)];
   const pages = now.pages
     .filter(({ id }) => mine.has(id) || !was.has(id))
     .map((page) => {
       const own = mine.get(page.id);
-      return own ? { ...page, ...changed(was.get(page.id), own) } : page;
+      const next = own ? { ...page, ...changed(was.get(page.id), own) } : page;
+      return own && samePage(next, own) ? own : next;
     });
   for (const [at, page] of to.pages.entries())
     if (!was.has(page.id) && !there.has(page.id)) pages.splice(at, 0, page);
