@@ -1,52 +1,11 @@
 //! What a session reports about itself.
 
-use super::{Runtime, views::View};
+use super::{Runtime, entry::newcomer, views::View};
 use crate::{
     EventBody,
-    protocol::{Joined, SessionEntry, SessionKind},
-    terminal::{SessionChange, TerminalMetadata, Told},
+    terminal::{SessionChange, Told},
 };
 use uuid::Uuid;
-
-/// Puts what a terminal says about itself into its entry.
-pub(super) fn apply(entry: &mut SessionEntry, record: TerminalMetadata) {
-    let owner = entry.is_owner;
-    entry.connected_users = record.connected_users;
-    entry.working_dir = record.directory;
-    entry.repository_dir = record.repository_dir;
-    entry.title = record.title;
-    entry.program_live = crate::agents::live_of(
-        record.program.as_deref(),
-        record.face,
-        record.settings.as_deref(),
-    );
-    entry.program = record.program;
-    entry.program_account = record.account;
-    entry.program_settings = record.settings.map(|settings| *settings);
-    entry.program_pending = record.pending.map(|pending| *pending);
-    entry.program_status = record.status;
-    entry.context = record.context;
-    entry.shows_screen = owner && entry.kind == SessionKind::Remote && record.screen_available;
-    entry.canvas = record.canvas.map(|canvas| crate::canvas::Canvas {
-        screen: canvas.screen.filter(|_| owner),
-        desktop_revision: canvas.desktop_revision.filter(|_| owner),
-        ..*canvas
-    });
-    entry.face = record.face;
-    entry.helpers = record.helpers;
-    entry.look = record.look;
-    entry.stopped = record.stopped;
-    entry.changes = record.changes;
-}
-
-/// Somebody else who looks at a session now and did not before.
-pub(super) fn newcomer(before: &[String], now: &[String], me: Option<&str>) -> Option<Joined> {
-    let new = |user: &&String| !before.contains(user) && Some(user.as_str()) != me;
-    now.iter().find(new).map(|user| Joined {
-        user_id: user.clone(),
-        at: crate::identity::now_ms(),
-    })
-}
 
 impl Runtime {
     pub(super) fn change(&mut self, change: SessionChange) {

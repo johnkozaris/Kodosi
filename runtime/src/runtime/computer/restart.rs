@@ -5,8 +5,8 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{Runtime, messages, target::type_with};
-use crate::protocol::SessionEntry;
+use super::{Runtime, target::type_with};
+use crate::protocol::{SessionEntry, SessionStatus};
 use crate::terminal::{ProgramState, Waiting};
 use crate::{Error, EventBody, HostKind, Result};
 
@@ -55,9 +55,9 @@ fn stops(prompt: bool, program: Option<&str>) -> bool {
 }
 
 pub(super) fn busy(entry: &SessionEntry) -> bool {
-    super::entry::works(entry)
+    entry.working
         || entry.helpers > 0
-        || super::entry::waits(entry) == Some(Waiting::Blocked)
+        || entry.waiting == Some(Waiting::Blocked)
         || entry
             .canvas
             .as_ref()
@@ -94,9 +94,8 @@ impl Runtime {
             let Some(local) = locals.get(id) else {
                 return false;
             };
-            let status = local.entry.program_status.as_ref();
-            let takes = messages::takes_messages(local.entry.program.as_deref(), status);
-            match next(status.map(|status| status.state), takes, now >= *until) {
+            let state = local.record.status.as_ref().map(|status| status.state);
+            match next(state, local.takes_messages(), now >= *until) {
                 Next::Wait => true,
                 Next::GoOn => {
                     going_on.push((*id, token.clone()));
@@ -157,14 +156,9 @@ impl Runtime {
     }
 
     fn restart_cost(&self) -> (u32, bool) {
-        cost(
-            self.here
-                .local
-                .values()
-                .filter(|local| local.comes_back())
-                .map(|local| &local.entry),
-            self.scope.user.as_deref(),
-        )
+        let stays = |entry: &SessionEntry| entry.status == SessionStatus::Running;
+        let entries = self.local_entries().filter(stays).collect::<Vec<_>>();
+        cost(&entries, self.scope.user.as_deref())
     }
 
     pub(super) fn allow_host_stop(&mut self, force: bool, update: bool) -> Result<()> {

@@ -1,11 +1,11 @@
-use std::{borrow::Cow, time::Duration};
+use std::time::Duration;
 
 use tokio::time::Instant;
 use uuid::Uuid;
 
 use super::{
     Runtime,
-    entry::{calls, reachable, reads_title, reported_by_host, show_program},
+    entry::{calls, reachable, reads_title, reported_by_host},
 };
 use crate::{
     Event,
@@ -104,27 +104,23 @@ impl Listing {
 }
 
 impl Runtime {
-    pub(super) fn session_entries(&self) -> impl Iterator<Item = Cow<'_, SessionEntry>> {
+    pub(super) fn session_entries(&self) -> impl Iterator<Item = SessionEntry> {
         let remotes = self.remotes.values().filter(|remote| !remote.listed.dosi);
         remotes
-            .map(|remote| Cow::Owned(self.remote_entry(remote)))
-            .chain(self.local_entries().map(Cow::Borrowed))
+            .map(|remote| self.remote_entry(remote))
+            .chain(self.local_entries())
     }
 
-    pub(super) fn entry(&self, id: Uuid) -> Option<Cow<'_, SessionEntry>> {
-        let remote = || {
-            let remote = self.remotes.get(&id)?;
-            Some(Cow::Owned(self.remote_entry(remote)))
-        };
-        self.local_entry(id).map(Cow::Borrowed).or_else(remote)
+    pub(super) fn entry(&self, id: Uuid) -> Option<SessionEntry> {
+        let remote = || Some(self.remote_entry(self.remotes.get(&id)?));
+        self.local_entry(id).or_else(remote)
     }
 
     pub(super) fn entries(&self) -> Vec<SessionEntry> {
-        let mut entries: Vec<_> = self.session_entries().map(Cow::into_owned).collect();
+        let mut entries: Vec<_> = self.session_entries().collect();
         entries.sort_by(|left, right| left.id.cmp(&right.id));
         self.order.sort(self.scope.user.as_deref(), &mut entries);
         for entry in &mut entries {
-            show_program(entry);
             if entry.message.is_none() {
                 entry.message = self.inputs.notice(&entry.id);
             }

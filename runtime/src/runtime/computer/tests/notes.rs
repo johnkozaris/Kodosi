@@ -86,8 +86,6 @@ async fn notes_can_only_pick_a_current_picture_from_the_owners_canvas() {
     std::fs::write(&sketch, "<svg>different revision</svg>").unwrap();
     show(&mut runtime).await;
     assert_eq!(ask(&mut runtime, Some(item)).await["data"], Value::Null);
-    runtime.here.dosi_canvas.as_mut().unwrap().entry.is_owner = false;
-    assert_eq!(ask(&mut runtime, None).await["items"], json!([]));
     runtime.stop_dosi_canvas().await;
     runtime.notes.shutdown().await;
 }

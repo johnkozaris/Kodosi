@@ -89,8 +89,10 @@ impl Runtime {
         }))
     }
 
-    pub(in crate::runtime) fn own_dosi_canvas(&self) -> Option<&SessionEntry> {
-        self.here.dosi_canvas.as_ref().map(|canvas| &canvas.entry)
+    pub(in crate::runtime) fn own_dosi_canvas(&self) -> Option<SessionEntry> {
+        let canvas = self.here.dosi_canvas.as_ref()?;
+        let device = self.network.identity().map(|identity| identity.device_id);
+        Some(canvas.entry(self.scope.user.clone(), device, self.here.look.now()))
     }
 
     pub(in crate::runtime) fn dosi_files_here(&self) -> Result<Option<(Uuid, Keep)>> {

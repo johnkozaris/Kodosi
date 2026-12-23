@@ -4,7 +4,7 @@ use std::{path::PathBuf, sync::Arc};
 
 use uuid::Uuid;
 
-use super::Runtime;
+use super::{Runtime, terminal};
 use crate::{
     Command, Error, Result,
     agents::AgentStart,
@@ -37,7 +37,7 @@ impl Runtime {
                 self.result(command);
             }),
             Command::ListSessionDetails { after, .. } => {
-                let details = self.session_details();
+                let details = terminal::details(&self.local_entries().collect::<Vec<_>>());
                 let details_version = self.note_details(&details);
                 let news = *after != Some(details_version);
                 let reply = Reply::Details {
@@ -83,7 +83,7 @@ impl Runtime {
             Command::Look { look, .. } => {
                 if self.here.look.change(*look) {
                     for local in self.here.local.values_mut() {
-                        local.entry.look = *look;
+                        local.record.look = *look;
                     }
                     self.publish_catalog();
                 }
@@ -193,8 +193,8 @@ impl Runtime {
             .map(|local| {
                 (
                     local.terminal.clone(),
-                    local.entry.working_dir.clone().map(PathBuf::from),
-                    local.entry.name.clone(),
+                    local.record.directory.clone().map(PathBuf::from),
+                    local.name.clone(),
                 )
             })
             .ok_or_else(|| Error::Text(run_on_host()))?;

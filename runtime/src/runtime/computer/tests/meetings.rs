@@ -251,8 +251,8 @@ async fn a_shared_agent_meeting_without_dosi_cannot_follow_a_replacement_or_anot
         .local
         .get_mut(&id)
         .unwrap()
-        .entry
-        .incarnation_id = Uuid::now_v7().to_string();
+        .terminal
+        .incarnation_id = Uuid::now_v7();
     runtime.check_meeting_target();
     assert!(runtime.here.meeting.is_none());
     assert!(

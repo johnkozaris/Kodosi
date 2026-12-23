@@ -1,5 +1,3 @@
-use std::borrow::Cow;
-
 use notes::{Answer, Artwork, ArtworkRequest, Reach, ToView};
 use uuid::Uuid;
 
@@ -78,7 +76,7 @@ impl Runtime {
 
     fn gallery(&self) -> Vec<Choice> {
         let mut choices = Vec::new();
-        let canvases = self.dosi_canvases().into_iter().map(Cow::Owned);
+        let canvases = self.dosi_canvases();
         for entry in self.session_entries().chain(canvases) {
             if !entry.is_owner || (!entry.dosi && entry.hidden) || !reachable(&entry) {
                 continue;

@@ -147,20 +147,16 @@ impl Runtime {
         id: Uuid,
         change: &crate::agents::AgentSettings,
     ) -> Result<()> {
-        let entry = &self.here.local.get(&id).ok_or(Error::NotFound)?.entry;
-        let agent = entry
-            .program
-            .as_deref()
-            .and_then(crate::agents::Agent::named)
+        let local = self.here.local.get(&id).ok_or(Error::NotFound)?;
+        let agent = local
+            .agent()
             .ok_or_else(|| Error::Invalid(crate::agents::NO_RUNNING_AGENT.to_owned()))?;
+        let settings = local.record.settings.as_ref();
         let lines = agent
             .live_lines(
                 change,
-                entry.face,
-                entry
-                    .program_settings
-                    .as_ref()
-                    .and_then(|settings| settings.permissions),
+                local.record.face,
+                settings.and_then(|settings| settings.permissions),
             )
             .map_err(Error::Invalid)?;
         self.here.agent_changes.add(id, lines);
@@ -170,22 +166,12 @@ impl Runtime {
     }
 
     pub(super) fn rename_here(&mut self, id: Uuid, name: &str) {
-        let Some(local) = self
-            .here
-            .local
-            .get_mut(&id)
-            .filter(|local| local.entry.name != name)
-        else {
+        let local = self.here.local.get_mut(&id);
+        let Some(local) = local.filter(|local| local.name != name) else {
             return;
         };
-        name.clone_into(&mut local.entry.name);
-        let Some(line) = local
-            .entry
-            .program
-            .as_deref()
-            .and_then(crate::agents::Agent::named)
-            .and_then(|agent| agent.rename_line(name))
-        else {
+        name.clone_into(&mut local.name);
+        let Some(line) = local.agent().and_then(|agent| agent.rename_line(name)) else {
             return;
         };
         self.here
@@ -208,17 +194,13 @@ impl Runtime {
             let Some(local) = self.here.local.get(&id).filter(|local| {
                 local.comes_back()
                     && takes_commands(
-                        local.entry.program.as_deref(),
-                        local.entry.program_status.as_ref(),
+                        local.record.program.as_deref(),
+                        local.record.status.as_ref(),
                     )
             }) else {
                 continue;
             };
-            let agent = local
-                .entry
-                .program
-                .as_deref()
-                .and_then(crate::agents::Agent::named);
+            let agent = local.agent();
             let questions = agent.map_or(&[][..], |agent| agent.known().questions);
             let chat = local.terminal.chat.clone();
             let terminal: Target = Arc::new(local.terminal.clone());
@@ -275,7 +257,7 @@ impl Runtime {
         if result.is_ok()
             && let Some(local) = self.here.local.get_mut(&id)
         {
-            local.changed = local.changed.changed(&part);
+            local.program.changed = local.program.changed.changed(&part);
             local.conversation.choices_changed();
             local.describe(|record| {
                 let settings = record.settings.get_or_insert_default();

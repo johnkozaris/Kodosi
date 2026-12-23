@@ -73,11 +73,8 @@ impl Runtime {
     }
 
     pub(super) fn check_incarnation(&self, id: Uuid, incarnation: Uuid) -> Result<()> {
-        let here = self
-            .local_entry(id)
-            .and_then(|entry| Uuid::parse_str(&entry.incarnation_id).ok());
         let there = || Some(self.remotes.get(&id)?.listed.incarnation_id);
-        let expected = here.or_else(there);
+        let expected = self.run_here(id).or_else(there);
         (expected.ok_or(Error::NotFound)? == incarnation).ok_or(Error::Stale)
     }
 

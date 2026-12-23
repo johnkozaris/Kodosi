@@ -143,11 +143,15 @@ impl Runtime {
         false
     }
 
-    pub(super) fn local_entry(&self, _id: Uuid) -> Option<&SessionEntry> {
+    pub(super) fn run_here(&self, _id: Uuid) -> Option<Uuid> {
         None
     }
 
-    pub(super) fn local_entries(&self) -> impl Iterator<Item = &SessionEntry> {
+    pub(super) fn local_entry(&self, _id: Uuid) -> Option<SessionEntry> {
+        None
+    }
+
+    pub(super) fn local_entries(&self) -> impl Iterator<Item = SessionEntry> {
         std::iter::empty()
     }
 
@@ -159,11 +163,11 @@ impl Runtime {
         None
     }
 
-    pub(super) fn own_dosi_canvas(&self) -> Option<&SessionEntry> {
+    pub(super) fn own_dosi_canvas(&self) -> Option<SessionEntry> {
         None
     }
 
-    pub(super) fn starting_names(&self) -> impl Iterator<Item = &str> {
+    pub(super) fn names_here(&self) -> impl Iterator<Item = &str> {
         std::iter::empty()
     }
 

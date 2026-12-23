@@ -7,13 +7,13 @@ use uuid::Uuid;
 
 use super::{
     Runtime,
+    local::{Access, Local},
     target::{Target, type_line},
 };
 use crate::{
     Command, Error, Result,
     chat::relay::{self, Mention},
     projects::{Message, Snapshot},
-    protocol::SessionEntry,
     terminal::{ProgramState, ProgramStatus},
 };
 
@@ -163,8 +163,8 @@ pub(super) fn takes_messages(program: Option<&str>, status: Option<&ProgramStatu
         && status.is_some_and(|status| status.state != ProgramState::Blocked)
 }
 
-fn can_mention(entry: &SessionEntry, owner: Option<&str>, author: &str) -> bool {
-    Some(author) == owner || entry.shared_with.iter().any(|user| user == author)
+fn can_mention(access: &Access, owner: Option<&str>, author: &str) -> bool {
+    Some(author) == owner || access.has(author)
 }
 
 impl Runtime {
@@ -176,7 +176,7 @@ impl Runtime {
             self.here
                 .local
                 .get(&terminal)
-                .is_some_and(|local| can_mention(&local.entry, owner, &mention.author))
+                .is_some_and(|local| can_mention(&local.access, owner, &mention.author))
         });
     }
 
@@ -193,8 +193,8 @@ impl Runtime {
             .here
             .local
             .iter()
-            .filter(|(_, local)| local.entry.project_id.as_deref() == Some(id))
-            .map(|(terminal, local)| (Some(*terminal), local.entry.name.as_str()))
+            .filter(|(_, local)| local.access.project.as_deref() == Some(id))
+            .map(|(terminal, local)| (Some(*terminal), local.name.as_str()))
             .chain(
                 self.remotes
                     .values()
@@ -227,14 +227,14 @@ impl Runtime {
             };
             let author = message.author_id.as_str();
             for terminal in targets {
-                let entry = &self.here.local[&terminal].entry;
+                let access = &self.here.local[&terminal].access;
                 let owner = self.scope.user.as_deref();
-                if Some(terminal) == from || !can_mention(entry, owner, author) {
+                if Some(terminal) == from || !can_mention(access, owner, author) {
                     continue;
                 }
                 let mention = Mention {
                     author: author.to_owned(),
-                    project: entry
+                    project: access
                         .project_name
                         .clone()
                         .or_else(|| self.project_name(id))
@@ -326,8 +326,8 @@ impl Runtime {
         let person = self.sign_in.person().unwrap_or(relay::LOCAL_PERSON);
         let person = person.to_owned();
         let agent = agent.map(str::to_owned).or_else(|| {
-            let program = self.here.local.get(&from?)?.entry.program.as_deref()?;
-            crate::agents::Agent::named(program).map(|agent| agent.label().to_owned())
+            let agent = self.here.local.get(&from?)?.agent()?;
+            Some(agent.label().to_owned())
         });
         match agent {
             Some(agent) => relay::Sender::Agent {
@@ -355,13 +355,7 @@ impl Runtime {
                         .told
                         .get(id)
                         .is_none_or(|at| now.duration_since(*at) >= SPACING)
-                    && self.here.local.get(id).is_some_and(|local| {
-                        local.comes_back()
-                            && takes_messages(
-                                local.entry.program.as_deref(),
-                                local.entry.program_status.as_ref(),
-                            )
-                    })
+                    && self.here.local.get(id).is_some_and(Local::takes_messages)
             })
             .collect::<Vec<_>>();
         for id in ready {
@@ -369,14 +363,10 @@ impl Runtime {
                 continue;
             };
             let local = &self.here.local[&id];
-            let project = local
-                .entry
-                .project_id
-                .as_deref()
-                .and_then(|id| Uuid::parse_str(id).ok());
+            let project = local.access.project_id();
             waiting.retain(|mention| {
                 Some(mention.project_id) == project
-                    && can_mention(&local.entry, self.scope.user.as_deref(), &mention.author)
+                    && can_mention(&local.access, self.scope.user.as_deref(), &mention.author)
             });
             let Some(line) = relay::mention_line(&waiting) else {
                 continue;

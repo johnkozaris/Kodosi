@@ -91,7 +91,7 @@ async fn a_question_counts_the_project_of_a_terminal_here_as_this_computer_keeps
     sign_in(&mut runtime, false);
     let id = running_here(&mut runtime).await;
     let team = Uuid::now_v7();
-    runtime.here.local.get_mut(&id).unwrap().entry.project_id = Some(team.to_string());
+    runtime.here.local.get_mut(&id).unwrap().access.project = Some(team.to_string());
     let again = Command::AttachSession {
         request_id: Uuid::now_v7().to_string(),
         session_id: id.to_string(),

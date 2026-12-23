@@ -8,7 +8,6 @@ use uuid::Uuid;
 use super::super::Runtime;
 use crate::{
     Command, Error, Result,
-    agents::Agent,
     canvas::{CanvasAnswer, CanvasHandle, Show},
     desktop::{DesktopCode, DesktopReply, DesktopTool},
     protocol::{Reply, SharedScreen, parse_id},
@@ -24,17 +23,16 @@ impl Runtime {
             .as_ref()
             .filter(|canvas| canvas.id == id)
         {
-            let name = dosi.entry.name.clone();
+            let name = super::dosi_canvas::NAME.to_owned();
             return Ok((dosi.place.canvas.clone(), name.clone(), Some(name)));
         }
         let local = self.here.local.get(&id).ok_or_else(|| {
             Error::Invalid("Use the canvas of a session on this computer.".to_owned())
         })?;
-        let agent = local.entry.program.as_deref().and_then(Agent::named);
         Ok((
             local.terminal.canvas.clone(),
-            local.entry.name.clone(),
-            agent.map(|agent| agent.label().to_owned()),
+            local.name.clone(),
+            local.agent().map(|agent| agent.label().to_owned()),
         ))
     }
 

@@ -16,7 +16,7 @@ use crate::{
     dosi::Chat,
     local_host::{HostDescription, HostLock, LocalServer},
     network::{BackendClient, RemoteSession},
-    protocol::{SessionEntry, SessionStatus},
+    protocol::SessionEntry,
     steps::Step,
 };
 use local::{Local, remove_files};
@@ -300,16 +300,10 @@ impl Runtime {
         self.here.mentions.clear();
         for local in self.here.local.values_mut() {
             local.published = false;
-            local.entry.shared_with.clear();
-            local.entry.project_id = None;
-            local.entry.project_name = None;
-            local.entry.owner_user_id.clone_from(&self.scope.user);
-            local.entry.host_device_id = None;
+            local.access = local::Access::default();
         }
         if let Some(canvas) = &mut self.here.dosi_canvas {
             canvas.published = false;
-            canvas.entry.owner_user_id.clone_from(&self.scope.user);
-            canvas.entry.host_device_id = None;
         }
         self.apply_wanted();
     }
@@ -323,23 +317,34 @@ impl Runtime {
         self.hosts(id) || dosi.is_some_and(|dosi| dosi.id == *id)
     }
 
-    pub(super) fn local_entry(&self, id: Uuid) -> Option<&SessionEntry> {
-        self.here.local.get(&id).map(|local| &local.entry)
+    /// The run of a session here.
+    pub(super) fn run_here(&self, id: Uuid) -> Option<Uuid> {
+        let local = self.here.local.get(&id)?;
+        Some(local.terminal.incarnation_id)
     }
 
-    pub(super) fn local_entries(&self) -> impl Iterator<Item = &SessionEntry> {
-        self.here.local.values().map(|local| &local.entry)
+    pub(super) fn local_entry(&self, id: Uuid) -> Option<SessionEntry> {
+        let device = self.network.identity().map(|identity| identity.device_id);
+        let local = self.here.local.get(&id)?;
+        Some(local.entry(id, self.scope.user.as_deref(), device.as_deref()))
     }
 
-    /// The names of the sessions that start here now.
-    pub(super) fn starting_names(&self) -> impl Iterator<Item = &str> {
-        self.here
-            .creating
-            .values()
-            .filter_map(|command| match command {
-                Command::CreateSession { name, .. } => Some(name.as_str()),
-                _ => None,
-            })
+    pub(super) fn local_entries(&self) -> impl Iterator<Item = SessionEntry> {
+        let owner = self.scope.user.as_deref();
+        let device = self.network.identity().map(|identity| identity.device_id);
+        let locals = self.here.local.iter();
+        locals.map(move |(id, local)| local.entry(*id, owner, device.as_deref()))
+    }
+
+    /// The names of the sessions that run or start here.
+    pub(super) fn names_here(&self) -> impl Iterator<Item = &str> {
+        let start = self.here.creating.values();
+        let starting = start.filter_map(|command| match command {
+            Command::CreateSession { name, .. } => Some(name.as_str()),
+            _ => None,
+        });
+        let run = self.here.local.values().map(|local| local.name.as_str());
+        run.chain(starting)
     }
 
     pub(super) fn before_listing(&mut self) {
@@ -356,7 +361,7 @@ impl Runtime {
         self.follow_agents(entries);
         self.sessions_changed_for_restart();
         self.tell_peers(entries);
-        self.note_details(&self.session_details());
+        self.note_details(&terminal::details(entries));
     }
 
     /// Takes over what the server lists of the sessions here.
@@ -370,9 +375,9 @@ impl Runtime {
                 && !self.publications.administering.contains(&remote.id)
                 && !self.publications.publishing.contains(&remote.id)
             {
-                local.entry.project_name = remote.project_name.clone().filter(|_| {
-                    local.entry.project_id == remote.project_id.map(|id| id.to_string())
-                });
+                let project = remote.project_id.map(|id| id.to_string());
+                let name = remote.project_name.clone();
+                local.access.project_name = name.filter(|_| local.access.project == project);
                 self.rename_here(remote.id, &remote.name);
             }
         }
@@ -400,7 +405,7 @@ impl Runtime {
 
     pub(super) fn closing_here(&mut self, id: Uuid) {
         if let Some(local) = self.here.local.get_mut(&id) {
-            local.entry.status = SessionStatus::Closing;
+            local.closing = true;
         }
     }
 

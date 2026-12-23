@@ -3,35 +3,164 @@
 use std::{
     collections::{BTreeSet, HashSet},
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 use tokio::sync::{broadcast, mpsc, watch};
 use uuid::Uuid;
 
-use super::{Runtime, branch, messages, restore};
+use super::{
+    Runtime, branch,
+    entry::{describe, newcomer},
+    messages, restore,
+};
 use crate::{
     Command,
+    agents::{Agent, AgentSettings, Launcher},
     network::{LocalPublication, TerminalStatus},
-    protocol::{SessionEntry, SessionStatus},
-    terminal::{ChatAgent, TerminalMetadata, TerminalSession},
+    protocol::{Joined, SessionEntry, SessionStatus},
+    terminal::{ChatAgent, TerminalLook, TerminalMetadata, TerminalSession},
+    text::Text,
 };
 
+/// What this computer knows of one of its sessions. Its entry is put together from this.
 pub(in crate::runtime) struct Local {
     pub(super) terminal: TerminalSession,
-    pub(super) entry: SessionEntry,
+    /// What it last said itself.
+    pub(super) record: TerminalMetadata,
+    /// Whether its shell waits for a command, as it last said.
+    pub(super) prompt: bool,
+    pub(super) name: String,
+    pub(super) access: Access,
+    pub(super) joined: Option<Joined>,
+    pub(super) program: Program,
+    pub(super) closing: bool,
+    pub(super) restored_from: Option<Uuid>,
     pub(super) creation: Command,
     pub(super) published: bool,
-    pub(super) project_sequence: u64,
     pub(super) branch: Option<branch::Branch>,
     pub(super) wanted: Option<restore::Sharing>,
     pub(super) conversation: restore::Conversation,
-    pub(super) changed: crate::agents::AgentSettings,
-    pub(super) account_folder: Option<PathBuf>,
     pub(super) shared: watch::Sender<TerminalStatus>,
     pub(super) files: (Uuid, PathBuf),
 }
 
+/// Who else has a session: the members of a project, or people.
+#[derive(Default)]
+pub(super) struct Access {
+    pub(super) project: Option<String>,
+    pub(super) project_name: Option<String>,
+    pub(super) project_sequence: u64,
+    pub(super) people: Vec<String>,
+}
+
+impl Access {
+    pub(super) fn is_shared(&self) -> bool {
+        self.project.is_some() || !self.people.is_empty()
+    }
+
+    pub(super) fn has(&self, person: &str) -> bool {
+        self.people.iter().any(|user| user == person)
+    }
+
+    pub(super) fn project_id(&self) -> Option<Uuid> {
+        Uuid::parse_str(self.project.as_deref()?).ok()
+    }
+}
+
+/// What this computer found out about the program that runs in a session.
+#[derive(Default)]
+pub(super) struct Program {
+    /// It started without the note from Kodosi.
+    pub(super) outside: bool,
+    /// Why its chat cannot open.
+    pub(super) note: Option<Text>,
+    /// The folder of the account that it uses.
+    pub(super) account_folder: Option<PathBuf>,
+    /// The settings that someone changed since it started.
+    pub(super) changed: AgentSettings,
+}
+
 impl Local {
+    /// How the session stands in the list. `owner` and `device` are this person and this computer.
+    pub(super) fn entry(
+        &self,
+        id: Uuid,
+        owner: Option<&str>,
+        device: Option<&str>,
+    ) -> SessionEntry {
+        let mut entry = SessionEntry {
+            id: id.to_string(),
+            incarnation_id: self.terminal.incarnation_id.to_string(),
+            name: self.name.clone(),
+            is_owner: true,
+            owner_user_id: owner.map(str::to_owned),
+            host_device_id: device.filter(|_| self.published).map(str::to_owned),
+            status: if self.closing {
+                SessionStatus::Closing
+            } else {
+                SessionStatus::Running
+            },
+            project_id: self.access.project.clone(),
+            project_name: self.access.project_name.clone(),
+            shared_with: self.access.people.clone(),
+            restored_from: self.restored_from.map(|id| id.to_string()),
+            joined: self.joined.clone(),
+            prompt: self.prompt,
+            repository: self.record.repository_dir.is_some(),
+            program_outside: self.program.outside,
+            program_note: self.program.note.clone(),
+            ..SessionEntry::default()
+        };
+        describe(&mut entry, self.record.clone());
+        entry
+    }
+
+    /// Takes over what its terminal says now. Gives back what it said before, if that changed.
+    pub(super) fn hear(
+        &mut self,
+        look: TerminalLook,
+        me: Option<&str>,
+    ) -> Option<TerminalMetadata> {
+        let mut record = self.terminal.record.borrow().clone();
+        // The terminal takes these two over in its own time, and the list shows them at once.
+        record.canvas = self.terminal.canvas.current().map(Box::new);
+        record.look = look;
+        let prompt = *self.terminal.prompt.borrow();
+        if record == self.record && prompt == self.prompt {
+            return None;
+        }
+        let (before, now) = (&self.record.connected_users, &record.connected_users);
+        if let joined @ Some(_) = newcomer(before, now, me) {
+            self.joined = joined;
+        }
+        if record.face.is_some() {
+            self.program.note = None;
+        }
+        self.prompt = prompt;
+        Some(std::mem::replace(&mut self.record, record))
+    }
+
+    /// Another program runs now, or none. What belonged to the one before goes.
+    pub(super) fn program_changed(&mut self, launcher: &Arc<Launcher>) {
+        let none = self.record.program.is_none();
+        self.conversation
+            .program_changed(none, tokio::time::Instant::now());
+        self.terminal.chat.forget_app_plan();
+        self.terminal.canvas.desktop.decide_with(launcher, None);
+        self.program = Program::default();
+    }
+
+    /// The agent that runs in it.
+    pub(super) fn agent(&self) -> Option<Agent> {
+        Agent::named(self.record.program.as_deref()?)
+    }
+
+    pub(super) fn takes_messages(&self) -> bool {
+        self.comes_back()
+            && messages::takes_messages(self.record.program.as_deref(), self.record.status.as_ref())
+    }
+
     pub(super) fn stop(
         &self,
         comes_back: bool,
@@ -60,14 +189,10 @@ impl Local {
     }
 
     pub(super) fn comes_back(&self) -> bool {
-        !self.terminal.is_closed() && self.entry.status != SessionStatus::Closing
+        !self.terminal.is_closed() && !self.closing
     }
 
-    pub(super) fn ran(
-        &self,
-        agent: crate::agents::Agent,
-        settings: crate::agents::AgentSettings,
-    ) -> crate::agents::AgentSettings {
+    pub(super) fn ran(&self, agent: Agent, settings: AgentSettings) -> AgentSettings {
         match self.terminal.chat.linked().borrow().as_ref() {
             Some(ChatAgent {
                 runs: Some(runs), ..
@@ -80,7 +205,7 @@ impl Local {
     /// program runs by now.
     pub(super) fn describe(&self, change: impl FnOnce(&mut TerminalMetadata)) {
         self.terminal.record.send_if_modified(|record| {
-            if record.program != self.entry.program {
+            if record.program != self.record.program {
                 return false;
             }
             let before = record.clone();
@@ -95,17 +220,16 @@ impl Local {
         project: Option<String>,
         mentions: &mut messages::Mentions,
     ) {
-        if self.entry.project_id != project {
+        if self.access.project != project {
             mentions.forget(id);
-            self.entry.project_id = project;
-            self.entry.project_name = None;
+            self.access.project = project;
+            self.access.project_name = None;
         }
     }
 
     /// The shared browser uses the owner's own sign-ins only while nobody else sees the session.
     pub(super) fn tell_canvas_who_shares(&self) {
-        let shared = !self.entry.shared_with.is_empty() || self.entry.project_id.is_some();
-        self.terminal.canvas.set_shared(shared);
+        self.terminal.canvas.set_shared(self.access.is_shared());
     }
 
     pub(super) fn publication(
@@ -121,23 +245,15 @@ impl Local {
             LocalPublication {
                 session_id: id,
                 incarnation_id: self.terminal.incarnation_id,
-                name: self.entry.name.clone(),
-                project_id: self
-                    .entry
-                    .project_id
-                    .as_deref()
-                    .and_then(|id| Uuid::parse_str(id).ok()),
-                project_sequence: self.project_sequence,
-                shared_with: if self.entry.project_id.is_some() {
+                name: self.name.clone(),
+                project_id: self.access.project_id(),
+                project_sequence: self.access.project_sequence,
+                shared_with: if self.access.project.is_some() {
                     BTreeSet::new()
                 } else {
-                    self.entry.shared_with.iter().cloned().collect()
+                    self.access.people.iter().cloned().collect()
                 },
-                restored_from: self
-                    .entry
-                    .restored_from
-                    .as_deref()
-                    .and_then(|id| Uuid::parse_str(id).ok()),
+                restored_from: self.restored_from,
                 dosi: false,
             },
             self.terminal.host_requests.clone(),

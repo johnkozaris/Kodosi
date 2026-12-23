@@ -1,8 +1,63 @@
-//! What the entry of one session says about it.
+//! The entry of one session: how it is put together, and what it says.
 
 use std::collections::BTreeSet;
 
-use crate::protocol::{ConnectionState, SessionEntry, SessionKind, SessionStatus};
+use crate::{
+    protocol::{ConnectionState, Joined, SessionEntry, SessionKind, SessionStatus},
+    terminal::{ProgramState, ProgramStatus, TerminalMetadata, title_spins, title_words},
+};
+
+/// Puts what a session says about itself into an entry that tells already where the session is.
+pub(super) fn describe(entry: &mut SessionEntry, record: TerminalMetadata) {
+    let owner = entry.is_owner;
+    entry.connected_users = record.connected_users;
+    entry.working_dir = record.directory;
+    entry.repository_dir = record.repository_dir;
+    entry.title = record.title;
+    entry.program_live = crate::agents::live_of(
+        record.program.as_deref(),
+        record.face,
+        record.settings.as_deref(),
+    );
+    entry.program = record.program;
+    entry.program_account = record.account;
+    entry.program_settings = record.settings.map(|settings| *settings);
+    entry.program_pending = record.pending.map(|pending| *pending);
+    entry.program_status = record.status;
+    entry.context = record.context;
+    entry.shows_screen = owner && entry.kind == SessionKind::Remote && record.screen_available;
+    entry.canvas = record.canvas.map(|canvas| crate::canvas::Canvas {
+        screen: canvas.screen.filter(|_| owner),
+        desktop_revision: canvas.desktop_revision.filter(|_| owner),
+        ..*canvas
+    });
+    entry.face = record.face;
+    entry.helpers = record.helpers;
+    entry.look = record.look;
+    entry.stopped = record.stopped;
+    entry.changes = record.changes;
+    let status = entry.program_status.as_ref();
+    let closing = entry.status == SessionStatus::Closing;
+    entry.waiting = status.and_then(|status| status.state.waiting(closing));
+    entry.activity = activity(entry);
+    entry.working = !closing && works(entry);
+}
+
+fn works(entry: &SessionEntry) -> bool {
+    match &entry.program_status {
+        Some(status) => status.state == ProgramState::Working,
+        None => reads_title(entry) && entry.title.as_deref().is_some_and(title_spins),
+    }
+}
+
+/// What its program does, in the program's own words.
+fn activity(entry: &SessionEntry) -> Option<String> {
+    let status = entry.program_status.as_ref();
+    status.and_then(ProgramStatus::caption).or_else(|| {
+        let title = entry.title.as_deref().and_then(title_words);
+        title.filter(|words| *words != entry.name)
+    })
+}
 
 pub(super) fn connected(entry: &SessionEntry) -> bool {
     matches!(
@@ -30,26 +85,13 @@ pub(super) fn reachable(entry: &SessionEntry) -> bool {
     )
 }
 
-pub(super) fn works(entry: &SessionEntry) -> bool {
-    entry.status != SessionStatus::Closing
-        && entry.program_status.as_ref().map_or_else(
-            || {
-                reads_title(entry)
-                    && entry
-                        .title
-                        .as_deref()
-                        .is_some_and(crate::terminal::title_spins)
-            },
-            |status| status.state == crate::terminal::ProgramState::Working,
-        )
-}
-
-pub(super) fn waits(entry: &SessionEntry) -> Option<crate::terminal::Waiting> {
-    let closing = entry.status == SessionStatus::Closing;
-    entry
-        .program_status
-        .as_ref()
-        .and_then(|status| status.state.waiting(closing))
+/// Somebody else who looks at a session now and did not before.
+pub(super) fn newcomer(before: &[String], now: &[String], me: Option<&str>) -> Option<Joined> {
+    let new = |user: &&String| !before.contains(user) && Some(user.as_str()) != me;
+    now.iter().find(new).map(|user| Joined {
+        user_id: user.clone(),
+        at: crate::identity::now_ms(),
+    })
 }
 
 // Without matching owner and computer, a session from anyone else could take this one's place.
@@ -69,24 +111,4 @@ pub(super) fn keep_newest<T>(items: &mut Vec<T>, id: impl Fn(&T) -> &str) {
     items.reverse();
     items.retain(|item| newest.insert(id(item).to_owned()));
     items.reverse();
-}
-
-pub(super) fn show_program(entry: &mut SessionEntry) {
-    entry.working = works(entry);
-    entry.waiting = waits(entry);
-    entry.activity = activity(entry);
-}
-
-pub(super) fn activity(entry: &SessionEntry) -> Option<String> {
-    entry
-        .program_status
-        .as_ref()
-        .and_then(crate::terminal::ProgramStatus::caption)
-        .or_else(|| {
-            entry
-                .title
-                .as_deref()
-                .and_then(crate::terminal::title_words)
-                .filter(|words| *words != entry.name)
-        })
 }

@@ -217,13 +217,7 @@ async fn a_working_agent_gets_the_project_message_that_names_its_terminal_unless
         "an agent without a state gets nothing"
     );
     let set = |runtime: &mut Runtime, state| {
-        runtime
-            .here
-            .local
-            .get_mut(&id)
-            .unwrap()
-            .entry
-            .program_status = Some(ProgramStatus {
+        runtime.here.local.get_mut(&id).unwrap().record.status = Some(ProgramStatus {
             state,
             kind: None,
             progress: None,

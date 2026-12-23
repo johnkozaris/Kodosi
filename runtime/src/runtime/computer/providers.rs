@@ -40,7 +40,7 @@ impl Runtime {
         let Some(local) = self.here.local.get(&id) else {
             return;
         };
-        let Some(agent) = local.entry.program.as_deref().and_then(Agent::named) else {
+        let Some(agent) = local.agent() else {
             return;
         };
         let terminal = local.terminal.clone();
@@ -84,7 +84,7 @@ impl Runtime {
             .here
             .local
             .get_mut(&id)
-            .filter(|local| local.entry.program.as_deref() == Some(agent.name()))
+            .filter(|local| local.agent() == Some(agent))
         else {
             return;
         };
@@ -97,16 +97,16 @@ impl Runtime {
             .canvas
             .desktop
             .decide_with(&self.here.launcher, decides);
-        local.account_folder = found.folder;
-        let settings = local.ran(agent, found.settings.changed(&local.changed));
+        let settings = local.ran(agent, found.settings.changed(&local.program.changed));
         local.describe(|record| {
             record.account = found.account;
             if !settings.is_empty() {
                 record.settings = Some(Box::new(settings));
             }
         });
-        local.entry.program_outside = found.outside;
-        local.entry.program_note = found.note.filter(|_| local.entry.face.is_none());
+        local.program.account_folder = found.folder;
+        local.program.outside = found.outside;
+        local.program.note = found.note.filter(|_| local.record.face.is_none());
         self.hear_terminal(id);
         self.publish_catalog();
     }
@@ -256,8 +256,8 @@ impl Runtime {
             .values()
             .filter_map(|local| {
                 Some((
-                    local.entry.project_id.as_deref() != project_id,
-                    local.entry.working_dir.clone()?,
+                    local.access.project.as_deref() != project_id,
+                    local.record.directory.clone()?,
                 ))
             })
             .collect::<Vec<_>>();
@@ -280,7 +280,7 @@ impl Runtime {
             .here
             .local
             .iter()
-            .filter_map(|(id, local)| Some((*id, local.entry.working_dir.clone()?)))
+            .filter_map(|(id, local)| Some((*id, local.record.directory.clone()?)))
             .collect::<Vec<_>>();
         running.sort_by_key(|(id, _)| std::cmp::Reverse(*id));
         running.into_iter().map(|(_, folder)| folder).collect()

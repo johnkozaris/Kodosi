@@ -127,12 +127,12 @@ impl Runtime {
         else {
             return;
         };
-        local.entry.shared_with = sharing.shared_with;
+        local.access.people = sharing.shared_with;
         if !self.publications.administering.contains(&id) {
             let project = sharing.project.map(|project| project.to_string());
             local.set_project(id, project, &mut self.here.mentions);
         }
-        local.project_sequence = sharing.project_sequence;
+        local.access.project_sequence = sharing.project_sequence;
         self.publish_catalog();
     }
 
@@ -160,10 +160,6 @@ impl Runtime {
                     .filter(|local| local.terminal.incarnation_id == incarnation)
                 {
                     local.published = true;
-                    if let Some(identity) = self.network.identity() {
-                        local.entry.owner_user_id = Some(identity.user_id);
-                        local.entry.host_device_id = Some(identity.device_id);
-                    }
                     self.publish_catalog();
                 } else if !self.dosi_canvas_published(id, incarnation) {
                     self.publications.retiring.insert(id);
@@ -178,13 +174,11 @@ impl Runtime {
                         ..
                     }
                 );
-                if let Some(local) = self.here.local.get_mut(&id).filter(|local| {
-                    refused
-                        && (local.entry.project_id.is_some() || !local.entry.shared_with.is_empty())
-                }) {
+                let local = self.here.local.get_mut(&id);
+                if let Some(local) = local.filter(|local| refused && local.access.is_shared()) {
                     tracing::warn!(%id, %error, "the terminal is private now: the server refused its project or people");
                     local.set_project(id, None, &mut self.here.mentions);
-                    local.entry.shared_with.clear();
+                    local.access.people.clear();
                     self.publish_catalog();
                 }
             }

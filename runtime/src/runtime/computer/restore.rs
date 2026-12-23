@@ -97,21 +97,6 @@ pub(in crate::runtime) struct Sharing {
     pub people: Vec<String>,
 }
 
-impl Sharing {
-    pub(super) fn of(
-        owner: Option<&String>,
-        project: Option<&String>,
-        people: &[String],
-    ) -> Option<Self> {
-        let owner = owner?.clone();
-        (project.is_some() || !people.is_empty()).then(|| Self {
-            owner,
-            project: project.cloned(),
-            people: people.to_vec(),
-        })
-    }
-}
-
 pub(in crate::runtime) struct Restore {
     screens: PathBuf,
     updating: PathBuf,
@@ -384,19 +369,18 @@ impl Runtime {
     pub(super) fn remember_conversations(&mut self) {
         let now = tokio::time::Instant::now();
         let due = self.here.local.iter_mut().filter_map(|(id, local)| {
-            let agent = local.entry.program.as_deref().and_then(Agent::named);
-            let has = agent.is_some_and(Agent::comes_back);
+            let has = local.agent().is_some_and(Agent::comes_back);
             (has && local.comes_back() && local.conversation.ask(now)).then_some(*id)
         });
         for id in due.collect::<Vec<_>>() {
             let local = &self.here.local[&id];
-            let program = local.entry.program.clone();
+            let program = local.record.program.clone();
             let Some(line) = self.line_of(local) else {
                 continue;
             };
             self.spawn(line, move |runtime, line, _| {
                 if let Some(local) = runtime.here.local.get_mut(&id) {
-                    let current = local.entry.program == program;
+                    let current = local.record.program == program;
                     local.conversation.found(line.filter(|_| current));
                 }
             });
@@ -405,11 +389,11 @@ impl Runtime {
 
     /// The line that starts the agent of a session again, once its terminal tells what runs there.
     fn line_of(&self, local: &Local) -> Option<impl Future<Output = Option<AgentLine>> + use<>> {
-        let agent = Agent::named(local.entry.program.as_deref()?)?;
+        let agent = local.agent()?;
         let launcher = Arc::clone(&self.here.launcher);
         let terminal = local.terminal.clone();
-        let folder = local.entry.working_dir.clone().map(PathBuf::from);
-        let changed = local.changed.clone();
+        let folder = local.record.directory.clone().map(PathBuf::from);
+        let changed = local.program.changed.clone();
         Some(async move {
             let shown = terminal.foreground(agent.shown_variable()).await;
             let shown = shown.unwrap_or_default();
@@ -463,26 +447,26 @@ impl Runtime {
                 let (line, quiet_settings) = match back {
                     Some(back) => (Some(back.line), back.quiet_settings),
                     None => {
-                        let agent = local.entry.program.as_deref().and_then(Agent::named);
+                        let agent = local.agent();
                         (agent.and_then(|agent| agent.usual_line_back(&notes)), None)
                     }
                 };
                 let chat = line
                     .as_ref()
-                    .filter(|_| local.entry.face == Some(crate::terminal::TerminalFace::Chat))
-                    .and(local.entry.program.as_deref())
-                    .and_then(Agent::named);
+                    .filter(|_| local.record.face == Some(crate::terminal::TerminalFace::Chat))
+                    .and_then(|_| local.agent());
                 let canvas = local.terminal.canvas.saved();
                 Saved {
                     id,
-                    name: local.entry.name.clone(),
-                    folder: local.entry.working_dir.clone(),
+                    name: local.name.clone(),
+                    folder: local.record.directory.clone(),
                     sharing: local.wanted.clone().or_else(|| {
-                        Sharing::of(
-                            local.entry.owner_user_id.as_ref(),
-                            local.entry.project_id.as_ref(),
-                            &local.entry.shared_with,
-                        )
+                        let owner = self.scope.user.clone()?;
+                        local.access.is_shared().then(|| Sharing {
+                            owner,
+                            project: local.access.project.clone(),
+                            people: local.access.people.clone(),
+                        })
                     }),
                     owner: self.here.terminals_owner.clone(),
                     line,
@@ -494,12 +478,8 @@ impl Runtime {
                     screen: canvas.screen,
                     chat,
                     quiet_settings,
-                    busy: local
-                        .entry
-                        .program
-                        .as_deref()
-                        .is_some_and(crate::agents::is_agent_name)
-                        && restart::busy(&local.entry),
+                    busy: local.agent().is_some()
+                        && self.local_entry(id).as_ref().is_some_and(restart::busy),
                 }
             })
             .collect();
@@ -569,7 +549,7 @@ impl Runtime {
         };
         for (&id, local) in &mut self.here.local {
             if let Some(sharing) = local.wanted.take_if(|sharing| sharing.owner == user) {
-                local.entry.shared_with = if sharing.project.is_some() {
+                local.access.people = if sharing.project.is_some() {
                     Vec::new()
                 } else {
                     sharing.people

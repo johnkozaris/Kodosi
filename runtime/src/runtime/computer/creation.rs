@@ -10,15 +10,15 @@ use uuid::Uuid;
 
 use super::{
     MAX_SESSIONS, Runtime,
-    local::{Local, StartedSession},
+    local::{Access, Local, Program, StartedSession},
     restore::Unfinished,
 };
 use crate::{
     Command, Config, Error, EventBody, Result,
     agents::{Launcher, RunningAgent},
-    protocol::{Reply, SessionEntry, parse_id},
+    protocol::{Reply, parse_id},
     provider::{self, ConversationIdentity},
-    terminal::{NewSession, SessionChange, TerminalSession},
+    terminal::{NewSession, SessionChange, TerminalMetadata, TerminalSession},
 };
 
 pub(super) fn shell(config: &Config) -> PathBuf {
@@ -310,17 +310,12 @@ impl Runtime {
             .get(&parse_id(terminal)?)
             .filter(|local| local.comes_back())
             .ok_or(Error::NotFound)?;
-        Ok(local
-            .entry
-            .program
-            .as_deref()
-            .and_then(crate::agents::Agent::named)
-            .map(|agent| RunningAgent {
-                agent,
-                account_folder: local.account_folder.clone(),
-                settings: local.entry.program_settings.clone(),
-                pending: local.entry.program_pending.clone(),
-            }))
+        Ok(local.agent().map(|agent| RunningAgent {
+            agent,
+            account_folder: local.program.account_folder.clone(),
+            settings: local.record.settings.as_deref().cloned(),
+            pending: local.record.pending.as_deref().cloned(),
+        }))
     }
 
     pub(super) fn begin_creation(
@@ -409,28 +404,14 @@ impl Runtime {
         let unfinished = restored
             .as_ref()
             .and_then(|saved| self.here.restore.unfinished(saved));
+        let restored_from = restored.as_ref().map(|saved| saved.id);
+        let folder = started.directory.to_string_lossy().into_owned();
         let repository_dir = terminal.record.borrow().repository_dir.clone();
-        let entry = SessionEntry {
-            repository: repository_dir.is_some(),
-            repository_dir,
-            project_id: project_id.clone(),
-            restored_from: restored.as_ref().map(|saved| saved.id.to_string()),
-            ..SessionEntry::started(
-                id,
-                terminal.incarnation_id,
-                name.clone(),
-                &started.directory,
-                self.scope.user.clone(),
-                self.here.look.now(),
-            )
-        };
         if started.opens_chat {
-            self.faces.start_chat(&entry.id);
+            self.faces.start_chat(&id.to_string());
         }
-        if restored.is_none()
-            && let Some(folder) = &entry.working_dir
-        {
-            self.here.recent.remember(folder);
+        if restored.is_none() {
+            self.here.recent.remember(&folder);
         }
         let (kept, wanted) = restored.map_or((None, None), |saved| {
             let kept = saved
@@ -453,16 +434,28 @@ impl Runtime {
             .or(kept)
             .map(|tree| super::branch::Branch::new(tree, &files.1));
         let local = Local {
+            record: TerminalMetadata {
+                directory: Some(folder),
+                repository_dir,
+                look: self.here.look.now(),
+                ..TerminalMetadata::default()
+            },
+            prompt: false,
+            name: name.clone(),
+            access: Access {
+                project: project_id.clone(),
+                ..Access::default()
+            },
+            joined: None,
+            program: Program::default(),
+            closing: false,
+            restored_from,
             terminal,
-            entry,
             creation: command.clone(),
             published: false,
-            project_sequence: 0,
             branch,
             wanted,
             conversation: super::restore::Conversation::default(),
-            changed: crate::agents::AgentSettings::default(),
-            account_folder: None,
             shared: tokio::sync::watch::Sender::default(),
             files,
         };

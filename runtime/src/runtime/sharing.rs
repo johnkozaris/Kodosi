@@ -1,7 +1,6 @@
 //! Who may do what: a request that changes access goes to the owner first.
 
 use std::{
-    borrow::Cow,
     collections::{BTreeMap, VecDeque},
     time::Duration,
 };
@@ -276,7 +275,7 @@ impl Runtime {
         }
     }
 
-    pub(super) fn owned_terminal(&self, id: Uuid) -> Option<Cow<'_, SessionEntry>> {
+    pub(super) fn owned_terminal(&self, id: Uuid) -> Option<SessionEntry> {
         self.entry(id).filter(|entry| entry.is_owner)
     }
 }

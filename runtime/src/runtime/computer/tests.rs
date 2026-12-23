@@ -231,7 +231,7 @@ async fn the_browser_uses_the_owners_sign_ins_only_while_the_session_is_private(
             session_id: id.to_string(),
             expected_runtime_incarnation_id: incarnation.to_string(),
             project_id: project_id.clone(),
-            expected_project_id: runtime.here.local[&id].entry.project_id.clone(),
+            expected_project_id: runtime.here.local[&id].access.project.clone(),
             expected_user_ids: vec![],
         };
         runtime.publications.administering.insert(id);
@@ -251,7 +251,7 @@ async fn the_browser_uses_the_owners_sign_ins_only_while_the_session_is_private(
             answer: crate::network::Answered::Done,
         };
         runtime.network_completed(&scope, &command, true, generation, Ok(reply));
-        assert_eq!(runtime.here.local[&id].entry.project_id, project_id);
+        assert_eq!(runtime.here.local[&id].access.project, project_id);
         assert_eq!(*shared.borrow(), joins);
     }
     runtime.published(id, incarnation, Err(refused_by_server()));
@@ -295,23 +295,29 @@ async fn session_here(
     new.changes = runtime.changes.clone();
     let id = new.id;
     let terminal = TerminalSession::spawn(new).await.unwrap();
-    let mut entry = json!({"id": id, "incarnationId": terminal.incarnation_id});
-    if let (Some(entry), Value::Object(fields)) = (entry.as_object_mut(), fields) {
-        entry.extend(fields);
-    }
+    let entry = listed_session(fields);
     let local = Local {
         terminal: terminal.clone(),
-        entry: listed_session(entry),
+        record: crate::terminal::TerminalMetadata::default(),
+        prompt: false,
+        name: entry.name,
+        access: local::Access {
+            project: entry.project_id,
+            project_name: entry.project_name,
+            project_sequence: 0,
+            people: entry.shared_with,
+        },
+        joined: None,
+        program: local::Program::default(),
+        closing: false,
+        restored_from: entry.restored_from.map(|id| Uuid::parse_str(&id).unwrap()),
         creation: Command::ListSessions {
             request_id: Uuid::now_v7().to_string(),
         },
         published: true,
-        project_sequence: 0,
         branch: None,
         wanted: None,
         conversation: restore::Conversation::default(),
-        changed: crate::agents::AgentSettings::default(),
-        account_folder: None,
         shared: watch::Sender::default(),
         files: (Uuid::now_v7(), PathBuf::new()),
     };
@@ -326,6 +332,6 @@ async fn shared_agent(runtime: &mut Runtime, storage: &Path) -> (Uuid, TerminalS
     let fields = json!({"sharedWith": ["ana"], "projectId": project, "projectName": "Launch"});
     let (id, terminal) = session_here(runtime, &["-c", working], storage, fields).await;
     let local = runtime.here.local.get_mut(&id).unwrap();
-    local.entry.program = Some("claude".to_owned());
+    local.record.program = Some("claude".to_owned());
     (id, terminal, project)
 }

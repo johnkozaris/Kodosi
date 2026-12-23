@@ -50,7 +50,7 @@ impl Runtime {
         let there = self.remotes.values().filter(|remote| remote.listed.dosi);
         let mut canvases = there
             .map(|remote| self.remote_entry(remote))
-            .chain(self.own_dosi_canvas().cloned())
+            .chain(self.own_dosi_canvas())
             .collect::<Vec<_>>();
         canvases.sort_by_cached_key(|entry| {
             (

@@ -1,16 +1,20 @@
-use std::{collections::BTreeSet, path::Path};
+use std::{
+    collections::BTreeSet,
+    path::{Path, PathBuf},
+};
 
 use tokio::sync::{broadcast, mpsc, watch};
 use uuid::Uuid;
 
 use super::{Runtime, saver::Saver};
 use crate::{
-    canvas::{CanvasHandle, Place, SavedCanvas},
+    canvas::{Canvas, CanvasHandle, Place, SavedCanvas},
     network::{HostRequest, LocalPublication, PublishedFrame, PublishedStatus},
     protocol::SessionEntry,
+    terminal::TerminalLook,
 };
 
-const NAME: &str = "Dosi";
+pub(super) const NAME: &str = "Dosi";
 
 pub(in crate::runtime) struct Kept {
     shown: SavedCanvas,
@@ -54,11 +58,36 @@ impl Kept {
 pub(in crate::runtime) struct DosiCanvas {
     pub(super) id: Uuid,
     pub(super) place: Place,
-    pub(super) entry: SessionEntry,
+    folder: PathBuf,
+    /// What it shows, as the apps last heard.
+    shows: Option<Canvas>,
     pub(super) published: bool,
 }
 
 impl DosiCanvas {
+    /// How the canvas stands beside the sessions. `owner` and `device` are this person and this computer.
+    pub(super) fn entry(
+        &self,
+        owner: Option<String>,
+        device: Option<String>,
+        look: TerminalLook,
+    ) -> SessionEntry {
+        SessionEntry {
+            id: self.id.to_string(),
+            incarnation_id: self.place.incarnation_id.to_string(),
+            name: NAME.to_owned(),
+            dosi: true,
+            is_owner: true,
+            owner_user_id: owner,
+            host_device_id: device,
+            host_name: Some(crate::network::host_label()),
+            working_dir: Some(self.folder.to_string_lossy().into_owned()),
+            canvas: self.shows.clone(),
+            look,
+            ..SessionEntry::default()
+        }
+    }
+
     pub(super) fn publication(
         &self,
     ) -> (
@@ -113,23 +142,11 @@ impl Runtime {
             .decide_with(&self.here.launcher, self.dosi.desktop_decisions());
         canvas.restore(self.here.dosi_shown.shown.clone(), id);
         let place = Place::open(id, folder.clone(), canvas, self.changes.clone());
-        let mut entry = SessionEntry {
-            dosi: true,
-            ..SessionEntry::started(
-                id,
-                place.incarnation_id,
-                NAME.to_owned(),
-                &folder,
-                self.scope.user.clone(),
-                self.here.look.now(),
-            )
-        };
-        entry.host_name = Some(crate::network::host_label());
-        entry.host_device_id = self.network.identity().map(|identity| identity.device_id);
         self.here.dosi_canvas = Some(Box::new(DosiCanvas {
             id,
             place,
-            entry,
+            folder,
+            shows: None,
             published: false,
         }));
         self.tell_dosi_canvases();
@@ -171,8 +188,8 @@ impl Runtime {
         };
         self.here.dosi_shown.keep(canvas.place.canvas.saved());
         let current = canvas.place.canvas.current();
-        if canvas.entry.canvas != current {
-            canvas.entry.canvas = current;
+        if canvas.shows != current {
+            canvas.shows = current;
             self.tell_dosi_canvases();
         }
         true
@@ -188,10 +205,6 @@ impl Runtime {
             return false;
         };
         canvas.published = true;
-        if let Some(identity) = self.network.identity() {
-            canvas.entry.owner_user_id = Some(identity.user_id);
-            canvas.entry.host_device_id = Some(identity.device_id);
-        }
         self.tell_dosi_canvases();
         true
     }

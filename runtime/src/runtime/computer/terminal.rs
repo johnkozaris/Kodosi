@@ -7,16 +7,14 @@ use std::{
 
 use uuid::Uuid;
 
-use super::{MAX_SESSIONS, Runtime, entry, target::Target};
+use super::{MAX_SESSIONS, Runtime, target::Target};
 use crate::{
     EventBody,
-    agents::AgentSettings,
     canvas::{CanvasAnswer, CanvasHandle, CanvasRequest, PipeEnds},
     chat::ChatHandle,
     network::TerminalStatus,
-    protocol::SessionDetail,
-    runtime::session_change::{apply, newcomer},
-    terminal::{Answer, Board, ProgramState, ProgramStatus, Said, SentFile},
+    protocol::{SessionDetail, SessionEntry, SessionKind},
+    terminal::{Answer, Board, ProgramState, Said, SentFile, TerminalMetadata},
 };
 
 impl Runtime {
@@ -25,51 +23,24 @@ impl Runtime {
         if self.sync_dosi_canvas(id) {
             return;
         }
+        let look = self.here.look.now();
         let Some(local) = self.here.local.get_mut(&id) else {
             return;
         };
-        let before = local.entry.clone();
-        let mut record = local.terminal.record.borrow().clone();
-        // The terminal takes these two over in its own time, and the list shows them at once.
-        record.canvas = local.terminal.canvas.current().map(Box::new);
-        record.look = self.here.look.now();
-        apply(&mut local.entry, record);
-        let entry = &mut local.entry;
-        entry.repository = entry.repository_dir.is_some();
-        entry.prompt = *local.terminal.prompt.borrow();
-        let (then, now) = (&before.connected_users, &entry.connected_users);
-        if let joined @ Some(_) = newcomer(then, now, self.scope.user.as_deref()) {
-            entry.joined = joined;
-        }
-        let other_program = entry.program != before.program;
+        let Some(before) = local.hear(look, self.scope.user.as_deref()) else {
+            return;
+        };
+        let other_program = local.record.program != before.program;
         if other_program {
-            local
-                .conversation
-                .program_changed(entry.program.is_none(), tokio::time::Instant::now());
-            local.terminal.chat.forget_app_plan();
-            local
-                .terminal
-                .canvas
-                .desktop
-                .decide_with(&self.here.launcher, None);
-            local.account_folder = None;
-            local.changed = AgentSettings::default();
-            entry.program_outside = false;
-            entry.program_note = None;
+            local.program_changed(&self.here.launcher);
             self.here.agent_changes.forget(id);
         }
-        if entry.face.is_some() {
-            entry.program_note = None;
-        }
-        if *entry == before {
-            return;
-        }
-        let works = |status: Option<&ProgramStatus>| {
+        let works = |record: &TerminalMetadata| {
+            let status = record.status.as_ref();
             status.is_some_and(|status| status.state == ProgramState::Working)
         };
-        let other_status = entry.program_status != before.program_status;
-        let ended_turn =
-            works(before.program_status.as_ref()) && !works(entry.program_status.as_ref());
+        let other_status = local.record.status != before.status;
+        let ended_turn = works(&before) && !works(&local.record);
         self.publish_catalog();
         if other_program {
             self.find_account(id);
@@ -99,10 +70,7 @@ impl Runtime {
                 self.emit(EventBody::TerminalBell {
                     session_id: key.clone(),
                 });
-                if self.local_entry(id).is_some_and(entry::calls)
-                    && !self.attention.signed(&key)
-                    && unwatched(self)
-                {
+                if self.hosts(&id) && !self.attention.signed(&key) && unwatched(self) {
                     self.attention.mark_here(&key);
                     self.publish_catalog();
                 }
@@ -152,31 +120,6 @@ impl Runtime {
         }
     }
 
-    pub(super) fn session_details(&self) -> Vec<SessionDetail> {
-        self.here
-            .local
-            .iter()
-            .map(|(id, local)| SessionDetail {
-                session_id: id.to_string(),
-                working_dir: local
-                    .entry
-                    .working_dir
-                    .clone()
-                    .filter(|folder| crate::terminal::is_valid_folder(folder)),
-                repository_dir: local
-                    .entry
-                    .repository_dir
-                    .clone()
-                    .filter(|folder| crate::terminal::is_valid_folder(folder)),
-                summary: super::entry::activity(&local.entry).and_then(|words| {
-                    crate::terminal::display_text(&words, SessionDetail::MOST_CHARS)
-                }),
-                program: local.entry.program.clone(),
-            })
-            .take(MAX_SESSIONS)
-            .collect()
-    }
-
     pub(super) fn note_details(&self, details: &[SessionDetail]) -> u64 {
         let mut hasher = DefaultHasher::new();
         details.hash(&mut hasher);
@@ -206,6 +149,17 @@ impl Runtime {
             person: self.scope.user.clone(),
         }))
     }
+}
+
+/// What the other devices of this person may ask about the sessions here, always in the same order.
+pub(super) fn details(entries: &[SessionEntry]) -> Vec<SessionDetail> {
+    let here = entries
+        .iter()
+        .filter(|entry| entry.kind == SessionKind::Local);
+    let mut details = here.map(SessionDetail::of).collect::<Vec<_>>();
+    details.sort_by(|left, right| left.session_id.cmp(&right.session_id));
+    details.truncate(MAX_SESSIONS);
+    details
 }
 
 /// The canvas of a session here, and its chat.

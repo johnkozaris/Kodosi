@@ -257,10 +257,7 @@ impl Runtime {
             Command::PickFace {
                 session_id, face, ..
             } => {
-                let entry = self
-                    .session_entries()
-                    .find(|entry| entry.id == *session_id)
-                    .map(Cow::into_owned);
+                let entry = self.session_entries().find(|entry| entry.id == *session_id);
                 self.faces.pick(
                     self.scope.user.as_deref(),
                     session_id,
@@ -363,10 +360,7 @@ impl Runtime {
             .remotes
             .values()
             .map(|remote| remote.listed.name.as_str());
-        there
-            .chain(self.local_entries().map(|entry| entry.name.as_str()))
-            .chain(self.starting_names())
-            .collect()
+        there.chain(self.names_here()).collect()
     }
 
     fn read(&mut self, command: &Command, history: bool, conversation: bool) -> Result<()> {
@@ -577,7 +571,7 @@ impl Runtime {
         self.administer(id, command.clone())
     }
 
-    fn require_owner(&self, id: Uuid) -> Result<Cow<'_, SessionEntry>> {
+    fn require_owner(&self, id: Uuid) -> Result<SessionEntry> {
         self.owned_terminal(id)
             .ok_or_else(|| Error::Refused(text!("Only the owner can change this session.")))
     }

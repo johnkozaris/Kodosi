@@ -7,7 +7,7 @@ use std::{
 
 use uuid::Uuid;
 
-use super::{Runtime, session_change::apply, views::View};
+use super::{Runtime, entry::describe, views::View};
 use crate::{
     Command, Error, EventBody, Result,
     network::{RemoteSession, TerminalNotice, TerminalStatus},
@@ -242,7 +242,7 @@ impl Runtime {
             dosi: listed.dosi,
             ..SessionEntry::default()
         };
-        apply(&mut entry, self.present_record(remote));
+        describe(&mut entry, self.present_record(remote));
         entry
     }
 

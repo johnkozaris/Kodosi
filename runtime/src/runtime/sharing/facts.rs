@@ -191,7 +191,7 @@ impl Runtime {
     }
 
     pub(super) fn placement(&self, id: Uuid, facts: &Facts) -> Option<Spot> {
-        self.local_entry(id).map(local_spot).or_else(|| {
+        self.local_entry(id).as_ref().map(local_spot).or_else(|| {
             facts
                 .terminals
                 .as_ref()?
@@ -208,7 +208,8 @@ impl Runtime {
             .iter()
             .filter(|terminal| !self.hosts(&terminal.id))
             .map(listed_spot);
-        Some(others.chain(self.local_entries().map(local_spot)).collect())
+        let here = self.local_entries().map(|entry| local_spot(&entry));
+        Some(others.chain(here).collect())
     }
 
     pub(super) fn holding(&self, facts: &Facts) -> Option<BTreeMap<Uuid, usize>> {

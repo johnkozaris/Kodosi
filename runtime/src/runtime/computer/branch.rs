@@ -129,7 +129,7 @@ impl Runtime {
         };
         !self.here.creating.values().any(|command| {
             matches!(command, crate::Command::CreateSession { working_dir, .. } if inside(working_dir))
-        }) && !self.here.local.iter().any(|(other, local)| *other != id && inside(&local.entry.working_dir))
+        }) && !self.here.local.iter().any(|(other, local)| *other != id && inside(&local.record.directory))
     }
 
     pub(super) fn count_branch(&mut self, id: Uuid) {
@@ -188,7 +188,7 @@ impl Runtime {
                 return;
             }
         };
-        if local.entry.changes == changes {
+        if local.record.changes == changes {
             return;
         }
         local
@@ -207,10 +207,7 @@ impl Runtime {
             .branch
             .as_ref()
             .ok_or_else(|| Error::Refused(text!("This session has no branch of its own.")))?;
-        let refresh = branch.refresh(
-            local.terminal.canvas.clone(),
-            Some(local.entry.name.clone()),
-        );
+        let refresh = branch.refresh(local.terminal.canvas.clone(), Some(local.name.clone()));
         Ok(async move { refresh.await.map(drop) })
     }
 

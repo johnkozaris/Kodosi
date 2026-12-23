@@ -39,8 +39,8 @@ impl Runtime {
             .get(&parse_id(&target.session_id)?)
             .filter(|local| {
                 local.comes_back()
-                    && local.entry.incarnation_id == target.incarnation_id
-                    && local.entry.program.as_deref() == Some(target.agent.name())
+                    && local.terminal.incarnation_id.to_string() == target.incarnation_id
+                    && local.agent() == Some(target.agent)
             })
             .ok_or(Error::Stale)
     }
@@ -101,7 +101,7 @@ impl Runtime {
                     (
                         self.here.config.data_root.clone(),
                         local.terminal.canvas.clone(),
-                        local.entry.name.clone(),
+                        local.name.clone(),
                     )
                 } else {
                     let folder = self.dosi.meeting_folder()?;
@@ -110,7 +110,7 @@ impl Runtime {
                     (
                         folder,
                         canvas.place.canvas.clone(),
-                        canvas.entry.name.clone(),
+                        super::dosi_canvas::NAME.to_owned(),
                     )
                 };
                 let listening = Listening::start(
@@ -387,7 +387,7 @@ impl Runtime {
         };
         self.job_capacity()?;
         let local = self.meeting_session(target)?;
-        if local.entry.face.is_some() {
+        if local.record.face.is_some() {
             let chat = local.terminal.chat.clone();
             let agent = target.agent;
             let asking = async move { chat.prompt(agent, request).await };

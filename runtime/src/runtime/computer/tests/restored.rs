@@ -146,12 +146,16 @@ async fn a_restored_terminal_rejoins_its_project_for_its_account_and_leaves_a_re
     let (chosen, incarnation) = (Uuid::now_v7().to_string(), terminal.incarnation_id);
     let local = runtime.here.local.get_mut(&id).unwrap();
     local.published = false;
-    local.wanted = restore::Sharing::of(Some(&"owner".to_owned()), Some(&chosen), &[]);
+    local.wanted = Some(restore::Sharing {
+        owner: "owner".to_owned(),
+        project: Some(chosen.clone()),
+        people: Vec::new(),
+    });
     assert_eq!(
         runtime.here.local[&id].publication(id).0.restored_from,
         Some(replaced)
     );
-    let project_of = |runtime: &Runtime| runtime.here.local[&id].entry.project_id.clone();
+    let project_of = |runtime: &Runtime| runtime.here.local[&id].access.project.clone();
     for user in [None, Some("someone else")] {
         runtime.scope.user = user.map(str::to_owned);
         runtime.apply_wanted();

@@ -212,29 +212,6 @@ pub struct Joined {
     pub at: u64,
 }
 
-#[cfg(feature = "host")]
-impl SessionEntry {
-    pub(crate) fn started(
-        id: Uuid,
-        incarnation: Uuid,
-        name: String,
-        folder: &std::path::Path,
-        owner: Option<String>,
-        look: crate::terminal::TerminalLook,
-    ) -> Self {
-        Self {
-            look,
-            id: id.to_string(),
-            incarnation_id: incarnation.to_string(),
-            name,
-            working_dir: Some(folder.to_string_lossy().into_owned()),
-            owner_user_id: owner,
-            is_owner: true,
-            ..Self::default()
-        }
-    }
-}
-
 #[derive(
     Debug,
     Clone,
@@ -367,6 +344,22 @@ pub struct SessionDetail {
 
 impl SessionDetail {
     pub(crate) const MOST_CHARS: usize = 512;
+
+    #[cfg(feature = "host")]
+    pub(crate) fn of(entry: &SessionEntry) -> Self {
+        let folder = |folder: &Option<String>| {
+            let folder = folder.clone();
+            folder.filter(|folder| crate::terminal::is_valid_folder(folder))
+        };
+        let words = entry.activity.as_deref();
+        Self {
+            session_id: entry.id.clone(),
+            working_dir: folder(&entry.working_dir),
+            repository_dir: folder(&entry.repository_dir),
+            summary: words.and_then(|words| crate::terminal::display_text(words, Self::MOST_CHARS)),
+            program: entry.program.clone(),
+        }
+    }
 
     pub(crate) fn is_valid(&self) -> bool {
         parse_id(&self.session_id).is_ok()
