@@ -30,7 +30,7 @@ export interface Way {
   userCredentialMetadatas: { credential: Credential }[];
 }
 
-export interface Credential {
+interface Credential {
   id: string;
   userLabel?: string;
   createdDate?: number;
