@@ -102,6 +102,7 @@
   "Purple": "紫",
   "Read only": "読み取り専用",
   "Redact": "墨消し",
+  "Redacting also removes the files attached to this PDF.": "墨消しをすると、このPDFに添付されたファイルも削除されます。",
   "Redo": "やり直し",
   "Reject": "拒否",
   "Reject all": "すべて拒否",

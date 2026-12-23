@@ -63,7 +63,7 @@ class PdfEditor implements Editor, Pictures, Desk {
   private readonly worker = PDFWorker.create({
     port: new Worker(new URL("./worker.ts", import.meta.url), { type: "module" }),
   });
-  private file: Snapshot = { asset: "", pages: [], notes: {}, fields: {} };
+  private file: Snapshot = { asset: "", pages: [], attached: false, notes: {}, fields: {} };
   private pages: Pages | undefined;
   private scale = 1;
   private resting = 0;
@@ -89,13 +89,13 @@ class PdfEditor implements Editor, Pictures, Desk {
         this.placeAt({ page });
         this.bar.update();
       },
+      picked: () => this.showKeys(),
       note: (page, at) => this.addNote(page, at),
       redact: (page, rect) => {
         this.change({ kind: "work", work: { kind: "redact", page, rects: [rect] } });
-        this.bar.update();
       },
     });
-    const tool = (tool: Tool) => () => this.pick(this.tools.picked === tool ? "read" : tool);
+    const tool = (tool: Tool) => () => this.tools.pick(this.tools.picked === tool ? "read" : tool);
     this.toolKeys = wellOf(say("Tools"), [
       { label: say("Note"), icon: StickyNote, press: tool("note") },
       { label: say("Redact"), icon: Eraser, press: tool("redact") },
@@ -156,11 +156,8 @@ class PdfEditor implements Editor, Pictures, Desk {
     const enabled = [index >= 0, index > 0, index >= 0 && index + 1 < pages.length];
     enabled.push(index >= 0 && pages.length > 1);
     for (const [at, key] of this.pageKeys.entries()) key.show({ enabled: enabled[at] ?? false });
-  }
-
-  private pick(tool: Tool): void {
-    this.tools.pick(tool);
-    this.showKeys();
+    const warns = tool === "redact" && this.file.attached;
+    this.status.tell(warns ? say("Redacting also removes the files attached to this PDF.") : "");
   }
 
   private rotatePage(): void {
@@ -249,7 +246,7 @@ class PdfEditor implements Editor, Pictures, Desk {
   }
 
   private addNote(page: string, [x, y]: Point): void {
-    this.pick("read");
+    this.tools.pick("read");
     const text = window.prompt(say("Note"));
     if (!text) return;
     const rect: Rect = [x, y - NOTE_POINTS, x + NOTE_POINTS, y];

@@ -34,10 +34,12 @@ export class Status {
   private readonly marks = new Map<string, { name: string; person: string; mark: HTMLElement }>();
   private readonly reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   private readonly notice = element("div", "");
+  private readonly told = element("div", "document-told");
 
   constructor(root: HTMLElement) {
     this.root = root;
     this.notice.role = "status";
+    this.told.role = "status";
   }
 
   peers(peers: readonly Peer[]): void {
@@ -106,6 +108,14 @@ export class Status {
     this.notice.className = kind;
     this.notice.textContent = text;
     this.root.append(this.notice);
+  }
+
+  /** Says what someone should know now, until there is nothing to say. */
+  tell(text: string): void {
+    if (this.told.textContent === text) return;
+    this.told.textContent = text;
+    if (text) this.root.append(this.told);
+    else this.told.remove();
   }
 
   kept(text: string): void {

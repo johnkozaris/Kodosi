@@ -153,6 +153,7 @@ fn work_on(
         work,
         asset: model.asset.clone(),
         pages: model.pages.clone(),
+        attached: model.attached,
     };
     if overlays.is_empty() {
         return Ok(worked);
@@ -206,6 +207,7 @@ fn apply_one(model: &mut Model, change: Change, assets: &mut Assets) -> Result<C
             Change::Base {
                 asset,
                 pages: model.pages.clone(),
+                attached: model.attached,
             }
         }
         Change::Group { changes } => Change::Group {
@@ -444,6 +446,7 @@ pub(crate) fn compare(from: &Model, to: &Model) -> Vec<Change> {
         changes.push(Change::Base {
             asset: to.asset.clone(),
             pages: to.pages.clone(),
+            attached: to.attached,
         });
     }
     overlay_changes(from, to, &mut changes);

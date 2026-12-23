@@ -112,6 +112,7 @@ body {
 .document-closed,
 .document-recovery,
 .document-away,
+.document-told,
 .document-kept {
   padding: 8px 12px;
   background: var(--surface);

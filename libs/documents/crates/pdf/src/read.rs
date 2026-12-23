@@ -3,7 +3,10 @@ use std::{collections::BTreeMap, fmt::Write as _, sync::Arc};
 use document::{Assets, Unreadable, hex};
 use lopdf::{Dictionary, Document, Object, ObjectId};
 
-use crate::model::{Model, Note, Page};
+use crate::{
+    model::{Model, Note, Page},
+    redact,
+};
 
 const MOST_FIELD_DEPTH: usize = 32;
 const NOTE_KINDS: &[&str] = &[
@@ -226,7 +229,7 @@ pub(crate) fn pages_of(document: &Document) -> Result<Vec<Page>, Unreadable> {
 
 pub(crate) fn read(file: impl Into<Vec<u8>>, assets: &mut Assets) -> Result<Model, Unreadable> {
     let file = file.into();
-    let document = Document::load_mem(&file).map_err(broken)?;
+    let mut document = Document::load_mem(&file).map_err(broken)?;
     if document.is_encrypted() {
         return Err(Unreadable("the file has a password".to_owned()));
     }
@@ -244,6 +247,7 @@ pub(crate) fn read(file: impl Into<Vec<u8>>, assets: &mut Assets) -> Result<Mode
         file: Arc::new(file),
         asset,
         pages,
+        attached: redact::take_files(&mut document).map_err(broken)?,
         file_notes: notes.clone(),
         notes,
         field_ids: Arc::new(ids),

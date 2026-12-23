@@ -5,8 +5,7 @@ use lopdf::{
     content::{Content, Operation},
 };
 
-use super::{dictionary_of, failed, place::hits, resources_of, unsure, xobject};
-use crate::read::numbers;
+use super::{dictionary_of, failed, resources_of, unsure, xobject};
 
 /// Takes the words out of a mark around something that a redaction removed, because they can repeat it.
 pub(super) fn forget_words(
@@ -162,55 +161,137 @@ pub(super) fn forget_undrawn(
 
 /// Drops the copies of a drawing that other programs keep beside it.
 pub(super) fn forget_copies(dictionary: &mut Dictionary) {
-    for name in [b"PieceInfo".as_slice(), b"Metadata", b"Thumb"] {
-        dictionary.remove(name);
-    }
+    dictionary.remove(b"Metadata");
+    dictionary.remove(b"Thumb");
 }
 
+pub(super) fn is_kind(dictionary: &Dictionary, kind: &[u8]) -> bool {
+    dictionary
+        .get(b"Subtype")
+        .and_then(Object::as_name)
+        .is_ok_and(|known| known == kind)
+}
+
+fn note_of<'d>(document: &'d Document, annotation: &'d Object) -> Option<&'d Dictionary> {
+    document.dereference(annotation).ok()?.1.as_dict().ok()
+}
+
+/// The note that this one belongs to, as its popup or as an answer.
+fn note_before(note: &Dictionary) -> Option<ObjectId> {
+    let way: &[u8] = if is_kind(note, b"Popup") {
+        b"Parent"
+    } else {
+        b"IRT"
+    };
+    note.get(way).ok()?.as_reference().ok()
+}
+
+/// Takes notes off a page and out of the file, with their answers. Gives the objects that they were, or
+/// nothing if every note stays.
 pub(super) fn remove_notes(
     document: &mut Document,
     page: ObjectId,
-    rects: &[[f64; 4]],
-) -> Result<HashSet<ObjectId>, lopdf::Error> {
+    goes: impl Fn(&Document, &Dictionary) -> bool,
+) -> Result<Option<HashSet<ObjectId>>, lopdf::Error> {
     let Ok(annotations) = document.get_dictionary(page)?.get(b"Annots") else {
-        return Ok(HashSet::new());
+        return Ok(None);
     };
-    let (_, annotations) = document.dereference(annotations)?;
-    let mut removed = HashSet::new();
-    let mut kept = Vec::new();
-    for annotation in annotations.as_array()? {
-        let bounds = document
-            .dereference(annotation)
-            .ok()
-            .and_then(|(_, annotation)| annotation.as_dict().ok())
-            .and_then(|annotation| annotation.get(b"Rect").ok())
-            .and_then(|rect| numbers(document, rect))
-            .and_then(|rect| <[f64; 4]>::try_from(rect).ok());
-        if bounds.is_some_and(|bounds| hits(bounds, rects)) {
-            if let Ok(id) = annotation.as_reference() {
-                removed.insert(id);
+    let annotations = document.dereference(annotations)?.1.as_array()?;
+    let goes = |annotation: &Object| {
+        note_of(document, annotation).is_some_and(|note| goes(document, note))
+    };
+    if !annotations.iter().any(goes) {
+        return Ok(None);
+    }
+    let (gone, mut kept): (Vec<_>, Vec<_>) = annotations.iter().cloned().partition(goes);
+    let mut gone: HashSet<_> = gone.iter().flat_map(Object::as_reference).collect();
+    // What belongs to a note can stand beside the page, and would keep it in the file.
+    let mut known = 0;
+    while known < gone.len() {
+        known = gone.len();
+        kept.retain(|annotation| {
+            let before = note_of(document, annotation).and_then(note_before);
+            let goes = before.is_some_and(|note| gone.contains(&note));
+            if goes {
+                gone.extend(annotation.as_reference());
             }
-        } else {
-            kept.push(annotation.clone());
-        }
+            !goes
+        });
+    }
+    for id in &gone {
+        document.objects.insert(*id, Object::Null);
     }
     document
         .get_dictionary_mut(page)?
         .set("Annots", Object::Array(kept));
-    Ok(removed)
+    Ok(Some(gone))
 }
 
-pub(super) fn strip_redacted_metadata(document: &mut Document, removed_annots: &HashSet<ObjectId>) {
+/// Drops the pages that someone took out before. An entry or a link that leads to one would keep it.
+pub(super) fn forget_pages(document: &mut Document) {
+    let shown: HashSet<_> = document.page_iter().collect();
+    let is_page = |object: &Object| object.as_dict().is_ok_and(|page| page.has_type(b"Page"));
+    let pages = document.objects.iter();
+    let taken_out: Vec<_> = pages
+        .filter(|(id, object)| is_page(object) && !shown.contains(id))
+        .map(|(id, _)| *id)
+        .collect();
+    for page in taken_out {
+        if let Ok(Some(notes)) = remove_notes(document, page, |_, _| true) {
+            forget_values(document, &notes);
+        }
+        document.objects.insert(page, Object::Null);
+    }
+}
+
+/// The dictionary that this entry of another one is or points at.
+pub(super) fn held_by<'d>(
+    document: &'d mut Document,
+    holder: impl Fn(&mut Document) -> Option<&mut Dictionary>,
+    name: &[u8],
+) -> Option<&'d mut Dictionary> {
+    match holder(document)?.get(name).ok()?.as_reference() {
+        Ok(id) => document.get_dictionary_mut(id).ok(),
+        Err(_) => holder(document)?.get_mut(name).ok()?.as_dict_mut().ok(),
+    }
+}
+
+pub(super) fn catalog(document: &mut Document) -> Option<&mut Dictionary> {
+    document.catalog_mut().ok()
+}
+
+/// Drops what the file says about its pages. The names of the programs and the dates stay.
+pub(super) fn forget_description(document: &mut Document) {
+    if let Some(info) = held_by(document, |document| Some(&mut document.trailer), b"Info") {
+        let kept = ["CreationDate", "Creator", "ModDate", "Producer", "Trapped"].map(str::as_bytes);
+        let info = info.as_hashmap_mut();
+        info.retain(|name, _| kept.contains(&name.as_slice()));
+    }
+    // A form can hold all its pages once more, as XML.
+    if let Some(form) = held_by(document, catalog, b"AcroForm") {
+        form.remove(b"XFA");
+    }
+    if let Some(catalog) = catalog(document) {
+        // The structure of a tagged file repeats its words. The signatures name who signed, and no longer hold.
+        for name in ["DSS", "Metadata", "Perms", "StructTreeRoot"] {
+            catalog.remove(name.as_bytes());
+        }
+    }
+    // A program can keep its own copy of the whole drawing beside any page.
+    for object in document.objects.values_mut() {
+        match object {
+            Object::Dictionary(dictionary) => dictionary.remove(b"PieceInfo"),
+            Object::Stream(stream) => stream.dict.remove(b"PieceInfo"),
+            _ => None,
+        };
+    }
+}
+
+/// Takes the values that these notes showed out of the form.
+pub(super) fn forget_values(document: &mut Document, removed_annots: &HashSet<ObjectId>) {
     let Ok(catalog_id) = document.trailer.get(b"Root").and_then(Object::as_reference) else {
         return;
     };
-    // Tagged-PDF structure trees can carry verbatim `/ActualText` or `/Alt` copies of redacted text.
-    if let Ok(catalog) = document.get_dictionary_mut(catalog_id) {
-        catalog.remove(b"StructTreeRoot");
-    }
-    if removed_annots.is_empty() {
-        return;
-    }
     let acro_entry = document
         .get_dictionary(catalog_id)
         .ok()
@@ -257,10 +338,9 @@ pub(super) fn strip_redacted_metadata(document: &mut Document, removed_annots: &
         let has_removed_kid = kids.iter().any(|kid| removed_annots.contains(kid));
         if removed_annots.contains(&id) || has_removed_kid {
             if let Ok(dict) = document.get_dictionary_mut(id) {
-                dict.remove(b"V");
-                dict.remove(b"DV");
-                dict.remove(b"RV");
-                dict.remove(b"AP");
+                for name in [b"V".as_slice(), b"DV", b"RV", b"AP", b"I"] {
+                    dict.remove(name);
+                }
                 if has_removed_kid {
                     let kept_kids: Vec<Object> = kids
                         .iter()

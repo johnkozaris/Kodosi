@@ -1,5 +1,7 @@
 use document::{Assets, Format as _, RefusedReason, hash_from_hex};
-use lopdf::{Dictionary, Document, Object, Stream, dictionary};
+use lopdf::{
+    Dictionary, Document, Object, ObjectId, Stream, decode_text_string, dictionary, text_string,
+};
 use serde_json::{Value, json};
 
 use self::testing::Open;
@@ -16,7 +18,7 @@ fn whole_page() -> Vec<Object> {
     [0, 0, 612, 792].map(Object::Integer).to_vec()
 }
 
-/// A file whose pages draw this. A page has the font F1 and each form, picture and property that it names.
+/// A file whose pages draw this. A page has the fonts F1 and F2 and each form, picture and property that it names.
 /// The first page also has the field "name", and the structure of the document repeats the secret.
 fn pdf_of(pages: &[&str]) -> Document {
     let mut document = Document::with_version("1.7");
@@ -24,7 +26,10 @@ fn pdf_of(pages: &[&str]) -> Document {
     let font = document.add_object(dictionary! {
         "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica",
     });
-    let fonts = dictionary! { "F1" => font };
+    let wide = document.add_object(dictionary! {
+        "Type" => "Font", "Subtype" => "Type0", "BaseFont" => "Song", "Encoding" => "UniGB-UTF16-H",
+    });
+    let fonts = dictionary! { "F1" => font, "F2" => wide };
     let form = |first: &str, second: &str| {
         let held = dictionary! {
             "Type" => "XObject", "Subtype" => "Form", "BBox" => whole_page(),
@@ -265,7 +270,7 @@ fn a_change_that_the_file_cannot_hold_or_only_the_host_makes_is_refused_as_a_who
         ops(json!([redact(1, json!([[300, 590, 60, 625]]))])),
         ops(json!([{ "op": "setField", "name": "missing", "value": "x" }])),
         ops(json!([field(json!("x")), moved(3)])),
-        json!({ "kind": "group", "changes": [{ "kind": "base", "asset": asset, "pages": pages }] }),
+        json!({ "kind": "group", "changes": [{ "kind": "base", "asset": asset, "pages": pages, "attached": false }] }),
     ] {
         assert_eq!(open.refused(0, change), RefusedReason::Invalid);
     }
@@ -486,4 +491,220 @@ fn a_redaction_takes_notes_values_and_earlier_files_with_it() {
     Pdf::apply(&mut model, change, &[], &mut assets).unwrap();
     assert!(assets.get(&before).is_none());
     assert!(assets.get(&hash_from_hex(&model.asset).unwrap()).is_some());
+}
+
+fn in_catalog(document: &mut Document, name: &str, entry: impl Into<Object>) {
+    document.catalog_mut().unwrap().set(name, entry);
+}
+
+fn on_page(document: &mut Document, number: u32) -> &mut Dictionary {
+    let page = document.get_pages()[&number];
+    document.get_dictionary_mut(page).unwrap()
+}
+
+fn whole(page: ObjectId) -> Vec<Object> {
+    vec![page.into(), "Fit".into()]
+}
+
+#[test]
+fn a_table_of_contents_says_only_what_the_pages_still_show() {
+    let first = [
+        text("Dismissal of Ana Lopez", 260, 600),
+        text("4711", 260, 600),
+        // The code of a ligature, and a word that a program cut.
+        text(r"The of\256ce", 72, 700),
+        text("Rent for M", 72, 680) + &text("ay", 142, 680),
+        "BT /F2 12 Tf 260 600 Td <5F204F1F> Tj ET ".to_owned(),
+        "BT /F2 12 Tf 72 660 Td <7B2C4E007AE0> Tj ET ".to_owned(),
+    ];
+    let second = text("Lopez saw the dismissal of Ana. Letter", 72, 700);
+    let mut document = pdf_of(&[&first.concat(), &second]);
+    let pages = document.get_pages();
+    let entries = [
+        // The other page still shows each of its words, but the heading is gone.
+        ("Dismissal of Ana Lopez", 1, "█"),
+        ("The office", 1, "The office"),
+        ("RENT FOR MAY", 1, "RENT FOR MAY"),
+        ("第一章", 1, "第一章"),
+        ("Letter 4711 of Lopez", 2, "Letter █ of Lopez"),
+        ("张伟, 第一章", 2, "█, 第一章"),
+        ("Ana", 2, "Ana"),
+    ];
+    let ids = entries.map(|_| document.new_object_id());
+    for (at, (title, page, _)) in entries.into_iter().enumerate() {
+        let place = whole(pages[&page]);
+        let mut entry = dictionary! { "Title" => text_string(title) };
+        // An entry leads there by itself, by an action or by a name, and the last one leads back to the first.
+        match at % 3 {
+            0 => entry.set("Dest", place),
+            1 => entry.set("A", dictionary! { "S" => "GoTo", "D" => place }),
+            _ => entry.set("Dest", Object::string_literal(format!("place {page}"))),
+        }
+        entry.set("Next", ids[(at + 1) % ids.len()]);
+        document.objects.insert(ids[at], entry.into());
+    }
+    in_catalog(&mut document, "Outlines", dictionary! { "First" => ids[0] });
+    let name = |page: u32| Object::string_literal(format!("place {page}"));
+    let names = [1, 2].map(|page| [name(page), whole(pages[&page]).into()]);
+    let names = dictionary! { "Names" => names.concat() };
+    in_catalog(&mut document, "Names", dictionary! { "Dests" => names });
+    let file = bytes(document);
+    let mut open = Open::<Pdf>::new(&file);
+    open.edit(redaction());
+    let new = Document::load_mem(&open.save(&file)).unwrap();
+    for (id, (title, page, left)) in ids.into_iter().zip(entries) {
+        let entry = new.get_dictionary(id).unwrap();
+        let now = decode_text_string(entry.get(b"Title").unwrap());
+        assert_eq!(now.unwrap(), left, "{title}");
+        let action = entry.get(b"A").and_then(Object::as_dict).unwrap_or(entry);
+        let place = action.get(b"D").or_else(|_| action.get(b"Dest")).unwrap();
+        assert_eq!(*place, whole(new.get_pages()[&page]).into(), "{title}");
+    }
+}
+
+#[test]
+fn a_redaction_takes_every_attached_file_and_the_page_knows_before() {
+    let ways: [(&str, fn(&mut Document, Object)); 6] = [
+        ("list of files", |document, file| {
+            let files = dictionary! { "Names" => vec![Object::string_literal("a"), file] };
+            in_catalog(document, "Names", dictionary! { "EmbeddedFiles" => files });
+            in_catalog(document, "Collection", dictionary! { "View" => "T" });
+        }),
+        ("document", |document, file| {
+            in_catalog(document, "AF", vec![file]);
+        }),
+        ("page", |document, file| {
+            on_page(document, 2).set("AF", vec![file]);
+        }),
+        ("drawing", |document, file| {
+            let form = Stream::new(dictionary! { "AF" => vec![file] }, Vec::new());
+            let form = document.add_object(form);
+            on_page(document, 2).set(
+                "Resources",
+                dictionary! {
+                    "XObject" => dictionary! { "Form" => form },
+                },
+            );
+        }),
+        ("note", |document, file| {
+            let note = document.new_object_id();
+            let popup = document.add_object(dictionary! { "Subtype" => "Popup", "Parent" => note });
+            let held =
+                dictionary! { "Subtype" => "FileAttachment", "FS" => file, "Popup" => popup };
+            document.objects.insert(note, held.into());
+            on_page(document, 2).set("Annots", vec![note.into(), popup.into()]);
+        }),
+        ("LibreOffice", |document, file| {
+            let list = vec!["application".into(), file];
+            document.trailer.set("AdditionalStreams", list);
+        }),
+    ];
+    for (way, attach) in ways {
+        let mut document = pdf_of(&[&text("secret", 260, 600), &text("second page", 72, 700)]);
+        let letter = Stream::new(Dictionary::new(), b"whole letter".to_vec());
+        let letter = document.add_object(letter);
+        let file = document.add_object(dictionary! {
+            "Type" => "Filespec", "F" => Object::string_literal("letter.txt"),
+            "EF" => dictionary! { "F" => letter },
+        });
+        attach(&mut document, file.into());
+        let file = bytes(document);
+        let mut open = Open::<Pdf>::new(&file);
+        assert_eq!(Pdf::snapshot(open.model())["attached"], true, "{way}");
+        open.edit(redaction());
+        assert_eq!(Pdf::snapshot(open.model())["attached"], false, "{way}");
+        let new = open.save(&file);
+        for words in ["whole letter", "letter.txt", "/Collection"] {
+            assert_eq!(count(&new, words), 0, "{way}: {words}");
+        }
+    }
+}
+
+#[test]
+fn nothing_beside_the_pages_repeats_what_a_redaction_took() {
+    let ways: [(&str, usize, fn(&mut Document, Object, Object)); 7] = [
+        ("description", 4, |document, secret, copy| {
+            let info = document.trailer.get(b"Info").and_then(Object::as_reference);
+            let info = document.get_dictionary_mut(info.unwrap()).unwrap();
+            info.set("Title", secret.clone());
+            info.set("Author", secret.clone());
+            info.set("AAPL:Keywords", vec![secret]);
+            in_catalog(document, "Metadata", copy);
+        }),
+        ("copies of other programs", 1, |document, _, copy| {
+            let held = dictionary! { "Drawing" => copy.clone() };
+            in_catalog(document, "PieceInfo", held.clone());
+            on_page(document, 2).set("PieceInfo", held);
+            in_catalog(document, "AcroForm", dictionary! { "XFA" => copy });
+        }),
+        ("structure", 1, |document, secret, _| {
+            let part = dictionary! { "Type" => "StructElem", "ActualText" => secret };
+            let part = document.add_object(part);
+            let action = dictionary! { "S" => "GoTo", "SD" => vec![part.into()] };
+            let entry = document.add_object(dictionary! {
+                "Title" => Object::string_literal("public"), "SE" => part, "A" => action,
+            });
+            in_catalog(document, "Outlines", dictionary! { "First" => entry });
+        }),
+        ("names of places", 3, |document, secret, _| {
+            let place = whole(document.get_pages()[&1]);
+            let apart = document.add_object(secret.clone());
+            let link = dictionary! { "Subtype" => "Link", "Dest" => apart };
+            on_page(document, 2).set("Annots", vec![link.into()]);
+            let names = dictionary! { "Names" => vec![secret, place.clone().into()] };
+            in_catalog(document, "Names", dictionary! { "Dests" => names });
+            in_catalog(document, "Dests", dictionary! { "secret" => place });
+        }),
+        ("popup and answers", 3, |document, secret, _| {
+            let ids = [(); 4].map(|()| document.new_object_id());
+            let area = vec![260.into(), 600.into(), 280.into(), 610.into()];
+            let notes = [
+                dictionary! { "Subtype" => "Text", "Contents" => secret.clone(), "Rect" => area },
+                dictionary! { "Subtype" => "Text", "Contents" => secret.clone(), "IRT" => ids[2] },
+                dictionary! { "Subtype" => "Text", "Contents" => secret, "IRT" => ids[0] },
+                dictionary! { "Subtype" => "Popup", "Parent" => ids[0] },
+            ];
+            for (id, note) in ids.into_iter().zip(notes) {
+                document.objects.insert(id, note.into());
+            }
+            on_page(document, 1).set("Annots", ids.map(Object::Reference).to_vec());
+        }),
+        ("page that was taken out", 2, |document, secret, copy| {
+            let field = dictionary! { "Subtype" => "Widget", "V" => secret };
+            let field = document.add_object(field);
+            let page = document.add_object(dictionary! {
+                "Type" => "Page", "Contents" => copy, "Annots" => vec![field.into()],
+            });
+            in_catalog(document, "OpenAction", whole(page));
+            in_catalog(
+                document,
+                "AcroForm",
+                dictionary! { "Fields" => vec![field.into()] },
+            );
+        }),
+        ("signature", 1, |document, secret, _| {
+            let signed = document.add_object(dictionary! { "Name" => secret });
+            in_catalog(document, "Perms", dictionary! { "DocMDP" => signed });
+        }),
+    ];
+    for (way, copies, repeat) in ways {
+        let page = text("secret", 260, 600) + &text("public", 72, 100);
+        let mut document = pdf_of(&[&page, &text("second page", 72, 700)]);
+        document.catalog_mut().unwrap().remove(b"StructTreeRoot");
+        let info =
+            document.add_object(dictionary! { "Producer" => Object::string_literal("Scribe") });
+        document.trailer.set("Info", info);
+        let copy = document.add_object(Stream::new(Dictionary::new(), b"secret".to_vec()));
+        let secret = Object::string_literal("secret");
+        repeat(&mut document, secret, copy.into());
+        document.prune_objects();
+        let file = bytes(document);
+        assert_eq!(count(&file, "secret"), 1 + copies, "{way}");
+        let mut open = Open::<Pdf>::new(&file);
+        open.edit(redaction());
+        let new = open.save(&file);
+        assert_eq!(count(&new, "secret"), 0, "{way}");
+        assert_eq!(count(&new, "Scribe"), 1, "{way}");
+        assert!(text_of(&new, 1).contains("public"), "{way}");
+    }
 }

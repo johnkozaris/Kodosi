@@ -102,6 +102,7 @@
   "Purple": "보라",
   "Read only": "읽기 전용",
   "Redact": "가리기",
+  "Redacting also removes the files attached to this PDF.": "가리기를 하면 이 PDF에 첨부된 파일도 제거돼요.",
   "Redo": "다시 실행",
   "Reject": "거부",
   "Reject all": "모두 거부",
