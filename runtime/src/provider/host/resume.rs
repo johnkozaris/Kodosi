@@ -150,13 +150,9 @@ fn claude_record(root: &File, name: &str) -> Result<Value, String> {
 
 pub(super) fn copilot_conversation(state_root: &Path, group: u32) -> Option<String> {
     let root = storage::transcript_root(state_root, Provider::Copilot);
-    let listed = |folder: &Path| {
-        let entries = fs::read_dir(folder).ok()?;
-        Some(entries.take(storage::MAX_DIRECTORY_ENTRIES).flatten())
-    };
-    let shown = listed(&root)?.filter_map(|conversation| {
+    let shown = storage::listed(&root).filter_map(|conversation| {
         let id = storage::conversation_id(conversation.file_name().to_str()?).ok()?;
-        let locks = listed(&conversation.path())?
+        let locks = storage::listed(&conversation.path())
             .filter(|entry| copilot_lock(&entry.file_name()).is_some_and(|pid| is_in(group, pid)));
         let entered = locks.filter_map(|lock| lock.metadata().ok()?.modified().ok());
         let entered = entered.max()?;

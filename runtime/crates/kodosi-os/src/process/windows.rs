@@ -5,7 +5,7 @@ use std::{
     fs,
     os::windows::{
         ffi::OsStringExt as _,
-        io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle},
+        io::{AsRawHandle as _, OwnedHandle},
         process::CommandExt as _,
     },
     path::{Path, PathBuf},
@@ -13,7 +13,7 @@ use std::{
 
 use windows_sys::Win32::{
     Foundation::{
-        ERROR_INVALID_PARAMETER, HANDLE, HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE,
+        ERROR_INVALID_PARAMETER, FILETIME, HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE,
         SetHandleInformation, WAIT_TIMEOUT,
     },
     Security::{TOKEN_DUPLICATE, TOKEN_QUERY},
@@ -27,35 +27,25 @@ use windows_sys::Win32::{
         },
         SystemInformation::{ComputerNameDnsHostname, GetComputerNameExW},
         Threading::{
-            CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, DETACHED_PROCESS, GetCurrentProcess,
-            OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA,
-            PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, WaitForSingleObject,
+            CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, DETACHED_PROCESS, OpenProcess,
+            PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA, PROCESS_SYNCHRONIZE,
+            PROCESS_TERMINATE, WaitForSingleObject,
         },
     },
     UI::WindowsAndMessaging::AllowSetForegroundWindow,
 };
 
-fn opened(pid: u32) -> Option<OwnedHandle> {
-    // SAFETY: transfer ownership of a successful OpenProcess to OwnedHandle.
-    let process = unsafe {
-        OpenProcess(
-            PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
-            0,
-            pid,
-        )
-    };
-    (!process.is_null()).then(|| unsafe { OwnedHandle::from_raw_handle(process) })
+use crate::win;
+
+fn opened(pid: u32) -> std::io::Result<OwnedHandle> {
+    let uses = PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE;
+    win::owned(unsafe { OpenProcess(uses, 0, pid) })
 }
 
 pub(super) fn started(pid: u32) -> Option<u64> {
     use windows_sys::Win32::System::Threading::GetProcessTimes;
-    let process = opened(pid)?;
-    let (mut created, mut exited, mut kernel, mut user) = (
-        Default::default(),
-        Default::default(),
-        Default::default(),
-        Default::default(),
-    );
+    let process = opened(pid).ok()?;
+    let [mut created, mut exited, mut kernel, mut user] = [FILETIME::default(); 4];
     // SAFETY: all buffers are valid for their declared sizes; handles stay open during use.
     unsafe {
         if GetProcessTimes(
@@ -81,11 +71,7 @@ pub(super) fn parents() -> Option<std::collections::HashMap<u32, u32>> {
     let mut parents = std::collections::HashMap::new();
     // SAFETY: the snapshot owns its handle and row has the required struct size.
     unsafe {
-        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-        if snapshot == INVALID_HANDLE_VALUE {
-            return None;
-        }
-        let snapshot = OwnedHandle::from_raw_handle(snapshot);
+        let snapshot = win::owned(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)).ok()?;
         let mut row = PROCESSENTRY32W {
             dwSize: u32::try_from(size_of::<PROCESSENTRY32W>()).ok()?,
             ..Default::default()
@@ -101,16 +87,14 @@ pub(super) fn parents() -> Option<std::collections::HashMap<u32, u32>> {
 
 pub(super) fn executable(pid: u32) -> Option<PathBuf> {
     use windows_sys::Win32::System::Threading::QueryFullProcessImageNameW;
-    let process = opened(pid)?;
+    let process = opened(pid).ok()?;
     let mut length = 32768;
     let mut path = vec![0u16; 32768];
     // SAFETY: length initially covers the writable buffer, and is updated on success.
-    if unsafe {
+    win::worked(unsafe {
         QueryFullProcessImageNameW(process.as_raw_handle(), 0, path.as_mut_ptr(), &mut length)
-    } == 0
-    {
-        return None;
-    }
+    })
+    .ok()?;
     Some(OsString::from_wide(&path[..usize::try_from(length).ok()?]).into())
 }
 
@@ -167,22 +151,10 @@ pub fn default_shell() -> PathBuf {
 }
 
 pub fn session_environment() -> Option<Vec<(OsString, OsString)>> {
-    let mut token: HANDLE = std::ptr::null_mut();
-    if unsafe {
-        OpenProcessToken(
-            GetCurrentProcess(),
-            TOKEN_QUERY | TOKEN_DUPLICATE,
-            &raw mut token,
-        )
-    } == 0
-    {
-        return None;
-    }
-    let token = unsafe { OwnedHandle::from_raw_handle(token) };
+    let token = win::own_token(TOKEN_QUERY | TOKEN_DUPLICATE).ok()?;
     let mut block: *mut c_void = std::ptr::null_mut();
-    if unsafe { CreateEnvironmentBlock(&raw mut block, token.as_raw_handle(), 0) } == 0 {
-        return None;
-    }
+    win::worked(unsafe { CreateEnvironmentBlock(&raw mut block, token.as_raw_handle(), 0) })
+        .ok()?;
     let mut variables = Vec::new();
     let mut entry = block.cast::<u16>().cast_const();
     loop {
@@ -239,11 +211,10 @@ pub fn detach(command: &mut std::process::Command) {
 pub const fn reset_signals() {}
 
 pub fn is_running(pid: u32) -> bool {
-    let Some(handle) = opened(pid) else {
-        return std::io::Error::last_os_error().raw_os_error()
-            != Some(ERROR_INVALID_PARAMETER.cast_signed());
-    };
-    unsafe { WaitForSingleObject(handle.as_raw_handle(), 0) == WAIT_TIMEOUT }
+    match opened(pid) {
+        Ok(process) => unsafe { WaitForSingleObject(process.as_raw_handle(), 0) == WAIT_TIMEOUT },
+        Err(error) => error.raw_os_error() != Some(ERROR_INVALID_PARAMETER.cast_signed()),
+    }
 }
 
 pub(super) fn computer_name() -> Option<String> {
@@ -283,14 +254,11 @@ pub struct Group(OwnedHandle);
 impl Group {
     pub fn of(pid: u32) -> std::io::Result<Self> {
         let job = closing_job()?;
-        let process = unsafe { OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, 0, pid) };
-        if process.is_null() {
-            return Err(std::io::Error::last_os_error());
-        }
-        let process = unsafe { OwnedHandle::from_raw_handle(process) };
-        if unsafe { AssignProcessToJobObject(job.as_raw_handle(), process.as_raw_handle()) } == 0 {
-            return Err(std::io::Error::last_os_error());
-        }
+        let uses = PROCESS_SET_QUOTA | PROCESS_TERMINATE;
+        let process = win::owned(unsafe { OpenProcess(uses, 0, pid) })?;
+        win::worked(unsafe {
+            AssignProcessToJobObject(job.as_raw_handle(), process.as_raw_handle())
+        })?;
         Ok(Self(job))
     }
 
@@ -300,24 +268,17 @@ impl Group {
 }
 
 pub fn closing_job() -> std::io::Result<OwnedHandle> {
-    let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
-    if job.is_null() {
-        return Err(std::io::Error::last_os_error());
-    }
-    let job = unsafe { OwnedHandle::from_raw_handle(job) };
+    let job = win::owned(unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) })?;
     let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
     limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-    if unsafe {
+    win::worked(unsafe {
         SetInformationJobObject(
             job.as_raw_handle(),
             JobObjectExtendedLimitInformation,
             (&raw const limits).cast(),
             u32::try_from(size_of_val(&limits)).unwrap_or(u32::MAX),
         )
-    } == 0
-    {
-        return Err(std::io::Error::last_os_error());
-    }
+    })?;
     Ok(job)
 }
 

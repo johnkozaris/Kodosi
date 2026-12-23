@@ -73,29 +73,17 @@ pub fn default_shell() -> PathBuf {
 
 #[cfg(target_os = "linux")]
 pub fn session_environment() -> Option<Vec<(OsString, OsString)>> {
-    use zbus::{
-        Proxy,
-        proxy::{Builder, CacheProperties},
-    };
-
-    let variables: Vec<String> = crate::bus::ask_session(async |connection| {
-        let manager: Proxy<'_> = Builder::new(connection)
-            .destination("org.freedesktop.systemd1")
-            .path("/org/freedesktop/systemd1")
-            .interface("org.freedesktop.systemd1.Manager")
-            .cache_properties(CacheProperties::No)
-            .build()
-            .await
-            .ok()?;
-        manager.get_property("Environment").await.ok()
+    const SYSTEMD: (&str, &str, &str) = (
+        "org.freedesktop.systemd1",
+        "/org/freedesktop/systemd1",
+        "org.freedesktop.systemd1.Manager",
+    );
+    let variables: Vec<String> = crate::bus::ask_session(async |bus| {
+        crate::bus::property(bus, SYSTEMD, "Environment").await
     })?;
-    Some(
-        variables
-            .iter()
-            .filter_map(|variable| variable.split_once('='))
-            .map(|(name, value)| (name.into(), value.into()))
-            .collect(),
-    )
+    let named = variables.iter().filter_map(|own| own.split_once('='));
+    let named = named.map(|(name, value)| (name.into(), value.into()));
+    Some(named.collect())
 }
 
 #[cfg(not(target_os = "linux"))]

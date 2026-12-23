@@ -30,11 +30,8 @@ pub(super) async fn title() -> Result<()> {
     };
     print_title(&title)?;
     if let Some(session) = this_session() {
-        let conversation = state
-            .get("conversation_id")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        let status = json!({"email": state.get("email"), "quota": state.get("quota")});
+        let conversation = state["conversation_id"].as_str().unwrap_or_default();
+        let status = json!({"email": state["email"], "quota": state["quota"]});
         crate::chat::report_shown(&session, conversation, &status).await;
     }
     Ok(())
@@ -66,16 +63,10 @@ fn title_shell(command: &str) -> tokio::process::Command {
 }
 
 fn antigravity_title(state: &Value) -> String {
-    state
-        .get("conversation_title")
-        .and_then(Value::as_str)
-        .and_then(|raw| {
-            let line = raw
-                .split(['\r', '\n'])
-                .map(str::trim)
-                .find(|part| !part.is_empty())?;
-            crate::terminal::title_words(line)
-        })
+    let title = state["conversation_title"].as_str().unwrap_or_default();
+    let mut lines = title.split(['\r', '\n']).map(str::trim);
+    let line = lines.find(|line| !line.is_empty());
+    line.and_then(crate::terminal::title_words)
         .unwrap_or_else(|| " ".to_owned())
 }
 
@@ -127,23 +118,14 @@ pub(super) fn context() -> Result<()> {
             &mut io::sink(),
         ));
     }
-    let reply = agy_session_start(this_session().is_some());
+    let reply = if this_session().is_some() {
+        let note = crate::agents::CONTEXT.trim();
+        json!({"injectSteps": [{"systemMessage": {"systemMessage": note}}]})
+    } else {
+        json!({})
+    };
     let mut out = io::stdout().lock();
-    out.write_all(reply.as_bytes())?;
+    write!(out, "{reply}")?;
     out.flush()?;
     Ok(())
-}
-
-fn agy_session_start(in_kodosi: bool) -> String {
-    if !in_kodosi {
-        return "{}".to_owned();
-    }
-    json!({
-        "injectSteps": [{
-            "systemMessage": {
-                "systemMessage": crate::agents::CONTEXT.trim()
-            }
-        }]
-    })
-    .to_string()
 }

@@ -107,11 +107,12 @@ execution, permissions, settings, and conversations with the provider. Whatever 
 agent's own folders while it runs, it restores when it stops.
 
 What a computer knows about an agent stands in one description for each agent
-(`runtime/src/agents/host/known/`): how it is installed and updated, the words that start it in each
-mode and how to read them back, the lines that change it while it runs, its models, its plan, and how
-it gets the note. The launcher is the only part that asks the agents' programs and the shell. It
-keeps each answer until the answer is old or the program changed, and everybody who asks at the same
-time gets the same one. A new agent is one more description.
+([known](../runtime/src/agents/host/known)): how it is installed and updated, the words that start it
+in each mode and how to read them back, the lines that change it while it runs, its models, its plan,
+and how it gets the note. The [launcher](../runtime/src/agents/host/launch.rs) is the only part that
+asks the agents' programs and the shell. It keeps each answer until the answer is old or the program
+changed, and everybody who asks at the same time gets the same one. A new agent is one more
+description, beside its names in `Agent` and what it lets change in `AgentLive`.
 
 The chat is a second view of a session. Each supported agent reports structured events through its
 native interface (a plugin, an extension, an app server, or the Agent Client Protocol), and
