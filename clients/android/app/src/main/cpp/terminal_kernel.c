@@ -12,6 +12,11 @@
 
 #include "kodosi_runtime.h"
 
+// A function of TerminalKernel.
+#define NATIVE(result, name, ...) \
+    JNIEXPORT result JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_native##name( \
+        __attribute__((unused)) JNIEnv *env, __attribute__((unused)) jclass type, ##__VA_ARGS__)
+
 enum {
     KERNEL_OK = 0,
     KERNEL_NOT_READY = 1,
@@ -109,9 +114,7 @@ static bool decode_png(void *userdata, const GhosttyAllocator *allocator,
     }
     jbyteArray encoded = (*env)->NewByteArray(env, (jsize)length);
     if (encoded == NULL) {
-        if ((*env)->ExceptionCheck(env)) {
-            (*env)->ExceptionClear(env);
-        }
+        (*env)->ExceptionClear(env);
         return false;
     }
     (*env)->SetByteArrayRegion(env, encoded, 0, (jsize)length, (const jbyte *)data);
@@ -375,26 +378,36 @@ static GhosttyResult configure(GhosttyTerminal terminal, bool console, Kernel *k
     return result;
 }
 
+// Only the colors that a person chose outlive the terminal.
 static void release(Kernel *kernel) {
     ghostty_key_encoder_free(kernel->keys);
     ghostty_mouse_encoder_free(kernel->mouse);
     ghostty_render_state_free(kernel->render);
     ghostty_terminal_free(kernel->terminal);
-    kernel->keys = NULL;
-    kernel->mouse = NULL;
-    kernel->render = NULL;
-    kernel->terminal = NULL;
-    kernel->admitted = false;
     free(kernel->clipboard);
-    kernel->clipboard = NULL;
-    kernel->clipboard_len = 0;
-    kernel->clipboard_kind = 0;
-    kernel->clipboard_read = false;
-    kernel->held_since = 0;
+    *kernel = (Kernel){.light = kernel->light};
 }
 
-static jint install(Kernel *kernel, const uint8_t *snapshot, size_t size, uint64_t next_sequence, int rows, int cols,
-                    bool console) {
+// What a direct buffer holds. Empty for any other buffer.
+static size_t direct(JNIEnv *env, jobject buffer, uint8_t **bytes) {
+    *bytes = (*env)->GetDirectBufferAddress(env, buffer);
+    const jlong length = (*env)->GetDirectBufferCapacity(env, buffer);
+    return *bytes == NULL || length < 0 ? 0 : (size_t)length;
+}
+
+static jbyteArray byte_array(JNIEnv *env, const uint8_t *bytes, size_t length) {
+    if (length > KODOSI_MAX_FRAME_BYTES) return NULL;
+    jbyteArray array = (*env)->NewByteArray(env, (jsize)length);
+    if (array != NULL && length > 0) {
+        (*env)->SetByteArrayRegion(env, array, 0, (jsize)length, (const jbyte *)bytes);
+    }
+    return array;
+}
+
+NATIVE(jint, Install, jlong handle, jobject buffer, jlong next_sequence, jint rows, jint cols, jboolean console) {
+    Kernel *kernel = kernel_of(handle);
+    uint8_t *snapshot = NULL;
+    const size_t size = direct(env, buffer, &snapshot);
     if (size == 0 || size > KODOSI_TERMINAL_SNAPSHOT_MAX_BYTES || rows <= 0 || cols <= 0 ||
         (uint64_t)rows * (uint64_t)cols > MAX_VISIBLE_CELLS) {
         return KERNEL_REJECTED;
@@ -438,18 +451,18 @@ static jint install(Kernel *kernel, const uint8_t *snapshot, size_t size, uint64
     kernel->render = render;
     kernel->keys = keys;
     kernel->mouse = mouse;
-    kernel->next_sequence = next_sequence;
+    kernel->next_sequence = (uint64_t)next_sequence;
     kernel->admitted = true;
     return KERNEL_OK;
 }
 
-static jint write_bytes(Kernel *kernel, const uint8_t *bytes, size_t length, uint64_t sequence) {
-    if (!kernel->admitted) {
-        return KERNEL_NOT_READY;
-    }
-    if (sequence != kernel->next_sequence) {
-        return KERNEL_OUT_OF_ORDER;
-    }
+NATIVE(jint, Write, jlong handle, jobject buffer, jlong sequence) {
+    Kernel *kernel = kernel_of(handle);
+    uint8_t *bytes = NULL;
+    const size_t length = direct(env, buffer, &bytes);
+    if (bytes == NULL) return KERNEL_REJECTED;
+    if (!kernel->admitted) return KERNEL_NOT_READY;
+    if ((uint64_t)sequence != kernel->next_sequence) return KERNEL_OUT_OF_ORDER;
     ghostty_terminal_vt_write(kernel->terminal, bytes, length);
     bool failed = false;
     if (ghostty_terminal_get(kernel->terminal, GHOSTTY_TERMINAL_DATA_VT_PROCESSING_ERROR, &failed) != GHOSTTY_SUCCESS ||
@@ -471,6 +484,11 @@ static uint8_t *reserve(Output *output, size_t bytes) {
     size_t at = output->used;
     output->used += bytes;
     return output->used <= output->capacity ? output->start + at : NULL;
+}
+
+static void put8(Output *output, uint8_t value) {
+    uint8_t *at = reserve(output, 1);
+    if (at != NULL) *at = value;
 }
 
 static GhosttyResult grapheme(GhosttyRenderStateRowCells cells, Output *output, uint8_t *length) {
@@ -510,10 +528,14 @@ static GhosttyResult grapheme(GhosttyRenderStateRowCells cells, Output *output, 
     return result;
 }
 
-static jint frame(Kernel *kernel, Output *output, bool every) {
-    if (!kernel->admitted) {
-        return -KERNEL_NOT_READY;
-    }
+// The bytes that were written, or below zero why there is no frame: a result, or the bytes that it needs.
+NATIVE(jint, Frame, jlong handle, jobject buffer, jboolean whole) {
+    Kernel *kernel = kernel_of(handle);
+    Output frame = {0};
+    Output *output = &frame;
+    output->capacity = direct(env, buffer, &output->start);
+    if (output->start == NULL) return -KERNEL_REJECTED;
+    if (!kernel->admitted) return -KERNEL_NOT_READY;
     GhosttyRenderState render = kernel->render;
     const Look *look = look_of(kernel->light);
     GhosttyResult result = ghostty_render_state_update(render, kernel->terminal);
@@ -534,7 +556,7 @@ static jint frame(Kernel *kernel, Output *output, bool every) {
     if (result != GHOSTTY_SUCCESS || (uint64_t)cols * rows > MAX_VISIBLE_CELLS) {
         return -KERNEL_REJECTED;
     }
-    every = every || dirty == GHOSTTY_RENDER_STATE_DIRTY_FULL;
+    const bool every = whole || dirty == GHOSTTY_RENDER_STATE_DIRTY_FULL;
     uint8_t *header = reserve(output, FRAME_HEADER_BYTES);
     if (header != NULL) {
         bool visible = cursor.visible && cursor.viewport_has_value;
@@ -570,10 +592,7 @@ static jint frame(Kernel *kernel, Output *output, bool every) {
             }
         }
         if (!changed) {
-            uint8_t *row_flags = reserve(output, 1);
-            if (row_flags != NULL) {
-                *row_flags = 0;
-            }
+            put8(output, 0);
             row++;
             continue;
         }
@@ -586,10 +605,7 @@ static jint frame(Kernel *kernel, Output *output, bool every) {
         result = ghostty_render_state_row_get(row_iterator, GHOSTTY_RENDER_STATE_ROW_DATA_RAW, &raw_row);
         THEN(ghostty_row_get(raw_row, GHOSTTY_ROW_DATA_WRAP, &wrapped));
         THEN(ghostty_row_get(raw_row, GHOSTTY_ROW_DATA_WRAP_CONTINUATION, &continuation));
-        uint8_t *row_flags = reserve(output, 1);
-        if (row_flags != NULL) {
-            *row_flags = ROW_CHANGED | (wrapped ? ROW_WRAPS : 0) | (continuation ? ROW_CONTINUES : 0);
-        }
+        put8(output, ROW_CHANGED | (wrapped ? ROW_WRAPS : 0) | (continuation ? ROW_CONTINUES : 0));
         THEN(ghostty_render_state_row_get(row_iterator, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS, &cells));
         uint16_t column = 0;
         while (result == GHOSTTY_SUCCESS && ghostty_render_state_row_cells_next(cells)) {
@@ -708,69 +724,59 @@ static GhosttyKey ghostty_key(jint key, const char *text) {
     return GHOSTTY_KEY_UNIDENTIFIED;
 }
 
-static jbyteArray encode_key(JNIEnv *env, Kernel *kernel, jint key, jint modifiers, const char *text) {
-    if (!kernel->admitted) {
-        return NULL;
-    }
+static GhosttyMods mods_of(jint modifiers) {
+    return (modifiers & MOD_SHIFT ? GHOSTTY_MODS_SHIFT : 0) | (modifiers & MOD_CONTROL ? GHOSTTY_MODS_CTRL : 0) |
+           (modifiers & MOD_ALT ? GHOSTTY_MODS_ALT : 0);
+}
+
+NATIVE(jbyteArray, EncodeKey, jlong handle, jint key, jint modifiers, jstring text) {
+    Kernel *kernel = kernel_of(handle);
     GhosttyKeyEvent event = NULL;
-    if (ghostty_key_event_new(NULL, &event) != GHOSTTY_SUCCESS) {
-        return NULL;
-    }
-    GhosttyMods mods = (modifiers & MOD_SHIFT ? GHOSTTY_MODS_SHIFT : 0) |
-                       (modifiers & MOD_CONTROL ? GHOSTTY_MODS_CTRL : 0) | (modifiers & MOD_ALT ? GHOSTTY_MODS_ALT : 0);
+    if (!kernel->admitted || ghostty_key_event_new(NULL, &event) != GHOSTTY_SUCCESS) return NULL;
+    const char *utf8 = text != NULL ? (*env)->GetStringUTFChars(env, text, NULL) : NULL;
     ghostty_key_encoder_set_from_terminal(kernel->keys, kernel->terminal);
     ghostty_key_event_set_action(event, GHOSTTY_KEY_ACTION_PRESS);
-    ghostty_key_event_set_key(event, ghostty_key(key, text));
-    ghostty_key_event_set_mods(event, mods);
-    if (text != NULL && text[0] != '\0') {
-        ghostty_key_event_set_utf8(event, (GhosttyString){.ptr = (const uint8_t *)text, .len = strlen(text)});
-        if ((unsigned char)text[0] < 0x80) {
-            ghostty_key_event_set_unshifted_codepoint(event, (uint32_t)tolower((unsigned char)text[0]));
+    ghostty_key_event_set_key(event, ghostty_key(key, utf8));
+    ghostty_key_event_set_mods(event, mods_of(modifiers));
+    if (utf8 != NULL && utf8[0] != '\0') {
+        ghostty_key_event_set_utf8(event, (GhosttyString){.ptr = (const uint8_t *)utf8, .len = strlen(utf8)});
+        if ((unsigned char)utf8[0] < 0x80) {
+            ghostty_key_event_set_unshifted_codepoint(event, (uint32_t)tolower((unsigned char)utf8[0]));
         }
     }
     uint8_t encoded[128];
-    size_t written = 0;
-    GhosttyResult result = ghostty_key_encoder_encode(kernel->keys, event, encoded, sizeof(encoded), &written);
+    size_t length = 0;
+    GhosttyResult result = ghostty_key_encoder_encode(kernel->keys, event, encoded, sizeof(encoded), &length);
     ghostty_key_event_free(event);
-    if (result != GHOSTTY_SUCCESS || written > sizeof(encoded)) {
-        return NULL;
-    }
-    jbyteArray array = (*env)->NewByteArray(env, (jsize)written);
-    if (array != NULL && written > 0) {
-        (*env)->SetByteArrayRegion(env, array, 0, (jsize)written, (const jbyte *)encoded);
-    }
-    return array;
+    if (utf8 != NULL) (*env)->ReleaseStringUTFChars(env, text, utf8);
+    return result == GHOSTTY_SUCCESS && length <= sizeof(encoded) ? byte_array(env, encoded, length) : NULL;
 }
 
-static jbyteArray encode_paste(JNIEnv *env, Kernel *kernel, char *text, size_t length) {
-    if (!kernel->admitted || length == 0) {
-        return NULL;
-    }
+NATIVE(jbyteArray, EncodePaste, jlong handle, jbyteArray text) {
+    Kernel *kernel = kernel_of(handle);
+    const size_t length = (size_t)(*env)->GetArrayLength(env, text);
     GhosttyTerminalModeConfig bracketed = {.mode = GHOSTTY_MODE_BRACKETED_PASTE, .value = false};
-    if (ghostty_terminal_get(kernel->terminal, GHOSTTY_TERMINAL_DATA_MODE, &bracketed) != GHOSTTY_SUCCESS) {
+    if (!kernel->admitted || length == 0 ||
+        ghostty_terminal_get(kernel->terminal, GHOSTTY_TERMINAL_DATA_MODE, &bracketed) != GHOSTTY_SUCCESS) {
         return NULL;
     }
-    size_t needed = 0;
-    GhosttyResult result = ghostty_paste_encode(text, length, bracketed.value, NULL, 0, &needed);
-    if (result != GHOSTTY_OUT_OF_SPACE || needed > KODOSI_MAX_FRAME_BYTES) {
-        return NULL;
-    }
-    uint8_t *encoded = malloc(needed);
-    size_t written = 0;
-    if (encoded == NULL ||
-        ghostty_paste_encode(text, length, bracketed.value, encoded, needed, &written) != GHOSTTY_SUCCESS) {
-        free(encoded);
-        return NULL;
-    }
-    jbyteArray array = (*env)->NewByteArray(env, (jsize)written);
-    if (array != NULL) {
-        (*env)->SetByteArrayRegion(env, array, 0, (jsize)written, (const jbyte *)encoded);
+    char *copy = malloc(length);
+    if (copy == NULL) return NULL;
+    (*env)->GetByteArrayRegion(env, text, 0, (jsize)length, (jbyte *)copy);
+    uint8_t *encoded = NULL;
+    size_t size = 0;
+    jbyteArray result = NULL;
+    if (ghostty_paste_encode(copy, length, bracketed.value, NULL, 0, &size) == GHOSTTY_OUT_OF_SPACE &&
+        size <= KODOSI_MAX_FRAME_BYTES && (encoded = malloc(size)) != NULL &&
+        ghostty_paste_encode(copy, length, bracketed.value, encoded, size, &size) == GHOSTTY_SUCCESS) {
+        result = byte_array(env, encoded, size);
     }
     free(encoded);
-    return array;
+    free(copy);
+    return result;
 }
 
-JNIEXPORT jlong JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nativeCreate(JNIEnv *env, jclass type) {
+NATIVE(jlong, Create) {
     pthread_mutex_lock(&platform_lock);
     if (kernel_class == NULL) {
         (*env)->GetJavaVM(env, &java_vm);
@@ -780,161 +786,48 @@ JNIEXPORT jlong JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nativeCre
     }
     pthread_mutex_unlock(&platform_lock);
     if (kernel_class == NULL || decode_png_method == NULL) return 0;
-    Kernel *kernel = calloc(1, sizeof(Kernel));
-    if (kernel == NULL) {
-        return 0;
-    }
-    return (jlong)(intptr_t)kernel;
+    return (jlong)(intptr_t)calloc(1, sizeof(Kernel));
 }
 
-JNIEXPORT void JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nativeDestroy(JNIEnv *env, jclass type,
-                                                                                     jlong handle) {
-    (void)env;
-    (void)type;
+NATIVE(void, Destroy, jlong handle) {
     Kernel *kernel = kernel_of(handle);
     release(kernel);
     free(kernel);
 }
 
-JNIEXPORT jint JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nativeInstall(JNIEnv *env, jclass type,
-                                                                                     jlong handle, jobject snapshot,
-                                                                                     jlong next_sequence, jint rows,
-                                                                                     jint cols, jboolean console) {
-    (void)type;
-    Kernel *kernel = kernel_of(handle);
-    const uint8_t *bytes = (*env)->GetDirectBufferAddress(env, snapshot);
-    jlong size = (*env)->GetDirectBufferCapacity(env, snapshot);
-    if (bytes == NULL || size < 0) {
-        return KERNEL_REJECTED;
-    }
-    return install(kernel, bytes, (size_t)size, (uint64_t)next_sequence, rows, cols, console);
-}
-
-JNIEXPORT jint JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nativeWrite(JNIEnv *env, jclass type,
-                                                                                   jlong handle, jobject data,
-                                                                                   jlong sequence) {
-    (void)type;
-    Kernel *kernel = kernel_of(handle);
-    const uint8_t *bytes = (*env)->GetDirectBufferAddress(env, data);
-    jlong size = (*env)->GetDirectBufferCapacity(env, data);
-    if (bytes == NULL || size < 0) {
-        return KERNEL_REJECTED;
-    }
-    return write_bytes(kernel, bytes, (size_t)size, (uint64_t)sequence);
-}
-
-JNIEXPORT jint JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nativeResize(JNIEnv *env, jclass type,
-                                                                                    jlong handle, jlong at_sequence,
-                                                                                    jint rows, jint cols,
-                                                                                    jint cell_width, jint cell_height) {
-    (void)env;
-    (void)type;
+NATIVE(jint, Resize, jlong handle, jlong at_sequence, jint rows, jint cols, jint cell_width, jint cell_height) {
     Kernel *kernel = kernel_of(handle);
     if (rows <= 0 || cols <= 0 || rows > UINT16_MAX || cols > UINT16_MAX || cell_width < 0 || cell_height < 0) {
         return KERNEL_REJECTED;
     }
-    jint result = KERNEL_OK;
-    if (!kernel->admitted) {
-        result = KERNEL_NOT_READY;
-    } else if ((uint64_t)at_sequence != kernel->next_sequence) {
-        result = KERNEL_OUT_OF_ORDER;
-    } else if (ghostty_terminal_resize(kernel->terminal, (uint16_t)cols, (uint16_t)rows, (uint32_t)cell_width,
-                                       (uint32_t)cell_height) != GHOSTTY_SUCCESS) {
-        result = KERNEL_REJECTED;
-    }
-    return result;
+    if (!kernel->admitted) return KERNEL_NOT_READY;
+    if ((uint64_t)at_sequence != kernel->next_sequence) return KERNEL_OUT_OF_ORDER;
+    return ghostty_terminal_resize(kernel->terminal, (uint16_t)cols, (uint16_t)rows, (uint32_t)cell_width,
+                                   (uint32_t)cell_height) == GHOSTTY_SUCCESS
+               ? KERNEL_OK
+               : KERNEL_REJECTED;
 }
 
-JNIEXPORT void JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nativeLook(JNIEnv *env, jclass type,
-                                                                                  jlong handle, jboolean light) {
-    (void)env;
-    (void)type;
+NATIVE(void, Look, jlong handle, jboolean light) {
     Kernel *kernel = kernel_of(handle);
     kernel->light = light;
     memset(kernel->contrast, 0, sizeof(kernel->contrast));
-    if (kernel->admitted) {
-        paint(kernel->terminal, kernel->light);
-    }
+    if (kernel->admitted) paint(kernel->terminal, light);
 }
 
-JNIEXPORT jint JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nativeFrame(JNIEnv *env, jclass type,
-                                                                                   jlong handle, jobject buffer,
-                                                                                   jboolean every) {
-    (void)type;
+// True when the screen moved.
+NATIVE(jboolean, Scroll, jlong handle, jint rows) {
     Kernel *kernel = kernel_of(handle);
-    Output output = {
-        .start = (*env)->GetDirectBufferAddress(env, buffer),
-        .capacity = (size_t)(*env)->GetDirectBufferCapacity(env, buffer),
-        .used = 0,
-    };
-    if (output.start == NULL) {
-        return -KERNEL_REJECTED;
-    }
-    return frame(kernel, &output, every);
-}
-
-JNIEXPORT jbyteArray JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nativeEncodeKey(JNIEnv *env, jclass type,
-                                                                                             jlong handle, jint key,
-                                                                                             jint modifiers,
-                                                                                             jstring text) {
-    (void)type;
-    Kernel *kernel = kernel_of(handle);
-    const char *utf8 = text != NULL ? (*env)->GetStringUTFChars(env, text, NULL) : NULL;
-    jbyteArray encoded = encode_key(env, kernel, key, modifiers, utf8);
-    if (utf8 != NULL) {
-        (*env)->ReleaseStringUTFChars(env, text, utf8);
-    }
-    return encoded;
-}
-
-JNIEXPORT jbyteArray JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nativeEncodePaste(JNIEnv *env, jclass type,
-                                                                                               jlong handle,
-                                                                                               jbyteArray text) {
-    (void)type;
-    Kernel *kernel = kernel_of(handle);
-    jsize length = (*env)->GetArrayLength(env, text);
-    char *copy = malloc((size_t)length + 1);
-    if (copy == NULL) {
-        return NULL;
-    }
-    (*env)->GetByteArrayRegion(env, text, 0, length, (jbyte *)copy);
-    jbyteArray encoded = encode_paste(env, kernel, copy, (size_t)length);
-    free(copy);
-    return encoded;
-}
-
-JNIEXPORT jboolean JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nativeScroll(JNIEnv *env, jclass type,
-                                                                                        jlong handle, jint rows) {
-    (void)env;
-    (void)type;
-    Kernel *kernel = kernel_of(handle);
-    bool moved = false;
-    if (kernel->admitted) {
-        GhosttyTerminalScrollbar before;
-        GhosttyTerminalScrollbar after;
-        memset(&before, 0, sizeof(before));
-        memset(&after, 0, sizeof(after));
-        ghostty_terminal_get(kernel->terminal, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &before);
-        GhosttyTerminalScrollViewport move;
-        memset(&move, 0, sizeof(move));
-        move.tag = rows == 0 ? GHOSTTY_TERMINAL_SCROLL_VIEWPORT_BOTTOM : GHOSTTY_TERMINAL_SCROLL_VIEWPORT_DELTA;
-        move.value.delta = rows;
-        ghostty_terminal_scroll_viewport(kernel->terminal, move);
-        ghostty_terminal_get(kernel->terminal, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &after);
-        moved = before.offset != after.offset;
-    }
-    return moved;
-}
-
-static jbyteArray byte_array(JNIEnv *env, const uint8_t *bytes, size_t length) {
-    if (length > KODOSI_MAX_FRAME_BYTES) {
-        return NULL;
-    }
-    jbyteArray result = (*env)->NewByteArray(env, (jsize)length);
-    if (result != NULL && length > 0) {
-        (*env)->SetByteArrayRegion(env, result, 0, (jsize)length, (const jbyte *)bytes);
-    }
-    return result;
+    if (!kernel->admitted) return false;
+    GhosttyTerminalScrollbar before = {0};
+    GhosttyTerminalScrollbar after = {0};
+    GhosttyTerminalScrollViewport move = {0};
+    move.tag = rows == 0 ? GHOSTTY_TERMINAL_SCROLL_VIEWPORT_BOTTOM : GHOSTTY_TERMINAL_SCROLL_VIEWPORT_DELTA;
+    move.value.delta = rows;
+    ghostty_terminal_get(kernel->terminal, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &before);
+    ghostty_terminal_scroll_viewport(kernel->terminal, move);
+    ghostty_terminal_get(kernel->terminal, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &after);
+    return before.offset != after.offset;
 }
 
 static GhosttyResult viewport_ref(Kernel *kernel, jint column, jint row, GhosttyGridRef *ref) {
@@ -947,9 +840,7 @@ static GhosttyResult viewport_ref(Kernel *kernel, jint column, jint row, Ghostty
     return ghostty_terminal_grid_ref(kernel->terminal, point, ref);
 }
 
-JNIEXPORT jbyteArray JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nativeLink(
-    JNIEnv *env, jclass type, jlong handle, jint column, jint row) {
-    (void)type;
+NATIVE(jbyteArray, Link, jlong handle, jint column, jint row) {
     Kernel *kernel = kernel_of(handle);
     GhosttyGridRef ref = {0};
     jbyteArray result = NULL;
@@ -993,10 +884,7 @@ static void extend_selection(Kernel *kernel, GhosttyGridRef to, GhosttySelection
     }
 }
 
-JNIEXPORT void JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nativeSelect(
-    JNIEnv *env, jclass type, jlong handle, jint column, jint row, jboolean word) {
-    (void)env;
-    (void)type;
+NATIVE(void, Select, jlong handle, jint column, jint row, jboolean word) {
     Kernel *kernel = kernel_of(handle);
     if (kernel->admitted) {
         GhosttySelection selection = {0};
@@ -1023,9 +911,7 @@ JNIEXPORT void JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nativeSele
     }
 }
 
-JNIEXPORT jbyteArray JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nativeSelected(
-    JNIEnv *env, jclass type, jlong handle) {
-    (void)type;
+NATIVE(jbyteArray, Selected, jlong handle) {
     Kernel *kernel = kernel_of(handle);
     GhosttySelection selection = {0};
     GhosttyFormatter formatter = NULL;
@@ -1049,10 +935,8 @@ JNIEXPORT jbyteArray JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nati
     return result;
 }
 
-JNIEXPORT jbyteArray JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nativeMouse(
-    JNIEnv *env, jclass type, jlong handle, jint action, jfloat x, jfloat y, jint width, jint height,
-    jint cell_width, jint cell_height, jint button, jint modifiers) {
-    (void)type;
+NATIVE(jbyteArray, Mouse, jlong handle, jint action, jfloat x, jfloat y, jint width, jint height, jint cell_width,
+       jint cell_height, jint button, jint modifiers) {
     if (action < 0 || action > 2 || width <= 0 || height <= 0 || cell_width <= 0 || cell_height <= 0 ||
         button < 0 || button > 11) {
         return NULL;
@@ -1073,8 +957,7 @@ JNIEXPORT jbyteArray JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nati
             ghostty_mouse_event_set_button(event, (GhosttyMouseButton)button);
         }
         ghostty_mouse_event_set_position(event, (GhosttyMousePosition){.x = x, .y = y});
-        ghostty_mouse_event_set_mods(event, (modifiers & MOD_SHIFT ? GHOSTTY_MODS_SHIFT : 0) |
-            (modifiers & MOD_CONTROL ? GHOSTTY_MODS_CTRL : 0) | (modifiers & MOD_ALT ? GHOSTTY_MODS_ALT : 0));
+        ghostty_mouse_event_set_mods(event, mods_of(modifiers));
         uint8_t bytes[128];
         size_t length = 0;
         if (ghostty_mouse_encoder_encode(encoder, event, bytes, sizeof(bytes), &length) == GHOSTTY_SUCCESS) {
@@ -1085,9 +968,7 @@ JNIEXPORT jbyteArray JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nati
     return result;
 }
 
-JNIEXPORT jbyteArray JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nativeClipboard(
-    JNIEnv *env, jclass type, jlong handle) {
-    (void)type;
+NATIVE(jbyteArray, Clipboard, jlong handle) {
     Kernel *kernel = kernel_of(handle);
     jbyteArray result = NULL;
     if (kernel->clipboard_kind != 0 || kernel->clipboard_read) {
@@ -1108,18 +989,12 @@ JNIEXPORT jbyteArray JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nati
     return result;
 }
 
-JNIEXPORT jlong JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nativeHeldFor(JNIEnv *env, jclass type,
-                                                                                      jlong handle) {
-    (void)env;
-    (void)type;
+NATIVE(jlong, HeldFor, jlong handle) {
     Kernel *kernel = kernel_of(handle);
     return kernel->held_since == 0 ? -1 : (jlong)(monotonic_millis() - kernel->held_since);
 }
 
-JNIEXPORT jlong JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nativeTick(
-    JNIEnv *env, jclass type, jlong handle, jlong now) {
-    (void)env;
-    (void)type;
+NATIVE(jlong, Tick, jlong handle, jlong now) {
     Kernel *kernel = kernel_of(handle);
     GhosttyKittyGraphics graphics = NULL;
     uint64_t next = 0;
@@ -1132,9 +1007,7 @@ JNIEXPORT jlong JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nativeTic
     return result;
 }
 
-JNIEXPORT jlongArray JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nativeImages(
-    JNIEnv *env, jclass type, jlong handle) {
-    (void)type;
+NATIVE(jlongArray, Images, jlong handle) {
     Kernel *kernel = kernel_of(handle);
     GhosttyRenderStateImageIterator iterator = NULL;
     GhosttyKittyGraphics graphics = NULL;
@@ -1192,9 +1065,7 @@ JNIEXPORT jlongArray JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nati
     return result;
 }
 
-JNIEXPORT jobject JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nativeImage(
-    JNIEnv *env, jclass type, jlong handle, jlong id, jlong expected_generation, jlong maximum_pixels) {
-    (void)type;
+NATIVE(jobject, Image, jlong handle, jlong id, jlong expected_generation, jlong maximum_pixels) {
     Kernel *kernel = kernel_of(handle);
     GhosttyKittyGraphics graphics = NULL;
     GhosttyKittyGraphicsImage image = NULL;
@@ -1269,7 +1140,7 @@ JNIEXPORT jobject JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nativeI
 finish:
     if ((*env)->ExceptionCheck(env)) {
         (*env)->ExceptionClear(env);
-        bitmap = NULL;
+        return NULL;
     }
     return bitmap;
 }
