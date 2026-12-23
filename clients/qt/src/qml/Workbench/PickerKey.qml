@@ -1,6 +1,7 @@
 import Kodosi 1.0
 import QtQuick
 
+/// A key that shows a choice and opens the menu for it.
 KKey {
     id: root
 
@@ -8,7 +9,8 @@ KKey {
     property string title: ""
     property bool quiet: false
     property bool loading: false
-    property bool open: false
+    property LauncherDropdown menu: null
+    readonly property bool open: menu?.visible ?? false
     property alias glyph: glyphSlot.data
     property alias accessory: accessorySlot.data
     property bool accessoryShown: false
@@ -21,6 +23,7 @@ KKey {
     focusInk: root.look.accent
     Accessible.role: Accessible.ButtonMenu
     Accessible.description: title
+    onClicked: menu.toggle()
 
     Component.onCompleted: ready = true
     onTitleChanged: {

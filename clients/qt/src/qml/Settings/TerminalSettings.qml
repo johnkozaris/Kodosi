@@ -91,28 +91,17 @@ ColumnLayout {
                 text: root.draft.fontFamily
                 Accessible.name: qsTr("Terminal font")
                 Accessible.description: root.draft.fontFamily
-                onClicked: {
-                    if (fontPopover.visible)
-                        fontPopover.close();
-                    else
-                        fontPopover.open();
-                }
+                onClicked: fontMenu.toggle()
 
-                LauncherDropdown {
-                    id: fontPopover
+                PickerMenu {
+                    id: fontMenu
 
                     x: fontKey.width - width
-                    onOpened: fontList.reset()
-                    contentItem: PickerList {
-                        id: fontList
-
-                        rows: root.fonts.map(name => ({ id: name, title: name, current: name === root.draft.fontFamily }))
-                        listWidth: 280
-                        onPicked: id => {
-                            root.draft.fontFamily = id;
-                            fontPopover.close();
-                        }
-                        onClosed: fontPopover.close()
+                    rows: root.fonts.map(name => ({ id: name, title: name, current: name === root.draft.fontFamily }))
+                    listWidth: 280
+                    onPicked: id => {
+                        root.draft.fontFamily = id;
+                        close();
                     }
                 }
             }

@@ -7,34 +7,19 @@ ListGroup {
     id: root
 
     property var info: null
-    readonly property string agent: info ? info.agent : ""
-    readonly property string agentLabel: Models.Agents.label(agent)
-    readonly property var plan: agent.length > 0 ? Models.Launcher.plans[agent] || null : null
-    readonly property var account: plan ? plan.account || null : null
-    readonly property var modelSet: agent.length > 0 ? Models.Launcher.models[agent] : undefined
-    readonly property bool loadingModels: agent.length > 0 && Models.Launcher.loadingModels.indexOf(agent) >= 0
-    readonly property bool listsModels: !modelSet || modelSet.models.length > 0
-    readonly property string modelId: plan ? plan.modelId : ""
-    readonly property string modelTitle: plan && plan.model ? plan.model.label : modelId.length > 0 ? modelId : qsTr("Default")
-    readonly property var efforts: plan ? plan.efforts : []
-    readonly property string effortId: plan ? plan.effortId : ""
-    readonly property int effortLevel: efforts.findIndex(entry => entry.id === effortId)
-    readonly property var contexts: plan ? plan.contexts : []
-    readonly property string contextId: plan ? plan.contextId : ""
-    readonly property string contextLabel: (contexts.find(entry => entry.id === contextId) || {}).label || ""
-    readonly property bool fast: plan ? plan.fast : false
-    readonly property bool chat: plan ? plan.chat === true : false
-    readonly property string permissions: plan ? plan.permissions : ""
-    readonly property string output: plan ? plan.output : ""
+    readonly property AgentChoice choice: AgentChoice {
+        launcher: Models.Launcher
+        agent: root.info?.agent ?? ""
+    }
 
     function loadModels(): void {
-        if (visible && agent.length > 0)
-            Models.Launcher.loadModels(agent)
+        if (visible)
+            Models.Launcher.loadModels(choice.agent)
     }
 
     footer: qsTr("New sessions start with these. What you choose in the launcher changes them too.")
     onVisibleChanged: loadModels()
-    onAgentChanged: loadModels()
+    onInfoChanged: loadModels()
 
     component ModeRow: ListRow {
         id: mode
@@ -62,40 +47,38 @@ ListGroup {
     ListRow {
         visible: root.info !== null && root.info.accounts.length > 1
         title: qsTr("Account")
-        subtitle: root.account ? root.account.identity || qsTr("Signs in when it starts") : ""
+        subtitle: root.choice.account ? root.choice.account.identity || qsTr("Signs in when it starts") : ""
         leading: AccountMark {
             size: 26
             initial: accountPicker.text.charAt(0)
-            key: root.account ? root.account.folder || root.account.command : ""
-            signedIn: !!root.account && !!root.account.identity
-            tint: root.info && root.account
-                ? Identity.accountTint(root.agent, root.info.accounts.findIndex(entry => entry.name === root.account.name))
-                : Identity.kindTint(root.agent)
+            key: root.choice.accountKey
+            signedIn: !!root.choice.account?.identity
+            tint: root.choice.accountTint
         }
 
         KPicker {
             id: accountPicker
 
             Accessible.name: qsTr("Account")
-            values: (root.info ? root.info.accounts : []).map(entry => ({ value: entry.name,
+            values: (root.info?.accounts ?? []).map(entry => ({ value: entry.name,
                 label: Models.Launcher.accountTitle(entry.name, root.info.program) }))
-            current: root.account ? root.account.name : ""
-            onPicked: value => Models.Launcher.choose("account", root.agent, value)
+            current: root.choice.account?.name ?? ""
+            onPicked: value => root.choice.pick("account", value)
         }
     }
     ListRow {
-        visible: root.listsModels || root.efforts.length > 0
+        visible: root.choice.listsModels || root.choice.efforts.length > 0
         title: qsTr("Model")
 
         EffortBars {
-            visible: root.effortLevel >= 0
-            level: root.effortLevel
-            count: root.efforts.length
+            visible: root.choice.effortLevel >= 0
+            level: root.choice.effortLevel
+            count: root.choice.efforts.length
             barHeight: 10
         }
         Footnote {
-            visible: root.contextLabel.length > 0
-            text: root.contextLabel
+            visible: text.length > 0
+            text: root.choice.contextLabel
         }
         KButton {
             id: modelButton
@@ -103,67 +86,61 @@ ListGroup {
             compact: true
             iconName: "chevron-down"
             iconTrailing: true
-            working: !root.modelSet && root.loadingModels
-            text: root.modelTitle
+            working: !root.choice.modelSet && root.choice.loadingModels
+            text: root.choice.modelTitle || qsTr("Default")
             Accessible.name: qsTr("Model and effort")
-            Accessible.description: (root.effortLevel >= 0 ? [Models.Agents.effort(root.effortId)] : [])
-                .concat(root.contextLabel.length > 0 ? [root.contextLabel] : []).join(", ")
-            onClicked: {
-                if (modelPopover.visible) {
-                    modelPopover.close()
-                } else {
-                    Models.Launcher.loadModels(root.agent, true)
-                    modelPopover.open()
-                }
-            }
+            Accessible.description: [root.choice.effortLabel, root.choice.contextLabel].filter(part => part.length > 0).join(", ")
+            onClicked: modelMenu.toggle()
 
             LauncherDropdown {
-                id: modelPopover
+                id: modelMenu
 
                 x: modelButton.width - width
-                onOpened: modelList.reset()
+                onAboutToShow: Models.Launcher.loadModels(root.choice.agent, true)
+                onOpened: models.reset()
+
                 contentItem: ModelChoices {
-                    id: modelList
-                    rows: AgentOptions.modelRows(root.modelSet, root.modelId, root.loadingModels, root.agentLabel)
-                    plan: root.plan
+                    id: models
+
+                    choice: root.choice
                     onPicked: (kind, value) => {
-                        Models.Launcher.choose(kind, root.agent, value)
-                        modelPopover.close()
+                        root.choice.pick(kind, value)
+                        modelMenu.close()
                     }
-                    onClosed: modelPopover.close()
+                    onClosed: modelMenu.close()
                 }
             }
         }
     }
     SwitchRow {
-        visible: root.info !== null && root.info.fast === true
+        visible: root.choice.offersFast
         title: qsTr("Fast mode")
         subtitle: qsTr("Answers faster and costs more.")
-        on: root.fast
-        onSwitched: wanted => Models.Launcher.choose("fast", root.agent, wanted)
+        on: root.choice.fast
+        onSwitched: wanted => root.choice.pick("fast", wanted)
     }
     ModeRow {
-        visible: root.info !== null && root.info.chat === true
+        visible: root.choice.offersChat
         title: qsTr("Opens in")
-        subtitle: Models.Agents.opening(root.info !== null && root.info.ownChat === true, root.chat)
+        subtitle: Models.Agents.opening(root.info?.ownChat === true, root.choice.chat)
         options: [{ value: "terminal", label: qsTr("Terminal") }, { value: "chat", label: qsTr("Chat") }]
-        current: root.chat ? "chat" : "terminal"
-        onPicked: value => Models.Launcher.choose("chat", root.agent, value === "chat")
+        current: root.choice.chat ? "chat" : "terminal"
+        onPicked: value => root.choice.pick("chat", value === "chat")
     }
     ModeRow {
-        visible: root.info !== null && (root.info.permissions || []).length > 1
+        visible: root.choice.permissionChoices.length > 1
         title: qsTr("Permissions")
-        subtitle: AgentOptions.permissionDetail(root.agent, root.permissions)
-        options: (root.info ? root.info.permissions || [] : []).map(id => ({ value: id, label: AgentOptions.permissionLabel(id) }))
-        current: root.permissions
-        onPicked: value => Models.Launcher.choose("permissions", root.agent, value)
+        subtitle: AgentOptions.permissionDetail(root.choice.agent, root.choice.permissions)
+        options: root.choice.permissionChoices.map(id => ({ value: id, label: AgentOptions.permissionLabel(id) }))
+        current: root.choice.permissions
+        onPicked: value => root.choice.pick("permissions", value)
     }
     ModeRow {
-        visible: root.plan !== null && (root.plan.outputs || []).length > 0
+        visible: root.choice.outputs.length > 0
         title: qsTr("Verbosity")
-        subtitle: AgentOptions.outputDetail(root.output)
-        options: (root.plan ? root.plan.outputs || [] : []).map(id => ({ value: id, label: AgentOptions.outputLabel(id) }))
-        current: root.output
-        onPicked: value => Models.Launcher.choose("output", root.agent, value)
+        subtitle: AgentOptions.outputDetail(root.choice.output)
+        options: root.choice.outputs.map(id => ({ value: id, label: AgentOptions.outputLabel(id) }))
+        current: root.choice.output
+        onPicked: value => root.choice.pick("output", value)
     }
 }

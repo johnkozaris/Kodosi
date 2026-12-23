@@ -568,6 +568,7 @@ qt_add_qml_module(kodosi-ui
         qml/Theme/Mentions.qml
         qml/Workbench/AdblockKey.qml
         qml/Workbench/AgentChoiceMenu.qml
+        qml/Workbench/AgentChoice.qml
         qml/Workbench/AgentLauncher.qml
         qml/Workbench/ModelChoices.qml
         qml/Workbench/AgentOptions.qml
@@ -593,15 +594,22 @@ qt_add_qml_module(kodosi-ui
         qml/Workbench/EffortMeter.qml
         qml/Workbench/HistoryView.qml
         qml/Workbench/JoinCard.qml
+        qml/Workbench/LauncherAccountKey.qml
+        qml/Workbench/LauncherComputer.qml
         qml/Workbench/LauncherDropdown.qml
         qml/Workbench/LauncherFolders.qml
         qml/Workbench/LauncherPrompt.qml
+        qml/Workbench/LauncherModelKey.qml
+        qml/Workbench/LauncherModesKey.qml
         qml/Workbench/LauncherSheet.qml
+        qml/Workbench/LauncherTabs.qml
+        qml/Workbench/MenuDivider.qml
         qml/Workbench/LinkDialog.qml
         qml/Workbench/Meter.qml
         qml/Workbench/ModeRow.qml
         qml/Workbench/OfflineSessionDialog.qml
         qml/Workbench/PickerKey.qml
+        qml/Workbench/PickerMenu.qml
         qml/Workbench/PickerList.qml
         qml/Workbench/RemoveKey.qml
         qml/Workbench/SendingCard.qml
