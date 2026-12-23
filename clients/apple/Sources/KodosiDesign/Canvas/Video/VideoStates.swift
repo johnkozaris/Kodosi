@@ -2,9 +2,6 @@ import KodosiBridge
 import SwiftUI
 
 struct VideoCover: View {
-    static let reconnecting = Duration.seconds(6)
-    static let opening = Duration.milliseconds(500)
-
     let showing: VideoShowing
     let computer: String
     let failed: String
@@ -95,12 +92,7 @@ private struct RestingMark: View {
         .padding(.top, 10)
         .allowsHitTesting(false)
         .animation(theme.motion.spring, value: long)
-        .task {
-            try? await Task.sleep(for: VideoCover.reconnecting)
-            if !Task.isCancelled {
-                long = true
-            }
-        }
+        .turns($long, to: true, after: .seconds(6))
     }
 }
 
@@ -113,12 +105,7 @@ private struct OpeningSpinner: View {
                 Spinner(size: 18).transition(.opacity)
             }
         }
-        .task {
-            try? await Task.sleep(for: VideoCover.opening)
-            if !Task.isCancelled {
-                shows = true
-            }
-        }
+        .turns($shows, to: true, after: .milliseconds(500))
     }
 }
 

@@ -91,3 +91,49 @@ struct ProjectInvitationRow: View {
         }
     }
 }
+
+struct ProjectCard<Detail: View>: View {
+    @Environment(\.theme) private var theme
+    let project: ProjectEntry
+    let sessions: [RuntimeSession]
+    let yours: Bool
+    let open: () -> Void
+    @ContentBuilder let detail: Detail
+
+    var body: some View {
+        Button(action: open) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .top) {
+                    ProjectSigil(key: project.id, size: 44)
+                    Spacer()
+                    if project.unread {
+                        NewDot().padding(4)
+                    } else if yours {
+                        Tag(text: String(localized: "Yours"))
+                    }
+                }
+                Spacer(minLength: 14)
+                Text(project.name).appTextStyle(.headline).foregroundStyle(theme.colors.ink).lineLimit(1)
+                detail
+                HStack(spacing: 6) {
+                    if sessions.isEmpty {
+                        Text("No sessions yet").appTextStyle(.footnote).foregroundStyle(theme.colors.inkFaint)
+                    } else {
+                        HStack(spacing: -4) {
+                            ForEach(sessions.prefix(5)) { session in
+                                AgentMark(session: session, size: 18, activity: session.mark(rested: .awake))
+                            }
+                        }
+                        Text(sessions.contains(where: \.working) ? String(localized: "Working") : Counted.sessions(sessions.count))
+                            .appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
+                    }
+                }
+                .padding(.top, 6).controlHeight(24)
+            }
+            .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+            .frame(minHeight: 132)
+        }
+        .buttonStyle(CardButtonStyle(radius: Radius.xl, rise: 2))
+        .accessibilityValue(project.unread ? Text("New messages") : Text(verbatim: ""))
+    }
+}

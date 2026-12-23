@@ -5,10 +5,21 @@ import KodosiDesign
 extension AppDependencies {
     func startShortcuts() {
         guard shortcutMonitor == nil else { return }
-        shortcutMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            self?.workbench.keepShown()
-            return self?.handleKey(event) == true ? nil : event
+        shortcutMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown]) { [weak self] event in
+            self?.takes(event) == true ? nil : event
         }
+    }
+
+    /// True when the event goes no further: it is a shortcut, or it waits for the session that the person picked.
+    func takes(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown else {
+            typeAhead.interrupt()
+            return false
+        }
+        workbench.keepShown()
+        guard handleKey(event) else { return waits(event) }
+        typeAhead.interrupt()
+        return true
     }
 
     private func handleKey(_ event: NSEvent) -> Bool {

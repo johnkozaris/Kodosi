@@ -5,19 +5,13 @@ import SwiftUI
     import QuickLook
 #endif
 
-public struct CanvasFileView: View {
+struct CanvasFileView: View {
     let content: Data
     let name: String
     let revision: UInt64
     @State private var copy: CanvasCopy?
 
-    public init(content: Data, name: String, revision: UInt64) {
-        self.content = content
-        self.name = name
-        self.revision = revision
-    }
-
-    public var body: some View {
+    var body: some View {
         ZStack {
             if let copy, copy.revision == revision {
                 QuickLookView(url: copy.url)

@@ -6,7 +6,10 @@ protocol ChatRecognizer: AnyObject, Sendable {
     var format: AVAudioFormat { get }
     func start(heard: @escaping @MainActor (TalkResult) -> Void, ended: @escaping @MainActor (any Error?) -> Void) async throws
     nonisolated func hear(_ buffer: AVAudioPCMBuffer)
+    /// Writes down what it heard until now, and goes on.
     func settle() async
+    /// Writes down all that it heard, and ends.
+    func finish() async
     func stop() async
 }
 
@@ -35,5 +38,6 @@ final class SonioxRecognizer: ChatRecognizer {
     }
 
     func settle() async { stream.flush() }
+    func finish() async { try? await stream.finish() }
     func stop() async { stream.cancel() }
 }

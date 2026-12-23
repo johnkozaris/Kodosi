@@ -101,24 +101,23 @@ public extension RuntimeHandle {
     }
 
     private func connect(_ subscription: TerminalSubscription) async {
-        var waits: [Duration] = [.milliseconds(5), .milliseconds(10), .milliseconds(20), .milliseconds(40)]
-        while terminals[subscription] != nil {
-            let result = call { kodosi_terminal_connect($0, subscription.session, subscription.id, subscription.generation) }
-                ?? Int32(KODOSI_FFI_RUNTIME_STOPPED)
-            if result == Int32(KODOSI_FFI_OK) {
+        do {
+            try await Busy.retry {
+                guard terminals[subscription] != nil else { return }
+                let result = call { kodosi_terminal_connect($0, subscription.session, subscription.id, subscription.generation) }
+                    ?? Int32(KODOSI_FFI_RUNTIME_STOPPED)
+                guard result == Int32(KODOSI_FFI_OK) else { throw RuntimeError.rejected(result) }
                 // The view can have gone while the runtime took its subscription.
                 if terminals[subscription] == nil { end(subscription) }
-                return
             }
-            guard result == Int32(KODOSI_FFI_BUSY), !waits.isEmpty else { return refuse(subscription, result) }
-            try? await Task.sleep(for: waits.removeFirst())
+        } catch {
+            refuse(subscription, error)
         }
     }
 
-    private func refuse(_ subscription: TerminalSubscription, _ result: Int32) {
-        Logger.terminal.error("The runtime refused a terminal: \(result)")
-        terminals.refuse(subscription)?
-            .refused(RuntimeError.words(for: result) ?? String(localized: "The session could not connect.", bundle: .module))
+    private func refuse(_ subscription: TerminalSubscription, _ error: any Error) {
+        Logger.terminal.error("The runtime refused a terminal: \(error.localizedDescription, privacy: .public)")
+        terminals.refuse(subscription)?.refused(error.localizedDescription)
     }
 
     func refreshTerminal(_ subscription: TerminalSubscription) {
@@ -183,7 +182,7 @@ extension RuntimeHandle {
             if result == Int32(KODOSI_FFI_OK) {
                 runtime.terminals.accept(subscription)
             } else {
-                runtime.refuse(subscription, result)
+                runtime.refuse(subscription, RuntimeError.rejected(result))
             }
         }
     }

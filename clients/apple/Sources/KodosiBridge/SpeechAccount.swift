@@ -142,14 +142,11 @@ public final class SpeechStream {
     }
 
     private nonisolated static func post(_ frame: JSONValue, to id: String, commands: CommandSink, account: CommandSink.Account) async -> Bool {
-        let fields: JSONValue = ["stream": .string(id), "feed": frame]
-        for delay in [0, 5, 10, 20, 40, 80, 160] {
-            if delay > 0 { try? await Task.sleep(for: .milliseconds(delay)) }
-            guard !Task.isCancelled else { return false }
-            let status = commands.post("speech.feed", fields, for: account)
-            if status != Int32(KODOSI_FFI_BUSY) { return CommandSink.didAcceptSynchronously(status) }
+        let taken: Void? = try? await Busy.retry {
+            try Task.checkCancellation()
+            try commands.give("speech.feed", ["stream": .string(id), "feed": frame], for: account)
         }
-        return false
+        return taken != nil
     }
 
     public nonisolated func audio(_ data: Data) throws {

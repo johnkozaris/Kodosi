@@ -20,22 +20,25 @@ extension AppDependencies {
         if let event = NSApp?.currentEvent, event.type == .keyDown, event.isARepeat {
             return
         }
-        guard !typeAhead.isHolding else { return }
+        guard !startsQuickTerminal else { return }
         workbench.overlay = nil
-        guard workbench.hasRoom(for: UUID().uuidString) else {
+        let started = UUID().uuidString
+        guard workbench.hasRoom(for: started) else {
             show(stageFullMessage)
             return
         }
-        let request = typeAhead.hold()
+        typeAhead.hold(for: started)
+        startsQuickTerminal = true
         let directory = quickFolder
         Task { [weak self] in
             guard let self else { return }
+            defer { startsQuickTerminal = false }
             do {
                 let id = try await start(SessionStart(directory: directory, like: like))
-                typeAhead.expect(id, for: request)
+                typeAhead.follow(started, to: id)
                 if let id { activateSession(id) }
             } catch {
-                typeAhead.expect(nil, for: request)
+                typeAhead.follow(started, to: nil)
                 commands.report(error)
             }
         }

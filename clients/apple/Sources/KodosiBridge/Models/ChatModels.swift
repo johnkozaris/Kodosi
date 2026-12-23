@@ -28,14 +28,15 @@ public enum ChatFrame: Decodable, Sendable {
 
 /// The unsent message that this device keeps for the conversation that the next frame names.
 public struct ChatDraft: Decodable, Sendable {
-    struct Message: Decodable {
-        let text: String
-        let literal: Bool?
-        let quote: String?
-    }
-
     let key: String
-    let draft: Message
+    let draft: MessageWords
+}
+
+/// What a person wrote for a message. Literal words are no command, although they begin with a slash.
+struct MessageWords: Decodable, Equatable {
+    var text = ""
+    @OrEmpty var literal = false
+    var quote: String?
 }
 
 public struct ChatSnapshot: Decodable, Equatable, Sendable {

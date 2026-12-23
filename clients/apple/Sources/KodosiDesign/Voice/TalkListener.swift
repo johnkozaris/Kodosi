@@ -63,6 +63,13 @@ final class TalkListener {
         await recognizer.settle()
     }
 
+    /// Hears no more, and ends once all that it heard is written down.
+    func finish() async {
+        guard !stopped else { return }
+        await microphone.stop(audio: audio)
+        await recognizer.finish()
+    }
+
     func stop() async {
         guard !stopped else { return }
         stopped = true
@@ -124,69 +131,45 @@ private final class Microphone: @unchecked Sendable {
         self.meter = meter
     }
 
-    func prepareAudio(audio: TalkAudio) async throws {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+    /// The audio system can take its time, so all that is asked of it waits in one line beside the main thread.
+    private func onQueue<Value>(_ work: @escaping @Sendable () throws -> sending Value) async throws -> sending Value {
+        try await withCheckedThrowingContinuation { continuation in
             Self.queue.async {
-                guard !self.closed else {
-                    continuation.resume(throwing: CancellationError())
-                    return
-                }
-                do {
-                    try audio.take()
-                    self.audioTaken = true
-                    continuation.resume()
-                } catch {
-                    continuation.resume(throwing: error)
-                }
+                do { try continuation.resume(returning: work()) } catch { continuation.resume(throwing: error) }
             }
+        }
+    }
+
+    func prepareAudio(audio: TalkAudio) async throws {
+        try await onQueue {
+            guard !self.closed else { throw CancellationError() }
+            try audio.take()
+            self.audioTaken = true
         }
     }
 
     func start() async throws -> AVAudioEngine {
-        try await withCheckedThrowingContinuation { continuation in
-            Self.queue.async {
-                guard !self.closed else {
-                    continuation.resume(throwing: CancellationError())
-                    return
-                }
-                do {
-                    let engine = try self.startOnQueue()
-                    continuation.resume(returning: engine)
-                } catch {
-                    continuation.resume(throwing: error)
-                }
-            }
+        try await onQueue {
+            guard !self.closed else { throw CancellationError() }
+            return try self.startOnQueue()
         }
     }
 
     func restart() async throws {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-            Self.queue.async {
-                guard !self.closed else {
-                    continuation.resume()
-                    return
-                }
-                do {
-                    self.stopOnQueue()
-                    _ = try self.startOnQueue()
-                    continuation.resume()
-                } catch {
-                    continuation.resume(throwing: error)
-                }
-            }
+        try await onQueue {
+            guard !self.closed else { return }
+            self.stopOnQueue()
+            _ = try self.startOnQueue()
         }
     }
 
     func stop(audio: TalkAudio) async {
-        await withCheckedContinuation { continuation in
-            Self.queue.async {
-                self.closed = true
-                self.stopOnQueue()
-                if self.audioTaken {
-                    self.audioTaken = false
-                    audio.restore()
-                }
-                continuation.resume()
+        try? await onQueue {
+            self.closed = true
+            self.stopOnQueue()
+            if self.audioTaken {
+                self.audioTaken = false
+                audio.restore()
             }
         }
     }

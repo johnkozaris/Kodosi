@@ -262,42 +262,6 @@ public enum UsageLevel: String, Decodable, Comparable, Sendable {
     }
 }
 
-public struct AgentStart: Equatable, Sendable {
-    public var agent: String
-    public var account: String?
-    public var model: String?
-    public var effort: String?
-    public var context: String?
-    public var permissions: AgentPermissions?
-    public var output: AgentOutput?
-    public var fast: Bool?
-    public var chat: Bool?
-
-    public init(
-        agent: String, account: String? = nil, model: String? = nil, effort: String? = nil, context: String? = nil,
-        permissions: AgentPermissions? = nil, output: AgentOutput? = nil, fast: Bool? = nil, chat: Bool? = nil,
-    ) {
-        self.agent = agent
-        self.account = account
-        self.model = model
-        self.effort = effort
-        self.context = context
-        self.permissions = permissions
-        self.output = output
-        self.fast = fast
-        self.chat = chat
-    }
-
-    public var json: JSONValue {
-        [
-            "agent": .string(agent), "account": account.map(JSONValue.string), "model": model.map(JSONValue.string),
-            "effort": effort.map(JSONValue.string), "context": context.map(JSONValue.string),
-            "permissions": permissions.map { .string($0.rawValue) }, "output": output.map { .string($0.rawValue) },
-            "fast": fast.map(JSONValue.bool), "chat": chat.map(JSONValue.bool),
-        ]
-    }
-}
-
 @MainActor
 public struct LaunchPlan {
     public let info: AgentInfo?
@@ -406,11 +370,13 @@ public struct LaunchPlan {
         }
     }
 
-    public var start: AgentStart? {
+    /// What `session.create` takes of this choice. An empty word asks for the agent's own default.
+    public var start: JSONValue? {
         guard let info, info.installed, let account else { return nil }
-        return AgentStart(
-            agent: info.agent, account: account.name, model: modelId ?? "", effort: effortId ?? "", context: contextId ?? "",
-            permissions: permissions, output: info.outputs.isEmpty ? nil : output, fast: fast, chat: info.chat ? chat : nil,
-        )
+        return [
+            "agent": .string(info.agent), "account": .string(account.name), "model": .string(modelId ?? ""),
+            "effort": .string(effortId ?? ""), "context": .string(contextId ?? ""), "permissions": .string(permissions.rawValue),
+            "output": info.outputs.isEmpty ? nil : .string(output.rawValue), "fast": .bool(fast), "chat": info.chat ? .bool(chat) : nil,
+        ]
     }
 }

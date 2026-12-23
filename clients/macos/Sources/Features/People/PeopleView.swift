@@ -84,11 +84,7 @@ struct PeopleView: View {
             }
             .modifier(ShowsFriend())
             .asksBeforeRemoving($pendingRemoval)
-            .task(id: copied) {
-                guard copied else { return }
-                try? await Task.sleep(for: .seconds(2))
-                copied = false
-            }
+            .turns($copied, to: false, after: .seconds(2))
         }
     }
 

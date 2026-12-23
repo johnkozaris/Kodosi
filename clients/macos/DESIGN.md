@@ -318,6 +318,8 @@ Do:
   strings, and selectable message text.
 - Leave the keyboard with the box that a person writes in. A session that connects, answers or opens by
   itself never takes it, only one that the person picks does. A sheet gives it back to the box that had it.
+- Keep what a person types at a session that they just picked until it can take keys, for two seconds at
+  most. A click or a shortcut ends the wait, and nothing of it reaches another session.
 - Pause hidden terminal surfaces, and run looping animations in Core Animation rather than SwiftUI
   timers.
 

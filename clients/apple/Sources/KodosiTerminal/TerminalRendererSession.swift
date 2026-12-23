@@ -170,14 +170,18 @@ public final class TerminalRendererSession: ObservableObject {
 
         @discardableResult
         public func sendKeyPress(_ usage: UIKeyboardHIDUsage, modifiers: UIKeyModifierFlags = []) -> Bool {
-            guard allowsInput(), let inputView, inputView.allowsInput else { return false }
+            guard allowsInput(), let inputView else { return false }
             inputView.sendKeyPress(usage, modifiers: modifiers)
             return true
         }
 
+        public func typeText(_ text: String) {
+            if allowsInput() { inputView?.insertText(text) }
+        }
+
         @discardableResult
         public func pasteText(_ text: String) -> Bool {
-            guard allowsInput(), let inputView, inputView.allowsInput else { return false }
+            guard allowsInput(), let inputView else { return false }
             return inputView.pasteText(text)
         }
     #endif

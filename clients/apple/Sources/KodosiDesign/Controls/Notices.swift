@@ -318,37 +318,6 @@ struct Sweep: Hashable {
     }
 }
 
-public struct DashedSlot<Content: View>: View {
-    @Environment(\.theme) private var theme
-    @State private var hovered = false
-    public var radius: CGFloat = Radius.xl
-
-    @ContentBuilder public let content: () -> Content
-
-    public init(radius: CGFloat = Radius.xl, @ContentBuilder content: @escaping () -> Content) {
-        self.radius = radius
-        self.content = content
-    }
-
-    public var body: some View {
-        content()
-            .background {
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .fill(theme.colors.accent.opacity(hovered ? 0.07 : 0))
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .strokeBorder(
-                        hovered ? theme.colors.accent.opacity(0.7) : theme.colors.inkFaint.opacity(0.5),
-                        style: StrokeStyle(lineWidth: 1.2, dash: [5, 5]),
-                    )
-            }
-            .contentShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-            .onHover { hovered = $0 }
-            .animation(theme.motion.hover, value: hovered)
-    }
-}
-
 public struct SessionStateCard<Actions: View>: View {
     @Environment(\.theme) private var theme
     let symbol: KodosiIcon?

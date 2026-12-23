@@ -120,11 +120,7 @@ struct RuntimeStorageBootstrap {
         guard normalized != home, !home.path.hasPrefix(normalized.path + "/") else {
             throw BootstrapError.invalidDataRoot("must not be the user home directory or an ancestor")
         }
-        let productionRoot = productionRoot?.standardizedFileURL
-            ?? home
-            .appending(path: "Library/Application Support", directoryHint: .isDirectory)
-            .appending(path: "kodosi", directoryHint: .isDirectory)
-            .standardizedFileURL
+        let productionRoot = productionRoot?.standardizedFileURL ?? Self.productionRoot(home: home)
         if normalized == productionRoot
             || normalized.path.hasPrefix(productionRoot.path + "/")
             || productionRoot.path.hasPrefix(normalized.path + "/")

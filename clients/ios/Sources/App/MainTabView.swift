@@ -49,12 +49,7 @@ struct MainTabView: View {
     @Environment(\.wideLayout) private var wide
     @AppStorage(BarLayout.storageKey) private var layout = BarLayout()
     @State private var key = BarKey.place(.sessions)
-    @State private var sessions = NavigationPath()
-    @State private var projects = NavigationPath()
-    @State private var dosi = NavigationPath()
-    @State private var machines = NavigationPath()
-    @State private var settings = NavigationPath()
-    @State private var more = NavigationPath()
+    @State private var paths: [BarKey: NavigationPath] = [:]
     @State private var screens = PresentedScreens()
 
     private var narrow: Bool {
@@ -124,9 +119,7 @@ struct MainTabView: View {
             guard wanted else { return }
             screens.close()
             show(.dosi)
-            if keyed(.dosi) {
-                dosi = NavigationPath()
-            }
+            if keyed(.dosi) { paths[.place(.dosi)] = nil }
         }
         .onChange(of: model.inFront ? model.shareRoute : nil, initial: true) { _, route in
             guard let route else { return }
@@ -135,9 +128,7 @@ struct MainTabView: View {
             switch route {
             case .dosi:
                 show(.dosi)
-                if keyed(.dosi) {
-                    dosi = NavigationPath()
-                }
+                if keyed(.dosi) { paths[.place(.dosi)] = nil }
             case let .session(id):
                 show(.sessions, pages: [SessionRoute(sessionId: id)])
             }
@@ -153,7 +144,7 @@ struct MainTabView: View {
                     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                 }
                 if narrow, next == key, next == last {
-                    held.wrappedValue = NavigationPath()
+                    paths[last] = nil
                 }
                 key = next
             },
@@ -166,7 +157,7 @@ struct MainTabView: View {
         switch key {
         case let .place(place):
             Tab(value: key) {
-                stack(key, path(place)) { home(place) }
+                stack(key) { home(place) }
             } label: {
                 mark(place.title, narrow ? place.barKey : selected ? place.symbol.fill : place.symbol)
             }
@@ -183,7 +174,7 @@ struct MainTabView: View {
             .accessibilityIdentifier("tab.notes")
         case .more:
             Tab(value: key) {
-                stack(key, $more) { MoreHome() }
+                stack(key) { MoreHome() }
             } label: {
                 mark(String(localized: "More"), .placeMore)
             }
@@ -202,10 +193,10 @@ struct MainTabView: View {
         }
     }
 
-    private func stack(_ key: BarKey, _ path: Binding<NavigationPath>, @ContentBuilder first: () -> some View) -> some View {
-        let navigation = Binding(get: { path.wrappedValue }, set: { next in
-            if next != path.wrappedValue { model.push.opened = nil }
-            path.wrappedValue = next
+    private func stack(_ key: BarKey, @ContentBuilder first: () -> some View) -> some View {
+        let navigation = Binding(get: { paths[key] ?? NavigationPath() }, set: { next in
+            if next != paths[key] ?? NavigationPath() { model.push.opened = nil }
+            paths[key] = next
         })
         return NavigationStack(path: navigation) {
             first().navigationDestination(for: MainTab.self) { home($0) }
@@ -223,20 +214,6 @@ struct MainTabView: View {
         case .machines: MachinesHome()
         case .settings: SettingsHome()
         }
-    }
-
-    private func path(_ place: MainTab) -> Binding<NavigationPath> {
-        switch place {
-        case .sessions: $sessions
-        case .projects: $projects
-        case .dosi: $dosi
-        case .machines: $machines
-        case .settings: $settings
-        }
-    }
-
-    private var held: Binding<NavigationPath> {
-        layout.endsWithSettings ? $settings : $more
     }
 
     private func keyed(_ place: MainTab) -> Bool {
@@ -263,16 +240,16 @@ struct MainTabView: View {
             key = .place(place)
         } else {
             key = last
-            held.wrappedValue = NavigationPath([place])
+            paths[last] = NavigationPath([place])
         }
     }
 
     private func show(_ place: MainTab, pages: [some Hashable]) {
         show(place)
         if keyed(place) {
-            path(place).wrappedValue = NavigationPath(pages)
+            paths[.place(place)] = NavigationPath(pages)
         } else {
-            pages.forEach { held.wrappedValue.append($0) }
+            pages.forEach { paths[last, default: NavigationPath()].append($0) }
         }
     }
 }

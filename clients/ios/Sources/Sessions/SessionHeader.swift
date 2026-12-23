@@ -187,3 +187,25 @@ struct SessionMenu: View {
         SessionEndKeys(session: session, prompt: $prompt)
     }
 }
+
+struct ActionsKey: View {
+    @Environment(\.theme) private var theme
+    let lit: Bool
+
+    var body: some View {
+        Image(icon: .menu)
+            .font(.system(size: 11.5, weight: .semibold))
+            .foregroundStyle(theme.colors.accentStrong)
+            .frame(width: 26, height: 26)
+            .background {
+                if lit {
+                    BezelBackground(
+                        shape: RoundedRectangle(cornerRadius: Radius.xs, style: .continuous),
+                        fill: theme.colors.accentSoft,
+                        bezel: .quiet,
+                    )
+                }
+            }
+            .contentShape(Rectangle())
+    }
+}

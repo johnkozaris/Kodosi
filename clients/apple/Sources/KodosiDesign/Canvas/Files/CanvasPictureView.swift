@@ -101,9 +101,19 @@
         private var currentImage: CGImage?
         private var rawData = Data()
         var reduceMotion = false
-        private var dragStartWindowPoint: NSPoint?
-        private var dragStartClipOrigin: NSPoint?
+        private var drag: (window: NSPoint, clip: NSPoint)?
+        private var pendingFit = false
         private var copyTask: Task<Void, Never>?
+
+        private var zoomed: Bool {
+            magnification > Self.minZoom + 0.01
+        }
+
+        /// The picture's view fills the viewport, and the zoom does the rest.
+        private var fits: Bool {
+            bounds.width <= 0 || bounds.height <= 0
+                || abs(pictureView.frame.width - bounds.width) <= 0.5 && abs(pictureView.frame.height - bounds.height) <= 0.5
+        }
 
         override init(frame frameRect: NSRect) {
             super.init(frame: frameRect)
@@ -138,7 +148,7 @@
             } else {
                 pictureView.setName(name)
             }
-            scheduleFitToViewport()
+            fitSoon()
         }
 
         func releaseContent() {
@@ -149,26 +159,26 @@
             pictureView.clearImage()
         }
 
-        private var pendingFit = false
-
         override func layout() {
             super.layout()
-            scheduleFitToViewport()
+            fitSoon()
         }
 
-        private func scheduleFitToViewport() {
-            guard !pendingFit else { return }
-            let viewport = bounds.size
-            guard viewport.width > 0, viewport.height > 0,
-                  abs(pictureView.frame.width - viewport.width) > 0.5
-                  || abs(pictureView.frame.height - viewport.height) > 0.5
-            else { return }
+        private func fitSoon() {
+            guard !pendingFit, !fits else { return }
             pendingFit = true
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 pendingFit = false
-                fitDocumentToViewportIfNeeded()
+                guard !fits else { return }
+                pictureView.frame = NSRect(origin: .zero, size: bounds.size)
+                show(from: zoomed ? contentView.bounds.origin : .zero)
             }
+        }
+
+        private func show(from origin: NSPoint) {
+            contentView.scroll(to: contentView.constrainBoundsRect(NSRect(origin: origin, size: contentView.bounds.size)).origin)
+            reflectScrolledClipView(contentView)
         }
 
         override func viewDidChangeBackingProperties() {
@@ -181,21 +191,6 @@
             pictureView.setScale(window?.backingScaleFactor ?? 2)
         }
 
-        private func fitDocumentToViewportIfNeeded() {
-            let viewport = bounds.size
-            guard viewport.width > 0, viewport.height > 0 else { return }
-            if abs(pictureView.frame.width - viewport.width) > 0.5 || abs(pictureView.frame.height - viewport.height) > 0.5 {
-                pictureView.frame = NSRect(origin: .zero, size: viewport)
-                if magnification <= Self.minZoom + 0.001 {
-                    contentView.scroll(to: .zero)
-                } else {
-                    let constrained = contentView.constrainBoundsRect(contentView.bounds)
-                    contentView.scroll(to: constrained.origin)
-                }
-                reflectScrolledClipView(contentView)
-            }
-        }
-
         func setZoom(_ target: CGFloat, centeredAt documentPoint: NSPoint? = nil, animated: Bool = false) {
             let clamped = min(max(target, Self.minZoom), Self.maxZoom)
             let center = documentPoint ?? NSPoint(x: documentVisibleRect.midX, y: documentVisibleRect.midY)
@@ -204,16 +199,17 @@
             } else {
                 setMagnification(clamped, centeredAt: center)
             }
-            if clamped <= Self.minZoom + 0.001 {
-                contentView.scroll(to: .zero)
-                reflectScrolledClipView(contentView)
-            }
+            if clamped <= Self.minZoom + 0.001 { show(from: .zero) }
             window?.invalidateCursorRects(for: self)
         }
 
+        private func toggleZoom(at event: NSEvent) {
+            setZoom(zoomed ? Self.minZoom : Self.doubleZoom, centeredAt: pictureView.convert(event.locationInWindow, from: nil), animated: true)
+        }
+
         override func resetCursorRects() {
-            if magnification > Self.minZoom + 0.01 {
-                addCursorRect(bounds, cursor: dragStartWindowPoint != nil ? .closedHand : .openHand)
+            if zoomed {
+                addCursorRect(bounds, cursor: drag != nil ? .closedHand : .openHand)
             } else {
                 super.resetCursorRects()
             }
@@ -222,42 +218,25 @@
         override func mouseDown(with event: NSEvent) {
             window?.makeFirstResponder(pictureView)
             if event.clickCount == 2 {
-                let point = pictureView.convert(event.locationInWindow, from: nil)
-                let next = magnification > Self.minZoom + 0.01 ? Self.minZoom : Self.doubleZoom
-                setZoom(next, centeredAt: point, animated: true)
-                return
-            }
-            if magnification > Self.minZoom + 0.01 {
-                dragStartWindowPoint = event.locationInWindow
-                dragStartClipOrigin = contentView.bounds.origin
+                toggleZoom(at: event)
+            } else if zoomed {
+                drag = (event.locationInWindow, contentView.bounds.origin)
                 window?.invalidateCursorRects(for: self)
             }
         }
 
         override func mouseDragged(with event: NSEvent) {
-            guard let startWindow = dragStartWindowPoint,
-                  let startOrigin = dragStartClipOrigin,
-                  magnification > Self.minZoom + 0.01
-            else {
+            guard let drag, zoomed else {
                 super.mouseDragged(with: event)
                 return
             }
-            let scale = max(magnification, 1)
-            let dx = (event.locationInWindow.x - startWindow.x) / scale
-            let dy = (event.locationInWindow.y - startWindow.y) / scale
-            let proposed = NSRect(
-                origin: NSPoint(x: startOrigin.x - dx, y: startOrigin.y - dy),
-                size: contentView.bounds.size,
-            )
-            let constrained = contentView.constrainBoundsRect(proposed)
-            contentView.scroll(to: constrained.origin)
-            reflectScrolledClipView(contentView)
+            show(from: NSPoint(x: drag.clip.x - (event.locationInWindow.x - drag.window.x) / magnification,
+                               y: drag.clip.y - (event.locationInWindow.y - drag.window.y) / magnification))
         }
 
         override func mouseUp(with event: NSEvent) {
-            if dragStartWindowPoint != nil {
-                dragStartWindowPoint = nil
-                dragStartClipOrigin = nil
+            if drag != nil {
+                drag = nil
                 window?.invalidateCursorRects(for: self)
                 return
             }
@@ -265,9 +244,7 @@
         }
 
         override func smartMagnify(with event: NSEvent) {
-            let point = pictureView.convert(event.locationInWindow, from: nil)
-            let next = magnification > Self.minZoom + 0.01 ? Self.minZoom : Self.doubleZoom
-            setZoom(next, centeredAt: point, animated: true)
+            toggleZoom(at: event)
         }
 
         override func magnify(with event: NSEvent) {
@@ -301,8 +278,8 @@
                 return
             }
             let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
-            if modifiers.isEmpty, magnification > Self.minZoom + 0.01 {
-                let step = Self.keyPanStep / max(magnification, 1)
+            if modifiers.isEmpty, zoomed {
+                let step = Self.keyPanStep / magnification
                 var origin = contentView.bounds.origin
                 switch event.keyCode {
                 case 123: origin.x -= step
@@ -313,9 +290,7 @@
                     super.keyDown(with: event)
                     return
                 }
-                let constrained = contentView.constrainBoundsRect(NSRect(origin: origin, size: contentView.bounds.size))
-                contentView.scroll(to: constrained.origin)
-                reflectScrolledClipView(contentView)
+                show(from: origin)
                 return
             }
             super.keyDown(with: event)
@@ -398,11 +373,15 @@
             fatalError("init(coder:) is not available")
         }
 
-        func setImage(_ image: CGImage, name: String) {
+        private func atOnce(_ change: () -> Void) {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            imageLayer.contents = image
+            change()
             CATransaction.commit()
+        }
+
+        func setImage(_ image: CGImage, name: String) {
+            atOnce { imageLayer.contents = image }
             setName(name)
         }
 
@@ -411,25 +390,16 @@
         }
 
         func clearImage() {
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            imageLayer.contents = nil
-            CATransaction.commit()
+            atOnce { imageLayer.contents = nil }
         }
 
         func setScale(_ scale: CGFloat) {
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            imageLayer.contentsScale = max(scale, 1)
-            CATransaction.commit()
+            atOnce { imageLayer.contentsScale = max(scale, 1) }
         }
 
         override func layout() {
             super.layout()
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            imageLayer.frame = bounds
-            CATransaction.commit()
+            atOnce { imageLayer.frame = bounds }
         }
 
         override func menu(for event: NSEvent) -> NSMenu? {

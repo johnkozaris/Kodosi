@@ -114,32 +114,6 @@ public struct BranchChangesKey: View {
     }
 }
 
-public struct ActionsKey: View {
-    @Environment(\.theme) private var theme
-    let lit: Bool
-
-    public init(lit: Bool) {
-        self.lit = lit
-    }
-
-    public var body: some View {
-        Image(icon: .menu)
-            .font(.system(size: 11.5, weight: .semibold))
-            .foregroundStyle(theme.colors.accentStrong)
-            .frame(width: 26, height: 26)
-            .background {
-                if lit {
-                    BezelBackground(
-                        shape: RoundedRectangle(cornerRadius: Radius.xs, style: .continuous),
-                        fill: theme.colors.accentSoft,
-                        bezel: .quiet,
-                    )
-                }
-            }
-            .contentShape(Rectangle())
-    }
-}
-
 public struct GhostKeyFace<Content: View>: View {
     @Environment(\.theme) private var theme
     @Environment(\.bezelPressed) private var pressed

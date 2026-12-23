@@ -84,6 +84,12 @@ public final class CommandSink {
         return command.encoded().map(transport) ?? Int32(KODOSI_FFI_DESER_FAILED)
     }
 
+    /// Sends something that has no answer, and throws when the engine does not take it.
+    nonisolated func give(_ type: String, _ fields: JSONValue, for account: Account) throws {
+        let result = post(type, fields, for: account)
+        guard Self.didAcceptSynchronously(result) else { throw result.map(RuntimeError.rejected) ?? RuntimeError.accountChanged }
+    }
+
     /// Asks for something that shows by its events, and says when the runtime refuses it. `ended` runs in any case.
     public func perform(_ type: String, _ fields: JSONValue = [:], ended: @escaping () -> Void = {}) {
         request(type, fields) { [weak self] result in

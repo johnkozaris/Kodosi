@@ -5,24 +5,6 @@ import SwiftUI
     import UniformTypeIdentifiers
 #endif
 
-private struct PictureZoom: Equatable {
-    var scale: CGFloat = 1
-    var offset: CGSize = .zero
-
-    var zoomed: Bool {
-        scale > 1.01
-    }
-}
-
-private struct PicturePlace {
-    let room: CGRect
-    let fitted: CGSize
-
-    func reach(at scale: CGFloat) -> CGSize {
-        CGSize(width: max(0, (fitted.width * scale - room.width) / 2), height: max(0, (fitted.height * scale - room.height) / 2))
-    }
-}
-
 private struct WholePicture {
     let name: String
     let image: CGImage
@@ -57,8 +39,6 @@ struct ChatPictureViewer: View {
 
     private static let space = "chat.picture.viewer"
     private static let gap: CGFloat = 32
-    private static let mostZoom: CGFloat = 4
-    private static let doubleZoom: CGFloat = 2.5
     private static let mostStretch: CGFloat = 2
     private static let captionRoom: CGFloat = 76
     private static let fallsAway: CGFloat = 180
@@ -107,11 +87,7 @@ struct ChatPictureViewer: View {
             }
         }
         .onDisappear { copyTask?.cancel() }
-        .task(id: copied) {
-            guard copied else { return }
-            try? await Task.sleep(for: .seconds(2))
-            copied = false
-        }
+        .turns($copied, to: false, after: .seconds(2))
         #else
         .focusable()
         .focused($focused)
@@ -193,7 +169,7 @@ struct ChatPictureViewer: View {
         .animation(theme.motion.fade, value: image != nil)
         .contentShape(shape)
         .onTapGesture(count: 2, coordinateSpace: .named(Self.space)) { point in
-            withAnimation(theme.motion.spring) { toggleZoom(at: point) }
+            withAnimation(theme.motion.spring) { self.zoom.toggle(at: point, in: self.place) }
         }
         #if os(macOS)
         .pointerStyle(zoom.zoomed ? (pan == nil ? .grabIdle : .grabActive) : nil)
@@ -256,11 +232,10 @@ struct ChatPictureViewer: View {
         let kept = Set(near.map(\.id))
         small = small.filter { kept.contains($0.key) }
         let entry = pictures[index]
-        await loadSmall(entry, for: name)
-        guard !Task.isCancelled, current == name else { return }
+        await loadSmall(entry)
         if whole?.name != name {
             let image = await chat.picture(entry.picture, small: false)
-            guard !Task.isCancelled, current == name else { return }
+            guard !Task.isCancelled else { return }
             if let image {
                 whole = WholePicture(name: name, image: image)
             } else {
@@ -268,19 +243,17 @@ struct ChatPictureViewer: View {
             }
         }
         #if os(iOS)
-            if whole?.name == name, let url = try? await chat.pictureFile(entry.picture), !Task.isCancelled, current == name {
+            if whole?.name == name, let url = try? await chat.pictureFile(entry.picture), !Task.isCancelled {
                 file = (name, url)
             }
         #endif
         for entry in near where entry.id != name {
-            guard !Task.isCancelled, current == name else { return }
-            await loadSmall(entry, for: name)
+            await loadSmall(entry)
         }
     }
 
-    private func loadSmall(_ entry: ViewerPicture, for name: String) async {
-        guard small[entry.id] == nil, let image = await chat.picture(entry.picture, small: true),
-              !Task.isCancelled, current == name else { return }
+    private func loadSmall(_ entry: ViewerPicture) async {
+        guard !Task.isCancelled, small[entry.id] == nil, let image = await chat.picture(entry.picture, small: true), !Task.isCancelled else { return }
         small[entry.id] = image
     }
 
@@ -468,16 +441,11 @@ struct ChatPictureViewer: View {
                         fall = .zero
                     }
                 }
-                let start = pinch ?? zoom
-                let scale = Self.resisted(start.scale * value.magnification)
-                let anchor = CGSize(width: value.startLocation.x - place.room.midX, height: value.startLocation.y - place.room.midY)
-                let ratio = scale / start.scale
-                zoom = PictureZoom(scale: scale, offset: CGSize(width: anchor.width - (anchor.width - start.offset.width) * ratio,
-                                                                height: anchor.height - (anchor.height - start.offset.height) * ratio))
+                zoom = (pinch ?? zoom).pinched(by: value.magnification, at: value.startLocation, in: place)
             }
             .onEnded { _ in
                 pinch = nil
-                withAnimation(theme.motion.spring) { settle() }
+                withAnimation(theme.motion.spring) { zoom.settle(in: place) }
             }
     }
 
@@ -497,7 +465,7 @@ struct ChatPictureViewer: View {
                 defer { swiping = nil }
                 if let base = pan {
                     pan = nil
-                    withAnimation(theme.motion.spring) { moveEnded(from: base, by: value.predictedEndTranslation) }
+                    withAnimation(theme.motion.spring) { if let place { zoom.move(from: base, by: value.predictedEndTranslation, in: place) } }
                     return
                 }
                 guard pinch == nil else { return }
@@ -525,80 +493,19 @@ struct ChatPictureViewer: View {
             if swiping == .horizontal {
                 let pictures = pictures
                 let edge = translation.width > 0 ? pictures.first : pictures.last
-                slide = edge?.id == current ? Self.rubber(translation.width, 0, frame.width) : translation.width
+                slide = edge?.id == current ? translation.width.stretched(in: frame.width) : translation.width
             } else {
                 fall = CGSize(width: translation.width,
-                              height: translation.height > 0 ? translation.height : Self.rubber(translation.height, 0, frame.height))
+                              height: translation.height > 0 ? translation.height : translation.height.stretched(in: frame.height))
             }
         }
     #endif
 
-    private func move(by translation: CGSize) {
+    private func move(by way: CGSize) {
         guard let place else { return }
-        let base = pan ?? CGSize(width: zoom.offset.width - translation.width, height: zoom.offset.height - translation.height)
+        let base = pan ?? CGSize(width: zoom.offset.width - way.width, height: zoom.offset.height - way.height)
         pan = base
-        let reach = place.reach(at: zoom.scale)
-        zoom.offset = CGSize(width: Self.rubber(base.width + translation.width, reach.width, place.room.width),
-                             height: Self.rubber(base.height + translation.height, reach.height, place.room.height))
-    }
-
-    private func moveEnded(from base: CGSize, by translation: CGSize) {
-        guard let place else { return }
-        let reach = place.reach(at: zoom.scale)
-        zoom.offset = CGSize(width: Self.clamp(base.width + translation.width, reach.width),
-                             height: Self.clamp(base.height + translation.height, reach.height))
-    }
-
-    private func toggleZoom(at point: CGPoint) {
-        if zoom.zoomed {
-            zoom = PictureZoom()
-        } else {
-            zoom(to: Self.doubleZoom, at: point)
-        }
-    }
-
-    private func zoom(to scale: CGFloat, at point: CGPoint) {
-        guard let place else { return }
-        let scale = min(max(scale, 1), Self.mostZoom)
-        let anchor = CGSize(width: point.x - place.room.midX, height: point.y - place.room.midY)
-        let ratio = scale / zoom.scale
-        let reach = place.reach(at: scale)
-        zoom = PictureZoom(scale: scale, offset: CGSize(
-            width: Self.clamp(anchor.width - (anchor.width - zoom.offset.width) * ratio, reach.width),
-            height: Self.clamp(anchor.height - (anchor.height - zoom.offset.height) * ratio, reach.height),
-        ))
-    }
-
-    private func settle() {
-        guard let place, zoom.zoomed else {
-            zoom = PictureZoom()
-            return
-        }
-        let scale = min(zoom.scale, Self.mostZoom)
-        let reach = place.reach(at: scale)
-        zoom = PictureZoom(scale: scale, offset: CGSize(width: Self.clamp(zoom.offset.width, reach.width),
-                                                        height: Self.clamp(zoom.offset.height, reach.height)))
-    }
-
-    private static func clamp(_ value: CGFloat, _ limit: CGFloat) -> CGFloat {
-        min(max(value, -limit), limit)
-    }
-
-    private static func rubber(_ value: CGFloat, _ limit: CGFloat, _ dimension: CGFloat) -> CGFloat {
-        let over = abs(value) - limit
-        guard over > 0 else { return value }
-        let eased = over * dimension * 0.55 / (dimension + 0.55 * over)
-        return (limit + eased) * (value < 0 ? -1 : 1)
-    }
-
-    private static func resisted(_ scale: CGFloat) -> CGFloat {
-        if scale < 1 {
-            return 1 - (1 - scale) * 0.4
-        }
-        if scale > mostZoom {
-            return mostZoom + (scale - mostZoom) * 0.3
-        }
-        return scale
+        zoom.move(from: base, by: way, in: place, stretches: true)
     }
 }
 
@@ -624,7 +531,7 @@ struct ChatPictureViewer: View {
                 scroll(event)
                 return true
             case .smartMagnify:
-                withAnimation(theme.motion.spring) { toggleZoom(at: point(of: event)) }
+                withAnimation(theme.motion.spring) { zoom.toggle(at: point(of: event), in: place) }
                 return true
             default:
                 return false
@@ -634,12 +541,11 @@ struct ChatPictureViewer: View {
         private func scroll(_ event: NSEvent) {
             let lines: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 10
             let delta = CGSize(width: event.scrollingDeltaX * lines, height: event.scrollingDeltaY * lines)
+            guard let place else { return }
             if !event.modifierFlags.isDisjoint(with: [.command, .option]) {
-                zoom(to: zoom.scale * exp(delta.height * 0.01), at: point(of: event))
-            } else if zoom.zoomed, let place {
-                let reach = place.reach(at: zoom.scale)
-                zoom.offset = CGSize(width: Self.clamp(zoom.offset.width + delta.width, reach.width),
-                                     height: Self.clamp(zoom.offset.height + delta.height, reach.height))
+                zoom.zoom(to: zoom.scale * exp(delta.height * 0.01), at: point(of: event), in: place)
+            } else if zoom.zoomed {
+                zoom.move(from: zoom.offset, by: delta, in: place)
             }
         }
 

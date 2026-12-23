@@ -41,7 +41,8 @@ public final class DocumentLink: Sendable {
         case broken
     }
 
-    private static let retryDelays: [Duration] = [50, 100, 200, 400, 800, 1600].map { .milliseconds($0) }
+    /// A pipe has a little over two seconds to come and go.
+    private static let tries = 9
     private static let partBytes = 256 * 1024
 
     private let commands: CommandSink
@@ -181,15 +182,10 @@ public final class DocumentLink: Sendable {
     }
 
     @discardableResult
-    private func retire(_ pipe: String) -> Task<Void, Never>? {
+    private func retire(_ pipe: String) -> Task<Void, Never> {
         videoPipes?.unwatch(pipe)
-        let fields: JSONValue = ["pipe": .string(pipe)]
-        guard commands.post("document.close", fields, for: account) == Int32(KODOSI_FFI_BUSY) else { return nil }
-        return Task { @MainActor [commands, account] in
-            for delay in Self.retryDelays {
-                try? await Task.sleep(for: delay)
-                guard commands.post("document.close", fields, for: account) == Int32(KODOSI_FFI_BUSY) else { return }
-            }
+        return Task.immediate { @MainActor [commands, account] in
+            _ = try? await Busy.retry(Self.tries) { try commands.give("document.close", ["pipe": .string(pipe)], for: account) }
         }
     }
 
@@ -254,20 +250,14 @@ public final class DocumentLink: Sendable {
 
     @MainActor
     private func register(_ pipe: String) async throws {
-        var delays = Self.retryDelays.makeIterator()
-        while self.pipe == pipe {
+        try await Busy.retry(Self.tries) {
+            guard self.pipe == pipe else { return }
             guard account == commands.account else { throw RuntimeError.accountChanged }
-            do {
-                _ = try await commands.request("document.open", [
-                    "sessionId": .string(session), "pipe": .string(pipe), "key": .string(key),
-                ])
-                if self.pipe == pipe, let video {
-                    videoPipes?.watch(pipe, by: video)
-                }
-                return
-            } catch let error as RuntimeError where error == .rejected(Int32(KODOSI_FFI_BUSY)) || error == .unavailable {
-                guard let delay = delays.next() else { throw error }
-                try await Task.sleep(for: delay)
+            _ = try await commands.request("document.open", [
+                "sessionId": .string(session), "pipe": .string(pipe), "key": .string(key),
+            ])
+            if self.pipe == pipe, let video {
+                videoPipes?.watch(pipe, by: video)
             }
         }
     }
@@ -286,7 +276,7 @@ public final class DocumentLink: Sendable {
         Task { @MainActor [weak self] in
             guard let self, self.pipe == pipe else { return }
             onNews(.lost(nil))
-            await closing?.value
+            await closing.value
             guard self.pipe == pipe else { return }
             do {
                 try await register(pipe)

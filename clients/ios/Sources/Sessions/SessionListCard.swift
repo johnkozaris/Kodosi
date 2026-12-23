@@ -47,3 +47,29 @@ struct SessionListCard: View {
         .accessibilityValue(session.projectName.map { Text("In \($0)") } ?? Text(verbatim: ""))
     }
 }
+
+struct SessionCaption: View {
+    @Environment(\.theme) private var theme
+    @AppStorage(SummaryFirst.storageKey) private var summaryFirst = false
+    let session: RuntimeSession
+    var fallback: String?
+
+    var body: some View {
+        HStack(spacing: 5) {
+            if session.isTroubled || session.connectionState == .connecting {
+                Text(session.statusLabel)
+                    .foregroundStyle(session.isTroubled ? theme.colors.caution : theme.colors.inkFaint)
+                    .shimmer(session.connectionState == .connecting)
+            } else if session.status == .reconnecting {
+                Text("Reconnecting").foregroundStyle(theme.colors.caution).shimmer()
+            } else if session.status == .closing {
+                Text(session.statusLabel).foregroundStyle(theme.colors.inkFaint)
+            } else {
+                SessionActivityText(session: session, fallback: fallback, showsPlace: true,
+                                    naming: session.leadingSummary(summaryFirst) != nil)
+                    .foregroundStyle(session.activity == nil ? theme.colors.inkFaint : theme.colors.inkMuted)
+            }
+        }
+        .lineLimit(1)
+    }
+}

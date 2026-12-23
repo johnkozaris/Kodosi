@@ -44,10 +44,7 @@ public struct PersonAvatar: View {
             .foregroundStyle(isSelf ? theme.colors.onAccent : .white)
             .frame(width: size, height: size)
             .background {
-                Circle().fill(LinearGradient(
-                    colors: [tint.mix(with: .white, by: 0.18), tint, tint.mix(with: .black, by: 0.16)],
-                    startPoint: .topLeading, endPoint: .bottomTrailing,
-                ))
+                Circle().fill(LinearGradient.lit(tint))
             }
             .overlay {
                 if let ring {
@@ -153,17 +150,10 @@ public struct AgentMark: View {
 
     public var body: some View {
         ZStack {
-            shape.fill(LinearGradient(
-                colors: asleep
-                    ? [theme.colors.raised.mix(with: tint, by: 0.14), theme.colors.raised.mix(with: tint, by: 0.3)]
-                    : [tint.mix(with: .white, by: 0.2), tint, tint.mix(with: .black, by: 0.2)],
-                startPoint: .topLeading, endPoint: .bottomTrailing,
-            ))
-            shape.strokeBorder(
-                LinearGradient(colors: [.white.opacity(asleep ? 0.12 : 0.4), .clear, .black.opacity(0.18)],
-                               startPoint: .topLeading, endPoint: .bottomTrailing),
-                lineWidth: max(0.5, size * 0.03),
-            )
+            shape.fill(asleep
+                ? LinearGradient.fromTopLeft([theme.colors.raised.mix(with: tint, by: 0.14), theme.colors.raised.mix(with: tint, by: 0.3)])
+                : .lit(tint))
+            shape.strokeBorder(LinearGradient.rim(asleep ? 0.12 : 0.4), lineWidth: max(0.5, size * 0.03))
             light
             glyph.foregroundStyle(asleep ? tint.mix(with: theme.colors.ink, by: 0.35) : .white)
         }
@@ -346,18 +336,8 @@ public struct IconTile: View {
             .font(.system(size: size * 0.46, weight: .semibold))
             .foregroundStyle(.white)
             .frame(width: size, height: size)
-            .background {
-                shape.fill(LinearGradient(
-                    colors: [color.mix(with: .white, by: 0.22), color, color.mix(with: .black, by: 0.2)],
-                    startPoint: .topLeading, endPoint: .bottomTrailing,
-                ))
-            }
-            .overlay {
-                shape.strokeBorder(
-                    LinearGradient(colors: [.white.opacity(0.4), .clear, .black.opacity(0.18)], startPoint: .topLeading, endPoint: .bottomTrailing),
-                    lineWidth: 0.75,
-                )
-            }
+            .background { shape.fill(LinearGradient.lit(color)) }
+            .overlay { shape.strokeBorder(LinearGradient.rim(), lineWidth: 0.75) }
             .shadow(color: theme.colors.shadow.opacity(theme.isDark ? 0.4 : 0.18), radius: size * 0.08, x: 1, y: 2)
             .accessibilityHidden(true)
     }
@@ -381,10 +361,9 @@ public struct ProjectSigil: View {
         let inset = size * 0.2
         let cell = (size - inset * 2 - gap) / 2
         ZStack {
-            shape.fill(LinearGradient(
-                colors: [tint.mix(with: .white, by: 0.16), tint.mix(with: .black, by: 0.08), tint.mix(with: .black, by: 0.34)],
-                startPoint: .topLeading, endPoint: .bottomTrailing,
-            ))
+            shape.fill(LinearGradient.fromTopLeft([
+                tint.mix(with: .white, by: 0.16), tint.mix(with: .black, by: 0.08), tint.mix(with: .black, by: 0.34),
+            ]))
             VStack(spacing: gap) {
                 ForEach(0 ..< 2, id: \.self) { row in
                     HStack(spacing: gap) {
@@ -397,10 +376,7 @@ public struct ProjectSigil: View {
                     }
                 }
             }
-            shape.strokeBorder(
-                LinearGradient(colors: [.white.opacity(0.42), .clear, .black.opacity(0.2)], startPoint: .topLeading, endPoint: .bottomTrailing),
-                lineWidth: max(0.5, size * 0.03),
-            )
+            shape.strokeBorder(LinearGradient.rim(), lineWidth: max(0.5, size * 0.03))
         }
         .frame(width: size, height: size)
         .shadow(color: theme.colors.shadow.opacity(theme.isDark ? 0.45 : 0.2), radius: size * 0.1, x: size * 0.03, y: size * 0.07)

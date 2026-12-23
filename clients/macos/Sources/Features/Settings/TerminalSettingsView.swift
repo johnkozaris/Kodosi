@@ -119,3 +119,32 @@ private extension DesktopSettings.CursorStyle {
         }
     }
 }
+
+struct KodosiStepper: View {
+    @Environment(\.theme) private var theme
+    let title: LocalizedStringKey
+    @Binding var value: Int
+    let range: ClosedRange<Int>
+    var step = 1
+    /// How the value reads, for a value that is not counted in whole numbers.
+    var label: (Int) -> String = { $0.formatted() }
+
+    var body: some View {
+        HStack(spacing: 2) {
+            IconButton(title: "Decrease", symbol: .remove, identifier: "stepper.decrease", size: 26) {
+                value = max(range.lowerBound, value - step)
+            }.disabled(value <= range.lowerBound)
+            Text(label(value)).appTextStyle(.subhead).monospacedDigit()
+                .foregroundStyle(theme.colors.ink)
+                .frame(minWidth: 52)
+            IconButton(title: "Increase", symbol: .add, identifier: "stepper.increase", size: 26) {
+                value = min(range.upperBound, value + step)
+            }.disabled(value >= range.upperBound)
+        }
+        .padding(3)
+        .wellCapsule()
+        .animation(theme.motion.snappy, value: value)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(Text(title))
+    }
+}

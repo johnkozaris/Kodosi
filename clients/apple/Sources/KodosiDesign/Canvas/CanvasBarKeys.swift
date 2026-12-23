@@ -4,8 +4,10 @@ import SwiftUI
 enum CanvasBar {
     #if os(iOS)
         static let key: CGFloat = 40
+        static let close: CGFloat = 22
     #else
         static let key: CGFloat = 26
+        static let close: CGFloat = 16
     #endif
 }
 
@@ -161,28 +163,18 @@ struct BrowserAdblockKey: View {
         let host = host
         let title = mode == .off ? String(localized: "Ad blocking", bundle: .module) : (host ?? String(localized: "Ad blocking", bundle: .module))
         let siteMode = adblock.enabled && host != nil
-        let tileFill: Color = switch mode {
-        case .blocking: theme.colors.readySoft
-        case .paused: theme.colors.cautionSoft
-        case .off: theme.colors.well
-        }
-        let tileInk: Color = switch mode {
-        case .blocking: theme.colors.ready
-        case .paused: theme.colors.caution
-        case .off: theme.colors.inkFaint
-        }
-        let tileIcon: KodosiIcon = switch mode {
-        case .blocking: .shield.fill
-        case .paused: .shieldOff.fill
-        case .off: .shieldOff
+        let tile: (icon: KodosiIcon, ink: Color, fill: Color) = switch mode {
+        case .blocking: (.shield.fill, theme.colors.ready, theme.colors.readySoft)
+        case .paused: (.shieldOff.fill, theme.colors.caution, theme.colors.cautionSoft)
+        case .off: (.shieldOff, theme.colors.inkFaint, theme.colors.well)
         }
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
-                Image(icon: tileIcon)
+                Image(icon: tile.icon)
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(tileInk)
+                    .foregroundStyle(tile.ink)
                     .frame(width: 28, height: 28)
-                    .background(tileFill, in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+                    .background(tile.fill, in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title)
                         .appTextStyle(.footnote).fontWeight(.semibold)

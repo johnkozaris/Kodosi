@@ -86,7 +86,8 @@ final class AppDependencies: AppCore {
     @ObservationIgnored private(set) var activationTasks: [String: Task<Void, Never>] = [:]
     let sessionNotifications: SessionNotifications
     let presence: PresenceReporter
-    let typeAhead = TerminalTypeAhead()
+    let typeAhead = TypeAhead<HeldKey>()
+    @ObservationIgnored var startsQuickTerminal = false
     /// What the person is about to start, on the start page and over the window.
     @ObservationIgnored private(set) lazy var newSession = NewSession(self)
     var shortcutMonitor: Any?
@@ -126,6 +127,7 @@ final class AppDependencies: AppCore {
         sessions.settled = { [weak self] before in self?.sessionsSettled(from: before) }
         workbench.restaged = { [weak self] in self?.sessions.live.reconcile(with: self?.sessions.entries ?? []) }
         workbench.moved = { [weak self] in self?.dismissProblem() }
+        workbench.onPick = { [weak self] in self?.holdKeys(for: $0) }
         projects.onDeparture = { [weak workbench] projects in
             if let selected = workbench?.selectedProjectId, projects.contains(selected) { workbench?.selectedProjectId = nil }
         }
@@ -319,6 +321,7 @@ final class AppDependencies: AppCore {
             if current.kind == .remote { openRemote(id) }
         } else if account.userId != nil {
             workbench.keyboard.stopWriting()
+            typeAhead.hold(for: id)
             // Multiple connections can finish in any order. Only the last choice owns selection.
             deferredSelection = DeferredSelection(id: id, project: projectId, picks: workbench.picks,
                                                   section: workbench.section, selectedProject: workbench.selectedProjectId)

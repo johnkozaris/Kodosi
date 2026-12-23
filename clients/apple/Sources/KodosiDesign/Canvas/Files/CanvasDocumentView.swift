@@ -201,7 +201,7 @@ final class CanvasDocumentPage {
         scripts.add(messages, contentWorld: .page, name: "document")
         scripts.add(messages, contentWorld: .page, name: "ready")
         links.watch(scripts)
-        page = WebPage(configuration: configuration, navigationDecider: DocumentNavigation(links: links))
+        page = WebPage(configuration: configuration, navigationDecider: CanvasNavigation(links: links) { $0.scheme == Self.scheme })
         let (stream, inbound) = AsyncStream.makeStream(of: Inbound.self)
         self.inbound = inbound
         link.onFrame = { inbound.yield(.frame($0)) }
@@ -333,18 +333,5 @@ private final class PageMessages: NSObject, WKScriptMessageHandler {
         } else if let text = message.body as? String, let data = Data(base64Encoded: text) {
             frame(data)
         }
-    }
-}
-
-private struct DocumentNavigation: WebPage.NavigationDeciding {
-    let links: CanvasLinks
-
-    func decidePolicy(for action: WebPage.NavigationAction, preferences _: inout WebPage.NavigationPreferences) async -> WKNavigationActionPolicy {
-        guard let url = action.request.url else { return .cancel }
-        if url.scheme == CanvasDocumentPage.scheme {
-            return .allow
-        }
-        links.follow(action)
-        return .cancel
     }
 }

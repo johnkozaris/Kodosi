@@ -1,18 +1,9 @@
 import KodosiBridge
 import SwiftUI
-import UniformTypeIdentifiers
-#if os(macOS)
-    import AppKit
-#endif
 
-#if os(iOS)
-    private let closeKey: CGFloat = 22
-#else
-    private let closeKey: CGFloat = 16
-#endif
 private let control = CanvasBar.key
 
-public struct CanvasBrowserView: View {
+struct CanvasBrowserView: View {
     @Environment(\.theme) private var theme
     @Environment(\.horizontalSizeClass) private var width
     @AppStorage(BrowserHistory.storageKey) private var history = BrowserHistory()
@@ -31,21 +22,10 @@ public struct CanvasBrowserView: View {
     @State private var choice = 0
     @State private var signInHelp = false
     @State private var tries = 0
-    #if os(macOS)
-        @State private var pointedTab: String?
-    #endif
     /// Grows when a field above the page gives the keyboard to it.
     @State private var keyRequest = 0
     @FocusState private var editing: Bool
     @FocusState private var answering: Bool
-
-    public init(browser: CanvasBrowser, feed: BrowserFeed, session: RuntimeSession, typing: Bool = false, ask: CanvasAsk? = nil) {
-        self.browser = browser
-        self.feed = feed
-        self.session = session
-        self.typing = typing
-        self.ask = ask
-    }
 
     private var profile: BrowserHistory.Profile {
         feed.historyProfile(for: session, browser: browser)
@@ -56,15 +36,11 @@ public struct CanvasBrowserView: View {
     }
 
     private var blank: Bool {
-        guard let tab = activeTab else { return false }
-        return tab.address.isEmpty || tab.address == Self.blankPage
+        activeTab?.isBlank == true
     }
 
-    private static let blankPage = "about:blank"
-
     private var address: String {
-        let page = activeTab?.address
-        return draft ?? submitted ?? (page == Self.blankPage ? "" : page ?? "")
+        draft ?? submitted ?? (blank ? "" : activeTab?.address ?? "")
     }
 
     private struct Wake: Equatable {
@@ -72,12 +48,12 @@ public struct CanvasBrowserView: View {
         let onScreen: Bool
     }
 
-    public var body: some View {
+    var body: some View {
         let showing = feed.showing
         let pictured = showing == .live || showing == .resting
         VStack(spacing: 0) {
             HStack(spacing: 4) {
-                tabStrip
+                BrowserTabs(feed: feed, tabs: tabs, named: nameNewTab)
                 #if os(iOS)
                     if width == .compact, browser.ownSignIns {
                         SharedBrowserKey(height: control - 6)
@@ -261,100 +237,6 @@ public struct CanvasBrowserView: View {
         feed.window.tabs.isEmpty ? browser.windowTabs : feed.window.tabs
     }
 
-    private var tabStrip: some View {
-        let tabs = tabs
-        let active = activeTab?.id
-        return CanvasTabs(chosen: active, height: control) { reveal in
-            HStack(spacing: 2) {
-                ForEach(tabs) { tab in
-                    Group {
-                        if reveal != nil, width == .compact {
-                            tabKey(tab).containerRelativeFrame(.horizontal) { available, _ in min(available, 200) }
-                        } else {
-                            tabKey(tab)
-                        }
-                    }
-                    .id(tab.id)
-                    .transition(.scale(scale: 0.9).combined(with: .opacity))
-                }
-            }
-            .padding(.vertical, 1)
-            .animation(theme.motion.snappy, value: tabs.map(\.id))
-            .animation(theme.motion.snappy, value: active)
-        } after: {
-            IconButton(title: "New tab", bundle: .module, symbol: .add, identifier: "canvas.browser.newTab", size: control) {
-                feed.send(.newTab)
-                nameNewTab()
-            }
-        }
-        .padding(.horizontal, 6).padding(.top, 4)
-    }
-
-    private func tabKey(_ tab: BrowserWindow.Tab) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Radius.xs, style: .continuous)
-        let title = Self.title(of: tab)
-        return Button { feed.send(.tab(tab.id)) } label: {
-            HStack(spacing: 6) {
-                tabMark(tab).foregroundStyle(tab.active ? theme.colors.accentStrong : theme.colors.inkFaint)
-                Text(title).lineLimit(1).truncationMode(.tail)
-            }
-            .appTextStyle(.footnote).fontWeight(.medium)
-            .foregroundStyle(tab.active ? theme.colors.ink : theme.colors.inkMuted)
-            .padding(.leading, 8).padding(.trailing, closeKey + 10)
-            .frame(height: control - 2).frame(minWidth: 80, maxWidth: 200, alignment: .leading)
-            .background {
-                if tab.active {
-                    RaisedBackground(shape: shape, fill: theme.colors.raised, elevation: .resting)
-                        .matchedGeometryEffect(id: "tab", in: thumb)
-                }
-            }
-            .contentShape(shape)
-        }
-        .buttonStyle(.plain)
-        .help(tab.address)
-        .accessibilityLabel(Text(title))
-        .accessibilityAddTraits(tab.active ? .isSelected : [])
-        .accessibilityIdentifier("canvas.browser.tab.\(AccessibilityIdentifier.token(tab.id))")
-        .overlay(alignment: .trailing) {
-            RemoveKey(size: closeKey, title: String(localized: "Close tab", bundle: .module),
-                      identifier: "canvas.browser.close.\(AccessibilityIdentifier.token(tab.id))") { feed.send(.closeTab(tab.id)) }
-                .padding(.trailing, 5)
-            #if os(macOS)
-                .opacity(tab.active || pointedTab == tab.id ? 1 : 0)
-            #endif
-        }
-        #if os(macOS)
-        .points($pointedTab.animation(theme.motion.hover), at: tab.id)
-        #endif
-    }
-
-    /// What stands before a tab's name: the spinner while it loads, or the site's icon. A site without one gets
-    /// the globe on the iPhone and nothing on the Mac.
-    @ContentBuilder
-    private func tabMark(_ tab: BrowserWindow.Tab) -> some View {
-        if tab.loading, onScreen {
-            Spinner(size: 10).frame(width: 14)
-        } else if let icon = feed.icons[tab.id] {
-            Image(decorative: icon, scale: 2).resizable().interpolation(.high)
-                .frame(width: 14, height: 14)
-                .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
-        } else {
-            #if os(iOS)
-                Image(icon: .web).font(scaled: 10, weight: .semibold).frame(width: 14)
-            #endif
-        }
-    }
-
-    private static func title(of tab: BrowserWindow.Tab) -> String {
-        if tab.address.isEmpty || tab.address == blankPage {
-            return String(localized: "New tab", bundle: .module)
-        }
-        if !tab.title.isEmpty, tab.title != tab.address {
-            return tab.title
-        }
-        return URL(string: tab.address)?.host() ?? tab.address
-    }
-
     private var bar: some View {
         let awake = browser.state == .awake
         return HStack(spacing: 2) {
@@ -442,7 +324,7 @@ public struct CanvasBrowserView: View {
         .padding(.horizontal, 10).frame(height: control - 2).frame(maxWidth: 620).wellCapsule()
         .overlay(alignment: .topLeading) {
             if !suggestions.isEmpty {
-                suggestionList(suggestions)
+                BrowserSuggestions(suggestions: suggestions, choice: $choice, open: open)
                     .offset(y: control + 2)
                     .transition(.opacity)
             }
@@ -456,110 +338,13 @@ public struct CanvasBrowserView: View {
         activeTab?.address.hasPrefix("https://") == true
     }
 
-    private enum Suggestion: Identifiable, Equatable {
-        case words(String)
-        case page(BrowserHistory.Page)
-
-        var id: String {
-            switch self {
-            case let .words(words): "words:\(words)"
-            case let .page(page): page.address
-            }
-        }
-    }
-
-    private var suggestions: [Suggestion] {
+    private var suggestions: [BrowserSuggestion] {
         let typed = address.trimmingCharacters(in: .whitespaces)
         guard editing, !typed.isEmpty, typed != activeTab?.address else { return [] }
-        return [.words(typed)] + history.matches(typed, in: profile).filter { $0.address != typed }.map(Suggestion.page)
+        return [.words(typed)] + history.matches(typed, in: profile).filter { $0.address != typed }.map(BrowserSuggestion.page)
     }
 
-    private func suggestionList(_ suggestions: [Suggestion]) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
-        return VStack(alignment: .leading, spacing: 1) {
-            ForEach(suggestions.enumerated(), id: \.element.id) { index, suggestion in
-                Button { open(suggestion) } label: {
-                    suggestionRow(suggestion).background {
-                        if index == choice {
-                            RoundedRectangle(cornerRadius: Radius.sm, style: .continuous)
-                                .fill(theme.colors.ink.opacity(0.08))
-                                .matchedGeometryEffect(id: "suggestion", in: thumb)
-                        }
-                    }
-                }
-                .buttonStyle(.plain)
-                .onHover { inside in
-                    if inside {
-                        choice = index
-                    }
-                }
-                .accessibilityAddTraits(index == choice ? .isSelected : [])
-                .accessibilityIdentifier("canvas.browser.suggestion.\(index)")
-            }
-        }
-        .padding(4)
-        .fixedSize(horizontal: false, vertical: true)
-        .background { RaisedBackground(shape: shape, fill: theme.colors.raised, elevation: .lifted) }
-        .animation(theme.motion.snappy, value: choice)
-    }
-
-    private func suggestionRow(_ suggestion: Suggestion) -> some View {
-        HStack(spacing: 8) {
-            switch suggestion {
-            case let .words(words):
-                let searches = Self.searches(words)
-                Image(icon: searches ? .search : .web).font(scaled: 10.5, weight: .semibold)
-                    .foregroundStyle(theme.colors.inkFaint).frame(width: 14)
-                Text(words).foregroundStyle(theme.colors.ink).lineLimit(1).truncationMode(.middle)
-                if searches {
-                    Text("Search with Google", bundle: .module).foregroundStyle(theme.colors.inkFaint).lineLimit(1)
-                        .layoutPriority(-1)
-                }
-            case let .page(page):
-                let bare = BrowserHistory.bare(page.address)
-                Image(icon: .history).font(scaled: 10.5, weight: .semibold)
-                    .foregroundStyle(theme.colors.inkFaint).frame(width: 14)
-                Text(page.title.isEmpty ? bare : page.title).foregroundStyle(theme.colors.ink).lineLimit(1)
-                Text(bare).foregroundStyle(theme.colors.inkFaint).lineLimit(1).truncationMode(.middle).layoutPriority(-1)
-            }
-            Spacer(minLength: 0)
-        }
-        .appTextStyle(.footnote)
-        .padding(.horizontal, 8).frame(height: control)
-        .contentShape(Rectangle())
-    }
-
-    private static func searches(_ words: String) -> Bool {
-        if words.contains("://") || words.hasPrefix("about:") || words.hasPrefix("data:") {
-            return false
-        }
-        let host = words.prefix { !"/?#".contains($0) }
-        if words.contains(where: \.isWhitespace) || host.isEmpty || host.contains("@") {
-            return true
-        }
-        if host.hasPrefix("[") {
-            return false
-        }
-        var name = host
-        var port = false
-        if let colon = host.lastIndex(of: ":") {
-            let digits = host[host.index(after: colon)...]
-            guard digits.allSatisfy(\.isASCIIDigit) else { return true }
-            name = host[..<colon]
-            port = !digits.isEmpty
-        }
-        let labels = name.lowercased().split(separator: ".", omittingEmptySubsequences: false)
-        let last = labels.last ?? ""
-        let address = labels.count == 4 && labels.allSatisfy { label in
-            (1 ... 3).contains(label.count) && label.allSatisfy(\.isASCIIDigit) && (label.count == 1 || label.first != "0")
-                && (Int(label) ?? 256) <= 255
-        }
-        let local = last == "localhost" || last == "local" || address || (labels.count == 1 && port)
-        let domain = labels.count > 1 && last.utf8.count >= 2 && last.allSatisfy(\.isLetter)
-        return !local && !domain
-    }
-
-    private func move(_ step: Int, in suggestions: [Suggestion]) -> KeyPress.Result {
+    private func move(_ step: Int, in suggestions: [BrowserSuggestion]) -> KeyPress.Result {
         guard !suggestions.isEmpty else { return .ignored }
         choice = (choice + step + suggestions.count) % suggestions.count
         return .handled
@@ -571,7 +356,7 @@ public struct CanvasBrowserView: View {
         editing = true
     }
 
-    private func open(_ suggestion: Suggestion?) {
+    private func open(_ suggestion: BrowserSuggestion?) {
         let target = switch suggestion {
         case let .page(page): page.address
         case let .words(words): words
@@ -583,88 +368,5 @@ public struct CanvasBrowserView: View {
         submitted = target
         draft = nil
         feed.send(.open(target))
-    }
-}
-
-private struct DownloadNotice: View {
-    @Environment(\.theme) private var theme
-    let download: BrowserWindow.Download
-    let session: RuntimeSession
-    let dismiss: () -> Void
-
-    var body: some View {
-        let message = if !download.done {
-            String(localized: "Downloading \(download.fileName)", bundle: .module)
-        } else if let host = session.otherComputer {
-            String(localized: "Downloaded \(download.fileName) on \(host)", bundle: .module)
-        } else {
-            String(localized: "Downloaded \(download.fileName)", bundle: .module)
-        }
-        HStack(alignment: download.done ? .firstTextBaseline : .center, spacing: 9) {
-            if download.done {
-                Image(icon: .check).font(scaled: 10, weight: .bold).foregroundStyle(theme.colors.ready)
-            } else {
-                Spinner(size: 12)
-            }
-            VStack(alignment: .leading, spacing: 5) {
-                Text(message).foregroundStyle(theme.colors.ink).lineLimit(1).truncationMode(.middle)
-                #if os(macOS)
-                    if let file = download.localFile(in: session) {
-                        Button {
-                            NSWorkspace.shared.activateFileViewerSelecting([file])
-                            dismiss()
-                        } label: {
-                            Text("Show in Finder", bundle: .module).foregroundStyle(theme.colors.accentStrong)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("canvas.browser.reveal")
-                    }
-                #endif
-            }
-            RemoveKey(size: closeKey, title: String(localized: "Dismiss", bundle: .module),
-                      identifier: "canvas.browser.dismissDownload", action: dismiss)
-        }
-        .appTextStyle(.footnote)
-        .padding(.horizontal, 12).padding(.vertical, 9)
-        .raised(Radius.lg, fill: theme.colors.lifted, elevation: .floating)
-        .accessibilityIdentifier("canvas.browser.download")
-        .onChange(of: download, initial: true) { _, _ in
-            AccessibilityNotification.Announcement(message).post()
-        }
-    }
-}
-
-private struct GettingBrowser: View {
-    @Environment(\.theme) private var theme
-    let percent: Int
-
-    var body: some View {
-        VStack(spacing: 10) {
-            Spinner(size: 18)
-            Text("Getting the browser, \(percent)%", bundle: .module)
-                .appTextStyle(.footnote).monospacedDigit().foregroundStyle(theme.colors.inkMuted)
-        }
-    }
-}
-
-private extension Character {
-    var isASCIIDigit: Bool {
-        isASCII && isWholeNumber
-    }
-}
-
-private struct BrowserFilePicker: View {
-    let feed: BrowserFeed
-    let chooser: BrowserWindow.Chooser
-    @State private var picking = false
-
-    var body: some View {
-        Color.clear
-            .onAppear { picking = true }
-            .fileImporter(isPresented: $picking, allowedContentTypes: [.item], allowsMultipleSelection: chooser.several) { result in
-                Task { await feed.give((try? result.get()) ?? [], to: chooser) }
-            } onCancellation: {
-                Task { await feed.give([], to: chooser) }
-            }
     }
 }
