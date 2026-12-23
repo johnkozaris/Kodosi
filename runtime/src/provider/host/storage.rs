@@ -1,7 +1,7 @@
 //! Where the providers keep their conversations, and which one belongs to which folder.
 
 use std::{
-    fs::File,
+    fs::{DirEntry, File},
     io::{self, Read as _, Seek as _, SeekFrom},
     path::{Component, Path, PathBuf},
     time::SystemTime,
@@ -111,6 +111,12 @@ pub(super) fn transcript_root(root: &Path, provider: Provider) -> PathBuf {
         Provider::Claude => "projects",
         Provider::Copilot => "session-state",
     })
+}
+
+/// What a folder holds, as far as Kodosi looks.
+pub(super) fn listed(folder: &Path) -> impl Iterator<Item = DirEntry> + use<> {
+    let entries = std::fs::read_dir(folder).into_iter().flatten();
+    entries.take(MAX_DIRECTORY_ENTRIES).flatten()
 }
 
 pub(super) fn open_directory(root: &Path, name: &str) -> Result<File, String> {
