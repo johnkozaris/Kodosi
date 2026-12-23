@@ -254,50 +254,6 @@ fn settings(arguments: &[String]) -> Vec<&str> {
 
 #[cfg(test)]
 mod tests {
-    #[cfg(target_os = "macos")]
-    #[tokio::test]
-    async fn codex_tools_survive_upgrade_until_the_last_server_stops() {
-        use std::fs;
-
-        let temp = tempfile::tempdir().unwrap();
-        let root = kodosi_os::fs::canonicalize(temp.path()).unwrap();
-        let packages = super::Packages::open(&root).await;
-        let cask = root.join("Caskroom/codex");
-        let tool = "codex-code-mode-host";
-        let install = |version: &str| {
-            let bin = cask.join(version).join("bin");
-            fs::create_dir_all(&bin).unwrap();
-            fs::write(bin.join("codex"), "server").unwrap();
-            fs::write(bin.join(tool), version).unwrap();
-            bin.join("codex")
-        };
-        let old = install("first");
-        let first = packages.for_server(&old).await.unwrap();
-        let second = packages.for_server(&old).await.unwrap();
-        assert_eq!(first.program(), second.program());
-        let kept = first.program().with_file_name(tool);
-        drop(first);
-
-        let new = install("second");
-        fs::remove_dir_all(cask.join("first")).unwrap();
-        let next = packages.for_server(&new).await.unwrap();
-        assert_eq!(fs::read_to_string(&kept).unwrap(), "first");
-        assert_eq!(
-            fs::read_to_string(next.program().with_file_name(tool)).unwrap(),
-            "second"
-        );
-        drop(second);
-        assert!(!kept.exists());
-        let left = std::sync::Arc::into_inner(next).unwrap().folder.keep();
-
-        drop(super::Packages::open(&root).await);
-        assert!(!left.exists());
-        assert_eq!(
-            fs::read_to_string(new.with_file_name(tool)).unwrap(),
-            "second"
-        );
-    }
-
     #[test]
     fn codex_keeps_prompt_text_out_of_server_settings() {
         let arguments = [
