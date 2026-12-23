@@ -190,8 +190,8 @@ private fun LazyListScope.people(
     row: @Composable (Person) -> Unit
 ) {
     if (people.isEmpty()) return
-    item(key = key) { SectionTitle(stringResource(title), moving()) }
-    items(people, key = { "$key-${it.userId}" }) { person -> Box(moving()) { row(person) } }
+    item(key = key) { SectionTitle(stringResource(title), Modifier.moving(this)) }
+    items(people, key = { "$key-${it.userId}" }) { person -> Box(Modifier.moving(this)) { row(person) } }
 }
 
 private fun SessionsState.sharedBy(person: String) = sessions.filter { it.ownerUserId == person && !it.hidden }

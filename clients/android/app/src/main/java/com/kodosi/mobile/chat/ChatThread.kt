@@ -166,7 +166,7 @@ internal fun ChatThread(
                 ) { index, row ->
                     val hit = find.hit(index)
                     val found = hit?.targetId == row.id
-                    Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp).matchMark(found).then(moving())) {
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp).matchMark(found).moving(this)) {
                         CompositionLocalProvider(LocalFindPassage provides find.passage(found)) {
                             ThreadRow(row, doing, agent, terminals, row.id == latestAnswerId, hit, openFile) {
                                 following.on = false

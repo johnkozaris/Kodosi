@@ -129,7 +129,7 @@ fun SessionsScreen(
                         null
                     },
                     { wake(group.place.id) },
-                    moving()
+                    Modifier.moving(this)
                 )
             }
             val hosts = group.sessions.groupBy { it.hostDeviceId }
@@ -140,7 +140,7 @@ fun SessionsScreen(
                             terminals.first().hostName.orEmpty(),
                             style = KodosiType.footnote,
                             color = colors.inkMuted,
-                            modifier = moving().padding(top = 12.dp)
+                            modifier = Modifier.moving(this).padding(top = 12.dp)
                         )
                     }
                 }
@@ -150,7 +150,7 @@ fun SessionsScreen(
                         item(key = "folder-$key") {
                             SpacedRow(
                                 8.dp,
-                                moving().fillMaxWidth().heightIn(min = 48.dp)
+                                Modifier.moving(this).fillMaxWidth().heightIn(min = 48.dp)
                                     .combinedClickable(
                                         onClick = { folded = if (key in folded) folded - key else folded + key },
                                         onLongClick = if (own && host in onlineHosts) {
@@ -174,7 +174,7 @@ fun SessionsScreen(
                                 summaryFirst = summaryFirst,
                                 showsFolder = false,
                                 onClick = { open(session.id) },
-                                modifier = moving().padding(vertical = 5.dp),
+                                modifier = Modifier.moving(this).padding(vertical = 5.dp),
                                 markUnread = { store.markUnread(session.id, it) }
                             )
                         }
