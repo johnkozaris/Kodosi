@@ -71,6 +71,8 @@ struct SheetRow<Leading: View, Trailing: View>: View {
     var subtitle: String?
     var monoSubtitle = false
     var titleColor: Color?
+    /// A long value makes room for the title.
+    var keepsTitle = false
     @ContentBuilder let leading: () -> Leading
     @ContentBuilder let trailing: () -> Trailing
 
@@ -83,6 +85,7 @@ struct SheetRow<Leading: View, Trailing: View>: View {
             layout {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).appTextStyle(.body).foregroundStyle(titleColor ?? theme.colors.ink)
+                        .fixedSize(horizontal: keepsTitle && !typeSize.isAccessibilitySize, vertical: false)
                     if let subtitle {
                         Text(subtitle).appTextStyle(monoSubtitle ? .monoCaption : .footnote).foregroundStyle(theme.colors.inkMuted)
                             .lineLimit(typeSize.isAccessibilitySize ? nil : 2).truncationMode(.middle)
@@ -153,11 +156,11 @@ struct ChoiceRow<Value: Hashable, Leading: View, Accessory: View>: View {
     }
 
     private func row(chooses: Bool) -> some View {
-        SheetRow(title: title, subtitle: subtitle, leading: leading) {
+        SheetRow(title: title, subtitle: subtitle, keepsTitle: true, leading: leading) {
             HStack(spacing: 7) {
                 accessory()
                 Text(verbatim: value).appTextStyle(.body).foregroundStyle(theme.colors.inkMuted)
-                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1).shimmer(loading)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1).truncationMode(.middle).shimmer(loading)
                 if chooses {
                     Image(icon: .chevrons).font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(theme.colors.inkFaint)
