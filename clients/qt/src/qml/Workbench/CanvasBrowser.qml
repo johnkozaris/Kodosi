@@ -25,8 +25,9 @@ Item {
     // A click while the picture was late did nothing. What is typed after it was meant for another field.
     property bool missedClick: false
     readonly property bool canNavigate: browserState === "awake" && !offline && pictured
-    readonly property bool blank: !!activeTab && activeTab.loading !== true
-        && (activeTab.address.length === 0 || activeTab.address === "about:blank")
+    readonly property bool blank: !!activeTab && shownAddress.length === 0
+    /// The tab has nothing to show yet.
+    readonly property bool bare: blank && activeTab.loading !== true
     readonly property bool wakes: visible && browserState === "asleep" && failure.length === 0 && !offline && KodosiTheme.shown
     readonly property var parts: video.window
     readonly property var tabs: (parts.tabs || []).length > 0 ? parts.tabs
@@ -66,9 +67,8 @@ Item {
         waitingAddress = "";
     }
     onActiveTabIdChanged: {
-        const blankTab = activeTab && (!activeTab.address || activeTab.address === "about:blank");
         // The words were meant for the other tab, and never for its page.
-        if (address && address.activeFocus && !(openingTab && blankTab))
+        if (address?.activeFocus && !(openingTab && blank))
             address.focus = false;
         openingTab = false;
     }
@@ -340,7 +340,7 @@ Item {
                 offline: root.offline
                 active: root.visible && !root.browser.problem && KodosiTheme.shown
                 rest: root.live ? 0 : 1
-                opacity: root.pictured && !root.blank ? 1 : 0
+                opacity: root.pictured && !root.bare ? 1 : 0
                 visible: opacity > 0
 
                 Behavior on rest { NumberAnimation { duration: KodosiTheme.motionFade } }
@@ -349,7 +349,7 @@ Item {
             KIcon {
                 anchors.centerIn: parent
                 size: 34
-                visible: root.pictured && root.blank && root.browserState === "awake"
+                visible: root.pictured && root.bare && root.browserState === "awake"
                 name: "browser-a"
                 color: KodosiTheme.alpha(KodosiTheme.darkLook.inkFaint, 0.6)
             }
@@ -405,7 +405,7 @@ Item {
                 anchors.fill: parent
                 browser: root.browser
                 feed: video
-                address: root.activeTab ? root.activeTab.address || "" : ""
+                address: root.shownAddress
                 pictured: root.pictured
             }
             Timer {
