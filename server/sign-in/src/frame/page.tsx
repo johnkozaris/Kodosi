@@ -1,11 +1,12 @@
 import type { ComponentProps, ReactNode } from "react";
 
 import { cn } from "../parts/cn";
-import { carried } from "./carry";
+import { useBanner } from "./banner";
+import { carry } from "./carry";
 
 export function Page({
   wide,
-  banner,
+  banner = false,
   foot,
   children,
   ...events
@@ -15,13 +16,14 @@ export function Page({
   foot: ReactNode;
   children: ReactNode;
 } & Pick<ComponentProps<"div">, "onInput" | "onSubmit" | "onSubmitCapture">) {
+  useBanner(banner);
   return (
     <div className="flex min-h-dvh flex-col" {...events}>
       <main
         className={cn(
           "mx-auto flex w-full flex-col items-center px-4 pt-(--stage-top) pb-10",
           wide ? "max-w-[520px]" : "max-w-[432px]",
-          !carried() && "rise",
+          !carry && "rise",
         )}
       >
         <div

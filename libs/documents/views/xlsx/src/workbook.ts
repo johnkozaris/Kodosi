@@ -9,7 +9,7 @@ import {
   LocaleType,
 } from "@univerjs/presets";
 import { cellOf, cellValue } from "./cells";
-import type { CellChange, Frozen, Merge, Snapshot } from "./change";
+import type { CellChange, Frozen, Line, Merge, Snapshot } from "./change";
 import { toUniver } from "./look";
 
 export interface CellReader {
@@ -74,7 +74,7 @@ function lineData(
   return data;
 }
 
-export function lineRange(kind: "rows" | "columns", line: number): IRange {
+export function lineRange(kind: Line, line: number): IRange {
   return kind === "rows"
     ? { startRow: line, endRow: line, startColumn: 0, endColumn: 0 }
     : { startRow: 0, endRow: 0, startColumn: line, endColumn: line };
@@ -174,7 +174,7 @@ export function cellsOf(
 
 export function perLine<V>(
   ranges: readonly IRange[],
-  kind: "rows" | "columns",
+  kind: Line,
   value: (line: number) => V | undefined,
 ): Record<string, V> {
   const [start, end] =

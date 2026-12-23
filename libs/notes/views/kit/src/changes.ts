@@ -1,32 +1,13 @@
 import type { Body, Changes, FileMeta, Ink, InkChange, Stroke } from "@notes/contract";
 import { sameSketch } from "./ink";
 
-type Splice = NonNullable<Changes["text"]>;
-export interface TextStep {
-  before: string;
-  splice: Splice;
-}
-
-export function compose(first: Splice | undefined, next: Splice, text: string): Splice {
-  if (!first) return next;
-  const at = Math.min(first.at, next.at);
-  const end = Math.max(
-    first.at + first.remove,
-    next.at + next.remove - first.insert.length + first.remove,
-  );
-  const until = Math.max(
-    next.at + next.insert.length,
-    first.at + first.insert.length - next.remove + next.insert.length,
-  );
-  return { at, remove: end - at, insert: text.slice(at, until) };
-}
-
-function betweenPair(text: string, at: number): boolean {
+/** Whether a place is in the middle of a letter that takes two units. */
+export function betweenPair(text: string, at: number): boolean {
   const code = text.charCodeAt(at);
   return code >= 0xdc00 && code <= 0xdfff;
 }
 
-export function splice(before: string, after: string): Changes["text"] {
+function splice(before: string, after: string): Changes["text"] {
   if (before === after) return undefined;
   const end = Math.min(before.length, after.length);
   let at = 0;
@@ -132,11 +113,8 @@ function entries<T, D>(
   return entries.length ? Object.fromEntries(entries) : undefined;
 }
 
-export function changes(
-  before: Body,
-  after: Body,
-  text = splice(before.text, after.text),
-): Changes {
+export function changes(before: Body, after: Body): Changes {
+  const text = splice(before.text, after.text);
   const ink = entries(before.ink, after.ink, drawing);
   const files = entries(before.files, after.files, (old, next) =>
     old && sameFile(old, next) ? undefined : next,

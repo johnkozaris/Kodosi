@@ -1,4 +1,7 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
 use serde_json::{Map, json};
@@ -19,7 +22,19 @@ pub enum Value {
     Error { error: String },
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+/// What the file says of a cell beyond what the editor shows. It goes where the cell goes, until
+/// someone writes something else in it.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Kept {
+    /// More attributes of the cell, such as the one for a picture in it.
+    pub(crate) attributes: String,
+    /// Words that do not all look the same, as the file has them.
+    pub(crate) words: Option<String>,
+    /// The attributes of an array formula, and how many rows and columns follow its own.
+    pub(crate) array: Option<(String, u32, u32)>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Cell {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<Value>,
@@ -30,20 +45,22 @@ pub struct Cell {
     pub formula: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub style: Option<u32>,
+    #[serde(skip)]
+    pub(crate) kept: Option<Arc<Kept>>,
+}
+
+/// Cells are the same when they show the same.
+impl PartialEq for Cell {
+    fn eq(&self, other: &Self) -> bool {
+        (&self.value, self.iso_date, &self.formula, self.style)
+            == (&other.value, other.iso_date, &other.formula, other.style)
+    }
 }
 
 impl Cell {
     pub(crate) fn is_empty(&self) -> bool {
         self.value.is_none() && self.formula.is_none() && self.style.is_none()
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Anchor {
-    pub(crate) tag: &'static str,
-    pub(crate) attribute: &'static str,
-    pub(crate) ranges: String,
-    pub(crate) link: Option<Link>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -68,8 +85,8 @@ pub(crate) struct Sheet {
     pub(crate) row_looks: BTreeMap<u32, String>,
     pub(crate) column_looks: BTreeMap<u32, String>,
     pub(crate) column_styles: BTreeMap<u32, u32>,
-    pub(crate) anchors: Vec<Anchor>,
-    pub(crate) moved: bool,
+    /// The cells of each link, as the file writes them.
+    pub(crate) links: Vec<(String, Link)>,
     pub(crate) chart: bool,
 }
 
@@ -95,7 +112,7 @@ impl Frozen {
         self.rows > 0 || self.columns > 0
     }
 
-    pub(crate) fn moved(self, shift: Shift, rows: bool) -> Self {
+    pub(crate) fn moved(self, shift: Shift) -> Self {
         let split = |first: u32, count: u32| -> (u32, u32) {
             let end = first + count;
             if count == 0 || shift.at >= end {
@@ -110,7 +127,7 @@ impl Frozen {
             let count = count.saturating_sub(gone).max(1);
             (end - count, count)
         };
-        if rows {
+        if shift.rows {
             let (top, rows) = split(self.top, self.rows);
             Self { top, rows, ..self }
         } else {
@@ -206,6 +223,8 @@ pub struct CellChange {
     pub style: Option<Option<u32>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub look: Option<Look>,
+    #[serde(skip)]
+    pub(crate) kept: Option<Arc<Kept>>,
 }
 
 fn line_keys<'de, D: Deserializer<'de>, V: Deserialize<'de>>(
@@ -327,6 +346,51 @@ pub enum Change {
     },
 }
 
+impl Change {
+    /// The lines that come or go, and on which sheet.
+    pub(crate) fn shift(&self) -> Option<(&str, Shift)> {
+        let (sheet, rows, at, count) = match self {
+            Self::Rows { sheet, at, count } => (sheet, true, *at, *count),
+            Self::Columns { sheet, at, count } => (sheet, false, *at, *count),
+            _ => return None,
+        };
+        Some((sheet, Shift { rows, at, count }))
+    }
+
+    pub(crate) fn moves_lines(&self, sheet: &str) -> bool {
+        match self {
+            Self::Group { changes } => changes.iter().any(|change| change.moves_lines(sheet)),
+            _ => self.shift().is_some_and(|(moved, _)| moved == sheet),
+        }
+    }
+
+    pub(crate) fn is_tab_edit(&self) -> bool {
+        matches!(
+            self,
+            Self::AddSheet { .. } | Self::RenameSheet { .. } | Self::RemoveSheet { .. }
+        )
+    }
+
+    pub(crate) fn sheet(&self) -> Option<&str> {
+        match self {
+            Self::Cells { sheet, .. }
+            | Self::Clear { sheet, .. }
+            | Self::Format { sheet, .. }
+            | Self::ColumnStyle { sheet, .. }
+            | Self::Rows { sheet, .. }
+            | Self::Columns { sheet, .. }
+            | Self::RenameSheet { sheet, .. }
+            | Self::RemoveSheet { sheet }
+            | Self::Size { sheet, .. }
+            | Self::Merges { sheet, .. }
+            | Self::Hidden { sheet, .. }
+            | Self::Freeze { sheet, .. } => Some(sheet),
+            Self::AddSheet { id, .. } => Some(id),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
     tag = "kind",
@@ -426,13 +490,9 @@ impl Sheet {
             "hiddenColumns": self.hidden_columns,
             "frozen": self.frozen,
             "links": self
-                .anchors
+                .links
                 .iter()
-                .filter(|anchor| !anchor.ranges.is_empty())
-                .filter_map(|anchor| {
-                    let link = anchor.link.as_ref()?;
-                    Some(json!({ "ranges": anchor.ranges, "to": link }))
-                })
+                .map(|(ranges, link)| json!({ "ranges": ranges, "to": link }))
                 .collect::<Vec<_>>(),
         })
     }

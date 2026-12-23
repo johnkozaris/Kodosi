@@ -17,7 +17,7 @@ use std::{
 
 pub use document::Viewer;
 use document::{ClosedReason, Input, PipeId};
-pub use formats::{Formats, Opener, format};
+pub use formats::{Formats, Opener};
 use memory::Memory;
 use sha2::{Digest as _, Sha256};
 use task::Command;

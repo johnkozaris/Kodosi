@@ -1,5 +1,6 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 
+import { say } from "../login/i18n";
 import { cn } from "./cn";
 import { option, Pill } from "./pill";
 
@@ -9,26 +10,22 @@ export interface Language {
   href?: string;
 }
 
-type Choose = (tag: string) => void | Promise<unknown>;
-
+/** A language is a link, or `onChoose` changes it and refuses with an error. */
 export function Languages({
-  label,
   languages,
   current,
   onChoose,
 }: {
-  label: string;
   languages: Language[];
   current: string;
-  onChoose?: Choose | undefined;
+  onChoose?: (tag: string) => Promise<unknown>;
 }) {
   const [chosen, setChosen] = useState(current);
-  const waits = useRef(false);
   if (languages.length < 2) return null;
   const sorted = languages.toSorted((a, b) => (a.tag < b.tag ? -1 : 1));
   const many = sorted.length > 5;
   return (
-    <nav aria-label={label} className="max-w-full">
+    <nav aria-label={say("kdsLanguage")} className="max-w-full">
       <Pill>
         {sorted.map(({ tag, label: name, href }) => {
           const on = tag === chosen;
@@ -41,16 +38,9 @@ export function Languages({
             className: cn(option(on), many && "px-2"),
           };
           const choose = () => {
-            if (on || waits.current) return;
+            if (onChoose && chosen !== current) return;
             setChosen(tag);
-            const kept = onChoose?.(tag);
-            if (!kept) return;
-            waits.current = true;
-            void kept
-              .catch(() => setChosen(current))
-              .finally(() => {
-                waits.current = false;
-              });
+            if (!on) onChoose?.(tag).catch(() => setChosen(current));
           };
           const short = (tag.split("-")[0] ?? tag).toUpperCase();
           return href ? (

@@ -1,6 +1,18 @@
 import { say } from "@notes/words";
-import { button, type IconName, icon, iconButton, label, make } from "./dom";
+import {
+  atCaret,
+  button,
+  type IconName,
+  icon,
+  iconButton,
+  isOpen,
+  label,
+  make,
+  menuKey,
+  popover,
+} from "./dom";
 import type { LineKind } from "./lines";
+import type { RailMode } from "./sidebar";
 
 export type InlineFormat = "bold" | "italic" | "strike" | "code";
 export type InsertAction =
@@ -17,6 +29,59 @@ export type InsertAction =
   | "ink"
   | "file"
   | "timestamp";
+
+/** What can come to the lines at the caret, in the order of the menu that a slash opens. */
+export const BLOCKS: Readonly<
+  Record<InsertAction, { icon: IconName; title(): string; words: string }>
+> = {
+  h1: { icon: "format", title: () => say("Heading 1"), words: "h1 heading title" },
+  h2: { icon: "format", title: () => say("Heading 2"), words: "h2 heading subtitle" },
+  h3: { icon: "format", title: () => say("Heading 3"), words: "h3 heading section" },
+  ul: { icon: "bullet", title: () => say("Bullet list"), words: "bullet list ul" },
+  ol: { icon: "numbered", title: () => say("Numbered list"), words: "numbered list ol" },
+  open: { icon: "checklist", title: () => say("Checklist"), words: "todo task check" },
+  table: { icon: "table", title: () => say("Table"), words: "table grid columns" },
+  quote: { icon: "quote", title: () => say("Quote"), words: "quote callout" },
+  code: { icon: "codeBlock", title: () => say("Code block"), words: "code snippet block" },
+  hr: { icon: "divider", title: () => say("Divider"), words: "divider rule line hr" },
+  ink: { icon: "pen", title: () => say("Sketch"), words: "draw sketch pen ink" },
+  file: { icon: "attach", title: () => say("Attach file"), words: "file image attach" },
+  timestamp: { icon: "clock", title: () => say("Date & time"), words: "date time now stamp" },
+};
+
+const FORMATS: readonly [InlineFormat, string, () => string][] = [
+  ["bold", "B", () => say("Bold")],
+  ["italic", "I", () => say("Italic")],
+  ["strike", "S", () => say("Strikethrough")],
+  ["code", "", () => say("Inline code")],
+];
+
+function letterKey(className: string, letters: string, title: string): HTMLButtonElement {
+  const key = button(className, letters);
+  label(key, title);
+  return key;
+}
+
+function blockKey(
+  className: string,
+  action: InsertAction,
+  run: (action: InsertAction) => void,
+): HTMLButtonElement {
+  const { icon, title } = BLOCKS[action];
+  const key = /^h\d$/.test(action)
+    ? letterKey(className, action.toUpperCase(), title())
+    : iconButton(className, icon, title());
+  return atCaret(key, () => run(action));
+}
+
+function inlineKeys(className: string, run: (format: InlineFormat) => void): HTMLButtonElement[] {
+  return FORMATS.map(([format, letter, title]) => {
+    const key = letter
+      ? letterKey(`${className} fmt-${format}`, letter, title())
+      : iconButton(className, "code", title());
+    return atCaret(key, () => run(format));
+  });
+}
 
 interface TopBarHooks {
   toggleSidebar(): void;
@@ -46,8 +111,13 @@ export class EditorChrome {
   readonly topBar = make("header", "topbar");
   readonly formatBar = make("div", "format-bar");
   readonly mobileDock = make("div", "mobile-dock");
-  readonly morePopover = make("div", "popover more-popover");
-  readonly infoPopover = make("div", "popover info-popover");
+  readonly morePopover = popover("notes-more", say("More"), () => this.drawMore(), "more-popover");
+  readonly infoPopover = popover(
+    "notes-info",
+    say("Note info"),
+    () => this.drawInfo(),
+    "info-popover",
+  );
 
   private readonly sidebarBtn = iconButton(
     "bar-btn desktop-only",
@@ -63,10 +133,10 @@ export class EditorChrome {
   private readonly attachBtn = iconButton("bar-btn desktop-only", "attach", say("Attach file"));
   private readonly shareBtn = button("bar-btn share-btn");
   private readonly moreBtn = iconButton("bar-btn", "more", say("More"));
-  private readonly mobileFmtBtn: HTMLButtonElement;
-  private readonly mobilePenBtn: HTMLButtonElement;
+  private readonly mobileFmtBtn = iconButton("dock-btn", "format", say("Format"));
+  private readonly mobilePenBtn = iconButton("dock-btn", "pen", say("Draw"));
 
-  private readonly formatKeys = new Map<string, HTMLButtonElement>();
+  private readonly formatKeys = new Map<InsertAction, HTMLButtonElement>();
   private readonly hooks: TopBarHooks;
   private meta: NoteMetaInfo = {
     isDay: false,
@@ -89,24 +159,9 @@ export class EditorChrome {
   ) {
     this.hooks = hooks;
 
-    this.infoPopover.id = "notes-info";
-    this.infoPopover.popover = "auto";
-    this.infoPopover.setAttribute("role", "dialog");
-    this.infoPopover.setAttribute("aria-label", say("Note info"));
     this.stampBtn.setAttribute("popovertarget", this.infoPopover.id);
-    this.infoPopover.addEventListener("beforetoggle", (e) => {
-      if (e.newState === "open") this.renderInfoPopover();
-    });
-
-    this.morePopover.id = "notes-more";
-    this.morePopover.popover = "auto";
     this.morePopover.setAttribute("role", "menu");
-    this.morePopover.setAttribute("aria-label", say("More"));
     this.moreBtn.setAttribute("popovertarget", this.morePopover.id);
-    this.morePopover.addEventListener("beforetoggle", (e) => {
-      if (e.newState === "open") this.renderMorePopover();
-    });
-
     this.shareBtn.setAttribute("popovertarget", "notes-share");
     this.shareBtn.append(icon("share"), make("span", "share-label", say("Share")));
     label(this.shareBtn, say("Share or send to agent"));
@@ -124,22 +179,12 @@ export class EditorChrome {
 
     this.mobileDock.setAttribute("role", "toolbar");
     this.mobileDock.setAttribute("aria-label", say("Formatting"));
-    const dockKey = (glyph: IconName, title: string, run: () => void) => {
-      const btn = iconButton("dock-btn", glyph, title);
-      btn.addEventListener("mousedown", (e) => e.preventDefault());
-      btn.addEventListener("click", run);
-      return btn;
-    };
-    this.mobileFmtBtn = dockKey("format", say("Format"), hooks.toggleFormatBar);
-    this.mobilePenBtn = dockKey("pen", say("Draw"), hooks.toggleDrawMode);
-    this.mobileDock.append(
-      this.mobileFmtBtn,
-      dockKey("checklist", say("Checklist"), () => onBlock("open")),
-      dockKey("bullet", say("Bullet list"), () => onBlock("ul")),
-      dockKey("table", say("Table"), () => onBlock("table")),
-      dockKey("attach", say("Attach file"), () => this.hooks.attachFile()),
-      this.mobilePenBtn,
+    atCaret(this.mobileFmtBtn, hooks.toggleFormatBar);
+    atCaret(this.mobilePenBtn, hooks.toggleDrawMode);
+    const blocks = (["open", "ul", "table", "file"] as const).map((action) =>
+      blockKey("dock-btn", action, onBlock),
     );
+    this.mobileDock.append(this.mobileFmtBtn, ...blocks, this.mobilePenBtn);
 
     this.sidebarBtn.addEventListener("click", () => this.hooks.toggleSidebar());
     this.quickNewBtn.addEventListener("click", () => this.hooks.newNote());
@@ -161,45 +206,24 @@ export class EditorChrome {
     this.formatBar.setAttribute("aria-label", say("Formatting"));
     this.formatBar.hidden = true;
 
-    const addTextKey = (id: string, text: string, title: string, run: () => void, cls = "") => {
-      const btn = button(`fmt-btn ${cls}`.trim(), text);
-      label(btn, title);
-      btn.addEventListener("mousedown", (e) => e.preventDefault());
-      btn.addEventListener("click", run);
-      this.formatKeys.set(id, btn);
-      this.formatBar.append(btn);
-    };
-
-    const addIconKey = (id: string, glyph: IconName, title: string, run: () => void) => {
-      const btn = iconButton("fmt-btn", glyph, title);
-      btn.addEventListener("mousedown", (e) => e.preventDefault());
-      btn.addEventListener("click", run);
-      this.formatKeys.set(id, btn);
-      this.formatBar.append(btn);
-    };
-
-    const sep = () => this.formatBar.append(make("span", "fmt-sep"));
-
-    addTextKey("h1", "H1", say("Heading 1"), () => onBlock("h1"));
-    addTextKey("h2", "H2", say("Heading 2"), () => onBlock("h2"));
-    addTextKey("h3", "H3", say("Heading 3"), () => onBlock("h3"));
-    sep();
-    addTextKey("bold", "B", say("Bold"), () => onInline("bold"), "fmt-bold");
-    addTextKey("italic", "I", say("Italic"), () => onInline("italic"), "fmt-italic");
-    addTextKey("strike", "S", say("Strikethrough"), () => onInline("strike"), "fmt-strike");
-    addIconKey("inlineCode", "code", say("Inline code"), () => onInline("code"));
-    sep();
-    addIconKey("ul", "bullet", say("Bullet list"), () => onBlock("ul"));
-    addIconKey("ol", "numbered", say("Numbered list"), () => onBlock("ol"));
-    addIconKey("open", "checklist", say("Checklist"), () => onBlock("open"));
-    sep();
-    addIconKey("quote", "quote", say("Quote"), () => onBlock("quote"));
-    addIconKey("table", "table", say("Table"), () => onBlock("table"));
-    addIconKey("code", "codeBlock", say("Code block"), () => onBlock("code"));
-    addIconKey("hr", "divider", say("Divider"), () => onBlock("hr"));
-    sep();
-    addIconKey("ink", "pen", say("Sketch"), () => onBlock("ink"));
-    addIconKey("file", "attach", say("Attach file"), () => onBlock("file"));
+    const blocks = (...actions: InsertAction[]) =>
+      actions.map((action) => {
+        const key = blockKey("fmt-btn", action, onBlock);
+        this.formatKeys.set(action, key);
+        return key;
+      });
+    const sep = () => make("span", "fmt-sep");
+    this.formatBar.append(
+      ...blocks("h1", "h2", "h3"),
+      sep(),
+      ...inlineKeys("fmt-btn", onInline),
+      sep(),
+      ...blocks("ul", "ol", "open"),
+      sep(),
+      ...blocks("quote", "table", "code", "hr"),
+      sep(),
+      ...blocks("ink", "file"),
+    );
   }
 
   setSidebarCollapsed(collapsed: boolean): void {
@@ -246,8 +270,8 @@ export class EditorChrome {
     if (on) this.wake();
   }
 
-  setBackTitle(title: string): void {
-    this.backLabel.textContent = title;
+  setBackTitle(mode: RailMode): void {
+    this.backLabel.textContent = mode === "calendar" ? say("Calendar") : say("Notes");
   }
 
   setActiveKind(kind: LineKind | undefined): void {
@@ -262,8 +286,8 @@ export class EditorChrome {
     this.stampBtn.textContent = meta.stamp;
     this.stampBtn.hidden = !meta.stamp;
     this.showMoreKey();
-    if (this.infoPopover.matches(":popover-open")) this.renderInfoPopover();
-    if (this.morePopover.matches(":popover-open")) this.renderMorePopover();
+    if (isOpen(this.infoPopover)) this.drawInfo();
+    if (isOpen(this.morePopover)) this.drawMore();
   }
 
   noteTyping(): void {
@@ -278,62 +302,48 @@ export class EditorChrome {
     delete this.topBar.dataset.writing;
   }
 
-  private renderInfoPopover(): void {
-    const rows: HTMLElement[] = [];
-    const addRow = (k: string, v: string) => {
-      const r = make("div", "info-row");
-      r.append(make("span", "info-key", k), make("span", "info-val", v));
-      rows.push(r);
-    };
-    if (this.meta.updated) addRow(say("Updated"), this.meta.updated);
-    if (this.meta.created) addRow(say("Created"), this.meta.created);
-    addRow(say("Words"), String(this.meta.words));
-    addRow(say("Characters"), String(this.meta.chars));
+  private drawInfo(): void {
+    const { updated, created, words, chars } = this.meta;
+    const facts: [string, string][] = [
+      [say("Updated"), updated],
+      [say("Created"), created],
+      [say("Words"), String(words)],
+      [say("Characters"), String(chars)],
+    ];
+    const rows = facts.flatMap(([name, value]) => {
+      const row = make("div", "info-row");
+      row.append(make("span", "info-key", name), make("span", "info-val", value));
+      return value ? row : [];
+    });
     this.infoPopover.replaceChildren(...rows);
   }
 
-  private renderMorePopover(): void {
-    const item = (glyph: IconName, text: string, run: () => void, cls = "") => {
-      const btn = button(`share-action ${cls}`.trim());
-      btn.setAttribute("role", "menuitem");
-      btn.append(icon(glyph), make("span", "", text));
-      btn.addEventListener("click", () => {
-        this.morePopover.hidePopover();
-        run();
-      });
-      return btn;
-    };
-
+  private drawMore(): void {
+    const { hooks, meta } = this;
     const items: HTMLElement[] = [];
-    const bottom = this.hooks.toolsAtBottom();
+    const bottom = hooks.toolsAtBottom();
     if (bottom !== undefined) {
       items.push(
-        item(
-          bottom ? "toolsTop" : "toolsBottom",
-          bottom ? say("Move tools to top") : say("Move tools to bottom"),
-          this.hooks.moveTools,
-        ),
+        bottom
+          ? menuKey("toolsTop", say("Move tools to top"), hooks.moveTools)
+          : menuKey("toolsBottom", say("Move tools to bottom"), hooks.moveTools),
       );
     }
-    if (!this.meta.isDay) {
+    if (!meta.isDay) {
       items.push(
-        item("pin", this.meta.pinned ? say("Unpin note") : say("Pin note"), () =>
-          this.hooks.togglePin(),
-        ),
-        item(
+        menuKey("pin", meta.pinned ? say("Unpin note") : say("Pin note"), hooks.togglePin),
+        menuKey(
           "prompts",
-          this.meta.isPrompt ? say("Switch to normal note") : say("Use as prompts page"),
-          () => this.hooks.togglePromptMode(),
+          meta.isPrompt ? say("Switch to normal note") : say("Use as prompts page"),
+          hooks.togglePromptMode,
         ),
-      );
-    }
-    if (!this.meta.isDay) {
-      items.push(
         make("hr", "rule"),
-        item("trash", say("Remove note"), () => this.hooks.deleteNote(), "danger"),
+        menuKey("trash", say("Remove note"), hooks.deleteNote, "danger"),
       );
     }
     this.morePopover.replaceChildren(...items);
+    for (const key of this.morePopover.querySelectorAll("button"))
+      key.setAttribute("role", "menuitem");
   }
 
   /** A calendar day has nothing of its own in the menu, so its key leaves unless the tools can move. */
@@ -350,28 +360,12 @@ export class SelectionBubble {
     this.root.setAttribute("role", "toolbar");
     this.root.setAttribute("aria-label", say("Formatting"));
 
-    const addText = (text: string, title: string, run: () => void, cls = "") => {
-      const btn = button(`bubble-btn ${cls}`.trim(), text);
-      label(btn, title);
-      btn.addEventListener("mousedown", (e) => e.preventDefault());
-      btn.addEventListener("click", run);
-      this.root.append(btn);
-    };
-
-    const addIcon = (glyph: IconName, title: string, run: () => void) => {
-      const btn = iconButton("bubble-btn", glyph, title);
-      btn.addEventListener("mousedown", (e) => e.preventDefault());
-      btn.addEventListener("click", run);
-      this.root.append(btn);
-    };
-
-    addText("B", say("Bold"), () => onInline("bold"), "fmt-bold");
-    addText("I", say("Italic"), () => onInline("italic"), "fmt-italic");
-    addText("S", say("Strikethrough"), () => onInline("strike"), "fmt-strike");
-    addIcon("code", say("Inline code"), () => onInline("code"));
-    this.root.append(make("span", "bubble-sep"));
-    addIcon("copy", say("Copy"), onCopy);
-    addIcon("send", say("Send to agent"), onSend);
+    this.root.append(
+      ...inlineKeys("bubble-btn", onInline),
+      make("span", "bubble-sep"),
+      atCaret(iconButton("bubble-btn", "copy", say("Copy")), onCopy),
+      atCaret(iconButton("bubble-btn", "send", say("Send to agent")), onSend),
+    );
   }
 
   position(rect: DOMRect | undefined, container: HTMLElement): void {
@@ -396,37 +390,9 @@ export class SelectionBubble {
   }
 }
 
-interface SlashItem {
-  readonly id: InsertAction;
-  readonly icon: IconName;
-  readonly title: () => string;
-  readonly keywords: string;
-}
-
-const SLASH_ITEMS: readonly SlashItem[] = [
-  { id: "h1", icon: "format", title: () => say("Heading 1"), keywords: "h1 heading title" },
-  { id: "h2", icon: "format", title: () => say("Heading 2"), keywords: "h2 heading subtitle" },
-  { id: "h3", icon: "format", title: () => say("Heading 3"), keywords: "h3 heading section" },
-  { id: "ul", icon: "bullet", title: () => say("Bullet list"), keywords: "bullet list ul" },
-  { id: "ol", icon: "numbered", title: () => say("Numbered list"), keywords: "numbered list ol" },
-  { id: "open", icon: "checklist", title: () => say("Checklist"), keywords: "todo task check" },
-  { id: "table", icon: "table", title: () => say("Table"), keywords: "table grid columns" },
-  { id: "quote", icon: "quote", title: () => say("Quote"), keywords: "quote callout" },
-  { id: "code", icon: "codeBlock", title: () => say("Code block"), keywords: "code snippet block" },
-  { id: "hr", icon: "divider", title: () => say("Divider"), keywords: "divider rule line hr" },
-  { id: "ink", icon: "pen", title: () => say("Sketch"), keywords: "draw sketch pen ink" },
-  { id: "file", icon: "attach", title: () => say("Attach file"), keywords: "file image attach" },
-  {
-    id: "timestamp",
-    icon: "clock",
-    title: () => say("Date & time"),
-    keywords: "date time now stamp",
-  },
-];
-
 export class SlashMenu {
   readonly root = make("div", "slash-menu");
-  private items: SlashItem[] = [];
+  private items: InsertAction[] = [];
   private index = 0;
   private readonly onPick: (action: InsertAction) => void;
 
@@ -439,9 +405,9 @@ export class SlashMenu {
 
   show(query: string, anchor: DOMRect, container: HTMLElement): void {
     const q = query.trim().toLowerCase();
-    this.items = SLASH_ITEMS.filter((item) => {
-      if (!q) return true;
-      return item.title().toLowerCase().includes(q) || item.keywords.includes(q);
+    this.items = (Object.keys(BLOCKS) as InsertAction[]).filter((action) => {
+      const { title, words } = BLOCKS[action];
+      return title().toLowerCase().includes(q) || words.includes(q);
     });
     if (!this.items.length) {
       this.hide();
@@ -469,46 +435,30 @@ export class SlashMenu {
 
   handleKey(event: KeyboardEvent): boolean {
     if (this.root.hidden || !this.items.length) return false;
-    if (event.key === "ArrowDown") {
-      event.preventDefault();
-      this.index = (this.index + 1) % this.items.length;
+    const step = { ArrowDown: 1, ArrowUp: this.items.length - 1 }[event.key];
+    if (step) {
+      this.index = (this.index + step) % this.items.length;
       this.render();
-      return true;
-    }
-    if (event.key === "ArrowUp") {
-      event.preventDefault();
-      this.index = (this.index - 1 + this.items.length) % this.items.length;
-      this.render();
-      return true;
-    }
-    if (event.key === "Enter" || event.key === "Tab") {
-      event.preventDefault();
-      const chosen = this.items[this.index];
-      this.hide();
-      if (chosen) this.onPick(chosen.id);
-      return true;
-    }
-    if (event.key === "Escape") {
-      event.preventDefault();
-      this.hide();
-      return true;
-    }
-    return false;
+    } else if (event.key === "Enter" || event.key === "Tab") this.pick(this.items[this.index]!);
+    else if (event.key === "Escape") this.hide();
+    else return false;
+    event.preventDefault();
+    return true;
+  }
+
+  private pick(action: InsertAction): void {
+    this.hide();
+    this.onPick(action);
   }
 
   private render(): void {
     this.root.replaceChildren(
-      ...this.items.map((item, at) => {
-        const row = button("slash-row");
+      ...this.items.map((action, at) => {
+        const row = atCaret(button("slash-row"), () => this.pick(action));
         row.setAttribute("role", "option");
         row.setAttribute("aria-selected", String(at === this.index));
         row.classList.toggle("active", at === this.index);
-        row.append(icon(item.icon), make("span", "", item.title()));
-        row.addEventListener("mousedown", (e) => e.preventDefault());
-        row.addEventListener("click", () => {
-          this.hide();
-          this.onPick(item.id);
-        });
+        row.append(icon(BLOCKS[action].icon), make("span", "", BLOCKS[action].title()));
         return row;
       }),
     );

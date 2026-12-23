@@ -1,0 +1,18 @@
+replaceText: Replaces text, which may span lines
+  {"op": "replaceText", "find": …, "with": …}
+  find (text, required): The exact text, found in one place unless all is set
+  with (text, required): The new text
+  all (boolean, optional): Replaces each place
+insertLines: Adds lines
+  {"op": "insertLines", "text": …}
+  text (text, required): The lines, split at line feeds
+  after (line number, optional): Goes after this line, or at the top with 0. Without it, at the end
+replaceLines: Puts new lines in place of lines
+  {"op": "replaceLines", "from": …, "text": …}
+  from (line number, required): The first line, as the read numbered it
+  to (line number, optional): The last line. Without it, only the first
+  text (text, required): The new lines, split at line feeds
+deleteLines: Removes lines
+  {"op": "deleteLines", "from": …}
+  from (line number, required): The first line, as the read numbered it
+  to (line number, optional): The last line. Without it, only the first

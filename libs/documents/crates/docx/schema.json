@@ -82,7 +82,10 @@
         "highlight": { "default": null }
       }
     },
-    { "name": "link", "attrs": { "href": {}, "relation": { "default": null } } },
+    {
+      "name": "link",
+      "attrs": { "href": {}, "relation": { "default": null }, "raw": { "default": null } }
+    },
     { "name": "insertion", "attrs": { "author": { "default": "" }, "date": { "default": "" } } },
     { "name": "deletion", "attrs": { "author": { "default": "" }, "date": { "default": "" } } }
   ]

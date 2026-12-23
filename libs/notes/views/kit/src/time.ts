@@ -1,0 +1,60 @@
+/** Does something once it was quiet for a moment, and never later than `within` after the first call. */
+export class Soon {
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private by = 0;
+  private readonly run: () => void;
+
+  constructor(run: () => void) {
+    this.run = run;
+  }
+
+  get waits(): boolean {
+    return this.timer !== undefined;
+  }
+
+  in(quiet: number, within = quiet): void {
+    const now = performance.now();
+    this.by = this.waits ? Math.min(this.by, now + within) : now + within;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(
+      () => {
+        this.timer = undefined;
+        this.run();
+      },
+      Math.min(quiet, this.by - now),
+    );
+  }
+
+  cancel(): void {
+    clearTimeout(this.timer);
+    this.timer = undefined;
+  }
+}
+
+/** Answers that somebody waits for, by name. */
+export class Waits {
+  private readonly waiting = new Map<string, Set<(answer?: boolean) => void>>();
+
+  get names(): Iterable<string> {
+    return this.waiting.keys();
+  }
+
+  /** The answer, or nothing if it does not come in that time. */
+  for(name: string, patience: number): Promise<boolean | undefined> {
+    return new Promise((resolve) => {
+      const all = this.waiting.get(name) ?? new Set();
+      const done = (answer?: boolean) => {
+        clearTimeout(timer);
+        all.delete(done);
+        if (!all.size) this.waiting.delete(name);
+        resolve(answer);
+      };
+      const timer = setTimeout(done, patience);
+      this.waiting.set(name, all.add(done));
+    });
+  }
+
+  tell(name: string, answer: boolean): void {
+    for (const done of this.waiting.get(name) ?? []) done(answer);
+  }
+}

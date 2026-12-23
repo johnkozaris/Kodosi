@@ -32,23 +32,19 @@
       href="/node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2"
     />
     <script>
+      // Takes what the last page left. Without it, the logo rolls in.
+      // FreeMarker reads this file too, so it has no template strings.
       try {
-        var given = window.kcContext;
-        var tag = given && given.locale && (given.locale.currentLanguageTag || given.locale);
-        if (tag && typeof tag === "string") document.documentElement.lang = tag;
-      } catch (e) {}
-      try {
-        var root = document.documentElement;
-        var before = JSON.parse(sessionStorage.getItem("%CARRY_KEY%") || "null");
-        var since = Date.now() - Number(sessionStorage.getItem("kodosi.arrive") || 0);
-        if (since < 900) {
-          root.classList.add("arrive");
-          root.style.setProperty("--arrived", since / 1000 + "s");
-        } else if (!(before && Date.now() - before.t < Number("%CARRY_FRESH_MS%"))) {
-          root.classList.add("arrive");
-          sessionStorage.setItem("kodosi.arrive", Date.now());
-        }
-      } catch (e) {}
+        const now = Date.now();
+        const carry = JSON.parse(sessionStorage.getItem("kodosi.carry"));
+        sessionStorage.removeItem("kodosi.carry");
+        window.kodosiCarry = carry && now - carry.t < 6000 ? carry : null;
+        const arrived = now - sessionStorage.getItem("kodosi.arrive");
+        const page = document.documentElement;
+        if (arrived < 900) page.style.setProperty("--arrived", arrived / 1000 + "s");
+        else if (!window.kodosiCarry) sessionStorage.setItem("kodosi.arrive", now);
+        page.classList.toggle("arrive", arrived < 900 || !window.kodosiCarry);
+      } catch {}
     </script>
   </head>
   <body>
@@ -57,35 +53,28 @@
     </div>
     <div id="root"></div>
     <script>
-      try {
-        var c = JSON.parse(sessionStorage.getItem("%CARRY_KEY%") || "null");
-        if (
-          c &&
-          Date.now() - c.t < Number("%CARRY_FRESH_MS%") &&
-          c.vw === innerWidth &&
-          !matchMedia("(prefers-reduced-motion: reduce)").matches
-        ) {
-          if (c.w > 0) {
-            var g = document.createElement("div");
-            g.id = "carry";
-            g.setAttribute("aria-hidden", "true");
-            g.className = "sheet-lift";
-            g.style.cssText =
-              "position:absolute;z-index:1;left:" + c.x + "px;top:" + c.y + "px;width:" + c.w +
-              "px;height:" + c.h + "px;border-radius:" + c.r + "px";
-            document.body.appendChild(g);
-          }
-          if (c.cw > 0) {
-            var k = document.createElement("div");
-            k.id = "cursor";
-            k.setAttribute("aria-hidden", "true");
-            k.style.cssText =
-              "width:" + c.cw + "px;height:" + c.ch + "px;border-radius:" +
-              Math.max(1, c.cw * 0.1) + "px;transform:translate(" + c.cx + "px," + c.cy + "px)";
-            document.body.appendChild(k);
-          }
+      // Draws the last page's card and cursor, which this page moves on from.
+      {
+        const carry = window.kodosiCarry;
+        const draw = (id, box, radius) => {
+          const node = document.createElement("div");
+          node.id = id;
+          node.setAttribute("aria-hidden", "true");
+          Object.assign(node.style, {
+            width: box.w + "px",
+            height: box.h + "px",
+            borderRadius: radius + "px",
+            transform: "translate(" + box.x + "px," + box.y + "px)",
+          });
+          document.body.append(node);
+        };
+        if (carry?.vw !== innerWidth || matchMedia("(prefers-reduced-motion: reduce)").matches)
+          window.kodosiCarry = null;
+        else {
+          if (carry.shell) draw("carry", carry.shell, carry.shell.r);
+          if (carry.cursor) draw("cursor", carry.cursor, Math.max(1, carry.cursor.w * 0.1));
         }
-      } catch (e) {}
+      }
     </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>

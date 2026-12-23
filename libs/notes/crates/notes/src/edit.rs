@@ -3,7 +3,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::{Body, FileMeta, Ink, Paper, SketchPath, Stroke, StrokeId};
+use crate::{
+    body::{Body, FileMeta},
+    ink::{Ink, Paper, SketchPath, Stroke, StrokeId},
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(untagged)]

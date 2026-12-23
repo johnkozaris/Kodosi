@@ -3,10 +3,11 @@ import { useEffect, useState } from "react";
 
 import { CodeCells } from "../../parts/code";
 import { ActionRow, Go, TextRow } from "../../parts/rows";
-import { QuietLink, quietLink } from "../../parts/text";
+import { QuietButton, QuietLink } from "../../parts/text";
 import { IconTile } from "../../parts/tile";
+import { say } from "../i18n";
+import type { Page } from "../KcContext";
 import { Stage } from "../stage";
-import type { Page } from "./props";
 
 const INBOXES = [
   { name: "Gmail", href: "https://mail.google.com/", ends: ["gmail.com", "googlemail.com"] },
@@ -30,63 +31,48 @@ function inboxOf(address: string | undefined) {
   return domain ? INBOXES.find((one) => one.ends.includes(domain)) : undefined;
 }
 
-const SENT_SHOWN_MS = 2600;
+const SENT_SHOWN = 3;
 
-function useResend(seconds: number, resent: boolean) {
-  const [elapsed, setElapsed] = useState(0);
+/** The seconds that this page is open, up to `end`, also when the computer slept meanwhile. */
+function useSeconds(end: number): number {
+  const [seconds, setSeconds] = useState(0);
+  const counts = seconds < end;
   useEffect(() => {
-    if (seconds <= 0 && !resent) return;
+    if (!counts) return;
     const start = Date.now();
     const steadyStart = performance.now();
-    const duration = Math.max(seconds * 1000, resent ? SENT_SHOWN_MS : 0);
-    let timer: number;
-    const refresh = () => {
-      window.clearTimeout(timer);
-      const passed = Math.max(performance.now() - steadyStart, Date.now() - start);
-      setElapsed(passed);
-      if (passed >= duration || document.hidden) return;
-      const tick = 1000 - (passed % 1000);
-      const next = resent && passed < SENT_SHOWN_MS ? Math.min(tick, SENT_SHOWN_MS - passed) : tick;
-      timer = window.setTimeout(refresh, Math.ceil(next));
-    };
-    refresh();
-    document.addEventListener("visibilitychange", refresh);
-    window.addEventListener("pageshow", refresh);
-    return () => {
-      window.clearTimeout(timer);
-      document.removeEventListener("visibilitychange", refresh);
-      window.removeEventListener("pageshow", refresh);
-    };
-  }, [seconds, resent]);
-  return {
-    wait: Math.max(0, seconds - Math.floor(elapsed / 1000)),
-    sent: resent && elapsed < SENT_SHOWN_MS,
-  };
+    const timer = window.setInterval(() => {
+      const passed = Math.max(Date.now() - start, performance.now() - steadyStart);
+      setSeconds(Math.round(passed / 1000));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [counts]);
+  return seconds;
 }
 
-export function Email({ kcContext, i18n }: Page<"kodosi-email.ftl">) {
-  const { url, messagesPerField, kodosiFlow, kodosiEmail, kodosiBack } = kcContext;
-  const { msgStr } = i18n;
-  const wrong = messagesPerField.existsError("email");
+export function Email({
+  url,
+  messagesPerField,
+  kodosiFlow,
+  kodosiEmail,
+  kodosiBack,
+}: Page<"kodosi-email.ftl">) {
+  const problem = messagesPerField.getFirstError("email");
   const form = "kodosi-email-form";
   return (
     <Stage
-      kcContext={kcContext}
-      i18n={i18n}
-      title={msgStr("kdsEmailTitle")}
-      lead={msgStr("kdsEmailLead")}
-      wrong={wrong}
-      problem={wrong ? messagesPerField.get("email") : undefined}
-      quiet={wrong}
+      title={say("kdsEmailTitle")}
+      lead={say("kdsEmailLead")}
+      problem={problem}
       below={
         <>
           {kodosiBack && (
-            <button type="submit" form={form} name="back" value="true" className={quietLink}>
-              {msgStr("kdsBack")}
-            </button>
+            <QuietButton type="submit" form={form} name="back" value="true">
+              {say("kdsBack")}
+            </QuietButton>
           )}
           {kodosiFlow === "sign-up" && (
-            <QuietLink href={url.loginUrl}>{msgStr("kdsHaveAccount")}</QuietLink>
+            <QuietLink href={url.loginUrl}>{say("kdsHaveAccount")}</QuietLink>
           )}
         </>
       }
@@ -96,71 +82,50 @@ export function Email({ kcContext, i18n }: Page<"kodosi-email.ftl">) {
           id="email"
           name="email"
           type="email"
-          label={msgStr("kdsEmail")}
+          label={say("kdsEmail")}
           defaultValue={kodosiEmail ?? ""}
           autoFocus
           autoComplete="email"
           required
-          aria-invalid={wrong}
-          end={<Go label={msgStr("kdsSendCode")} />}
+          invalid={!!problem}
+          end={<Go label={say("kdsSendCode")} />}
         />
       </form>
     </Stage>
   );
 }
 
-export function MailCode({ kcContext, i18n }: Page<"kodosi-code.ftl">) {
-  const { url, messagesPerField, kodosiLogin, kodosiFlow, kodosiEmail, kodosiDigits } = kcContext;
-  const { msgStr } = i18n;
+export function MailCode({
+  url,
+  messagesPerField,
+  kodosiLogin,
+  kodosiFlow,
+  kodosiEmail,
+  kodosiDigits,
+  kodosiWait,
+  kodosiResent,
+}: Page<"kodosi-code.ftl">) {
+  // Keycloakify finds the field in this call.
+  const problem = messagesPerField.getFirstError("code");
+  const form = "kodosi-code-form";
   const reset = kodosiFlow === "reset";
   const recipient = reset ? kodosiLogin : kodosiEmail;
-  const wrong = messagesPerField.existsError("code");
-  const form = "kodosi-code-form";
   const inbox = inboxOf(recipient);
-  const { wait, sent } = useResend(kcContext.kodosiWait, kcContext.kodosiResent);
-
-  const later = <span className="tabular-nums">{msgStr("kdsSendAgainIn", `${wait}`)}</span>;
-  const resend = sent ? (
-    <ActionRow
-      type="button"
-      disabled
-      tile={<IconTile tint="green" icon={<Check />} />}
-      title={<span className="pop inline-block">{msgStr("kdsSentAgain")}</span>}
-      detail={wait > 0 && later}
-    />
-  ) : wait > 0 ? (
-    <ActionRow
-      type="button"
-      disabled
-      tile={<IconTile tint="teal" icon={<Mail />} />}
-      title={msgStr("kdsSendNewCode")}
-      detail={later}
-    />
-  ) : (
-    <ActionRow
-      name="resend"
-      value="true"
-      tile={<IconTile tint="teal" icon={<Mail />} />}
-      title={msgStr("kdsSendNewCode")}
-    />
-  );
-
+  const seconds = useSeconds(Math.max(kodosiWait, kodosiResent ? SENT_SHOWN : 0));
+  const wait = Math.max(0, kodosiWait - seconds);
+  const sent = kodosiResent && seconds < SENT_SHOWN;
   return (
     <Stage
-      kcContext={kcContext}
-      i18n={i18n}
-      title={msgStr("kdsMailCodeTitle")}
-      lead={recipient && msgStr(reset ? "kdsMailCodeLeadReset" : "kdsMailCodeLead", recipient)}
-      wrong={wrong}
-      problem={wrong ? messagesPerField.get("code") : undefined}
-      quiet={wrong}
+      title={say("kdsCodeTitle")}
+      lead={recipient && say(reset ? "kdsMailCodeLeadReset" : "kdsMailCodeLead", recipient)}
+      problem={problem}
       below={
         reset ? (
-          <QuietLink href={url.loginUrl}>{msgStr("kdsBackToSignIn")}</QuietLink>
+          <QuietLink href={url.loginUrl}>{say("kdsBackToSignIn")}</QuietLink>
         ) : (
-          <button type="submit" form={form} name="other" value="true" className={quietLink}>
-            {msgStr("kdsOtherEmail")}
-          </button>
+          <QuietButton type="submit" form={form} name="other" value="true">
+            {say("kdsOtherEmail")}
+          </QuietButton>
         )
       }
     >
@@ -170,8 +135,8 @@ export function MailCode({ kcContext, i18n }: Page<"kodosi-code.ftl">) {
           name="code"
           length={kodosiDigits}
           half
-          label={msgStr("kdsMailCode")}
-          invalid={wrong}
+          label={say("kdsMailCode")}
+          invalid={!!problem}
           autoFocus
         />
         {inbox && (
@@ -180,11 +145,24 @@ export function MailCode({ kcContext, i18n }: Page<"kodosi-code.ftl">) {
             target="_blank"
             rel="noreferrer"
             tile={<IconTile tint="teal" icon={<Mail />} waits />}
-            title={msgStr("kdsOpenMail", inbox.name)}
+            title={say("kdsOpenMail", inbox.name)}
             end={<SquareArrowUpRightExit className="size-4 shrink-0 text-ink-faint" />}
           />
         )}
-        {resend}
+        <ActionRow
+          {...(sent || wait > 0
+            ? { type: "button", disabled: true }
+            : { name: "resend", value: "true" })}
+          tile={<IconTile tint={sent ? "green" : "teal"} icon={sent ? <Check /> : <Mail />} />}
+          title={
+            sent ? (
+              <span className="pop inline-block">{say("kdsSentAgain")}</span>
+            ) : (
+              say("kdsSendNewCode")
+            )
+          }
+          detail={wait > 0 && <span className="tabular-nums">{say("kdsSendAgainIn", wait)}</span>}
+        />
       </form>
     </Stage>
   );

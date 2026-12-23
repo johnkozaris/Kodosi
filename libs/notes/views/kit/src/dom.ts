@@ -118,6 +118,75 @@ export function iconButton(className: string, name: IconName, text: string): HTM
   return element;
 }
 
+/** Makes a key that leaves the caret where it is. */
+export function atCaret(key: HTMLButtonElement, run: () => void): HTMLButtonElement {
+  key.addEventListener("mousedown", (event) => event.preventDefault());
+  key.addEventListener("click", run);
+  return key;
+}
+
+/** A menu that draws itself each time it opens. */
+export function popover(id: string, name: string, draw: () => void, className = ""): HTMLElement {
+  const root = make("div", `popover ${className}`.trim());
+  root.id = id;
+  root.popover = "auto";
+  root.setAttribute("role", "dialog");
+  root.setAttribute("aria-label", name);
+  root.addEventListener("beforetoggle", (event) => {
+    if (event.newState === "open") draw();
+  });
+  return root;
+}
+
+export function isOpen(menu: HTMLElement): boolean {
+  return menu.matches(":popover-open");
+}
+
+/** One thing to do in a menu, which closes before it. */
+export function menuKey(
+  name: IconName,
+  text: string,
+  run: () => void,
+  className = "",
+): HTMLButtonElement {
+  const key = button(`share-action ${className}`.trim());
+  key.append(icon(name), make("span", "", text));
+  key.addEventListener("click", () => {
+    key.closest<HTMLElement>("[popover]")?.hidePopover();
+    run();
+  });
+  return key;
+}
+
+/** Takes the files that somebody drops on an element, and says while there are some over it. */
+export function dropZone(
+  element: HTMLElement,
+  over: (on: boolean) => void,
+  take: (files: File[]) => boolean,
+): void {
+  let depth = 0;
+  const turn = (to: number) => {
+    depth = Math.max(0, to);
+    over(depth > 0);
+  };
+  const carries = (event: DragEvent) => {
+    if (!event.dataTransfer?.types.includes("Files")) return false;
+    event.preventDefault();
+    return true;
+  };
+  element.addEventListener("dragenter", (event) => {
+    if (carries(event)) turn(depth + 1);
+  });
+  element.addEventListener("dragover", carries);
+  element.addEventListener("dragleave", () => turn(depth - 1));
+  element.addEventListener("drop", (event) => {
+    turn(0);
+    if (!take([...(event.dataTransfer?.files ?? [])])) return;
+    event.preventDefault();
+    event.stopPropagation();
+  });
+}
+
 export function pickerHeading(menu: HTMLElement): HTMLElement {
   const row = make("div", "picker-heading");
   const close = iconButton("tool", "close", say("Close"));
@@ -207,7 +276,7 @@ function watchHints(): void {
   const hide = () => {
     clearTimeout(hints.timer);
     hints.over = undefined;
-    if (box.matches(":popover-open")) box.hidePopover();
+    if (isOpen(box)) box.hidePopover();
   };
   const show = (target: HTMLElement) => {
     const text = target.dataset.hint;

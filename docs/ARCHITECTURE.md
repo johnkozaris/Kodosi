@@ -299,6 +299,10 @@ applies a batch at most once. Clients rebase edits that cross and resubmit them.
 accepts outside changes together. If the host cannot safely merge or validate a change,
 the file stays untouched and the pending work stays in the journal.
 
+Each format has a crate that reads, edits and writes it, and an editor page. Text and Office
+packages are shared. A save changes only the edited places in the file that is on the disk. What
+the editor does not understand stays there and goes along with what it belongs to.
+
 The editor loads a bundled page without network access. The page treats document text as data.
 Agents use the same host task through `kodosi doc`.
 

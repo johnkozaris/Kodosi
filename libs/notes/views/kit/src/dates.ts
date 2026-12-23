@@ -55,13 +55,8 @@ export function bucketLabel(bucket: string): string {
       return say("Previous 30 Days");
     case "older":
       return say("Earlier");
-    default: {
-      const [year, month] = bucket.split("-").map(Number);
-      if (!year || !month) return bucket;
-      return new Intl.DateTimeFormat(language(), { month: "long", year: "numeric" }).format(
-        new Date(year, month - 1, 15, 12),
-      );
-    }
+    default:
+      return monthLabel(dateOf(`${bucket}-15`));
   }
 }
 
@@ -147,10 +142,8 @@ export interface CalendarCell {
   readonly inMonth: boolean;
 }
 
-export function monthLabel(year: number, monthIndex: number): string {
-  return new Intl.DateTimeFormat(language(), { month: "long", year: "numeric" }).format(
-    new Date(year, monthIndex, 15, 12),
-  );
+export function monthLabel(month: Date): string {
+  return new Intl.DateTimeFormat(language(), { month: "long", year: "numeric" }).format(month);
 }
 
 export function weekdayLetters(): string[] {
@@ -158,19 +151,13 @@ export function weekdayLetters(): string[] {
   return Array.from({ length: 7 }, (_, i) => fmt.format(new Date(2024, 0, 1 + i, 12)));
 }
 
-export function monthGrid(year: number, monthIndex: number): CalendarCell[] {
-  const first = new Date(year, monthIndex, 1, 12);
-  const offset = (first.getDay() + 6) % 7;
-  const daysInMonth = new Date(year, monthIndex + 1, 0, 12).getDate();
-  const total = Math.ceil((offset + daysInMonth) / 7) * 7;
-  const cells: CalendarCell[] = [];
-  for (let i = 0; i < total; i += 1) {
-    const d = new Date(year, monthIndex, 1 - offset + i, 12);
-    cells.push({
-      day: dayOf(d),
-      num: d.getDate(),
-      inMonth: d.getMonth() === monthIndex,
-    });
-  }
-  return cells;
+/** The whole weeks that a month is in. */
+export function monthGrid(month: Date): CalendarCell[] {
+  const [year, index] = [month.getFullYear(), month.getMonth()];
+  const before = (new Date(year, index, 1, 12).getDay() + 6) % 7;
+  const days = new Date(year, index + 1, 0, 12).getDate();
+  return Array.from({ length: Math.ceil((before + days) / 7) * 7 }, (_, at) => {
+    const date = new Date(year, index, 1 - before + at, 12);
+    return { day: dayOf(date), num: date.getDate(), inMonth: date.getMonth() === index };
+  });
 }

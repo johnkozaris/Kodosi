@@ -104,25 +104,17 @@ impl Text {
             .iter()
             .rev()
             .map(|edit| {
-                let parts: Vec<&str> = edit.text.split('\n').collect();
-                let slice = match parts.as_slice() {
-                    [""] => Slice::empty(),
-                    [part] => Slice::new(Fragment::from_array(vec![text_node(part)?]), 0, 0),
-                    parts => Slice::new(
-                        Fragment::from_array(
-                            parts
-                                .iter()
-                                .map(|part| line_node(part))
-                                .collect::<Result<_, _>>()?,
-                        ),
-                        1,
-                        1,
-                    ),
-                };
+                let from = self.position(edit.from, &positions);
+                let to = self.position(edit.to, &positions);
+                if !edit.text.contains('\n') {
+                    return Ok(Step::replace(from, to, text_nodes(&edit.text)?));
+                }
+                let lines = edit.text.split('\n').map(line_node);
                 Ok(Step::Replace {
-                    from: self.position(edit.from, &positions),
-                    to: self.position(edit.to, &positions),
-                    slice,
+                    from,
+                    to,
+                    // The first line goes on after what is before it, and the last one before what follows.
+                    slice: Slice::new(Fragment::from_array(lines.collect::<Result<_, _>>()?), 1, 1),
                     structure: false,
                 })
             })
@@ -169,15 +161,13 @@ pub(crate) fn lines_of(text: &str) -> Vec<&str> {
         .collect()
 }
 
-fn text_node(text: &str) -> Result<Node, Failed> {
-    Node::text(schema(), text, Vec::new())
+fn text_nodes(text: &str) -> Result<Vec<Node>, Failed> {
+    if text.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(vec![Node::text(schema(), text, Vec::new())?])
 }
 
 pub(crate) fn line_node(text: &str) -> Result<Node, Failed> {
-    let content = if text.is_empty() {
-        Vec::new()
-    } else {
-        vec![text_node(text)?]
-    };
-    Node::named(schema(), "line", None, content)
+    Node::named(schema(), "line", None, text_nodes(text)?)
 }

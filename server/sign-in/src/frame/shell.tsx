@@ -1,10 +1,8 @@
 import { type ReactNode, type Ref, useImperativeHandle, useLayoutEffect, useRef } from "react";
 
 import { cn } from "../parts/cn";
-import { carriedShell, dropDrawn } from "./carry";
+import { carry } from "./carry";
 import { MOVES, play, springSoft, still } from "./motion";
-
-let carriedOn: Element | null = null;
 
 export function Shell({
   ref,
@@ -29,11 +27,8 @@ export function Shell({
 
   useLayoutEffect(() => {
     const el = node.current;
-    if (!el || !carries) return;
-    const from = carriedShell();
-    dropDrawn();
-    if (!from || (carriedOn && carriedOn !== el)) return;
-    carriedOn = el;
+    const from = carry?.shell;
+    if (!el || !from || !carries) return;
     const to = el.getBoundingClientRect();
     const radius = getComputedStyle(el).borderTopLeftRadius;
     const morph = play(
@@ -89,7 +84,7 @@ export function Shell({
       { transform: [0, -10, 8, -5, 3, 0].map((x) => `translateX(${x}px)`) },
       {
         duration: 460,
-        delay: first ? (carriedShell() ? 220 : 120) : 0,
+        delay: first ? (carry?.shell ? 220 : 120) : 0,
         easing: "ease-out",
         composite: "add",
       },
@@ -111,7 +106,7 @@ export function Shell({
       )}
     >
       <div className="h-full overflow-hidden rounded-[inherit] bg-raised">
-        <div ref={body} className={cn("shell-body", carries && carriedShell() && "resolve")}>
+        <div ref={body} className={cn("shell-body", carries && carry?.shell && "resolve")}>
           {children}
         </div>
       </div>
