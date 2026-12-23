@@ -124,12 +124,12 @@ async fn resize_checkpoint_precedes_bootstrap_barrier_at_the_same_output_cut() {
     let mut resized = false;
     loop {
         match output.recv().await.expect("ordered frame") {
-            PublishedFrame::Resize {
+            PublishedFrame::Resize(Resize {
                 rows,
                 cols,
                 cell,
                 at_sequence,
-            } => {
+            }) => {
                 assert_eq!((rows, cols), (size.grid.rows(), size.grid.cols()));
                 assert_eq!(cell, CellPixels::default());
                 assert_eq!(at_sequence, cut.next_sequence);

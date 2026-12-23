@@ -8,12 +8,23 @@ use kodosi_os::{
     fs::{read_private, write_private, write_private_new},
     secrets::{SecretStore, system_store_available},
 };
+use serde::de::DeserializeOwned;
 use zeroize::Zeroizing;
 
 use crate::{
     network::{Result, invalid},
     protocol::CredentialStore,
 };
+
+/// A small file of this device, as JSON. One that is not there yet gives nothing.
+pub(crate) fn kept<T: DeserializeOwned + Default>(file: &Path, limit: usize) -> Result<T> {
+    match fs::read(file) {
+        Ok(bytes) if bytes.len() <= limit => Ok(serde_json::from_slice(&bytes)?),
+        Ok(_) => Err(invalid(format!("{} exceeds its limit.", file.display()))),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(T::default()),
+        Err(error) => Err(error.into()),
+    }
+}
 
 const LOCATION_FILE: &str = "location";
 const IN_KEYCHAIN: &str = "keychain";

@@ -35,9 +35,9 @@ impl BackendClient {
     pub(super) async fn device_events(&self) -> Result<Vec<NetworkEvent>> {
         let credentials = self.credentials()?;
         self.settle_offer(&credentials).await;
-        let devices = if self.pinned(&credentials.user_id)? {
+        let devices = if self.pins()?.contains(&credentials.user_id) {
             match self
-                .fetch_identity_with(&credentials, &credentials.user_id)
+                .fetch_identity(&credentials, &credentials.user_id)
                 .await
             {
                 Ok(verified) => verified
@@ -104,11 +104,11 @@ impl BackendClient {
 
     async fn reapproval_credentials(&self) -> Result<Credentials> {
         let credentials = self.credentials()?;
-        if credentials.enrolled || !self.pinned(&credentials.user_id)? {
+        if credentials.enrolled || !self.pins()?.contains(&credentials.user_id) {
             return Ok(credentials);
         }
         match self
-            .fetch_identity_with(&credentials, &credentials.user_id)
+            .fetch_identity(&credentials, &credentials.user_id)
             .await
         {
             Err(Error::Invalid { .. } | Error::Trust(_) | Error::Backend { status: 404, .. }) => {
@@ -118,13 +118,8 @@ impl BackendClient {
             }
             result => result?,
         };
-        if !self
-            .inner
-            .pins
-            .lock()
-            .map_err(|_| Error::Closed)?
-            .is_revoked(&credentials.user_id, &credentials.keys.device_id)
-        {
+        let (user, device) = (&credentials.user_id, &credentials.keys.device_id);
+        if !self.pins()?.is_revoked(user, device) {
             return Ok(credentials);
         }
         credentials.account.state().link = None;
@@ -172,11 +167,7 @@ impl BackendClient {
             return self.device_events().await;
         }
         credentials.account.state().link = None;
-        self.inner
-            .pins
-            .lock()
-            .map_err(|_| Error::Closed)?
-            .forget(&credentials.user_id)?;
+        self.pins()?.forget(&credentials.user_id)?;
         self.enroll_fresh(&credentials).await?;
         self.ensure_enrolled().await?;
         if !self.credentials()?.enrolled {
@@ -206,16 +197,10 @@ impl BackendClient {
     }
 
     pub(super) async fn cancel_reset(&self, reset: &str) -> Result<()> {
+        let path = format!("api/me/identity/reset/{}", path_segment(reset)?);
         let credentials = self.credentials()?;
-        credentials
-            .person()
-            .tell(
-                Method::DELETE,
-                &format!("api/me/identity/reset/{}", path_segment(reset)?),
-                Value::Null,
-            )
-            .await?;
-        Ok(())
+        let person = credentials.person();
+        person.tell(Method::DELETE, &path, Value::Null).await
     }
 
     pub(super) async fn reconcile_device_removals(&self) -> Result<()> {
@@ -249,7 +234,8 @@ impl BackendClient {
         if let Err(error) = self.resign_friends(&credentials).await {
             tracing::warn!(%error, "the friend list keeps the signature of the removed device");
         }
-        let verified = self.fetch_identity(&credentials.user_id).await?;
+        let own = &credentials.user_id;
+        let verified = self.fetch_identity(&credentials, own).await?;
         let mut entries = verified.list.entries.clone();
         entries.retain(|entry| entry.device_id != id);
         if entries.len() == verified.list.entries.len() {
@@ -262,11 +248,11 @@ impl BackendClient {
             credentials.keys.signing_key(),
             verified.list.successor_issued_at(identity::now_ms())?,
         )?;
-        self.block_device(&credentials.user_id, id).await?;
+        self.block_device(own, id).await?;
         #[cfg(feature = "host")]
         credentials.account.review_access();
         self.send_list(&credentials, list).await?;
-        self.fetch_identity(&credentials.user_id).await?;
+        self.fetch_identity(&credentials, own).await?;
         #[cfg(feature = "host")]
         credentials.account.review_access();
         Ok(())

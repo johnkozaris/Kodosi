@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, path::PathBuf};
 
 use super::{
     BackendClient, CachedProject, Catalog, Credentials, Error, Item, Lookups, Method, NetworkEvent,
-    Payload, ProjectCache, Result, Uuid, invalid, json,
+    Payload, ProjectCache, Result, Uuid, invalid, json, kept,
 };
 
 const PINS_LIMIT: usize = 64 * 1024;
@@ -119,7 +119,7 @@ impl CachedProject {
         item: &Item,
         limit: usize,
     ) -> Result<Option<Payload>> {
-        match BackendClient::read_project_payload(self, project, item, limit) {
+        match self.payload(project, item, limit) {
             Ok(payload) => Ok(Some(payload)),
             Err(Error::ProjectKeysPending) => {
                 let state = self.states.get(&item.key_version).ok_or(Error::Stale)?;
@@ -200,12 +200,7 @@ impl BackendClient {
 
     fn projects_kept(&self, file: &str) -> Result<(PathBuf, BTreeMap<String, Uuid>)> {
         let path = self.inner.config.data_root.join(file);
-        let kept = match std::fs::read(&path) {
-            Ok(bytes) if bytes.len() <= PINS_LIMIT => serde_json::from_slice(&bytes)?,
-            Ok(_) => return Err(invalid(format!("{file} exceeds its limit."))),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => BTreeMap::new(),
-            Err(error) => return Err(error.into()),
-        };
+        let kept = kept(&path, PINS_LIMIT)?;
         Ok((path, kept))
     }
 

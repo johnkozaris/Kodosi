@@ -67,26 +67,19 @@ impl Seat {
         if !sharing.local.matches(&sharing.reported, credentials)
             || (viewer.user != credentials.user_id && !current.listed)
         {
-            return Err(refuse(
-                "access",
-                text!("This session is not shared with you."),
-            ));
+            return Err(Refuse::access(text!(
+                "This session is not shared with you."
+            )));
         }
         if before != current
             || publication.pending_revocations.try_lock().is_err()
             || publication.cancel.is_cancelled()
         {
-            return Err(refuse(
-                "busy",
-                text!("The session's computer could not check this device. Try again."),
-            ));
+            return Err(Refuse::busy(text!(
+                "The session's computer could not check this device. Try again."
+            )));
         }
-        let busy = || {
-            refuse(
-                "busy",
-                text!("Too many devices are connected to this session."),
-            )
-        };
+        let busy = || Refuse::busy(text!("Too many devices are connected to this session."));
         let mut viewers = self.viewers.lock().map_err(|_| busy())?;
         if viewers.len() >= VIEWERS || viewers.contains_key(&self.channel) {
             return Err(busy());
@@ -196,13 +189,13 @@ pub(super) async fn run(
             tokio::select! {
                 biased;
                 () = publication.refresh.notified() => review(network, publication, &network.credentials()?, &viewers).await?,
+                () = hosted.access_changed.notified() => review(network, publication, &network.credentials()?, &viewers).await?,
                 _ = trust.tick() => review(network, publication, &network.credentials()?, &viewers).await?,
                 Some(_) = tasks.join_next(), if !tasks.is_empty() => {}
                 Ok(()) = shared.status.changed() => {}
                 () = tokio::time::sleep_until(shared.due), if shared.waiting() => shared.send(&hosted),
                 event = hosted.events.recv() => match event.ok_or(Error::Closed)? {
                     HostEvent::Refused(error) => return Err(error),
-                    HostEvent::AccessChanged => review(network, publication, &network.credentials()?, &viewers).await?,
                     HostEvent::Viewer(Visitor { pipe, user, device }) => {
                         if tasks.len() < VIEWERS * 2 {
                             tasks.spawn(viewer(
@@ -543,13 +536,6 @@ async fn connect(
     ended
 }
 
-fn refuse(code: &str, message: Text) -> Refuse {
-    Refuse {
-        code: code.to_owned(),
-        message,
-    }
-}
-
 pub(super) async fn admit(
     network: &BackendClient,
     publication: &Publication,
@@ -559,18 +545,16 @@ pub(super) async fn admit(
 ) -> std::result::Result<Access, Refuse> {
     let checked = access(network, publication, credentials, user)
         .await
-        .ok_or_else(|| refuse("access", text!("This session is not shared with you.")))?;
+        .ok_or_else(|| Refuse::access(text!("This session is not shared with you.")))?;
     let project = publication.sharing.read().await.local.project_id;
     match network.device_key(credentials, project, user, device).await {
         Ok(Some(approved)) if approved == key => Ok(checked),
-        Ok(_) => Err(refuse("access", text!("This device is not approved."))),
-        Err(Error::Trust(_)) => Err(refuse(
-            "access",
-            text!("The owner of this session must trust your identity in Friends first."),
-        )),
-        Err(_) => Err(refuse(
-            "busy",
-            text!("The session's computer could not check this device. Try again."),
-        )),
+        Ok(_) => Err(Refuse::access(text!("This device is not approved."))),
+        Err(Error::Trust(_)) => Err(Refuse::access(text!(
+            "The owner of this session must trust your identity in Friends first."
+        ))),
+        Err(_) => Err(Refuse::busy(text!(
+            "The session's computer could not check this device. Try again."
+        ))),
     }
 }

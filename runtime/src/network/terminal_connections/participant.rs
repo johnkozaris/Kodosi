@@ -129,15 +129,7 @@ async fn open(
             }
             Ok((channel, public, paths, id))
         }
-        Some((Frame::Refuse(refuse), _)) => Err(match refuse.code.as_str() {
-            "busy" => Error::Busy,
-            "access" => Error::Backend {
-                status: 403,
-                message: refuse.message,
-                limit: None,
-            },
-            _ => Error::Text(refuse.message),
-        }),
+        Some((Frame::Refuse(refuse), _)) => Err(refuse.into()),
         _ => Err(Error::Closed),
     }
 }

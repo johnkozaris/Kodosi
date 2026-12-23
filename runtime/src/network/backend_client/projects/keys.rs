@@ -64,18 +64,8 @@ impl BackendClient {
                 "The project owner needs to open this project once to prepare its conversation.",
             ));
         }
-        let detail: Value = credentials
-            .device()
-            .get(&format!("api/projects/{project}"))
-            .await?;
-        let mut users = participants.to_vec();
-        if users.is_empty() {
-            for member in detail["members"]
-                .as_array()
-                .ok_or_else(|| invalid("Project members are missing."))?
-            {
-                users.push(wire::text(member, "userId")?.to_owned());
-            }
+        if !participants.iter().any(|user| user == owner) {
+            return Err(invalid("Project members are missing."));
         }
         let created = identity::now_ms();
         let mut standing = Standing {
@@ -83,10 +73,10 @@ impl BackendClient {
             identities: BTreeMap::new(),
             replaced: BTreeSet::new(),
         };
-        for user in users {
-            let (bundle, identity) = self.trusted_member(credentials, &user).await?;
+        for user in participants {
+            let (bundle, identity) = self.trusted_member(credentials, user).await?;
             standing.identities.insert(user.clone(), identity);
-            standing.members.insert(user, bundle);
+            standing.members.insert(user.clone(), bundle);
         }
         let speech = self.is_speech_project(credentials, project, None).await?;
         let recipients = self
@@ -155,15 +145,10 @@ impl BackendClient {
         {
             return Ok(saved);
         }
-        let pinned = self
-            .inner
-            .pins
-            .lock()
-            .map_err(|_| Error::Closed)?
-            .root(owner);
+        let pinned = self.pins()?.root(owner);
         match pinned {
             Some(pinned) => Ok(pinned),
-            None => Ok(self.fetch_identity_with(credentials, owner).await?.root),
+            None => Ok(self.fetch_identity(credentials, owner).await?.root),
         }
     }
 
@@ -244,12 +229,7 @@ impl BackendClient {
 
     fn project_heads(&self) -> Result<(std::path::PathBuf, Heads)> {
         let path = self.inner.config.data_root.join("network/room-heads.json");
-        let heads = match std::fs::read(&path) {
-            Ok(bytes) if bytes.len() <= 1024 * 1024 => serde_json::from_slice(&bytes)?,
-            Ok(_) => return Err(invalid("Saved project history exceeds its limit.")),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => BTreeMap::new(),
-            Err(error) => return Err(error.into()),
-        };
+        let heads = kept(&path, 1024 * 1024)?;
         Ok((path, heads))
     }
 
@@ -428,13 +408,7 @@ impl BackendClient {
         if add.is_none() && remove.is_none() && !returned && !rotate && old == new {
             return Ok(None);
         }
-        let mut state = previous.state.clone();
-        state.version += 1;
-        state.previous_hash.clone_from(&previous.hash);
-        state.author_id.clone_from(&credentials.user_id);
-        state.device_id.clone_from(&credentials.keys.device_id);
-        state.created_at_ms = created;
-        state.members = standing.members;
+        let mut state = state_after(previous, credentials, created, standing.members);
         let key = if remove.is_some() || returned || rotate || old.difference(&new).next().is_some()
         {
             state.epoch += 1;
@@ -479,14 +453,8 @@ impl BackendClient {
         if recipients.is_empty() || !previous.state.can_start_fresh(&standing.identities) {
             return Ok(None);
         }
-        let mut state = previous.state.clone();
-        state.version += 1;
+        let mut state = state_after(previous, credentials, created, standing.members);
         state.epoch += 1;
-        state.previous_hash.clone_from(&previous.hash);
-        state.author_id.clone_from(&credentials.user_id);
-        state.device_id.clone_from(&credentials.keys.device_id);
-        state.created_at_ms = created;
-        state.members = standing.members;
         state.previous_key = None;
         let key = project_crypto::secret()?;
         Self::wrap_project_state(credentials, &mut state, &recipients, &key).map(Some)
@@ -594,6 +562,24 @@ impl BackendClient {
         {
             tracing::debug!(%error, "the recovery project key stays until the next project refresh");
         }
+    }
+}
+
+/// The state that this device signs after another one.
+fn state_after(
+    previous: &VerifiedState,
+    credentials: &Credentials,
+    created_at_ms: u64,
+    members: BTreeMap<String, IdentityBundle>,
+) -> KeyState {
+    KeyState {
+        version: previous.state.version + 1,
+        previous_hash: previous.hash.clone(),
+        author_id: credentials.user_id.clone(),
+        device_id: credentials.keys.device_id.clone(),
+        created_at_ms,
+        members,
+        ..previous.state.clone()
     }
 }
 

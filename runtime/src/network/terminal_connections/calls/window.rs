@@ -82,7 +82,7 @@ pub(super) async fn accept(
         loop {
             trust.tick().await;
             match network
-                .fetch_identity_with(credentials, &credentials.user_id)
+                .fetch_identity(credentials, &credentials.user_id)
                 .await
             {
                 Ok(identity)

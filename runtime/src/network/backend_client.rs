@@ -32,7 +32,7 @@ use crate::identity::{
     pins::{IdentityBundle, Pins, VerifiedIdentity},
     qr_code,
     signed_device_list::{DeviceListEntry, build_bootstrap_list, build_replacement_list},
-    storage::Secrets,
+    storage::{Secrets, kept},
 };
 use crate::{
     Command, EventBody,
@@ -62,7 +62,7 @@ pub(crate) struct Inner {
     update_required: AtomicBool,
     deleted: std::sync::Mutex<Option<String>>,
     secrets: Secrets,
-    pub(crate) pins: Arc<std::sync::Mutex<Pins>>,
+    pins: std::sync::Mutex<Pins>,
     pub(crate) friends_changed: tokio::sync::Notify,
     retry: tokio::sync::Notify,
     signing_in: std::sync::Mutex<sign_in::SigningIn>,
@@ -90,19 +90,8 @@ impl BackendClient {
         )?;
         let pins = Pins::load(config.data_root.join("network/device-pins.json"))?;
         let friend_lists = FriendLists::load(config.data_root.join("network/friend-lists.json"))?;
-        let blocked_devices =
-            match std::fs::read(config.data_root.join(device_identity::BLOCKED_DEVICES)) {
-                Ok(bytes) => {
-                    if bytes.len() > 1024 * 1024 {
-                        return Err(invalid(
-                            "Pending device removals exceed their storage limit.",
-                        ));
-                    }
-                    serde_json::from_slice(&bytes)?
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => BTreeSet::new(),
-                Err(error) => return Err(error.into()),
-            };
+        let blocked = config.data_root.join(device_identity::BLOCKED_DEVICES);
+        let blocked_devices = kept(&blocked, 1024 * 1024)?;
         let secrets = Secrets::new(
             config.data_root.join("secrets"),
             &config.secret_service,
@@ -130,7 +119,7 @@ impl BackendClient {
                 update_required: AtomicBool::new(false),
                 deleted: std::sync::Mutex::new(None),
                 secrets,
-                pins: Arc::new(std::sync::Mutex::new(pins)),
+                pins: std::sync::Mutex::new(pins),
                 friends_changed: tokio::sync::Notify::new(),
                 retry: tokio::sync::Notify::new(),
                 signing_in: std::sync::Mutex::new(sign_in::SigningIn {

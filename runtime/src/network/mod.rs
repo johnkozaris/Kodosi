@@ -329,27 +329,23 @@ pub(crate) enum HostFile {
     Whole(crate::terminal::SentFile),
 }
 
+/// A new size of a terminal, and its place between the parts of the output.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Resize {
+    pub rows: u16,
+    pub cols: u16,
+    pub cell: crate::terminal::CellPixels,
+    pub at_sequence: u64,
+}
+
 #[cfg(feature = "host")]
 #[derive(Clone)]
 pub(crate) enum PublishedFrame {
     Metadata(crate::terminal::TerminalMetadata),
-    BootstrapBarrier {
-        request_id: Uuid,
-    },
-    Raw {
-        sequence: u64,
-        bytes: Bytes,
-    },
-    Resize {
-        rows: u16,
-        cols: u16,
-        cell: crate::terminal::CellPixels,
-        at_sequence: u64,
-    },
-    Closed {
-        reason: Text,
-        final_sequence: u64,
-    },
+    BootstrapBarrier { request_id: Uuid },
+    Raw { sequence: u64, bytes: Bytes },
+    Resize(Resize),
+    Closed { reason: Text, final_sequence: u64 },
 }
 
 #[cfg(feature = "host")]

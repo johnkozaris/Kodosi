@@ -71,12 +71,12 @@ impl LocalActor {
             cell,
             at_sequence: self.sequence,
         });
-        drop(self.output.send(PublishedFrame::Resize {
+        drop(self.output.send(PublishedFrame::Resize(Resize {
             rows: size.rows(),
             cols: size.cols(),
             cell,
             at_sequence: self.sequence,
-        }));
+        })));
     }
 
     async fn report_focus(

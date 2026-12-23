@@ -306,7 +306,7 @@ impl BackendClient {
         result: &Value,
     ) -> Result<()> {
         let proof = wire::decode_b64(result, "approvalProof", PROOF_LEN)?;
-        let bundle = self.own_bundle(credentials).await?;
+        let bundle = credentials.bundle(&credentials.user_id).await?;
         let root = bundle.root()?;
         if !link.key.proves_approval(
             &credentials.user_id,
@@ -329,8 +329,7 @@ impl BackendClient {
                 "api/devices/link/ack",
                 json!({"deviceCode":link.device_code,"deviceId":credentials.keys.device_id}),
             )
-            .await?;
-        Ok(())
+            .await
     }
 
     async fn linked_device(&self, credentials: &Credentials, shown: &str) -> Result<LinkedDevice> {
@@ -457,12 +456,12 @@ impl BackendClient {
     }
 
     async fn approve(&self, credentials: &Credentials, pending: LinkedDevice) -> Result<String> {
-        let verified = self.fetch_identity(&credentials.user_id).await?;
+        let own = &credentials.user_id;
+        let verified = self.fetch_identity(credentials, own).await?;
         let new_device = pending.device_id.as_str();
-        let approval =
-            pending
-                .key
-                .approval_proof(&credentials.user_id, new_device, &verified.root)?;
+        let approval = pending
+            .key
+            .approval_proof(own, new_device, &verified.root)?;
         if verified.devices.contains_key(new_device) {
             return Err(Error::Text(text!("This device is already approved.")));
         }
@@ -482,7 +481,7 @@ impl BackendClient {
             .device()
             .tell(Method::POST, "api/devices/link/approve", body)
             .await?;
-        if let Err(error) = self.fetch_identity(&credentials.user_id).await {
+        if let Err(error) = self.fetch_identity(credentials, own).await {
             tracing::warn!(%error, "the devices were not read after an approval; they will be read again");
         }
         #[cfg(feature = "host")]

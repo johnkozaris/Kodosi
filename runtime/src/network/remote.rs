@@ -9,7 +9,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{
-    CONTROL_TIMEOUT, Error, FileUse, RemoteSession, Result, TerminalControl, TerminalEnd,
+    CONTROL_TIMEOUT, Error, FileUse, RemoteSession, Resize, Result, TerminalControl, TerminalEnd,
     error::unconfirmed,
     invalid,
     terminal_connections::{self, RemoteRequest},
@@ -41,12 +41,7 @@ pub(crate) enum RemoteUpdate {
         bytes: Bytes,
     },
     Metadata(crate::terminal::TerminalMetadata),
-    Resize {
-        rows: u16,
-        cols: u16,
-        cell: crate::terminal::CellPixels,
-        at_sequence: u64,
-    },
+    Resize(Resize),
     Resync,
     Closed(RemoteLoss),
     File {

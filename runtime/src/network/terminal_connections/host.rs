@@ -51,16 +51,8 @@ struct Controller {
 }
 
 enum Waiting {
-    Output {
-        sequence: u64,
-        bytes: Bytes,
-    },
-    Resize {
-        rows: u16,
-        cols: u16,
-        cell: crate::terminal::CellPixels,
-        at_sequence: u64,
-    },
+    Output { sequence: u64, bytes: Bytes },
+    Resize(Resize),
 }
 
 #[derive(PartialEq, Eq)]
@@ -368,17 +360,7 @@ impl<'a, T: Transport> Stream<'a, T> {
             return None;
         }
         Some(match self.waiting.pop_front()? {
-            Waiting::Resize {
-                rows,
-                cols,
-                cell,
-                at_sequence,
-            } => Frame::Resize {
-                rows,
-                cols,
-                cell,
-                at_sequence,
-            },
+            Waiting::Resize(resize) => Frame::Resize(resize),
             Waiting::Output { sequence, bytes } => {
                 let limit = wire::OUTPUT_FRAME.min(self.window());
                 let mut size = bytes.len();
@@ -516,19 +498,9 @@ impl<'a, T: Transport> Stream<'a, T> {
                 self.waiting_bytes += bytes.len();
                 self.waiting.push_back(Waiting::Output { sequence, bytes });
             }
-            Ok(PublishedFrame::Resize {
-                rows,
-                cols,
-                cell,
-                at_sequence,
-            }) => {
-                if self.admit(at_sequence) {
-                    self.waiting.push_back(Waiting::Resize {
-                        rows,
-                        cols,
-                        cell,
-                        at_sequence,
-                    });
+            Ok(PublishedFrame::Resize(resize)) => {
+                if self.admit(resize.at_sequence) {
+                    self.waiting.push_back(Waiting::Resize(resize));
                 }
             }
             Ok(PublishedFrame::Closed {
@@ -557,7 +529,7 @@ impl<'a, T: Transport> Stream<'a, T> {
         }
         let expected = match self.waiting.back() {
             Some(Waiting::Output { sequence, .. }) => sequence + 1,
-            Some(Waiting::Resize { at_sequence, .. }) => *at_sequence,
+            Some(Waiting::Resize(resize)) => resize.at_sequence,
             None => self.next_sequence,
         };
         if sequence < expected {

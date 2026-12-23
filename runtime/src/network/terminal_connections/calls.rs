@@ -7,7 +7,6 @@ use futures_util::stream::FuturesUnordered;
 use super::{channel::Channel, link::Pipe, wire::Frame, *};
 #[cfg(feature = "host")]
 use super::{link::Visitor, wire::Refuse};
-use crate::text::Text;
 
 #[cfg(feature = "host")]
 mod window;
@@ -168,23 +167,12 @@ async fn exchange(
                         drop(reply.send(Ok(answer)));
                     }
                 }
-                Some((Frame::Refuse(refuse), _)) => return Err(refused(refuse.code.as_str(), refuse.message)),
+                Some((Frame::Refuse(refuse), _)) => return Err(refuse.into()),
                 Some(_) => return Err(invalid("The other computer sent a frame that a call does not use.")),
                 None => return Err(Error::Closed),
             },
             () = tokio::time::sleep(CALLER_IDLE), if open && waiting.is_empty() => asks.close(),
         }
-    }
-}
-
-fn refused(code: &str, message: Text) -> Error {
-    match code {
-        "busy" => Error::Busy,
-        _ => Error::Backend {
-            status: 403,
-            message,
-            limit: None,
-        },
     }
 }
 
@@ -268,23 +256,17 @@ async fn admit(
     (user, device): (&str, &str),
     key: &[u8],
 ) -> std::result::Result<(), Refuse> {
-    let refuse = |code: &str, message: Text| Refuse {
-        code: code.to_owned(),
-        message,
-    };
     if user != credentials.user_id {
-        return Err(refuse(
-            "access",
-            text!("Only your own devices can use this computer."),
-        ));
+        return Err(Refuse::access(text!(
+            "Only your own devices can use this computer."
+        )));
     }
     match network.device_key(credentials, None, user, device).await {
         Ok(Some(approved)) if approved == key => Ok(()),
-        Err(error) if error.unanswered() => Err(refuse(
-            "busy",
-            text!("The other computer could not check this device. Try again."),
-        )),
-        Ok(_) | Err(_) => Err(refuse("access", text!("This device is not approved."))),
+        Err(error) if error.unanswered() => Err(Refuse::busy(text!(
+            "The other computer could not check this device. Try again."
+        ))),
+        Ok(_) | Err(_) => Err(Refuse::access(text!("This device is not approved."))),
     }
 }
 

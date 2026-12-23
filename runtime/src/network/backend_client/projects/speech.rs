@@ -1,8 +1,10 @@
 use super::{
     BackendClient, CachedProject, Error, Hidden, Lookups, Payload, ProjectCache, Result, Uuid,
-    invalid,
+    invalid, kept,
 };
-use crate::{identity::recovery::is_recovery_device, speech::Settings};
+use crate::{
+    identity::recovery::is_recovery_device, protocol::PROJECT_ITEM_BYTES, speech::Settings,
+};
 
 #[derive(Default, serde::Deserialize, serde::Serialize)]
 struct SpeechPin {
@@ -40,11 +42,7 @@ impl BackendClient {
             .data_root
             .join("network")
             .join(format!("{project}.speech-version"));
-        let prior: SpeechPin = match std::fs::read(&path) {
-            Ok(bytes) => serde_json::from_slice(&bytes)?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => SpeechPin::default(),
-            Err(e) => return Err(e.into()),
-        };
+        let prior: SpeechPin = kept(&path, 1024)?;
         if version < prior.version {
             return Err(Error::Stale);
         }
@@ -85,12 +83,7 @@ impl BackendClient {
                 if !cached.states.contains_key(&item.key_version) {
                     return Err(Error::Stale);
                 }
-                let (entry, content, len) = Self::verify_project_content(
-                    cached,
-                    project,
-                    item,
-                    crate::protocol::PROJECT_ITEM_BYTES,
-                )?;
+                let (entry, content, len) = cached.verify(project, item, PROJECT_ITEM_BYTES)?;
                 let settings = if !cached.keys.contains_key(&entry.state.epoch)
                     && cached.history_lost(entry.state.epoch)
                 {

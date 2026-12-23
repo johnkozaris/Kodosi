@@ -469,20 +469,7 @@ impl<T: Transport> Viewer<T> {
                     self.update(RemoteUpdate::Raw { sequence, bytes }).await?;
                 }
             }
-            Frame::Resize {
-                rows,
-                cols,
-                cell,
-                at_sequence,
-            } => {
-                self.update(RemoteUpdate::Resize {
-                    rows,
-                    cols,
-                    cell,
-                    at_sequence,
-                })
-                .await?;
-            }
+            Frame::Resize(resize) => self.update(RemoteUpdate::Resize(resize)).await?,
             Frame::Metadata(metadata) => self.update(RemoteUpdate::Metadata(metadata)).await?,
             Frame::Heartbeat { number, .. } => {
                 self.heartbeat = number;

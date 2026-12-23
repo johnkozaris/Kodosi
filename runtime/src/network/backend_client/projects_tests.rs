@@ -10,6 +10,7 @@ use crate::{
         fake_backend::{Script, admits, client, serve},
     },
     projects::crypto_tests::{after, first_state, judged, person, wrapped},
+    protocol::PROJECT_ITEM_BYTES,
 };
 
 #[test]
@@ -57,25 +58,41 @@ fn received_content_requires_the_signed_identity_metadata_and_matching_project_k
         signature,
     };
     assert!(
-        matches!(BackendClient::project_payload(&cached,project,&item).unwrap(),Payload::Message { text,.. } if text == "Ready for review")
+        matches!(cached.payload(project, &item, PROJECT_ITEM_BYTES).unwrap(),Payload::Message { text,.. } if text == "Ready for review")
     );
-    assert!(BackendClient::project_payload(&cached, Uuid::now_v7(), &item).is_err());
+    assert!(
+        cached
+            .payload(Uuid::now_v7(), &item, PROJECT_ITEM_BYTES)
+            .is_err()
+    );
     let mut changed = item.clone();
     changed.version += 1;
-    assert!(BackendClient::project_payload(&cached, project, &changed).is_err());
+    assert!(
+        cached
+            .payload(project, &changed, PROJECT_ITEM_BYTES)
+            .is_err()
+    );
     changed = item.clone();
     changed.signature = BASE64.encode(vec![0; 3309]);
-    assert!(BackendClient::project_payload(&cached, project, &changed).is_err());
+    assert!(
+        cached
+            .payload(project, &changed, PROJECT_ITEM_BYTES)
+            .is_err()
+    );
     let mut missing = cached.clone();
     missing.keys.clear();
-    assert!(BackendClient::project_payload(&missing, project, &item).is_err());
+    assert!(missing.payload(project, &item, PROJECT_ITEM_BYTES).is_err());
     missing = cached.clone();
     missing.states.clear();
-    assert!(BackendClient::project_payload(&missing, project, &item).is_err());
+    assert!(missing.payload(project, &item, PROJECT_ITEM_BYTES).is_err());
     content.epoch = 2;
     (changed.body, changed.signature) =
         project_crypto::sign(project_crypto::CONTENT_DOMAIN, &keys, &content).unwrap();
-    assert!(BackendClient::project_payload(&cached, project, &changed).is_err());
+    assert!(
+        cached
+            .payload(project, &changed, PROJECT_ITEM_BYTES)
+            .is_err()
+    );
 }
 
 #[tokio::test]
@@ -928,7 +945,7 @@ async fn a_complete_dosi_reply_fits_one_signed_message_even_with_json_escapes() 
         let items = fake.items.lock().unwrap();
         assert_eq!(items.len(), 1);
         let bytes = BASE64.decode(items[0]["body"].as_str().unwrap()).unwrap();
-        assert!(bytes.len() > crate::protocol::PROJECT_ITEM_BYTES);
+        assert!(bytes.len() > PROJECT_ITEM_BYTES);
         assert!(bytes.len() <= crate::protocol::DOSI_MESSAGE_BYTES);
     }
     let log = network.dosi_read(user, 0).await.unwrap();
@@ -1301,7 +1318,7 @@ async fn owner_recovers_solo_project_only_when_every_prior_recipient_is_revoked(
         let cache = credentials.projects().await.unwrap();
         assert!(
             cache.projects[&project]
-                .synced_payload(project, &known, crate::protocol::PROJECT_ITEM_BYTES)
+                .synced_payload(project, &known, PROJECT_ITEM_BYTES)
                 .unwrap()
                 .is_none()
         );

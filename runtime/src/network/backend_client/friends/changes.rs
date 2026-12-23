@@ -67,7 +67,7 @@ impl BackendClient {
         }
         let profile: Value = credentials.person().get("api/me").await?;
         let own = self
-            .fetch_identity_with(&credentials, &credentials.user_id)
+            .fetch_identity(&credentials, &credentials.user_id)
             .await?;
         let text = invite(wire::text(&profile, "handle")?, &own.root);
         let qr = qr_code::rows(&text);
@@ -136,7 +136,7 @@ impl BackendClient {
                         "Ask this friend for a new invite, and verify their identity with it."
                     ))
                 })?;
-                let bundle = self.friend_bundle(&credentials, user).await?;
+                let bundle = credentials.bundle(user).await?;
                 self.fix_friend(&credentials, user, &bundle, &record.handle, false)
                     .await?;
             }
@@ -149,7 +149,7 @@ impl BackendClient {
                     return Err(Error::Trust(text!("This invite is for another person.")));
                 }
                 let user = self.friend_user(&credentials, username).await?;
-                let bundle = self.friend_bundle(&credentials, &user).await?;
+                let bundle = credentials.bundle(&user).await?;
                 if bundle.root()? != root {
                     return Err(Error::Trust(text!(
                         "This invite is not for the identity that this friend has now. Ask them for a new invite."
@@ -203,6 +203,8 @@ impl BackendClient {
         handle: &str,
         verified: bool,
     ) -> Result<()> {
+        // What this device kept of an earlier identity no longer counts.
+        credentials.account.state().identities.remove(user);
         let root = bundle.root()?;
         let friend = Friend {
             handle: handle.to_owned(),

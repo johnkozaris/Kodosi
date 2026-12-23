@@ -3,6 +3,7 @@
 use tokio::sync::MutexGuard;
 
 use super::*;
+use crate::protocol::PROJECT_ITEM_BYTES;
 
 impl ContentPage {
     pub(super) fn read_through(&self, after: u64) -> Result<u64> {
@@ -204,7 +205,7 @@ impl Content {
             deleted,
             created_at: item.created_at.clone(),
         };
-        match BackendClient::project_payload(cached, project, item)? {
+        match cached.payload(project, item, PROJECT_ITEM_BYTES)? {
             Payload::Message {
                 text,
                 author_name,
