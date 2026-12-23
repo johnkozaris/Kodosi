@@ -9,14 +9,14 @@ use super::{
     ChatMode, ChatNote, ChatNow, ChatPerson, ChatTool, MOST_OUTPUT, MOST_STEPS, MOST_TARGET,
     MOST_TEXT, PlanChoice, ToolDetail, ToolKind, ToolState, TurnEnd,
     agent::{
-        Agent, Items, Places, Route, answer, failed_note, is_command, list, mcp, mcp_text,
-        native_command, number, offered, pictured, plan_command, reasoning, sources, tasks, text,
-        words, writing,
+        Agent, Items, Route, answer, failed_note, is_command, list, mcp, mcp_text, native_command,
+        number, offered, pictured, plan_command, reasoning, sources, tasks, text, words, writing,
     },
     asks::{Ask, Reply},
     diff,
     form::Form,
     pictures,
+    places::Places,
     state::{Chat, Doing, ends_of, start_of},
 };
 use tools::{DRAWS, change, described, is_picture, saved_pictures};

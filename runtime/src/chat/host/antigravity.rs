@@ -11,7 +11,7 @@ use super::{
     ChatGiven, ChatMode, ChatNote, ChatNow, ChatPicture, ChatTool, MOST_OPTIONS, MOST_OUTPUT,
     MOST_TARGET, MOST_TEXT, ToolDetail, ToolKind, ToolState, TurnEnd,
     agent::{
-        Agent, Items, Places, Route, answer, failed_note, for_person, list, native_command, number,
+        Agent, Items, Route, answer, failed_note, for_person, list, native_command, number,
         offered, parts, pictured, reasoning, slash, tasks, text, visible_content, words,
     },
     asks::{Ask, Reply},
@@ -20,6 +20,7 @@ use super::{
     form::Form,
     mention::{picture, with_pictures},
     pictures,
+    places::Places,
     state::{Chat, Doing, ends_of, start_of},
 };
 use crate::{

@@ -11,13 +11,14 @@ use super::{
     MOST_CALLS, MOST_CHOICES, MOST_DIALOGUE, MOST_OUTPUT, MOST_QUESTIONS, MOST_QUEUED, MOST_TARGET,
     MOST_TEXT, PlanChoice, ToolDetail, ToolKind, ToolState, TurnEnd,
     agent::{
-        Agent, Items, Places, answer, answers_all, failed_note, list, mcp, mcp_text, number,
-        offered, parts, person, pictured, question, reasoning, said_in, sources, text, words,
+        Agent, Items, answer, answers_all, failed_note, list, mcp, mcp_text, number, offered,
+        parts, person, pictured, question, reasoning, said_in, sources, text, words,
     },
     asks::{Ask, Fields, Filled, Reply},
     diff,
     mention::with_pictures,
     pictures,
+    places::Places,
     state::{Chat, Doing, ends_of, joined, start_of},
 };
 use crate::text::without_escapes;

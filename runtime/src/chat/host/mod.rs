@@ -15,6 +15,7 @@ mod link;
 mod mention;
 mod message;
 mod pictures;
+mod places;
 mod queue;
 pub(crate) mod relay;
 mod room;

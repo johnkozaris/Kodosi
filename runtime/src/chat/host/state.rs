@@ -11,9 +11,9 @@ use super::{
     ChatNote, ChatNow, ChatPeer, ChatPerson, ChatPicture, ChatSetting, ChatSnapshot, ChatSource,
     ChatState, ChatStep, ChatTask, ChatTool, FileChange, MOST_COMMANDS, MOST_MESSAGE, MOST_OUTPUT,
     MOST_SETTINGS, MOST_TEXT, ToolDetail, ToolKind, ToolState,
-    agent::Places,
     asks::Asks,
     mention::{Message, picture},
+    places::Places,
     queue::{Queue, Waiting},
 };
 use news::News;

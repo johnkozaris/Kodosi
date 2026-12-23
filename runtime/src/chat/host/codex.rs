@@ -16,13 +16,14 @@ use super::{
     ChatGiven, ChatMode, ChatNote, ChatNow, ChatPerson, ChatPicture, ChatTool, MOST_OUTPUT,
     MOST_QUESTIONS, MOST_TARGET, MOST_TEXT, PlanChoice, ToolDetail, ToolKind, ToolState, TurnEnd,
     agent::{
-        Agent, Items, Places, Route, answer, answers_all, ask_name, failed_note, for_person,
-        is_name, list, mcp, mcp_text, native_command, number, parts, pictured, question, reasoning,
-        refusal_words, said_in, slash, sources, tasks, text, visible_content, words, writing,
+        Agent, Items, Route, answer, answers_all, ask_name, failed_note, for_person, is_name, list,
+        mcp, mcp_text, native_command, number, parts, pictured, question, reasoning, refusal_words,
+        said_in, slash, sources, tasks, text, visible_content, words, writing,
     },
     asks::{Ask, Fields, Filled, Reply},
     calls::{Calls, outcome},
     diff, pictures,
+    places::Places,
     state::{Chat, Doing, ends_of, joined, start_of},
 };
 use history::HISTORY;
