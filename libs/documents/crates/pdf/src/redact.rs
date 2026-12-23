@@ -7,7 +7,9 @@ use std::collections::HashSet;
 
 use contents::{forget_names, forget_titles};
 pub(crate) use files::take_files;
-use forget::{forget_copies, forget_undrawn, forget_words, remove_notes, strip_redacted_metadata};
+use forget::{
+    forget_copies, forget_description, forget_undrawn, forget_values, forget_words, remove_notes,
+};
 use lopdf::{
     DEFAULT_MAX_DECOMPRESSED_SIZE, Dictionary, Document, Object, ObjectId, Stream,
     content::{Content, Operation},
@@ -387,11 +389,13 @@ pub(crate) fn redact(file: &[u8], page: ObjectId, rects: &[[f64; 4]]) -> Result<
         let bounds = bounds.and_then(|bounds| <[f64; 4]>::try_from(bounds).ok());
         bounds.is_some_and(|bounds| hits(bounds, rects))
     };
-    let notes = remove_notes(&mut document, page, covered).map_err(failed)?;
-    strip_redacted_metadata(&mut document, &notes.unwrap_or_default());
+    if let Some(notes) = remove_notes(&mut document, page, covered).map_err(failed)? {
+        forget_values(&mut document, &notes);
+    }
     take_files(&mut document).map_err(failed)?;
     forget_names(&mut document);
     forget_titles(&mut document, page);
+    forget_description(&mut document);
     document.prune_objects();
     forget_undrawn(&mut document, &replaced)?;
     let mut bytes = Vec::with_capacity(file.len());

@@ -622,7 +622,21 @@ fn a_redaction_takes_every_attached_file_and_the_page_knows_before() {
 
 #[test]
 fn nothing_beside_the_pages_repeats_what_a_redaction_took() {
-    let ways: [(&str, usize, fn(&mut Document, Object, Object)); 3] = [
+    let ways: [(&str, usize, fn(&mut Document, Object, Object)); 6] = [
+        ("description", 4, |document, secret, copy| {
+            let info = document.trailer.get(b"Info").and_then(Object::as_reference);
+            let info = document.get_dictionary_mut(info.unwrap()).unwrap();
+            info.set("Title", secret.clone());
+            info.set("Author", secret.clone());
+            info.set("AAPL:Keywords", vec![secret]);
+            in_catalog(document, "Metadata", copy);
+        }),
+        ("copies of other programs", 1, |document, _, copy| {
+            let held = dictionary! { "Drawing" => copy.clone() };
+            in_catalog(document, "PieceInfo", held.clone());
+            on_page(document, 2).set("PieceInfo", held);
+            in_catalog(document, "AcroForm", dictionary! { "XFA" => copy });
+        }),
         ("structure", 1, |document, secret, _| {
             let part = dictionary! { "Type" => "StructElem", "ActualText" => secret };
             let part = document.add_object(part);
@@ -654,11 +668,18 @@ fn nothing_beside_the_pages_repeats_what_a_redaction_took() {
             }
             on_page(document, 1).set("Annots", ids.map(Object::Reference).to_vec());
         }),
+        ("signature", 1, |document, secret, _| {
+            let signed = document.add_object(dictionary! { "Name" => secret });
+            in_catalog(document, "Perms", dictionary! { "DocMDP" => signed });
+        }),
     ];
     for (way, copies, repeat) in ways {
         let page = text("secret", 260, 600) + &text("public", 72, 100);
         let mut document = pdf_of(&[&page, &text("second page", 72, 700)]);
         document.catalog_mut().unwrap().remove(b"StructTreeRoot");
+        let info =
+            document.add_object(dictionary! { "Producer" => Object::string_literal("Scribe") });
+        document.trailer.set("Info", info);
         let copy = document.add_object(Stream::new(Dictionary::new(), b"secret".to_vec()));
         let secret = Object::string_literal("secret");
         repeat(&mut document, secret, copy.into());
@@ -669,6 +690,7 @@ fn nothing_beside_the_pages_repeats_what_a_redaction_took() {
         open.edit(redaction());
         let new = open.save(&file);
         assert_eq!(count(&new, "secret"), 0, "{way}");
+        assert_eq!(count(&new, "Scribe"), 1, "{way}");
         assert!(text_of(&new, 1).contains("public"), "{way}");
     }
 }

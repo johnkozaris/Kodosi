@@ -161,9 +161,8 @@ pub(super) fn forget_undrawn(
 
 /// Drops the copies of a drawing that other programs keep beside it.
 pub(super) fn forget_copies(dictionary: &mut Dictionary) {
-    for name in [b"PieceInfo".as_slice(), b"Metadata", b"Thumb"] {
-        dictionary.remove(name);
-    }
+    dictionary.remove(b"Metadata");
+    dictionary.remove(b"Thumb");
 }
 
 pub(super) fn is_kind(dictionary: &Dictionary, kind: &[u8]) -> bool {
@@ -244,17 +243,38 @@ pub(super) fn catalog(document: &mut Document) -> Option<&mut Dictionary> {
     document.catalog_mut().ok()
 }
 
-pub(super) fn strip_redacted_metadata(document: &mut Document, removed_annots: &HashSet<ObjectId>) {
+/// Drops what the file says about its pages. The names of the programs and the dates stay.
+pub(super) fn forget_description(document: &mut Document) {
+    if let Some(info) = held_by(document, |document| Some(&mut document.trailer), b"Info") {
+        let kept = ["CreationDate", "Creator", "ModDate", "Producer", "Trapped"].map(str::as_bytes);
+        let info = info.as_hashmap_mut();
+        info.retain(|name, _| kept.contains(&name.as_slice()));
+    }
+    // A form can hold all its pages once more, as XML.
+    if let Some(form) = held_by(document, catalog, b"AcroForm") {
+        form.remove(b"XFA");
+    }
+    if let Some(catalog) = catalog(document) {
+        // The structure of a tagged file repeats its words. The signatures name who signed, and no longer hold.
+        for name in ["DSS", "Metadata", "Perms", "StructTreeRoot"] {
+            catalog.remove(name.as_bytes());
+        }
+    }
+    // A program can keep its own copy of the whole drawing beside any page.
+    for object in document.objects.values_mut() {
+        match object {
+            Object::Dictionary(dictionary) => dictionary.remove(b"PieceInfo"),
+            Object::Stream(stream) => stream.dict.remove(b"PieceInfo"),
+            _ => None,
+        };
+    }
+}
+
+/// Takes the values that these notes showed out of the form.
+pub(super) fn forget_values(document: &mut Document, removed_annots: &HashSet<ObjectId>) {
     let Ok(catalog_id) = document.trailer.get(b"Root").and_then(Object::as_reference) else {
         return;
     };
-    // Tagged-PDF structure trees can carry verbatim `/ActualText` or `/Alt` copies of redacted text.
-    if let Ok(catalog) = document.get_dictionary_mut(catalog_id) {
-        catalog.remove(b"StructTreeRoot");
-    }
-    if removed_annots.is_empty() {
-        return;
-    }
     let acro_entry = document
         .get_dictionary(catalog_id)
         .ok()
@@ -301,10 +321,9 @@ pub(super) fn strip_redacted_metadata(document: &mut Document, removed_annots: &
         let has_removed_kid = kids.iter().any(|kid| removed_annots.contains(kid));
         if removed_annots.contains(&id) || has_removed_kid {
             if let Ok(dict) = document.get_dictionary_mut(id) {
-                dict.remove(b"V");
-                dict.remove(b"DV");
-                dict.remove(b"RV");
-                dict.remove(b"AP");
+                for name in [b"V".as_slice(), b"DV", b"RV", b"AP", b"I"] {
+                    dict.remove(name);
+                }
                 if has_removed_kid {
                     let kept_kids: Vec<Object> = kids
                         .iter()
