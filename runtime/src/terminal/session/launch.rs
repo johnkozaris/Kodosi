@@ -77,8 +77,8 @@ impl LocalActor {
             changes,
         } = new;
         let incarnation = Uuid::now_v7();
-        let clear_line = clear_line_keys(&program);
-        let shell = crate::agents::shell_name(&program);
+        let input_budget = Arc::new(Semaphore::new(MOST_WAITING_INPUT));
+        let typing = Typing::new(id, &program, Arc::clone(&input_budget));
         let launch_directory = directory.clone();
         canvas.moved_to(directory.clone());
         let SessionChat {
@@ -118,14 +118,13 @@ impl LocalActor {
         let (host_requests, host) = mpsc::channel(HOST_REQUESTS);
         let (output, _) = broadcast::channel(256);
         let (completed, completion) = watch::channel(None);
-        let (record, published) = watch::channel(TerminalMetadata {
+        let record = watch::Sender::new(TerminalMetadata {
             directory: Some(launch_directory.to_string_lossy().into_owned()),
             repository_dir: report::folder_of(crate::worktree::main_repository(&launch_directory)),
             look,
             ..TerminalMetadata::default()
         });
         let (prompt, at_prompt) = watch::channel(false);
-        let input_budget = Arc::new(Semaphore::new(MOST_WAITING_INPUT));
         let canvas_state = canvas.state();
         let screen_state = canvas.screen_state();
         let session = TerminalSession {
@@ -139,48 +138,26 @@ impl LocalActor {
             host_requests,
             output: output.clone(),
             completion,
-            input_budget: Arc::clone(&input_budget),
+            input_budget,
             files: files.clone(),
         };
         let actor = Self {
             id,
-            incarnation,
             pty,
             reader,
-            emulator,
             steps,
             host,
-            output,
-            changes,
             cancellation,
             completed,
-            input_budget,
-            subscribers: Subscribers::default(),
-            queue: VecDeque::new(),
-            views: Views::default(),
-            typed_at: None,
-            line: None,
-            resume: None,
-            size,
-            cell,
-            sequence: 0,
             ends: None,
             ended: None,
-            record,
-            published,
-            prompt,
-            unheard: false,
-            clear_line,
-            shell,
-            start: None,
-            quiet: None,
-            output_at: None,
+            screen: Screen::new(incarnation, emulator, (size, cell), output),
+            controllers: Views::default(),
+            typing,
+            program: Program::default(),
+            next_program_check: Instant::now() + PROGRAM_CHECK,
+            record: Record::new(id, record, prompt, changes),
             viewers: crate::canvas::Viewers::of(canvas.clone()),
-            observed_directory: None,
-            title: None,
-            status: ProgramStatusRecords::default(),
-            status_program: None,
-            contexts: Contexts::default(),
             canvas,
             canvas_state,
             canvas_due: false,
@@ -191,9 +168,6 @@ impl LocalActor {
             host_look,
             files,
             saving: JoinSet::new(),
-            rested: false,
-            next_program_check: tokio::time::Instant::now() + Duration::from_secs(1),
-            next_refresh: tokio::time::Instant::now(),
         };
         Ok((session, actor))
     }
@@ -245,19 +219,4 @@ fn path_with_command(path: &std::ffi::OsStr, folder: &Path) -> Option<String> {
         .ok()?
         .into_string()
         .ok()
-}
-
-fn clear_line_keys(shell: &Path) -> &'static str {
-    let stem = shell
-        .file_stem()
-        .and_then(|stem| stem.to_str())
-        .unwrap_or_default();
-    if ["pwsh", "powershell", "cmd"]
-        .iter()
-        .any(|windows| windows.eq_ignore_ascii_case(stem))
-    {
-        "\x03"
-    } else {
-        "\x05\x15"
-    }
 }

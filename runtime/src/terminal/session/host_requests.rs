@@ -3,7 +3,6 @@
 use serde_json::{Value, json};
 
 use super::*;
-use crate::network::CheckpointCut;
 
 type Reply<T> = oneshot::Sender<std::result::Result<T, Text>>;
 
@@ -27,21 +26,12 @@ impl LocalActor {
                 reply,
             } => {
                 if !reply.is_closed() {
-                    let result = self
-                        .emulator
-                        .ask(move |terminal| terminal.checkpoint(history, image_data_bytes))
-                        .await
-                        .map_err(|error| error.text())
-                        .and_then(|checkpoint| {
-                            self.output
-                                .send(PublishedFrame::BootstrapBarrier { request_id })
-                                .map_err(|_| Text::plain("Terminal publication disconnected."))?;
-                            Ok(CheckpointCut {
-                                checkpoint: self.metadata_checkpoint(checkpoint),
-                                next_sequence: self.sequence,
-                            })
-                        });
-                    drop(reply.send(result));
+                    let cut = self.screen.cut(request_id, history, image_data_bytes);
+                    let cut = cut.await.map(|mut cut| {
+                        cut.checkpoint.metadata = Some(Box::new(self.record.read().clone()));
+                        cut
+                    });
+                    drop(reply.send(cut.map_err(|error| error.text())));
                 }
             }
             HostRequest::ResetPresence { owner } => {
@@ -68,8 +58,7 @@ impl LocalActor {
                 reply,
             } => self.document(connection_id, key, name, reply),
             HostRequest::Disconnected { connection_id } => {
-                self.line
-                    .take_if(|(line, _)| line.connection == Some(connection_id));
+                self.typing.forget_sender(connection_id);
                 self.viewers.disconnect(connection_id);
                 self.tell_presence();
                 self.release(Controller::Remote(connection_id)).await;
@@ -194,13 +183,19 @@ impl LocalActor {
                     .await;
             }
             TerminalControl::Input { bytes } => {
-                if let Some(write) = self.remote_write(bytes.into(), authorization, reply) {
+                let input = self
+                    .typing
+                    .awaited(bytes.into(), authorization, tells(reply));
+                if let Some(write) = input {
                     self.type_keys(write);
                 }
                 return;
             }
             TerminalControl::Message { delivery, text } => {
-                if let Some(write) = self.remote_write(text.into(), authorization, reply) {
+                let message = self
+                    .typing
+                    .awaited(text.into(), authorization, tells(reply));
+                if let Some(write) = message {
                     self.take_message(write, delivery, Some(connection_id), None)
                         .await;
                 }
@@ -224,30 +219,25 @@ impl LocalActor {
             TerminalControl::Agent { change } => self.change_agent(*change),
             TerminalControl::Seen => {
                 if self.viewers.owns(connection_id) {
-                    self.say(Said::Seen);
+                    self.record.say(Said::Seen);
                 }
                 Ok(())
             }
-            TerminalControl::Changes => self.send(Said::ShowChanges),
+            TerminalControl::Changes => self.record.send(Said::ShowChanges),
         };
         drop(reply.send(accepted(result)));
     }
 
-    fn remote_write(
-        &self,
-        bytes: Bytes,
-        authorization: CancellationToken,
-        reply: Reply<Value>,
-    ) -> Option<PendingWrite> {
-        match PendingWrite::new(bytes, &self.input_budget, Some(authorization)) {
-            Ok(mut write) => {
-                write.done = Some(tells(reply));
-                Some(write)
-            }
-            Err(error) => {
-                drop(reply.send(Err(error.text())));
-                None
-            }
-        }
+    fn change_agent(&mut self, change: crate::agents::AgentSettings) -> Result<()> {
+        let agent = self
+            .live_program()
+            .and_then(|program| Agent::named(&program))
+            .ok_or_else(|| Error::Invalid(crate::agents::NO_RUNNING_AGENT.to_owned()))?;
+        let settings = self.record.read().settings.clone();
+        let permissions = settings.and_then(|settings| settings.permissions);
+        agent
+            .live_lines(&change, self.face(), permissions)
+            .map_err(Error::Invalid)?;
+        self.record.send(Said::Agent(change))
     }
 }

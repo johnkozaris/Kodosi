@@ -206,25 +206,26 @@ async fn a_remote_bootstrap_holds_image_pixels_up_to_its_budget() {
     session.close().await.expect("close");
 }
 
-async fn real_terminal() -> (LocalActor, tempfile::TempDir) {
+async fn real_terminal(
+    changes: Option<mpsc::Sender<SessionChange>>,
+) -> (TerminalSession, LocalActor, tempfile::TempDir) {
     let root = tempfile::tempdir().expect("cwd");
     let program = ["-c", "stty raw -echo; exec /bin/cat"];
-    let (new, _) = NewSession::of("/bin/sh", &program, root.path());
-    let (_, actor) = LocalActor::open(new).await.expect("real shell");
-    (actor, root)
+    let (mut new, _) = NewSession::of("/bin/sh", &program, root.path());
+    new.changes = changes.unwrap_or(new.changes);
+    let (session, actor) = LocalActor::open(new).await.expect("real shell");
+    (session, actor, root)
 }
 
 #[tokio::test]
 async fn a_full_queue_does_not_forget_who_views_the_terminal() {
-    let (mut actor, _root) = real_terminal().await;
     let (changes, mut heard) = mpsc::channel(1);
-    let id = actor.id;
     let bell = SessionChange::Here {
-        id,
+        id: Uuid::now_v7(),
         said: Said::Bell,
     };
     assert!(changes.try_send(bell).is_ok());
-    actor.changes = changes;
+    let (_session, mut actor, _root) = real_terminal(Some(changes)).await;
     let connected = HostRequest::Connected {
         connection_id: Uuid::now_v7(),
         user_id: "ana".to_owned(),
@@ -239,7 +240,7 @@ async fn a_full_queue_does_not_forget_who_views_the_terminal() {
             ..
         })
     ));
-    actor.ring();
+    actor.record.ring();
     assert!(matches!(
         heard.recv().await,
         Some(SessionChange::Here {
@@ -247,7 +248,7 @@ async fn a_full_queue_does_not_forget_who_views_the_terminal() {
             ..
         })
     ));
-    assert_eq!(actor.record.borrow().connected_users, ["ana"]);
+    assert_eq!(actor.record.read().connected_users, ["ana"]);
     actor.cancellation.cancel();
     drop(heard);
     actor.run().await;
@@ -255,7 +256,7 @@ async fn a_full_queue_does_not_forget_who_views_the_terminal() {
 
 #[tokio::test]
 async fn a_cancelled_connection_cannot_keep_the_owner_out_of_its_canvas() {
-    let (mut actor, _root) = real_terminal().await;
+    let (_session, mut actor, _root) = real_terminal(None).await;
     let views = &mut actor.viewers;
     views.reset(Some("owner".to_owned()));
     let lifetime = CancellationToken::new();
@@ -281,33 +282,36 @@ async fn a_cancelled_connection_cannot_keep_the_owner_out_of_its_canvas() {
 
 #[tokio::test]
 async fn revoked_pending_input_is_discarded_before_a_real_pty_write() {
-    let (mut actor, _root) = real_terminal().await;
+    let (session, mut actor, _root) = real_terminal(None).await;
     let authorization = CancellationToken::new();
     actor
-        .enqueue(
+        .typing
+        .add(
             Bytes::from_static(b"REVOKED\n"),
             Some(authorization.clone()),
         )
         .expect("queued input");
     authorization.cancel();
-    assert!(actor.pending_input().is_none());
-    assert!(actor.queue.is_empty());
-    assert_eq!(actor.input_budget.available_permits(), MOST_WAITING_INPUT);
+    assert!(actor.typing.next(&actor.pty, false).is_none());
+    assert!(actor.typing.is_empty());
+    assert_eq!(session.input_budget.available_permits(), MOST_WAITING_INPUT);
     actor
-        .enqueue(Bytes::from_static(b"ALLOWED\n"), None)
+        .typing
+        .add(Bytes::from_static(b"ALLOWED\n"), None)
         .expect("allowed input");
     let mut captured = Vec::new();
     let mut buffer = [0_u8; 4096];
     tokio::time::timeout(Duration::from_secs(2), async {
         while !captured.windows(7).any(|slice| slice == b"ALLOWED") {
-            let input = actor.pending_input();
+            let in_flight = actor.reader.write_in_flight();
+            let input = actor.typing.next(&actor.pty, in_flight);
             match actor
                 .reader
                 .transfer(&mut buffer, input.as_deref())
                 .await
                 .expect("pty transfer")
             {
-                Transfer::Wrote(count) => actor.wrote(count),
+                Transfer::Wrote(count) => actor.typing.wrote(count),
                 Transfer::Read(count) => {
                     assert!(count > 0);
                     captured.extend_from_slice(&buffer[..count]);
