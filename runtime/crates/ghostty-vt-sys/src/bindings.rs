@@ -3,18 +3,9 @@ pub const GHOSTTY_DA_FEATURE_SELECTIVE_ERASE: u32 = 6;
 pub const GHOSTTY_DA_FEATURE_ANSI_COLOR: u32 = 22;
 pub const GHOSTTY_DA_FEATURE_CLIPBOARD: u32 = 52;
 pub const GHOSTTY_DA_DEVICE_TYPE_VT220: u32 = 1;
-pub const GHOSTTY_FORMATTER_EXTRA_PALETTE: u32 = 1;
-pub const GHOSTTY_FORMATTER_EXTRA_MODES: u32 = 2;
-pub const GHOSTTY_FORMATTER_EXTRA_SCROLLING_REGION: u32 = 4;
-pub const GHOSTTY_FORMATTER_EXTRA_TABSTOPS: u32 = 8;
-pub const GHOSTTY_FORMATTER_EXTRA_PWD: u32 = 16;
-pub const GHOSTTY_FORMATTER_EXTRA_KEYBOARD: u32 = 32;
 pub const GHOSTTY_FORMATTER_EXTRA_CURSOR: u32 = 64;
 pub const GHOSTTY_FORMATTER_EXTRA_STYLE: u32 = 128;
 pub const GHOSTTY_FORMATTER_EXTRA_HYPERLINK: u32 = 256;
-pub const GHOSTTY_FORMATTER_EXTRA_PROTECTION: u32 = 512;
-pub const GHOSTTY_FORMATTER_EXTRA_KITTY_KEYBOARD: u32 = 1024;
-pub const GHOSTTY_FORMATTER_EXTRA_CHARSETS: u32 = 2048;
 pub const GhosttyResult_GHOSTTY_SUCCESS: GhosttyResult = 0;
 pub const GhosttyResult_GHOSTTY_OUT_OF_MEMORY: GhosttyResult = -1;
 pub const GhosttyResult_GHOSTTY_INVALID_VALUE: GhosttyResult = -2;
@@ -277,18 +268,6 @@ impl Default for GhosttyDeviceAttributes {
             s.assume_init()
         }
     }
-}
-pub const GhosttyFocusEvent_GHOSTTY_FOCUS_GAINED: GhosttyFocusEvent = 0;
-pub const GhosttyFocusEvent_GHOSTTY_FOCUS_LOST: GhosttyFocusEvent = 1;
-pub const GhosttyFocusEvent_GHOSTTY_FOCUS_MAX_VALUE: GhosttyFocusEvent = 2147483647;
-pub type GhosttyFocusEvent = Enum;
-unsafe extern "C" {
-    pub fn ghostty_focus_encode(
-        event: GhosttyFocusEvent,
-        buf: *mut u8,
-        buf_len: usize,
-        out_written: *mut usize,
-    ) -> GhosttyResult;
 }
 pub type GhosttyWriterFn = ::std::option::Option<
     unsafe extern "C" fn(
@@ -965,15 +944,6 @@ unsafe extern "C" {
         terminal: GhosttyTerminal,
         data: GhosttyTerminalData,
         out: *mut ::std::os::raw::c_void,
-    ) -> GhosttyResult;
-}
-unsafe extern "C" {
-    pub fn ghostty_terminal_get_multi(
-        terminal: GhosttyTerminal,
-        count: usize,
-        keys: *const GhosttyTerminalData,
-        values: *mut *mut ::std::os::raw::c_void,
-        out_written: *mut usize,
     ) -> GhosttyResult;
 }
 unsafe extern "C" {

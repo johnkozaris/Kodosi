@@ -96,7 +96,7 @@ async fn forwarded_control_is_private_to_its_viewer_and_does_not_lose_stop_recei
         panic!("missing stop receipt")
     };
     assert_eq!(state.phase, Phase::Idle);
-    assert_eq!(state.result.as_deref(), Some("stopped"));
+    assert_eq!(state.result, Some(Code::Stopped));
     timeout(CALL, stopped.cancelled()).await.unwrap();
     assert!(!source.host.busy() && !target.host.busy());
     assert_eq!(
@@ -104,7 +104,7 @@ async fn forwarded_control_is_private_to_its_viewer_and_does_not_lose_stop_recei
             .use_tool(caller, "wait", Tool::WaitResume {})
             .await
             .unwrap_err(),
-        "stopped"
+        Code::Stopped
     );
 }
 
@@ -124,14 +124,12 @@ async fn physical_input_at_the_destination_ends_the_route_without_remote_handbac
     let mut run = WindowRun::new(&session.channel, Caller::Peer, id);
     run.state.phase = Phase::Agent;
     let stopped = run.stopped.clone();
+    let grant = run.grant();
     *lock(&host.0.run) = Some(run);
-    session.interrupt(&id.to_string(), 1, true, false).await;
+    session.interrupt(&grant, true, false).await;
     timeout(CALL, stopped.cancelled()).await.unwrap();
     assert!(!host.busy());
-    assert_eq!(
-        session.state(&Viewer::Local).result.as_deref(),
-        Some("stopped")
-    );
+    assert_eq!(session.state(&Viewer::Local).result, Some(Code::Stopped));
 }
 
 #[tokio::test]
@@ -170,19 +168,19 @@ async fn an_offline_space_never_redirects_input_to_the_local_computer() {
             .use_tool(caller, "a", select.clone())
             .await
             .unwrap_err(),
-        "offline"
+        Code::Offline
     );
     assert_eq!(
         session
             .use_tool(Caller::Peer, "b", select.clone())
             .await
             .unwrap_err(),
-        "refused"
+        Code::Refused
     );
     session.set_shared(true);
     assert_eq!(
         session.use_tool(caller, "c", select).await.unwrap_err(),
-        "refused"
+        Code::Refused
     );
     assert!(!host.busy());
 }

@@ -1,16 +1,14 @@
 use bytes::Buf;
 
-use super::{
-    AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, Bytes, Error, MAX_FRAME, Result, Serialize,
-    Value, WRITE_TIMEOUT, io, json, terminal,
-};
+use super::*;
+use crate::video::{Shown, Took};
 
-pub(super) const CHECKPOINT: u8 = 1;
-pub(super) const DATA: u8 = 2;
+const CHECKPOINT: u8 = 1;
+const DATA: u8 = 2;
 pub(super) const CONTROL: u8 = 3;
 pub(super) const INPUT: u8 = 4;
 pub(super) const RESIZE: u8 = 5;
-pub(super) const INPUT_ACK: u8 = 6;
+const INPUT_ACK: u8 = 6;
 pub(super) const REFRESH: u8 = 7;
 
 const STALE: u8 = 2;
@@ -19,14 +17,39 @@ const FAILED: u8 = 4;
 const RESTART: u8 = 5;
 pub(super) const VIDEO_FRAME_MAX: usize = crate::canvas::MOST_PIPE_FRAME + 1;
 
+/// What came of one input. When the session shows what went wrong, nobody else has to.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct InputAck {
+    pub accepted: bool,
+    pub ended: bool,
+    pub shown: bool,
+    pub message: Option<Text>,
+}
+
+/// What a host says of a terminal beside its bytes.
+#[derive(Serialize, Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub(super) enum Control {
+    Resize {
+        rows: u16,
+        cols: u16,
+        cell_width_pixels: u32,
+        cell_height_pixels: u32,
+        at_sequence: u64,
+    },
+    Closed {
+        reason: Text,
+        final_sequence: u64,
+    },
+}
+
 #[derive(Debug)]
 pub enum TerminalFrame {
-    InputAck {
-        accepted: bool,
-        ended: bool,
-        shown: bool,
-        message: Option<crate::text::Text>,
-    },
+    InputAck(InputAck),
     Checkpoint {
         bytes: Bytes,
         console: bool,
@@ -43,7 +66,7 @@ pub enum TerminalFrame {
         at_sequence: u64,
     },
     Closed {
-        reason: crate::text::Text,
+        reason: Text,
         final_sequence: u64,
     },
     Answer(Value),
@@ -73,158 +96,119 @@ pub(super) async fn write_data<W: AsyncWrite + Unpin>(
     write_parts(writer, &header, data).await
 }
 
-pub(super) fn resize_frame(
-    rows: u16,
-    cols: u16,
-    cell: terminal::CellPixels,
-    at_sequence: u64,
-) -> Result<Vec<u8>> {
-    control_frame(&json!({"type":"resize","rows":rows,"cols":cols,
-        "cellWidthPixels":cell.width,"cellHeightPixels":cell.height,"atSequence":at_sequence}))
-}
-
 pub(super) fn input_ack_frame(result: &Result<()>) -> Result<Vec<u8>> {
-    let mut frame = Vec::with_capacity(128);
-    frame.push(INPUT_ACK);
-    serde_json::to_writer(
-        &mut frame,
-        &json!({
-            "accepted": result.is_ok(),
-            "ended": matches!(result, Err(Error::Stopped | Error::NotFound)),
-            "shown": matches!(result, Err(Error::Input { .. })),
-            "message": result.as_ref().err().map(Error::text),
-        }),
-    )?;
-    Ok(frame)
+    let ack = InputAck {
+        accepted: result.is_ok(),
+        ended: matches!(result, Err(Error::Stopped | Error::NotFound)),
+        shown: matches!(result, Err(Error::Input { .. })),
+        message: result.as_ref().err().map(Error::text),
+    };
+    json_frame(INPUT_ACK, &ack)
 }
 
 pub(super) fn control_frame(value: &impl Serialize) -> Result<Vec<u8>> {
+    json_frame(CONTROL, value)
+}
+
+fn json_frame(kind: u8, value: &impl Serialize) -> Result<Vec<u8>> {
     let mut bytes = Vec::with_capacity(256);
-    bytes.push(CONTROL);
+    bytes.push(kind);
     serde_json::to_writer(&mut bytes, value)?;
     Ok(bytes)
 }
+
 pub async fn read_terminal<R: AsyncRead + Unpin>(
     reader: &mut FrameReader<R>,
 ) -> Result<TerminalFrame> {
-    let bytes = read_frame(reader).await?;
-    match bytes.first() {
-        Some(&CHECKPOINT) if bytes.len() > 10 => Ok(TerminalFrame::Checkpoint {
-            next_sequence: u64::from_be_bytes(
-                bytes[1..9]
-                    .try_into()
-                    .map_err(|_| Error::Invalid("invalid checkpoint sequence".into()))?,
-            ),
-            console: match bytes[9] {
+    let malformed = || Error::Invalid("malformed terminal frame".into());
+    let mut bytes = Bytes::from(read_frame(reader).await?);
+    match bytes.try_get_u8().map_err(|_| malformed())? {
+        CHECKPOINT if bytes.len() > 9 => Ok(TerminalFrame::Checkpoint {
+            next_sequence: bytes.get_u64(),
+            console: match bytes.get_u8() {
                 0 => false,
                 1 => true,
-                _ => return Err(Error::Invalid("invalid checkpoint console state".into())),
+                _ => return Err(malformed()),
             },
-            bytes: Bytes::from(bytes).slice(10..),
+            bytes,
         }),
-        Some(&DATA) if bytes.len() >= 9 => Ok(TerminalFrame::Data {
-            sequence: u64::from_be_bytes(
-                bytes[1..9]
-                    .try_into()
-                    .map_err(|_| Error::Invalid("invalid terminal sequence".into()))?,
-            ),
-            bytes: Bytes::from(bytes).slice(9..),
+        DATA if bytes.len() >= 8 => Ok(TerminalFrame::Data {
+            sequence: bytes.get_u64(),
+            bytes,
         }),
-        Some(&INPUT_ACK) => {
-            let value: Value = serde_json::from_slice(&bytes[1..])?;
-            let invalid = || Error::Invalid("invalid input acknowledgement".into());
-            let flag = |name| value.get(name).and_then(Value::as_bool).ok_or_else(invalid);
-            Ok(TerminalFrame::InputAck {
-                accepted: flag("accepted")?,
-                ended: flag("ended")?,
-                shown: flag("shown")?,
-                message: serde_json::from_value(
-                    value.get("message").cloned().ok_or_else(invalid)?,
-                )?,
+        INPUT_ACK => Ok(TerminalFrame::InputAck(serde_json::from_slice(&bytes)?)),
+        CONTROL => {
+            let value: Value = serde_json::from_slice(&bytes)?;
+            if value["type"]
+                .as_str()
+                .is_some_and(|kind| kind.starts_with("term."))
+            {
+                return Ok(TerminalFrame::Answer(value));
+            }
+            Ok(match serde_json::from_value(value)? {
+                Control::Resize {
+                    rows,
+                    cols,
+                    cell_width_pixels: width,
+                    cell_height_pixels: height,
+                    at_sequence,
+                } => TerminalFrame::Resize {
+                    rows,
+                    cols,
+                    cell: terminal::CellPixels { width, height },
+                    at_sequence,
+                },
+                Control::Closed {
+                    reason,
+                    final_sequence,
+                } => TerminalFrame::Closed {
+                    reason,
+                    final_sequence,
+                },
             })
         }
-        Some(&CONTROL) => {
-            let value: Value = serde_json::from_slice(&bytes[1..])?;
-            match value.get("type").and_then(Value::as_str) {
-                Some("resize") => Ok(TerminalFrame::Resize {
-                    rows: number(&value, "rows")?,
-                    cols: number(&value, "cols")?,
-                    cell: terminal::CellPixels {
-                        width: number(&value, "cellWidthPixels")?,
-                        height: number(&value, "cellHeightPixels")?,
-                    },
-                    at_sequence: number(&value, "atSequence")?,
-                }),
-                Some("closed") => Ok(TerminalFrame::Closed {
-                    reason: serde_json::from_value(
-                        value
-                            .get("reason")
-                            .cloned()
-                            .ok_or_else(|| Error::Invalid("invalid terminal close".into()))?,
-                    )?,
-                    final_sequence: number(&value, "finalSequence")?,
-                }),
-                Some(kind) if kind.starts_with("term.") => Ok(TerminalFrame::Answer(value)),
-                _ => Err(Error::Invalid("unsupported terminal control".into())),
-            }
-        }
-        _ => Err(Error::Invalid("malformed terminal frame".into())),
+        _ => Err(malformed()),
     }
 }
-pub async fn read_shown<R: AsyncRead + Unpin>(
-    reader: &mut FrameReader<R>,
-) -> Result<crate::video::Shown> {
+
+pub async fn read_shown<R: AsyncRead + Unpin>(reader: &mut FrameReader<R>) -> Result<Shown> {
     let bytes = Bytes::from(read_frame(reader).await?);
     match bytes.first() {
-        Some(&stream::viewer::JSON) => Ok(crate::video::Shown::Message(bytes)),
-        Some(&stream::viewer::FRAME) => Ok(crate::video::Shown::Frame(bytes)),
-        Some(&stream::detail::MESSAGE) => Ok(crate::video::Shown::Detail(bytes)),
-        Some(&stream::viewer::SOUND) => Ok(crate::video::Shown::Sound(bytes)),
-        Some(&STALE) if bytes.len() == 2 && bytes[1] <= 1 => {
-            Ok(crate::video::Shown::Stale(bytes[1] == 1))
-        }
+        Some(&stream::viewer::JSON) => Ok(Shown::Message(bytes)),
+        Some(&stream::viewer::FRAME) => Ok(Shown::Frame(bytes)),
+        Some(&stream::detail::MESSAGE) => Ok(Shown::Detail(bytes)),
+        Some(&stream::viewer::SOUND) => Ok(Shown::Sound(bytes)),
+        Some(&STALE) if bytes.len() == 2 && bytes[1] <= 1 => Ok(Shown::Stale(bytes[1] == 1)),
         _ => Err(Error::Invalid("malformed video frame".into())),
     }
 }
 pub(super) async fn write_shown<W: AsyncWrite + Unpin>(
     writer: &mut W,
-    shown: &crate::video::Shown,
+    shown: &Shown,
 ) -> Result<()> {
     match shown {
-        crate::video::Shown::Message(bytes)
-        | crate::video::Shown::Frame(bytes)
-        | crate::video::Shown::Detail(bytes)
-        | crate::video::Shown::Sound(bytes) => write_frame(writer, bytes).await,
-        crate::video::Shown::Stale(stale) => write_frame(writer, &[STALE, u8::from(*stale)]).await,
+        Shown::Message(bytes)
+        | Shown::Frame(bytes)
+        | Shown::Detail(bytes)
+        | Shown::Sound(bytes) => write_frame(writer, bytes).await,
+        Shown::Stale(stale) => write_frame(writer, &[STALE, u8::from(*stale)]).await,
     }
 }
-pub async fn write_took<W: AsyncWrite + Unpin>(
-    writer: &mut W,
-    took: crate::video::Took,
-) -> Result<()> {
+pub async fn write_took<W: AsyncWrite + Unpin>(writer: &mut W, took: Took) -> Result<()> {
     let byte = match took {
-        crate::video::Took::Taken => TAKEN,
-        crate::video::Took::Failed => FAILED,
-        crate::video::Took::Restart => RESTART,
+        Took::Taken => TAKEN,
+        Took::Failed => FAILED,
+        Took::Restart => RESTART,
     };
     write_frame(writer, &[byte]).await
 }
-pub(super) async fn read_took<R: AsyncRead + Unpin>(
-    reader: &mut FrameReader<R>,
-) -> Result<crate::video::Took> {
+pub(super) async fn read_took<R: AsyncRead + Unpin>(reader: &mut FrameReader<R>) -> Result<Took> {
     match read_frame(reader).await?.as_slice() {
-        [TAKEN] => Ok(crate::video::Took::Taken),
-        [FAILED] => Ok(crate::video::Took::Failed),
-        [RESTART] => Ok(crate::video::Took::Restart),
+        [TAKEN] => Ok(Took::Taken),
+        [FAILED] => Ok(Took::Failed),
+        [RESTART] => Ok(Took::Restart),
         _ => Err(Error::Invalid("malformed video answer".into())),
     }
-}
-pub(super) fn number<T: TryFrom<u64>>(value: &Value, key: &str) -> Result<T> {
-    value
-        .get(key)
-        .and_then(Value::as_u64)
-        .and_then(|n| T::try_from(n).ok())
-        .ok_or_else(|| Error::Invalid(format!("invalid {key}")))
 }
 pub async fn write_input<W: AsyncWrite + Unpin>(writer: &mut W, bytes: &[u8]) -> Result<()> {
     if bytes.len() > terminal::TERMINAL_INPUT_MAX_BYTES {
@@ -234,7 +218,7 @@ pub async fn write_input<W: AsyncWrite + Unpin>(writer: &mut W, bytes: &[u8]) ->
 }
 pub async fn write_control<W: AsyncWrite + Unpin>(
     writer: &mut W,
-    command: &super::CommandEnvelope,
+    command: &CommandEnvelope,
 ) -> Result<()> {
     write_frame(writer, &control_frame(command)?).await
 }
@@ -267,24 +251,31 @@ pub(super) async fn write_json<W: AsyncWrite + Unpin + Send, T: Serialize + Sync
 }
 pub struct FrameReader<R> {
     pub(super) input: R,
-    pub(super) prefix: [u8; 4],
-    pub(super) prefix_read: usize,
-    pub(super) body: Vec<u8>,
-    pub(super) body_read: usize,
-    pub(super) maximum: usize,
+    prefix: [u8; 4],
+    prefix_read: usize,
+    body: Vec<u8>,
+    body_read: usize,
+    maximum: usize,
 }
+
 impl<R> FrameReader<R> {
     pub fn new(input: R) -> Self {
+        Self::up_to(MAX_FRAME, input)
+    }
+
+    pub(super) const fn up_to(maximum: usize, input: R) -> Self {
         Self {
             input,
             prefix: [0; 4],
             prefix_read: 0,
             body: Vec::new(),
             body_read: 0,
-            maximum: MAX_FRAME,
+            maximum,
         }
     }
 }
+
+/// Reads a whole frame. What arrived stays with the reader when nobody waits any longer.
 pub(super) async fn read_frame<R: AsyncRead + Unpin>(
     reader: &mut FrameReader<R>,
 ) -> Result<Vec<u8>> {

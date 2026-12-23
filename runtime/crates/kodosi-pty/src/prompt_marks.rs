@@ -81,7 +81,7 @@ mod tests {
     use std::{path::PathBuf, time::Duration};
 
     use super::*;
-    use crate::{KodosiPty, ShutdownStage, Transfer};
+    use crate::{KodosiPty, ShutdownStage, Start, Transfer};
 
     fn shell(path: &str) -> Option<PathBuf> {
         let path = PathBuf::from(path);
@@ -95,9 +95,16 @@ mod tests {
         lines: &[&[u8]],
         done: &str,
     ) -> String {
-        let (mut pty, mut reader) =
-            KodosiPty::spawn_program(program, &[], None, 24, 80, environment, Some(folder))
-                .unwrap();
+        let (mut pty, mut reader) = KodosiPty::spawn(Start {
+            program,
+            arguments: &[],
+            directory: None,
+            rows: 24,
+            cols: 80,
+            environment,
+            prompt_marks: Some(folder),
+        })
+        .unwrap();
         let mut output = Vec::new();
         let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
         let mut pending = lines.iter();

@@ -1,3 +1,5 @@
+//! The terminal of a program on Unix.
+
 use std::{
     env, io,
     os::fd::{AsFd, AsRawFd, OwnedFd},
@@ -6,11 +8,10 @@ use std::{
     time::Duration,
 };
 
-use crate::{KodosiError, Result};
 use nix::{
     errno::Errno,
     pty::openpty,
-    sys::signal::{Signal, killpg},
+    sys::signal::{Signal, kill, killpg},
     unistd::{self, Pid},
 };
 use rustix::{
@@ -24,7 +25,15 @@ use tokio::{
 };
 
 use super::{
-    ProcessStart, ShutdownStage, Transfer, WaitOutcome, program_identity, validate_working_dir,
+    Foreground, KodosiError, Result, ShutdownStage, Start, Transfer, WaitOutcome, program_identity,
+    prompt_marks,
+};
+
+mod processes;
+pub use processes::{open_files, process_group, process_session, process_start};
+use processes::{
+    process_arguments, process_belongs_to_session, process_details, process_directory,
+    session_processes, variable,
 };
 
 static OPEN_PTY: Mutex<()> = Mutex::new(());
@@ -130,64 +139,48 @@ pub struct KodosiPty {
 }
 
 impl KodosiPty {
-    pub fn spawn_program(
-        program: &Path,
-        arguments: &[String],
-        working_dir: Option<&str>,
-        rows: u16,
-        cols: u16,
-        environment: &[(&str, &str)],
-        prompt_marks: Option<&Path>,
-    ) -> Result<(Self, PtyReader)> {
-        let working_dir = validate_working_dir(working_dir)?;
-        let resolved_program = resolve_program(program, working_dir).ok_or_else(|| {
-            KodosiError::Spawn(format!("command not found: {}", program.display()))
+    pub fn spawn(start: Start<'_>) -> Result<(Self, PtyReader)> {
+        start.check_directory()?;
+        let program = resolve_program(start.program, start.directory).ok_or_else(|| {
+            KodosiError::Spawn(format!("command not found: {}", start.program.display()))
         })?;
 
-        let openpty_result = {
+        let terminal = {
             let _serial = OPEN_PTY.lock().unwrap_or_else(PoisonError::into_inner);
             openpty(None, None).map_err(open_failure)?
         };
-        set_terminal_size(&openpty_result.master, cols, rows, None, None)?;
-        let slave_raw = openpty_result.slave.as_raw_fd();
-        for descriptor in [&openpty_result.master, &openpty_result.slave] {
+        set_terminal_size(&terminal.master, start.cols, start.rows, None, None)?;
+        for descriptor in [&terminal.master, &terminal.slave] {
             fcntl_setfd(descriptor, FdFlags::CLOEXEC).map_err(io::Error::from)?;
         }
-        let reader = PtyReader::new(openpty_result.master.try_clone()?)?;
+        let reader = PtyReader::new(terminal.master.try_clone()?)?;
 
-        let mut command = Command::new(&resolved_program);
-        command.args(arguments);
-        let login_shell = arguments
-            .is_empty()
-            .then(|| login_shell_name(&resolved_program))
-            .flatten();
+        let mut command = Command::new(&program);
+        command.args(start.arguments);
+        let login_shell = login_shell_name(&program).filter(|_| start.arguments.is_empty());
         if let Some(shell) = login_shell {
             command.arg0(format!("-{shell}"));
-            command.env("SHELL", &resolved_program);
+            command.env("SHELL", &program);
         }
-        if let Some(directory) = working_dir {
+        if let Some(directory) = start.directory {
             command.current_dir(directory);
         }
-        command.env("TERM", "xterm-256color");
-        command.env("COLORTERM", "truecolor");
-        command.env("TERM_PROGRAM", crate::TERMINAL_PROGRAM);
-        command.env("TERM_PROGRAM_VERSION", crate::GHOSTTY_VERSION);
-        command.env_remove("TERMINFO");
         if env::var_os("LANG").is_none() && env::var_os("LC_ALL").is_none() {
             command.env("LANG", "en_US.UTF-8");
         }
-
-        for (key, value) in environment {
-            command.env(key, value);
+        command
+            .env_remove("TERMINFO")
+            .envs(super::TERMINAL_VARIABLES)
+            .envs(start.environment.iter().copied())
+            .kill_on_drop(true);
+        if let (Some(shell), Some(folder)) = (login_shell, start.prompt_marks) {
+            prompt_marks::add(shell, &program, folder, start.environment, &mut command);
         }
-        if let (Some(shell), Some(folder)) = (login_shell, prompt_marks) {
-            super::prompt_marks::add(shell, &resolved_program, folder, environment, &mut command);
-        }
-        command.kill_on_drop(true);
 
+        let slave = terminal.slave.as_raw_fd();
         unsafe {
             command.pre_exec(move || {
-                if libc::login_tty(slave_raw) != 0 {
+                if libc::login_tty(slave) != 0 {
                     return Err(io::Error::last_os_error());
                 }
                 close_fds::set_fds_cloexec(3, &[]);
@@ -201,11 +194,9 @@ impl KodosiPty {
             KodosiError::Spawn("spawned shell did not report a process id".to_owned())
         })?;
 
-        drop(openpty_result.slave);
-
         Ok((
             Self {
-                master: openpty_result.master,
+                master: terminal.master,
                 child_pid,
                 child: Some(child),
             },
@@ -241,10 +232,10 @@ impl KodosiPty {
         program_identity(&arguments).map(str::to_owned)
     }
 
-    pub fn foreground(&self, name: &str) -> super::Foreground {
+    pub fn foreground(&self, name: &str) -> Foreground {
         let group = self.foreground_process_group();
         let (arguments, environment) = group.and_then(process_details).unwrap_or_default();
-        super::Foreground {
+        Foreground {
             group,
             variable: variable(&environment, name),
             arguments,
@@ -265,17 +256,40 @@ impl KodosiPty {
         if self.child.is_none() {
             return Ok(());
         }
-        let signal = signal_for_shutdown_stage(stage);
-        if stage == ShutdownStage::Interrupt {
-            return self.send_signal(signal);
-        }
-        signal_processes(session_processes(self.child_pid)?, |process| {
-            if process_belongs_to_session(process, self.child_pid) {
-                Ok(nix::sys::signal::kill(Pid::from_raw(process), signal)?)
-            } else {
-                Ok(())
+        let signal = match stage {
+            ShutdownStage::Interrupt => return self.interrupt(),
+            ShutdownStage::Hangup => Signal::SIGHUP,
+            ShutdownStage::Terminate => Signal::SIGTERM,
+            ShutdownStage::Force => Signal::SIGKILL,
+        };
+        let mut failure = Ok(());
+        for process in session_processes(self.child_pid)? {
+            // The number may belong to another program by now.
+            if process_belongs_to_session(process, self.child_pid)
+                && let Err(error) = kill(Pid::from_raw(process), signal)
+                && error != Errno::ESRCH
+            {
+                failure = failure.and(Err(error));
             }
-        })?;
+        }
+        Ok(failure.map_err(io::Error::from)?)
+    }
+
+    /// Interrupts the program in front, or the shell when that program just ended.
+    fn interrupt(&self) -> Result<()> {
+        let shell = self.child_pid as i32;
+        let front = foreground_process_group(&self.master).and_then(|group| group.try_into().ok());
+        for group in front.into_iter().chain([shell]).filter(|group| *group > 0) {
+            let group = Pid::from_raw(group);
+            let inside = unistd::getsid(Some(group)) == Ok(Pid::from_raw(shell));
+            if !inside || group == unistd::getpgrp() {
+                continue;
+            }
+            match killpg(group, Signal::SIGINT) {
+                Err(Errno::ESRCH) => {}
+                sent => return Ok(sent.map_err(io::Error::from)?),
+            }
+        }
         Ok(())
     }
 
@@ -300,42 +314,11 @@ impl KodosiPty {
             Err(_) => Ok(WaitOutcome::TimedOut),
         }
     }
-
-    fn signal_target(&self) -> Option<Pid> {
-        let owner_group = unistd::getpgrp();
-        let owner_pid = unistd::getpid();
-        let shell_group = Pid::from_raw(self.child_pid as i32);
-        foreground_process_group(&self.master)
-            .and_then(|pgid| i32::try_from(pgid).ok())
-            .map(Pid::from_raw)
-            .filter(|group| process_group_belongs_to_session(*group, shell_group))
-            .or_else(|| {
-                process_group_belongs_to_session(shell_group, shell_group).then_some(shell_group)
-            })
-            .filter(|group| *group != owner_group && *group != owner_pid)
-    }
-
-    fn send_signal(&self, signal: Signal) -> Result<()> {
-        let shell_group = Pid::from_raw(self.child_pid as i32);
-        let Some(target) = self.signal_target() else {
-            return Ok(());
-        };
-
-        match signal_process_group(target, signal) {
-            Err(error) if target != shell_group && is_missing_process_group(&error) => {
-                if process_group_belongs_to_session(shell_group, shell_group) {
-                    signal_process_group(shell_group, signal)
-                } else {
-                    Ok(())
-                }
-            }
-            result => result,
-        }
-    }
 }
 
 #[cfg(target_os = "macos")]
 const NO_FREE_PTY: Errno = Errno::ENXIO;
+
 #[cfg(not(target_os = "macos"))]
 const NO_FREE_PTY: Errno = Errno::ENOSPC;
 
@@ -347,146 +330,9 @@ fn open_failure(error: Errno) -> KodosiError {
     }
 }
 
-fn signal_processes(
-    processes: Vec<i32>,
-    mut signal: impl FnMut(i32) -> io::Result<()>,
-) -> io::Result<()> {
-    let mut failure = None;
-    for process in processes {
-        if let Err(error) = signal(process)
-            && error.raw_os_error() != Some(libc::ESRCH)
-        {
-            failure.get_or_insert(error);
-        }
-    }
-    failure.map_or(Ok(()), Err)
-}
-
-fn process_belongs_to_session(process: i32, session: u32) -> bool {
-    process > 0
-        && process != unistd::getpid().as_raw()
-        && unistd::getsid(Some(Pid::from_raw(process)))
-            .is_ok_and(|sid| u32::try_from(sid.as_raw()) == Ok(session))
-}
-
-#[cfg(target_os = "linux")]
-fn session_processes(session: u32) -> io::Result<Vec<i32>> {
-    let mut processes = Vec::new();
-    for entry in std::fs::read_dir("/proc")? {
-        let entry = entry?;
-        let Some(pid) = entry
-            .file_name()
-            .to_str()
-            .and_then(|name| name.parse().ok())
-        else {
-            continue;
-        };
-        if process_belongs_to_session(pid, session)
-            && process_is_live(std::fs::read_to_string(entry.path().join("stat")))?
-        {
-            processes.push(pid);
-        }
-    }
-    Ok(processes)
-}
-
-#[cfg(target_os = "linux")]
-fn process_is_live(stat: io::Result<String>) -> io::Result<bool> {
-    match stat {
-        Ok(stat) => {
-            let state = stat
-                .rsplit_once(')')
-                .and_then(|(_, fields)| fields.split_whitespace().next());
-            Ok(!matches!(state, Some("Z" | "X")))
-        }
-        Err(error)
-            if error.kind() == io::ErrorKind::NotFound
-                || error.raw_os_error() == Some(libc::ESRCH) =>
-        {
-            Ok(false)
-        }
-        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => Ok(true),
-        Err(error) => Err(error),
-    }
-}
-
-#[cfg(target_os = "macos")]
-fn session_processes(session: u32) -> io::Result<Vec<i32>> {
-    let count = unsafe { libc::proc_listallpids(std::ptr::null_mut(), 0) };
-    if count < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    let mut capacity = usize::try_from(count).unwrap_or(0).saturating_add(256);
-    let pids = loop {
-        let mut pids = vec![0_i32; capacity];
-        let bytes = i32::try_from(std::mem::size_of_val(pids.as_slice()))
-            .map_err(|_| io::Error::other("process list exceeds its native bound"))?;
-        let count = unsafe { libc::proc_listallpids(pids.as_mut_ptr().cast(), bytes) };
-        if count < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        let count =
-            usize::try_from(count).map_err(|_| io::Error::other("invalid process count"))?;
-        if count < capacity {
-            pids.truncate(count);
-            break pids;
-        }
-        capacity = capacity
-            .checked_mul(2)
-            .filter(|value| *value <= 1_048_576)
-            .ok_or_else(|| io::Error::other("process list did not stabilize"))?;
-    };
-    let mut processes = Vec::new();
-    for pid in pids {
-        if !process_belongs_to_session(pid, session) {
-            continue;
-        }
-        let mut info = libc::proc_bsdinfo::default();
-        let size = i32::try_from(std::mem::size_of_val(&info))
-            .map_err(|_| io::Error::other("invalid native process info size"))?;
-        let read = unsafe {
-            libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, (&raw mut info).cast(), size)
-        };
-        if read != size {
-            if process_belongs_to_session(pid, session) {
-                processes.push(pid);
-            }
-            continue;
-        }
-        if info.pbi_status != libc::SZOMB {
-            processes.push(pid);
-        }
-    }
-    Ok(processes)
-}
-
-fn process_group_belongs_to_session(group: Pid, session: Pid) -> bool {
-    group.as_raw() > 0 && unistd::getsid(Some(group)).is_ok_and(|sid| sid == session)
-}
-
-fn signal_process_group(group: Pid, signal: Signal) -> Result<()> {
-    match killpg(group, signal) {
-        Ok(()) => Ok(()),
-        Err(error) => Err(KodosiError::Io(error.into())),
-    }
-}
-
-fn is_missing_process_group(error: &KodosiError) -> bool {
-    matches!(error, KodosiError::Io(error) if error.raw_os_error() == Some(libc::ESRCH))
-}
-
-fn signal_for_shutdown_stage(stage: ShutdownStage) -> Signal {
-    match stage {
-        ShutdownStage::Interrupt => Signal::SIGINT,
-        ShutdownStage::Hangup => Signal::SIGHUP,
-        ShutdownStage::Terminate => Signal::SIGTERM,
-        ShutdownStage::Force => Signal::SIGKILL,
-    }
-}
-
 impl Drop for KodosiPty {
     fn drop(&mut self) {
-        let _ = self.request_shutdown(ShutdownStage::Force);
+        drop(self.request_shutdown(ShutdownStage::Force));
     }
 }
 
@@ -541,293 +387,6 @@ fn resolve_program(program: &Path, working_dir: Option<&Path>) -> Option<PathBuf
     None
 }
 
-#[cfg(target_os = "linux")]
-fn process_directory(pid: u32) -> Option<PathBuf> {
-    std::fs::read_link(format!("/proc/{pid}/cwd")).ok()
-}
-
-#[cfg(target_os = "macos")]
-fn process_directory(pid: u32) -> Option<PathBuf> {
-    let mut info = libc::proc_vnodepathinfo::default();
-    let size = i32::try_from(std::mem::size_of_val(&info)).ok()?;
-    let result = unsafe {
-        libc::proc_pidinfo(
-            i32::try_from(pid).ok()?,
-            libc::PROC_PIDVNODEPATHINFO,
-            0,
-            (&raw mut info).cast(),
-            size,
-        )
-    };
-    if result != size {
-        return None;
-    }
-    vnode_path(&info.pvi_cdir)
-}
-
-#[cfg(target_os = "macos")]
-fn vnode_path(vnode: &libc::vnode_info_path) -> Option<PathBuf> {
-    use std::os::unix::ffi::OsStringExt as _;
-    let bytes = vnode
-        .vip_path
-        .iter()
-        .flatten()
-        .take_while(|byte| **byte != 0)
-        .map(|byte| byte.to_ne_bytes()[0])
-        .collect::<Vec<_>>();
-    (!bytes.is_empty()).then(|| PathBuf::from(std::ffi::OsString::from_vec(bytes)))
-}
-
-const MAX_OPEN_FILES: usize = 16_384;
-
-#[cfg(target_os = "macos")]
-const MAX_GROUP_PROCESSES: usize = 1024;
-
-#[cfg(target_os = "macos")]
-const PROC_PIDFDVNODEPATHINFO: i32 = 2;
-
-#[cfg(target_os = "macos")]
-#[derive(Default)]
-#[repr(C)]
-struct VnodeFileInfo {
-    _file: [u64; 3],
-    vnode: libc::vnode_info_path,
-}
-
-#[cfg(target_os = "macos")]
-pub fn open_files(group: u32) -> Option<Vec<PathBuf>> {
-    let mut pids = vec![0_i32; MAX_GROUP_PROCESSES];
-    let bytes = i32::try_from(std::mem::size_of_val(pids.as_slice())).ok()?;
-    let count = unsafe {
-        libc::proc_listpgrppids(i32::try_from(group).ok()?, pids.as_mut_ptr().cast(), bytes)
-    };
-    pids.truncate(usize::try_from(count).ok()?);
-    Some(
-        pids.into_iter()
-            .flat_map(process_files)
-            .take(MAX_OPEN_FILES)
-            .collect(),
-    )
-}
-
-#[cfg(target_os = "macos")]
-fn process_files(pid: i32) -> Vec<PathBuf> {
-    let entry = std::mem::size_of::<libc::proc_fdinfo>();
-    let needed =
-        unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDLISTFDS, 0, std::ptr::null_mut(), 0) };
-    let entries = usize::try_from(needed).unwrap_or(0) / entry;
-    let mut descriptors = vec![libc::proc_fdinfo::default(); entries.min(MAX_OPEN_FILES)];
-    let Ok(bytes) = i32::try_from(std::mem::size_of_val(descriptors.as_slice())) else {
-        return Vec::new();
-    };
-    let filled = unsafe {
-        libc::proc_pidinfo(
-            pid,
-            libc::PROC_PIDLISTFDS,
-            0,
-            descriptors.as_mut_ptr().cast(),
-            bytes,
-        )
-    };
-    descriptors.truncate(usize::try_from(filled).unwrap_or(0) / entry);
-    descriptors
-        .iter()
-        .filter(|descriptor| i32::try_from(descriptor.proc_fdtype) == Ok(libc::PROX_FDTYPE_VNODE))
-        .filter_map(|descriptor| {
-            let mut info = VnodeFileInfo::default();
-            let size = i32::try_from(std::mem::size_of_val(&info)).ok()?;
-            let read = unsafe {
-                libc::proc_pidfdinfo(
-                    pid,
-                    descriptor.proc_fd,
-                    PROC_PIDFDVNODEPATHINFO,
-                    (&raw mut info).cast(),
-                    size,
-                )
-            };
-            (read == size).then(|| vnode_path(&info.vnode)).flatten()
-        })
-        .collect()
-}
-
-#[cfg(target_os = "linux")]
-pub fn open_files(group: u32) -> Option<Vec<PathBuf>> {
-    let processes = std::fs::read_dir("/proc").ok()?;
-    Some(
-        processes
-            .flatten()
-            .filter(|process| {
-                process
-                    .file_name()
-                    .to_str()
-                    .and_then(|name| name.parse().ok())
-                    .and_then(process_group)
-                    == Some(group)
-            })
-            .filter_map(|process| std::fs::read_dir(process.path().join("fd")).ok())
-            .flat_map(|descriptors| {
-                descriptors
-                    .flatten()
-                    .filter_map(|descriptor| std::fs::read_link(descriptor.path()).ok())
-            })
-            .filter(|path| path.is_absolute())
-            .take(MAX_OPEN_FILES)
-            .collect(),
-    )
-}
-
-#[cfg(target_os = "linux")]
-fn process_arguments(pid: u32) -> Option<Vec<String>> {
-    Some(strings(
-        &std::fs::read(format!("/proc/{pid}/cmdline")).ok()?,
-    ))
-}
-
-#[cfg(target_os = "linux")]
-fn process_details(pid: u32) -> Option<(Vec<String>, Vec<String>)> {
-    Some((
-        process_arguments(pid)?,
-        strings(&std::fs::read(format!("/proc/{pid}/environ")).ok()?),
-    ))
-}
-
-#[cfg(target_os = "linux")]
-fn strings(bytes: &[u8]) -> Vec<String> {
-    bytes
-        .split(|byte| *byte == 0)
-        .filter(|part| !part.is_empty())
-        .map(|part| String::from_utf8_lossy(part).into_owned())
-        .collect()
-}
-
-#[cfg(target_os = "macos")]
-fn process_arguments(pid: u32) -> Option<Vec<String>> {
-    process_strings(pid, false).map(|(arguments, _)| arguments)
-}
-
-#[cfg(target_os = "macos")]
-fn process_details(pid: u32) -> Option<(Vec<String>, Vec<String>)> {
-    process_strings(pid, true)
-}
-
-#[cfg(target_os = "macos")]
-fn process_strings(pid: u32, include_environment: bool) -> Option<(Vec<String>, Vec<String>)> {
-    let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid as i32];
-    let mut needed = 0;
-    let sized = unsafe {
-        libc::sysctl(
-            mib.as_mut_ptr(),
-            3,
-            std::ptr::null_mut(),
-            &raw mut needed,
-            std::ptr::null_mut(),
-            0,
-        )
-    };
-    if sized != 0 || needed < 4 {
-        return None;
-    }
-    let mut length = needed.min(256 * 1024);
-    let mut bytes = vec![0_u8; length];
-    let result = unsafe {
-        libc::sysctl(
-            mib.as_mut_ptr(),
-            3,
-            bytes.as_mut_ptr().cast(),
-            &raw mut length,
-            std::ptr::null_mut(),
-            0,
-        )
-    };
-    if result != 0 || length < 4 {
-        return None;
-    }
-    bytes.truncate(length);
-    let count = i32::from_ne_bytes(bytes[..4].try_into().ok()?);
-    if !(1..=4096).contains(&count) {
-        return None;
-    }
-    let mut cursor = 4 + bytes[4..].iter().position(|byte| *byte == 0)?;
-    while bytes.get(cursor) == Some(&0) {
-        cursor += 1;
-    }
-    let mut arguments = Vec::with_capacity(usize::try_from(count).ok()?);
-    for _ in 0..count {
-        let end = cursor + bytes.get(cursor..)?.iter().position(|byte| *byte == 0)?;
-        arguments.push(String::from_utf8_lossy(&bytes[cursor..end]).into_owned());
-        cursor = end + 1;
-    }
-    if !include_environment {
-        return Some((arguments, Vec::new()));
-    }
-    let mut environment = Vec::new();
-    while let Some(rest) = bytes.get(cursor..) {
-        let length = rest
-            .iter()
-            .position(|byte| *byte == 0)
-            .unwrap_or(rest.len());
-        if length == 0 {
-            break;
-        }
-        environment.push(String::from_utf8_lossy(&rest[..length]).into_owned());
-        cursor += length + 1;
-    }
-    Some((arguments, environment))
-}
-
-fn variable(environment: &[String], name: &str) -> Option<String> {
-    environment
-        .iter()
-        .find_map(|entry| entry.strip_prefix(name)?.strip_prefix('='))
-        .map(str::to_owned)
-}
-
-pub fn process_start(pid: u32) -> Option<ProcessStart> {
-    let (arguments, environment) = process_details(pid)?;
-    Some(ProcessStart {
-        program: process_program(pid)?,
-        arguments,
-        variables: environment
-            .iter()
-            .filter_map(|entry| entry.split_once('='))
-            .map(|(name, value)| (name.to_owned(), value.to_owned()))
-            .collect(),
-        directory: process_directory(pid)?,
-    })
-}
-
-#[cfg(target_os = "linux")]
-fn process_program(pid: u32) -> Option<PathBuf> {
-    std::fs::read_link(format!("/proc/{pid}/exe")).ok()
-}
-
-#[cfg(target_os = "macos")]
-fn process_program(pid: u32) -> Option<PathBuf> {
-    use std::os::unix::ffi::OsStringExt as _;
-    let mut path = vec![0_u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
-    let length = unsafe {
-        libc::proc_pidpath(
-            i32::try_from(pid).ok()?,
-            path.as_mut_ptr().cast(),
-            u32::try_from(path.len()).ok()?,
-        )
-    };
-    path.truncate(usize::try_from(length).ok().filter(|length| *length > 0)?);
-    Some(PathBuf::from(std::ffi::OsString::from_vec(path)))
-}
-
-pub fn process_session(pid: u32) -> Option<u32> {
-    nix::unistd::getsid(Some(Pid::from_raw(i32::try_from(pid).ok()?)))
-        .ok()
-        .and_then(|session| u32::try_from(session.as_raw()).ok())
-}
-
-pub fn process_group(pid: u32) -> Option<u32> {
-    nix::unistd::getpgid(Some(Pid::from_raw(i32::try_from(pid).ok()?)))
-        .ok()
-        .and_then(|group| u32::try_from(group.as_raw()).ok())
-}
-
 fn foreground_process_group(terminal: impl AsFd) -> Option<u32> {
     tcgetpgrp(terminal)
         .ok()
@@ -836,9 +395,21 @@ fn foreground_process_group(terminal: impl AsFd) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
-    use super::{KodosiPty, PtyReader, ShutdownStage, Transfer, WaitOutcome, resolve_program};
-    use rustix::io::{FdFlags, fcntl_getfd};
-    use std::{env, path::Path, time::Duration};
+    use rustix::io::fcntl_getfd;
+
+    use super::*;
+
+    fn start(program: &str) -> Start<'_> {
+        Start {
+            program: Path::new(program),
+            arguments: &[],
+            directory: None,
+            rows: 24,
+            cols: 80,
+            environment: &[],
+            prompt_marks: None,
+        }
+    }
 
     async fn type_line(reader: &mut PtyReader, mut line: &[u8]) {
         let mut buffer = [0; 4096];
@@ -888,8 +459,7 @@ mod tests {
 
     #[tokio::test]
     async fn other_programs_of_the_host_do_not_inherit_a_terminal() {
-        let (mut pty, mut reader) =
-            KodosiPty::spawn_program(Path::new("/bin/cat"), &[], None, 24, 80, &[], None).unwrap();
+        let (mut pty, mut reader) = KodosiPty::spawn(start("/bin/cat")).unwrap();
         for descriptor in [&pty.master, reader.fd.get_ref()] {
             assert!(fcntl_getfd(descriptor).unwrap().contains(FdFlags::CLOEXEC));
         }
@@ -912,15 +482,11 @@ mod tests {
     #[tokio::test]
     async fn stop_waits_for_background_job_groups_after_the_shell_exits() {
         let root = tempfile::tempdir().unwrap();
-        let (mut pty, mut reader) = KodosiPty::spawn_program(
-            Path::new("/bin/sh"),
-            &["-i".to_owned()],
-            root.path().to_str(),
-            24,
-            80,
-            &[],
-            None,
-        )
+        let (mut pty, mut reader) = KodosiPty::spawn(Start {
+            arguments: &["-i".to_owned()],
+            directory: Some(root.path()),
+            ..start("/bin/sh")
+        })
         .unwrap();
         let command = b"sh -c 'trap \"\" HUP TERM; echo $$ > child; printf \"ready-%s\\n\" child; exec sleep 30' &\n";
         type_line(&mut reader, command).await;
@@ -931,7 +497,7 @@ mod tests {
             .parse::<i32>()
             .unwrap();
         assert_ne!(
-            nix::unistd::getpgid(Some(nix::unistd::Pid::from_raw(child)))
+            unistd::getpgid(Some(Pid::from_raw(child)))
                 .unwrap()
                 .as_raw(),
             pty.child_pid as i32
@@ -941,17 +507,13 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert!(
-            super::session_processes(pty.child_pid)
-                .unwrap()
-                .contains(&child)
-        );
+        assert!(session_processes(pty.child_pid).unwrap().contains(&child));
         assert_eq!(
             pty.wait_within(Duration::ZERO).await.unwrap(),
             WaitOutcome::TimedOut
         );
         end_by_force(&mut pty, &mut reader).await;
-        assert!(super::session_processes(pty.child_pid).unwrap().is_empty());
+        assert!(session_processes(pty.child_pid).unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -968,15 +530,10 @@ mod tests {
             "KODOSI_TEST_HOME=/agent/home '{}' --exact {NAME} --test-threads=1 --nocapture\n",
             env::current_exe().unwrap().display()
         );
-        let (mut pty, mut reader) = KodosiPty::spawn_program(
-            Path::new("/bin/sh"),
-            &["-i".to_owned()],
-            None,
-            24,
-            80,
-            &[],
-            None,
-        )
+        let (mut pty, mut reader) = KodosiPty::spawn(Start {
+            arguments: &["-i".to_owned()],
+            ..start("/bin/sh")
+        })
         .unwrap();
         type_line(&mut reader, line.as_bytes()).await;
         read_until(&mut reader, "PROBE-READY").await;
@@ -989,13 +546,13 @@ mod tests {
         );
         let group = foreground.group.unwrap();
         assert_ne!(group, pty.child_pid);
-        assert_eq!(super::process_group(group), Some(group));
+        assert_eq!(process_group(group), Some(group));
         end_by_force(&mut pty, &mut reader).await;
     }
 
     #[test]
     fn a_terminal_program_ends_on_signals_its_host_blocks_and_ignores() {
-        use nix::sys::signal::{SigHandler, SigSet, Signal, signal};
+        use nix::sys::signal::{SigHandler, SigSet, signal};
         const NAME: &str =
             "unix::tests::a_terminal_program_ends_on_signals_its_host_blocks_and_ignores";
         const HOST: &str = "KODOSI_TEST_HOST_BLOCKS_SIGNALS";
@@ -1028,15 +585,10 @@ mod tests {
                     ShutdownStage::Terminate,
                 ] {
                     let arguments = ["-c", "echo ready; exec sleep 30"].map(str::to_owned);
-                    let (mut pty, mut reader) = KodosiPty::spawn_program(
-                        Path::new("/bin/sh"),
-                        &arguments,
-                        None,
-                        24,
-                        80,
-                        &[],
-                        None,
-                    )
+                    let (mut pty, mut reader) = KodosiPty::spawn(Start {
+                        arguments: &arguments,
+                        ..start("/bin/sh")
+                    })
                     .unwrap();
                     let mut output = Vec::new();
                     while !String::from_utf8_lossy(&output).contains("ready") {

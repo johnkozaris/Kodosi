@@ -10,6 +10,9 @@ use super::{
     *,
 };
 
+/// Longer than the longest wait for the agent on the other computer.
+const ANSWER: Duration = Duration::from_secs(56);
+
 struct Call {
     request: Request,
     reply: oneshot::Sender<CanvasAnswer>,
@@ -31,16 +34,16 @@ impl Route {
         session: &Session,
         computer: DesktopComputer,
         run: Uuid,
-    ) -> Result<Self, &'static str> {
-        let network = session.host.0.network.get().ok_or("unsupported")?;
+    ) -> Result<Self, Code> {
+        let network = session.host.0.network.get().ok_or(Code::Unsupported)?;
         let end = CancellationToken::new();
         let link = timeout(
             CALL,
             network.window_link(&computer.device, WindowLink::Control { run }, end.clone()),
         )
         .await
-        .map_err(|_| "offline")?
-        .map_err(|_| "offline")?;
+        .map_err(|_| Code::Offline)?
+        .map_err(|_| Code::Offline)?;
         Ok(Self::connected(session, computer, run, end, link))
     }
 
@@ -53,14 +56,8 @@ impl Route {
     ) -> Self {
         let (send, calls) = mpsc::channel(MAX_PENDING);
         let local = Uuid::now_v7();
-        tokio::spawn(drive(
-            link,
-            calls,
-            end.clone(),
-            Arc::downgrade(&session.channel),
-            Arc::downgrade(&session.host.0),
-            local,
-        ));
+        let host = Arc::downgrade(&session.host.0);
+        tokio::spawn(drive(link, calls, end.clone(), host, local));
         Self {
             computer,
             run,
@@ -82,22 +79,12 @@ impl Route {
         }
     }
 
-    pub(super) fn visible(&self, viewer: &Viewer, run: &WindowRun) -> State {
-        let mut state = run.state.clone();
-        state.revision = *run.channel.revision.borrow();
-        if !viewer.live() || self.holder.is_some_and(|id| id != self.seat(viewer)) {
-            state.mine = false;
-            state.input_generation = None;
-            state.can_resume = false;
-        }
-        state
+    pub(super) fn held_by_another(&self, viewer: &Viewer) -> bool {
+        self.holder
+            .is_some_and(|holder| holder != self.seat(viewer))
     }
 
-    async fn call(
-        &self,
-        request: Request,
-        viewer: Option<&Viewer>,
-    ) -> Result<CanvasAnswer, &'static str> {
+    async fn call(&self, request: Request, viewer: Option<&Viewer>) -> Result<CanvasAnswer, Code> {
         let (reply, wait) = oneshot::channel();
         let viewer = match viewer {
             Some(Viewer::Remote {
@@ -113,51 +100,33 @@ impl Route {
                 reply,
                 viewer,
             })
-            .map_err(|_| "busy")?;
+            .map_err(|_| Code::Busy)?;
+        // Nobody knows what a call did that ends without its answer, so the way there ends with it.
         let abandoned = self.end.clone().drop_guard();
-        let value = timeout(Duration::from_secs(56), wait)
+        let value = timeout(ANSWER, wait)
             .await
-            .map_err(|_| "outcome_unknown")?;
+            .map_err(|_| Code::OutcomeUnknown)?;
         abandoned.disarm();
-        value.map_err(|_| "outcome_unknown")
+        value.map_err(|_| Code::OutcomeUnknown)
     }
 
-    pub(super) async fn tool(&self, request: &str, tool: Tool) -> Result<Reply, &'static str> {
-        match self
-            .call(
-                Request::Agent {
-                    request: request.to_owned(),
-                    tool,
-                },
-                None,
-            )
-            .await?
-        {
+    pub(super) async fn tool(&self, request: &str, tool: Tool) -> Result<Reply, Code> {
+        let request = request.to_owned();
+        match self.call(Request::Agent { request, tool }, None).await? {
             CanvasAnswer::DesktopTool { result } => Ok(result),
-            _ => Err("outcome_unknown"),
+            _ => Err(Code::OutcomeUnknown),
         }
     }
 
-    pub(super) async fn owner(
-        &self,
-        viewer: &Viewer,
-        intent: Intent,
-    ) -> Result<State, &'static str> {
-        let answer = self
-            .call(
-                Request::Owner {
-                    seat: self.seat(viewer),
-                    intent,
-                },
-                Some(viewer),
-            )
-            .await?;
-        match answer {
+    pub(super) async fn owner(&self, viewer: &Viewer, intent: Intent) -> Result<State, Code> {
+        let seat = self.seat(viewer);
+        let request = Request::Owner { seat, intent };
+        match self.call(request, Some(viewer)).await? {
             CanvasAnswer::Desktop { mut state } if viewer.live() && state.is_valid() => {
                 state.computer = Some(self.computer.clone());
                 Ok(state)
             }
-            _ => Err("refused"),
+            _ => Err(Code::Refused),
         }
     }
 
@@ -190,12 +159,11 @@ async fn drive(
     mut pipe: PipeEnds,
     mut calls: mpsc::Receiver<Call>,
     end: CancellationToken,
-    channel: Weak<Channel>,
     host: Weak<Host>,
     local: Uuid,
 ) {
     let _closed = end.clone().drop_guard();
-    let mut reason = "target_gone";
+    let mut reason = Code::TargetGone;
     let mut check = tokio::time::interval(Duration::from_secs(1));
     check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut pending = HashMap::<Uuid, oneshot::Sender<CanvasAnswer>>::new();
@@ -209,11 +177,9 @@ async fn drive(
             biased;
             () = end.cancelled() => break,
             _ = check.tick() => {
-                let Some(host) = host.upgrade() else { break };
-                let caller = lock(&host.run).as_ref()
-                    .filter(|run| run.route.as_ref().is_some_and(|r| r.local == local))
-                    .map(|run| run.program);
-                if caller.is_some_and(|program| !program.live()) { break; }
+                let Some(host) = host.upgrade().map(Desktop) else { break };
+                let live = host.held(|run| run.goes_by(local), |run| run.program.live());
+                if live == Some(false) { break; }
                 continue;
             }
             slot = pipe.sender.reserve(), if room.is_none() => {
@@ -233,31 +199,16 @@ async fn drive(
                         let Some(reply) = pending.remove(&id) else { break };
                         drop(reply.send(*value));
                     }
-                    Update::Changed { mut state, seat } => {
-                        let (Some(channel), Some(host)) = (channel.upgrade(), host.upgrade()) else { break };
-                        let mut held = lock(&host.run);
-                        let Some(run) = held.as_mut().filter(|r| Arc::ptr_eq(&r.channel, &channel)) else { continue };
-                        let Some(route) = run.route.as_mut().filter(|r| r.local == local) else { continue };
-                        if state.run.as_deref() != Some(&run.id) || !state.is_valid()
-                            || state.mine && seat.is_none()
-                            || !state.controls.is_empty() || state.choice.is_some() || state.target.is_some() { break; }
-                        if state.revision <= run.state.revision { continue; }
-                        if state.phase != Phase::Live || state.generation != run.state.generation {
-                            channel.live.clear();
-                        }
-                        state.computer = Some(route.computer.clone());
-                        route.holder = seat;
-                        run.state = *state;
-                        channel.changed();
+                    Update::Changed { state, seat } => {
+                        let Some(host) = host.upgrade().map(Desktop) else { break };
+                        let followed = host.held(
+                            |run| run.goes_by(local),
+                            |run| run.follow(*state, seat),
+                        );
+                        if followed == Some(false) { break; }
                     }
-                    Update::Ended { reason: remote } => {
-                        reason = match remote.as_str() {
-                            "released" => "released",
-                            "stopped" => "stopped",
-                            "refused" => "refused",
-                            "outcome_unknown" => "outcome_unknown",
-                            _ => "target_gone",
-                        };
+                    Update::Ended { reason: there } => {
+                        reason = there;
                         break;
                     }
                 }
@@ -282,85 +233,48 @@ async fn drive(
         };
         slot.send(message);
     }
-    if let (Some(channel), Some(host)) = (channel.upgrade(), host.upgrade()) {
-        let session = Session {
-            host: Desktop(host),
-            channel,
+    if let Some(host) = host.upgrade().map(Desktop) {
+        host.held(|run| run.goes_by(local), |run| run.end(reason));
+    }
+}
+
+impl WindowRun {
+    fn goes_by(&self, route: Uuid) -> bool {
+        self.route.as_ref().is_some_and(|used| used.local == route)
+    }
+
+    /// Takes over what the other computer says of its window. False for something that it must not say.
+    fn follow(&mut self, state: State, holder: Option<Uuid>) -> bool {
+        let Some(route) = &mut self.route else {
+            return true;
         };
-        if let Some(route) = session.route().filter(|r| r.local == local) {
-            session.stop(Some(&route.run.to_string()), reason);
+        if state.run.as_deref() != Some(&self.id)
+            || !state.is_valid()
+            || state.mine && holder.is_none()
+            || !state.controls.is_empty()
+            || state.choice.is_some()
+            || state.target.is_some()
+        {
+            return false;
         }
+        if state.revision <= self.state.revision {
+            return true;
+        }
+        if state.phase != Phase::Live || state.generation != self.state.generation {
+            self.offered = None;
+        }
+        route.holder = holder;
+        self.state = State {
+            computer: Some(route.computer.clone()),
+            ..state
+        };
+        true
     }
 }
 
 impl Session {
     pub(super) fn route(&self) -> Option<Route> {
-        let held = lock(&self.host.0.run);
-        let run = held.as_ref().filter(|r| self.same(r))?;
-        run.route.clone()
-    }
-
-    pub(crate) async fn owner(&self, viewer: Viewer, intent: Intent) -> CanvasAnswer {
-        let live_read = matches!(intent, Intent::LiveRead { .. });
-        if let Intent::LiveRead {
-            run, generation, ..
-        }
-        | Intent::LiveAct {
-            run, generation, ..
-        } = &intent
-        {
-            self.channel.live.replace_turn(&viewer, run, *generation);
-        }
-        let result = if self.closed() || self.shared() || !viewer.live() || !intent.is_valid() {
-            Err("refused")
-        } else {
-            match intent {
-                Intent::State {} => Ok(CanvasAnswer::Desktop {
-                    state: self.state(&viewer),
-                }),
-                Intent::LiveReady {} | Intent::LiveChoose { .. } => {
-                    self.live_model(&viewer, intent).await
-                }
-                Intent::LiveWindow { pid, window } => {
-                    if matches!(viewer, Viewer::Local) && cfg!(target_os = "macos") {
-                        self.open_live(pid, window)
-                            .await
-                            .map(|()| CanvasAnswer::Desktop {
-                                state: self.state(&viewer),
-                            })
-                    } else {
-                        Err("refused")
-                    }
-                }
-                _ => match self.route() {
-                    None => Ok(self.native_owner(viewer.clone(), intent).await),
-                    Some(route) => route.owner(&viewer, intent).await.and_then(|mut state| {
-                        if state.run.is_some() {
-                            let active = self.state(&viewer);
-                            if active.run != state.run || active.generation > state.generation {
-                                return Err("stale_view");
-                            }
-                            state.revision = active.revision;
-                        }
-                        Ok(CanvasAnswer::Desktop { state })
-                    }),
-                },
-            }
-        };
-        if self.closed() || self.shared() || !viewer.live() {
-            return CanvasAnswer::Desktop {
-                state: State::default(),
-            };
-        }
-        let answer = result.unwrap_or_else(|code| {
-            let mut state = self.state(&viewer);
-            state.result = Some(code.into());
-            CanvasAnswer::Desktop { state }
-        });
-        if live_read && let CanvasAnswer::Desktop { state } = &answer {
-            self.channel.live.offer(&viewer, state);
-        }
-        answer
+        self.held(|_| true, |run| run.route.clone()).flatten()
     }
 }
 

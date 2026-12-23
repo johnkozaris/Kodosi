@@ -8,60 +8,11 @@ use kodosi_protocol_derive::Checked;
 use serde::{Deserialize, Serialize};
 
 #[cfg(feature = "host")]
-mod attach;
-#[cfg(feature = "host")]
-mod browser;
-#[cfg(feature = "host")]
-mod browser_agent;
-#[cfg(feature = "host")]
-mod driving;
-#[cfg(feature = "host")]
-mod engine;
-#[cfg(feature = "host")]
-mod files;
-#[cfg(feature = "host")]
-mod handle;
-#[cfg(feature = "host")]
-mod measure;
-#[cfg(feature = "host")]
-mod page;
-#[cfg(feature = "host")]
-pub(crate) mod pipe;
-#[cfg(feature = "host")]
-mod place;
-#[cfg(feature = "host")]
-mod render;
-#[cfg(feature = "host")]
-pub(crate) mod screen;
-#[cfg(feature = "host")]
-mod show;
-#[cfg(feature = "host")]
-mod task;
-#[cfg(all(test, feature = "host"))]
-mod tests;
+mod host;
 pub mod view;
-#[cfg(feature = "host")]
-mod viewers;
 
 #[cfg(feature = "host")]
-pub(crate) use browser_agent::BrowserCommand;
-#[cfg(feature = "host")]
-pub(crate) use files::MOST_PAGE_SOURCE;
-#[cfg(feature = "host")]
-pub(crate) use handle::{CanvasHandle, CanvasServices, SavedCanvas};
-#[cfg(feature = "host")]
-pub(crate) use place::Place;
-#[cfg(feature = "host")]
-pub(crate) use show::Show;
-#[cfg(feature = "host")]
-pub(crate) use task::{close_left, keep_profiles};
-#[cfg(feature = "host")]
-pub(crate) use viewers::Viewers;
-
-#[cfg(feature = "host")]
-fn cut(text: &str, most: usize) -> String {
-    text[..text.floor_char_boundary(most)].to_owned()
-}
+pub(crate) use host::*;
 
 pub const MOST_ITEMS: usize = 20;
 pub const MOST_FILE_BYTES: u64 = 32 * 1024 * 1024;
@@ -439,14 +390,6 @@ pub enum CanvasAnswer {
 }
 
 impl Canvas {
-    #[cfg(feature = "host")]
-    pub(crate) fn is_empty(&self) -> bool {
-        self.items.is_empty()
-            && self.browser.is_none()
-            && self.screen.is_none()
-            && self.desktop_revision.is_none()
-    }
-
     pub(crate) fn view(&self) -> CanvasView {
         CanvasView {
             opened_at: self.open.as_ref().map(|open| open.at),

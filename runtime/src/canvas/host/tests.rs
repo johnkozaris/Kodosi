@@ -249,7 +249,7 @@ async fn a_temporary_page_belongs_only_to_the_canvas_that_kept_it() {
 
 #[test]
 fn the_browser_keeps_its_session_and_hides_what_an_agent_types() {
-    use browser_agent::BrowserCommand;
+    use super::BrowserCommand;
     let argv = |words: &str| {
         let words = words.split_whitespace().map(ToOwned::to_owned);
         words.collect::<Vec<_>>()

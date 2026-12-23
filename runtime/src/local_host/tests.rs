@@ -53,8 +53,8 @@ async fn a_host_names_itself_to_another_version_and_stops_for_it() {
     )
     .await
     .unwrap();
-    let reply: Value = read_json(&mut FrameReader::new(&mut stream)).await.unwrap();
-    assert_eq!(reply["kind"], "stopping");
+    let reply: FromHost = read_json(&mut FrameReader::new(&mut stream)).await.unwrap();
+    assert!(matches!(reply, FromHost::Stopping));
     tokio::time::timeout(Duration::from_secs(10), handle.stopped())
         .await
         .unwrap();
@@ -109,10 +109,10 @@ async fn only_the_app_itself_allows_sharing_and_resumes_a_window_whatever_a_clie
         command["accountEpoch"] = scope["accountEpoch"].clone();
         client.command(command).await.unwrap();
         loop {
-            let event = client.next().await.unwrap()["event"].take();
-            if event["requestId"] == request.as_str() {
-                assert_eq!(event["type"], "command.error");
-                return event["message"].as_str().unwrap().to_owned();
+            if let FromHost::Event { event } = client.next().await.unwrap()
+                && let Some(answer) = crate::protocol::answer(&event, &request)
+            {
+                return answer.unwrap_err();
             }
         }
     }

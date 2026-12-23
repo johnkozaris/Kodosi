@@ -15,7 +15,8 @@ use super::{
     render::{rows, text},
 };
 use crate::{
-    Error, Result, local_host,
+    Error, Result,
+    local_host::{self, FromHost},
     protocol::{APPROVAL_WAIT, ClientKind, answer, answer_time},
 };
 
@@ -42,8 +43,9 @@ impl Cli {
     /// The next event of the account that the command works with.
     pub(super) async fn next(&mut self) -> Result<Value> {
         loop {
-            let event = self.client.next().await?["event"].take();
-            if self.context.observe(&event) {
+            if let FromHost::Event { event } = self.client.next().await?
+                && self.context.observe(&event)
+            {
                 return Ok(event);
             }
         }
@@ -68,18 +70,16 @@ impl Cli {
         self.client.command(command).await?;
         let mut deadline = Instant::now() + time;
         loop {
-            let frame = timeout_at(deadline, self.client.next()).await;
+            let said = timeout_at(deadline, self.client.next()).await;
             let late = "No answer arrived in time, and Kodosi did not send the command again.";
-            let frame = frame.map_err(|_| Error::Other(late.into()))??;
-            if frame["kind"] == "rejected" && frame["requestId"] == request_id {
-                let reason = frame["message"].as_str().unwrap_or("command rejected");
-                return Err(Error::Other(reason.to_owned()));
-            }
-            let event = &frame["event"];
-            if !self.context.observe(event) {
+            let said = said.map_err(|_| Error::Other(late.into()))??;
+            let FromHost::Event { event } = said else {
+                continue;
+            };
+            if !self.context.observe(&event) {
                 continue;
             }
-            if let Some(answer) = answer(event, &request_id) {
+            if let Some(answer) = answer(&event, &request_id) {
                 return answer.map_err(Error::Other);
             }
             if event["requestId"] != request_id {
@@ -89,8 +89,8 @@ impl Cli {
                 deadline = Instant::now() + APPROVAL_WAIT + time;
             }
             if self.json {
-                print_json(event)?;
-            } else if let Some(line) = meanwhile(event) {
+                print_json(&event)?;
+            } else if let Some(line) = meanwhile(&event) {
                 writeln!(io::stdout().lock(), "{line}")?;
             }
         }
