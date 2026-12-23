@@ -1,7 +1,7 @@
 //! How a view gets the connection to its session, keeps it and tries again.
 
 use super::{super::Runtime, *};
-use crate::network::{RemoteConnection, RemoteLoss, STABLE_CONNECTION};
+use crate::network::{RemoteConnection, STABLE_CONNECTION};
 
 const MAX_WAITING: usize = 32;
 const RECONNECT_PACE: Duration = Duration::from_millis(100);
@@ -162,6 +162,7 @@ impl Runtime {
             handing_off: false,
         });
         view.problem = None;
+        let typing = Arc::clone(&view.typing);
         self.publish_catalog();
         let network = self.network.clone();
         let generation = self.scope.network_generation;
@@ -171,7 +172,7 @@ impl Runtime {
             }
             tokio::select! {
                 () = cancellation.cancelled() => Err(Error::Stale),
-                result = network.connect_remote(id) => result.map_err(Error::from),
+                result = network.connect_remote(id, typing) => result.map_err(Error::from),
             }
         };
         self.spawn_for_person(connecting, move |runtime, result| {
@@ -293,18 +294,15 @@ impl Runtime {
         self.settle_view(id);
     }
 
-    pub(in crate::runtime) fn remote_lost(
-        &mut self,
-        id: Uuid,
-        loss: RemoteLoss,
-        interrupted: bool,
-    ) {
-        let RemoteLoss {
-            reason,
-            input_unconfirmed,
-        } = loss;
-        tracing::warn!(%id, %reason, interrupted, input_unconfirmed, "remote terminal connection lost");
-        if input_unconfirmed {
+    pub(in crate::runtime) fn remote_lost(&mut self, id: Uuid, reason: Text, interrupted: bool) {
+        tracing::warn!(%id, %reason, interrupted, "remote terminal connection lost");
+        let ends = !interrupted;
+        if ends
+            && self
+                .views
+                .get(id)
+                .is_some_and(|view| view.typing.is_unconfirmed())
+        {
             self.note_input_failure(id, true);
         }
         let Some(view) = self.views.open.get_mut(&id) else {

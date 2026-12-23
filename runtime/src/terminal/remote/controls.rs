@@ -3,14 +3,13 @@
 use super::*;
 
 const MOST_QUEUED: usize = 64;
-const MERGED_INPUT_BYTES: usize = 64 * 1024;
 
 /// A control that waits for its turn.
 pub(super) struct Queued {
     pub(super) view: Option<Uuid>,
     pub(super) control: TerminalControl,
     pub(super) reply: Option<Reply<Value>>,
-    /// The room that its input takes until the other computer has it.
+    /// The room that its input takes until it is on its line.
     pub(super) budget: Option<OwnedSemaphorePermit>,
     /// The view was focused all the time, only its app was away.
     pub(super) returning: bool,
@@ -45,6 +44,31 @@ impl Queued {
         self.answer(Err(if input { error.before_send() } else { error }));
     }
 
+    const fn is_input(&self) -> bool {
+        matches!(self.control, TerminalControl::Input { .. })
+    }
+
+    fn write(self, typing: &TypingLine) {
+        let TerminalControl::Input { bytes } = self.control else {
+            return;
+        };
+        typing.write(bytes);
+        drop(self.budget);
+        let Some(reply) = self.reply else {
+            return;
+        };
+        if !self.confirm {
+            drop(reply.send(Ok(Value::Null)));
+            return;
+        }
+        let delivered = tokio::time::timeout(CONTROL_TIMEOUT, typing.delivered());
+        tokio::spawn(async move {
+            let arrived = matches!(delivered.await, Ok(Ok(())));
+            let answer = arrived.then_some(Value::Null);
+            drop(reply.send(answer.ok_or_else(|| Error::from(unconfirmed()))));
+        });
+    }
+
     fn is_abandoned(&self) -> bool {
         self.reply.as_ref().is_some_and(oneshot::Sender::is_closed)
     }
@@ -54,7 +78,6 @@ impl Queued {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum After {
     Nothing,
-    Typed,
     Focused(bool),
     Sized(Uuid),
 }
@@ -62,9 +85,7 @@ enum After {
 struct Sent {
     answer: BoxFuture<'static, crate::network::Result<Value>>,
     after: After,
-    replies: Vec<Reply<Value>>,
-    confirm: bool,
-    _budgets: Vec<OwnedSemaphorePermit>,
+    reply: Option<Reply<Value>>,
 }
 
 #[derive(Default)]
@@ -153,8 +174,16 @@ impl Controls {
             .is_some_and(|sent| sent.after == After::Sized(view))
     }
 
-    /// Sends the next control when the one before it has its answer.
-    pub(super) fn send_next(&mut self, screen: &Screen, host: &RemoteControl) {
+    /// Whether input waits until the other computer has more of what was typed before.
+    pub(super) fn waits_for_room(&self, typing: &TypingLine) -> bool {
+        self.sent.is_none()
+            && self.queue.front().is_some_and(Queued::is_input)
+            && !typing.has_room()
+    }
+
+    /// Sends the next control when the one before it has its answer. What is typed goes on its line
+    /// at once.
+    pub(super) fn send_next(&mut self, screen: &Screen, host: &RemoteControl, typing: &TypingLine) {
         if self.sent.is_some() || !screen.is_there() {
             return;
         }
@@ -164,11 +193,14 @@ impl Controls {
             let control = Queued::new(None, TerminalControl::Focus { focused });
             return self.send(control, After::Focused(focused), host);
         }
-        while let Some(mut queued) = self.queue.pop_front() {
+        while !self.waits_for_room(typing)
+            && let Some(mut queued) = self.queue.pop_front()
+        {
             if queued.is_abandoned() {
                 continue;
             }
             match self.prepare(&mut queued, screen) {
+                Ok(Some(_)) if queued.is_input() => queued.write(typing),
                 Ok(Some(after)) => return self.send(queued, after, host),
                 Ok(None) => queued.answer(Ok(Value::Null)),
                 Err(error) => queued.answer(Err(error)),
@@ -229,52 +261,18 @@ impl Controls {
                 self.claiming.take_if(|claiming| *claiming == view);
                 After::Sized(view)
             }
-            TerminalControl::Input { .. } => After::Typed,
             _ => After::Nothing,
         }))
     }
 
     fn send(&mut self, queued: Queued, after: After, host: &RemoteControl) {
-        let Queued {
-            view,
-            mut control,
-            reply,
-            budget,
-            confirm,
-            ..
-        } = queued;
-        let mut replies = Vec::from_iter(reply);
-        let mut budgets = Vec::from_iter(budget);
-        if let TerminalControl::Input { bytes } = &mut control {
-            while let Some(next) = self.more_input(view, confirm, bytes.len()) {
-                if next.is_abandoned() {
-                    continue;
-                }
-                if let TerminalControl::Input { bytes: more } = next.control {
-                    bytes.extend(more);
-                }
-                replies.extend(next.reply);
-                budgets.extend(next.budget);
-            }
-        }
         let host = host.clone();
+        let Queued { control, reply, .. } = queued;
         self.sent = Some(Sent {
             answer: Box::pin(async move { host.send_control(control).await }),
             after,
-            replies,
-            confirm,
-            _budgets: budgets,
+            reply,
         });
-    }
-
-    /// Input of the same kind that waits right behind goes out together.
-    fn more_input(&mut self, view: Option<Uuid>, confirm: bool, length: usize) -> Option<Queued> {
-        self.queue.pop_front_if(|next| {
-            next.view == view
-                && next.confirm == confirm
-                && matches!(&next.control, TerminalControl::Input { bytes }
-                    if length + bytes.len() <= MERGED_INPUT_BYTES)
-        })
     }
 
     pub(super) async fn answer(&mut self) -> crate::network::Result<Value> {
@@ -289,40 +287,31 @@ impl Controls {
         self.sent.as_mut()?.answer.as_mut().now_or_never()
     }
 
-    /// Gives back who waits until the input arrived. After an error nobody knows what the other
-    /// computer has, so the connection must start over.
-    pub(super) fn answered(
-        &mut self,
-        answer: crate::network::Result<Value>,
-    ) -> Result<Vec<Reply<Value>>> {
+    /// After an error nobody knows what the other computer has, so the connection must start over.
+    pub(super) fn answered(&mut self, answer: crate::network::Result<Value>) -> Result<()> {
         let sent = self.sent.take().ok_or(Error::Stopped)?;
         let error = match answer {
-            Ok(_) if sent.confirm => return Ok(sent.replies),
             Ok(answer) => {
                 match sent.after {
                     After::Focused(focused) => self.focused = focused,
                     After::Sized(view) => self.views.take_size(view),
-                    After::Nothing | After::Typed => {}
+                    After::Nothing => {}
                 }
-                for reply in sent.replies {
-                    drop(reply.send(Ok(answer.clone())));
+                if let Some(reply) = sent.reply {
+                    drop(reply.send(Ok(answer)));
                 }
-                return Ok(Vec::new());
+                return Ok(());
             }
             Err(error) => error,
         };
-        let unsure = matches!(sent.after, After::Typed | After::Focused(_))
+        let unsure = matches!(sent.after, After::Focused(_))
             || matches!(
                 error,
                 crate::network::Error::Closed | crate::network::Error::Stale
             );
         let words = error.text();
-        let mut replies = sent.replies.into_iter();
-        if let Some(first) = replies.next() {
-            drop(first.send(Err(error.into())));
-        }
-        for reply in replies {
-            drop(reply.send(Err(Error::Text(words.clone()))));
+        if let Some(reply) = sent.reply {
+            drop(reply.send(Err(error.into())));
         }
         if unsure {
             return Err(Error::Text(text!(
@@ -330,7 +319,7 @@ impl Controls {
                 error = words
             )));
         }
-        Ok(Vec::new())
+        Ok(())
     }
 
     /// The connection is gone. What was sent has no answer, and a paste must not wait.
@@ -351,7 +340,7 @@ impl Controls {
     }
 
     fn refuse_sent(&mut self, reason: &Text) {
-        for reply in self.sent.take().into_iter().flat_map(|sent| sent.replies) {
+        if let Some(reply) = self.sent.take().and_then(|sent| sent.reply) {
             drop(reply.send(Err(Error::Text(reason.clone()))));
         }
     }

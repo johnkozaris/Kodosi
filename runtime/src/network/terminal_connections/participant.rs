@@ -12,7 +12,6 @@ use tokio::time::Instant;
 
 mod answers;
 mod screen;
-mod typed;
 mod upload;
 mod viewer;
 
@@ -22,6 +21,7 @@ pub(crate) async fn connect(
     network: BackendClient,
     credentials: Credentials,
     id: Uuid,
+    typing: Arc<TypingLine>,
 ) -> Result<RemoteConnection> {
     if !credentials.enrolled {
         return Err(Error::EnrollmentRequired);
@@ -65,6 +65,7 @@ pub(crate) async fn connect(
         commands_rx,
         updates_tx,
         finder,
+        Arc::clone(&typing),
         (late, path, link),
         !dto.dosi,
     )?;
@@ -77,6 +78,7 @@ pub(crate) async fn connect(
     });
     Ok(RemoteConnection {
         session,
+        typing,
         updates,
         commands,
         cancellation,

@@ -1,29 +1,24 @@
 use super::*;
 
 #[tokio::test]
-async fn reconnect_preserves_unconfirmed_typing_until_new_input_is_acknowledged() {
-    use crate::network::{RemoteLoss, RemoteUpdate, TestRemoteRequest};
+async fn a_lost_connection_is_no_news_and_only_words_that_nobody_can_find_show_until_new_ones_arrive()
+ {
+    use crate::network::{Carried, RemoteUpdate};
 
     let (mut runtime, _root) = registry_fixture();
     let (tx, mut changes) = mpsc::channel(16);
     runtime.changes = tx;
     let remote = remote_session(Uuid::now_v7(), Uuid::now_v7());
     let (view, _old, updates) = open_view(&mut runtime, &remote).await;
-    updates
-        .send(RemoteUpdate::Closed(RemoteLoss {
-            reason: crate::text::Text::plain("connection ended"),
-            input_unconfirmed: true,
-        }))
-        .await
-        .unwrap();
+    let lost = crate::text::Text::plain("connection ended");
+    updates.send(RemoteUpdate::Closed(lost)).await.unwrap();
     runtime.change(changes.recv().await.unwrap());
-    let notice = runtime.entries()[0].message.clone().unwrap();
-    assert!(notice.to_string().contains("unconfirmed"));
+    assert_eq!(runtime.entries()[0].message, None);
     let app = Client::new(Origin::App);
     let open = open_remote(remote.id);
     runtime.command(&as_client(&runtime, open.clone()), app.clone());
-    let (connection, mut requests, updates) =
-        crate::network::test_remote_connection(remote.clone());
+    let (connection, _requests, updates) = crate::network::test_remote_connection(remote.clone());
+    let typing = Arc::clone(&connection.typing);
     connected(&mut runtime, remote.id, Ok(connection));
     show(&mut runtime, &app, &[remote.id]);
     assert!(runtime.clients.awaits_answer(open.request_id()));
@@ -31,8 +26,14 @@ async fn reconnect_preserves_unconfirmed_typing_until_new_input_is_acknowledged(
     assert!(!runtime.clients.awaits_answer(open.request_id()));
     assert!(runtime.reconnect_due().is_none());
     assert_eq!(remote_state(&runtime, remote.id).1, SessionStatus::Running);
+    updates
+        .send(RemoteUpdate::WordsLost(Carried::Unknown))
+        .await
+        .unwrap();
+    runtime.change(changes.recv().await.unwrap());
     updates.send(first_snapshot()).await.unwrap();
-    assert_eq!(runtime.entries()[0].message.as_ref(), Some(&notice));
+    let notice = runtime.entries()[0].message.clone().unwrap();
+    assert!(notice.to_string().contains("unconfirmed"));
     let (reply, result) = oneshot::channel();
     runtime.input(
         remote.id,
@@ -45,24 +46,15 @@ async fn reconnect_preserves_unconfirmed_typing_until_new_input_is_acknowledged(
             .unwrap(),
         Some(reply),
     );
-    loop {
-        match requests.recv().await.unwrap() {
-            TestRemoteRequest::Checkpoint => {}
-            TestRemoteRequest::Control {
-                control: TerminalControl::Input { bytes },
-                reply,
-            } => {
-                assert_eq!(bytes, b"x");
-                reply.send(Ok(Value::Null)).unwrap();
-            }
-            TestRemoteRequest::Delivered { reply } => {
-                assert_eq!(runtime.entries()[0].message.as_ref(), Some(&notice));
-                reply.send(()).unwrap();
-                break;
-            }
-            _ => panic!("unexpected request"),
+    timeout(Duration::from_secs(5), async {
+        while typing.waits() != b"x" {
+            tokio::task::yield_now().await;
         }
-    }
+    })
+    .await
+    .unwrap();
+    assert_eq!(runtime.entries()[0].message.as_ref(), Some(&notice));
+    typing.arrives();
     while runtime.inputs.waits(&remote.id) {
         complete_next_job(&mut runtime).await;
     }

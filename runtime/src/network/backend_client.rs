@@ -17,7 +17,7 @@ use zeroize::Zeroizing;
 
 use super::{
     BackendConfig, BackendEvent, BackendReply, Error, Identity, NetworkEvent, RemoteConnection,
-    Result, crypto,
+    Result, TypingLine, crypto,
     http::{Credentials, Http},
     invalid, terminal_connections, untrusted,
     wire::{self, SessionDto},
@@ -333,11 +333,16 @@ impl BackendClient {
         Ok(fresh)
     }
 
-    pub(crate) async fn connect_remote(&self, id: Uuid) -> Result<RemoteConnection> {
+    /// Opens a session of another computer. What was typed on `typing` before goes on there.
+    pub(crate) async fn connect_remote(
+        &self,
+        id: Uuid,
+        typing: Arc<TypingLine>,
+    ) -> Result<RemoteConnection> {
         let account = self.account();
         self.renew_token(None).await?;
         self.still(&account)?;
-        terminal_connections::connect_remote(self.clone(), self.credentials()?, id).await
+        terminal_connections::connect_remote(self.clone(), self.credentials()?, id, typing).await
     }
 
     /// Has another computer of this person do something. Gives its answer.

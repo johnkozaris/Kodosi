@@ -37,11 +37,11 @@ pub(crate) use backend_client::{
     shareable,
 };
 pub use error::Error;
-pub(crate) use error::{Result, invalid, untrusted};
+pub(crate) use error::{Result, invalid, unconfirmed, untrusted};
 pub(crate) use pace::{Backoff, Moment, stagger};
 #[cfg(test)]
 pub(crate) use remote::test_remote_connection;
-pub(crate) use remote::{RemoteConnection, RemoteControl, RemoteLoss, RemoteUpdate};
+pub(crate) use remote::{RemoteConnection, RemoteControl, RemoteUpdate};
 #[cfg(feature = "host")]
 pub(crate) use terminal_connections::Answering;
 
@@ -348,6 +348,8 @@ pub(crate) type PublishedStatus = tokio::sync::watch::Receiver<TerminalStatus>;
 pub(crate) use backend_client::NotesServer;
 #[cfg(test)]
 pub(crate) use terminal_connections::RemoteRequest as TestRemoteRequest;
-pub(crate) use terminal_connections::{CONTROL_TIMEOUT, RECONNECT_WAIT, STABLE_CONNECTION};
+pub(crate) use terminal_connections::{
+    CONTROL_TIMEOUT, Carried, RECONNECT_WAIT, STABLE_CONNECTION, TypingLine,
+};
 pub(crate) use wire::FileUse;
 pub(crate) use wire::{Elsewhere, End as TerminalEnd, TerminalNotice};

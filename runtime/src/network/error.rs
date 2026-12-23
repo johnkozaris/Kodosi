@@ -218,7 +218,7 @@ pub(crate) fn invalid(reason: impl Into<String>) -> Error {
     }
 }
 
-pub(super) fn unconfirmed() -> Error {
+pub(crate) fn unconfirmed() -> Error {
     Error::Text(text!(
         "The connection closed before the session's computer confirmed the operation, and Kodosi did not send it again."
     ))

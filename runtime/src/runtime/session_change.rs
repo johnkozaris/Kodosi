@@ -3,6 +3,7 @@
 use super::{Runtime, entry::newcomer, views::View};
 use crate::{
     EventBody,
+    network::Carried,
     terminal::{SessionChange, Told},
 };
 use uuid::Uuid;
@@ -78,6 +79,11 @@ impl Runtime {
             Told::Paused => self.remote_paused(id),
             Told::Wanted => self.remote_wanted(id),
             Told::Resumed => self.remote_resumed(id),
+            Told::WordsLost(carried) => {
+                if self.note_input_failure(id, carried == Carried::Unknown) {
+                    self.publish_catalog();
+                }
+            }
             Told::Interrupted(loss) => self.remote_lost(id, loss, true),
             Told::Closed(loss) => self.remote_lost(id, loss, false),
             Told::Ended => {

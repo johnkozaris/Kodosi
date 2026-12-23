@@ -1,13 +1,17 @@
 //! The sessions of other computers that somebody here looks at.
 
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 use tokio::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{Client, MAX_SESSIONS, attention::Shown};
 use crate::{
-    Command, Error, Result, protocol::ConnectionState, terminal::RemoteTerminal, text::Text,
+    Command, Error, Result, network::TypingLine, protocol::ConnectionState,
+    terminal::RemoteTerminal, text::Text,
 };
 
 mod connect;
@@ -252,6 +256,8 @@ pub(super) struct View {
     failures: u32,
     failure: crate::diagnostics::Repeats,
     problem: Option<Text>,
+    /// What is typed into its session. It outlives each connection.
+    typing: Arc<TypingLine>,
 }
 
 /// The connection of its session, as the session told last.

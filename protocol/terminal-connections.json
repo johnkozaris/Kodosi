@@ -1,7 +1,7 @@
 {
   "terminalConnectionProtocolVersion": 30,
   "oldestTerminalConnectionProtocolVersion": 30,
-  "channelProtocolVersion": 33,
+  "channelProtocolVersion": 34,
   "compatibilityPolicy": {
     "deviceConnection": "the server admits each device whose hello protocolVersion is from oldestTerminalConnectionProtocolVersion to terminalConnectionProtocolVersion; it refuses others with refused, reason version",
     "channel": "each side offers the ALPN protocols kodosi-channel/ with each version from its channelProtocolVersion down to 1, and the host selects the newest that both have; a side whose own version is not the selected one, or that has no selected protocol, closes the channel and shows that the other computer must update Kodosi. The accept frame carries the host's channelProtocolVersion; a host that selected an older version sends only the accept frame and closes, and a viewer whose version differs from it closes the channel and shows which side must update Kodosi"
@@ -90,6 +90,16 @@
     "maxBytes": 1048576,
     "padding": "total length up to 1024 bytes: next multiple of 64; larger: Padme",
     "types": {
+      "typing": {
+        "type": 1,
+        "direction": "viewer",
+        "body": "line:16 bytes, the identity of the viewer's line of typing; the viewer sends it once and at once, and sends no input before it"
+      },
+      "typed": {
+        "type": 29,
+        "direction": "host",
+        "body": "offset:u64be, how far the terminal has that line"
+      },
       "accept": {
         "type": 2,
         "direction": "host",
@@ -293,9 +303,10 @@
   "input": {
     "stream": "ordered bytes with offsets; the host accepts a frame only at the offset it expects",
     "confirmation": "inputAck when the terminal accepted the bytes; the viewer sends more input only while less than 65536 bytes wait for confirmation, one input frame carries at most 1048576 bytes, and the host ends a channel that sends input while more than 262144 bytes wait",
-    "replayAfterReconnect": false,
+    "line": "each view has one line of typing, which every channel to the terminal carries on; the host keeps for each device how far the terminal has a line, and gives the line to one channel at a time: a new channel ends the one before, whose last input still goes in or is refused, and hears then how far the terminal has the line",
+    "afterReconnect": "the viewer sends what follows that offset, so no byte is lost and none goes in twice; when the first of those bytes is 10 seconds old, none of them goes in any more; the first channel of a new line starts at offset 0 and does not wait for typed",
     "late": "the host refuses input that carries a heartbeat number more than 2 behind its own",
-    "unconfirmed": "when a channel is lost while input waits for confirmation, the view says that Kodosi did not send some of the input"
+    "unconfirmed": "a lost channel is no news to the person; the view says that Kodosi did not send some of the input only when it is too old to go in, and that its delivery is unconfirmed only when the host does not know the line any more"
   },
   "controls": {
     "actions": [

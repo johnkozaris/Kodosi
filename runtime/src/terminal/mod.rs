@@ -152,8 +152,10 @@ pub(crate) enum Told {
     /// It needs the connection again.
     Wanted,
     Resumed,
-    Interrupted(crate::network::RemoteLoss),
-    Closed(crate::network::RemoteLoss),
+    /// The last words before a new connection do not go in, or nobody knows if they did.
+    WordsLost(crate::network::Carried),
+    Interrupted(crate::text::Text),
+    Closed(crate::text::Text),
     /// The session itself ended.
     Ended,
 }

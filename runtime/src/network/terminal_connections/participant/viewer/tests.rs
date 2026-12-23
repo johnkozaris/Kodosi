@@ -9,6 +9,7 @@ use crate::{
 };
 
 struct View {
+    typing: Arc<TypingLine>,
     host: Channel<Pipe>,
     commands: mpsc::Sender<RemoteRequest>,
     updates: mpsc::Receiver<RemoteUpdate>,
@@ -27,12 +28,14 @@ async fn view_of(terminal: bool, room: usize) -> View {
     let (channel, host) = pair(&host, &viewer).await;
     let (commands, requests) = mpsc::channel(128);
     let (updates_tx, updates) = mpsc::channel(room + 1);
+    let typing = Arc::<TypingLine>::default();
     let ended = drive(
         Viewer::new(
             channel,
             requests,
             updates_tx,
             Finder::idle(),
+            Arc::clone(&typing),
             (
                 watch::channel(false).1,
                 watch::channel(Path::Relay).1,
@@ -43,6 +46,7 @@ async fn view_of(terminal: bool, room: usize) -> View {
         .unwrap(),
     );
     View {
+        typing,
         host,
         commands,
         updates,
@@ -52,6 +56,7 @@ async fn view_of(terminal: bool, room: usize) -> View {
 
 fn drive<T: Transport + 'static>(mut viewer: Viewer<T>) -> tokio::task::JoinHandle<Result<()>> {
     tokio::spawn(async move {
+        viewer.name_line().await?;
         let timer = tokio::time::sleep_until(tokio::time::Instant::now());
         tokio::pin!(timer);
         let mut trust = tokio::time::interval(Duration::from_hours(1));
@@ -86,29 +91,13 @@ impl View {
     }
 
     async fn sent_by_view(&mut self) -> Frame {
-        tokio::time::timeout(Duration::from_secs(5), self.host.receive())
-            .await
-            .unwrap()
-            .unwrap()
-            .unwrap()
-            .0
-    }
-
-    async fn input(&self, bytes: &[u8]) -> Result<Value> {
-        let (reply, response) = oneshot::channel();
-        self.commands
-            .send(RemoteRequest::Control {
-                control: TerminalControl::Input {
-                    bytes: bytes.to_vec(),
-                },
-                reply,
-            })
-            .await
-            .unwrap();
-        tokio::time::timeout(Duration::from_secs(5), response)
-            .await
-            .unwrap()
-            .unwrap()
+        loop {
+            let sent = tokio::time::timeout(Duration::from_secs(5), self.host.receive());
+            match sent.await.unwrap().unwrap().unwrap().0 {
+                Frame::Typing { .. } => {}
+                frame => return frame,
+            }
+        }
     }
 }
 
@@ -176,7 +165,7 @@ async fn a_full_view_keeps_the_last_input_receipt_when_the_link_closes() {
             Some(RemoteUpdate::Checkpoint { .. })
         ));
         assert!(matches!(view.sent_by_view().await, Frame::Ack { .. }));
-        view.input(b"x").await.unwrap();
+        view.typing.write(b"x".to_vec());
         assert!(matches!(
             view.sent_by_view().await,
             Frame::Input { offset: 0, .. }
@@ -201,17 +190,17 @@ async fn a_full_view_keeps_the_last_input_receipt_when_the_link_closes() {
             view.updates.recv().await,
             Some(RemoteUpdate::Raw { sequence: 0, .. })
         ));
-        let Some(RemoteUpdate::Closed(loss)) = view.updates.recv().await else {
-            panic!("the disconnect disappeared behind output");
-        };
-        assert_eq!(loss.input_unconfirmed, !confirmed);
+        assert!(matches!(
+            view.updates.recv().await,
+            Some(RemoteUpdate::Closed(_))
+        ));
+        assert_eq!(view.typing.is_unconfirmed(), !confirmed);
     }
 }
 
 #[tokio::test]
 async fn input_goes_at_once_in_order_and_waits_only_when_too_much_is_not_confirmed() {
     let mut view = view().await;
-    assert!(view.input(b"early").await.is_err());
     view.keyframe(0, 200).await;
     view.updates.recv().await.unwrap();
     assert!(matches!(view.sent_by_view().await, Frame::Ack { .. }));
@@ -224,65 +213,34 @@ async fn input_goes_at_once_in_order_and_waits_only_when_too_much_is_not_confirm
         .unwrap();
     assert!(matches!(view.sent_by_view().await, Frame::Ack { .. }));
 
-    view.input(b"ls").await.unwrap();
-    view.input(b"\r").await.unwrap();
+    view.typing.write(b"ls".to_vec());
     assert!(matches!(
         view.sent_by_view().await,
         Frame::Input { offset: 0, heartbeat: 4, bytes } if &bytes[..] == b"ls"
     ));
+    let block = vec![b'x'; 32 * 1024];
+    view.typing.write(block.clone());
+    assert!(view.typing.has_room());
+    view.typing.write(block);
+    assert!(!view.typing.has_room());
     assert!(matches!(
         view.sent_by_view().await,
-        Frame::Input { offset: 2, .. }
+        Frame::Input { offset: 2, bytes, .. } if bytes.len() == 64 * 1024
     ));
-
-    let block = vec![b'x'; 32 * 1024];
-    view.input(&block).await.unwrap();
-    view.input(&block).await.unwrap();
-    let (reply, mut held) = oneshot::channel();
-    view.commands
-        .send(RemoteRequest::Control {
-            control: TerminalControl::Input {
-                bytes: b"z".to_vec(),
-            },
-            reply,
-        })
-        .await
-        .unwrap();
-    for offset in [3, 3 + 32 * 1024] {
-        assert!(matches!(
-            view.sent_by_view().await,
-            Frame::Input { offset: at, bytes, .. } if at == offset && bytes.as_ref() == block
-        ));
-    }
-    view.host
-        .send(&Frame::Heartbeat {
-            number: 5,
-            next_sequence: 0,
-        })
-        .await
-        .unwrap();
-    assert!(matches!(view.sent_by_view().await, Frame::Ack { .. }));
-    assert!(matches!(
-        held.try_recv(),
-        Err(oneshot::error::TryRecvError::Empty)
-    ));
+    let room = tokio::spawn({
+        let typing = Arc::clone(&view.typing);
+        async move { typing.room().await }
+    });
     view.host
         .send(&Frame::InputAck {
-            offset: 3 + 64 * 1024,
+            offset: 2 + 32 * 1024,
         })
         .await
         .unwrap();
-    assert!(
-        tokio::time::timeout(Duration::from_secs(5), held)
-            .await
-            .unwrap()
-            .unwrap()
-            .is_ok()
-    );
-    assert!(matches!(
-        view.sent_by_view().await,
-        Frame::Input { offset, heartbeat: 5, bytes } if offset == 3 + 64 * 1024 && bytes.as_ref() == b"z"
-    ));
+    tokio::time::timeout(Duration::from_secs(5), room)
+        .await
+        .unwrap()
+        .unwrap();
 }
 
 #[cfg(feature = "host")]

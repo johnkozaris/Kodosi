@@ -7,12 +7,11 @@ use super::{
     super::{channel::Transport, media, peers::Media, route::Path},
     answers::{Answers, Reply},
     screen::{Keyframe, Receipts},
-    typed::Typed,
     upload::{Upload, file_not_confirmed},
     *,
 };
 use crate::network::{
-    RemoteLoss,
+    terminal_connections::typing::{Carried, Line, TypingLine},
     wire::{ControlResult, FileArrival, FileOffer, FileStep, FileUse},
 };
 
@@ -57,12 +56,17 @@ pub(super) struct Viewer<T> {
     closing: mpsc::OwnedPermit<RemoteUpdate>,
     heard: Instant,
     heartbeat: u32,
+    has_screen: bool,
     /// The session has shown its screen, or it has none.
     started: bool,
     ended: bool,
     keyframe: Keyframe,
     receipts: Receipts,
-    typed: Typed,
+    typing: Arc<TypingLine>,
+    line: watch::Receiver<Line>,
+    /// This connection sent everything of the line before this. It waits until the session said how
+    /// far it has a line that another connection carried before.
+    sent: Option<u64>,
     answers: Answers,
     late: watch::Receiver<bool>,
     stalled: bool,
@@ -80,6 +84,7 @@ impl<T: Transport> Viewer<T> {
         commands: mpsc::Receiver<RemoteRequest>,
         updates: mpsc::Sender<RemoteUpdate>,
         finder: Finder,
+        typing: Arc<TypingLine>,
         (late, path, link): (
             watch::Receiver<bool>,
             watch::Receiver<Path>,
@@ -99,11 +104,14 @@ impl<T: Transport> Viewer<T> {
             closing,
             heard: Instant::now(),
             heartbeat: 0,
+            has_screen: terminal,
             started: !terminal,
             ended: false,
             keyframe: Keyframe::default(),
             receipts: Receipts::default(),
-            typed: Typed::default(),
+            line: typing.follow(),
+            typing,
+            sent: None,
             answers: Answers::default(),
             late,
             stalled: false,
@@ -126,10 +134,7 @@ impl<T: Transport> Viewer<T> {
                 || text!("The connection to the session ended."),
                 Error::text,
             );
-            drop(self.closing.send(RemoteUpdate::Closed(RemoteLoss {
-                reason,
-                input_unconfirmed: self.typed.is_unconfirmed(),
-            })));
+            drop(self.closing.send(RemoteUpdate::Closed(reason)));
         }
         cancel.cancel();
         self.channel.close().await;
@@ -147,6 +152,7 @@ impl<T: Transport> Viewer<T> {
         let mut trust = tokio::time::interval(TRUST_CHECK);
         trust.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         trust.tick().await;
+        self.name_line().await?;
         loop {
             if self.step(timer.as_mut(), &mut trust).await? {
                 match host_trusted(network, credentials, dto, public).await {
@@ -188,7 +194,9 @@ impl<T: Transport> Viewer<T> {
             () = async { tokio::time::sleep_until(receipt.unwrap_or_else(Instant::now)).await }, if receipt.is_some() => {
                 self.acknowledge().await?;
             }
-            request = self.commands.recv(), if self.typed.has_room() => match request {
+            Ok(()) = self.line.changed() => self.send_typed().await?,
+            // What was typed before goes first.
+            request = self.commands.recv(), if self.sent.is_some() || !self.has_screen => match request {
                 Some(request) => self.request(request).await?,
                 None => return Err(Error::Closed),
             },
@@ -232,6 +240,33 @@ impl<T: Transport> Viewer<T> {
         Ok(())
     }
 
+    pub(super) async fn name_line(&mut self) -> Result<()> {
+        if self.has_screen {
+            let line = self.typing.id;
+            self.channel.send(&Frame::Typing { line }).await?;
+            self.sent = self.typing.starts();
+            self.send_typed().await?;
+        }
+        Ok(())
+    }
+
+    async fn send_typed(&mut self) -> Result<()> {
+        while let Some(offset) = self.sent
+            && let Some(bytes) = self.typing.after(offset)
+        {
+            let sent = offset + bytes.len() as u64;
+            self.channel
+                .send(&Frame::Input {
+                    offset,
+                    heartbeat: self.heartbeat,
+                    bytes,
+                })
+                .await?;
+            self.sent = Some(sent);
+        }
+        Ok(())
+    }
+
     async fn send_request(&mut self, frame: Frame, reply: Reply) -> Result<Option<Reply>> {
         let encoded = match frame.encode() {
             Ok(encoded) => encoded,
@@ -249,39 +284,14 @@ impl<T: Transport> Viewer<T> {
     }
 
     async fn request(&mut self, request: RemoteRequest) -> Result<()> {
+        self.send_typed().await?;
         match request {
             RemoteRequest::Checkpoint => {
                 if self.started {
                     self.channel.send(&Frame::Refresh).await?;
                 }
             }
-            RemoteRequest::Control {
-                control: TerminalControl::Input { bytes },
-                reply,
-            } => {
-                if !self.started {
-                    drop(reply.send(Err(Error::Text(text!(
-                        "Wait for the terminal snapshot before sending input."
-                    )))));
-                    return Ok(());
-                }
-                if bytes.is_empty() {
-                    drop(reply.send(Ok(Value::Null)));
-                    return Ok(());
-                }
-                let length = bytes.len() as u64;
-                let frame = Frame::Input {
-                    offset: self.typed.offset(),
-                    heartbeat: self.heartbeat,
-                    bytes: bytes.into(),
-                };
-                if let Some(reply) = self.send_request(frame, reply).await? {
-                    self.typed.sent(length);
-                    drop(reply.send(Ok(Value::Null)));
-                }
-            }
             RemoteRequest::File { file, to, reply } => self.offer(file, to, reply).await?,
-            RemoteRequest::Delivered { reply } => self.typed.when_delivered(reply),
             RemoteRequest::Control { control, reply } => {
                 let read = matches!(
                     control,
@@ -399,17 +409,22 @@ impl<T: Transport> Viewer<T> {
             }
             Frame::End(end) => {
                 self.ended = true;
-                self.typed.confirm_all();
-                while let Ok(request) = self.commands.try_recv() {
-                    if let RemoteRequest::Delivered { reply } = request {
-                        self.typed.when_delivered(reply);
-                    }
-                }
+                self.typing.confirm_all();
                 self.update(RemoteUpdate::Ended(end)).await?;
                 return Err(Error::Closed);
             }
+            Frame::Typed { offset } => {
+                if self.sent.is_none() {
+                    let carried = self.typing.go_on(offset);
+                    self.sent = Some(offset);
+                    self.send_typed().await?;
+                    if carried != Carried::On {
+                        self.update(RemoteUpdate::WordsLost(carried)).await?;
+                    }
+                }
+            }
             Frame::InputAck { offset } => {
-                self.typed.confirm(offset)?;
+                self.typing.confirm(offset)?;
                 self.tell_stalled().await?;
             }
             Frame::ControlResult(ControlResult {
@@ -505,7 +520,7 @@ impl<T: Transport> Viewer<T> {
     }
 
     async fn tell_stalled(&mut self) -> Result<()> {
-        let waits = self.typed.is_unconfirmed() || !self.answers.is_empty();
+        let waits = self.typing.is_unconfirmed() || !self.answers.is_empty();
         let stalled = waits && *self.late.borrow();
         if stalled == self.stalled {
             return Ok(());

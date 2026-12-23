@@ -141,6 +141,14 @@ pub(crate) struct FileArrival {
 
 #[derive(Debug, Clone)]
 pub(crate) enum Frame {
+    /// Which line of typing a viewer carries on.
+    Typing {
+        line: Uuid,
+    },
+    /// How far the session has that line.
+    Typed {
+        offset: u64,
+    },
     Accept(Accept),
     Refuse(Refuse),
     Keyframe {
@@ -241,6 +249,8 @@ impl Frame {
 
     pub(crate) fn encode(&self) -> Result<Vec<u8>> {
         match self {
+            Self::Typing { line } => framed(1, &[line.as_bytes()]),
+            Self::Typed { offset } => framed(29, &[&offset.to_be_bytes()]),
             Self::Accept(accept) => framed(2, &[&serde_json::to_vec(accept)?]),
             Self::Refuse(refuse) => framed(3, &[&serde_json::to_vec(refuse)?]),
             Self::Keyframe {
@@ -380,6 +390,18 @@ impl Frame {
             }
         };
         Ok(match kind {
+            1 => {
+                exact(body, 16)?;
+                Self::Typing {
+                    line: pipe_id(body)?,
+                }
+            }
+            29 => {
+                exact(body, 8)?;
+                Self::Typed {
+                    offset: read64(body, 0),
+                }
+            }
             2 => Self::Accept(serde_json::from_slice(json(4096)?)?),
             3 => Self::Refuse(serde_json::from_slice(json(4096)?)?),
             4 => {

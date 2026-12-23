@@ -54,7 +54,20 @@ async fn start() -> (
     mpsc::Sender<RemoteUpdate>,
     mpsc::Receiver<SessionChange>,
 ) {
-    let (connection, mut requests, updates) = test_remote_connection(session());
+    start_typing_on(&Arc::default()).await
+}
+
+async fn start_typing_on(
+    typing: &Arc<TypingLine>,
+) -> (
+    RemoteTerminal,
+    Subscription,
+    mpsc::Receiver<TestRemoteRequest>,
+    mpsc::Sender<RemoteUpdate>,
+    mpsc::Receiver<SessionChange>,
+) {
+    let (mut connection, mut requests, updates) = test_remote_connection(session());
+    connection.typing = Arc::clone(typing);
     let (changes, receiver) = mpsc::channel(16);
     let terminal = RemoteTerminal::spawn(connection, changes);
     let subscription = terminal.subscribe();
@@ -238,11 +251,13 @@ async fn interrupted(changes: &mut mpsc::Receiver<SessionChange>, terminal: &Rem
 
 async fn reconnect(
     terminal: &RemoteTerminal,
+    typing: &Arc<TypingLine>,
 ) -> (
     mpsc::Receiver<TestRemoteRequest>,
     mpsc::Sender<RemoteUpdate>,
 ) {
-    let (connection, requests, updates) = test_remote_connection(session());
+    let (mut connection, requests, updates) = test_remote_connection(session());
+    connection.typing = Arc::clone(typing);
     assert!(terminal.resume(connection));
     updates
         .send(RemoteUpdate::Checkpoint {
@@ -279,7 +294,7 @@ async fn a_remote_paste_cannot_complete_after_a_lost_upload() {
     assert!(pending.await.unwrap().is_err());
     tokio::time::advance(RECONNECT_WAIT + Duration::from_secs(1)).await;
 
-    let (mut requests, _updates) = reconnect(&terminal).await;
+    let (mut requests, _updates) = reconnect(&terminal, &Arc::default()).await;
     let fresh = tokio::spawn(terminal.send_file(file("fresh.txt"), FileUse::Paste));
     loop {
         match next_request(&mut requests).await {
@@ -338,27 +353,13 @@ async fn work_that_waits_too_long_for_the_link_is_refused_and_never_sent() {
         ),
         reconnecting
     );
-    let (mut requests, _updates) = reconnect(&terminal).await;
-    let fresh =
-        tokio::spawn(terminal.write_input(view.connection_id, Bytes::from_static(b"fresh"), false));
-    loop {
-        match next_request(&mut requests).await {
-            TestRemoteRequest::Control {
-                control: TerminalControl::Input { bytes },
-                reply,
-            } => {
-                assert_eq!(bytes, b"fresh");
-                reply.send(Ok(Value::Null)).expect("answer");
-                break;
-            }
-            TestRemoteRequest::Control { reply, .. } => {
-                reply.send(Ok(Value::Null)).expect("answer");
-            }
-            TestRemoteRequest::Checkpoint => {}
-            _ => panic!("unexpected request"),
-        }
-    }
-    assert!(fresh.await.expect("task").is_ok());
+    let typing = Arc::default();
+    let (_requests, _updates) = reconnect(&terminal, &typing).await;
+    terminal
+        .write_input(view.connection_id, Bytes::from_static(b"fresh"), false)
+        .await
+        .expect("typed");
+    assert_eq!(typing.waits(), b"fresh");
     terminal.disconnect();
 }
 
@@ -374,7 +375,8 @@ async fn a_new_connection_gives_an_open_view_a_snapshot_in_place() {
         .expect("output");
     drop(updates);
     interrupted(&mut changes, &terminal).await;
-    let (connection, mut requests, updates) = test_remote_connection(session());
+    let (connection, _requests, updates) = test_remote_connection(session());
+    let typing = Arc::clone(&connection.typing);
     assert!(terminal.resume(connection));
     updates
         .send(RemoteUpdate::Checkpoint {
@@ -399,56 +401,38 @@ async fn a_new_connection_gives_an_open_view_a_snapshot_in_place() {
     ));
     assert_eq!(view.data.recv().await.expect("old output").sequence, 0);
     assert_eq!(view.data.recv().await.expect("new output").sequence, 70);
-    let _typed = terminal.write_input(
-        view.connection_id,
-        Bytes::from_static(b"typed after"),
-        false,
-    );
-    assert!(matches!(
-        next_request(&mut requests).await,
-        TestRemoteRequest::Control { .. }
-    ));
+    terminal
+        .write_input(view.connection_id, Bytes::from_static(b"after"), false)
+        .await
+        .expect("typed");
+    assert_eq!(typing.waits(), b"after");
     terminal.disconnect();
 }
 
 #[tokio::test]
-async fn input_that_waits_for_the_host_goes_out_as_one_ordered_control() {
-    let (terminal, subscriber, mut requests, _updates, _changes) = start().await;
-    let _typed = terminal.write_input(subscriber.connection_id, Bytes::from_static(b"a"), false);
-    let first = match next_request(&mut requests).await {
-        TestRemoteRequest::Control {
-            control: TerminalControl::Input { bytes },
-            reply,
-        } => {
-            assert_eq!(bytes, b"a");
-            reply
-        }
-        _ => panic!("input expected"),
+async fn what_is_typed_goes_on_one_line_in_order_and_after_what_was_asked_before() {
+    let typing = Arc::default();
+    let (terminal, view, mut requests, _updates, _changes) = start_typing_on(&typing).await;
+    let typed = |bytes| terminal.write_input(view.connection_id, Bytes::from_static(bytes), false);
+    typed(b"a").await.expect("typed");
+    assert_eq!(typing.waits(), b"a");
+    let _asked = terminal.end(false);
+    let TestRemoteRequest::Control { reply, .. } = next_request(&mut requests).await else {
+        panic!("the interruption goes to the other computer");
     };
-    let second = terminal.write_input(subscriber.connection_id, Bytes::from_static(b"b"), false);
-    let third = terminal.write_input(subscriber.connection_id, Bytes::from_static(b"c"), false);
-    // Both writes enter the terminal queue synchronously. A later checkpoint
-    // request tells us the actor has processed them before we release the first.
+    let (second, third) = (typed(b"b"), typed(b"c"));
+    // Both are in the queue of the terminal now. A later request says that it has seen them.
     let cut = terminal.subscribe();
     assert!(matches!(
         next_request(&mut requests).await,
         TestRemoteRequest::Checkpoint
     ));
     drop(cut);
-    first.send(Ok(Value::Null)).expect("first result");
-    match next_request(&mut requests).await {
-        TestRemoteRequest::Control {
-            control: TerminalControl::Input { bytes },
-            reply,
-        } => {
-            assert_eq!(bytes, b"bc");
-            reply.send(Ok(Value::Null)).expect("merged result");
-        }
-        _ => panic!("merged input expected"),
-    }
-    second.await.expect("second input confirmed");
-    third.await.expect("third input confirmed");
-    assert!(requests.try_recv().is_err());
+    assert_eq!(typing.waits(), b"a", "they wait for the interruption");
+    reply.send(Ok(Value::Null)).expect("answer");
+    second.await.expect("typed");
+    third.await.expect("typed");
+    assert_eq!(typing.waits(), b"abc");
     terminal.disconnect();
 }
 
@@ -507,23 +491,23 @@ async fn a_late_view_receives_fresh_checkpoint_and_contiguous_suffix_without_res
 }
 
 #[tokio::test]
-async fn unknown_input_result_is_not_retried_and_makes_the_terminal_connect_again() {
-    let (terminal, subscriber, mut requests, _updates, mut changes) = start().await;
-    let _typed = terminal.write_input(
-        subscriber.connection_id,
-        Bytes::from_static(b"never-replay"),
-        false,
-    );
-    match next_request(&mut requests).await {
-        TestRemoteRequest::Control { reply, .. } => {
-            reply
-                .send(Err(crate::network::Error::Closed))
-                .expect("unknown result");
-        }
-        _ => panic!("input expected"),
-    }
+async fn a_control_without_a_known_result_makes_the_terminal_connect_again_and_is_not_repeated() {
+    let typing = Arc::default();
+    let (terminal, view, mut requests, _updates, mut changes) = start_typing_on(&typing).await;
+    terminal
+        .write_input(view.connection_id, Bytes::from_static(b"kept"), false)
+        .await
+        .expect("typed");
+    let _focused = terminal.focus(view.connection_id, true, false);
+    let TestRemoteRequest::Control { reply, .. } = next_request(&mut requests).await else {
+        panic!("the focus goes to the other computer");
+    };
+    reply
+        .send(Err(crate::network::Error::Closed))
+        .expect("unknown result");
     interrupted(&mut changes, &terminal).await;
     assert!(requests.try_recv().is_err());
+    assert_eq!(typing.waits(), b"kept", "the next connection carries it on");
     terminal.disconnect();
 }
 
@@ -532,7 +516,7 @@ async fn disconnect_does_not_wait_behind_an_in_flight_control_or_full_queue() {
     let (terminal, subscriber, mut requests, _updates, mut changes) = start().await;
     let typed =
         |bytes| terminal.write_input(subscriber.connection_id, Bytes::from_static(bytes), false);
-    let _pending = typed(b"pending");
+    let _pending = terminal.end(false);
     let _unconfirmed = next_request(&mut requests).await;
     let _queued = (0..256).map(|_| typed(b"queued")).collect::<Vec<_>>();
     terminal.disconnect();
@@ -559,12 +543,13 @@ async fn a_hidden_terminal_pauses_keeps_its_view_and_sends_what_was_typed_when_i
     assert!(!terminal.is_closed());
     assert!(view.control.try_recv().is_err());
     terminal.show(true);
-    let _typed = terminal.write_input(
+    let typed = terminal.write_input(
         view.connection_id,
         Bytes::from_static(b"typed while it resumes"),
         false,
     );
-    let (connection, mut requests, updates) = test_remote_connection(session());
+    let (connection, _requests, updates) = test_remote_connection(session());
+    let typing = Arc::clone(&connection.typing);
     assert!(terminal.resume(connection));
     updates
         .send(RemoteUpdate::Checkpoint {
@@ -580,9 +565,7 @@ async fn a_hidden_terminal_pauses_keeps_its_view_and_sends_what_was_typed_when_i
             ..
         })
     ));
-    assert!(matches!(
-        next_request(&mut requests).await,
-        TestRemoteRequest::Control { .. }
-    ));
+    typed.await.expect("typed");
+    assert_eq!(typing.waits(), b"typed while it resumes");
     terminal.disconnect();
 }

@@ -1,6 +1,6 @@
 //! What a view of a session of this computer gets, and what it asks.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 
 use futures_util::{
     future::BoxFuture,
@@ -33,7 +33,8 @@ mod typed;
 pub(super) use admission::stay_reachable;
 use feed::Feed;
 use files::{FileNews, Files};
-use typed::Typed;
+pub(super) use typed::Lines;
+use typed::{LineNews, Typed};
 
 const HEARTBEAT: Duration = Duration::from_secs(15);
 const LATE_HEARTBEATS: u32 = 2;
@@ -94,6 +95,7 @@ impl<'a, T: Transport> Stream<'a, T> {
         controller: Controller,
         finder: Finder,
         link: watch::Receiver<Option<Media>>,
+        typed: Typed,
         terminal: bool,
     ) -> Self {
         Self {
@@ -110,7 +112,7 @@ impl<'a, T: Transport> Stream<'a, T> {
             terminal_run: 0,
             metadata: None,
             shown: SessionView::default(),
-            typed: Typed::default(),
+            typed,
             controls: Controls::new(),
             pipes: pipes::Pipes::default(),
             files: Files::default(),
@@ -151,10 +153,15 @@ impl<'a, T: Transport> Stream<'a, T> {
                 biased;
                 () = self.controller.authorization.cancelled() => return Ok(()),
                 Ok(()) = self.link.changed() => self.pipes.relink(self.link.borrow_and_update().as_ref()),
-                offset = self.typed.confirmed() => {
-                    let offset = offset?;
-                    self.send(&Frame::InputAck { offset }).await?;
-                }
+                news = self.typed.next() => match news? {
+                    LineNews::Has(offset) => {
+                        self.send(&Frame::Typed { offset }).await?;
+                    }
+                    LineNews::Confirmed(offset) => {
+                        self.send(&Frame::InputAck { offset }).await?;
+                    }
+                    LineNews::Replaced => return Ok(()),
+                },
                 Some(answer) = self.controls.next(), if !self.controls.is_empty() => {
                     match answer {
                         ControlReply::Result(result) => {
@@ -410,12 +417,13 @@ impl<'a, T: Transport> Stream<'a, T> {
         match frame {
             Frame::Ack { received } => self.pacer.acknowledge(received, Instant::now())?,
             Frame::Refresh => self.feed.refresh()?,
+            Frame::Typing { line } => self.typed.carries(line)?,
             Frame::Input {
                 offset,
                 heartbeat,
                 bytes,
             } => {
-                self.typed.check(offset)?;
+                self.typed.check(offset).await?;
                 if self.heartbeat.wrapping_sub(heartbeat) > LATE_HEARTBEATS {
                     return Err(Error::Text(text!(
                         "Your typing arrived too late, and the session's computer did not use it."

@@ -49,10 +49,13 @@ impl PendingWrite {
         })
     }
 
+    /// Whether its writer left before it began. What began goes in whole.
     fn is_cancelled(&self) -> bool {
-        self.authorization
-            .as_ref()
-            .is_some_and(CancellationToken::is_cancelled)
+        self.offset == 0
+            && self
+                .authorization
+                .as_ref()
+                .is_some_and(CancellationToken::is_cancelled)
     }
 
     fn finish(&mut self, result: Result<()>) {

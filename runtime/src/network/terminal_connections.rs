@@ -41,6 +41,7 @@ mod pipe;
 mod route;
 mod scream;
 mod socket;
+mod typing;
 
 #[cfg(feature = "host")]
 pub(crate) use calls::{Answering, answer as answer_calls};
@@ -49,6 +50,7 @@ pub(crate) use channel::ChannelKeys;
 pub(crate) use link::{Link, Wait, run as run_link};
 pub(crate) use participant::connect as connect_remote;
 pub(crate) use peers::Peers;
+pub(crate) use typing::{Carried, TypingLine};
 
 pub(crate) const STABLE_CONNECTION: Duration = Duration::from_mins(1);
 pub(crate) const CONTROL_TIMEOUT: Duration = Duration::from_secs(12);
@@ -85,6 +87,7 @@ pub(crate) struct Publication {
     closing: AtomicBool,
     requests: mpsc::Sender<HostRequest>,
     status: PublishedStatus,
+    lines: Arc<host::Lines>,
 }
 #[cfg(feature = "host")]
 impl Publication {
@@ -107,6 +110,7 @@ impl Publication {
             closing: AtomicBool::new(false),
             requests,
             status,
+            lines: Arc::default(),
         }
     }
     pub(crate) async fn clear_sharing(&self) {
@@ -125,8 +129,7 @@ impl Publication {
 #[cfg(feature = "host")]
 const MOST_PIPES: usize = 16;
 
-/// What a view asks of a session on another computer. It is a list and not steps, because the view
-/// holds requests back while too much input is unconfirmed, and looks through them when it ends.
+/// What a view asks of a session on another computer, besides what is typed.
 pub(crate) enum RemoteRequest {
     Control {
         control: TerminalControl,
@@ -152,9 +155,6 @@ pub(crate) enum RemoteRequest {
         file: crate::terminal::SentFile,
         to: wire::FileUse,
         reply: oneshot::Sender<Result<Option<String>>>,
-    },
-    Delivered {
-        reply: oneshot::Sender<()>,
     },
 }
 

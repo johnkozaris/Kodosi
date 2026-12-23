@@ -526,6 +526,7 @@ async fn connect(
             },
             finder,
             link,
+            Typed::new(Arc::clone(&publication.lines), device),
             !info.dosi,
         );
         (stream.serve().await, stream.channel)

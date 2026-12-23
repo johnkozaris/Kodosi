@@ -32,7 +32,7 @@ use crate::{
     Error, Result,
     network::{
         CONTROL_TIMEOUT, CheckpointCut, FileUse, RECONNECT_WAIT, RemoteConnection, RemoteControl,
-        RemoteLoss, RemoteUpdate, TerminalControl, TerminalEnd,
+        RemoteUpdate, TerminalControl, TerminalEnd, TypingLine, unconfirmed,
     },
     protocol::FileState,
     text::Text,
@@ -344,14 +344,14 @@ impl Link {
 
 enum Turn {
     Next,
-    Failed(RemoteLoss),
+    Failed(Text),
     Stop(Text),
     Ended(TerminalEnd),
 }
 
 impl From<Result<()>> for Turn {
     fn from(outcome: Result<()>) -> Self {
-        outcome.map_or_else(|error| Self::Failed(error.text().into()), |()| Self::Next)
+        outcome.map_or_else(|error| Self::Failed(error.text()), |()| Self::Next)
     }
 }
 
@@ -414,15 +414,15 @@ impl RemoteActor {
     }
 
     /// Waits for the connection to come back, unless nobody looks any more.
-    async fn interrupt(&mut self, loss: RemoteLoss) -> Option<RemoteLoss> {
+    async fn interrupt(&mut self, loss: Text) -> Option<Text> {
         self.screen.views.prune();
         if self.screen.views.is_empty() {
             return Some(loss);
         }
         self.link = Link::Lost(Instant::now());
         self.disconnected();
-        self.screen.refuse(&loss.reason);
-        self.controls.interrupted(&loss.reason);
+        self.screen.refuse(&loss);
+        self.controls.interrupted(&loss);
         self.stop_file(text!(
             "The connection to the other computer was lost, so the file did not arrive. Send it again."
         ))
@@ -434,6 +434,7 @@ impl RemoteActor {
 
     fn is_idle(&self) -> bool {
         self.controls.is_idle()
+            && !self.connection.typing.is_unconfirmed()
             && self.files.is_idle()
             && self.screen.is_idle()
             && self.held.is_empty()
@@ -476,21 +477,6 @@ impl RemoteActor {
         Ok(())
     }
 
-    fn control_answered(&mut self, answer: crate::network::Result<Value>) -> Result<()> {
-        let unconfirmed = self.controls.answered(answer)?;
-        if !unconfirmed.is_empty() {
-            let delivered = self.host.delivered();
-            self.carrying.push(tokio::spawn(async move {
-                let failure = delivered.await.err().map(|error| error.text());
-                for reply in unconfirmed {
-                    let failure = failure.clone().map(Error::Text);
-                    drop(reply.send(failure.map_or(Ok(Value::Null), Err)));
-                }
-            }));
-        }
-        Ok(())
-    }
-
     /// Asks the other computer for a snapshot, if a view needs one.
     async fn ask_for_screen(&mut self) -> Result<()> {
         if self.link == Link::Open && self.screen.needs_snapshot() {
@@ -504,15 +490,15 @@ impl RemoteActor {
         let closed = matches!(update, Some(RemoteUpdate::Closed(_)));
         if (closed || matches!(update, None | Some(RemoteUpdate::Ended(_))))
             && let Some(answer) = self.controls.last_answer()
-            && let Err(error) = self.control_answered(answer)
+            && let Err(error) = self.controls.answered(answer)
             && !closed
         {
-            return Turn::Failed(error.text().into());
+            return Turn::Failed(error.text());
         }
         let outcome = match update {
-            None => return Turn::Failed(text!("The remote host disconnected.").into()),
+            None => return Turn::Failed(text!("The remote host disconnected.")),
             Some(RemoteUpdate::Ended(end)) => return Turn::Ended(end),
-            Some(RemoteUpdate::Closed(loss)) => return Turn::Failed(loss),
+            Some(RemoteUpdate::Closed(reason)) => return Turn::Failed(reason),
             Some(RemoteUpdate::Raw { sequence, bytes }) => self.screen.output(sequence, bytes),
             Some(RemoteUpdate::Resize(to)) => self.screen.resized(to),
             Some(RemoteUpdate::Checkpoint {
@@ -538,6 +524,10 @@ impl RemoteActor {
             }
             Some(RemoteUpdate::Stalled(stalled)) => {
                 self.tell(Told::Stalled(stalled)).await;
+                Ok(())
+            }
+            Some(RemoteUpdate::WordsLost(carried)) => {
+                self.tell(Told::WordsLost(carried)).await;
                 Ok(())
             }
             Some(RemoteUpdate::Direct(direct)) => {
@@ -588,7 +578,8 @@ impl RemoteActor {
             for work in std::mem::take(&mut self.held) {
                 work(Ok(self));
             }
-            self.controls.send_next(&self.screen, &self.host);
+            self.controls
+                .send_next(&self.screen, &self.host, &self.connection.typing);
         }
         self.send_next_file().await;
         let due = self.due();
@@ -599,7 +590,8 @@ impl RemoteActor {
         }
         let outcome = tokio::select! {
             () = self.cancellation.cancelled() => return Turn::Stop(text!("Disconnected from the session.")),
-            answer = self.controls.answer() => self.control_answered(answer),
+            answer = self.controls.answer() => self.controls.answered(answer),
+            () = self.connection.typing.room(), if open && self.controls.waits_for_room(&self.connection.typing) => Ok(()),
             (file, result) = self.files.sent() => { self.file_sent(file, result).await; Ok(()) }
             update = self.connection.updates.recv(), if open => match self.update(update).await {
                 Turn::Next => Ok(()),
@@ -629,36 +621,35 @@ impl RemoteActor {
     async fn run(mut self) {
         let timer = tokio::time::sleep_until(Instant::now());
         tokio::pin!(timer);
-        let (loss, ended) = loop {
+        let (reason, ended) = loop {
             if self.cancellation.is_cancelled()
                 || matches!(self.link, Link::Lost(_)) && self.screen.views.is_empty()
             {
-                break (text!("Disconnected from the session.").into(), None);
+                break (text!("Disconnected from the session."), None);
             }
             match self.turn(timer.as_mut()).await {
                 Turn::Next => {}
                 Turn::Failed(failure) => {
-                    if let Some(loss) = self.interrupt(failure).await {
-                        break (loss, None);
+                    if let Some(reason) = self.interrupt(failure).await {
+                        break (reason, None);
                     }
                 }
-                Turn::Stop(reason) => break (reason.into(), None),
-                Turn::Ended(end) => break (end.reason.into(), Some(end.final_sequence)),
+                Turn::Stop(reason) => break (reason, None),
+                Turn::Ended(end) => break (end.reason, Some(end.final_sequence)),
             }
         };
-        let reason = &loss.reason;
         self.cancellation.cancel();
         self.connection.disconnect();
         self.steps.close();
-        self.screen.close(reason, ended);
+        self.screen.close(&reason, ended);
         self.stop_file(reason.clone()).await;
-        self.files.refuse(None, reason);
-        self.controls.close(reason);
-        self.refuse_held(reason);
+        self.files.refuse(None, &reason);
+        self.controls.close(&reason);
+        self.refuse_held(&reason);
         self.tell(if ended.is_some() {
             Told::Ended
         } else {
-            Told::Closed(loss)
+            Told::Closed(reason)
         })
         .await;
     }

@@ -1,6 +1,6 @@
 //! A session of another computer, as this device uses it.
 
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use bytes::Bytes;
 use serde_json::Value;
@@ -12,23 +12,9 @@ use super::{
     CONTROL_TIMEOUT, Error, FileUse, RemoteSession, Result, TerminalControl, TerminalEnd,
     error::unconfirmed,
     invalid,
-    terminal_connections::{self, RemoteRequest},
+    terminal_connections::{self, Carried, RemoteRequest, TypingLine},
 };
 use crate::{terminal::Resize, text::Text};
-
-pub(crate) struct RemoteLoss {
-    pub reason: Text,
-    pub input_unconfirmed: bool,
-}
-
-impl From<Text> for RemoteLoss {
-    fn from(reason: Text) -> Self {
-        Self {
-            reason,
-            input_unconfirmed: false,
-        }
-    }
-}
 
 pub(crate) enum RemoteUpdate {
     Ended(TerminalEnd),
@@ -43,17 +29,22 @@ pub(crate) enum RemoteUpdate {
     Metadata(crate::terminal::TerminalMetadata),
     Resize(Resize),
     Resync,
-    Closed(RemoteLoss),
+    /// The connection is gone, and why.
+    Closed(Text),
     File {
         sent: u64,
         total: u64,
     },
     Stalled(bool),
     Direct(bool),
+    /// The last words before this connection do not go in, or nobody knows if they did.
+    WordsLost(Carried),
 }
 
 pub(crate) struct RemoteConnection {
     pub session: RemoteSession,
+    /// What is typed goes here, and not to one of its connections.
+    pub typing: Arc<TypingLine>,
     pub updates: mpsc::Receiver<RemoteUpdate>,
     pub(super) commands: mpsc::Sender<RemoteRequest>,
     pub(super) cancellation: CancellationToken,
@@ -135,17 +126,6 @@ impl RemoteControl {
         ))
     }
 
-    pub(crate) fn delivered(&self) -> impl Future<Output = Result<()>> + Send + use<> {
-        let (reply, answer) = oneshot::channel();
-        let asked = self.ask(RemoteRequest::Delivered { reply }, answer, CONTROL_TIMEOUT);
-        async move {
-            asked.await.map_err(|error| match error {
-                Error::Closed => unconfirmed(),
-                error => error,
-            })
-        }
-    }
-
     pub(crate) fn send_file(
         &self,
         file: crate::terminal::SentFile,
@@ -187,6 +167,7 @@ pub(crate) fn test_remote_connection(
     let (updates_tx, updates) = mpsc::channel(128);
     let connection = RemoteConnection {
         session,
+        typing: Arc::default(),
         updates,
         commands,
         cancellation: CancellationToken::new(),

@@ -70,13 +70,21 @@ follows from the work stands where the work starts ([steps.rs](../runtime/src/st
 identity of what was asked travels with the work, and an answer for something that was replaced
 meanwhile goes nowhere.
 
+The runtime is made of parts ([runtime.rs](../runtime/src/runtime.rs) names them all). A part is one type
+in a file of its own, with private data and the rules about it: who uses the runtime, what they have open,
+the views of sessions elsewhere, the requests that change access. It never calls the runtime. It answers
+with what follows, and the runtime does that: it takes what comes in, lets the parts change, and tells who
+has to know.
+
 There are two builds. `host` is a computer: it runs sessions, agents and the canvas, and serves the
 apps and commands on it. `phone` only views other computers, and talks with Dosi. What only one of
 them has stands in [computer](../runtime/src/runtime/computer) or
 [phone](../runtime/src/runtime/phone); everything else is the same code. A session has one interface
 ([terminal/mod.rs](../runtime/src/terminal/mod.rs)), wherever it runs. What this device knows of a
 session on another computer comes from three sources: the server's list, what the session said last,
-and the view that follows it. Its entry in the list is worked out from them each time.
+and the view that follows it. For a session here there are two: what it said last, and what this computer
+decided about it, such as its name and who else has it. Its entry in the list is stored nowhere. It is put
+together from them each time, in one way for both ([entry.rs](../runtime/src/runtime/entry.rs)).
 
 Clients send commands and hear events. Both are typed in the runtime
 ([protocol](../runtime/src/protocol)), and their contract file is written from these types. A command
@@ -104,9 +112,13 @@ meet only through the backend's UDP relay, so neither learns the other's address
 the ordered channel as QUIC datagrams, so a lost packet delays only its own frame, under a
 congestion controller that keeps queues short.
 
-Input whose delivery is uncertain is never replayed, and a stale view never controls a session that
-replaced the one it knew. A terminal takes the size of the view that a person used last, a person's
-typing takes priority over the `kodosi` command, and terminal traffic goes ahead of canvas traffic.
+What a person types into a session of another computer is one line for each view
+([typing.rs](../runtime/src/network/terminal_connections/typing.rs)). It outlives the connection: a new
+one asks the session how far it has the line and sends what follows, so a short loss of the network costs
+no words and repeats none. Words that waited longer than ten seconds do not go in any more, and the person
+hears so. A stale view never controls a session that replaced the one it knew. A terminal takes the size
+of the view that a person used last, a person's typing takes priority over the `kodosi` command, and
+terminal traffic goes ahead of canvas traffic.
 
 The host saves its list of sessions as it changes and their screens when it stops, so after a restart
 sessions come back with their screens and the commands that resume their agents. After a crash they

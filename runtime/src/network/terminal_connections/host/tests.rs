@@ -49,6 +49,7 @@ impl Terminal {
             }
             match frame {
                 Frame::Heartbeat { number, .. } => self.heartbeat = number,
+                Frame::Typed { offset: 0 } => {}
                 frame => return frame,
             }
         }
@@ -92,6 +93,7 @@ fn stream(
     output: broadcast::Receiver<PublishedFrame>,
     requests: &mpsc::Sender<HostRequest>,
     connection: Uuid,
+    typed: Typed,
     has_screen: bool,
 ) -> Stream<'_, Pipe> {
     let controller = Controller {
@@ -101,8 +103,14 @@ fn stream(
     let peer = watch::channel(None).1;
     let finder = Finder::idle();
     Stream::new(
-        channel, output, requests, controller, finder, peer, has_screen,
+        channel, output, requests, controller, finder, peer, typed, has_screen,
     )
+}
+
+fn new_line() -> Typed {
+    let mut typed = Typed::new(Arc::default(), "laptop".to_owned());
+    typed.carries(Uuid::now_v7()).unwrap();
+    typed
 }
 
 fn serve_view(
@@ -113,7 +121,14 @@ fn serve_view(
     has_screen: bool,
 ) -> tokio::task::JoinHandle<Result<()>> {
     tokio::spawn(async move {
-        let mut stream = stream(channel, output, &requests, connection, has_screen);
+        let mut stream = stream(
+            channel,
+            output,
+            &requests,
+            connection,
+            new_line(),
+            has_screen,
+        );
         let result = stream.serve().await;
         stream.channel.close().await;
         result
@@ -231,7 +246,7 @@ async fn typing_reaches_the_terminal_while_a_snapshot_or_output_is_stuck_in_the_
         let writer = channel.writer();
         let (_frames, output) = broadcast::channel(4);
         let (requests, mut commands) = mpsc::channel(4);
-        let mut stream = stream(channel, output, &requests, Uuid::now_v7(), true);
+        let mut stream = stream(channel, output, &requests, Uuid::now_v7(), new_line(), true);
         let authorization = stream.controller.authorization.clone();
         let block = Bytes::from(super::super::channel::tests::noise(if checkpoint {
             wire::KEYFRAME_PART
@@ -285,6 +300,10 @@ async fn typing_reaches_the_terminal_while_a_snapshot_or_output_is_stuck_in_the_
             } if !checkpoint => assert_eq!(chunks, [block]),
             _ => panic!("lost the pending frame"),
         }
+        assert!(matches!(
+            viewer.receive().await.unwrap().unwrap().0,
+            Frame::Typed { offset: 0 }
+        ));
         for expected in 1..=2 {
             assert!(matches!(viewer.receive().await.unwrap().unwrap().0,
                 Frame::InputAck { offset } if offset == expected));
@@ -1059,7 +1078,14 @@ async fn a_pipe_that_closes_or_opens_again_loses_no_accepted_edit_and_no_last_re
     let (requests, mut commands) = mpsc::channel(4);
     let (_viewer, channel) = two_devices().await;
     let output = broadcast::channel(4).1;
-    let mut stream = stream(channel, output, &requests, Uuid::now_v7(), false);
+    let mut stream = stream(
+        channel,
+        output,
+        &requests,
+        Uuid::now_v7(),
+        new_line(),
+        false,
+    );
     let pipe = Uuid::now_v7();
     let open = || Frame::PipeOpen {
         pipe,
