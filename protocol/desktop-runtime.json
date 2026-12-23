@@ -58,7 +58,6 @@
       "auth.login.finish": {"requestId":"string","url":"string"},
       "auth.login.start": {"browser?":"SignInBrowser | null","language?":"string | null","requestId":"string"},
       "auth.logout": {"requestId":"string"},
-      "auth.refresh": {"requestId":"string"},
       "browser.clear": {"requestId":"string"},
       "browser.copy": {"name":"string","requestId":"string","scope":"BrowserCopyScope"},
       "browser.forget": {"requestId":"string"},

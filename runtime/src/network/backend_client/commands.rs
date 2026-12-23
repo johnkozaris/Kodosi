@@ -164,10 +164,6 @@ impl BackendClient {
                 self.account().state().deletion = None;
                 ().into()
             }
-            Command::RefreshAuth { .. } => {
-                self.refresh().await?;
-                AccountNews::Changed.into()
-            }
 
             Command::RefreshDevices { .. } => self.device_events().await?.into(),
             Command::ResetDevices { .. } => self.reset_devices().await?.into(),

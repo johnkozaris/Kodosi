@@ -65,8 +65,6 @@ pub enum Command {
     DeleteAccount { request_id: String },
     #[serde(rename = "auth.deleteAccount.cancel")]
     CancelDeleteAccount { request_id: String },
-    #[serde(rename = "auth.refresh")]
-    RefreshAuth { request_id: String },
     #[serde(rename = "devices.refresh")]
     RefreshDevices { request_id: String },
     #[serde(rename = "connection.retry")]

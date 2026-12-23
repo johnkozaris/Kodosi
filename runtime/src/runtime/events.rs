@@ -32,7 +32,6 @@ fn cause(command: &Command, error: &Error) -> Option<ErrorCause> {
         (
             Command::ListSessions { .. }
             | Command::ListProjects { .. }
-            | Command::RefreshAuth { .. }
             | Command::RefreshDevices { .. }
             | Command::RefreshFriends { .. }
             | Command::ChatPicture { .. },
