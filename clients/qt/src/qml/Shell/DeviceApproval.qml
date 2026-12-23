@@ -15,6 +15,7 @@ ColumnLayout {
     readonly property bool resetWaits: Models.Devices.pendingReset.thisDevice === true
     /// In a narrow place, such as the sign-in sheet, the choices stand one below the other.
     readonly property bool narrow: width < 520
+    readonly property string person: Models.Account.userId
     property bool recovering: false
 
     spacing: 16
@@ -22,6 +23,8 @@ ColumnLayout {
     onVisibleChanged: if (!visible) recovering = false
     onWaitingChanged: if (waiting) recovering = false
     onResetWaitsChanged: if (resetWaits) recovering = false
+    // The key of one account is not for the next.
+    onPersonChanged: recovering = false
 
     EmptyState {
         Layout.fillWidth: true
@@ -122,11 +125,6 @@ ColumnLayout {
         text: Models.Devices.notice
         horizontalAlignment: Text.AlignHCenter
         wraps: true
-    }
-    Connections {
-        function onAccountDataCleared() { root.recovering = false; }
-
-        target: Models.AppState
     }
     Question {
         id: startFresh
