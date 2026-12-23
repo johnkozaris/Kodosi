@@ -30,6 +30,13 @@ Pages draw a store's state and keep only what belongs to the page itself. What a
 on when they leave the page, and its answer is handled where it was asked. `Pages` knows where the
 person is, `Home` draws the places, and `ui/` holds one of each control.
 
+The Linux and Windows app has one line to the runtime, its `CommandSink`. An answer goes to the code
+that asked, once, and a question fails by itself when its answer was lost or the account changed. Each
+event has one model that hears it. The models in `presentation/` keep what the runtime said, and QML
+reads them as `Models.<name>` and keeps only what belongs to a view. `terminal/` draws terminals,
+`canvas/` the pictures of the browser and the screen, and `platform/` holds what Linux and Windows do
+differently. The folders say which files belong to a part of the build.
+
 Clients draw what the runtime decides. Rules that must behave the same in every app, such as the
 layout of the main stage, what a device shows of a session's canvas, the view a session opens in,
 how words read as Markdown, what a step of an agent or Dosi says, how a picture is prepared for an
