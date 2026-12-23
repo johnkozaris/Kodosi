@@ -1,6 +1,6 @@
 import Foundation
 
-public struct BrowserHistory: Equatable, Sendable {
+public struct BrowserHistory: KeptAsText, Sendable {
     public static let storageKey = "browserHistory"
     private static let most = 300
     private static let mostMatches = 6
@@ -24,40 +24,44 @@ public struct BrowserHistory: Equatable, Sendable {
         }
     }
 
-    private var pages: [Page] = []
+    public private(set) var kept: [Page] = []
 
     public init() {}
 
+    public init(kept: [Page]) {
+        self.kept = kept
+    }
+
     public mutating func removeLocal(account: String?) {
-        pages.removeAll { $0.profile == nil || $0.profile == .local(account: account) }
+        kept.removeAll { $0.profile == nil || $0.profile == .local(account: account) }
     }
 
     public mutating func visit(_ address: String, title: String, in profile: Profile) {
-        guard Self.kept(address) else { return }
-        let existing = pages.firstIndex { $0.profile == profile && $0.address == address }
-        var page = existing.map { pages.remove(at: $0) }
+        guard Self.isWeb(address) else { return }
+        let existing = kept.firstIndex { $0.profile == profile && $0.address == address }
+        var page = existing.map { kept.remove(at: $0) }
             ?? Page(profile: profile, address: address, title: title, visits: 0, last: .now)
         page.visits += 1
         page.last = .now
         if !title.isEmpty {
             page.title = title
         }
-        pages.insert(page, at: 0)
-        if pages.count > Self.most {
-            pages.removeLast(pages.count - Self.most)
+        kept.insert(page, at: 0)
+        if kept.count > Self.most {
+            kept.removeLast(kept.count - Self.most)
         }
     }
 
     public mutating func name(_ address: String, title: String, in profile: Profile) {
-        guard !title.isEmpty, let index = pages.firstIndex(where: { $0.profile == profile && $0.address == address }) else { return }
-        pages[index].title = title
+        guard !title.isEmpty, let index = kept.firstIndex(where: { $0.profile == profile && $0.address == address }) else { return }
+        kept[index].title = title
     }
 
     public func matches(_ typed: String, in profile: Profile) -> [Page] {
         let start = Self.bare(typed.trimmingCharacters(in: .whitespaces))
         let words = start.split(whereSeparator: \.isWhitespace)
         guard !words.isEmpty else { return [] }
-        return pages
+        return kept
             .filter { page in
                 guard page.profile == profile else { return false }
                 let text = Self.bare(page.address) + " " + page.title.lowercased()
@@ -85,36 +89,7 @@ public struct BrowserHistory: Equatable, Sendable {
         return bare
     }
 
-    private static func kept(_ address: String) -> Bool {
+    private static func isWeb(_ address: String) -> Bool {
         address.hasPrefix("https://") || address.hasPrefix("http://")
-    }
-}
-
-extension BrowserHistory: Codable {
-    public init(from decoder: any Decoder) throws {
-        pages = try decoder.singleValueContainer().decode([Page].self)
-    }
-
-    public func encode(to encoder: any Encoder) throws {
-        var container = encoder.singleValueContainer()
-        try container.encode(pages)
-    }
-}
-
-extension BrowserHistory: RawRepresentable {
-    // swiftformat:disable:next redundantEquatable
-    public static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.pages == rhs.pages
-    }
-
-    public init?(rawValue: String) {
-        guard let history = try? JSONDecoder().decode(Self.self, from: Data(rawValue.utf8)) else { return nil }
-        self = history
-    }
-
-    public var rawValue: String {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .sortedKeys
-        return (try? encoder.encode(self)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
     }
 }
