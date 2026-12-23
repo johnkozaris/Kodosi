@@ -21,19 +21,11 @@ public struct FileIcon: View {
             .foregroundStyle(.white)
             .padding(.top, fold * 0.5)
             .frame(width: size * 0.78, height: size)
-            .background {
-                sheet.fill(LinearGradient(
-                    colors: [color.mix(with: .white, by: 0.22), color, color.mix(with: .black, by: 0.2)],
-                    startPoint: .topLeading, endPoint: .bottomTrailing,
-                ))
-            }
+            .background { sheet.fill(LinearGradient.lit(color)) }
             .overlay(alignment: .topTrailing) {
                 FileFold(radius: size * 0.05).fill(color.mix(with: .white, by: 0.45)).frame(width: fold, height: fold)
             }
-            .overlay {
-                sheet.stroke(LinearGradient(colors: [.white.opacity(0.4), .clear, .black.opacity(0.18)],
-                                            startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 0.75)
-            }
+            .overlay { sheet.stroke(LinearGradient.rim(), lineWidth: 0.75) }
             .shadow(color: theme.colors.shadow.opacity(theme.isDark ? 0.4 : 0.18), radius: size * 0.06, x: 0.5, y: 1)
             .frame(width: size, height: size)
             .accessibilityHidden(true)

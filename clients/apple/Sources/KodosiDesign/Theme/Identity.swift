@@ -128,3 +128,18 @@ enum ProjectTint {
         StableHash.pick(key, from: palette)
     }
 }
+
+/// The light that falls on every mark, from its top left.
+extension LinearGradient {
+    static func fromTopLeft(_ colors: [Color]) -> LinearGradient {
+        LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+
+    static func lit(_ tint: Color) -> LinearGradient {
+        fromTopLeft([tint.mix(with: .white, by: 0.2), tint, tint.mix(with: .black, by: 0.2)])
+    }
+
+    static func rim(_ light: Double = 0.4) -> LinearGradient {
+        fromTopLeft([.white.opacity(light), .clear, .black.opacity(0.18)])
+    }
+}
