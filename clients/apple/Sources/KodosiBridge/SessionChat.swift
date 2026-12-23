@@ -1,4 +1,3 @@
-import CoreGraphics
 import Foundation
 import Observation
 import os
@@ -8,30 +7,6 @@ public struct ChatTarget: Equatable {
     fileprivate let destination: String
     fileprivate let draftKey: String?
     public let question: ChatAsk?
-}
-
-@MainActor
-@Observable
-public final class ChatWriting {
-    public private(set) var text: String
-    public private(set) var rewritten = 0
-
-    init(_ text: String) {
-        self.text = text
-    }
-
-    func append(_ more: String) -> String {
-        text += more
-        return text
-    }
-
-    func set(_ text: String) {
-        guard self.text != text else { return }
-        if !text.hasPrefix(self.text) {
-            rewritten += 1
-        }
-        self.text = text
-    }
 }
 
 @MainActor
@@ -57,31 +32,11 @@ public final class SessionChat {
         }
     }
 
-    private struct Message: Equatable {
-        var text = ""
-        var literal = false
-        var quote: String?
-
-        var stored: JSONValue {
-            ["text": .string(text), "literal": .bool(literal), "quote": quote.map(JSONValue.string)]
-        }
-
-        /// A slash exposed by an insertion or a receipt is part of the message.
-        func withInsertedText(_ words: String) -> Self {
-            Self(text: words, literal: words.drop(while: \.isWhitespace).first == "/", quote: quote)
-        }
-
-        func appending(_ words: String) -> Self {
-            withInsertedText(TalkWords.joined(text, words))
-        }
-    }
-
     public private(set) var destination = ""
     public private(set) var loaded = false
     public private(set) var state = ChatState.away
     public private(set) var now: ChatNow?
     public private(set) var facts = ChatFacts()
-    public private(set) var isEmpty = true
     public private(set) var workingHelpers: [ChatHelper] = []
     public private(set) var queued: [ChatQueued] = []
     public private(set) var tasks: [ChatTask] = []
@@ -91,11 +46,7 @@ public final class SessionChat {
     public private(set) var linked = false
     public private(set) var failure: String?
     private var replies: [Reply] = []
-    @ObservationIgnored private var draftKey: String?
-    @ObservationIgnored private var stored: (key: String, message: Message)?
-    /// Counts the unsent messages that came back into the message box.
-    public private(set) var draftsRestored = 0
-    private var message = Message()
+    private let unsent = UnsentMessage()
 
     private var reply: Reply? {
         replies.first { $0.state != .sent }
@@ -103,7 +54,7 @@ public final class SessionChat {
 
     public var draft: String {
         get {
-            guard let reply, reply.ask.body != .terminal else { return message.text }
+            guard let reply, reply.ask.body != .terminal else { return unsent.words.text }
             return reply.text
         }
         set {
@@ -111,52 +62,55 @@ public final class SessionChat {
             if let reply, reply.ask.body != .terminal {
                 reply.text = newValue
             } else {
-                editMessage(Message(text: newValue, quote: quote))
+                unsent.edit(MessageWords(text: newValue, quote: quote))
             }
         }
     }
 
-    public var literalDraft: Bool { message.literal }
+    /// Counts the unsent messages that came back into the message box.
+    public var draftsRestored: Int { unsent.restored }
+    public var literalDraft: Bool { unsent.words.literal }
     public var drafted = 0
     public var quote: String? {
-        get { message.quote }
-        set { editMessage(Message(text: message.text, literal: message.literal, quote: newValue)) }
+        get { unsent.words.quote }
+        set { unsent.edit(MessageWords(text: unsent.words.text, literal: literalDraft, quote: newValue)) }
     }
 
-    public private(set) var attachments = DraftAttachments()
+    public var attachments: DraftAttachments { unsent.attachments }
     private var sendingAttachments: DraftAttachments?
     public var sending: Bool { sendingAttachments != nil }
 
-    @ObservationIgnored private weak var store: ChatStore?
+    @ObservationIgnored private(set) weak var store: ChatStore?
     @ObservationIgnored let session: String
-    @ObservationIgnored private var link: DocumentLink?
+    @ObservationIgnored private(set) var link: DocumentLink?
     @ObservationIgnored private var openTask: Task<Void, Never>?
     @ObservationIgnored private var watchers = 0
-    @ObservationIgnored private var kept: [ChatItem] = []
-    @ObservationIgnored private(set) var rows: [ChatRowPlan] = []
-    @ObservationIgnored private var writings: [String: ChatWriting] = [:]
+    private let transcript = ChatTranscript()
     @ObservationIgnored private var awaitsSnapshot = true
     @ObservationIgnored private var revision: UInt64 = 0
-    @ObservationIgnored private var draftMessage: (id: String, attachments: [UUID])?
-    @ObservationIgnored private let pictureLoads = ChatPictureLoads()
+    let pictureLoads = ChatPictureLoads()
 
     init(store: ChatStore, session: String) {
         self.store = store
         self.session = session
+        unsent.save = { [weak self] words, key, expected in
+            guard let self else { return }
+            self.store?.draftCommands(for: self)?.send("chat.saveDraft", [
+                "sessionId": .string(session), "key": .string(key), "draft": words.json, "expected": expected?.json,
+            ])
+        }
     }
 
-    public var items: [ChatItem] {
-        access(keyPath: \.items)
-        return kept
-    }
+    public var items: [ChatItem] { transcript.items }
+    public var isEmpty: Bool { transcript.isEmpty }
 
     /// The row plan indexes these items. Hidden tiles keep both without observing each revision.
     public func transcript(observing: Bool) -> (rows: [ChatRowPlan], items: [ChatItem]) {
-        (rows, observing ? items : kept)
+        (transcript.rows, observing ? transcript.items : transcript.kept)
     }
 
     public func writing(_ item: String) -> ChatWriting? {
-        writings[item]
+        transcript.writing(item)
     }
 
     public func item(_ id: String) -> ChatItem? {
@@ -197,7 +151,7 @@ public final class SessionChat {
     }
 
     private func sameDraft(as target: ChatTarget) -> Bool {
-        if let key = target.draftKey { return key == draftKey }
+        if let key = target.draftKey { return key == unsent.key }
         return target.destination == destination
     }
 
@@ -252,7 +206,7 @@ public final class SessionChat {
         closeLink()
         loaded = false
         clearHistory()
-        replaceAttachments()
+        unsent.replaceAttachments()
         replies = []
         queued = []
     }
@@ -324,16 +278,12 @@ public final class SessionChat {
         }
         guard !text.isEmpty || quote != nil || !attachments.isEmpty, attachments.preparing == 0,
               let link else { return false }
-        let sentQuote = quote
-        let words = [sentQuote?.quoted, text].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: "\n\n")
-        let submitted = message
-        let typed = submitted.text
+        let words = [quote?.quoted, text].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: "\n\n")
+        let submitted = unsent.words
         let sentPictures = attachments.pictures
         let sentFiles = attachments.files
-        let ids = sentPictures.map(\.id) + sentFiles.map(\.id)
-        let messageId = draftMessage.flatMap { $0.attachments == ids ? $0.id : nil } ?? UUIDv7.generate()
+        let messageId = unsent.id(with: sentPictures.map(\.id) + sentFiles.map(\.id))
         let literal = literalDraft && words.hasPrefix("/")
-        draftMessage = (messageId, ids)
         sendingAttachments = attachments
         attachments.holdForSend()
         attach()
@@ -348,23 +298,13 @@ public final class SessionChat {
                 try await link.sendMessage(messageId, words, destination: target.destination, pictures: sentPictures.map(\.data),
                                            files: sentFiles.map(\.url), literal: literal)
                 attachments.sent(sentPictures, sentFiles)
-                guard attachments === self.attachments, sameDraft(as: target) else {
-                    forget(submitted, of: target.draftKey)
-                    return
+                if attachments === self.attachments, sameDraft(as: target) {
+                    unsent.sent(submitted)
+                } else {
+                    unsent.forget(submitted, of: target.draftKey)
                 }
-                draftMessage = nil
-                var next = message
-                if next.quote == sentQuote { next.quote = nil }
-                if !typed.isEmpty, next.text.hasPrefix(typed) {
-                    var remaining = next.text.dropFirst(typed.count)
-                    if remaining.first == " ", remaining.dropFirst().first?.isWhitespace != true {
-                        remaining = remaining.dropFirst()
-                    }
-                    next = next.withInsertedText(String(remaining))
-                }
-                editMessage(next)
             } catch {
-                if case RuntimeError.notSent = error { draftMessage = nil }
+                if case RuntimeError.notSent = error { unsent.notSent() }
                 attachments.refusal = .said(error.localizedDescription)
             }
         }
@@ -412,105 +352,18 @@ public final class SessionChat {
 
     public func write(_ words: String, focus: Bool = true) {
         guard !words.isEmpty else { return }
-        editMessage(message.appending(words))
+        unsent.edit(unsent.words.appending(words))
         if focus, question == nil { drafted += 1 }
     }
 
     public func keepDictation(_ words: String, for target: ChatTarget) {
-        guard !words.isEmpty, target.chat == ObjectIdentifier(self), store?.draftCommands(for: self) != nil else { return }
+        guard !words.isEmpty, target.chat == ObjectIdentifier(self), let commands = store?.draftCommands(for: self) else { return }
         if target.question != nil, target == replyTarget {
             draft = TalkWords.joined(draft, words)
         } else if sameDraft(as: target) {
             write(words, focus: false)
         } else if let key = target.draftKey {
-            store?.draftCommands(for: self)?.send("chat.appendDraft", ["sessionId": .string(session), "key": .string(key), "text": .string(words)])
-        }
-    }
-
-    private func editMessage(_ value: Message) {
-        guard message != value else { return }
-        message = value
-        draftMessage = nil
-        saveDraft()
-    }
-
-    private func saveDraft() {
-        if let draftKey { save(message, for: draftKey) }
-    }
-
-    private func save(_ value: Message, for key: String, expected: Message? = nil) {
-        store?.draftCommands(for: self)?.send("chat.saveDraft", [
-            "sessionId": .string(session), "key": .string(key), "draft": value.stored, "expected": expected?.stored,
-        ])
-    }
-
-    /// A message of an earlier conversation arrived. That conversation can be open again, with the message in the box.
-    private func forget(_ submitted: Message, of key: String?) {
-        guard let key else { return }
-        save(Message(), for: key, expected: submitted)
-        if key == draftKey, message == submitted { message = Message() }
-    }
-
-    private func replaceAttachments() {
-        attachments.discard()
-        attachments = DraftAttachments()
-        draftMessage = nil
-    }
-
-    private func followDraft(_ key: String?) {
-        guard key != draftKey else { return }
-        // What was begun before the chat knew its conversation joins the unsent message of that conversation.
-        let begun = draftKey == nil ? message : Message()
-        if draftKey != nil { replaceAttachments() }
-        draftKey = key
-        let kept = stored?.key == key ? stored?.message ?? Message() : Message()
-        stored = nil
-        var next = kept.text.isEmpty ? begun : begun.text.isEmpty ? kept : kept.appending(begun.text)
-        next.quote = begun.quote ?? kept.quote
-        if message != next {
-            message = next
-            draftMessage = nil
-        }
-        if next != kept { saveDraft() }
-        if !kept.text.isEmpty { draftsRestored += 1 }
-    }
-
-    public func picture(_ picture: ChatPicture, small: Bool, filling pixels: CGSize? = nil) async -> CGImage? {
-        guard store != nil, !picture.name.isEmpty else { return nil }
-        let key = ChatPictureLoads.Key(session: session, name: picture.name, small: small)
-        if let kept = ChatPictureLoads.kept(key), kept.fills(pixels) {
-            return kept.image
-        }
-        for _ in 0 ..< 2 {
-            guard let file = await pictureLoads.file(key, fetch: { [weak self] in await self?.fetchFile(key) }) else { return nil }
-            if let decoded = await ChatPictureLoads.decode(file, filling: pixels) {
-                guard store != nil, !Task.isCancelled else { return nil }
-                ChatPictureLoads.keep(decoded, as: key)
-                return decoded.image
-            }
-        }
-        return nil
-    }
-
-    public func keptPicture(_ picture: ChatPicture, small: Bool) -> CGImage? {
-        guard store != nil else { return nil }
-        return ChatPictureLoads.kept(ChatPictureLoads.Key(session: session, name: picture.name, small: small))?.image
-    }
-
-    public func pictureFile(_ picture: ChatPicture) async throws -> URL {
-        guard let link else { throw RuntimeError.unavailable }
-        return try await link.picture(picture.name, small: false)
-    }
-
-    private func fetchFile(_ key: ChatPictureLoads.Key) async -> URL? {
-        guard let link else { return nil }
-        do {
-            return try await link.picture(key.name, small: key.small)
-        } catch is CancellationError {
-            return nil
-        } catch {
-            Logger.app.debug("A picture of a chat did not come: \(error.localizedDescription, privacy: .public)")
-            return nil
+            commands.send("chat.appendDraft", ["sessionId": .string(session), "key": .string(key), "text": .string(words)])
         }
     }
 
@@ -592,7 +445,7 @@ public final class SessionChat {
             linked = true
             failure = nil
         case let .draft(draft):
-            stored = (draft.key, Message(text: draft.draft.text, literal: draft.draft.literal == true, quote: draft.draft.quote))
+            unsent.kept = draft
         case let .answerRejected(id):
             guard !awaitsSnapshot, let reply = replies.first(where: { $0.ask.id == id }), reply.state == .sent else { return }
             reply.state = .unconfirmed
@@ -605,21 +458,13 @@ public final class SessionChat {
             // The draft key and the closing question can arrive in either order in one revision.
             var questions: [ChatAsk]?
             for change in update.changes {
-                if case let .insert(index, _) = change, !(0 ... kept.count).contains(index) {
-                    renew()
-                    return
-                }
-                apply(change, questions: &questions)
+                guard apply(change, questions: &questions) else { return renew() }
             }
             if let questions { updateQuestions(questions) }
             if let outline = update.outline {
-                guard (0 ... rows.count).contains(outline.from) else { return renew() }
-                withMutation(keyPath: \.items) {
-                    rows.replaceSubrange(outline.from..., with: outline.rows)
-                }
+                guard transcript.outline(from: outline.from, outline.rows) else { return renew() }
             }
             revision = update.revision
-            put(\.isEmpty, kept.isEmpty)
         }
     }
 
@@ -627,14 +472,14 @@ public final class SessionChat {
         guard destination != next else { return }
         // A provider can rebuild the same conversation. Retire questions against the old draft
         // before following the new key. Never transfer a decision to a replacement question.
-        if draftKey != nil {
+        if unsent.key != nil {
             updateQuestions([])
         } else {
             replies.removeAll()
-            if !destination.isEmpty { replaceAttachments() }
+            if !destination.isEmpty { unsent.replaceAttachments() }
         }
         destination = next
-        writings.removeAll()
+        transcript.clear()
     }
 
     private func updateQuestions(_ next: [ChatAsk], snapshot: Bool = false) {
@@ -650,38 +495,20 @@ public final class SessionChat {
 
     private func show(_ snapshot: ChatSnapshot) {
         changeDestination(snapshot.destination)
-        followDraft(snapshot.facts.draftKey)
+        unsent.follow(snapshot.facts.draftKey)
         updateQuestions(snapshot.asks, snapshot: true)
         revision = snapshot.revision
         put(\.loaded, true)
         put(\.state, snapshot.state)
         put(\.now, snapshot.now)
         put(\.facts, snapshot.facts)
-        if kept != snapshot.items || rows != snapshot.rows {
-            withMutation(keyPath: \.items) {
-                kept = snapshot.items
-                rows = snapshot.rows
-            }
-        }
-        var live: [String: ChatWriting] = [:]
-        for item in kept {
-            live[item.id] = writing(for: item)
-        }
-        writings = live
+        transcript.show(snapshot.items, in: snapshot.rows)
         put(\.queued, snapshot.queued)
         put(\.tasks, snapshot.tasks)
         put(\.commands, snapshot.commands)
         put(\.settings, snapshot.settings)
         put(\.peers, snapshot.peers)
         put(\.workingHelpers, snapshot.helpers)
-        put(\.isEmpty, kept.isEmpty)
-    }
-
-    private func writing(for item: ChatItem) -> ChatWriting? {
-        guard let text = item.liveText else { return nil }
-        guard let writing = writings[item.id] else { return ChatWriting(text) }
-        writing.set(text)
-        return writing
     }
 
     private func put<Value: Equatable>(_ part: ReferenceWritableKeyPath<SessionChat, Value>, _ value: Value) {
@@ -690,61 +517,11 @@ public final class SessionChat {
         }
     }
 
-    private func apply(_ change: ChatChange, questions: inout [ChatAsk]?) {
+    /// False when the change does not fit what is here.
+    private func apply(_ change: ChatChange, questions: inout [ChatAsk]?) -> Bool {
         switch change {
-        case let .insert(index, items):
-            withMutation(keyPath: \.items) { kept.insert(contentsOf: items, at: index) }
-            for item in items {
-                writings[item.id] = writing(for: item)
-            }
-        case let .item(item):
-            withMutation(keyPath: \.items) {
-                if let index = kept.lastIndex(where: { $0.id == item.id }) {
-                    kept[index] = item
-                } else {
-                    kept.append(item)
-                }
-            }
-            writings[item.id] = writing(for: item)
-        case let .text(id, more), let .toolText(id, more, _):
-            guard let index = kept.lastIndex(where: { $0.id == id }) else { return }
-            let writing = writings[id]
-            let firstWords = writing?.text.isEmpty == true
-            let body: ChatBody
-            switch (change, kept[index].body) {
-            case let (.text, .text(text, live)):
-                body = .text(writing?.append(more) ?? text + more, live: live)
-            case let (.text, .reasoning(text, live)):
-                body = .reasoning(writing?.append(more) ?? text + more, live: live)
-            case (.toolText(_, _, let clip), var .tool(tool)):
-                switch tool.detail {
-                case let .plan(text):
-                    tool.detail = .plan(writing?.append(more) ?? text + more)
-                case let .command(command, output, background):
-                    let words: String
-                    if let clip {
-                        let units = (output + more).utf16
-                        guard clip.head >= 0, clip.tail >= 0, clip.head <= units.count - clip.tail else { return }
-                        words = String(decoding: units.prefix(clip.head), as: UTF16.self) + clip.separator
-                            + String(decoding: units.suffix(clip.tail), as: UTF16.self)
-                        writing?.set(words)
-                    } else {
-                        words = writing?.append(more) ?? output + more
-                    }
-                    tool.detail = .command(command: command, output: words, background: background)
-                default: return
-                }
-                body = .tool(tool)
-            default: return
-            }
-            if firstWords || writing == nil {
-                withMutation(keyPath: \.items) { kept[index].body = body }
-            } else {
-                kept[index].body = body
-            }
-        case let .remove(id):
-            withMutation(keyPath: \.items) { kept.removeAll { $0.id == id } }
-            writings[id] = nil
+        case .insert, .item, .text, .toolText, .remove:
+            return transcript.apply(change)
         case let .asks(asks):
             questions = asks
         case let .queued(queued):
@@ -760,7 +537,7 @@ public final class SessionChat {
         case let .peers(peers):
             put(\.peers, peers)
         case let .facts(facts):
-            followDraft(facts.draftKey)
+            unsent.follow(facts.draftKey)
             put(\.facts, facts)
         case let .state(state, now):
             put(\.state, state)
@@ -770,19 +547,13 @@ public final class SessionChat {
             questions = nil
             clearHistory()
         }
+        return true
     }
 
     private func clearHistory() {
-        if !kept.isEmpty || !rows.isEmpty {
-            withMutation(keyPath: \.items) {
-                kept = []
-                rows = []
-            }
-        }
-        writings = [:]
+        transcript.clear()
         put(\.tasks, [])
         put(\.workingHelpers, [])
-        put(\.isEmpty, true)
     }
 
     private func renew() {
@@ -795,15 +566,5 @@ public extension String {
     /// The words as a quote in a message.
     var quoted: String {
         components(separatedBy: .newlines).map { "> " + $0 }.joined(separator: "\n")
-    }
-}
-
-private extension ChatItem {
-    var liveText: String? {
-        switch body {
-        case let .text(text, true), let .reasoning(text, true): text
-        case let .tool(tool): tool.liveText
-        default: nil
-        }
     }
 }

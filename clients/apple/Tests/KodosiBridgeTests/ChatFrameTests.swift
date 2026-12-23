@@ -87,11 +87,12 @@ import Testing
     try next()
     #expect(chat.now == nil)
     let settled = chat.items
-    let rows = chat.rows
+    let rows = chat.transcript(observing: false).rows
     #expect(settled.first { $0.id == "middle" }?.body == .text(writing, live: false))
     try next()
-    #expect(chat.items == settled && chat.rows == rows)
+    #expect(chat.items == settled && chat.transcript(observing: false).rows == rows)
     try next()
-    #expect(chat.rows.last?.end?.how == .stopped)
-    #expect(chat.rows.contains { $0.work?.failed == 1 })
+    let stopped = chat.transcript(observing: false).rows
+    #expect(stopped.last?.end?.how == .stopped)
+    #expect(stopped.contains { $0.work?.failed == 1 })
 }
