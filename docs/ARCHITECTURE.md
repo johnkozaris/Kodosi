@@ -30,6 +30,18 @@ Pages draw a store's state and keep only what belongs to the page itself. What a
 on when they leave the page, and its answer is handled where it was asked. `Pages` knows where the
 person is, `Home` draws the places, and `ui/` holds one of each control.
 
+The Mac and the iPhone app share [clients/apple](../clients/apple). `KodosiBridge` holds the stores,
+each of which hears its own events. `KodosiDesign` holds the controls, the chat, the canvas and Dosi's
+thread. `KodosiTerminalSessions` keeps a terminal's screen, typing and focus in one place, and a new run
+of a session gets a new terminal. `KodosiApp` holds `AppCore` and what both apps know and do alike:
+starting a session, projects, account and devices, people, notices, and what stands in place of a session.
+The apps add their windows and pages. An answer is handled where the question was asked, and a page shows
+beside it what runs and what failed.
+
+What a person types at a session that they picked, before it can take keys, waits for it. It goes in as a
+whole or not at all, and the end of a line whose start came too early does not go in either, because half a
+command could still run ([TypeAhead.swift](../clients/apple/Sources/KodosiApp/TypeAhead.swift)).
+
 Clients draw what the runtime decides. Rules that must behave the same in every app, such as the
 layout of the main stage, what a device shows of a session's canvas, the view a session opens in,
 how words read as Markdown, what a step of an agent or Dosi says, how a picture is prepared for an
