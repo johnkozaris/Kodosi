@@ -115,11 +115,15 @@ impl Notes {
         }))
     }
 
+    /// What is on its way to the other devices, which is over with this.
+    fn sent(&mut self) -> Option<(String, Unit, Replica)> {
+        let (name, sent) = self.sending.take()?;
+        let replica = self.units.get(&name).cloned()?;
+        Some((name, sent, replica))
+    }
+
     pub fn pushed(&mut self, version: u64) -> io::Result<()> {
-        let Some((name, sent)) = self.sending.take() else {
-            return Ok(());
-        };
-        let Some(mut next) = self.units.get(&name).cloned() else {
+        let Some((name, sent, mut next)) = self.sent() else {
             return Ok(());
         };
         let old = chunks::referenced(&next);
@@ -146,10 +150,7 @@ impl Notes {
     }
 
     fn refuse(&mut self, why: Refusal) -> io::Result<()> {
-        let Some((name, sent)) = self.sending.take() else {
-            return Ok(());
-        };
-        let Some(mut next) = self.units.get(&name).cloned() else {
+        let Some((name, sent, mut next)) = self.sent() else {
             return Ok(());
         };
         if next.local == sent {

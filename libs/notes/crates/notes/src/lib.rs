@@ -1,3 +1,4 @@
+mod block;
 mod body;
 mod book;
 mod chunks;
