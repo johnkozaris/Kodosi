@@ -280,6 +280,8 @@ export function liveCursor(): Cursor | null {
   document.addEventListener("transitionstart", moved, { signal });
   document.addEventListener("scroll", watch, { capture: true, signal });
   window.addEventListener("resize", resized, { signal });
+  // The arrival is over. On the first page too, the cursor blinks from here on.
+  cursor.addEventListener("animationend", () => root.classList.remove("arrive"), { signal });
   void document.fonts?.ready.then(resized);
 
   const first = document.activeElement;
