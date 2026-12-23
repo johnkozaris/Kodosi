@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 mod wire;
 
 #[cfg(feature = "host")]
-pub(crate) use wire::{Act, Input, ToViewer, ToWindow};
+pub(crate) use wire::{Act, Input, Motion, ToWindow};
 
 pub use stream::viewer::Viewer;
 

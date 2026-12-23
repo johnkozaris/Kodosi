@@ -11,7 +11,7 @@ import os
 import urllib.request
 from pathlib import Path
 
-from worktree import clone_or_copy, file_lock, shared_root
+from worktree import clone_or_copy, file_lock, pins, shared_root
 
 ROOT = Path(__file__).resolve().parents[2]
 PIN = ROOT / "clients/assets/talk/TalkModels.lock"
@@ -30,23 +30,8 @@ FILES = (
 LARGEST = 128 * 1024 * 1024
 
 
-def pin() -> dict[str, str]:
-    values = {}
-    for line in PIN.read_text(encoding="utf-8").splitlines():
-        name, _, value = line.partition("=")
-        values[name.strip()] = value.strip()
-    lengths = {"phonon_commit": 40, "silero_vad_commit": 40, "smart_turn_commit": 40}
-    lengths.update({digest: 64 for _, _, digest in FILES})
-    if set(values) != set(lengths) or any(
-        len(values[name]) != length or not all(c in "0123456789abcdef" for c in values[name])
-        for name, length in lengths.items()
-    ):
-        raise SystemExit("TalkModels.lock names the commit of each model and the SHA-256 of each file")
-    return values
-
-
 def sha256(path: Path) -> str | None:
-    if path.is_symlink() or not path.is_file() or path.stat().st_size > LARGEST:
+    if not path.is_file():
         return None
     digest = hashlib.sha256()
     with path.open("rb") as file:
@@ -101,7 +86,7 @@ def main() -> None:
     parser.add_argument("--output-dir", type=Path)
     parser.add_argument("--android-index", action="store_true", help="Include model lengths for Android's extracted copy")
     arguments = parser.parse_args()
-    values = pin()
+    values = pins(PIN)
     folder = fetch(values)
     if arguments.output_dir:
         install(folder, arguments.output_dir, values)

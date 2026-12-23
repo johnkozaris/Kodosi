@@ -271,7 +271,7 @@ Agents use the same host task through `kodosi doc`.
 
 ### Shared browser
 
-[The browser host](../libs/browser/) runs one offscreen Chromium instance per session
+[The browser host](../libs/browser/) runs one offscreen Chromium instance per profile
 using prebuilt CEF. A signed feed supplies the engine for the local protocol version.
 On macOS a local view composites the browser layer directly. On Linux and Windows it reads
 two BGRA buffers from an anonymous mapping. Only local views receive process and mapping
@@ -279,7 +279,9 @@ identifiers. Remote views and local views without a usable layer share one video
 
 The host and the browser talk over two private connections that a one-time token opens. One of
 them carries Chromium's DevTools, which run over a pipe inside the browser's process. There is no
-debugging port, because every program on the computer could use it.
+debugging port, because every program on the computer could use it. Every command goes out once and
+in order. The browser takes each at once, so one that leaves its commands waiting hangs, and the
+host ends it.
 
 The agent uses `agent-browser` to control its session's tabs. Private sessions share one
 profile and the computer's ad-blocker settings. Each shared session gets a disposable
@@ -290,6 +292,11 @@ profile with isolated ad-blocker state.
 The [`kodosi-screen` helper](../libs/screen/) captures the screen and receives viewer input
 from the host over pipes. It lives in `Contents/Helpers/` on macOS and beside `kodosi` on
 Linux and Windows. The host checks [screen access](PRODUCT.md#canvas) for each viewer.
+
+[One session](../libs/screen/crates/helper/src/session.rs) in the helper has the rules for every
+desktop: who may type, when a capture runs, what is copied, and what the host knows. macOS,
+Windows, Wayland and X11 answer the same few questions, such as where an input lands.
+Input is played once or not at all. What still waits when someone loses control is dropped.
 
 ### Native app tools
 
@@ -361,6 +368,16 @@ reference once, within eight seconds.
 The screen helper and browser engine use [the same encoders and flow control](../libs/stream/).
 A stream uses HEVC while every viewer can decode it in hardware and H.264 otherwise. The
 viewer's runtime orders frames. The native app decodes and displays them.
+
+One worker owns each screen, app window or browser window. Viewers, the helper process and the app
+hand it steps, and it takes one after the other. A viewer joins through a
+[pipe](../libs/stream/crates/stream/src/pipe.rs) that ends in a mailbox. There newer news replace
+older ones, so a slow viewer gets less and holds up nobody.
+
+One [flow](../libs/stream/crates/stream/src/flow.rs) per encoder follows which pictures each viewer
+has. From the receipts it derives what the next picture may refer to, who needs a key frame and
+every command to the encoder. The rate is what the network measured for the viewer in control, or
+else for the slowest one.
 
 When a viewer requests exact color, the sender tracks stationary areas separately from motion.
 On a Mac, Metal compares screen captures and leased browser surfaces during conversion.

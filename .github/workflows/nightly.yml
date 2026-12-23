@@ -85,8 +85,7 @@ jobs:
           tool: uv
           fallback: none
       - *rustup
-      - id: cef
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .tools/cef
           key: cef-linux-${{ hashFiles('libs/browser/engine/Cargo.lock') }}
@@ -102,11 +101,6 @@ jobs:
           cargo clippy --manifest-path libs/browser/crate/Cargo.toml --locked --no-default-features --lib -- -D warnings
           cargo test --manifest-path libs/browser/crate/Cargo.toml --locked --tests --no-fail-fast
           python3 libs/browser/packaging/build-engine.py --check
-      - if: github.ref == 'refs/heads/main' && steps.cef.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .tools/cef
-          key: ${{ steps.cef.outputs.cache-primary-key }}
 
   sign-in:
     name: Sign-in pages

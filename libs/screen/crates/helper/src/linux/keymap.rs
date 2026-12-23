@@ -10,15 +10,10 @@ use xkbcommon_dl::{
 };
 use xkeysym::Keysym;
 
+use super::typing::Stroke;
+
 const KERNEL_OFFSET: u32 = 8;
 const MOST_KEYMAP: u32 = 1024 * 1024;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct Stroke {
-    pub(super) key: u32,
-    pub(super) shift: bool,
-    pub(super) third: bool,
-}
 
 pub(super) struct Keymap {
     text: Vec<u8>,

@@ -1,7 +1,10 @@
 mod capture;
 mod desk;
+mod desktop;
+mod keyboard;
 mod keys;
-mod session;
+mod picture;
+mod selection;
 mod window;
 
 use std::{
@@ -12,8 +15,8 @@ use std::{
     time::Duration,
 };
 
+pub(super) use desktop::serve;
 use rustix::net::{AddressFamily, SocketAddrUnix, SocketFlags, SocketType};
-pub(super) use session::serve;
 use tokio::sync::mpsc;
 use x11rb::{
     reexports::x11rb_protocol::{
@@ -24,7 +27,7 @@ use x11rb::{
     rust_connection::{DefaultStream, RustConnection},
 };
 
-use self::session::Event;
+use crate::desktop::Event;
 
 const SETUP_LIMIT: Duration = Duration::from_secs(5);
 
@@ -130,10 +133,11 @@ pub(super) enum Unreached {
 
 impl Unreached {
     fn report(self, events: &mpsc::UnboundedSender<Event>) -> String {
+        let problem = self.to_string();
         if matches!(self, Self::Gone) {
-            drop(events.send(Event::Gone));
+            drop(events.send(Event::Gone(Some(problem.clone()))));
         }
-        self.to_string()
+        problem
     }
 }
 
@@ -161,6 +165,11 @@ impl Monitor {
 
     fn size(self) -> (f64, f64) {
         (f64::from(self.width), f64::from(self.height))
+    }
+
+    fn holds(self, (x, y): (f64, f64)) -> bool {
+        let ((left, top), (width, height)) = (self.origin(), self.size());
+        (left..left + width).contains(&x.round()) && (top..top + height).contains(&y.round())
     }
 
     fn pixels(self) -> usize {

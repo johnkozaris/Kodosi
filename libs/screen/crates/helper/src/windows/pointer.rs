@@ -1,33 +1,24 @@
-use base64::{Engine as _, engine::general_purpose::STANDARD};
-use bytes::Bytes;
-use screen::link::{Pointer, Shape};
-use tokio::sync::mpsc;
+use screen::link::Pointer;
+use windows::Win32::Foundation::POINT;
 use windows::Win32::Graphics::Dxgi::{
     DXGI_OUTDUPL_FRAME_INFO, DXGI_OUTDUPL_POINTER_SHAPE_INFO,
     DXGI_OUTDUPL_POINTER_SHAPE_TYPE_COLOR, DXGI_OUTDUPL_POINTER_SHAPE_TYPE_MASKED_COLOR,
     DXGI_OUTDUPL_POINTER_SHAPE_TYPE_MONOCHROME, IDXGIOutputDuplication,
 };
 
-use crate::common::png;
-
-struct Current {
-    id: u64,
-    x: i32,
-    y: i32,
-    untold: Option<Shape>,
-}
+use crate::common::Cursor;
 
 pub(super) struct Pointing {
-    cursor: crate::common::Cursor,
-    current: Option<Current>,
+    cursor: Cursor,
+    shape: Option<(u64, POINT)>,
     buffer: Vec<u8>,
 }
 
 impl Pointing {
-    pub(super) fn new(say: mpsc::Sender<Bytes>, generation: u64) -> Self {
+    pub(super) fn new(cursor: Cursor) -> Self {
         Self {
-            cursor: crate::common::Cursor::new(say, generation),
-            current: None,
+            cursor,
+            shape: None,
             buffer: Vec::new(),
         }
     }
@@ -39,25 +30,15 @@ impl Pointing {
         scale: f64,
     ) {
         if info.PointerShapeBufferSize > 0 {
-            self.current = self.read(duplication, info.PointerShapeBufferSize, scale);
-        }
-        if let Some(current) = &mut self.current
-            && current.untold.is_some()
-            && self.cursor.send_shape(|| current.untold.take()).is_none()
-        {
-            return;
+            self.shape = self.read(duplication, info.PointerShapeBufferSize, scale);
         }
         let position = info.PointerPosition;
-        let pointer = self
-            .current
-            .as_ref()
-            .filter(|_| position.Visible.as_bool())
-            .map(|current| Pointer {
-                x: f64::from(position.Position.x + current.x) / scale,
-                y: f64::from(position.Position.y + current.y) / scale,
-                shape: current.id,
-            });
-        self.cursor.show(pointer);
+        let shape = self.shape.filter(|_| position.Visible.as_bool());
+        self.cursor.show(shape.map(|(shape, hotspot)| Pointer {
+            x: f64::from(position.Position.x + hotspot.x) / scale,
+            y: f64::from(position.Position.y + hotspot.y) / scale,
+            shape,
+        }));
     }
 
     fn read(
@@ -65,7 +46,7 @@ impl Pointing {
         duplication: &IDXGIOutputDuplication,
         size: u32,
         scale: f64,
-    ) -> Option<Current> {
+    ) -> Option<(u64, POINT)> {
         self.buffer
             .resize(usize::try_from(size).unwrap_or_default(), 0);
         let mut needed = 0;
@@ -81,32 +62,11 @@ impl Pointing {
         }
         .ok()?;
         let (rgba, width, height) = rgba(&self.buffer, &info)?;
-        let id = crate::common::shape_id((
-            &rgba,
-            width,
-            height,
-            info.HotSpot.x,
-            info.HotSpot.y,
-            scale.to_bits(),
-        ));
-        let untold = if self.cursor.knows(id) {
-            None
-        } else {
-            Some(Shape {
-                id,
-                png: STANDARD.encode(png(&rgba, width, height)?),
-                x: f64::from(info.HotSpot.x) / scale,
-                y: f64::from(info.HotSpot.y) / scale,
-                width: f64::from(width) / scale,
-                height: f64::from(height) / scale,
-            })
-        };
-        Some(Current {
-            id,
-            x: info.HotSpot.x,
-            y: info.HotSpot.y,
-            untold,
-        })
+        let hotspot = (f64::from(info.HotSpot.x), f64::from(info.HotSpot.y));
+        let shape = self
+            .cursor
+            .learn_pixels(&rgba, (width, height), hotspot, scale)?;
+        Some((shape, info.HotSpot))
     }
 }
 

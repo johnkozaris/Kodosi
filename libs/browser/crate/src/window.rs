@@ -1,7 +1,6 @@
 mod capture;
 mod control;
 mod downloads;
-mod mailbox;
 mod prompts;
 mod size;
 mod tabs;
@@ -15,30 +14,33 @@ use std::{
 
 use bytes::Bytes;
 use stream::{
-    Decoder, Encoded, EncoderCommand, Flow, Format, HOPELESS, Pacer, Size, Viewing,
-    pipe::Connection,
-    viewer::{self},
+    Flow, HOPELESS, Size, Viewing,
+    pipe::{self, Place, Room, Step, Steps},
+    viewer::{self, Receipt},
 };
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::{
+    sync::{mpsc, watch},
+    task::JoinSet,
+};
 
 use crate::{
-    Error,
-    devtools::Answer,
+    Error, Privacy,
     driver::{self, Driver},
     engine::Engine,
-    host::{AdblockConfig, AdblockControl},
+    host::Blocker,
     input,
-    link::{EncodedFrame, EngineTab, ToEngine},
-    message::{MenuItem, State, ToWindow, Viewer},
+    link::{EngineTab, ToEngine},
+    message::{Motion, State, ToWindow, Viewer},
 };
 
-use capture::{Feed, Layer, RETRY_CAPTURE};
+use capture::{Front, Layer, RETRY_CAPTURE};
 use control::{Actor, Control, Copied};
-use mailbox::{Mailbox, SOUND_LIFETIME};
 pub(crate) use prompts::Dialogs;
 use prompts::{OpenMenu, Waiting};
 
-const EVENTS: usize = 1024;
+type News = pipe::News<State, Motion>;
+
+const STEPS: usize = 1024;
 const TICK: Duration = Duration::from_millis(100);
 const SLEEP_AFTER: Duration = Duration::from_mins(10);
 const MOST_TEXT: usize = 1024 * 1024;
@@ -49,101 +51,6 @@ pub(crate) const FIRST_SIZE: Size = Size {
     height: 720,
     scale: 1.0,
 };
-
-pub(crate) enum Event {
-    Join {
-        viewer: Viewer,
-        seat: u64,
-        open: oneshot::Sender<()>,
-        mailbox: Arc<Mailbox>,
-    },
-    Message {
-        viewer: String,
-        seat: u64,
-        message: ToWindow,
-    },
-    Leave {
-        viewer: String,
-        seat: u64,
-    },
-    Driven {
-        acting: bool,
-        ready: oneshot::Sender<()>,
-    },
-    Close(WindowEnd),
-    Frame(EncodedFrame),
-    Sound(stream::sound::Packet, Instant),
-    Still(Encoded),
-    CaptureFailed,
-    RefreshLayer,
-    NoLayer,
-    Answered,
-    RefreshTabs,
-    Tabs {
-        tabs: Vec<EngineTab>,
-        active: Option<i64>,
-    },
-    Shape(String),
-    Menu {
-        tab: i64,
-        frame: i64,
-        menu: u32,
-        items: Vec<MenuItem>,
-    },
-    Context {
-        tab: i64,
-        selection: String,
-        link: Option<String>,
-    },
-    Copied(String),
-    Icon {
-        tab: i64,
-        png: String,
-    },
-    Chooser {
-        session: String,
-        node: i64,
-        several: bool,
-    },
-    PageFile {
-        path: PathBuf,
-        reply: oneshot::Sender<Option<String>>,
-    },
-    AnswerDialog {
-        id: String,
-        accept: bool,
-        text: Option<String>,
-        reply: oneshot::Sender<bool>,
-    },
-    DownloadBegan {
-        guid: String,
-        name: String,
-    },
-    DownloadEnded {
-        guid: String,
-        done: bool,
-    },
-    Delivered {
-        guid: String,
-        path: Option<PathBuf>,
-    },
-}
-
-impl Event {
-    pub(crate) const fn ordered(&self) -> bool {
-        matches!(
-            self,
-            Self::DownloadBegan { .. } | Self::DownloadEnded { .. }
-        )
-    }
-
-    pub(crate) const fn must_arrive(&self) -> bool {
-        matches!(
-            self,
-            Self::CaptureFailed | Self::RefreshLayer | Self::NoLayer
-        )
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WindowEnd {
@@ -156,7 +63,7 @@ pub enum WindowEnd {
 #[derive(Clone)]
 pub struct Window {
     driver: Arc<Driver>,
-    events: mpsc::Sender<Event>,
+    live: Steps<Live>,
     state: watch::Receiver<State>,
     ended: watch::Receiver<Option<WindowEnd>>,
     used: watch::Receiver<Option<Instant>>,
@@ -165,23 +72,21 @@ pub struct Window {
 
 impl Window {
     pub async fn watch(&self, viewer: Viewer) -> Result<Pipe, Error> {
-        let (pipe, join) = Pipe::new(viewer, self.events.clone());
-        self.events.send(join).await.map_err(|_| Error::Stopped)?;
-        Ok(pipe)
+        let (pipe, place) = pipe::Pipe::new(viewer, self.live.clone());
+        if self.live.tell(move |live| live.join(place)).await {
+            Ok(Pipe(pipe))
+        } else {
+            Err(Error::Stopped)
+        }
     }
 
     pub async fn page_file(&self, path: PathBuf) -> Option<String> {
-        let (reply, answer) = oneshot::channel();
-        self.events
-            .send(Event::PageFile { path, reply })
-            .await
-            .ok()?;
-        answer.await.ok().flatten()
+        self.live.ask(move |live| live.offer(path)).await?
     }
 
     /// Answers the question of the shown page without a driver, which cannot join a page that waits for an answer.
     pub async fn answer_dialog(&self, id: String, accept: bool, text: Option<String>) -> bool {
-        Dialogs::new(&self.events, &self.state)
+        Dialogs::new(&self.live, &self.state)
             .answer(id, accept, text)
             .await
     }
@@ -213,7 +118,7 @@ impl Window {
     }
 
     pub fn same_window(&self, other: &Self) -> bool {
-        self.events.same_channel(&other.events)
+        self.live.same(&other.live)
     }
 
     pub fn is_watched(&self) -> bool {
@@ -233,72 +138,34 @@ impl Window {
     }
 
     pub async fn driven(&self, acting: bool) {
-        let (ready, heard) = oneshot::channel();
-        if self
-            .events
-            .send(Event::Driven { acting, ready })
-            .await
-            .is_ok()
-        {
-            drop(heard.await);
-        }
+        self.live.ask(move |live| live.driven(acting)).await;
     }
 
     pub async fn close(&self) {
-        drop(self.events.send(Event::Close(WindowEnd::Closed)).await);
+        self.end(WindowEnd::Closed).await;
     }
 
     pub(crate) async fn restart(&self) {
-        drop(self.events.send(Event::Close(WindowEnd::Restart)).await);
+        self.end(WindowEnd::Restart).await;
         // The privacy change stops the old engine after all its windows retire.
         self.closed().await;
     }
+
+    async fn end(&self, reason: WindowEnd) {
+        self.live.tell(move |live| live.over = Some(reason)).await;
+    }
 }
 
-pub struct Pipe {
-    connection: Connection<Event>,
-    mailbox: Arc<Mailbox>,
-}
+pub struct Pipe(pipe::Pipe<Live>);
 
 impl Pipe {
-    fn new(viewer: Viewer, events: mpsc::Sender<Event>) -> (Self, Event) {
-        let (connection, open) = Connection::new(&viewer, events, |viewer, seat| Event::Leave {
-            viewer,
-            seat,
-        });
-        let mailbox = Arc::default();
-        let join = Event::Join {
-            viewer,
-            seat: connection.seat(),
-            open,
-            mailbox: Arc::clone(&mailbox),
-        };
-        (
-            Self {
-                connection,
-                mailbox,
-            },
-            join,
-        )
-    }
-
     pub async fn send(&self, message: &[u8]) -> Result<(), Error> {
-        let message = viewer::from_json(message).ok_or(Error::Malformed)?;
-        self.connection
-            .send(|viewer, seat| Event::Message {
-                viewer,
-                seat,
-                message,
-            })
-            .await
-            .map_err(|_| Error::Stopped)
+        let said = viewer::from_json(message).ok_or(Error::Malformed)?;
+        self.0.send(said).await.then_some(()).ok_or(Error::Stopped)
     }
 
     pub async fn receive(&mut self) -> Option<Bytes> {
-        let mailbox = &self.mailbox;
-        self.connection
-            .receive(&mailbox.ready, || mailbox.next())
-            .await
+        self.0.receive().await
     }
 }
 
@@ -306,58 +173,45 @@ pub(crate) fn open(
     engine: Arc<Engine>,
     address: &str,
     folder: PathBuf,
-    adblock: Arc<AdblockControl>,
+    blocker: Arc<Blocker>,
 ) -> Result<Window, Error> {
     let driver = driver::Listener::bind()?;
-    let (events_in, events) = mpsc::channel(EVENTS);
-    let id = engine.open_window(address, FIRST_SIZE, events_in.clone())?;
-    let adblock_watch = adblock.watch();
-    let initial_adblock = adblock_watch.borrow().state_for(Some(address));
-    let (state_in, state) = watch::channel(State {
+    let (live, steps) = Steps::new(STEPS);
+    let mut privacy = blocker.watch();
+    let choice = privacy.borrow_and_update().clone();
+    engine.command(choice.command());
+    let id = engine.open_window(address, FIRST_SIZE, live.clone());
+    let (published, state) = watch::channel(State {
         width: FIRST_SIZE.width,
         height: FIRST_SIZE.height,
-        adblock: initial_adblock,
+        adblock: choice.state_for(Some(address)),
         ..State::default()
     });
     let (end, ended) = watch::channel(None);
     let (used_in, used) = watch::channel(None);
     let (watched_in, watched) = watch::channel(false);
-    let dialogs = Dialogs::new(&events_in, &state);
-    let driver = Arc::new(driver.serve(Arc::clone(&engine), id, ended.clone(), dialogs));
+    let dialogs = Dialogs::new(&live, &state);
+    let driver = driver.serve(Arc::clone(&engine), id, ended.clone(), dialogs);
     let window = Window {
-        driver,
-        events: events_in,
+        driver: Arc::new(driver),
+        live,
         state,
         ended,
         used,
         watched,
     };
-    let stopped = engine.stopped();
-    let live = Live::new(
-        engine,
-        id,
-        folder,
-        state_in,
-        used_in,
-        window.events.downgrade(),
-        adblock,
-        adblock_watch,
-    );
+    let live = Live::new(engine, id, folder, published, used_in, blocker, privacy);
     tokio::spawn(async move {
-        end.send_replace(Some(live.run(events, stopped, watched_in).await));
+        end.send_replace(Some(live.run(steps, watched_in).await));
     });
     Ok(window)
 }
 
 struct Seat {
-    viewer: Viewer,
-    number: u64,
-    _open: oneshot::Sender<()>,
-    mailbox: Arc<Mailbox>,
+    place: Place<State, Motion>,
     size: Option<Size>,
     watching: Option<Watching>,
-    decoders: Vec<Decoder>,
-    anchors: bool,
+    viewing: Viewing,
     still_since: Option<Instant>,
     listener: Option<(u32, Instant)>,
 }
@@ -365,13 +219,6 @@ struct Seat {
 impl Seat {
     fn hosts_layer(&self) -> bool {
         self.watching == Some(Watching::Layer)
-    }
-
-    fn viewing(&self) -> Viewing<'_> {
-        Viewing {
-            decoders: &self.decoders,
-            anchors: self.anchors,
-        }
     }
 }
 
@@ -381,12 +228,15 @@ enum Watching {
     Layer,
 }
 
-struct Live {
+/// One browser window, its tabs, and who watches and uses it.
+pub(crate) struct Live {
     engine: Arc<Engine>,
     id: i64,
     folder: PathBuf,
+    over: Option<WindowEnd>,
+    /// What takes time and comes back as a step.
+    work: JoinSet<Step<Self>>,
     flow: Flow,
-    pacer: Pacer,
     seats: HashMap<String, Seat>,
     state: State,
     published: watch::Sender<State>,
@@ -395,26 +245,20 @@ struct Live {
     moved: HashSet<String>,
     next_motion: Instant,
     size: Size,
-    reported: Vec<EngineTab>,
-    active: Option<i64>,
-    capturing: Feed,
-    format: Format,
-    retry_view: bool,
-    retry_bitrate: bool,
+    /// The tabs of this window. The one in front has a selection.
+    tabs: Vec<EngineTab>,
+    capturing: Option<Front>,
     capture_failed_at: Option<Instant>,
-    layering: Feed,
+    layering: Option<Front>,
     layer: Layer,
     layer_revision: u32,
     next_sound: u32,
     sound: Option<u32>,
-    sent_sound: Option<u32>,
     used_at: Instant,
     control: Option<Control>,
     device: input::Device,
     actor: Actor,
-    answer: Option<Answer>,
     answering: bool,
-    events: mpsc::WeakSender<Event>,
     copied: Option<Copied>,
     icons: BTreeMap<String, String>,
     new_icons: BTreeMap<String, String>,
@@ -422,30 +266,52 @@ struct Live {
     chooser: Option<Waiting>,
     downloads: HashMap<String, usize>,
     may_download: bool,
-    adblock_control: Arc<AdblockControl>,
-    adblock: watch::Receiver<AdblockConfig>,
+    blocker: Arc<Blocker>,
+    privacy: watch::Receiver<Privacy>,
+}
+
+impl Room for Live {
+    type Said = ToWindow;
+    type State = State;
+    type Motion = Motion;
+
+    fn place(&self, viewer: &str) -> Option<u64> {
+        self.seats.get(viewer).map(|seat| seat.place.number)
+    }
+
+    fn said(&mut self, viewer: &str, said: ToWindow) {
+        self.message(viewer, said);
+    }
+
+    fn left(&mut self, viewer: &str) {
+        if let Some(left) = self.seats.remove(viewer) {
+            self.flow.leave(viewer);
+            self.update_capture();
+            self.gone(&left);
+            self.dirty = true;
+        }
+    }
 }
 
 impl Live {
-    #[allow(clippy::too_many_arguments)]
     fn new(
         engine: Arc<Engine>,
         id: i64,
         folder: PathBuf,
         published: watch::Sender<State>,
         used: watch::Sender<Option<Instant>>,
-        events: mpsc::WeakSender<Event>,
-        adblock_control: Arc<AdblockControl>,
-        adblock: watch::Receiver<AdblockConfig>,
+        blocker: Arc<Blocker>,
+        privacy: watch::Receiver<Privacy>,
     ) -> Self {
         let state = published.borrow().clone();
         let now = Instant::now();
         Self {
+            flow: Flow::new(engine.encodable.clone()),
             engine,
             id,
             folder,
-            flow: Flow::new(),
-            pacer: Pacer::new(now),
+            over: None,
+            work: JoinSet::new(),
             seats: HashMap::new(),
             state,
             published,
@@ -454,26 +320,19 @@ impl Live {
             moved: HashSet::new(),
             next_motion: now,
             size: FIRST_SIZE,
-            reported: Vec::new(),
-            active: None,
-            capturing: Feed::Off,
-            format: Format::default(),
-            retry_view: false,
-            retry_bitrate: false,
+            tabs: Vec::new(),
+            capturing: None,
             capture_failed_at: None,
-            layering: Feed::Off,
+            layering: None,
             layer: Layer::Coming,
             layer_revision: 0,
             next_sound: 0,
             sound: None,
-            sent_sound: None,
             used_at: now,
             control: None,
             device: input::Device::default(),
             actor: Actor::Person,
-            answer: None,
             answering: false,
-            events,
             copied: None,
             icons: BTreeMap::new(),
             new_icons: BTreeMap::new(),
@@ -481,58 +340,45 @@ impl Live {
             chooser: None,
             downloads: HashMap::new(),
             may_download: true,
-            adblock_control,
-            adblock,
+            blocker,
+            privacy,
         }
     }
 
     async fn run(
         mut self,
-        mut events: mpsc::Receiver<Event>,
-        mut stopped: watch::Receiver<bool>,
+        mut steps: mpsc::Receiver<Step<Self>>,
         watched: watch::Sender<bool>,
     ) -> WindowEnd {
         let mut tick = tokio::time::interval(TICK);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        let stopped = async move { drop(stopped.wait_for(|done| *done).await) };
-        tokio::pin!(stopped);
+        let mut stopped = self.engine.stopped();
         let reason = loop {
             tokio::select! {
-                event = events.recv() => {
-                    let Some(event) = event else { break WindowEnd::Closed };
-                    if let Event::Close(reason) = event {
-                        break reason;
-                    }
-                    if self.handle(event).await {
-                        break WindowEnd::LastTab;
-                    }
-                }
-                Ok(()) = self.adblock.changed() => {
-                    if self.sync_adblock() {
-                        self.publish();
-                    }
-                }
-                _ = async { tokio::time::sleep_until(self.next_motion.into()).await }, if !self.moved.is_empty() => {
+                Some(step) = steps.recv() => step(&mut self),
+                Some(Ok(step)) = self.work.join_next() => step(&mut self),
+                Ok(()) = self.privacy.changed() => self.block(),
+                () = tokio::time::sleep_until(self.next_motion.into()), if !self.moved.is_empty() => {
                     self.publish_motion();
                 }
-                _ = tick.tick() => {
-                    if self.tick() {
-                        break WindowEnd::Closed;
-                    }
-                }
-                () = &mut stopped => break WindowEnd::Disconnected,
+                _ = tick.tick() => self.tick(),
+                _ = stopped.wait_for(|stopped| *stopped) => break WindowEnd::Disconnected,
+            }
+            if let Some(reason) = self.over {
+                break reason;
+            }
+            let window = self.id;
+            let control = self.control.as_ref().map(|control| control.viewer.as_str());
+            for command in self.flow.commands(control, Instant::now()) {
+                self.engine.command(ToEngine::Encoder { window, command });
             }
             let now_watched = self.watched();
-            watched.send_if_modified(|current| {
-                if *current == now_watched {
-                    false
-                } else {
-                    *current = now_watched;
-                    true
-                }
-            });
+            watched
+                .send_if_modified(|watched| std::mem::replace(watched, now_watched) != now_watched);
         };
-        events.close();
+        drop(steps);
+        // A download that is on its way to the folder still gets there.
+        self.work.detach_all();
         watched.send_replace(false);
         self.engine.command(ToEngine::Stop { window: self.id });
         self.engine
@@ -541,30 +387,18 @@ impl Live {
         reason
     }
 
-    fn tick(&mut self) -> bool {
+    fn tick(&mut self) {
         self.send_navigation();
         let now = Instant::now();
-        if std::mem::take(&mut self.retry_view) {
-            self.follow();
-            self.update_capture();
-        }
         if self
             .capture_failed_at
-            .is_some_and(|at| now.duration_since(at) >= RETRY_CAPTURE)
+            .take_if(|at| now.duration_since(*at) >= RETRY_CAPTURE)
+            .is_some()
         {
-            self.capture_failed_at = None;
             self.update_capture();
         }
-        let control = self.control.as_ref().map(|control| control.viewer.as_str());
-        if self.flow.steer(control, now).is_some() || self.retry_bitrate {
-            self.send_bitrate();
-        }
-        if let Some(pace) = self.pacer.settle(now) {
-            self.engine
-                .command(self.encoder(EncoderCommand::Pace(pace)));
-        }
-        let mut hopeless = self.flow.hopeless(now);
-        hopeless.extend(
+        let mut gone = self.flow.tick(now);
+        gone.extend(
             self.seats
                 .iter()
                 .filter(|(_, seat)| {
@@ -573,27 +407,15 @@ impl Live {
                 })
                 .map(|(viewer, _)| viewer.clone()),
         );
-        if !hopeless.is_empty() {
-            for viewer in hopeless {
-                if let Some(left) = self.seats.remove(&viewer) {
-                    self.gone(&left);
-                }
-            }
-            self.update_capture();
-            self.dirty = true;
-        }
-        self.flow.tell_unchanged(now);
-        self.ask_if_needed(now);
-        if self.flow.has_held()
-            && let Some(slot) = self.engine.command_slot()
-        {
-            let marks = self.flow.held();
-            slot.send(self.encoder(EncoderCommand::Held(marks)));
+        for viewer in gone {
+            self.left(&viewer);
         }
         if self.dirty {
             self.publish();
         }
-        !self.watched() && now.duration_since(self.used_at) >= SLEEP_AFTER
+        if !self.watched() && now.duration_since(self.used_at) >= SLEEP_AFTER {
+            self.over = Some(WindowEnd::Closed);
+        }
     }
 
     fn watched(&self) -> bool {
@@ -606,25 +428,26 @@ impl Live {
         self.published.send_replace(self.state.clone());
         let icons = std::mem::take(&mut self.new_icons);
         for seat in self.seats.values().filter(|seat| seat.watching.is_some()) {
-            let mut state = self.state_for(&seat.viewer, seat.hosts_layer());
-            state.icons.clone_from(&icons);
-            seat.mailbox.put(state);
+            self.inform(seat, &icons);
         }
         self.copied = None;
     }
 
-    fn welcome(&self, viewer: &str) {
-        if let Some(seat) = self.seats.get(viewer) {
-            let mut state = self.state_for(&seat.viewer, seat.hosts_layer());
-            state.icons.clone_from(&self.icons);
-            seat.mailbox.put(state);
-        }
+    fn inform(&self, seat: &Seat, icons: &BTreeMap<String, String>) {
+        let mut state = self.state_for(seat);
+        state.icons.clone_from(icons);
+        seat.place.mailbox.put(|news| {
+            News::State(match news {
+                Some(News::State(earlier)) => state.after(earlier),
+                _ => state,
+            })
+        });
     }
 
-    fn state_for(&self, viewer: &Viewer, layer: bool) -> State {
-        let pressed = self.in_control(&viewer.id);
+    fn state_for(&self, seat: &Seat) -> State {
+        let viewer = &seat.place.viewer;
         let mut state = self.state.clone();
-        if let (Layer::Shows(context), true) = (self.layer, layer) {
+        if let (Layer::Shows(context), true) = (self.layer, seat.hosts_layer()) {
             state.layer = Some(context);
             if !cfg!(target_os = "macos") {
                 state.layer_process = self.engine.process;
@@ -640,169 +463,51 @@ impl Live {
             .as_ref()
             .filter(|copied| copied.viewer == viewer.id)
             .map(|copied| copied.text.clone());
-        if pressed
-            && let Some(waiting) = &self.chooser
-            && self
-                .seats
-                .get(&viewer.id)
-                .is_some_and(|seat| seat.number == waiting.seat)
-        {
-            state.chooser = Some(waiting.chooser.clone());
-        }
+        state.chooser = self
+            .chooser
+            .as_ref()
+            .filter(|waiting| self.in_control(&viewer.id) && seat.place.number == waiting.seat)
+            .map(|waiting| waiting.chooser.clone());
         state
     }
 
-    async fn handle(&mut self, event: Event) -> bool {
-        match event {
-            Event::Join {
-                viewer,
-                seat,
-                open,
-                mailbox,
-            } => {
-                let replaced = self.seats.insert(
-                    viewer.id.clone(),
-                    Seat {
-                        viewer,
-                        number: seat,
-                        _open: open,
-                        mailbox,
-                        size: None,
-                        watching: None,
-                        decoders: Vec::new(),
-                        anchors: false,
-                        still_since: None,
-                        listener: None,
-                    },
-                );
-                if let Some(left) = replaced {
-                    self.forget_pointer(&left.viewer.id);
-                    if self.in_control(&left.viewer.id) {
-                        self.interrupt_input();
-                        self.control = Some(Control::of(&left.viewer.id));
-                    }
-                    self.flow.leave(&left.viewer.id);
-                    self.update_capture();
-                    self.dirty = true;
-                }
+    fn join(&mut self, place: Place<State, Motion>) {
+        let viewer = place.viewer.id.clone();
+        let seat = Seat {
+            place,
+            size: None,
+            watching: None,
+            viewing: Viewing::default(),
+            still_since: None,
+            listener: None,
+        };
+        if self.seats.insert(viewer.clone(), seat).is_some() {
+            self.forget_pointer(&viewer);
+            if self.in_control(&viewer) {
+                self.interrupt_input();
+                self.control = Some(Control::of(&viewer));
             }
-            Event::Message {
-                viewer,
-                seat,
-                message,
-            } => {
-                if self.sits(&viewer, seat) {
-                    self.message(&viewer, message);
-                }
-            }
-            Event::Leave { viewer, seat } => {
-                if self.sits(&viewer, seat)
-                    && let Some(left) = self.seats.remove(&viewer)
-                {
-                    self.flow.leave(&viewer);
-                    self.update_capture();
-                    self.gone(&left);
-                    self.dirty = true;
-                }
-            }
-            Event::Answered => {
-                self.answering = false;
-                self.follow();
-            }
-            Event::Driven { acting, ready } => {
-                self.driven(acting);
-                let _ = ready.send(());
-            }
-            Event::Close(_) => {}
-            Event::Frame(frame) => self.frame(frame),
-            Event::Sound(packet, at) => {
-                if self.sound == Some(packet.stream) && at.elapsed() <= SOUND_LIFETIME {
-                    for seat in self.seats.values() {
-                        if let Some((stream, since)) = seat.listener
-                            && at > since
-                        {
-                            seat.mailbox.listen(packet.for_listener(stream), at);
-                        }
-                    }
-                }
-            }
-            Event::Still(picture) => self.still(picture),
-            Event::CaptureFailed => {
-                self.stop_video();
-                self.capturing = Feed::Off;
-                self.capture_failed_at = Some(Instant::now());
-            }
-            Event::RefreshLayer => {
-                if let Some((context, revision)) = self.engine.latest_layer(self.id) {
-                    self.show_layer(context, revision);
-                }
-            }
-            Event::NoLayer => self.take_video(),
-            Event::RefreshTabs => {
-                let tabs = self.engine.latest_tabs(self.id);
-                let active = tabs
-                    .iter()
-                    .find(|tab| tab.selection.is_some())
-                    .map(|tab| tab.id);
-                return self.tabs(tabs, active);
-            }
-            Event::Tabs { tabs, active } => return self.tabs(tabs, active),
-            Event::Shape(shape) => {
-                self.state.shape = shape;
-                self.publish();
-            }
-            Event::Menu {
-                tab,
-                frame,
-                menu,
-                items,
-            } => {
-                if self.active == Some(tab) && !self.switching() && self.state.dialog.is_none() {
-                    self.open_list(tab, frame, menu, items);
-                }
-            }
-            Event::Context {
-                tab,
-                selection,
-                link,
-            } => {
-                if self.active == Some(tab) && !self.switching() && self.state.dialog.is_none() {
-                    self.context_menu(&selection, link);
-                }
-            }
-            Event::Copied(text) => self.copy(&text),
-            Event::Icon { tab, png } => self.icon(tab, png),
-            Event::Chooser {
-                session,
-                node,
-                several,
-            } => {
-                self.open_chooser(session, node, several);
-            }
-            Event::PageFile { path, reply } => {
-                let key = self
-                    .chooser
-                    .as_mut()
-                    .and_then(|waiting| waiting.offer(path));
-                drop(reply.send(key));
-            }
-            Event::AnswerDialog {
-                id,
-                accept,
-                text,
-                reply,
-            } => drop(reply.send(self.answer_dialog(id, accept, text))),
-            Event::DownloadBegan { guid, name } => self.download_began(guid, name),
-            Event::DownloadEnded { guid, done } => self.download_ended(guid, done),
-            Event::Delivered { guid, path } => self.delivered(&guid, path),
+            self.flow.leave(&viewer);
+            self.update_capture();
+            self.dirty = true;
         }
-        false
     }
 
-    /// The seat belongs to the newest pipe of the viewer.
-    fn sits(&self, viewer: &str, seat: u64) -> bool {
-        let current = self.seats.get(viewer);
-        current.is_some_and(|current| current.number == seat)
+    pub(crate) fn hear(&mut self, packet: &stream::sound::Packet, at: Instant) {
+        if self.sound == Some(packet.stream) {
+            for seat in self.seats.values() {
+                if let Some((stream, since)) = seat.listener
+                    && at > since
+                {
+                    seat.place.mailbox.hear(packet.for_listener(stream), at);
+                }
+            }
+        }
+    }
+
+    pub(crate) fn shape(&mut self, shape: String) {
+        self.state.shape = shape;
+        self.publish();
     }
 
     fn message(&mut self, viewer: &str, message: ToWindow) {
@@ -810,8 +515,7 @@ impl Live {
         match message {
             ToWindow::Watch {
                 size,
-                decoders,
-                anchors,
+                viewing,
                 opened,
                 layer,
                 chooser,
@@ -821,17 +525,16 @@ impl Live {
                 };
                 // Android pauses the video watch while its document picker is
                 // on top. A new pipe must prove which request it is resuming.
-                let resumed = if let Some(waiting) = &mut self.chooser
-                    && chooser.as_ref() == Some(&waiting.chooser.id)
-                    && seat.viewer.person == waiting.person
-                    && seat.number != waiting.seat
-                {
-                    waiting.seat = seat.number;
-                    true
-                } else {
-                    false
-                };
-                let local = seat.viewer.local;
+                let resumed = self.chooser.as_mut().is_some_and(|waiting| {
+                    let resumes = chooser.as_ref() == Some(&waiting.chooser.id)
+                        && seat.place.viewer.person == waiting.person
+                        && seat.place.number != waiting.seat;
+                    if resumes {
+                        waiting.seat = seat.place.number;
+                    }
+                    resumes
+                });
+                let local = seat.place.viewer.local;
                 let watching = if layer && local && self.layer != Layer::Missing {
                     Watching::Layer
                 } else {
@@ -839,13 +542,10 @@ impl Live {
                 };
                 let start_layer = watching == Watching::Layer && !seat.hosts_layer();
                 seat.watching = Some(watching);
-                seat.decoders = decoders;
-                seat.anchors = anchors;
-                let pictures = &seat.mailbox.pictures;
+                seat.viewing = viewing.clone();
+                let pictures = &seat.place.mailbox.pictures;
                 let start_video = watching == Watching::Video
-                    && self
-                        .flow
-                        .watch(viewer, seat.viewing(), pictures, local, now);
+                    && self.flow.watch(viewer, viewing, pictures, local, now);
                 if start_layer {
                     self.flow.leave(viewer);
                     pictures.retire();
@@ -860,51 +560,38 @@ impl Live {
                 }
                 self.used_at = now;
                 if opened {
-                    self.raise_pace(now);
+                    self.flow.acted(now);
                     self.opened(viewer);
                 }
                 self.control.get_or_insert_with(|| Control::of(viewer));
                 self.keep_size(viewer, size);
                 self.update_capture();
-                if start_video {
-                    self.start_video(now);
-                } else if start_layer {
+                if start_layer {
                     self.engine.command(ToEngine::Still { window: self.id });
                 }
-                self.welcome(viewer);
+                if let Some(seat) = self.seats.get(viewer) {
+                    self.inform(seat, &self.icons);
+                }
             }
             ToWindow::Listen { selection, stream } => {
                 self.listen(viewer, selection, stream, now);
             }
-            ToWindow::Detail { tile } => self.flow.detail(viewer, tile, now),
-            ToWindow::Ack { frame } => {
-                if let Some(seat) = self.seats.get_mut(viewer).filter(|seat| seat.hosts_layer()) {
-                    seat.still_since = None;
-                } else {
-                    self.flow.ack(viewer, frame, now);
-                }
-            }
-            ToWindow::Rate { bitrate } => {
-                let control = self.control.as_ref().map(|control| control.viewer.as_str());
-                if self.flow.rate(viewer, bitrate, control, now).is_some() {
-                    self.send_bitrate();
-                }
-            }
-            ToWindow::Lost { frame } => {
-                self.flow.lost(viewer, frame, now);
-                self.ask_if_needed(now);
-            }
-            ToWindow::Keyframe if self.seats.get(viewer).is_some_and(Seat::hosts_layer) => {
-                self.engine.command(ToEngine::Still { window: self.id });
-            }
-            ToWindow::Keyframe => {
-                if let Some(ask) = self.flow.reset(viewer, now) {
-                    self.ask(ask);
+            ToWindow::Receipt(receipt) => {
+                let seat = self.seats.get_mut(viewer);
+                let Some(seat) = seat.filter(|seat| seat.hosts_layer()) else {
+                    return self.flow.receipt(viewer, receipt, now);
+                };
+                match receipt {
+                    Receipt::Ack { .. } => seat.still_since = None,
+                    Receipt::Keyframe => {
+                        self.engine.command(ToEngine::Still { window: self.id });
+                    }
+                    _ => {}
                 }
             }
             ToWindow::Size { size } => self.keep_size(viewer, size),
             ToWindow::Input { input } => {
-                self.raise_pace(now);
+                self.flow.acted(now);
                 self.input(viewer, input);
             }
         }

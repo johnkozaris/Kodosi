@@ -1,6 +1,9 @@
 use std::collections::HashMap;
 
-use stream::viewer::{Input, KeyAction, MouseAction, MouseButton};
+use stream::viewer::{
+    Input, KeyAction, MouseAction, MouseButton,
+    modifier::{ALT, CONTROL, META, SHIFT},
+};
 use windows::Win32::UI::{
     Input::KeyboardAndMouse::{
         GetKeyState, GetKeyboardLayout, HKL, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE,
@@ -18,14 +21,13 @@ use windows::Win32::UI::{
     },
 };
 
-use super::{keys, sources::Screen};
-use crate::common::{is_modifier, single, typed};
+use super::sources::Placed;
+use crate::{
+    common::{is_modifier, single, typed},
+    keys,
+};
 
 const WHEEL_PER_PIXEL: f64 = 1.2;
-const ALT: u8 = 1;
-const CONTROL: u8 = 2;
-const META: u8 = 4;
-const SHIFT: u8 = 8;
 const KEEP_STATE: u32 = 4;
 const FAR: f64 = 65535.0;
 const ENTER: u16 = 0x001c;
@@ -88,14 +90,14 @@ impl Hands {
             .collect();
         inputs.extend(self.keys.drain().map(|(_, pressed)| key(pressed, false)));
         if let Some(alt) = self.alt.take().filter(|alt| alt.down)
-            && let Some(scan) = keys::scan_code(&alt.code)
+            && let Some(scan) = keys::key(&alt.code)
         {
             inputs.push(key(Pressed::Scan(scan), false));
         }
         send(&inputs);
     }
 
-    pub(super) fn play(&mut self, input: &Input, screen: &Screen) {
+    pub(super) fn play(&mut self, input: &Input, placed: &Placed) {
         match input {
             Input::Mouse {
                 action,
@@ -107,7 +109,7 @@ impl Hands {
                 modifiers,
                 ..
             } => {
-                let at = screen.pixel(*x, *y);
+                let at = placed.pixel(*x, *y);
                 let inputs = match action {
                     MouseAction::Move => {
                         send(&[mouse(at, MOUSE_EVENT_FLAGS(0), 0)]);
@@ -212,7 +214,7 @@ impl Hands {
             && !code.starts_with("Numpad")
         {
             self.lift_alt();
-            let placed = keys::scan_code(code).map(|scan| Stroke {
+            let placed = keys::key(code).map(|scan| Stroke {
                 scan,
                 shift: !self.shifts().is_empty(),
                 alt_gr: false,
@@ -315,7 +317,7 @@ impl Hands {
         let Some(alt) = self.alt.take_if(|alt| alt.code == code) else {
             return;
         };
-        let Some(place) = keys::scan_code(code).map(Pressed::Scan) else {
+        let Some(place) = keys::key(code).map(Pressed::Scan) else {
             return;
         };
         if alt.down {
@@ -331,7 +333,7 @@ impl Hands {
         };
         alt.used = true;
         if !alt.down
-            && let Some(scan) = keys::scan_code(&alt.code)
+            && let Some(scan) = keys::key(&alt.code)
         {
             alt.down = true;
             send(&[key(Pressed::Scan(scan), true)]);
@@ -344,7 +346,7 @@ impl Hands {
         };
         alt.used = true;
         if alt.down
-            && let Some(scan) = keys::scan_code(&alt.code)
+            && let Some(scan) = keys::key(&alt.code)
         {
             alt.down = false;
             send(&[key(Pressed::Scan(scan), false)]);
@@ -353,7 +355,7 @@ impl Hands {
 }
 
 fn placed(code: &str, key_code: u32) -> Option<Pressed> {
-    keys::scan_code(code).map(Pressed::Scan).or_else(|| {
+    keys::key(code).map(Pressed::Scan).or_else(|| {
         u16::try_from(key_code)
             .ok()
             .filter(|key| *key != 0)

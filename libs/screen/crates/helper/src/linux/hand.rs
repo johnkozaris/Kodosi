@@ -6,34 +6,42 @@ use std::{
 
 use stream::viewer::Input;
 
-use crate::common::Frames;
+use crate::{common::Frames, touch};
 
 // The desktop connection can outlive a capture. Queue the original capture with
 // each event, without keeping the old encoder alive while the worker is busy.
 pub(super) struct Pending {
     pub(super) input: Input,
-    pub(super) origin: (f64, f64),
+    /// Where on the desktop the pointer goes.
+    pub(super) at: Option<(f64, f64)>,
     capture: Weak<Frames>,
 }
 
 impl Pending {
-    pub(super) fn new(input: Input, origin: (f64, f64), frames: &Arc<Frames>) -> Self {
+    pub(super) fn new(input: Input, at: Option<(f64, f64)>, frames: &Arc<Frames>) -> Self {
         Self {
             input,
-            origin,
+            at,
             capture: Arc::downgrade(frames),
         }
     }
 
-    pub(super) fn current(&self, hand: &Hand) -> bool {
+    pub(super) fn current(&self) -> bool {
         self.capture
             .upgrade()
             .is_some_and(|frames| frames.showing())
-            && (self.input.releases() || !hand.busy())
+            && (self.input.releases() || !touch::busy())
     }
 }
 
-const FIRST: Duration = Duration::from_secs(1);
+/// Where the input lands on a desktop that shows its display at `origin`.
+pub(super) fn placed(input: &Input, origin: (f64, f64)) -> Option<(f64, f64)> {
+    match input {
+        Input::Mouse { x, y, .. } => Some((origin.0 + x, origin.1 + y)),
+        Input::Key { .. } | Input::Text { .. } => None,
+    }
+}
+
 const SHOWING: Duration = Duration::from_secs(1);
 const NEAR: f64 = 2.0;
 
@@ -44,7 +52,6 @@ pub(super) struct Hand(Mutex<Seen>);
 struct Seen {
     put: VecDeque<(Instant, (f64, f64))>,
     shown: Option<(f64, f64)>,
-    moved: Option<Instant>,
 }
 
 impl Hand {
@@ -74,7 +81,7 @@ impl Hand {
                 (index == 0 || now.duration_since(*when) < SHOWING) && near(*put, at)
             });
         if moved && !put {
-            seen.moved = Some(now);
+            touch::touched();
         }
     }
 
@@ -86,14 +93,6 @@ impl Hand {
         let mut seen = self.lock();
         seen.shown = None;
         seen.put.clear();
-    }
-
-    pub(super) fn busy(&self) -> bool {
-        self.lock().moved.is_some_and(|at| at.elapsed() < FIRST)
-    }
-
-    pub(super) fn touched(&self) {
-        self.lock().moved = Some(Instant::now());
     }
 
     fn lock(&self) -> MutexGuard<'_, Seen> {

@@ -5,10 +5,11 @@ use std::{
 };
 
 use serde_json::json;
-use tokio::sync::{mpsc, oneshot, watch};
+use stream::pipe::Steps;
+use tokio::sync::watch;
 
 use super::{
-    Event, Live, MOST_ADDRESS, MOST_LINE, MOST_TEXT,
+    Live, MOST_ADDRESS, MOST_LINE, MOST_TEXT,
     control::{Actor, Copied},
     cut,
 };
@@ -27,14 +28,14 @@ const COPY_LINK: u32 = 1;
 /// Both answer paths use that report's ID and wait for the same prompt to retire.
 #[derive(Clone)]
 pub(crate) struct Dialogs {
-    events: mpsc::WeakSender<Event>,
+    live: Steps<Live>,
     state: watch::Receiver<State>,
 }
 
 impl Dialogs {
-    pub(super) fn new(events: &mpsc::Sender<Event>, state: &watch::Receiver<State>) -> Self {
+    pub(super) fn new(live: &Steps<Live>, state: &watch::Receiver<State>) -> Self {
         Self {
-            events: events.downgrade(),
+            live: live.clone(),
             state: state.clone(),
         }
     }
@@ -66,17 +67,11 @@ impl Dialogs {
     }
 
     pub(super) async fn answer(&mut self, id: String, accept: bool, text: Option<String>) -> bool {
-        let Some(events) = self.events.upgrade() else {
-            return false;
-        };
-        let (reply, answered) = oneshot::channel();
-        let answer = Event::AnswerDialog {
-            id: id.clone(),
-            accept,
-            text,
-            reply,
-        };
-        if events.send(answer).await.is_err() || !answered.await.unwrap_or(false) {
+        let asked = id.clone();
+        let answered = self
+            .live
+            .ask(move |live| live.answer_dialog(asked, accept, text));
+        if answered.await != Some(true) {
             return false;
         }
         let retired = self
@@ -118,7 +113,7 @@ fn file_key() -> Option<String> {
 }
 
 impl Waiting {
-    pub(super) fn offer(&mut self, path: PathBuf) -> Option<String> {
+    fn offer(&mut self, path: PathBuf) -> Option<String> {
         if self.files.len() >= MOST_ITEMS || path.to_str().is_none() {
             return None;
         }
@@ -153,20 +148,28 @@ impl Live {
         {
             return false;
         }
-        let sent = self.active.is_some_and(|tab| {
-            self.engine.try_command(ToEngine::Dialog {
-                tab,
-                id: Some(id),
-                accept,
-                text,
-            })
+        let Some(tab) = self.front().map(|tab| tab.id) else {
+            return false;
+        };
+        self.engine.command(ToEngine::Dialog {
+            tab,
+            id: Some(id),
+            accept,
+            text,
         });
-        self.may_download |= sent && accept;
-        sent
+        self.may_download |= accept;
+        true
     }
 
-    pub(super) fn open_list(&mut self, tab: i64, frame: i64, menu: u32, items: Vec<MenuItem>) {
-        let Some(viewer) = self.control.as_ref().map(|control| control.viewer.clone()) else {
+    /// The one who gets a menu of this tab, if people see and use the tab.
+    fn asks(&self, tab: i64) -> Option<String> {
+        let front = self.front().is_some_and(|front| front.id == tab);
+        let control = self.control.as_ref()?;
+        (front && !self.switching() && self.state.dialog.is_none()).then(|| control.viewer.clone())
+    }
+
+    pub(crate) fn open_list(&mut self, tab: i64, frame: i64, menu: u32, items: Vec<MenuItem>) {
+        let Some(viewer) = self.asks(tab) else {
             return;
         };
         self.open_menu = Some(OpenMenu::List { tab, frame, menu });
@@ -182,8 +185,8 @@ impl Live {
         self.dirty = true;
     }
 
-    pub(super) fn context_menu(&mut self, selection: &str, link: Option<String>) {
-        let Some(viewer) = self.control.as_ref().map(|control| control.viewer.clone()) else {
+    pub(crate) fn context_menu(&mut self, tab: i64, selection: &str, link: Option<String>) {
+        let Some(viewer) = self.asks(tab) else {
             return;
         };
         let context = MenuContext {
@@ -260,7 +263,11 @@ impl Live {
         }
     }
 
-    pub(super) fn open_chooser(&mut self, session: String, node: i64, several: bool) {
+    pub(super) fn offer(&mut self, path: PathBuf) -> Option<String> {
+        self.chooser.as_mut()?.offer(path)
+    }
+
+    pub(crate) fn open_chooser(&mut self, session: String, node: i64, several: bool) {
         if self.actor == Actor::Agent || self.active_session().as_ref() != Some(&session) {
             return;
         }
@@ -271,8 +278,8 @@ impl Live {
         };
         let Some(id) = file_key() else { return };
         self.chooser = Some(Waiting {
-            seat: seat.number,
-            person: seat.viewer.person.clone(),
+            seat: seat.place.number,
+            person: seat.place.viewer.person.clone(),
             chooser: Chooser { id, several },
             session,
             node,
@@ -286,7 +293,9 @@ impl Live {
         let Some(seat) = self.seats.get(viewer) else {
             return;
         };
-        if !self.in_control(viewer) || waiting.seat != seat.number || chooser != waiting.chooser.id
+        if !self.in_control(viewer)
+            || waiting.seat != seat.place.number
+            || chooser != waiting.chooser.id
         {
             return;
         }
@@ -298,7 +307,7 @@ impl Live {
             return;
         };
         if !files.is_empty() {
-            self.engine.devtools().send(
+            self.engine.devtools.send(
                 "DOM.setFileInputFiles",
                 &json!({ "files": files, "backendNodeId": waiting.node }),
                 Some(&waiting.session),
