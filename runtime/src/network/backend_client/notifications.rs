@@ -318,25 +318,9 @@ impl BackendClient {
                 Err(error) => Self::surface_failed(waiting, "projects", error)?,
             }
         }
-        let projects = std::mem::take(&mut waiting.content);
-        let mut pending = projects.clone();
-        for (project, wanted) in projects {
-            let refreshed = {
-                let _operation = self.inner.operations.read().await;
-                admitted.check()?;
-                let credentials = self.credentials()?;
-                self.refresh_project(&credentials, project, wanted, None)
-                    .await
-            };
-            match refreshed {
-                Err(error) if retried(&error) => {
-                    waiting.content = pending;
-                    return Err(error);
-                }
-                Err(error) => tracing::debug!(%error, "the project waits for its next change"),
-                Ok(event) => event.into_iter().for_each(emit),
-            }
-            pending.remove(&project);
+        while let Some((&project, &wanted)) = waiting.content.first_key_value() {
+            self.tell_project(admitted, project, wanted, None).await?;
+            waiting.content.remove(&project);
         }
         admitted.check()?;
         if !self.credentials()?.enrolled {
@@ -353,6 +337,33 @@ impl BackendClient {
         if waiting.reported.get(surface) != Some(&reason) {
             tracing::warn!(%error, surface, "the refresh waits for the next change");
             waiting.reported.insert(surface, reason);
+        }
+        Ok(())
+    }
+
+    /// Refreshes a project and tells the apps. It fails only when it should be tried again.
+    async fn tell_project(
+        &self,
+        admitted: &Credentials,
+        project: Uuid,
+        wanted: Option<u64>,
+        again: Option<&mut Lookups>,
+    ) -> Result<()> {
+        let refreshed = {
+            let _operation = self.inner.operations.read().await;
+            admitted.check()?;
+            let credentials = self.credentials()?;
+            self.refresh_project(&credentials, project, wanted, again)
+                .await
+        };
+        match refreshed {
+            Err(error) if retried(&error) => return Err(error),
+            Err(error) => tracing::debug!(%error, "the project waits for its next change"),
+            Ok(event) => {
+                if let Some(event) = event {
+                    self.emit_as(admitted, event);
+                }
+            }
         }
         Ok(())
     }
@@ -377,9 +388,8 @@ impl BackendClient {
                 return Err(error);
             }
         };
-        let emit = |event: NetworkEvent| self.emit_as(admitted, event);
         let (listed, complete) = (catalog.ids(), catalog.is_whole());
-        emit(catalog.event());
+        self.emit_as(admitted, catalog.event());
         let whole = scope == Scope::All;
         let scope = match scope {
             Scope::All => None,
@@ -387,21 +397,11 @@ impl BackendClient {
         };
         let mut pending = Self::projects_to_refresh(admitted, listed, scope.as_ref()).await;
         let mut lookups = Lookups::default();
-        for project in pending.clone() {
-            let refreshed = {
-                let _operation = self.inner.operations.read().await;
-                admitted.check()?;
-                let credentials = self.credentials()?;
-                self.refresh_project(&credentials, project, None, Some(&mut lookups))
-                    .await
-            };
-            match refreshed {
-                Err(error) if retried(&error) => {
-                    waiting.projects = Some(Scope::Projects(pending));
-                    return Err(error);
-                }
-                Err(error) => tracing::debug!(%error, "the project waits for its next change"),
-                Ok(event) => event.into_iter().for_each(emit),
+        while let Some(&project) = pending.first() {
+            let told = self.tell_project(admitted, project, None, Some(&mut lookups));
+            if let Err(error) = told.await {
+                waiting.projects = Some(Scope::Projects(pending));
+                return Err(error);
             }
             pending.remove(&project);
             waiting.content.remove(&project);

@@ -4,8 +4,6 @@ use reqwest::Method;
 use serde_json::{Value, json};
 
 use super::{BackendClient, Credentials, Result, SessionDto, crypto};
-#[cfg(feature = "host")]
-use crate::identity::{ML_DSA_65_SIGNATURE_LEN, pins::decode};
 
 impl BackendClient {
     pub(super) fn close_request(credentials: &Credentials, current: &SessionDto) -> Result<Value> {
@@ -45,17 +43,14 @@ pub(crate) fn close_signature_holds(dto: &SessionDto, public: &[u8]) -> bool {
     let Some(request) = &dto.close_request else {
         return false;
     };
-    let Ok(preimage) = crypto::terminal_close_preimage(
+    crypto::terminal_close_preimage(
         &dto.owner_user_id,
         dto.id,
         dto.incarnation_id,
         &request.user_id,
         &request.device_id,
-    ) else {
-        return false;
-    };
-    decode(&request.signature, ML_DSA_65_SIGNATURE_LEN)
-        .is_ok_and(|signature| crypto::verify(public, &preimage, &signature))
+    )
+    .is_ok_and(|preimage| crypto::signed_by(public, &preimage, &request.signature))
 }
 
 #[cfg(all(test, feature = "host"))]

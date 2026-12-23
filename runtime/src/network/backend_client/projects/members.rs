@@ -189,9 +189,7 @@ impl BackendClient {
                     continue;
                 }
                 let preimage = project_key_proof(user, &key.device_id, &public)?;
-                let signature =
-                    identity::pins::decode(&key.signature, identity::ML_DSA_65_SIGNATURE_LEN)?;
-                if !crypto::verify(&device.sig_public_key, &preimage, &signature) {
+                if !crypto::signed_by(&device.sig_public_key, &preimage, &key.signature) {
                     return Err(invalid("The project recipient key is not authentic."));
                 }
                 recipients.push(key);

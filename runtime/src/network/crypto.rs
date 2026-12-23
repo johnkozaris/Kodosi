@@ -6,7 +6,7 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use super::{Result, invalid};
-use crate::identity::{LpWriter, ML_DSA_65_SIGNATURE_LEN};
+use crate::identity::{LpWriter, ML_DSA_65_SIGNATURE_LEN, pins::decode};
 
 pub(crate) fn signed_fields(domain: &[u8], fields: &[&[u8]]) -> Result<Vec<u8>> {
     let mut writer = LpWriter::new("signed field");
@@ -75,6 +75,12 @@ pub(crate) fn sign(key: &PqdsaKeyPair, preimage: &[u8]) -> Result<Vec<u8>> {
 
 pub(crate) fn verify(public: &[u8], preimage: &[u8], signature: &[u8]) -> bool {
     ML_DSA_65.verify_sig(public, preimage, signature).is_ok()
+}
+
+/// Whether the device with this key made a signature that came as text.
+pub(crate) fn signed_by(public: &[u8], preimage: &[u8], signature: &str) -> bool {
+    decode(signature, ML_DSA_65_SIGNATURE_LEN)
+        .is_ok_and(|signature| verify(public, preimage, &signature))
 }
 
 pub(crate) fn sign_pop_challenge(key: &PqdsaKeyPair, challenge: &[u8]) -> Result<Vec<u8>> {
