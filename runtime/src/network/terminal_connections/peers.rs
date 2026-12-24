@@ -1,3 +1,6 @@
+//! The straight way to another device: the addresses of both, the holes in the walls between, and
+//! the relay.
+
 use std::{
     collections::HashMap,
     net::{IpAddr, Ipv4Addr, SocketAddr},
@@ -11,19 +14,20 @@ use futures_util::{
     future::{self, Either},
     stream::FuturesUnordered,
 };
+#[cfg(feature = "host")]
+use noq::crypto::rustls::QuicServerConfig;
 use noq::{TokioRuntime, VarInt, crypto::rustls::QuicClientConfig};
 use rustls::{crypto::aws_lc_rs::cipher_suite, pki_types::CertificateDer};
-use tokio::sync::{Mutex, Notify, oneshot, watch};
+#[cfg(feature = "host")]
+use tokio::sync::oneshot;
+use tokio::sync::{Mutex, Notify, watch};
 use uuid::Uuid;
 
 use super::{
-    channel::{self, ChannelKeys, device_key},
+    channel::{ChannelKeys, device_key},
     scream,
 };
 use crate::network::{Error, Result, invalid, wire};
-
-#[cfg(feature = "host")]
-use noq::crypto::rustls::QuicServerConfig;
 
 #[cfg(feature = "host")]
 mod arriving;

@@ -3,7 +3,7 @@ use super::super::channel::tests::channel_keys;
 use super::*;
 #[cfg(feature = "host")]
 use crate::identity::keys::DeviceKeys;
-use crate::network::terminal_connections::peers;
+#[cfg(feature = "host")]
 use bytes::Bytes;
 
 #[cfg(feature = "host")]

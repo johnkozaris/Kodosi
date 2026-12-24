@@ -1,21 +1,25 @@
+use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
+use serde_json::Value;
+
 #[cfg(feature = "host")]
 use super::publications::follow_sharing;
 use super::*;
 #[cfg(feature = "host")]
 use crate::network::fake_backend::{listed, publication};
 use crate::{
-    identity::friends::{Friend, FriendList, Head, SignedFriendList},
+    identity::{
+        self,
+        friends::{Friend, FriendList, Head, SignedFriendList},
+        keys::DeviceKeys,
+        oidc::{APP_REDIRECT, Tokens},
+        qr_code,
+    },
     network::{
-        AccountNews, Answered,
+        AccountNews, Answered, BackendReply,
         fake_backend::{Script, admits, client, serve},
     },
-};
-use crate::{
-    identity::{self, qr_code},
-    network::BackendReply,
     protocol::Reply,
 };
-use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 
 const REQUEST: &str = "11111111-1111-4111-8111-111111111111";
 

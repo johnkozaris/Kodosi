@@ -6,16 +6,13 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use super::{
-    channel::{self, Channel},
-    route::{self, Finder, Paths, Role, Route},
-    typing::{self, TypingLine},
+    channel::Channel,
+    route::{Finder, Paths, Role, Route},
+    typing::TypingLine,
     wire::Frame,
 };
 use crate::network::{
-    BackendClient, Error, RemoteConnection, Result,
-    http::Credentials,
-    untrusted,
-    wire::{self, SessionDto},
+    BackendClient, Error, RemoteConnection, Result, http::Credentials, untrusted, wire::SessionDto,
 };
 
 mod answers;

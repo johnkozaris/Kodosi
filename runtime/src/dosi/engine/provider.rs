@@ -9,13 +9,13 @@ use uuid::Uuid;
 
 use super::{
     Engine, IDLE_LIFE, MAX_CONVERSATIONS, SETUP_WAIT,
-    adapters::{self, Adapter, Choice, Event, adapter, per_turn},
+    adapters::{Adapter, Choice, Event, adapter, per_turn},
     context, folder,
     process::{self, Child, Said, Spawn},
-    saved::{self, ProviderConversation, Saved, TurnTime},
+    saved::{ProviderConversation, Saved, TurnTime},
 };
 use crate::{
-    agents::{self, Agent, Runner},
+    agents::{Agent, Runner},
     dosi::{DosiFile, TOKEN_VARIABLE, conversation, receipt},
     steps::Step,
 };

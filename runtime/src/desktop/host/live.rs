@@ -10,10 +10,10 @@ use uuid::Uuid;
 
 use super::{
     Session, lock,
-    operate::{self, READ, Writer},
-    run::{self, WindowRun},
-    viewer::{self, Viewer},
-    words::{self, FRESH, Proposal, rebind},
+    operate::{READ, Writer},
+    run::WindowRun,
+    viewer::Viewer,
+    words::{FRESH, Proposal, rebind},
 };
 use crate::{
     agents::{

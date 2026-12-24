@@ -12,11 +12,7 @@ use super::{
 };
 use crate::network::{
     Error,
-    terminal_connections::{
-        STABLE_CONNECTION,
-        link::{self, Link},
-        peers::{self, Peers},
-    },
+    terminal_connections::{STABLE_CONNECTION, link::Link, peers::Peers},
 };
 
 const ANSWER_WAIT: Duration = Duration::from_secs(10);

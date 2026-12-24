@@ -2,12 +2,11 @@
 use serde_json::json;
 
 use super::*;
-use crate::network::terminal_connections::{host, participant::viewer};
 use crate::{
     identity::keys::DeviceKeys,
     network::{
         terminal_connections::channel::tests::{Pipe, pair, stand_in_snapshot},
-        wire::FILE_PART,
+        wire::{self, FILE_PART},
     },
     terminal::Checkpoint,
 };

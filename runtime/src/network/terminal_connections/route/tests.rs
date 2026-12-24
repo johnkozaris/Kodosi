@@ -1,14 +1,20 @@
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
+
+use tokio_util::sync::CancellationToken;
 
 use super::*;
-use crate::network::{
-    terminal_connections::{link::Link, peers::Peers, pipe, route},
-    wire,
+#[cfg(feature = "host")]
+use crate::{
+    identity::keys::DeviceKeys,
+    network::{
+        terminal_connections::{link::Link, peers::Peers},
+        wire::Frame,
+    },
 };
 #[cfg(feature = "host")]
-use crate::{identity::keys::DeviceKeys, network::wire::Frame};
-use std::sync::Arc;
-use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 struct Relay {

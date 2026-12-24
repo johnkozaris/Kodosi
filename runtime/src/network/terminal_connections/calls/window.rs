@@ -16,6 +16,7 @@ use crate::{
         BackendClient, Error, Result,
         http::Credentials,
         terminal_connections::{
+            TRUST_CHECK,
             channel::{Channel, Transport},
             link::Pipe,
             pipe,
@@ -26,7 +27,6 @@ use crate::{
 
 const KEY: &str = "window.v1";
 const SILENCE: Duration = Duration::from_secs(6);
-const TRUST_CHECK: Duration = Duration::from_mins(5);
 const MAX_PACKET: usize = 12 * 1024 * 1024;
 
 impl BackendClient {

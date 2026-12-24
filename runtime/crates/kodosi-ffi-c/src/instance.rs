@@ -20,9 +20,9 @@ use super::{
     KODOSI_FFI_SESSION_NOT_FOUND, KODOSI_FFI_STALE_SUBSCRIPTION,
     KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED, KODOSI_MAX_FRAME_BYTES, KODOSI_START_ALREADY_ACTIVE,
     KODOSI_START_FAILED, KODOSI_START_INVALID_CALLBACKS, KodosiCallbacks, STOP_BUDGET, Started,
-    callbacks::{self, State, UserData, lock},
+    callbacks::{State, UserData, lock},
     here,
-    link::{self, Link, Runner},
+    link::{Link, Runner},
     start_error, start_failure, starting,
 };
 

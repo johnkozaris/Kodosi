@@ -6,7 +6,7 @@ use bytes::Bytes;
 use futures_util::{StreamExt as _, future::BoxFuture, stream::FuturesUnordered};
 use serde_json::Value;
 use tokio::{
-    sync::{mpsc, oneshot, watch},
+    sync::{broadcast, mpsc, oneshot, watch},
     time::Instant,
 };
 use tokio_util::sync::CancellationToken;
@@ -14,12 +14,12 @@ use uuid::Uuid;
 
 use super::{
     CHANNEL_SILENCE, CONTROL_TIMEOUT,
-    channel::{self, Channel, Transport},
+    channel::{Channel, Transport},
     media,
-    pacer::{self, Pacer},
-    peers::{self, Media},
-    route::{self, Finder},
-    traffic::TerminalControl,
+    pacer::Pacer,
+    peers::Media,
+    route::Finder,
+    traffic::{HostRequest, PublicationOutput, PublishedFrame, TerminalControl},
     wire::{ControlResult, End, Frame},
 };
 use crate::{
@@ -29,22 +29,19 @@ use crate::{
     text::Text,
 };
 
-#[cfg(feature = "host")]
-use super::traffic::{HostRequest, PublicationOutput, PublishedFrame};
-#[cfg(feature = "host")]
-use tokio::sync::broadcast;
-
 mod admission;
 mod feed;
 mod files;
 mod pipes;
+mod publication;
 mod typed;
 
-pub(super) use admission::stay_reachable;
+use admission::stay_reachable;
 use feed::Feed;
 use files::{FileNews, Files};
-pub(super) use typed::Lines;
-use typed::{LineNews, Typed};
+pub(in crate::network) use publication::Sharing;
+pub(crate) use publication::{Publication, spawn_host};
+use typed::{LineNews, Lines, Typed};
 
 const HEARTBEAT: Duration = Duration::from_secs(15);
 const LATE_HEARTBEATS: u32 = 2;

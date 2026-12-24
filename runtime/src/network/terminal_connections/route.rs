@@ -1,3 +1,5 @@
+//! One connection over whichever way works best now, the server or a straight one.
+
 use std::{collections::VecDeque, time::Duration};
 
 use bytes::{Buf as _, Bytes};
@@ -10,7 +12,7 @@ use tokio::{
 use super::{
     LATE,
     channel::{self, Transport},
-    peers::{self, Lane, LaneEvent, Media},
+    peers::{Lane, LaneEvent, Media},
 };
 use crate::network::{Error, Result, invalid};
 

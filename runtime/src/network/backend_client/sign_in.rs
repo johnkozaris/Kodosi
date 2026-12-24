@@ -13,8 +13,8 @@ use zeroize::Zeroizing;
 
 use super::{
     BackendClient,
-    account::{self, Account, SavedSignIn, Waits},
-    pass::{self, Over},
+    account::{Account, SavedSignIn, Waits},
+    pass::Over,
 };
 use crate::{
     EventBody,

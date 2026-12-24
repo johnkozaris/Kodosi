@@ -15,9 +15,11 @@ use crate::{
     canvas::{BROWSER_PIPE, SCREEN_PIPE},
     network::{
         Result,
-        terminal_connections::{MOST_PIPES, pipe, traffic::HostRequest},
+        terminal_connections::{pipe, traffic::HostRequest},
     },
 };
+
+const MOST_PIPES: usize = 16;
 
 #[derive(Default)]
 pub(super) struct Pipes {

@@ -16,10 +16,10 @@ use uuid::Uuid;
 
 use super::{
     super::{channel::Transport, media, peers::Media, route::Path},
-    answers::{self, Answers, Reply},
+    answers::{Answers, Reply},
     host_trusted,
-    screen::{self, Keyframe, Receipts},
-    upload::{self, Upload, file_not_confirmed},
+    screen::{Keyframe, Receipts},
+    upload::{Upload, file_not_confirmed},
 };
 use crate::network::{
     BackendClient, Error, RemoteUpdate, Result,
@@ -27,14 +27,14 @@ use crate::network::{
     invalid,
     terminal_connections::{
         CHANNEL_SILENCE, TRUST_CHECK,
-        channel::{self, Channel},
+        channel::Channel,
         pipe,
-        route::{self, Finder},
+        route::Finder,
         traffic::{RemoteRequest, TerminalControl},
-        typing::{self, Carried, Line, TypingLine},
+        typing::{Carried, Line, TypingLine},
         wire::Frame,
     },
-    wire::{self, ControlResult, FileArrival, FileOffer, FileStep, FileUse, SessionDto},
+    wire::{ControlResult, FileArrival, FileOffer, FileStep, FileUse, SessionDto},
 };
 
 struct ViewerPipe {

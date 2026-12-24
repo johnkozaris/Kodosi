@@ -16,9 +16,9 @@ use uuid::Uuid;
 
 use super::{
     CALL, Desktop, Host, Session,
-    guest::{self, MAX_PENDING, Request, Update, WindowLink},
-    run::{self, WindowRun},
-    viewer::{self, Viewer},
+    guest::{MAX_PENDING, Request, Update, WindowLink},
+    run::WindowRun,
+    viewer::Viewer,
 };
 use crate::{
     canvas::{CanvasAnswer, PipeEnds},
@@ -27,7 +27,7 @@ use crate::{
         DesktopReply as Reply, DesktopState as State, DesktopTool as Tool,
     },
     network::BackendClient,
-    protocol::check::{self, Checked as _},
+    protocol::check::Checked as _,
     text::Text,
 };
 

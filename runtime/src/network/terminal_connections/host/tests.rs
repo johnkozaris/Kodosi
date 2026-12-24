@@ -1,37 +1,31 @@
-use std::sync::atomic::AtomicU64;
+use std::sync::{
+    Arc,
+    atomic::{AtomicU64, Ordering},
+};
 
 use serde_json::json;
 
-use super::*;
 use super::{
-    crate::network::terminal_connections::channel::tests::{Pipe, pair, stand_in_snapshot},
     admission::{
         Admitted, Seat, VIEWERS, Viewers, access, admit, close_when_asked, current_publication,
         review, run,
     },
-};
-use crate::network::{
-    BackendClient,
-    http::Credentials,
-    terminal_connections::{Publication, calls, host},
-};
-use crate::network::{
-    HostFile,
-    terminal_connections::wire::{FileArrival, FileOffer, FileStep, FileUse},
+    *,
 };
 use crate::{
     identity::keys::DeviceKeys,
     network::{
-        CheckpointCut,
+        BackendClient, CheckpointCut, HostFile,
         fake_backend::{admits, client, listed, publication, serve},
+        http::Credentials,
+        terminal_connections::{
+            Publication,
+            channel::tests::{Pipe, pair, stand_in_snapshot},
+            wire::{FileArrival, FileOffer, FileStep, FileUse},
+        },
     },
     terminal::{Checkpoint, SentFile},
 };
-use std::sync::Arc;
-#[cfg(feature = "host")]
-use std::sync::atomic::Ordering;
-#[cfg(feature = "host")]
-use tokio::sync::Mutex;
 
 struct Terminal {
     frames: broadcast::Sender<PublishedFrame>,
