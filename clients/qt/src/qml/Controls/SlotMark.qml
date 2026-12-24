@@ -15,9 +15,8 @@ Item {
     implicitHeight: size
     Accessible.ignored: true
 
-    Shape {
+    KShape {
         anchors.fill: parent
-        preferredRendererType: Shape.CurveRenderer
 
         ShapePath {
             strokeColor: KodosiTheme.alpha(root.tint, 0.8)

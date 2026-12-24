@@ -12,9 +12,8 @@ Item {
     implicitHeight: size
     Accessible.ignored: true
 
-    Shape {
+    KShape {
         anchors.fill: parent
-        preferredRendererType: Shape.CurveRenderer
 
         ShapePath {
             strokeColor: KodosiTheme.hairline
@@ -30,9 +29,8 @@ Item {
             }
         }
     }
-    Shape {
+    KShape {
         anchors.fill: parent
-        preferredRendererType: Shape.CurveRenderer
 
         NumberAnimation on rotation {
             from: 0

@@ -12,9 +12,8 @@ Item {
     implicitHeight: 14
     Accessible.ignored: true
 
-    Shape {
+    KShape {
         anchors.fill: parent
-        preferredRendererType: Shape.CurveRenderer
 
         ShapePath {
             strokeColor: root.track

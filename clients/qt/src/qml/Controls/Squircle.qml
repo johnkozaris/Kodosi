@@ -2,7 +2,7 @@ import Kodosi 1.0
 import QtQuick
 import QtQuick.Shapes
 
-Shape {
+KShape {
     id: root
 
     property real radius: Math.min(width, height) * 0.3
@@ -13,6 +13,8 @@ Shape {
     property real rimLight: 0.4
     property real rimShade: 0.18
     property real shadow: 0
+    /// A layer would cut the shadow off at the edge of the tile.
+    readonly property real depth: layer.enabled ? 0 : shadow
     property real shadowRadius: Math.min(width, height) * 0.1
     property real shadowX: width * 0.03
     property real shadowY: height * 0.07
@@ -22,29 +24,27 @@ Shape {
         return outline(shadowX - spread * 0.6, shadowY - spread * 0.3, width + spread * 1.6, height + spread * 1.5, spread)
     }
 
-    preferredRendererType: Shape.CurveRenderer
-
     ShapePath {
         strokeColor: "transparent"
-        fillColor: KodosiTheme.alpha(KodosiTheme.shadow, root.shadow * 0.08)
+        fillColor: KodosiTheme.alpha(KodosiTheme.shadow, root.depth * 0.08)
 
         PathSvg { path: root.shade(root.shadowRadius) }
     }
     ShapePath {
         strokeColor: "transparent"
-        fillColor: KodosiTheme.alpha(KodosiTheme.shadow, root.shadow * 0.14)
+        fillColor: KodosiTheme.alpha(KodosiTheme.shadow, root.depth * 0.14)
 
         PathSvg { path: root.shade(root.shadowRadius * 0.66) }
     }
     ShapePath {
         strokeColor: "transparent"
-        fillColor: KodosiTheme.alpha(KodosiTheme.shadow, root.shadow * 0.2)
+        fillColor: KodosiTheme.alpha(KodosiTheme.shadow, root.depth * 0.2)
 
         PathSvg { path: root.shade(root.shadowRadius * 0.33) }
     }
     ShapePath {
         strokeColor: "transparent"
-        fillColor: KodosiTheme.alpha(KodosiTheme.shadow, root.shadow * 0.3)
+        fillColor: KodosiTheme.alpha(KodosiTheme.shadow, root.depth * 0.3)
 
         PathSvg { path: root.shade(0) }
     }

@@ -41,7 +41,6 @@ Item {
         interactive: contentHeight > height
         clip: true
         boundsBehavior: Flickable.StopAtBounds
-        layer.enabled: interactive && GraphicsInfo.api === GraphicsInfo.Software
         ScrollBar.vertical: KScrollBar {}
 
         Loader {

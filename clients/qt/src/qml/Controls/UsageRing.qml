@@ -45,9 +45,8 @@ Item {
         }
     }
 
-    Shape {
+    KShape {
         anchors.fill: parent
-        preferredRendererType: Shape.CurveRenderer
 
         Arc {
             start: 0
@@ -62,12 +61,11 @@ Item {
             capStyle: ShapePath.RoundCap
         }
     }
-    Shape {
+    KShape {
         id: loadingArc
 
         anchors.fill: parent
         visible: root.loading && !root.limit
-        preferredRendererType: Shape.CurveRenderer
 
         Arc {
             span: 86

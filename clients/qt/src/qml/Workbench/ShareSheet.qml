@@ -108,7 +108,6 @@ KSheet {
         contentWidth: width
         interactive: contentHeight > height
         clip: true
-        layer.enabled: interactive && GraphicsInfo.api === GraphicsInfo.Software
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: KScrollBar { prominent: choices.interactive }
 

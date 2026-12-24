@@ -2,13 +2,11 @@ import Kodosi 1.0
 import QtQuick
 import QtQuick.Shapes
 
-Shape {
+KShape {
     id: root
 
     property real radius: KodosiTheme.radiusXl
     property bool hovered: false
-
-    preferredRendererType: Shape.CurveRenderer
 
     ShapePath {
         strokeWidth: 1.2

@@ -120,7 +120,6 @@ Item {
                 visible: height > 0
                 clip: true
                 interactive: contentHeight > height
-                layer.enabled: interactive && GraphicsInfo.api === GraphicsInfo.Software
                 boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: KScrollBar { prominent: queue.interactive }
                 model: Models.KeyedList { values: Models.Dosi.details.queued || [] }

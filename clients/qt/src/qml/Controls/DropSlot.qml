@@ -18,10 +18,9 @@ Item {
         border.color: root.shown ? KodosiTheme.accent : "transparent"
         Behavior on color { ColorAnimation { duration: KodosiTheme.motionSnappy } }
     }
-    Shape {
+    KShape {
         anchors.fill: parent
         visible: root.dashed && root.shown
-        preferredRendererType: Shape.CurveRenderer
         ShapePath {
             strokeColor: KodosiTheme.accent
             strokeWidth: 1.5

@@ -120,7 +120,6 @@ FocusScope {
         spacing: 2
         clip: true
         interactive: root.matches.length > root.visibleRows
-        layer.enabled: interactive && GraphicsInfo.api === GraphicsInfo.Software
         boundsBehavior: Flickable.StopAtBounds
         model: root.matches
         currentIndex: -1

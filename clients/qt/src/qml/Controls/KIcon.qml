@@ -14,6 +14,8 @@ Item {
 
     implicitWidth: size
     implicitHeight: size
+    // As in KShape, but the drawing is larger than the icon.
+    layer.enabled: GraphicsInfo.api === GraphicsInfo.Software
 
     Shape {
         width: 24
