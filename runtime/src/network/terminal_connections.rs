@@ -1,20 +1,15 @@
 #[cfg(feature = "host")]
-use std::sync::atomic::AtomicBool;
-use std::{
-    collections::BTreeMap,
-    sync::{Arc, atomic::Ordering},
-    time::Duration,
-};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 use bytes::Bytes;
-use futures_util::{SinkExt as _, StreamExt as _};
+use futures_util::StreamExt as _;
 #[cfg(feature = "host")]
 use reqwest::Method;
-use serde_json::{Value, json};
+use serde_json::Value;
 #[cfg(feature = "host")]
-use tokio::sync::{Mutex, RwLock, broadcast};
-use tokio::sync::{Notify, mpsc, oneshot};
-use tokio_tungstenite::tungstenite::Message;
+use tokio::sync::{Mutex, Notify, RwLock, broadcast};
+use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 

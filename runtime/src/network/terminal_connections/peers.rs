@@ -1,14 +1,8 @@
 use std::{
-    collections::{HashMap, VecDeque},
-    fmt, io,
-    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
-    num::NonZeroUsize,
-    pin::{Pin, pin},
-    sync::{
-        Mutex as Locked, Weak,
-        atomic::{AtomicBool, AtomicU32, AtomicUsize},
-    },
-    task::{Context, Poll, ready},
+    collections::HashMap,
+    net::{IpAddr, Ipv4Addr, SocketAddr},
+    pin::pin,
+    sync::{Mutex as Locked, Weak},
 };
 
 use futures_util::{
@@ -17,19 +11,9 @@ use futures_util::{
 };
 #[cfg(feature = "host")]
 use noq::crypto::rustls::QuicServerConfig;
-use noq::{
-    AsyncUdpSocket, TokioRuntime, UdpSender, VarInt,
-    crypto::rustls::QuicClientConfig,
-    udp::{RecvMeta, Transmit, UdpSocketState},
-};
+use noq::{TokioRuntime, VarInt, crypto::rustls::QuicClientConfig};
 use rustls::{crypto::aws_lc_rs::cipher_suite, pki_types::CertificateDer};
-#[cfg(feature = "host")]
-use std::sync::atomic::AtomicU16;
-use stream::media;
-use tokio::{
-    io::Interest,
-    sync::{Mutex, Notify, watch},
-};
+use tokio::sync::{Mutex, Notify, watch};
 
 use super::{
     channel::{ChannelKeys, device_key},

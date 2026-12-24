@@ -1,12 +1,13 @@
 //! What this device types into a session of another computer, until the session has it.
 
-use std::collections::VecDeque;
+use std::{collections::VecDeque, time::Duration};
 
-use bytes::{Buf as _, BytesMut};
-use tokio::sync::watch;
+use bytes::{Buf as _, Bytes, BytesMut};
+use tokio::sync::{oneshot, watch};
+use uuid::Uuid;
 
-use super::*;
-use crate::network::Moment;
+use super::RECONNECT_WAIT;
+use crate::network::{Moment, Result, invalid};
 
 const MOST_UNCONFIRMED: u64 = 64 * 1024;
 const MOST_AT_ONCE: usize = 64 * 1024;

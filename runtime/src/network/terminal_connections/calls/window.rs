@@ -1,11 +1,27 @@
-use bytes::Bytes;
-use tokio::time::{Instant, MissedTickBehavior};
+use std::time::Duration;
 
-use super::*;
+use bytes::Bytes;
+use tokio::{
+    sync::mpsc,
+    time::{Instant, MissedTickBehavior},
+};
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+use super::connect;
 use crate::{
     canvas::PipeEnds,
     desktop::{Listener, WindowLink},
-    network::terminal_connections::{channel::Transport, pipe},
+    network::{
+        BackendClient, Error, Result,
+        http::Credentials,
+        terminal_connections::{
+            channel::{Channel, Transport},
+            link::Pipe,
+            pipe,
+            wire::Frame,
+        },
+    },
 };
 
 const KEY: &str = "window.v1";

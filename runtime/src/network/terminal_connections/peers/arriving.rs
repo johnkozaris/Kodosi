@@ -1,6 +1,20 @@
 //! Another device that comes to this computer straight or over the relay.
 
-use super::{lane::Use, *};
+use std::{
+    net::SocketAddr,
+    sync::{Arc, Weak},
+    time::Duration,
+};
+
+use noq::VarInt;
+use tokio::sync::oneshot;
+use uuid::Uuid;
+
+use super::{
+    ARRIVAL, Bound, DIAL, MOST_CONNECTIONS, Peers, REFUSED, RELAY_HEAD_START, TAKEN, identity,
+    lane::{Lane, Use},
+    networks::usable,
+};
 use crate::protocol::ComputerSystem;
 
 const MOST_HANDSHAKES: usize = 32;

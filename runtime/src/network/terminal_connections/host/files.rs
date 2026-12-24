@@ -1,7 +1,27 @@
 //! A file that a view sends to the session.
 
-use super::*;
-use crate::terminal::{MOST_FILE_BYTES, SentFile};
+use bytes::Bytes;
+use futures_util::future::BoxFuture;
+use serde_json::Value;
+use tokio::time::Instant;
+use uuid::Uuid;
+
+use super::{Stream, ask};
+use crate::{
+    network::{
+        HostFile, Result, invalid,
+        terminal_connections::{
+            CONTROL_TIMEOUT,
+            channel::Transport,
+            wire::{FileArrival, FileOffer, FileStep, FileUse},
+        },
+    },
+    terminal::{MOST_FILE_BYTES, SentFile},
+    text::Text,
+};
+
+#[cfg(feature = "host")]
+use crate::network::HostRequest;
 
 type Answer = (FileOffer, std::result::Result<Taken, Text>);
 

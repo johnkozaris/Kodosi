@@ -5,6 +5,8 @@ use crate::identity::{
     pins::VerifiedIdentity,
     signed_device_list::{DeviceListEntry, SignedDeviceList},
 };
+use serde_json::json;
+use uuid::Uuid;
 
 fn devices(user: &str, device: &str, key: &[u8]) -> VerifiedIdentity {
     let certificate = DeviceCertificate {

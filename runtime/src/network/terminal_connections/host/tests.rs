@@ -1,12 +1,18 @@
 use std::sync::atomic::AtomicU64;
 
+use serde_json::json;
+
+use super::*;
 use super::{
     super::channel::tests::{Pipe, pair, stand_in_snapshot},
     admission::{
         Admitted, Seat, VIEWERS, Viewers, access, admit, close_when_asked, current_publication,
         review, run,
     },
-    *,
+};
+use crate::network::{
+    HostFile,
+    terminal_connections::wire::{FileArrival, FileOffer, FileStep, FileUse},
 };
 use crate::{
     identity::keys::DeviceKeys,

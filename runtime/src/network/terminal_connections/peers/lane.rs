@@ -1,6 +1,32 @@
 //! A stream on a direct connection, and the datagrams beside it.
 
-use super::*;
+use std::{
+    collections::HashMap,
+    net::SocketAddr,
+    sync::{
+        Arc, Mutex as Locked, Weak,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::Duration,
+};
+
+use bytes::Bytes;
+use noq::VarInt;
+use stream::media;
+use tokio::sync::mpsc;
+use uuid::Uuid;
+
+use super::{ARRIVAL, REFUSED, TAKEN, relay};
+use crate::network::{Error, Result};
+
+#[cfg(feature = "host")]
+use super::DATAGRAMS_WAITING;
+#[cfg(feature = "host")]
+use crate::network::terminal_connections::scream;
+#[cfg(feature = "host")]
+use std::sync::atomic::AtomicU16;
+#[cfg(test)]
+use tokio_util::sync::CancellationToken;
 
 const FIRST_RTT: Duration = Duration::from_millis(50);
 const LEAST_DATAGRAM: usize = 1162;

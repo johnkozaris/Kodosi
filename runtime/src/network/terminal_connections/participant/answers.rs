@@ -1,6 +1,12 @@
 //! What this device asks the other computer, until that answers.
 
-use super::*;
+use std::collections::BTreeMap;
+
+use serde_json::Value;
+use tokio::{sync::oneshot, time::Instant};
+use uuid::Uuid;
+
+use crate::network::{Error, Result, invalid, terminal_connections::CONTROL_TIMEOUT, wire};
 
 const MOST_WAITING: usize = 128;
 

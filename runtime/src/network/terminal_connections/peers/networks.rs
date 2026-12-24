@@ -1,6 +1,6 @@
 //! The networks of this device, and the addresses that another device can be tried at.
 
-use super::*;
+use std::net::{IpAddr, SocketAddr};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Network {

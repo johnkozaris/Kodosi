@@ -1,6 +1,32 @@
 //! The one UDP socket of the direct connections, which also carries the relay and STUN.
 
-use super::{networks::is_lan, *};
+use std::{
+    collections::{HashMap, VecDeque},
+    fmt, io,
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
+    num::NonZeroUsize,
+    pin::Pin,
+    sync::{
+        Arc, Mutex as Locked,
+        atomic::{AtomicBool, AtomicU32, Ordering},
+    },
+    task::{Context, Poll, ready},
+};
+
+use noq::{
+    AsyncUdpSocket, UdpSender,
+    udp::{RecvMeta, Transmit, UdpSocketState},
+};
+use tokio::{
+    io::Interest,
+    sync::{Notify, oneshot},
+};
+
+use super::{
+    STUN_WAIT,
+    networks::{is_lan, own_networks},
+    relay,
+};
 
 const STUN_COOKIE: [u8; 4] = [0x21, 0x12, 0xA4, 0x42];
 const MOST_RESETS: u32 = 64;

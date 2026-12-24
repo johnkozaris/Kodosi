@@ -1,3 +1,6 @@
+#[cfg(feature = "host")]
+use serde_json::json;
+
 use super::*;
 use crate::{
     identity::keys::DeviceKeys,

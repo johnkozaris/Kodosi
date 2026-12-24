@@ -1,8 +1,23 @@
 //! The connection to the server while it runs.
 
-use std::mem::DropGuard;
+use std::{mem::DropGuard, sync::Arc, time::Duration};
 
-use super::{super::socket::socket, *};
+use futures_util::{SinkExt as _, StreamExt as _};
+use serde_json::{Value, json};
+use tokio::{
+    runtime::Handle,
+    sync::{Notify, mpsc},
+};
+use tokio_tungstenite::tungstenite::Message;
+
+use super::{Outgoing, SEND, WAKE_CHECK};
+use crate::network::{
+    BackendClient, Error, Moment, Result,
+    http::Credentials,
+    invalid,
+    terminal_connections::{peers, socket::socket},
+    wire,
+};
 
 const UNANSWERED: Duration = Duration::from_secs(2);
 const WAKE_ANSWER: Duration = Duration::from_secs(5);

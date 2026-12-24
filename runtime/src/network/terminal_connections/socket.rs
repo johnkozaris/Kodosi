@@ -1,15 +1,21 @@
 //! The socket to the server, and how this device is let in.
 
+use std::{sync::Arc, time::Duration};
+
+use futures_util::{SinkExt as _, StreamExt as _};
+use serde_json::{Value, json};
 use tokio::net::TcpStream;
 use tokio_tungstenite::{
     Connector, MaybeTlsStream, WebSocketStream,
-    tungstenite::{client::IntoClientRequest as _, protocol::WebSocketConfig},
+    tungstenite::{Message, client::IntoClientRequest as _, protocol::WebSocketConfig},
 };
-
 use zeroize::Zeroizing;
 
-use super::*;
-use crate::network::http::{Http, refusal};
+use crate::network::{
+    BackendClient, Error, Result,
+    http::{Credentials, Http, refusal},
+    invalid, wire,
+};
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 

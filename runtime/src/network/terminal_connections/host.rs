@@ -1,11 +1,6 @@
 //! What a view of a session of this computer gets, and what it asks.
 
-use std::collections::{HashMap, VecDeque};
-
-use futures_util::{
-    future::BoxFuture,
-    stream::{FuturesOrdered, FuturesUnordered},
-};
+use futures_util::{future::BoxFuture, stream::FuturesUnordered};
 use tokio::{sync::watch, time::Instant};
 
 use super::{
@@ -14,13 +9,13 @@ use super::{
     pacer::Pacer,
     peers::Media,
     route::Finder,
-    wire::{ControlResult, End, FileArrival, FileOffer, FileStep, FileUse, Frame},
+    wire::{ControlResult, End, Frame},
     *,
 };
 use crate::{
     canvas::PIPE_QUEUE,
-    network::{CheckpointCut, HostFile},
-    terminal::{Resize, SessionView, TerminalMetadata},
+    network::CheckpointCut,
+    terminal::{SessionView, TerminalMetadata},
     text::Text,
 };
 

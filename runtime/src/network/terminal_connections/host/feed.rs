@@ -1,7 +1,15 @@
 //! The screen on its way to a viewer: first the whole of it, then each change in its order. A viewer
 //! that falls behind gets the whole screen again instead of the changes that it missed.
 
-use super::*;
+use std::{collections::VecDeque, time::Duration};
+
+use bytes::Bytes;
+use tokio::time::Instant;
+
+use crate::{
+    network::{CheckpointCut, Result, invalid, terminal_connections::wire::Frame, wire},
+    terminal::Resize,
+};
 
 const KEYFRAME_SPACING: Duration = Duration::from_millis(500);
 const EXACT_AFTER_QUIET: Duration = Duration::from_secs(1);

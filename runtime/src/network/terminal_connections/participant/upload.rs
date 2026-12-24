@@ -1,9 +1,18 @@
 //! A file on its way to another computer.
 
-use std::collections::VecDeque;
+use std::{collections::VecDeque, time::Duration};
 
-use super::*;
-use crate::network::wire::{FILE_PART, FileArrival, FileStep};
+use tokio::{sync::oneshot, time::Instant};
+use uuid::Uuid;
+
+use crate::{
+    network::{
+        Error, Result, invalid,
+        terminal_connections::{CONTROL_TIMEOUT, wire::Frame},
+        wire::{FILE_PART, FileArrival, FileStep},
+    },
+    text::Text,
+};
 
 const FILE_TRANSIT_SECONDS: f64 = 0.5;
 const PROGRESS_SPACING: Duration = Duration::from_millis(100);
