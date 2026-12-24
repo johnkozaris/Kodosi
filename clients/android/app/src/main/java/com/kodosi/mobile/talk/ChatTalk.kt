@@ -23,6 +23,7 @@ import com.kodosi.mobile.chat.SessionChat
 import com.kodosi.mobile.runtime.NativeRuntime
 import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.sessions.agentLabel
+import com.kodosi.mobile.sessions.lastName
 import com.kodosi.mobile.ui.RuntimePermission
 import com.kodosi.mobile.ui.appPreferences
 import com.kodosi.mobile.ui.rememberRuntimePermission
@@ -182,7 +183,7 @@ internal class ChatTalk(private val context: Context, private val keep: (String)
 private fun talkHints(session: RuntimeSession, folder: String?): List<String> = listOfNotNull(
     agentLabel(session.agent),
     session.name,
-    folder?.trimEnd('/', '\\')?.substringAfterLast('/')?.substringAfterLast('\\'),
+    folder?.let(::lastName),
     session.projectName
 ).map { it.replace(NAME_SEPARATORS, " ").trim() }.filter { it.isNotEmpty() }.distinct()
 
