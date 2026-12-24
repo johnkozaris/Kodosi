@@ -38,6 +38,7 @@ target_link_libraries(kodosi-runtime
 )
 
 kodosi_files(files app/App*.[ch]pp logging/*.[ch]pp presentation/*.[ch]pp presentation/*/*.[ch]pp)
+list(FILTER files EXCLUDE REGEX "AppDependencies")
 qt_add_library(kodosi-application STATIC ${files})
 
 target_include_directories(kodosi-application
@@ -178,6 +179,7 @@ target_link_libraries(kodosi-terminal-kernel
 
 qt_add_executable(kodosi-qt
     app/main.cpp
+    app/AppDependencies.cpp
 )
 
 kodosi_files(controls controls/*.[ch]pp)

@@ -43,7 +43,7 @@
 #include <QQmlEngine>
 #include <QtQml/qqmlregistration.h>
 namespace kodosi::qml {
-/// Declares a model that main() provides as the QML singleton of that name. moc needs its full name.
+/// Declares a model that the app provides as the QML singleton of that name. moc needs its full name.
 #define KODOSI_PROVIDED(Model, Name)                                                       \
     struct Name##Foreign {                                                                 \
         Q_GADGET                                                                           \
