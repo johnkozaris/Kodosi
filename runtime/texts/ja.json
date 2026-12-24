@@ -337,6 +337,7 @@
 "The terminal could not apply its new size.": "ターミナルは新しいサイズを適用できませんでした。",
 "The terminal did not accept input from this connection.": "ターミナルはこの接続からの入力を受け付けませんでした。",
 "The text is empty or too long.": "テキストが空か、長すぎます。",
+"The command must fit on one line and have at most {most} characters.": "コマンドは1行、{most}文字以内にしてください。",
 "The {count} sessions that run on this computer move to that account, which gets full control of them.": "このコンピュータで動いている {count} 件のセッションはそのアカウントに移り、そのアカウントがフル操作できるようになります。",
 "There are too many sessions to list.": "一覧に表示するにはセッションが多すぎます。",
 "There are {most} messages waiting. Remove one or wait for the agent to read one.": "{most} 件のメッセージが待機中です。1 件削除するか、エージェントが 1 件読むまでお待ちください。",

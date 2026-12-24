@@ -337,6 +337,7 @@
 "The terminal could not apply its new size.": "터미널이 새 크기를 적용하지 못했어요.",
 "The terminal did not accept input from this connection.": "터미널이 이 연결의 입력을 받지 않았어요.",
 "The text is empty or too long.": "글이 비어 있거나 너무 길어요.",
+"The command must fit on one line and have at most {most} characters.": "명령은 한 줄이어야 하고 {most}자를 넘을 수 없어요.",
 "The {count} sessions that run on this computer move to that account, which gets full control of them.": "이 컴퓨터에서 실행 중인 세션 {count}개가 그 계정으로 옮겨지고, 그 계정이 세션들에 대한 전체 권한을 가져요.",
 "There are too many sessions to list.": "목록에 표시하기에는 세션이 너무 많아요.",
 "There are {most} messages waiting. Remove one or wait for the agent to read one.": "대기 중인 메시지가 {most}개 있어요. 하나를 삭제하거나 에이전트가 하나를 읽을 때까지 기다려 주세요.",

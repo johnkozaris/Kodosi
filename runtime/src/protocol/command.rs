@@ -12,7 +12,6 @@ use crate::terminal::{TERMINAL_INPUT_MAX_BYTES, is_picture_name};
 use serde::{Deserialize, Deserializer, Serialize};
 
 const DEVICE_CODE_BYTES: usize = 256;
-const MOST_COMMAND: usize = 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -220,7 +219,7 @@ pub enum Command {
         #[check(directory)]
         worktrees: Option<String>,
         #[serde(default)]
-        #[check(words(MOST_COMMAND))]
+        #[check(command_line)]
         command: Option<String>,
         #[serde(default)]
         #[check]
@@ -273,7 +272,7 @@ pub enum Command {
         session_id: String,
         expected_runtime_incarnation_id: String,
         #[serde(default)]
-        #[check(words(MOST_COMMAND))]
+        #[check(command_line)]
         command: Option<String>,
         #[serde(default)]
         #[check]

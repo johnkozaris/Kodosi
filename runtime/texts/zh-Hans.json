@@ -337,6 +337,7 @@
 "The terminal could not apply its new size.": "终端无法应用新尺寸。",
 "The terminal did not accept input from this connection.": "终端未接受来自此连接的输入。",
 "The text is empty or too long.": "文本为空或过长。",
+"The command must fit on one line and have at most {most} characters.": "命令必须写在一行内，且最多 {most} 个字符。",
 "The {count} sessions that run on this computer move to that account, which gets full control of them.": "在这台电脑上运行的 {count} 个会话将转到该账号，该账号将能完全控制它们。",
 "There are too many sessions to list.": "会话过多，无法列出。",
 "There are {most} messages waiting. Remove one or wait for the agent to read one.": "有 {most} 条消息正在等待。请移除一条，或等待 Agent 读取一条。",

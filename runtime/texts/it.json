@@ -337,6 +337,7 @@
 "The terminal could not apply its new size.": "Il terminale non è riuscito ad applicare la nuova dimensione.",
 "The terminal did not accept input from this connection.": "Il terminale non ha accettato input da questa connessione.",
 "The text is empty or too long.": "Il testo è vuoto o troppo lungo.",
+"The command must fit on one line and have at most {most} characters.": "Il comando deve stare su una riga e avere al massimo {most} caratteri.",
 "The {count} sessions that run on this computer move to that account, which gets full control of them.": "Le {count} sessioni in esecuzione su questo computer passano a quell'account, che ne avrà il pieno controllo.",
 "There are too many sessions to list.": "Ci sono troppe sessioni da elencare.",
 "There are {most} messages waiting. Remove one or wait for the agent to read one.": "Ci sono {most} messaggi in attesa. Rimuovine uno o aspetta che l’agente ne legga uno.",

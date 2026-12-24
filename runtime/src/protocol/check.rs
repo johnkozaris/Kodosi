@@ -7,6 +7,7 @@ use crate::{Error, Result, canvas::MOST_ARGUMENTS};
 const MOST_NAME: usize = 128;
 const MOST_CHOICE: usize = 128;
 const MOST_PATH: usize = 4096;
+const MOST_COMMAND: usize = 1024;
 
 /// What says its own limits.
 pub(crate) trait Checked {
@@ -145,15 +146,32 @@ pub(crate) fn choice(value: &impl Texts, _name: &str) -> Result<()> {
     text(value, "choice", MOST_CHOICE)
 }
 
-/// Several lines that someone wrote.
-pub(crate) fn writing(value: &(impl Texts + ?Sized), name: &str, most: usize) -> Result<()> {
+/// The command line of a session. A person types it, so it is refused in words for a person.
+pub(crate) fn command_line(value: &(impl Texts + ?Sized), _name: &str) -> Result<()> {
+    let plain = |line: &str| !line.trim().is_empty() && !line.chars().any(char::is_control);
+    if value
+        .texts()
+        .all(|line| plain(line) && line.len() <= MOST_COMMAND)
+    {
+        return Ok(());
+    }
+    Err(Error::Refused(text!(
+        "The command must fit on one line and have at most {most} characters.",
+        most = MOST_COMMAND
+    )))
+}
+
+/// Several lines that someone wrote. They too are refused in words for a person.
+pub(crate) fn writing(value: &(impl Texts + ?Sized), _name: &str, most: usize) -> Result<()> {
     let hidden = |letter: char| letter.is_control() && !matches!(letter, '\n' | '\r' | '\t');
     let written = |text: &str| !text.trim().is_empty() && !text.contains(hidden);
-    each(
-        value,
-        |text| written(text) && text.len() <= most,
-        || format!("{name} must contain 1 to {most} bytes of text"),
-    )
+    if value
+        .texts()
+        .all(|text| written(text) && text.len() <= most)
+    {
+        return Ok(());
+    }
+    Err(Error::Refused(text!("The text is empty or too long.")))
 }
 
 pub(crate) fn bounded(value: &impl Texts, name: &str, most: usize) -> Result<()> {

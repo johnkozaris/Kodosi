@@ -337,6 +337,7 @@
 "The terminal could not apply its new size.": "Το τερματικό δεν μπόρεσε να εφαρμόσει το νέο του μέγεθος.",
 "The terminal did not accept input from this connection.": "Το τερματικό δεν δέχτηκε είσοδο από αυτή τη σύνδεση.",
 "The text is empty or too long.": "Το κείμενο είναι κενό ή πολύ μεγάλο.",
+"The command must fit on one line and have at most {most} characters.": "Η εντολή πρέπει να χωράει σε μία γραμμή και να έχει το πολύ {most} χαρακτήρες.",
 "The {count} sessions that run on this computer move to that account, which gets full control of them.": "Οι {count} συνεδρίες που τρέχουν σε αυτόν τον υπολογιστή περνούν σε αυτόν τον λογαριασμό, που αποκτά πλήρη έλεγχό τους.",
 "There are too many sessions to list.": "Υπάρχουν πάρα πολλές συνεδρίες για εμφάνιση στη λίστα.",
 "There are {most} messages waiting. Remove one or wait for the agent to read one.": "Υπάρχουν {most} μηνύματα σε αναμονή. Αφαιρέστε ένα ή περιμένετε να διαβάσει ένα ο agent.",
