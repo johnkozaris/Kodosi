@@ -123,7 +123,7 @@ int main(int argc, char* argv[])
                 return EXIT_FAILURE;
             windowSize = QSize(match.captured(1).toInt(), match.captured(2).toInt());
         } else if (!arguments[i].startsWith(u'-')) {
-            launch.sessionId = notifiedSession(arguments[i]).value_or(QString {});
+            launch.sessionId = linkedSession(arguments[i]).value_or(QString {});
         }
     }
 

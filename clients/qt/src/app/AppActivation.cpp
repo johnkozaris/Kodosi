@@ -12,19 +12,26 @@ using namespace Qt::StringLiterals;
 
 namespace kodosi {
 namespace {
-const auto linkStart = u"kodosi://notification/"_s;
+const auto notificationStart = u"kodosi://notification/"_s;
+const auto sessionStart = u"kodosi://session/"_s;
 constexpr auto tokenVariable = "XDG_ACTIVATION_TOKEN";
 }
 
 QString notificationLink(const QString& sessionId)
 {
-    return linkStart + sessionId;
+    return notificationStart + sessionId;
 }
 
-std::optional<QString> notifiedSession(const QString& link)
+std::optional<QString> linkedSession(const QString& link)
 {
-    const auto id = link.startsWith(linkStart) ? QUuid::fromString(link.sliced(linkStart.size())) : QUuid {};
-    return id.isNull() ? std::nullopt : std::optional(id.toString(QUuid::WithoutBraces));
+    for (const auto& start : { notificationStart, sessionStart }) {
+        if (!link.startsWith(start, Qt::CaseInsensitive))
+            continue;
+        const auto id = QUuid::fromString(link.sliced(start.size()));
+        if (!id.isNull())
+            return id.toString(QUuid::WithoutBraces);
+    }
+    return std::nullopt;
 }
 
 QByteArray AppActivation::toJson() const
@@ -43,7 +50,7 @@ AppActivation AppActivation::fromJson(const QByteArray& json)
     const bool plain = version.size() <= 32 && std::ranges::all_of(version, [](QChar character) {
         return character.isLetterOrNumber() || character == u'.' || character == u'-' || character == u'+';
     });
-    return { .sessionId = notifiedSession(object["notification"_L1].toString()).value_or(QString {}),
+    return { .sessionId = linkedSession(object["notification"_L1].toString()).value_or(QString {}),
         .token = isSafeActivationToken(token) ? token : QString {}, .appVersion = plain ? version : QString {} };
 }
 

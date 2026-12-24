@@ -13,7 +13,7 @@ namespace kodosi {
 
 /// What a second start of the app hands to the one that runs.
 struct AppActivation {
-    /// The session of a notification that the person opened.
+    /// The session of a notification or of a link that the person opened.
     QString sessionId;
     QString token;
     QString appVersion;
@@ -35,7 +35,8 @@ private:
 
 /// Windows starts the app with this link when a person opens a notification.
 [[nodiscard]] QString notificationLink(const QString& sessionId);
-[[nodiscard]] std::optional<QString> notifiedSession(const QString& link);
+/// The session that such a link names, or a `kodosi://session/<id>` link that a person opened, as on the Mac.
+[[nodiscard]] std::optional<QString> linkedSession(const QString& link);
 
 [[nodiscard]] bool isSafeActivationToken(const QString& token);
 [[nodiscard]] QString takeActivationToken();
