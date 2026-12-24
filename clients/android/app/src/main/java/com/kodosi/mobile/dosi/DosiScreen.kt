@@ -42,6 +42,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
+import com.kodosi.mobile.account.AccountState
 import com.kodosi.mobile.canvas.CanvasArrival
 import com.kodosi.mobile.canvas.CanvasKey
 import com.kodosi.mobile.canvas.screen.WindowControls
@@ -49,6 +50,7 @@ import com.kodosi.mobile.chat.ChatFind
 import com.kodosi.mobile.chat.ChatMentionMatch
 import com.kodosi.mobile.chat.ChatPeer
 import com.kodosi.mobile.chat.ChatPeerList
+import com.kodosi.mobile.chat.DockAttachments
 import com.kodosi.mobile.chat.DraftActions
 import com.kodosi.mobile.chat.rememberDockAttachments
 import com.kodosi.mobile.chat.rememberThreadFind
@@ -57,6 +59,7 @@ import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.talk.PermissionNote
 import com.kodosi.mobile.talk.TalkNote
 import com.kodosi.mobile.talk.TalkNoteLine
+import com.kodosi.mobile.talk.TalkStart
 import com.kodosi.mobile.talk.rememberTalkStart
 import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AppIcon
@@ -100,56 +103,21 @@ fun DosiScreen(
     val talk = model.dosiTalk
     val computer = talk.computer ?: state.computer(account)
     val shown = state.canvas(account, talk.computer)
-    var renewing by remember { mutableStateOf(false) }
     val draft = model.dosi.draft
     val attachments = rememberDockAttachments(draft.attachments, draft.scope)
-    val composer = remember { FocusRequester() }
+    val field = remember { FocusRequester() }
     val typing = remember { MutableInteractionSource() }
     val composing by typing.collectIsFocusedAsState()
     LaunchedEffect(state.asked) {
         val asked = state.asked ?: return@LaunchedEffect
         draft.unsent.line(asked)
         model.dosi.asked()
-        composer.requestFocus()
-    }
-    val scroll = rememberLazyListState()
-    var visible by remember { mutableStateOf(false) }
-    LifecycleResumeEffect(Unit) {
-        visible = true
-        model.screen.dosi = true
-        onPauseOrDispose {
-            visible = false
-            model.screen.dosi = false
-        }
+        field.requestFocus()
     }
     val talking = talk.phase != DosiTalk.Phase.OFF
-    val canTalk = talk.available && state.talkComputer(account) != null
-    val startTalk = key(draft, computer?.device) {
-        rememberTalkStart({ talk.note = TalkNote.MICROPHONE }) {
-            if (model.dosi.draft === draft && computer != null) model.startDosiTalk(computer.device)
-        }
-    }
-    LaunchedEffect(talk.wanted, canTalk, visible) {
-        if (talk.wanted && canTalk && visible) {
-            talk.forgetWish()
-            if (!talking) startTalk()
-        }
-    }
+    val startTalk = rememberDosiTalk(model, state.talkComputer(account) != null, computer)
     val hideKeyboard = rememberHideKeyboard()
-    val compact = compactWindow()
-    val screen = LocalView.current
-    val activity = LocalActivity.current
-    DisposableEffect(talk) {
-        onDispose {
-            val leaves = activity?.isChangingConfigurations != true && model.inFront && !model.lock.locked.value
-            if (leaves) talk.end()
-        }
-    }
-    DisposableEffect(talking) {
-        screen.keepScreenOn = talking
-        onDispose { screen.keepScreenOn = false }
-    }
-    val sizing = snappy<IntSize>()
+    val scroll = rememberLazyListState()
     val rows = remember(state.items, state.canvases, state.status.turn) { state.rows() }
     val end = rows.size + 1 + listOf(state.status.pending, state.status.workingOn != null).count { it }
     val following = rememberEndFollowing(scroll, end)
@@ -158,29 +126,18 @@ fun DosiScreen(
     val find = rememberThreadFind(rows, finding, scroll, following, model.dosi::writing, before) { index, row, needle ->
         row.findCandidates(index, needle, model.dosi)
     }
+    val open = !talking && !draft.sending && computer != null && state.status.takesMessages
     val drafts = remember(draft) {
         DraftActions(draft.words) { words ->
             draft.words.edit {
                 append(words)
                 selection = TextRange(length)
             }
-            composer.requestFocus()
+            field.requestFocus()
         }
-    }.takeIf { !talking && !draft.sending && computer != null && state.status.takesMessages }
+    }.takeIf { open }
     Column(Modifier.fillMaxSize().imePadding()) {
-        if (!compactIme()) {
-            PageHeader(stringResource(R.string.dosi), back, actions = {
-                if (shown?.canvas?.isEmpty == false) {
-                    CanvasKey(model.canvas, shown.id) { canvas(shown, null) }
-                }
-                if (rows.isNotEmpty()) {
-                    ActionIcon(AppSymbol.COMPOSE, R.string.new_chat, { renewing = true })
-                    MenuKey(AppSymbol.MENU, R.string.more) {
-                        Item(stringResource(R.string.chat_find)) { finding = true }
-                    }
-                }
-            })
-        }
+        if (!compactIme()) DosiHeader(model, back, shown, canvas, written = rows.isNotEmpty()) { finding = true }
         ChatFind(find) {
             finding = false
             hideKeyboard()
@@ -215,29 +172,12 @@ fun DosiScreen(
         Unfolding(computers.isNotEmpty() && (computers.size > 1 || !reachable)) {
             DosiComputers(computers, computer, reachable, enabled = !talking && !draft.sending, model.dosi::pick)
         }
-        val connection = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
-        val problem = state.snapshot?.syncProblem
-        when {
-            !account.online -> OfflineNote(model.account::retryConnection, connection)
-
-            problem != null -> Text(
-                problem,
-                modifier = connection.semantics { liveRegion = LiveRegionMode.Polite },
-                style = KodosiType.footnote,
-                color = KodosiTheme.colors.inkMuted
-            )
-
-            state.status.state == DosiStatus.State.CONNECTING -> ProgressCaption(state.status.line, connection)
-        }
+        DosiConnection(model, account.online, state, Modifier.fillMaxWidth().padding(horizontal = 12.dp))
         Unfolding(attachments.refusal ?: draft.failure) { ErrorNote(it, Modifier.padding(horizontal = 12.dp)) }
         TalkNoteLine(talk.note, startTalk) { talk.note = null }
         TalkNotificationNote(model, talking)
-        if (composing && !talking && !finding && !draft.sending && computer != null && state.status.takesMessages &&
-            state.status.questions == 0
-        ) {
-            DosiMentions(model, draft.words)
-        }
-        Fading(talking, sizing = sizing) { inTalk ->
+        if (composing && open && !finding && state.status.questions == 0) DosiMentions(model, draft.words)
+        Fading(talking, sizing = snappy<IntSize>()) { inTalk ->
             if (inTalk) {
                 DosiTalkBar(
                     talk.shown.takeIf { talk.phase == DosiTalk.Phase.ON },
@@ -247,37 +187,78 @@ fun DosiScreen(
                     talk::end
                 )
             } else {
-                MessageComposer(
-                    draft.words,
-                    draft.sending,
-                    focusRequester = composer,
-                    placeholder = stringResource(R.string.ask_dosi),
-                    stop = (model.dosi::stop).takeIf { state.status.busy },
-                    interaction = typing,
-                    leading = {
-                        Box(Modifier.size(44.dp), Alignment.Center) {
-                            DosiFace(state.mood(listening = composing), 24.dp)
-                        }
-                    },
-                    send = {
-                        if (!model.lock.locked.value && model.dosi.draft === draft) {
-                            model.dosi.submit(model.account.state.value)
-                            if (compact) hideKeyboard()
-                        }
-                    },
-                    attachments = attachments.composer(
-                        enabled = !draft.sending,
-                        sendable = attachments.attached.isNotEmpty(),
-                        ready = attachments.preparing == 0 && model.dosi.canSubmit(account)
-                    ),
-                    talk = {
-                        hideKeyboard()
-                        startTalk()
-                    }.takeIf { canTalk }
-                )
+                DosiComposer(model, state, account, attachments, field, typing) {
+                    hideKeyboard()
+                    startTalk()
+                }
             }
         }
     }
+}
+
+/** The key that starts a talk with [computer]. A talk that was wanted starts once the page shows, and ends with it. */
+@Composable
+private fun rememberDosiTalk(model: AppModel, reachable: Boolean, computer: DosiComputer?): TalkStart {
+    val talk = model.dosiTalk
+    val draft = model.dosi.draft
+    val talking = talk.phase != DosiTalk.Phase.OFF
+    val canTalk = talk.available && reachable
+    var visible by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(Unit) {
+        visible = true
+        model.screen.dosi = true
+        onPauseOrDispose {
+            visible = false
+            model.screen.dosi = false
+        }
+    }
+    val start = key(draft, computer?.device) {
+        rememberTalkStart({ talk.note = TalkNote.MICROPHONE }) {
+            if (model.dosi.draft === draft && computer != null) model.startDosiTalk(computer.device)
+        }
+    }
+    LaunchedEffect(talk.wanted, canTalk, visible) {
+        if (talk.wanted && canTalk && visible) {
+            talk.forgetWish()
+            if (!talking) start()
+        }
+    }
+    val screen = LocalView.current
+    val activity = LocalActivity.current
+    DisposableEffect(talk) {
+        onDispose {
+            val leaves = activity?.isChangingConfigurations != true && model.inFront && !model.lock.locked.value
+            if (leaves) talk.end()
+        }
+    }
+    DisposableEffect(talking) {
+        screen.keepScreenOn = talking
+        onDispose { screen.keepScreenOn = false }
+    }
+    return start
+}
+
+@Composable
+private fun DosiHeader(
+    model: AppModel,
+    back: (() -> Unit)?,
+    shown: RuntimeSession?,
+    canvas: (RuntimeSession, String?) -> Unit,
+    written: Boolean,
+    find: () -> Unit
+) {
+    var renewing by remember { mutableStateOf(false) }
+    PageHeader(stringResource(R.string.dosi), back, actions = {
+        if (shown?.canvas?.isEmpty == false) {
+            CanvasKey(model.canvas, shown.id) { canvas(shown, null) }
+        }
+        if (written) {
+            ActionIcon(AppSymbol.COMPOSE, R.string.new_chat, { renewing = true })
+            MenuKey(AppSymbol.MENU, R.string.more) {
+                Item(stringResource(R.string.chat_find)) { find() }
+            }
+        }
+    })
     if (renewing) {
         ConfirmDialog(
             stringResource(R.string.new_chat_title),
@@ -286,6 +267,65 @@ fun DosiScreen(
             { renewing = false }
         ) { model.act { model.dosi.renew() } }
     }
+}
+
+/** Why Dosi does not answer now. */
+@Composable
+private fun DosiConnection(model: AppModel, online: Boolean, state: DosiState, modifier: Modifier) {
+    val problem = state.snapshot?.syncProblem
+    when {
+        !online -> OfflineNote(model.account::retryConnection, modifier)
+
+        problem != null -> Text(
+            problem,
+            modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            style = KodosiType.footnote,
+            color = KodosiTheme.colors.inkMuted
+        )
+
+        state.status.state == DosiStatus.State.CONNECTING -> ProgressCaption(state.status.line, modifier)
+    }
+}
+
+@Composable
+private fun DosiComposer(
+    model: AppModel,
+    state: DosiState,
+    account: AccountState,
+    attachments: DockAttachments,
+    field: FocusRequester,
+    typing: MutableInteractionSource,
+    talk: () -> Unit
+) {
+    val draft = model.dosi.draft
+    val composing by typing.collectIsFocusedAsState()
+    val hideKeyboard = rememberHideKeyboard()
+    val compact = compactWindow()
+    MessageComposer(
+        draft.words,
+        draft.sending,
+        focusRequester = field,
+        placeholder = stringResource(R.string.ask_dosi),
+        stop = (model.dosi::stop).takeIf { state.status.busy },
+        interaction = typing,
+        leading = {
+            Box(Modifier.size(44.dp), Alignment.Center) {
+                DosiFace(state.mood(listening = composing), 24.dp)
+            }
+        },
+        send = {
+            if (!model.lock.locked.value && model.dosi.draft === draft) {
+                model.dosi.submit(model.account.state.value)
+                if (compact) hideKeyboard()
+            }
+        },
+        attachments = attachments.composer(
+            enabled = !draft.sending,
+            sendable = attachments.attached.isNotEmpty(),
+            ready = attachments.preparing == 0 && model.dosi.canSubmit(account)
+        ),
+        talk = talk.takeIf { model.dosiTalk.available && state.talkComputer(account) != null }
+    )
 }
 
 /** Which computer answers. */

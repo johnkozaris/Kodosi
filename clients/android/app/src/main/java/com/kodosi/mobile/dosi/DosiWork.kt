@@ -18,6 +18,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -40,6 +41,7 @@ import com.kodosi.mobile.chat.TrailChips
 import com.kodosi.mobile.chat.TrailHeader
 import com.kodosi.mobile.chat.TrailPart
 import com.kodosi.mobile.chat.TrailRail
+import com.kodosi.mobile.chat.TrailState
 import com.kodosi.mobile.chat.TrailStep
 import com.kodosi.mobile.chat.TrailSummary
 import com.kodosi.mobile.chat.TrailThoughts
@@ -114,6 +116,30 @@ private val Openable = setOf(
     DosiTarget.Kind.URL
 )
 
+/** A stretch of work, sorted by what its parts show. */
+private class WorkParts(items: List<DosiItem>, plan: DosiWorkPlan) {
+    val tools = items.filter { it.body is DosiBody.Tool }
+    val reasoning = items.mapNotNull { (it.body as? DosiBody.Reasoning)?.text?.takeIf(String::isNotBlank) }
+    val decisions = items.mapNotNull { it.body as? DosiBody.Question }.filter { it.answer != null }
+    val edits = plan.edits.mapNotNull { items[it].body as? DosiBody.Tool }
+    val touched = plan.touched.mapNotNull { (items[it].body as? DosiBody.Tool)?.target }
+    val marks = plan.marks.mapNotNull { (items[it].body as? DosiBody.Tool)?.target }
+    val rail = items.filter { it.body is DosiBody.Tool || it.body is DosiBody.Text || it.body is DosiBody.Question }
+    val hasChips = plan.failed > 0 || reasoning.isNotEmpty() || touched.isNotEmpty() || decisions.isNotEmpty() ||
+        edits.isNotEmpty()
+}
+
+/** The sessions and projects that the work can name. */
+private class WorkNames(val sessions: List<RuntimeSession>, val projects: List<Project>)
+
+@Composable
+private fun workNames(model: AppModel, needed: Boolean): WorkNames {
+    if (!needed) return WorkNames(emptyList(), emptyList())
+    val sessions by model.sessions.state.collectAsStateWithLifecycle()
+    val projects by model.projects.state.collectAsStateWithLifecycle()
+    return WorkNames(sessions.sessions, projects.projects)
+}
+
 @Composable
 internal fun DosiWork(
     model: AppModel,
@@ -124,32 +150,14 @@ internal fun DosiWork(
     onCanvas: (DosiItem) -> Boolean,
     openTarget: (DosiTarget) -> Unit
 ) {
-    val colors = KodosiTheme.colors
-    val parts = rememberTrail(row.key, hold)
-    val items = row.items
-    val work = row.plan
-
-    val tools = remember(items) { items.filter { it.body is DosiBody.Tool } }
-    val reasoning = remember(items) {
-        items.mapNotNull { (it.body as? DosiBody.Reasoning)?.text?.takeIf(String::isNotBlank) }
-    }
-    val decisions = remember(items) {
-        items.mapNotNull { it.body as? DosiBody.Question }.filter { it.answer != null }
-    }
-    val fileEdits = remember(items, work) { work.edits.mapNotNull { items[it].body as? DosiBody.Tool } }
-    val railItems = remember(items) {
-        items.filter { it.body is DosiBody.Tool || it.body is DosiBody.Text || it.body is DosiBody.Question }
-    }
-    val touched = remember(items, work) { work.touched.mapNotNull { (items[it].body as? DosiBody.Tool)?.target } }
-    val marks = remember(items, work) { work.marks.mapNotNull { (items[it].body as? DosiBody.Tool)?.target } }
-    val needsCatalog = touched.isNotEmpty() || TrailPart.STEPS in parts
-    val sessions = if (needsCatalog) model.sessions.state.collectAsStateWithLifecycle().value.sessions else emptyList()
-    val projects = if (needsCatalog) model.projects.state.collectAsStateWithLifecycle().value.projects else emptyList()
-
-    val matched = findTarget?.let { target -> items.firstOrNull { it.id == target } }
+    val trail = rememberTrail(row.key, hold)
+    val plan = row.plan
+    val parts = remember(row.items, plan) { WorkParts(row.items, plan) }
+    val names = workNames(model, needed = parts.touched.isNotEmpty() || TrailPart.STEPS in trail)
+    val matched = findTarget?.let { target -> row.items.firstOrNull { it.id == target } }
     LaunchedEffect(matched?.id) {
         if (matched == null) return@LaunchedEffect
-        parts.find(
+        trail.find(
             when (matched.body) {
                 is DosiBody.Reasoning -> TrailPart.THOUGHTS
                 is DosiBody.Question -> TrailPart.DECISIONS
@@ -157,105 +165,27 @@ internal fun DosiWork(
             }
         )
     }
-
     Column(Modifier.fillMaxWidth()) {
-        TrailHeader(parts, work.failed, if (work.running) 0L else work.seconds * 1000L) {
-            if (marks.isNotEmpty()) {
-                Row(horizontalArrangement = Arrangement.spacedBy((-4).dp)) {
-                    marks.forEach { DosiMiniMark(it, it.named(sessions, projects)) }
-                }
-                Spacer(Modifier.width(6.dp))
-            }
-            if (work.summary != null) {
-                KodosiSpinner(Modifier.size(12.dp))
-                Spacer(Modifier.width(6.dp))
-                TrailSummary(work.summary, colors.ink)
-            } else {
-                TrailSummary(trailSummary(tools.size, decisions.size, reasoning.isNotEmpty()), colors.inkMuted)
-            }
-        }
-
-        val hasChips = work.failed > 0 || reasoning.isNotEmpty() || touched.isNotEmpty() ||
-            decisions.isNotEmpty() || fileEdits.isNotEmpty()
-        val showRail = !hasChips || TrailPart.RAIL in parts
-        Unfolding(TrailPart.STEPS in parts, still = findTarget != null) {
+        WorkHeader(trail, plan, parts, names)
+        Unfolding(TrailPart.STEPS in trail, still = findTarget != null) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (hasChips) {
-                    TrailChips(
-                        parts,
-                        work.failed,
-                        failure = { tools.firstOrNull { it.failed }?.id },
-                        hasThoughts = reasoning.isNotEmpty(),
-                        steps = if (tools.isEmpty()) railItems.size else tools.size
-                    ) {
-                        touched.forEach { ref ->
-                            DosiTargetChip(ref, ref.named(sessions, projects)) { openTarget(ref) }
-                        }
-                        if (decisions.isNotEmpty()) {
-                            TrailChip(
-                                label = pluralStringResource(R.plurals.chat_decisions, decisions.size, decisions.size),
-                                active = TrailPart.DECISIONS in parts,
-                                lead = { AppIcon(AppSymbol.CHECK, Modifier.size(11.dp), tint = colors.ready) }
-                            ) { parts.toggle(TrailPart.DECISIONS) }
-                        }
-                        if (fileEdits.isNotEmpty()) {
-                            TrailChip(
-                                label = pluralStringResource(
-                                    R.plurals.chat_changed_files,
-                                    fileEdits.size,
-                                    fileEdits.size
-                                )
-                                    .replaceFirstChar { it.titlecase() },
-                                active = TrailPart.FILES in parts
-                            ) { parts.toggle(TrailPart.FILES) }
-                        }
-                    }
+                if (parts.hasChips) WorkChips(trail, plan.failed, parts, names, openTarget)
+                if (TrailPart.THOUGHTS in trail && parts.reasoning.isNotEmpty()) {
+                    TrailThoughts(parts.reasoning, matched?.takeIf { it.body is DosiBody.Reasoning }?.id)
                 }
-
-                if (TrailPart.THOUGHTS in parts && reasoning.isNotEmpty()) {
-                    TrailThoughts(reasoning, matched?.takeIf { it.body is DosiBody.Reasoning }?.id)
+                if (TrailPart.DECISIONS in trail && parts.decisions.isNotEmpty()) {
+                    Decisions(parts.decisions, matched?.takeIf { it.body is DosiBody.Question }?.id)
                 }
-
-                if (TrailPart.DECISIONS in parts && decisions.isNotEmpty()) {
-                    TrailWell(Modifier.stepMatch(matched?.takeIf { it.body is DosiBody.Question }?.id)) {
-                        decisions.forEach { asked ->
-                            val answered = !asked.answer.isNullOrEmpty()
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(asked.question, style = KodosiType.caption, color = colors.inkFaint)
-                                WellLine(
-                                    if (answered) AppSymbol.CHECK else AppSymbol.EMPTY,
-                                    if (answered) colors.ready else colors.inkFaint,
-                                    asked.answered(),
-                                    KodosiType.footnote
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (TrailPart.FILES in parts && fileEdits.isNotEmpty()) {
-                    TrailWell {
-                        fileEdits.forEach { edit ->
-                            WellLine(
-                                if (edit.action == DosiBody.Action.WRITE) AppSymbol.COMPOSE else AppSymbol.PENCIL,
-                                colors.inkFaint,
-                                edit.target?.value ?: edit.step,
-                                ChatType.monoCaption,
-                                TextOverflow.StartEllipsis
-                            )
-                        }
-                    }
-                }
-
-                if (showRail && railItems.isNotEmpty()) {
+                if (TrailPart.FILES in trail && parts.edits.isNotEmpty()) ChangedFiles(parts.edits)
+                if ((!parts.hasChips || TrailPart.RAIL in trail) && parts.rail.isNotEmpty()) {
                     TrailRail {
-                        railItems.forEach { item ->
+                        parts.rail.forEach { item ->
                             key(item.id) {
                                 DosiStepLine(
                                     item = item,
-                                    sessions = sessions,
-                                    projects = projects,
-                                    showAttention = item.id == parts.attention,
+                                    sessions = names.sessions,
+                                    projects = names.projects,
+                                    showAttention = item.id == trail.attention,
                                     found = item.id == findTarget,
                                     hold = hold,
                                     open = open,
@@ -266,6 +196,97 @@ internal fun DosiWork(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun WorkHeader(trail: TrailState, plan: DosiWorkPlan, parts: WorkParts, names: WorkNames) {
+    val colors = KodosiTheme.colors
+    TrailHeader(trail, plan.failed, if (plan.running) 0L else plan.seconds * 1000L) {
+        if (parts.marks.isNotEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy((-4).dp)) {
+                parts.marks.forEach { DosiMiniMark(it, it.named(names.sessions, names.projects)) }
+            }
+            Spacer(Modifier.width(6.dp))
+        }
+        if (plan.summary != null) {
+            KodosiSpinner(Modifier.size(12.dp))
+            Spacer(Modifier.width(6.dp))
+            TrailSummary(plan.summary, colors.ink)
+        } else {
+            val words = trailSummary(parts.tools.size, parts.decisions.size, parts.reasoning.isNotEmpty())
+            TrailSummary(words, colors.inkMuted)
+        }
+    }
+}
+
+/** What the work touched, and a key for each of its other parts. */
+@Composable
+private fun WorkChips(
+    trail: TrailState,
+    failed: Int,
+    parts: WorkParts,
+    names: WorkNames,
+    openTarget: (DosiTarget) -> Unit
+) {
+    TrailChips(
+        trail,
+        failed,
+        failure = { parts.tools.firstOrNull { it.failed }?.id },
+        hasThoughts = parts.reasoning.isNotEmpty(),
+        steps = if (parts.tools.isEmpty()) parts.rail.size else parts.tools.size
+    ) {
+        parts.touched.forEach { target ->
+            DosiTargetChip(target, target.named(names.sessions, names.projects)) { openTarget(target) }
+        }
+        if (parts.decisions.isNotEmpty()) {
+            TrailChip(
+                label = pluralStringResource(R.plurals.chat_decisions, parts.decisions.size, parts.decisions.size),
+                active = TrailPart.DECISIONS in trail,
+                lead = { AppIcon(AppSymbol.CHECK, Modifier.size(11.dp), tint = KodosiTheme.colors.ready) }
+            ) { trail.toggle(TrailPart.DECISIONS) }
+        }
+        if (parts.edits.isNotEmpty()) {
+            TrailChip(
+                label = pluralStringResource(R.plurals.chat_changed_files, parts.edits.size, parts.edits.size)
+                    .replaceFirstChar { it.titlecase() },
+                active = TrailPart.FILES in trail
+            ) { trail.toggle(TrailPart.FILES) }
+        }
+    }
+}
+
+@Composable
+private fun Decisions(decisions: List<DosiBody.Question>, found: String?) {
+    val colors = KodosiTheme.colors
+    TrailWell(Modifier.stepMatch(found)) {
+        decisions.forEach { asked ->
+            val answered = !asked.answer.isNullOrEmpty()
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(asked.question, style = KodosiType.caption, color = colors.inkFaint)
+                WellLine(
+                    if (answered) AppSymbol.CHECK else AppSymbol.EMPTY,
+                    if (answered) colors.ready else colors.inkFaint,
+                    asked.answered(),
+                    KodosiType.footnote
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChangedFiles(edits: List<DosiBody.Tool>) {
+    TrailWell {
+        edits.forEach { edit ->
+            WellLine(
+                if (edit.action == DosiBody.Action.WRITE) AppSymbol.COMPOSE else AppSymbol.PENCIL,
+                KodosiTheme.colors.inkFaint,
+                edit.target?.value ?: edit.step,
+                ChatType.monoCaption,
+                TextOverflow.StartEllipsis
+            )
         }
     }
 }

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -32,7 +33,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
+import com.kodosi.mobile.account.AccountState
 import com.kodosi.mobile.chat.DraftRow
+import com.kodosi.mobile.dosi.DosiComputer
+import com.kodosi.mobile.dosi.DosiState
 import com.kodosi.mobile.dosi.computer
 import com.kodosi.mobile.dosi.computers
 import com.kodosi.mobile.runtime.string
@@ -135,65 +139,91 @@ internal fun ShareSheet(model: AppModel, share: IncomingShare, visible: String?,
                 item { KodosiSpinner(Modifier.size(20.dp)) }
                 return@LazyColumn
             }
-            val target = chosen
-            if (target == null) {
-                items(computers, key = { "dosi:${it.device}" }) { computer ->
-                    val away = !account.isOnline(computer.device)
-                    TargetRow(
-                        stringResource(R.string.dosi),
-                        if (away) stringResource(R.string.host_offline, computer.name) else computer.name,
-                        model.canChooseDosi(computer),
-                        { choose(ShareDestination.Dosi(computer.device)) }
-                    ) {
-                        AppIcon(AppSymbol.DOSI, Modifier.size(22.dp), tint = colors.accentStrong)
+            when (val target = chosen) {
+                null -> {
+                    destinations(model, account, computers, sessions, ::choose)
+                    if (computers.isEmpty() && sessions.isEmpty()) {
+                        item { Text(stringResource(if (catalog.listed) R.string.no_computer else R.string.connecting)) }
                     }
                 }
-                items(sessions, key = { it.id }) { session ->
-                    TargetRow(session.name, subtitle(session), true, {
-                        choose(ShareDestination.Session(session.id, session.incarnationId))
-                    }) {
-                        AgentMark(session.agent, 22.dp, account = session.programAccount)
-                    }
-                }
-                if (computers.isEmpty() && sessions.isEmpty()) {
-                    item { Text(stringResource(if (catalog.listed) R.string.no_computer else R.string.connecting)) }
-                }
-            } else if (target is ShareDestination.Dosi) {
-                val computer = dosi.computer(account)?.takeIf { it.device == target.device }
-                val hasFiles = files.isNotEmpty()
-                if (computer != null) {
-                    item { Text("${stringResource(R.string.dosi)} · ${computer.name}", color = colors.ink) }
-                }
-                item {
-                    when {
-                        hasFiles && !account.isOnline(target.device) -> Note(R.string.offline)
 
-                        dosi.questions.isNotEmpty() -> Note(R.string.share_answer_first)
+                is ShareDestination.Dosi -> toDosi(model, share, target, account, dosi)
 
-                        computer == null || !model.canChooseDosi(computer) -> Note(R.string.share_not_ready)
-
-                        !model.dosi.canSubmit(account, hasFiles) -> Note(R.string.share_not_ready)
-
-                        else -> Submit(
-                            model,
-                            share,
-                            ShareAction.Dosi(computer, dosi.snapshot?.conversation?.id)
-                        )
-                    }
-                }
-            } else if (target is ShareDestination.Session) {
-                val session = sessions.firstOrNull { it.id == target.id && it.incarnationId == target.incarnation }
-                if (session != null) item { Text("${session.name} · ${subtitle(session)}", color = colors.ink) }
-                item {
-                    when {
-                        !account.online -> Note(R.string.offline)
-                        session == null -> Note(R.string.share_session_unavailable)
-                        session.needsUser -> Note(R.string.share_answer_first)
-                        visible != session.id || !session.readyForShare() -> Note(R.string.share_not_ready)
-                        else -> SessionAction(model, share, session)
-                    }
+                is ShareDestination.Session -> {
+                    val session = sessions.firstOrNull { it.id == target.id && it.incarnationId == target.incarnation }
+                    toSession(model, share, session, account, visible)
                 }
             }
+        }
+    }
+}
+
+/** Dosi on each of the person's computers, then the sessions. */
+private fun LazyListScope.destinations(
+    model: AppModel,
+    account: AccountState,
+    computers: List<DosiComputer>,
+    sessions: List<RuntimeSession>,
+    choose: (ShareDestination) -> Unit
+) {
+    items(computers, key = { "dosi:${it.device}" }) { computer ->
+        val away = !account.isOnline(computer.device)
+        TargetRow(
+            stringResource(R.string.dosi),
+            if (away) stringResource(R.string.host_offline, computer.name) else computer.name,
+            model.canChooseDosi(computer),
+            { choose(ShareDestination.Dosi(computer.device)) }
+        ) {
+            AppIcon(AppSymbol.DOSI, Modifier.size(22.dp), tint = KodosiTheme.colors.accentStrong)
+        }
+    }
+    items(sessions, key = { it.id }) { session ->
+        TargetRow(session.name, subtitle(session), true, {
+            choose(ShareDestination.Session(session.id, session.incarnationId))
+        }) {
+            AgentMark(session.agent, 22.dp, account = session.programAccount)
+        }
+    }
+}
+
+private fun LazyListScope.toDosi(
+    model: AppModel,
+    share: IncomingShare,
+    target: ShareDestination.Dosi,
+    account: AccountState,
+    dosi: DosiState
+) {
+    val computer = dosi.computer(account)?.takeIf { it.device == target.device }
+    val hasFiles = share.attachments.items.isNotEmpty()
+    if (computer != null) {
+        item { Text("${stringResource(R.string.dosi)} · ${computer.name}", color = KodosiTheme.colors.ink) }
+    }
+    item {
+        when {
+            hasFiles && !account.isOnline(target.device) -> Note(R.string.offline)
+            dosi.questions.isNotEmpty() -> Note(R.string.share_answer_first)
+            computer == null || !model.canChooseDosi(computer) -> Note(R.string.share_not_ready)
+            !model.dosi.canSubmit(account, hasFiles) -> Note(R.string.share_not_ready)
+            else -> Submit(model, share, ShareAction.Dosi(computer, dosi.snapshot?.conversation?.id))
+        }
+    }
+}
+
+private fun LazyListScope.toSession(
+    model: AppModel,
+    share: IncomingShare,
+    session: RuntimeSession?,
+    account: AccountState,
+    visible: String?
+) {
+    if (session != null) item { Text("${session.name} · ${subtitle(session)}", color = KodosiTheme.colors.ink) }
+    item {
+        when {
+            !account.online -> Note(R.string.offline)
+            session == null -> Note(R.string.share_session_unavailable)
+            session.needsUser -> Note(R.string.share_answer_first)
+            visible != session.id || !session.readyForShare() -> Note(R.string.share_not_ready)
+            else -> SessionAction(model, share, session)
         }
     }
 }

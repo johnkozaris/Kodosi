@@ -34,6 +34,7 @@ internal data class ChatView(
     val helpers: List<ChatHelper> get() = chat?.helpers.orEmpty()
     val commands: List<ChatCommand> get() = chat?.commands.orEmpty()
     val settings: List<ChatSetting> get() = chat?.settings.orEmpty()
+    val offersSettings: Boolean get() = commands.any { it.opens == ChatControl.SETTINGS }
     val peers: List<ChatPeer> get() = chat?.peers.orEmpty()
     val facts: ChatFacts get() = chat?.facts ?: ChatFacts()
     val now: ChatNow? get() = chat?.now

@@ -13,6 +13,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.account.AccountState
+import com.kodosi.mobile.account.ComputerPower
 import com.kodosi.mobile.account.Device
 import com.kodosi.mobile.account.SignIn
 import com.kodosi.mobile.chat.DraftFile
@@ -55,7 +56,7 @@ class ShareTest {
         userId = "owner",
         signIn = SignIn(SignIn.Step.READY, deviceId = "phone"),
         devices = listOf(Device("chosen", "Chosen"), Device("other", "Other")),
-        onlineHosts = setOf("chosen", "other")
+        power = computers("chosen", "other")
     )
 
     @Test
@@ -111,7 +112,8 @@ class ShareTest {
             fun session(id: String, owner: Boolean) = fields(
                 "id" to id, "incarnationId" to "one", "kind" to "remote", "name" to "Sketches",
                 "program" to "codex", "isOwner" to owner, "status" to "running", "connectionState" to "connected",
-                "working" to false, "face" to "chat", "shownFace" to "chat"
+                "working" to false, "face" to "chat", "shownFace" to "chat",
+                "isConnected" to true, "canOpen" to true, "canControl" to true
             )
             val sessions = listOf(session("studio", true), session("shared", false))
             model.sessions.receive(RuntimeEvent("sessions.snapshot", "owner", 1, sessionList(*sessions.toTypedArray())))
@@ -286,10 +288,11 @@ class ShareTest {
             val canvas = fields(
                 "id" to "canvas", "incarnationId" to "one", "kind" to "remote", "name" to "Dosi", "dosi" to true,
                 "hostDeviceId" to "chosen", "isOwner" to true, "ownerUserId" to "owner", "status" to "running",
-                "connectionState" to "connected", "working" to false
+                "connectionState" to "connected", "working" to false,
+                "isConnected" to true, "canOpen" to true, "canControl" to true
             )
             store.receive(RuntimeEvent("dosi.canvases", "owner", 1, fields("canvases" to listOf(canvas))))
-            store.submit(account.copy(onlineHosts = setOf("other")))
+            store.submit(account.copy(power = computers("other")))
             assertTrue(seen.isEmpty())
             val standalone = launch(start = CoroutineStart.UNDISPATCHED) { store.send(share.message(), computer) }
             reply()
@@ -315,6 +318,10 @@ class ShareTest {
             store.reset()
         }
     }
+
+    /** These computers are online. */
+    private fun computers(vararg online: String) =
+        online.associateWith { ComputerPower(deviceId = it, label = it, online = true, canStart = true) }
 
     private fun sessionList(vararg sessions: JsonObject) =
         fields("sessions" to sessions.toList(), "computers" to emptyList<JsonObject>(), "complete" to true)

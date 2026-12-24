@@ -10,7 +10,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,7 +20,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -48,12 +46,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -67,10 +62,8 @@ import com.kodosi.mobile.talk.TalkBar
 import com.kodosi.mobile.talk.TalkBubble
 import com.kodosi.mobile.talk.TalkNote
 import com.kodosi.mobile.talk.TalkNoteLine
+import com.kodosi.mobile.talk.TalkStart
 import com.kodosi.mobile.talk.rememberTalkStart
-import com.kodosi.mobile.ui.ActionIcon
-import com.kodosi.mobile.ui.AppIcon
-import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.ButtonKind
 import com.kodosi.mobile.ui.ButtonSize
 import com.kodosi.mobile.ui.Fading
@@ -79,16 +72,18 @@ import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.MessageComposer
 import com.kodosi.mobile.ui.ProgressCaption
-import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.StatusSign
 import com.kodosi.mobile.ui.Unfolding
 import com.kodosi.mobile.ui.compactIme
 import com.kodosi.mobile.ui.fade
-import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.reducedMotion
 import com.kodosi.mobile.ui.rememberHideKeyboard
 import com.kodosi.mobile.ui.snappy
 
+/**
+ * What stands under a chat's thread: what goes on, the question of the agent, problems and suggestions, and the box to
+ * write in.
+ */
 @Composable
 internal fun ChatDock(
     chat: SessionChat,
@@ -104,291 +99,79 @@ internal fun ChatDock(
     goOn: (() -> Unit)?,
     agentMenu: @Composable () -> Unit
 ) {
-    val colors = KodosiTheme.colors
-    val tasks = view.tasks.takeIf { list -> list.any { it.state != TaskState.DONE } }
-    var modelOpen by remember { mutableStateOf(false) }
-    var usageOpen by remember { mutableStateOf(false) }
-    var settingsOpen by remember { mutableStateOf(false) }
-    val offersSettings = view.commands.any { it.opens == ChatControl.SETTINGS }
-    val keyboard = LocalSoftwareKeyboardController.current
     val hideKeyboard = rememberHideKeyboard()
-    fun canOpen(control: ChatControl): Boolean {
-        val message = chat.draft
-        if (!view.canWriteMessage || message.literal || message.attachments.items.isNotEmpty() ||
-            message.attachments.preparing > 0 || message.missingFiles.isNotEmpty()
-        ) {
-            return false
-        }
-        return when (control) {
-            ChatControl.MODEL -> changesAgent && view.facts.model != null
-            ChatControl.USAGE -> view.facts.hasUsage
-            ChatControl.SETTINGS -> offersSettings
-        }
-    }
-    val open: (ChatControl) -> Unit = { control ->
+    var control by remember { mutableStateOf<ChatControl?>(null) }
+
+    /** Opens what the words in the box name, instead of sending them. */
+    fun opens(named: ChatControl?): Boolean {
+        if (named == null || !chat.draft.opens(named, view, changesAgent)) return false
+        draft.clearText()
         hideKeyboard()
-        when (control) {
-            ChatControl.MODEL -> modelOpen = changesAgent
-            ChatControl.USAGE -> usageOpen = true
-            ChatControl.SETTINGS -> settingsOpen = offersSettings
+        control = named
+        return true
+    }
+    val startTalk = key(talk) {
+        rememberTalkStart({ talk.note = TalkNote.MICROPHONE }) {
+            if (view.canCompose && !chat.draft.sending) talk.start()
         }
     }
-    val choose: (ChatCommand) -> Unit = choose@{ command ->
-        if (!view.canWriteMessage || chat.draft.literal || command !in view.commands) return@choose
-        val control = command.opens
-        if (control != null && canOpen(control)) {
-            draft.clearText()
-            open(control)
-        } else {
-            draft.setTextAndPlaceCursorAtEnd("/${command.name} ")
-        }
-    }
-    val suggestions by remember(draft, view.commands, view.question) {
-        derivedStateOf {
-            if (view.question == null && !chat.draft.literal) {
-                ChatCommandMatch.commands(view.commands, draft.text)
-            } else {
-                emptyList()
-            }
-        }
-    }
-    var handedOff by remember { mutableStateOf<String?>(null) }
-    val query by remember(draft, view.commands, view.question) {
-        derivedStateOf {
-            val text = draft.text
-            val caret = draft.selection.end
-            val sameAsHandedOff = handedOff != null && handedOff == text.toString()
-            if (draft.selection.collapsed && suggestions.isEmpty() && !sameAsHandedOff) {
-                ChatMentionMatch.query(text, caret)
-            } else {
-                null
-            }
-        }
-    }
-    val namedPeers = query?.let { ChatMentionMatch.peers(view.peers, it) }.orEmpty()
-    val mentionPeer: (ChatPeer) -> Unit = { peer ->
-        ChatMentionMatch.complete(draft, peer)
-    }
-    val handOffPeer: (ChatPeer) -> Unit = { peer ->
-        if (query != null && handOff(peer)) {
-            ChatMentionMatch.complete(draft, null)
-            handedOff = draft.text.toString()
-        }
-    }
-    val composer = remember { FocusRequester() }
-    val type = { chat.focusDraft = true }
     LaunchedEffect(chat.focusDraft, talk) {
         if (chat.focusDraft) talk.end()
     }
-    val sending = chat.draft.sending
-    val startTalk = key(talk) {
-        rememberTalkStart({ talk.note = TalkNote.MICROPHONE }) {
-            if (view.canCompose && !sending) talk.start()
-        }
-    }
     val attachments = rememberDockAttachments(chat.draft.attachments, chat.scope)
-    val ask = view.question
-    val message = ask == null
     val refused = stringResource(R.string.did_not_work)
     val sendDraft = send@{
         if (talk.on || view.target != chat.view.value.target) return@send
-        val control = view.control(draft.text.toString())
-        if (control != null && canOpen(control)) {
-            draft.clearText()
-            open(control)
-        } else {
-            val sent = send()
-            if (message) attachments.refusal = if (sent) null else refused
-        }
+        if (opens(view.control(draft.text.toString()))) return@send
+        val sent = send()
+        if (view.question == null) attachments.refusal = if (sent) null else refused
     }
-    val attachedSend = attachments.attached.isNotEmpty() || attachments.preparing > 0
-    val missing = if (message) chat.draft.missingFiles else emptyList()
-    val ready = missing.isEmpty() && attachments.preparing == 0
     val away = view.chat != null && view.state == ChatState.AWAY
     val compact = compactIme()
-    val fading = fade<Float>()
-    val exitFade = if (reducedMotion()) snap<Float>() else tween(120)
-    val rising = snappy<IntOffset>()
-    val sizing = snappy<IntSize>()
-    val drop = with(LocalDensity.current) { 8.dp.roundToPx() }
     DockLayout(
-        asking = ask != null,
-        above = {
-            key(chat) {
-                val waiting = view.queued.filterNot { it.starting }
-                val list = rememberLazyListState(initialFirstVisibleItemIndex = waiting.size)
-                val following = !list.canScrollForward && !list.isScrollInProgress
-                LaunchedEffect(waiting.lastOrNull()?.id) {
-                    if (following && waiting.isNotEmpty()) list.requestScrollToItem(waiting.size)
-                }
-                LazyColumn(Modifier.fillMaxWidth(), state = list) {
-                    item(key = "activity") {
-                        val place = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                        Unfolding(tasks) { ChatTasks(it, place) }
-                        Unfolding(view.helpers.takeIf { it.isNotEmpty() }) { ChatHelpers(it, agent, place) }
-                    }
-                    items(waiting, key = { it.id }) { queued -> Queued(chat, queued, agent, showTerminal) }
-                }
-            }
-        },
-        card = {
-            AnimatedContent(
-                view.reply,
-                transitionSpec = {
-                    (fadeIn(fading) + slideInVertically(rising) { it / 3 }) togetherWith
-                        (fadeOut(exitFade) + slideOutVertically(rising) { drop }) using
-                        SizeTransform(clip = false) { _, _ -> sizing }
-                },
-                contentKey = { it?.ask?.id },
-                label = "question"
-            ) { shown ->
-                if (shown != null) {
-                    Box(Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
-                        ChatAskCard(chat, view, shown, agent, showTerminal)
-                    }
-                } else if (view.replies.isNotEmpty()) {
-                    ProgressCaption(
-                        stringResource(R.string.chat_waiting_for, agentLabel(agent)),
-                        Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                    )
-                } else if (goOn != null && !view.working) {
-                    KodosiButton(
-                        stringResource(R.string.continue_task),
-                        onClick = goOn,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        kind = ButtonKind.SECONDARY,
-                        size = ButtonSize.SMALL
-                    )
-                }
-            }
-        },
+        asking = view.question != null,
+        above = { key(chat) { DockActivity(chat, view, agent, showTerminal) } },
+        card = { DockQuestion(chat, view, agent, goOn, showTerminal) },
         notices = {
-            if (missing.isNotEmpty()) {
-                Row(
-                    Modifier.padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    Text(
-                        stringResource(R.string.chat_attach_again, missing.joinToString()),
-                        Modifier.weight(1f).heightIn(min = 48.dp).wrapContentHeight(),
-                        style = KodosiType.footnote,
-                        color = colors.inkMuted
-                    )
-                    Text(
-                        stringResource(R.string.remove),
-                        Modifier.heightIn(min = 48.dp)
-                            .clickable(role = Role.Button, onClick = chat.draft::removeMissingFiles)
-                            .padding(horizontal = 8.dp).wrapContentHeight(),
-                        style = KodosiType.footnote,
-                        color = colors.ink
-                    )
-                }
-            }
-            val unconfirmed = if (view.reply?.state == ChatReply.State.UNCONFIRMED) {
-                stringResource(if (view.linked) R.string.chat_answer_unconfirmed else R.string.reconnecting)
-            } else {
-                null
-            }
-            val problem = if (message) attachments.refusal ?: chat.draft.failure else null
-            Unfolding(view.failure ?: unconfirmed ?: problem) { failure ->
-                Row(
-                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    StatusSign(SessionSign.FAILED, 11.dp)
-                    Spacer(Modifier.width(7.dp))
-                    Text(
-                        failure,
-                        Modifier.weight(1f),
-                        style = KodosiType.footnote,
-                        color = colors.inkMuted,
-                        maxLines = 3
-                    )
-                    if (view.canReopen) {
-                        Text(
-                            stringResource(R.string.try_again),
-                            Modifier.heightIn(min = 44.dp).clickable(role = Role.Button, onClick = chat::reopen)
-                                .padding(horizontal = 8.dp).wrapContentHeight(),
-                            style = KodosiType.footnote,
-                            color = colors.ink
-                        )
-                    }
-                }
-            }
+            DockProblems(chat, view, attachments)
             if (!away) {
-                val place = Modifier.padding(start = 10.dp, end = 10.dp, top = 4.dp)
-                Unfolding(suggestions.takeIf { it.isNotEmpty() }) { ChatCommandList(it, choose, place) }
-                Unfolding(namedPeers.takeIf { it.isNotEmpty() }) {
-                    ChatPeerList(it, mentionPeer, place, handOff = handOffPeer)
+                DockSuggestions(chat, view, draft, handOff) { command ->
+                    val taken = view.canWriteMessage && !chat.draft.literal && command in view.commands
+                    if (taken && !opens(command.opens)) draft.setTextAndPlaceCursorAtEnd("/${command.name} ")
                 }
                 TalkNoteLine(talk.note, startTalk) { talk.note = null }
-                TalkBubble(talk, if (talk.on) draft.text.toString() else "", type)
-                if (message && compact && !talk.on) attachments.Preview()
+                TalkBubble(talk, if (talk.on) draft.text.toString() else "") { chat.focusDraft = true }
+                if (view.question == null && compact && !talk.on) attachments.Preview()
             }
         },
         below = {
             if (away) {
-                Text(
-                    stringResource(R.string.chat_no_agent),
-                    style = KodosiType.footnote,
-                    color = colors.inkFaint,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(vertical = 14.dp)
-                )
+                NoAgent()
             } else {
-                Fading(talk.on, Modifier.navigationBarsPadding(), sizing = sizing) { talking ->
-                    if (talking) {
-                        TalkBar(talk)
-                    } else {
-                        MessageComposer(
-                            draft,
-                            busy = sending,
-                            send = sendDraft.takeIf { view.canWrite },
-                            enabled = view.canCompose,
-                            focusRequester = composer,
-                            placeholder = if (ask?.body == AskBody.Terminal) {
-                                ""
-                            } else if (ask != null) {
-                                stringResource(R.string.chat_say_instead)
-                            } else {
-                                stringResource(R.string.chat_message_agent, agentLabel(agent))
-                            },
-                            stop = if (view.working) chat::stop else null,
-                            talkLabel = stringResource(R.string.chat_dictate),
-                            talk = {
-                                hideKeyboard()
-                                startTalk()
-                            }.takeIf { talk.recognizes && missing.isEmpty() },
-                            attachments = attachments.composer(
-                                view.canWrite && view.canCompose && !sending,
-                                attachedSend,
-                                ready,
-                                showPreview = !compact
-                            ).takeIf { message },
-                            facts = {
-                                ChatFactKeys(
-                                    view.facts,
-                                    models,
-                                    changesAgent,
-                                    FactsMenus(modelOpen, { modelOpen = it }, usageOpen, { usageOpen = it }, agentMenu),
-                                    if (offersSettings) ({ settingsOpen = true }) else null
-                                )
-                            }
-                        )
-                        // The field takes the focus once it can, as when the chat links again.
-                        if (chat.focusDraft && view.canCompose) {
-                            LaunchedEffect(Unit) {
-                                composer.requestFocus()
-                                keyboard?.show()
-                                chat.focusDraft = false
-                            }
-                        }
-                    }
+                DockComposer(chat, view, agent, draft, talk, startTalk, attachments, compact, sendDraft) {
+                    ChatFactKeys(
+                        view.facts,
+                        models,
+                        changesAgent,
+                        FactsMenus(control, { control = it }, agentMenu),
+                        if (view.offersSettings) ({ control = ChatControl.SETTINGS }) else null
+                    )
                 }
-                if (settingsOpen) ChatSettingsSheet(chat, view.settings) { settingsOpen = false }
+                if (control == ChatControl.SETTINGS) ChatSettingsSheet(chat, view.settings) { control = null }
             }
         }
     )
+}
+
+/** Whether a command opens this [control]. It takes the place of a message, so there must be nothing else to send. */
+private fun ChatDraft.opens(control: ChatControl, view: ChatView, changesAgent: Boolean): Boolean {
+    val alone = !literal && attachments.items.isEmpty() && attachments.preparing == 0 && missingFiles.isEmpty()
+    if (!view.canWriteMessage || !alone) return false
+    return when (control) {
+        ChatControl.MODEL -> changesAgent && view.facts.model != null
+        ChatControl.USAGE -> view.facts.hasUsage
+        ChatControl.SETTINGS -> view.offersSettings
+    }
 }
 
 @Composable
@@ -433,88 +216,226 @@ private fun DockLayout(
 private val ThreadKeeps = 72.dp
 private val CardKeeps = 140.dp
 
+/** The tasks of the agent, its helpers, and the messages that wait for it. */
 @Composable
-private fun Queued(chat: SessionChat, queued: ChatQueued, agent: AgentKind, showTerminal: () -> Unit) {
-    val colors = KodosiTheme.colors
-    Column(
-        Modifier.fillMaxWidth().padding(start = 48.dp, end = 14.dp),
-        horizontalAlignment = Alignment.End
-    ) {
-        Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (queued.given == null) {
-                ActionIcon(AppSymbol.CLOSE, R.string.remove, { chat.unqueue(queued) }, face = 24.dp)
-            }
-            MessageActions(
-                queued.text,
-                hold = {},
-                Modifier.weight(1f, fill = false).widthIn(max = 640.dp).raised(colors, MineShape, fill = colors.lifted)
-            ) {
-                Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        SpacedRow(6.dp) {
-                            QueuedSign(queued, agent)
-                            val handoff = queued.handoff
-                            if (handoff != null || queued.text.isNotEmpty()) {
-                                Text(
-                                    handoff?.let { handOffWords(it.name) } ?: AnnotatedString(queued.text),
-                                    style = KodosiType.footnote,
-                                    color = colors.ink,
-                                    maxLines = 3,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                            }
-                            if (queued.pictures.isNotEmpty()) QueuedPictures(queued.pictures, colors.lifted)
-                        }
-                        if (queued.files.isNotEmpty()) FileTiles(queued.files, colors.lifted)
-                    }
-                }
-            }
+private fun DockActivity(chat: SessionChat, view: ChatView, agent: AgentKind, showTerminal: () -> Unit) {
+    val tasks = view.tasks.takeIf { list -> list.any { it.state != TaskState.DONE } }
+    val waiting = view.queued.filterNot { it.starting }
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = waiting.size)
+    val following = !list.canScrollForward && !list.isScrollInProgress
+    LaunchedEffect(waiting.lastOrNull()?.id) {
+        if (following && waiting.isNotEmpty()) list.requestScrollToItem(waiting.size)
+    }
+    LazyColumn(Modifier.fillMaxWidth(), state = list) {
+        item(key = "activity") {
+            val place = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+            Unfolding(tasks) { ChatTasks(it, place) }
+            Unfolding(view.helpers.takeIf { it.isNotEmpty() }) { ChatHelpers(it, agent, place) }
         }
-        if (!queued.terminal && queued.refused != null) {
-            Text(
-                queued.refused,
-                style = KodosiType.caption,
-                color = colors.caution,
-                textAlign = TextAlign.End,
-                modifier = Modifier.widthIn(max = 640.dp).padding(bottom = 4.dp).clearAndSetSemantics {}
+        items(waiting, key = { it.id }) { queued -> Queued(chat, queued, agent, showTerminal) }
+    }
+}
+
+/** The question of the agent. Without one, that it reads an answer, or the key to go on with its task. */
+@Composable
+private fun DockQuestion(
+    chat: SessionChat,
+    view: ChatView,
+    agent: AgentKind,
+    goOn: (() -> Unit)?,
+    showTerminal: () -> Unit
+) {
+    val fading = fade<Float>()
+    val exitFade = if (reducedMotion()) snap<Float>() else tween(120)
+    val rising = snappy<IntOffset>()
+    val sizing = snappy<IntSize>()
+    val drop = with(LocalDensity.current) { 8.dp.roundToPx() }
+    AnimatedContent(
+        view.reply,
+        transitionSpec = {
+            (fadeIn(fading) + slideInVertically(rising) { it / 3 }) togetherWith
+                (fadeOut(exitFade) + slideOutVertically(rising) { drop }) using
+                SizeTransform(clip = false) { _, _ -> sizing }
+        },
+        contentKey = { it?.ask?.id },
+        label = "question"
+    ) { shown ->
+        if (shown != null) {
+            Box(Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
+                ChatAskCard(chat, view, shown, agent, showTerminal)
+            }
+        } else if (view.replies.isNotEmpty()) {
+            ProgressCaption(
+                stringResource(R.string.chat_waiting_for, agentLabel(agent)),
+                Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
             )
-        }
-        if (queued.terminal) {
-            NeedsTerminalView(
-                Modifier.heightIn(min = 32.dp).clickable(role = Role.Button, onClick = showTerminal).wrapContentHeight()
+        } else if (goOn != null && !view.working) {
+            KodosiButton(
+                stringResource(R.string.continue_task),
+                onClick = goOn,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                kind = ButtonKind.SECONDARY,
+                size = ButtonSize.SMALL
             )
         }
     }
 }
 
+/** Files that the draft lost, and what did not work, each with a way out. */
 @Composable
-private fun QueuedSign(queued: ChatQueued, agent: AgentKind) {
-    val colors = KodosiTheme.colors
-    val refusal = queued.refused
-    when {
-        queued.terminal -> AppIcon(
-            AppSymbol.TERMINAL,
-            Modifier.size(12.dp),
-            description = stringResource(R.string.chat_needs_terminal_view),
-            tint = colors.inkFaint
-        )
+private fun DockProblems(chat: SessionChat, view: ChatView, attachments: DockAttachments) {
+    val message = view.question == null
+    val missing = if (message) chat.draft.missingFiles else emptyList()
+    if (missing.isNotEmpty()) {
+        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.Top) {
+            Text(
+                stringResource(R.string.chat_attach_again, missing.joinToString()),
+                Modifier.weight(1f).heightIn(min = 48.dp).wrapContentHeight(),
+                style = KodosiType.footnote,
+                color = KodosiTheme.colors.inkMuted
+            )
+            NoticeKey(stringResource(R.string.remove), 48.dp, chat.draft::removeMissingFiles)
+        }
+    }
+    val unconfirmed = if (view.reply?.state == ChatReply.State.UNCONFIRMED) {
+        stringResource(if (view.linked) R.string.chat_answer_unconfirmed else R.string.reconnecting)
+    } else {
+        null
+    }
+    val problem = if (message) attachments.refusal ?: chat.draft.failure else null
+    Unfolding(view.failure ?: unconfirmed ?: problem) { failure ->
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            StatusSign(SessionSign.FAILED, 11.dp)
+            Spacer(Modifier.width(7.dp))
+            Text(
+                failure,
+                Modifier.weight(1f),
+                style = KodosiType.footnote,
+                color = KodosiTheme.colors.inkMuted,
+                maxLines = 3
+            )
+            if (view.canReopen) NoticeKey(stringResource(R.string.try_again), 44.dp, chat::reopen)
+        }
+    }
+}
 
-        refusal != null -> StatusSign(
-            SessionSign.FAILED,
-            9.dp,
-            Modifier.clearAndSetSemantics { contentDescription = refusal }
-        )
+@Composable
+private fun NoticeKey(words: String, height: Dp, act: () -> Unit) = Text(
+    words,
+    Modifier.heightIn(min = height).clickable(role = Role.Button, onClick = act)
+        .padding(horizontal = 8.dp).wrapContentHeight(),
+    style = KodosiType.footnote,
+    color = KodosiTheme.colors.ink
+)
 
-        else -> AppIcon(
-            AppSymbol.CLOCK,
-            Modifier.size(12.dp),
-            description = when (queued.given) {
-                ChatGiven.STEP -> stringResource(R.string.chat_reads_before_next_step, agentLabel(agent))
-                ChatGiven.TURN -> stringResource(R.string.chat_reads_after_turn, agentLabel(agent))
-                null -> stringResource(R.string.chat_waiting_for, agentLabel(agent))
-            },
-            tint = colors.inkFaint
-        )
+/** What the words in the box begin to name: a command of the agent, or another agent. */
+@Composable
+private fun DockSuggestions(
+    chat: SessionChat,
+    view: ChatView,
+    draft: TextFieldState,
+    handOff: (ChatPeer) -> Boolean,
+    choose: (ChatCommand) -> Unit
+) {
+    val commands by remember(draft, view.commands, view.question) {
+        derivedStateOf {
+            if (view.question == null && !chat.draft.literal) {
+                ChatCommandMatch.commands(view.commands, draft.text)
+            } else {
+                emptyList()
+            }
+        }
+    }
+    var handedOff by remember { mutableStateOf<String?>(null) }
+    val query by remember(draft, view.commands, view.question) {
+        derivedStateOf {
+            val done = handedOff != null && handedOff == draft.text.toString()
+            if (draft.selection.collapsed && commands.isEmpty() && !done) {
+                ChatMentionMatch.query(draft.text, draft.selection.end)
+            } else {
+                null
+            }
+        }
+    }
+    val peers = query?.let { ChatMentionMatch.peers(view.peers, it) }.orEmpty()
+    val place = Modifier.padding(start = 10.dp, end = 10.dp, top = 4.dp)
+    Unfolding(commands.takeIf { it.isNotEmpty() }) { ChatCommandList(it, choose, place) }
+    Unfolding(peers.takeIf { it.isNotEmpty() }) { named ->
+        ChatPeerList(named, { ChatMentionMatch.complete(draft, it) }, place, handOff = { peer ->
+            if (query != null && handOff(peer)) {
+                ChatMentionMatch.complete(draft, null)
+                handedOff = draft.text.toString()
+            }
+        })
+    }
+}
+
+@Composable
+private fun NoAgent() = Text(
+    stringResource(R.string.chat_no_agent),
+    style = KodosiType.footnote,
+    color = KodosiTheme.colors.inkFaint,
+    textAlign = TextAlign.Center,
+    modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(vertical = 14.dp)
+)
+
+/** The box to write in, or the bar of a dictation. */
+@Composable
+private fun DockComposer(
+    chat: SessionChat,
+    view: ChatView,
+    agent: AgentKind,
+    draft: TextFieldState,
+    talk: ChatTalk,
+    startTalk: TalkStart,
+    attachments: DockAttachments,
+    compact: Boolean,
+    send: () -> Unit,
+    facts: @Composable () -> Unit
+) {
+    val keyboard = LocalSoftwareKeyboardController.current
+    val hideKeyboard = rememberHideKeyboard()
+    val field = remember { FocusRequester() }
+    val ask = view.question
+    val missing = if (ask == null) chat.draft.missingFiles else emptyList()
+    val sending = chat.draft.sending
+    Fading(talk.on, Modifier.navigationBarsPadding(), sizing = snappy<IntSize>()) { talking ->
+        if (talking) {
+            TalkBar(talk)
+        } else {
+            MessageComposer(
+                draft,
+                busy = sending,
+                send = send.takeIf { view.canWrite },
+                enabled = view.canCompose,
+                focusRequester = field,
+                placeholder = when (ask?.body) {
+                    null -> stringResource(R.string.chat_message_agent, agentLabel(agent))
+                    AskBody.Terminal -> ""
+                    else -> stringResource(R.string.chat_say_instead)
+                },
+                stop = if (view.working) chat::stop else null,
+                talkLabel = stringResource(R.string.chat_dictate),
+                talk = {
+                    hideKeyboard()
+                    startTalk()
+                }.takeIf { talk.recognizes && missing.isEmpty() },
+                attachments = attachments.composer(
+                    view.canWrite && view.canCompose && !sending,
+                    sendable = attachments.attached.isNotEmpty() || attachments.preparing > 0,
+                    ready = missing.isEmpty() && attachments.preparing == 0,
+                    showPreview = !compact
+                ).takeIf { ask == null },
+                facts = facts
+            )
+            // The field takes the focus once it can, as when the chat links again.
+            if (chat.focusDraft && view.canCompose) {
+                LaunchedEffect(Unit) {
+                    field.requestFocus()
+                    keyboard?.show()
+                    chat.focusDraft = false
+                }
+            }
+        }
     }
 }

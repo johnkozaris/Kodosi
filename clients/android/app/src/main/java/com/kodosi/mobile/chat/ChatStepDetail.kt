@@ -41,144 +41,169 @@ internal fun shows(tool: ChatTool): Boolean = tool.detailPictures.isNotEmpty() |
 
 @Composable
 internal fun StepDetail(id: String, tool: ChatTool, modifier: Modifier = Modifier) {
-    val colors = KodosiTheme.colors
     val writing = if (tool.liveText != null) LocalChatWritings.current(id) else null
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         when (val detail = tool.detail) {
-            is ChatToolDetail.Command -> {
-                val output = when {
-                    writing == null -> detail.output
-                    colors.paper -> stepped(writing).text
-                    else -> writing.text
-                }
-                if (detail.command != tool.target || output.isNotEmpty()) Printed(detail.command, output)
-                if (detail.background) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        AppIcon(AppSymbol.SYNC, Modifier.size(10.dp), tint = colors.inkFaint)
-                        Spacer(Modifier.width(5.dp))
-                        Text(
-                            stringResource(R.string.chat_in_background),
-                            style = KodosiType.caption,
-                            color = colors.inkFaint
-                        )
-                    }
-                }
-            }
+            is ChatToolDetail.Command -> CommandDetail(detail, tool.target, writing)
 
-            is ChatToolDetail.Change -> {
-                detail.files.forEach { file ->
-                    Row(
-                        Modifier.semantics(mergeDescendants = true) { contentDescription = file.path },
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        OneLine(
-                            lastName(file.path),
-                            ChatType.monoCaption,
-                            colors.inkMuted,
-                            Modifier.weight(1f, fill = false),
-                            cut = TextOverflow.MiddleEllipsis
-                        )
-                        LineCounts(file.added, file.removed)
-                    }
-                    ChangeLines(file.lines)
-                }
-            }
+            is ChatToolDetail.Change -> ChangeDetail(detail)
 
             is ChatToolDetail.Output -> Printed("", detail.text)
 
-            is ChatToolDetail.Mcp -> {
-                val name = listOf(detail.server, detail.tool).filter(String::isNotBlank).joinToString(" / ")
-                val ms = detail.ms?.let {
-                    if (it < 1_000L) stringResource(R.string.chat_milliseconds, it) else ChatWords.duration(it)
-                }
-                Text(listOfNotNull(name, ms).joinToString("  "), style = ChatType.monoCaption, color = colors.ink)
-                for ((label, value, danger) in listOf(
-                    Triple(R.string.chat_input, detail.input, false),
-                    Triple(R.string.chat_output, detail.output, false),
-                    Triple(R.string.chat_error, detail.error, true)
-                )) {
-                    if (value.isNotEmpty()) {
-                        Text(
-                            stringResource(label),
-                            style = KodosiType.caption,
-                            color = if (danger) colors.danger else colors.inkMuted
-                        )
-                        if (danger) {
-                            SelectionContainer {
-                                Text(value, style = KodosiType.footnote, color = colors.danger)
-                            }
-                        } else {
-                            Printed(value, "")
-                        }
-                    }
-                }
-            }
+            is ChatToolDetail.Mcp -> McpDetail(detail)
 
-            is ChatToolDetail.Question -> SelectionContainer {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    detail.questions.forEachIndexed { index, question ->
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(question.question, style = KodosiType.footnote, color = colors.inkMuted)
-                            detail.answers.getOrNull(index)?.let {
-                                Text(
-                                    it,
-                                    style = KodosiType.footnote.copy(fontWeight = FontWeight.SemiBold),
-                                    color = colors.ink
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+            is ChatToolDetail.Question -> QuestionDetail(detail)
 
             is ChatToolDetail.Plan -> SelectionContainer {
                 ChatProse(detail.text, live = writing != null, writing = writing)
             }
 
-            is ChatToolDetail.Agent -> {
-                if (detail.steps > 0 || detail.children.isEmpty()) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (detail.name.isNotEmpty()) {
-                            Text(detail.name, style = ChatType.monoCaption, color = colors.ink)
-                        }
-                        Text(
-                            pluralStringResource(R.plurals.chat_steps, detail.steps, detail.steps),
-                            style = ChatType.monoCaption,
-                            color = colors.inkFaint
-                        )
-                    }
-                }
-                detail.doing?.let { HelperStep(it) }
-                if (detail.said.isNotEmpty()) HelperWords(detail.said)
-                for (child in detail.children) {
-                    val state = when (child.state) {
-                        ChatToolState.PREPARING -> R.string.chat_preparing
-                        ChatToolState.ASKING -> R.string.sign_question
-                        ChatToolState.RUNNING -> R.string.running
-                        ChatToolState.DONE -> R.string.sign_done
-                        ChatToolState.FAILED -> R.string.sign_failed
-                        ChatToolState.DENIED -> R.string.chat_denied
-                        ChatToolState.STOPPED -> R.string.chat_stopped_step
-                    }
-                    Column {
-                        Text(
-                            listOf(child.name.ifBlank { child.id }, child.model, stringResource(state))
-                                .filter(String::isNotBlank).joinToString("  "),
-                            style = KodosiType.footnote,
-                            color = colors.ink
-                        )
-                        if (child.text.isNotBlank()) {
-                            SelectionContainer {
-                                Text(child.text, style = KodosiType.caption, color = colors.inkMuted)
-                            }
-                        }
-                    }
-                }
-            }
+            is ChatToolDetail.Agent -> AgentDetail(detail)
 
             null -> Unit
         }
         if (tool.detailPictures.isNotEmpty()) StepPictures(tool.detailPictures)
+    }
+}
+
+@Composable
+private fun CommandDetail(detail: ChatToolDetail.Command, target: String, writing: ChatWriting?) {
+    val colors = KodosiTheme.colors
+    val output = when {
+        writing == null -> detail.output
+        colors.paper -> stepped(writing).text
+        else -> writing.text
+    }
+    if (detail.command != target || output.isNotEmpty()) Printed(detail.command, output)
+    if (detail.background) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            AppIcon(AppSymbol.SYNC, Modifier.size(10.dp), tint = colors.inkFaint)
+            Spacer(Modifier.width(5.dp))
+            Text(
+                stringResource(R.string.chat_in_background),
+                style = KodosiType.caption,
+                color = colors.inkFaint
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChangeDetail(detail: ChatToolDetail.Change) {
+    val colors = KodosiTheme.colors
+    detail.files.forEach { file ->
+        Row(
+            Modifier.semantics(mergeDescendants = true) { contentDescription = file.path },
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            OneLine(
+                lastName(file.path),
+                ChatType.monoCaption,
+                colors.inkMuted,
+                Modifier.weight(1f, fill = false),
+                cut = TextOverflow.MiddleEllipsis
+            )
+            LineCounts(file.added, file.removed)
+        }
+        ChangeLines(file.lines)
+    }
+}
+
+@Composable
+private fun McpDetail(detail: ChatToolDetail.Mcp) {
+    val colors = KodosiTheme.colors
+    val name = listOf(detail.server, detail.tool).filter(String::isNotBlank).joinToString(" / ")
+    val ms = detail.ms?.let {
+        if (it < 1_000L) stringResource(R.string.chat_milliseconds, it) else ChatWords.duration(it)
+    }
+    Text(listOfNotNull(name, ms).joinToString("  "), style = ChatType.monoCaption, color = colors.ink)
+    for ((label, value, danger) in listOf(
+        Triple(R.string.chat_input, detail.input, false),
+        Triple(R.string.chat_output, detail.output, false),
+        Triple(R.string.chat_error, detail.error, true)
+    )) {
+        if (value.isNotEmpty()) {
+            Text(
+                stringResource(label),
+                style = KodosiType.caption,
+                color = if (danger) colors.danger else colors.inkMuted
+            )
+            if (danger) {
+                SelectionContainer {
+                    Text(value, style = KodosiType.footnote, color = colors.danger)
+                }
+            } else {
+                Printed(value, "")
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuestionDetail(detail: ChatToolDetail.Question) {
+    val colors = KodosiTheme.colors
+    SelectionContainer {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            detail.questions.forEachIndexed { index, question ->
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(question.question, style = KodosiType.footnote, color = colors.inkMuted)
+                    detail.answers.getOrNull(index)?.let {
+                        Text(
+                            it,
+                            style = KodosiType.footnote.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.ink
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AgentDetail(detail: ChatToolDetail.Agent) {
+    val colors = KodosiTheme.colors
+    if (detail.steps > 0 || detail.children.isEmpty()) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (detail.name.isNotEmpty()) {
+                Text(detail.name, style = ChatType.monoCaption, color = colors.ink)
+            }
+            Text(
+                pluralStringResource(R.plurals.chat_steps, detail.steps, detail.steps),
+                style = ChatType.monoCaption,
+                color = colors.inkFaint
+            )
+        }
+    }
+    detail.doing?.let { HelperStep(it) }
+    if (detail.said.isNotEmpty()) HelperWords(detail.said)
+    detail.children.forEach { HelperDetail(it) }
+}
+
+@Composable
+private fun HelperDetail(child: ChatChild) {
+    val colors = KodosiTheme.colors
+    val state = when (child.state) {
+        ChatToolState.PREPARING -> R.string.chat_preparing
+        ChatToolState.ASKING -> R.string.sign_question
+        ChatToolState.RUNNING -> R.string.running
+        ChatToolState.DONE -> R.string.sign_done
+        ChatToolState.FAILED -> R.string.sign_failed
+        ChatToolState.DENIED -> R.string.chat_denied
+        ChatToolState.STOPPED -> R.string.chat_stopped_step
+    }
+    Column {
+        Text(
+            listOf(child.name.ifBlank { child.id }, child.model, stringResource(state))
+                .filter(String::isNotBlank).joinToString("  "),
+            style = KodosiType.footnote,
+            color = colors.ink
+        )
+        if (child.text.isNotBlank()) {
+            SelectionContainer {
+                Text(child.text, style = KodosiType.caption, color = colors.inkMuted)
+            }
+        }
     }
 }
 

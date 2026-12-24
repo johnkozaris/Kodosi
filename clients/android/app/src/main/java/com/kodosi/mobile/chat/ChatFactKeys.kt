@@ -69,13 +69,8 @@ import com.kodosi.mobile.ui.rememberTouch
 import com.kodosi.mobile.ui.snappy
 import kotlinx.coroutines.delay
 
-internal class FactsMenus(
-    val model: Boolean,
-    val setModel: (Boolean) -> Unit,
-    val usage: Boolean,
-    val setUsage: (Boolean) -> Unit,
-    val agent: @Composable () -> Unit
-)
+/** Which menu of the keys is open. [show] opens another one, and closes it with null. */
+internal class FactsMenus(val open: ChatControl?, val show: (ChatControl?) -> Unit, val agent: @Composable () -> Unit)
 
 @Composable
 internal fun ChatFactKeys(
@@ -119,8 +114,8 @@ private fun FactsLine(
                 mode,
                 form,
                 changesAgent,
-                menus?.model == true,
-                menus?.setModel ?: {},
+                menus?.open == ChatControl.MODEL,
+                { menus?.show(if (it) ChatControl.MODEL else null) },
                 menus?.agent,
                 if (form == FactsForm.LEAST) Modifier.weight(1f, fill = false) else Modifier
             )
@@ -130,7 +125,13 @@ private fun FactsLine(
             }
         }
         if (facts.hasUsage) {
-            ChatUsageKey(facts, form, menus?.usage == true, menus?.setUsage ?: {}, menus != null)
+            ChatUsageKey(
+                facts,
+                form,
+                menus?.open == ChatControl.USAGE,
+                { menus?.show(if (it) ChatControl.USAGE else null) },
+                menus != null
+            )
         }
         if (openSettings != null) {
             val words = stringResource(R.string.settings)

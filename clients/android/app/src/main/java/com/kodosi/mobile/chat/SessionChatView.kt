@@ -56,16 +56,7 @@ fun SessionChatView(
     modifier: Modifier = Modifier
 ) {
     val account by model.account.state.collectAsStateWithLifecycle()
-    val chat = key(account.userId, session.id, session.ownerUserId, session.hostDeviceId) {
-        val current = model.chats.chat(session.id)
-        rememberSaveable(
-            current,
-            saver = Saver<SessionChat, String>(
-                save = { it.savedMessage()?.let { message -> RuntimeJson.encodeToString(message) } },
-                restore = { current.apply { restore(RuntimeJson.decodeFromString<ChatDraft.Saved>(it)) } }
-            )
-        ) { current.apply { restore(null) } }
-    }
+    val chat = rememberSessionChat(model, account.userId, session)
     val view by chat.view.collectAsStateWithLifecycle()
     val catalog by model.sessions.state.collectAsStateWithLifecycle()
     val opening by rememberUpdatedState(openSession)
@@ -103,15 +94,7 @@ fun SessionChatView(
         seen = ask
     }
     val agentModels = rememberAgentModels(model, session, load = session.agent.isAgent)
-    val links = LocalLinkOpener.current
-    val canvas by rememberUpdatedState(session.canvas)
-    val showing by rememberUpdatedState(openCanvas)
-    val opener = remember(links, session.hostName) {
-        LinkOpener { address, _ ->
-            val shown = canvas?.shownAt(address)
-            if (shown != null) showing(shown) else links.open(address, session.hostName)
-        }
-    }
+    val opener = rememberChatLinks(session, openCanvas)
     val shownFiles = remember(session.canvas?.items) {
         session.canvas?.items.orEmpty().filter { it.available }.map { it.key }
     }
@@ -201,6 +184,34 @@ fun SessionChatView(
     viewing?.let { start ->
         val viewed = remember(view.items, view.queued) { viewedPictures(view.items, view.queued) }
         key(start) { PictureViewer(chat, viewed, start) { viewing = null } }
+    }
+}
+
+/** The chat of a session, with the message that the person wrote before the page went away. */
+@Composable
+private fun rememberSessionChat(model: AppModel, user: String?, session: RuntimeSession): SessionChat =
+    key(user, session.id, session.ownerUserId, session.hostDeviceId) {
+        val current = model.chats.chat(session.id)
+        rememberSaveable(
+            current,
+            saver = Saver<SessionChat, String>(
+                save = { it.savedMessage()?.let { message -> RuntimeJson.encodeToString(message) } },
+                restore = { current.apply { restore(RuntimeJson.decodeFromString<ChatDraft.Saved>(it)) } }
+            )
+        ) { current.apply { restore(null) } }
+    }
+
+/** A link of the chat shows on the canvas when it is there, and otherwise opens for the session's computer. */
+@Composable
+private fun rememberChatLinks(session: RuntimeSession, openCanvas: (String) -> Unit): LinkOpener {
+    val links = LocalLinkOpener.current
+    val canvas by rememberUpdatedState(session.canvas)
+    val showing by rememberUpdatedState(openCanvas)
+    return remember(links, session.hostName) {
+        LinkOpener { address, _ ->
+            val shown = canvas?.shownAt(address)
+            if (shown != null) showing(shown) else links.open(address, session.hostName)
+        }
     }
 }
 

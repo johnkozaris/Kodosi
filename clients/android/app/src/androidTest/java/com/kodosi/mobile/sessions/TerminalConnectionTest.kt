@@ -8,6 +8,7 @@ import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.Ffi
 import com.kodosi.mobile.runtime.RuntimeEvent
 import com.kodosi.mobile.runtime.RuntimeJson
+import com.kodosi.mobile.runtime.ScreenReport
 import com.kodosi.mobile.runtime.TerminalLink
 import com.kodosi.mobile.runtime.TerminalRuntime
 import com.kodosi.mobile.runtime.Words
@@ -251,11 +252,11 @@ class TerminalConnectionTest {
     }
 
     @Test
-    fun aStallOnTheSameSubscriptionInvalidatesPendingKeysAndReturn() = runBlocking {
+    fun aLongLossOnTheSameSubscriptionInvalidatesPendingKeysAndReturn() = runBlocking {
         Fixture().use { fixture ->
             val link = withTimeout(5_000) { fixture.runtime.connections.receive() }
             fixture.connection.type("first".encodeToByteArray(), "first")
-            fixture.list(stalled = true)
+            fixture.list(lost = true)
             fixture.connection.refresh()
             fixture.list()
             fixture.connection.refresh()
@@ -342,7 +343,7 @@ class TerminalConnectionTest {
                 Ffi.OK
             }
         }
-        val store = SessionStore(commands)
+        val store = SessionStore(commands, ScreenReport(commands))
 
         init {
             list()
@@ -352,16 +353,17 @@ class TerminalConnectionTest {
             incarnation: String = "fixture-process",
             owner: String = "fixture-owner",
             host: String = "fixture-host",
-            stalled: Boolean = false
+            lost: Boolean = false
         ) {
             store.receive(
                 RuntimeEvent.parse(
                     """
                     {"type":"sessions.snapshot","accountUserId":null,"accountEpoch":0,"complete":true,"computers":[],"sessions":[{
                     "id":"fixture","incarnationId":"$incarnation","kind":"remote","name":"Fixture",
-                    "ownerUserId":"$owner","isOwner":true,"status":"running","connectionState":"connected",
-                    "working":false,"attention":false,"hidden":false,"sharedWith":[],"stalled":$stalled,
-                    "prompt":false,"repository":false,"hostDeviceId":"$host","hostName":"Fixture"}]}
+                    "ownerUserId":"$owner","isOwner":true,"status":"${if (lost) "reconnecting" else "running"}",
+                    "connectionState":"connected","working":false,"attention":false,"hidden":false,"sharedWith":[],
+                    "hostDeviceId":"$host","hostName":"Fixture",
+                    "isConnected":true,"canOpen":true,"canControl":${!lost}}]}
                     """.trimIndent().encodeToByteArray()
                 )
             )
