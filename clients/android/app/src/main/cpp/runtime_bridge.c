@@ -405,6 +405,14 @@ NATIVE(jint, sendCommand, jlong handle, jbyteArray json) {
     return result;
 }
 
+NATIVE(jboolean, isInvite, jbyteArray text) {
+    span_t words;
+    if (!hold(env, text, &words)) return JNI_FALSE;
+    bool invite = kodosi_is_invite(words.bytes, words.length);
+    release(env, text, words);
+    return invite ? JNI_TRUE : JNI_FALSE;
+}
+
 NATIVE(jint, log, jint level, jbyteArray line) {
     span_t words;
     if (!hold(env, line, &words)) return KODOSI_FFI_DESER_FAILED;

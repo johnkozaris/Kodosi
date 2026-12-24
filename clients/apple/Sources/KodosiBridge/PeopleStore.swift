@@ -1,4 +1,5 @@
 import Foundation
+import KodosiKit
 import Observation
 
 @MainActor
@@ -97,21 +98,10 @@ public final class PeopleStore {
         return text
     }
 
-    public nonisolated static func handle(in text: String) -> String? {
-        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let parts = text.split(separator: ":", omittingEmptySubsequences: false)
-        let handle = parts.count == 3 && parts[0] == "kodosi" ? String(parts[1]) : text.hasPrefix("@") ? String(text.dropFirst()) : text
-        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "._-"))
-        guard !handle.isEmpty, handle.count <= 64, handle.unicodeScalars.allSatisfy(allowed.contains) else { return nil }
-        return handle
-    }
-
+    /// The invite of a friend in a text that a camera read or a link carried. The engine knows what one looks like.
     public nonisolated static func invite(in text: String) -> String? {
-        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let parts = text.split(separator: ":", omittingEmptySubsequences: false)
-        guard parts.count == 3, parts[0] == "kodosi", handle(in: text) != nil, parts[2].count == 64,
-              parts[2].allSatisfy({ $0.isASCII && $0.isHexDigit }) else { return nil }
-        return text
+        var text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.withUTF8 { kodosi_is_invite($0.baseAddress, UInt($0.count)) } ? text : nil
     }
 
     public func befriend(_ text: String) async throws {

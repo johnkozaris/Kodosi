@@ -103,6 +103,11 @@ pub fn decide(value: &str, other_computer: Option<&str>) -> LinkDecision {
     }
 }
 
+/// Whether a text, as a camera reads it or a link carries it, is the invite of a friend.
+pub fn is_invite(text: &str) -> bool {
+    crate::identity::friends::parse_invite(text).is_some()
+}
+
 pub fn on_canvas(link: &str, home: &str, files: &[&str], tabs: &[&str]) -> Option<String> {
     if let Ok(address) = Url::parse(link)
         && matches!(address.scheme(), "http" | "https")

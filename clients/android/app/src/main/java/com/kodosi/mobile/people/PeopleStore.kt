@@ -1,6 +1,7 @@
 package com.kodosi.mobile.people
 
 import com.kodosi.mobile.runtime.CommandSink
+import com.kodosi.mobile.runtime.NativeRuntime
 import com.kodosi.mobile.runtime.RuntimeEvent
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.runtime.strings
@@ -65,15 +66,7 @@ class PeopleStore(private val commands: CommandSink) {
     }
 
     companion object {
-        private val HANDLE = Regex("[\\p{L}\\p{N}._-]{1,64}")
-        private val IDENTITY = Regex("[0-9a-fA-F]{64}")
-
-        fun invite(text: String): String? {
-            val trimmed = text.trim()
-            val parts = trimmed.split(':')
-            val valid = parts.size == 3 && parts[0] == "kodosi" &&
-                HANDLE.matches(parts[1]) && IDENTITY.matches(parts[2])
-            return trimmed.takeIf { valid }
-        }
+        /** The invite of a friend in a text that a camera read or a link carried. The engine knows how one looks. */
+        fun invite(text: String): String? = text.trim().takeIf { NativeRuntime.isInvite(it.encodeToByteArray()) }
     }
 }
