@@ -131,7 +131,7 @@ void TerminalView::dragSelection(const QPointF& position, Qt::KeyboardModifiers 
         { .pointer = selectionPointer(*cell, position), .cellWidth = static_cast<std::uint32_t>(std::lround(size.width())),
             .screenHeight = static_cast<std::uint32_t>(std::lround(size.height() * m_frame->rows)),
             .rectangle = modifiers.testFlags(Qt::ControlModifier | Qt::AltModifier) }));
-    if (!m_selecting)
+    if (!m_selecting && m_terminal == terminal)
         show(terminal->kernel->clearSelection());
 }
 

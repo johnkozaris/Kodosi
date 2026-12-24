@@ -196,7 +196,7 @@ struct ProjectHeader: View {
         .animation(theme.motion.soft, value: workspace.conversationVisible)
         .confirmationDialog("Delete \(detail.project.name)?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete project", role: .destructive) { run { try await $0.delete(projectId) } }
-        } message: { Text("Its conversation and sharing end. Sessions keep running.") }
+        } message: { Text("Kodosi deletes the chat and tasks for everyone. The sessions keep running.") }
         .confirmationDialog("Leave \(detail.project.name)?", isPresented: $confirmLeave, titleVisibility: .visible) {
             Button("Leave project", role: .destructive) { run { try await $0.leave(projectId) } }
         } message: { Text("You lose its sessions and conversation until someone invites you again.") }

@@ -47,7 +47,7 @@ struct ShareInboxTests {
         model.sessions.canvas.viewStep = { _, _ in nil }
         try give(model, "account.state", "first", 1, ["step": "ready", "done": 3, "deviceId": "phone"])
         try give(model, "devices.list", "first", 1, [
-            "devices": [["deviceId": "mac", "label": "Mac", "certIssuedAtMs": 1, "recoveryKey": false]],
+            "devices": [["deviceId": "mac", "label": "Mac", "certIssuedAtMs": 1, "recoveryKey": false, "removal": ""]],
         ])
         try give(model, "dosi.status", "first", 1, ["dosi": [
             "state": "idle", "mood": "resting", "line": "", "pending": false, "questions": 0, "news": false, "takesMessages": true,

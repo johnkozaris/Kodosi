@@ -226,7 +226,7 @@ struct ProjectScreen: View {
         if model.sessions.session(id) != nil {
             openRoute(SessionRoute(sessionId: id))
         } else {
-            model.show(String(localized: "This session is not available."))
+            model.show(String(localized: "This session is no longer available."))
         }
         return .handled
     }

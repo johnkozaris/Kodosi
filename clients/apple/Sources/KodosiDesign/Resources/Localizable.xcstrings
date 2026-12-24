@@ -474,7 +474,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Auf %@ ist ein anderer Account aktiv"
+            "value" : "Auf %@ ist ein anderes Konto aktiv"
           }
         },
         "el" : {
@@ -11985,13 +11985,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ auf der Arbeitsfläche öffnen"
+            "value" : "%@ im Canvas öffnen"
           }
         },
         "el" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Άνοιγμα του %@ στον καμβά"
+            "value" : "Άνοιγμα του %@ στο canvas"
           }
         },
         "es" : {
@@ -12003,13 +12003,13 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ouvrir %@ sur le canevas"
+            "value" : "Ouvrir %@ sur le canvas"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apri %@ nell’area di lavoro"
+            "value" : "Apri %@ nel canvas"
           }
         },
         "ja" : {

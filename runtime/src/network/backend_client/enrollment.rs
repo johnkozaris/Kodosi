@@ -10,10 +10,13 @@ use serde_json::{Value, json};
 use super::{BackendClient, device_identity, host_label, path_segment};
 use crate::{
     EventBody,
-    identity::{self, keys::DeviceKeys},
+    identity::{
+        self, device_cert::DeviceCertificate, keys::DeviceKeys, recovery::is_recovery_device,
+    },
     names,
     network::{AccountNews, Error, NetworkEvent, Result, http::Credentials},
     protocol::{DeviceEntry, DeviceLinkRequest, DeviceReset},
+    text::Text,
 };
 
 mod linking;
@@ -41,6 +44,20 @@ fn tell_apart(devices: &mut [DeviceEntry], waiting: &mut [LinkRequest]) {
     let waiting = waiting.iter_mut();
     let waiting = waiting.map(|request| (request.device_id.as_str(), &mut request.device_label));
     names::tell_apart(devices.chain(waiting));
+}
+
+/// What goes with a device. A lost one can hold the recovery key too, when there is one.
+fn removal(recovery_key: bool, recoverable: bool) -> Text {
+    match (recovery_key, recoverable) {
+        (true, _) => text!("The recovery key stops working. You can make a new one."),
+        (false, true) => text!(
+            "It loses access until you approve it again. Kodosi does not undo what it already did. \
+             If it was lost or stolen, also make a new recovery key."
+        ),
+        (false, false) => text!(
+            "It loses access until you approve it again. Kodosi does not undo what it already did."
+        ),
+    }
 }
 
 impl BackendClient {
@@ -116,11 +133,14 @@ impl BackendClient {
     async fn trusted_devices(&self, credentials: &Credentials) -> Result<Vec<DeviceEntry>> {
         let own = self.fetch_identity(credentials, &credentials.user_id);
         let certificates = own.await?.devices;
-        let entry = |certificate: &identity::device_cert::DeviceCertificate| DeviceEntry {
+        let is_key = |certificate: &DeviceCertificate| is_recovery_device(&certificate.device_id);
+        let recoverable = certificates.values().any(is_key);
+        let entry = |certificate: &DeviceCertificate| DeviceEntry {
             device_id: certificate.device_id.clone(),
             label: certificate.device_label.clone(),
             cert_issued_at_ms: certificate.issued_at_ms.cast_signed(),
-            recovery_key: identity::recovery::is_recovery_device(&certificate.device_id),
+            recovery_key: is_key(certificate),
+            removal: removal(is_key(certificate), recoverable),
         };
         Ok(certificates.values().map(entry).collect())
     }

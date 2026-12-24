@@ -637,7 +637,7 @@
     </message>
     <message>
         <source>Can&apos;t show the page</source>
-        <translation>无法显示此页面</translation>
+        <translation>无法显示页面</translation>
     </message>
     <message>
         <source>Search or enter an address</source>
@@ -1364,7 +1364,7 @@
     </message>
     <message>
         <source>Open %1 on canvas</source>
-        <translation>在画布上打开 %1</translation>
+        <translation>在画布上打开%1</translation>
     </message>
     <message numerus="yes">
         <source>%n references</source>
@@ -1569,8 +1569,8 @@
         <translation>已复制</translation>
     </message>
     <message>
-        <source>Too much text to paste. Try a smaller selection.</source>
-        <translation>要粘贴的文字过多。请减少选中的文字。</translation>
+        <source>That paste is too large, so Kodosi did not send it.</source>
+        <translation>粘贴的内容太大，Kodosi 没有发送。</translation>
     </message>
 </context>
 <context>
@@ -1759,8 +1759,8 @@
         <translation>在这台电脑上重新开始？</translation>
     </message>
     <message>
-        <source>Your other devices lose access until you approve them again from this computer. Friends must trust you again, and you make your projects again. When your account has devices, this computer waits a day. If you have another device or a recovery key, cancel and use it: you keep your friends and projects.</source>
-        <translation>在你从这台电脑重新批准之前，你的其他设备将无法访问。好友需要重新信任你，你也需要重新创建项目。如果你的账号有设备，这台电脑需要等待一天。如果你有另一台设备或恢复密钥，请取消并使用它：这样可以保留你的好友和项目。</translation>
+        <source>Your other devices lose access until you approve them again from this computer. Friends confirm your identity again, and you make your projects again. When your account has devices, this computer waits a day. If you have another device or a recovery key, cancel and use it: you keep your friends and projects.</source>
+        <translation>在你从这台电脑重新批准之前，你的其他设备将无法访问。好友需要重新确认你的身份，你也需要重新创建项目。如果你的账号有设备，这台电脑需要等待一天。如果你有另一台设备或恢复密钥，请取消并使用它：这样可以保留你的好友和项目。</translation>
     </message>
 </context>
 <context>
@@ -1940,18 +1940,6 @@
     <message>
         <source>Remove</source>
         <translation>移除</translation>
-    </message>
-    <message>
-        <source>The recovery key stops working. You can make a new one.</source>
-        <translation>恢复密钥将失效。你可以生成新的密钥。</translation>
-    </message>
-    <message>
-        <source>It loses access until you approve it again. Kodosi does not undo what it already did. If it was lost or stolen, also make a new recovery key.</source>
-        <translation>在你重新批准之前，它将无法访问。Kodosi 不会撤销它已做的事。如果设备丢失或被盗，也请生成新的恢复密钥。</translation>
-    </message>
-    <message>
-        <source>It loses access until you approve it again. Kodosi does not undo what it already did.</source>
-        <translation>在你重新批准之前，它将无法访问。Kodosi 不会撤销它已做的事。</translation>
     </message>
 </context>
 <context>
@@ -3567,8 +3555,8 @@
         <translation>Kodosi 会为所有人删除聊天和任务。会话将继续运行。</translation>
     </message>
     <message>
-        <source>You lose its sessions, chat and tasks.</source>
-        <translation>你将失去其中的会话、聊天和任务。</translation>
+        <source>You lose its sessions and conversation until someone invites you again.</source>
+        <translation>在有人再次邀请你之前，你将无法使用其中的会话和对话。</translation>
     </message>
     <message>
         <source>Delete</source>
@@ -3663,6 +3651,14 @@
     <message>
         <source>Add friends</source>
         <translation>添加好友</translation>
+    </message>
+    <message>
+        <source>Remove %1?</source>
+        <translation>移除 %1？</translation>
+    </message>
+    <message>
+        <source>They lose its sessions and conversation until you invite them again.</source>
+        <translation>在你再次邀请之前，对方将无法使用其中的会话和对话。</translation>
     </message>
 </context>
 <context>
@@ -4181,12 +4177,12 @@
         <translation>离开 %1？</translation>
     </message>
     <message>
-        <source>Leave</source>
-        <translation>离开</translation>
+        <source>You lose access until the owner shares it again. The session keeps running.</source>
+        <translation>在所有者再次共享前，你将无法访问。会话将继续运行。</translation>
     </message>
     <message>
-        <source>The session keeps running. The owner can share it with you again.</source>
-        <translation>会话将继续运行。所有者可以再次与你共享。</translation>
+        <source>Leave</source>
+        <translation>离开</translation>
     </message>
 </context>
 <context>
@@ -4251,20 +4247,8 @@
         <translation>离线</translation>
     </message>
     <message>
-        <source>This session is not available now.</source>
-        <translation>此会话当前不可用。</translation>
-    </message>
-    <message>
         <source>%1 session</source>
         <translation>%1 会话</translation>
-    </message>
-    <message>
-        <source>Session action failed</source>
-        <translation>会话操作失败</translation>
-    </message>
-    <message>
-        <source>The session closed.</source>
-        <translation>会话已关闭。</translation>
     </message>
     <message>
         <source>Connecting</source>
@@ -4277,10 +4261,6 @@
     <message>
         <source>Try again</source>
         <translation>重试</translation>
-    </message>
-    <message>
-        <source>The session could not connect again.</source>
-        <translation>会话无法重新连接。</translation>
     </message>
     <message>
         <source>Copy</source>
@@ -5218,15 +5198,15 @@
     </message>
     <message>
         <source>%1 is on another account</source>
-        <translation>%1 正在使用其他账户</translation>
+        <translation>%1 正在使用另一个账户</translation>
     </message>
     <message>
         <source>%1 is asleep</source>
-        <translation>%1 已进入睡眠</translation>
+        <translation>%1 正在睡眠</translation>
     </message>
     <message>
         <source>Allow screen recording on %1</source>
-        <translation>请在 %1 上允许录屏</translation>
+        <translation>在 %1 上允许录屏</translation>
     </message>
     <message>
         <source>Try again</source>
@@ -5344,70 +5324,6 @@
 </context>
 <context>
     <name>kodosi::AgentLauncherModel</name>
-    <message>
-        <source>month</source>
-        <translation>月</translation>
-    </message>
-    <message>
-        <source>day</source>
-        <translation>天</translation>
-    </message>
-    <message>
-        <source>week</source>
-        <translation>周</translation>
-    </message>
-    <message>
-        <source>%1d</source>
-        <translation>%1天</translation>
-    </message>
-    <message>
-        <source>%1h</source>
-        <translation>%1小时</translation>
-    </message>
-    <message>
-        <source>This month</source>
-        <translation>本月</translation>
-    </message>
-    <message>
-        <source>This week</source>
-        <translation>本周</translation>
-    </message>
-    <message numerus="yes">
-        <source>Last %n days</source>
-        <translation>
-            <numerusform>过去 %n 天</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <source>Last %n hours</source>
-        <translation>
-            <numerusform>过去 %n 小时</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>%1, this month</source>
-        <translation>%1，本月</translation>
-    </message>
-    <message>
-        <source>%1, this week</source>
-        <translation>%1，本周</translation>
-    </message>
-    <message numerus="yes">
-        <source>%1, last %n days</source>
-        <translation>
-            <numerusform>%1，过去 %n 天</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <source>%1, last %n hours</source>
-        <translation>
-            <numerusform>%1，过去 %n 小时</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>%1: %2% used</source>
-        <translation>%1：已用 %2%</translation>
-    </message>
     <message>
         <source>%1d %2h</source>
         <translation>%1天%2小时</translation>
@@ -5569,29 +5485,6 @@
     </message>
 </context>
 <context>
-    <name>kodosi::CommandSink</name>
-    <message>
-        <source>Command</source>
-        <translation>命令</translation>
-    </message>
-    <message>
-        <source>Kodosi is not ready.</source>
-        <translation>Kodosi 尚未就绪。</translation>
-    </message>
-    <message>
-        <source>The command is too large.</source>
-        <translation>命令太大。</translation>
-    </message>
-    <message>
-        <source>Wait for the current operations to finish.</source>
-        <translation>请等待当前操作完成。</translation>
-    </message>
-    <message>
-        <source>%1 failed (%2).</source>
-        <translation>%1 失败（%2）。</translation>
-    </message>
-</context>
-<context>
     <name>kodosi::ConversationHistoryModel</name>
     <message>
         <source>The list shows the first 1,000 conversations. Choose a folder to narrow it.</source>
@@ -5724,22 +5617,6 @@
     <message>
         <source>Kodosi is still starting.</source>
         <translation>Kodosi 仍在启动。</translation>
-    </message>
-    <message>
-        <source>Terminal connection</source>
-        <translation>终端连接</translation>
-    </message>
-    <message>
-        <source>Terminal refresh</source>
-        <translation>终端刷新</translation>
-    </message>
-    <message>
-        <source>Terminal disconnect</source>
-        <translation>终端断开</translation>
-    </message>
-    <message>
-        <source>Terminal input</source>
-        <translation>终端输入</translation>
     </message>
     <message>
         <source>Kodosi could not start.</source>
@@ -5943,43 +5820,15 @@
 <context>
     <name>kodosi::TerminalSurfaceController</name>
     <message>
-        <source>The selected session is invalid.</source>
-        <translation>所选会话无效。</translation>
-    </message>
-    <message>
-        <source>This session is no longer available.</source>
-        <translation>此会话已不可用。</translation>
-    </message>
-    <message>
-        <source>This session can no longer be shown.</source>
-        <translation>此会话已无法显示。</translation>
-    </message>
-    <message>
-        <source>This session was replaced or closed.</source>
-        <translation>此会话已被替换或关闭。</translation>
-    </message>
-    <message>
-        <source>The session could not connect.</source>
-        <translation>会话无法连接。</translation>
-    </message>
-    <message>
-        <source>The terminal&apos;s screen did not arrive in time.</source>
-        <translation>终端的屏幕内容未能及时送达。</translation>
+        <source>The session closed.</source>
+        <translation>会话已关闭。</translation>
     </message>
 </context>
 <context>
     <name>kodosi::TerminalView</name>
     <message>
-        <source>Terminal updates exceeded their limit. Reconnect this view.</source>
-        <translation>终端更新已超出上限。请重新连接此视图。</translation>
-    </message>
-    <message>
-        <source>Kodosi could not focus the terminal.</source>
-        <translation>Kodosi 无法聚焦到终端。</translation>
-    </message>
-    <message>
-        <source>The terminal input queue is full, so Kodosi did not take the input.</source>
-        <translation>终端输入队列已满，Kodosi 未接收此输入。</translation>
+        <source>That paste is too large, so Kodosi did not send it.</source>
+        <translation>粘贴的内容太大，Kodosi 没有发送。</translation>
     </message>
 </context>
 <context>

@@ -9,10 +9,10 @@ use super::{Launcher, accounts::AgentHere, runner, server::Process, shell};
 use crate::{
     agents::{Agent, AgentAccount, PlanUsage, UsageLevel, UsageLimit},
     identity::now_ms,
+    text::Text,
 };
 
-/// How long what a session said of the plan is as good as asking for it.
-/// What was read of a plan is good for this long.
+/// What was read of a plan is good for this long, and so is what a session said of it.
 pub(super) const PLAN_LIFE: Duration = Duration::from_mins(1);
 const READS_AT_ONCE: usize = 3;
 const READ_TIME: Duration = Duration::from_secs(20);
@@ -20,7 +20,8 @@ const MOST_SCOPE_CHARS: usize = 32;
 pub(super) const MOST_ACCOUNT_CHARS: usize = 256;
 const NEAR: u8 = 80;
 pub(super) const SESSION_MINUTES: u32 = 5 * 60;
-pub(super) const WEEK_MINUTES: u32 = 7 * 24 * 60;
+const DAY_MINUTES: u32 = 24 * 60;
+pub(super) const WEEK_MINUTES: u32 = 7 * DAY_MINUTES;
 
 /// What a session's agent said about its plan.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -172,8 +173,10 @@ pub(super) fn said_by_sessions(agent: Agent, reported: &[PlanReading]) -> Option
 }
 
 /// One limit. Only a plan that is used up shows as full.
+/// `minutes` is how long the limit counts, a month when it has none, and `scope` what it counts, everything when it has none.
 pub(super) fn limit(
     minutes: Option<u32>,
+    scope: Option<String>,
     percent: f64,
     warned: bool,
     continues: bool,
@@ -186,9 +189,19 @@ pub(super) fn limit(
     } else {
         percent.round().clamp(0.0, 99.0) as u8
     };
+    let span = Span::of(minutes);
+    let period = span.short();
+    let whole = span.in_words(scope.as_deref());
     Some(UsageLimit {
         minutes,
-        scope: None,
+        window: match (&scope, &span) {
+            (None, _) => period.clone(),
+            (Some(scope), Span::Month) => Text::verbatim(scope.clone()),
+            (Some(scope), _) => text!("{scope} · {period}", scope = scope, period = &period),
+        },
+        spoken: text!("{limit}: {used}% used", limit = whole, used = used),
+        period,
+        scope,
         model: None,
         used,
         level: if used >= 100 && !continues {
@@ -200,6 +213,65 @@ pub(super) fn limit(
         },
         resets_at_ms: None,
     })
+}
+
+/// How long a limit counts, in the unit that a person would say.
+enum Span {
+    Month,
+    Week,
+    Days(u32),
+    Hours(u32),
+    Minutes(u32),
+}
+
+impl Span {
+    fn of(minutes: Option<u32>) -> Self {
+        match minutes {
+            None => Self::Month,
+            Some(WEEK_MINUTES) => Self::Week,
+            Some(minutes) if minutes > DAY_MINUTES && minutes % DAY_MINUTES == 0 => {
+                Self::Days(minutes / DAY_MINUTES)
+            }
+            Some(minutes) if minutes % 60 == 0 => Self::Hours(minutes / 60),
+            Some(minutes) => Self::Minutes(minutes),
+        }
+    }
+
+    fn short(&self) -> Text {
+        match *self {
+            Self::Month => text!("month"),
+            Self::Week => text!("week"),
+            Self::Hours(24) => text!("day"),
+            Self::Days(count) => text!("{count}d", count = count),
+            Self::Hours(count) => text!("{count}h", count = count),
+            Self::Minutes(count) => text!("{count}m", count = count),
+        }
+    }
+
+    fn in_words(&self, scope: Option<&str>) -> Text {
+        let Some(scope) = scope else {
+            return match *self {
+                Self::Month => text!("This month"),
+                Self::Week => text!("This week"),
+                Self::Days(count) => text!("Last {count} days", count = count),
+                Self::Hours(count) => text!("Last {count} hours", count = count),
+                Self::Minutes(count) => text!("{count} minutes", count = count),
+            };
+        };
+        match *self {
+            Self::Month => text!("{scope}, this month", scope = scope),
+            Self::Week => text!("{scope}, this week", scope = scope),
+            Self::Days(count) => {
+                text!("{scope}, last {count} days", scope = scope, count = count)
+            }
+            Self::Hours(count) => {
+                text!("{scope}, last {count} hours", scope = scope, count = count)
+            }
+            Self::Minutes(count) => {
+                text!("{scope}, {count} minutes", scope = scope, count = count)
+            }
+        }
+    }
 }
 
 pub(super) fn moment(text: &Value) -> Option<u64> {

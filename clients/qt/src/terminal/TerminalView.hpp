@@ -55,7 +55,8 @@ public:
     /// How much smaller the terminal is drawn, because another view gave it more cells than fit here.
     [[nodiscard]] qreal viewportScale() const;
 
-    [[nodiscard]] bool attach(TerminalSessionRegistry& registry, TerminalChannel& runtime, const TerminalSubscription& subscription,
+    /// Shows a terminal. When that cannot begin, the answer says why.
+    [[nodiscard]] CommandSink::Sent attach(TerminalSessionRegistry& registry, TerminalChannel& runtime, const TerminalSubscription& subscription,
         const QString& incarnationId, std::uint64_t surfaceGeneration = 1);
     void detach();
 
@@ -78,10 +79,11 @@ signals:
     void asksBeforeClipboardReadChanged();
     void frameChanged();
     void focused();
-    void terminalError(const QString& message);
+    /// The view let its terminal go, because it could not follow it any further.
+    void fellBehind();
     void operationError(const QString& message);
     void contextMenuRequested(qreal x, qreal y);
-    void connectionCompleted(bool connected, std::int32_t result);
+    void connectionCompleted(std::int32_t result);
     void terminalClosed(const QString& reason);
     void clipboardReadRequested();
     void linkActivated(const QString& link);
@@ -130,6 +132,7 @@ private:
         bool focused = false;
         bool returning = false;
         QString focusRequest = {};
+        bool focusRefused = false;
         std::optional<ViewGrid> grid = {};
         QString sizeRequest = {};
         std::deque<QByteArray> input = {};
@@ -189,10 +192,9 @@ private:
 
     void takeEvents();
     void present(GhosttyTerminalKernel::Frame frame);
-    /// Shows the frame that the kernel made for this view, or says that the terminal cannot go on. A click on a
-    /// frame that is gone is neither.
+    /// Shows the frame that the kernel made for this view, or lets the terminal go. A click on a frame that is gone does neither.
     bool show(const GhosttyTerminalKernel::Result& made);
-    void fail(const GhosttyTerminalKernel::Failure& failure);
+    void fallBehind(const QString& why);
     void refuse(const GhosttyTerminalKernel::Failure& failure);
     void announce(const QString& textBefore, bool readyChanged);
     void configureKernel();

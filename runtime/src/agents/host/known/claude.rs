@@ -211,10 +211,9 @@ fn row(row: &Value) -> Option<UsageLimit> {
     };
     let warned = matches!(row["severity"].as_str(), Some("warning" | "critical"));
     Some(UsageLimit {
-        scope,
         model: model.map(|name| alias(&name).unwrap_or(&name).to_owned()),
         resets_at_ms: moment(&row["resets_at"]),
-        ..limit(minutes, row["percent"].as_f64()?, warned, false)?
+        ..limit(minutes, scope, row["percent"].as_f64()?, warned, false)?
     })
 }
 
@@ -229,7 +228,13 @@ pub(crate) fn claude_limits(windows: &Value) -> Vec<UsageLimit> {
             };
             Some(UsageLimit {
                 resets_at_ms: moment(&window["resetsAt"]),
-                ..limit(Some(minutes), window["percentUsed"].as_f64()?, false, false)?
+                ..limit(
+                    Some(minutes),
+                    None,
+                    window["percentUsed"].as_f64()?,
+                    false,
+                    false,
+                )?
             })
         })
         .collect()

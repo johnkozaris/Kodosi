@@ -37,7 +37,7 @@ private struct RemovalQuestion: ViewModifier {
             Button("Remove", role: .destructive) { account.revokeDevice(device) }
                 .accessibilityIdentifier("settings.devices.confirmRemove")
         } message: { device in
-            Text(device.removalMessage(hasRecoveryKey: account.hasRecoveryKey))
+            Text(device.removal)
         }
     }
 }

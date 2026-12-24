@@ -128,7 +128,7 @@ impl Error {
                 text!("Kodosi typed the text. Wait for a person to press Enter. Don't resend it.")
             }
             Self::Stopped => text!("Kodosi has stopped."),
-            Self::NotFound => text!("This session is not available."),
+            Self::NotFound => text!("This session is no longer available."),
             Self::Stale => text!("The session or the account changed. Try again."),
             Self::Invalid(words) | Self::Other(words) => text::Text::plain(words.clone()),
             Self::Refused(text)

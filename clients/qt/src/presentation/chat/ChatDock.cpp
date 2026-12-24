@@ -75,9 +75,7 @@ QVariantMap ask(const QJsonObject& ask, ChatTranscript& thread)
 QVariantMap facts(const QJsonObject& facts)
 {
     const auto mode = text(facts, "mode");
-    QVariantList limits;
-    for (const auto& limit : facts.value(u"limits"_s).toArray())
-        limits.append(AgentLauncherModel::describedLimit(limit.toObject().toVariantMap()));
+    const auto limits = facts.value(u"limits"_s).toArray().toVariantList();
     const auto cost = facts.value(u"cost"_s).toDouble();
     QVariantMap shown { { u"agent"_s, text(facts, "agent") }, { u"model"_s, text(facts, "model") }, { u"effort"_s, text(facts, "effort") },
         { u"background"_s, facts.value(u"background"_s).toInt() }, { u"mode"_s, mode }, { u"modeLabel"_s, ChatWords::mode(mode) },

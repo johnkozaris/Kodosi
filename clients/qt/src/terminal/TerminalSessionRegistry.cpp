@@ -249,7 +249,7 @@ void TerminalSessionRegistry::receiveControl(TerminalControl control) noexcept
     if (type == "term.closed"_L1)
         event = TerminalClosed { text("reason"_L1) };
     else if (type == "term.focusApplied"_L1 || type == "term.focusRejected"_L1)
-        event = TerminalFocusOutcome { type == "term.focusApplied"_L1, text("requestId"_L1), text("reason"_L1) };
+        event = TerminalFocusOutcome { type == "term.focusApplied"_L1, text("requestId"_L1) };
     else if (type == "term.resizeApplied"_L1 || type == "term.resizeRejected"_L1)
         event = TerminalResizeOutcome { type == "term.resizeApplied"_L1, text("requestId"_L1) };
     for (const auto& entry : m_impl->exact(control.subscription)) {

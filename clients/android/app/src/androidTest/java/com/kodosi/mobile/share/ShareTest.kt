@@ -181,7 +181,7 @@ class ShareTest {
             val session = fields(
                 "id" to "fresh", "incarnationId" to "one", "kind" to "remote", "name" to "New chat",
                 "program" to "codex", "isOwner" to true, "status" to "running", "connectionState" to "offline",
-                "working" to false
+                "working" to false, "canOpen" to true
             )
             model.sessions.receive(RuntimeEvent("sessions.snapshot", "owner", 1, sessionList(session)))
             val opened = mutableListOf<String?>()
@@ -260,7 +260,8 @@ class ShareTest {
         val seen = mutableListOf<JsonObject>()
         val commands = CommandSink(Words(context::getString))
         commands.transport = { bytes ->
-            seen += RuntimeJson.parseToJsonElement(bytes.decodeToString()).jsonObject
+            val command = RuntimeJson.parseToJsonElement(bytes.decodeToString()).jsonObject
+            if (command.string("type") == "dosi.send") seen += command
             Ffi.OK
         }
         commands.setAccount("owner", 1)

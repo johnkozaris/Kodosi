@@ -498,7 +498,7 @@
   "everyCommand": {"accountEpoch":"u64","accountUserId":"string | null","computer?":"string | null"},
   "everyEvent": {"accountEpoch":"u64","accountUserId":"string | null"},
   "ffiAbiVersion": 22,
-  "protocolVersion": 172,
+  "protocolVersion": 173,
   "terminal": {"rawInputMaxBytes":1048576},
   "types": {
     "AccountDeletion": {"page?":"string | null"},
@@ -1061,7 +1061,7 @@
       }
     },
     "DesktopWindow": {"app":"string","ref":"string","title":"string"},
-    "DeviceEntry": {"certIssuedAtMs":"i64","deviceId":"string","label":"string","recoveryKey":"boolean"},
+    "DeviceEntry": {"certIssuedAtMs":"i64","deviceId":"string","label":"string","recoveryKey":"boolean","removal":"string"},
     "DeviceLinkOutcome": "'approved' | 'cancelled' | 'expired'",
     "DeviceLinkRequest": {"deviceLabel":"string","requestId":"string"},
     "DeviceReset": {"deviceLabel":"string","ready":"boolean","readyAtMs":"i64","resetId":"string"},
@@ -1470,9 +1470,12 @@
       "level": "UsageLevel",
       "minutes": "u32 | null",
       "model": "string | null",
+      "period": "string",
       "resetsAtMs": "u64 | null",
       "scope": "string | null",
-      "used": "u8"
+      "spoken": "string",
+      "used": "u8",
+      "window": "string"
     },
     "Waiting": "'blocked' | 'done' | 'error'",
     "Waits": "'offline' | 'server' | 'update' | 'keys'",

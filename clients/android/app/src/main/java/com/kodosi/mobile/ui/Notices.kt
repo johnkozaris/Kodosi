@@ -131,7 +131,7 @@ fun ErrorNote(message: String, modifier: Modifier = Modifier, action: (@Composab
 fun OfflineNote(retry: () -> Unit, modifier: Modifier = Modifier) {
     SpacedRow(8.dp, modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
         Text(
-            stringResource(R.string.account_restore_offline),
+            stringResource(R.string.offline),
             Modifier.weight(1f),
             style = KodosiType.footnote,
             color = KodosiTheme.colors.inkMuted

@@ -9,6 +9,8 @@ pub use live::{AgentLive, AgentSettings};
 
 use serde::{Deserialize, Serialize};
 
+use crate::text::Text;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum Agent {
@@ -314,6 +316,12 @@ pub struct UsageLimit {
     pub used: u8,
     pub level: UsageLevel,
     pub resets_at_ms: Option<u64>,
+    /// How long it counts, in short, such as "week".
+    pub period: Text,
+    /// The same with what it counts, such as "Opus · week".
+    pub window: Text,
+    /// All of it in words, such as "Opus, this week: 45% used".
+    pub spoken: Text,
 }
 
 #[derive(

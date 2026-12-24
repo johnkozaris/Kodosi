@@ -407,8 +407,9 @@ NATIVE(jstring, lastStartFailure) {
 }
 
 NATIVE(jstring, failureWords, jint code) {
-    char words[KODOSI_FAILURE_WORDS_BYTES];
-    return kodosi_failure_words(code, words, sizeof(words)) == 1 ? (*env)->NewStringUTF(env, words) : NULL;
+    char words[KODOSI_FAILURE_WORDS_BYTES] = "";
+    (void)kodosi_failure_words(code, words, sizeof(words));
+    return (*env)->NewStringUTF(env, words);
 }
 
 NATIVE(jint, sendCommand, jlong handle, jbyteArray json) {

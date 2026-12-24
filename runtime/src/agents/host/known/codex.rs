@@ -250,6 +250,7 @@ pub(crate) fn codex_limits(result: &Value) -> Vec<UsageLimit> {
                 resets_at_ms: resets_at.and_then(|seconds| seconds.checked_mul(1000)),
                 ..limit(
                     Some(u32::try_from(minutes).ok()?),
+                    None,
                     window["usedPercent"].as_f64()?,
                     false,
                     false,

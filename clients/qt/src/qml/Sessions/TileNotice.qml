@@ -12,7 +12,7 @@ ColumnLayout {
     required property string absence
     required property var session
     required property var power
-    required property string error
+    required property string loss
     required property Look look
     readonly property bool asleep: absence === "away" && power.away === "asleep"
 
@@ -24,13 +24,13 @@ ColumnLayout {
         font.pixelSize: KodosiTheme.fontHeadline
         font.weight: Font.DemiBold
         horizontalAlignment: Text.AlignHCenter
-        text: root.absence === "closing" ? qsTr("Closing") : root.absence === "failed" ? qsTr("This session is not available")
+        text: root.absence === "closing" ? qsTr("Closing") : root.absence === "lost" ? qsTr("This session is not available")
             : root.absence === "unreachable" ? qsTr("Offline") : root.session.trouble || ""
     }
     Footnote {
         color: root.look.inkMuted
         horizontalAlignment: Text.AlignHCenter
-        text: root.absence === "noAccess" ? root.session.message || "" : root.absence === "failed" ? root.error
+        text: root.absence === "noAccess" ? root.session.message || "" : root.absence === "lost" ? root.loss
             : root.absence === "unreachable" ? qsTr("The session opens when the connection is back.")
             : root.absence === "away" ? root.power.problem || qsTr("The session opens when its computer is back.") : ""
         visible: text.length > 0

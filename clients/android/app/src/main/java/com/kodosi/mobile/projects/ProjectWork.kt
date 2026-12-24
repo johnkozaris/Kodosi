@@ -293,9 +293,9 @@ fun ProjectInfo(model: AppModel, projectId: String, left: () -> Unit) {
     }
     if (confirming) {
         ConfirmDialog(
-            stringResource(if (owner) R.string.delete_project else R.string.leave_project),
+            stringResource(if (owner) R.string.delete_title else R.string.leave_title, project?.name.orEmpty()),
             stringResource(if (owner) R.string.delete_project_message else R.string.leave_project_message),
-            stringResource(if (owner) R.string.delete else R.string.leave_project),
+            stringResource(if (owner) R.string.delete_project else R.string.leave_project),
             { confirming = false },
             destructive = true
         ) {
@@ -316,8 +316,8 @@ fun ProjectInfo(model: AppModel, projectId: String, left: () -> Unit) {
     }
     removing?.let { member ->
         ConfirmDialog(
-            stringResource(R.string.remove),
-            member.name,
+            stringResource(R.string.remove_title, member.name),
+            stringResource(R.string.remove_member_message),
             stringResource(R.string.remove),
             { removing = null },
             destructive = true

@@ -132,7 +132,7 @@ class RuntimeBridge : public TerminalChannel, public VideoWatcher {
     Q_OBJECT
 public:
     using Started = std::expected<void, StartFailure>;
-    static constexpr std::uint32_t protocolVersion = 172;
+    static constexpr std::uint32_t protocolVersion = 173;
 
     explicit RuntimeBridge(QObject* parent = nullptr);
     RuntimeBridge(TerminalEventSink& terminalSink, QObject* parent = nullptr);
@@ -199,7 +199,7 @@ private:
     std::mutex m_videosMutex;
     QHash<QByteArray, std::shared_ptr<VideoSink>> m_videos;
     [[nodiscard]] Sent subscriptionCommand(const TerminalSubscription& subscription,
-        std::int32_t (*command)(void*, const char*, const char*, std::uint64_t), QString operation) const;
+        std::int32_t (*command)(void*, const char*, const char*, std::uint64_t)) const;
     void queueEvent(const std::uint8_t* json, std::uintptr_t length);
     [[nodiscard]] bool dequeue(std::uint64_t generation, const QueuedEvent& event);
     void forgetQueue();

@@ -470,7 +470,7 @@
     </message>
     <message>
         <source>Check for updates</source>
-        <translation>Rechercher les mises à jour</translation>
+        <translation>Rechercher des mises à jour</translation>
     </message>
     <message>
         <source>Download</source>
@@ -1371,7 +1371,7 @@
     </message>
     <message>
         <source>Open %1 on canvas</source>
-        <translation>Ouvrir %1 sur le canevas</translation>
+        <translation>Ouvrir %1 sur le canvas</translation>
     </message>
     <message numerus="yes">
         <source>%n references</source>
@@ -1507,7 +1507,7 @@
     </message>
     <message>
         <source>%1h</source>
-        <translation>%1h</translation>
+        <translation>%1 h</translation>
     </message>
     <message>
         <source>%1m</source>
@@ -1582,8 +1582,8 @@
         <translation>Copié</translation>
     </message>
     <message>
-        <source>Too much text to paste. Try a smaller selection.</source>
-        <translation>Le texte à coller est trop long. Sélectionnez moins de texte.</translation>
+        <source>That paste is too large, so Kodosi did not send it.</source>
+        <translation>Le contenu collé est trop volumineux, Kodosi ne l&apos;a donc pas envoyé.</translation>
     </message>
 </context>
 <context>
@@ -1772,8 +1772,8 @@
         <translation>Repartir de zéro sur cet ordinateur&#xa0;?</translation>
     </message>
     <message>
-        <source>Your other devices lose access until you approve them again from this computer. Friends must trust you again, and you make your projects again. When your account has devices, this computer waits a day. If you have another device or a recovery key, cancel and use it: you keep your friends and projects.</source>
-        <translation>Vos autres appareils perdent l&apos;accès jusqu&apos;à ce que vous les approuviez à nouveau depuis cet ordinateur. Vos amis doivent vous refaire confiance, et vous recréez vos projets. Si votre compte a des appareils, cet ordinateur attend un jour. Si vous avez un autre appareil ou une clé de récupération, annulez et utilisez-le&#xa0;: vous gardez vos amis et vos projets.</translation>
+        <source>Your other devices lose access until you approve them again from this computer. Friends confirm your identity again, and you make your projects again. When your account has devices, this computer waits a day. If you have another device or a recovery key, cancel and use it: you keep your friends and projects.</source>
+        <translation>Vos autres appareils perdent l&apos;accès jusqu&apos;à ce que vous les approuviez à nouveau depuis cet ordinateur. Vos amis confirment à nouveau votre identité, et vous recréez vos projets. Si votre compte a des appareils, cet ordinateur attend un jour. Si vous avez un autre appareil ou une clé de récupération, annulez et utilisez-le : vous gardez vos amis et vos projets.</translation>
     </message>
 </context>
 <context>
@@ -1953,18 +1953,6 @@
     <message>
         <source>Remove</source>
         <translation>Retirer</translation>
-    </message>
-    <message>
-        <source>The recovery key stops working. You can make a new one.</source>
-        <translation>La clé de récupération cesse de fonctionner. Vous pouvez en créer une nouvelle.</translation>
-    </message>
-    <message>
-        <source>It loses access until you approve it again. Kodosi does not undo what it already did. If it was lost or stolen, also make a new recovery key.</source>
-        <translation>Il perd l’accès jusqu’à ce que vous l’approuviez à nouveau. Kodosi n’annule pas ce qu’il a déjà fait. S’il a été perdu ou volé, créez aussi une nouvelle clé de récupération.</translation>
-    </message>
-    <message>
-        <source>It loses access until you approve it again. Kodosi does not undo what it already did.</source>
-        <translation>Il perd l’accès jusqu’à ce que vous l’approuviez à nouveau. Kodosi n’annule pas ce qu’il a déjà fait.</translation>
     </message>
 </context>
 <context>
@@ -2243,7 +2231,7 @@
     </message>
     <message>
         <source>What needs me?</source>
-        <translation>Qu&apos;est-ce qui a besoin de moi&#xa0;?</translation>
+        <translation>Qu&apos;est-ce qui m&apos;attend&#xa0;?</translation>
     </message>
     <message>
         <source>Sum up my projects</source>
@@ -3587,8 +3575,8 @@
         <translation>Kodosi supprime le chat et les tâches pour tout le monde. Les sessions continuent de fonctionner.</translation>
     </message>
     <message>
-        <source>You lose its sessions, chat and tasks.</source>
-        <translation>Vous perdez ses sessions, son chat et ses tâches.</translation>
+        <source>You lose its sessions and conversation until someone invites you again.</source>
+        <translation>Vous perdez ses sessions et sa conversation jusqu&apos;à ce que quelqu&apos;un vous invite à nouveau.</translation>
     </message>
     <message>
         <source>Delete</source>
@@ -3683,6 +3671,14 @@
     <message>
         <source>Add friends</source>
         <translation>Ajouter des amis</translation>
+    </message>
+    <message>
+        <source>Remove %1?</source>
+        <translation>Retirer %1&#xa0;?</translation>
+    </message>
+    <message>
+        <source>They lose its sessions and conversation until you invite them again.</source>
+        <translation>Ils perdent ses sessions et sa conversation jusqu&apos;à ce que vous les invitiez à nouveau.</translation>
     </message>
 </context>
 <context>
@@ -4203,12 +4199,12 @@
         <translation>Quitter %1&#xa0;?</translation>
     </message>
     <message>
-        <source>Leave</source>
-        <translation>Quitter</translation>
+        <source>You lose access until the owner shares it again. The session keeps running.</source>
+        <translation>Vous perdez l&apos;accès jusqu&apos;à ce que le propriétaire la partage à nouveau. La session continue de fonctionner.</translation>
     </message>
     <message>
-        <source>The session keeps running. The owner can share it with you again.</source>
-        <translation>La session continue de fonctionner. Son propriétaire peut la partager à nouveau avec vous.</translation>
+        <source>Leave</source>
+        <translation>Quitter</translation>
     </message>
 </context>
 <context>
@@ -4274,20 +4270,8 @@
         <translation>Hors ligne</translation>
     </message>
     <message>
-        <source>This session is not available now.</source>
-        <translation>Cette session n&apos;est pas disponible pour le moment.</translation>
-    </message>
-    <message>
         <source>%1 session</source>
         <translation>Session %1</translation>
-    </message>
-    <message>
-        <source>Session action failed</source>
-        <translation>L&apos;action sur la session a échoué</translation>
-    </message>
-    <message>
-        <source>The session closed.</source>
-        <translation>La session s&apos;est fermée.</translation>
     </message>
     <message>
         <source>Connecting</source>
@@ -4300,10 +4284,6 @@
     <message>
         <source>Try again</source>
         <translation>Réessayer</translation>
-    </message>
-    <message>
-        <source>The session could not connect again.</source>
-        <translation>La connexion à la session n&apos;a pas pu être rétablie.</translation>
     </message>
     <message>
         <source>Copy</source>
@@ -5370,74 +5350,6 @@
 <context>
     <name>kodosi::AgentLauncherModel</name>
     <message>
-        <source>month</source>
-        <translation>mois</translation>
-    </message>
-    <message>
-        <source>day</source>
-        <translation>jour</translation>
-    </message>
-    <message>
-        <source>week</source>
-        <translation>semaine</translation>
-    </message>
-    <message>
-        <source>%1d</source>
-        <translation>%1 j</translation>
-    </message>
-    <message>
-        <source>%1h</source>
-        <translation>%1 h</translation>
-    </message>
-    <message>
-        <source>This month</source>
-        <translation>Ce mois-ci</translation>
-    </message>
-    <message>
-        <source>This week</source>
-        <translation>Cette semaine</translation>
-    </message>
-    <message numerus="yes">
-        <source>Last %n days</source>
-        <translation>
-            <numerusform>Dernier %n jour</numerusform>
-            <numerusform>Derniers %n jours</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <source>Last %n hours</source>
-        <translation>
-            <numerusform>Dernière %n heure</numerusform>
-            <numerusform>Dernières %n heures</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>%1, this month</source>
-        <translation>%1, ce mois-ci</translation>
-    </message>
-    <message>
-        <source>%1, this week</source>
-        <translation>%1, cette semaine</translation>
-    </message>
-    <message numerus="yes">
-        <source>%1, last %n days</source>
-        <translation>
-            <numerusform>%1, dernier %n jour</numerusform>
-            <numerusform>%1, derniers %n jours</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <source>%1, last %n hours</source>
-        <translation>
-            <numerusform>%1, dernière %n heure</numerusform>
-            <numerusform>%1, dernières %n heures</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>%1: %2% used</source>
-        <translation>%1&#xa0;: %2 % utilisé</translation>
-    </message>
-    <message>
         <source>%1d %2h</source>
         <translation>%1j %2h</translation>
     </message>
@@ -5453,7 +5365,7 @@
     <message>
         <source>%1h</source>
         <comment>time left</comment>
-        <translation>%1h</translation>
+        <translation>%1 h</translation>
     </message>
     <message>
         <source>%1m</source>
@@ -5603,29 +5515,6 @@
     </message>
 </context>
 <context>
-    <name>kodosi::CommandSink</name>
-    <message>
-        <source>Command</source>
-        <translation>Commande</translation>
-    </message>
-    <message>
-        <source>Kodosi is not ready.</source>
-        <translation>Kodosi n&apos;est pas prêt.</translation>
-    </message>
-    <message>
-        <source>The command is too large.</source>
-        <translation>La commande est trop volumineuse.</translation>
-    </message>
-    <message>
-        <source>Wait for the current operations to finish.</source>
-        <translation>Attendez la fin des opérations en cours.</translation>
-    </message>
-    <message>
-        <source>%1 failed (%2).</source>
-        <translation>%1&#xa0;: échec (%2).</translation>
-    </message>
-</context>
-<context>
     <name>kodosi::ConversationHistoryModel</name>
     <message>
         <source>The list shows the first 1,000 conversations. Choose a folder to narrow it.</source>
@@ -5758,22 +5647,6 @@
     <message>
         <source>Kodosi is still starting.</source>
         <translation>Kodosi est encore en train de démarrer.</translation>
-    </message>
-    <message>
-        <source>Terminal connection</source>
-        <translation>Connexion au terminal</translation>
-    </message>
-    <message>
-        <source>Terminal refresh</source>
-        <translation>Actualisation du terminal</translation>
-    </message>
-    <message>
-        <source>Terminal disconnect</source>
-        <translation>Déconnexion du terminal</translation>
-    </message>
-    <message>
-        <source>Terminal input</source>
-        <translation>Saisie dans le terminal</translation>
     </message>
     <message>
         <source>Kodosi could not start.</source>
@@ -5977,43 +5850,15 @@
 <context>
     <name>kodosi::TerminalSurfaceController</name>
     <message>
-        <source>The selected session is invalid.</source>
-        <translation>La session sélectionnée n&apos;est pas valide.</translation>
-    </message>
-    <message>
-        <source>This session is no longer available.</source>
-        <translation>Cette session n&apos;est plus disponible.</translation>
-    </message>
-    <message>
-        <source>This session can no longer be shown.</source>
-        <translation>Cette session ne peut plus être affichée.</translation>
-    </message>
-    <message>
-        <source>This session was replaced or closed.</source>
-        <translation>Cette session a été remplacée ou fermée.</translation>
-    </message>
-    <message>
-        <source>The session could not connect.</source>
-        <translation>La session n&apos;a pas pu se connecter.</translation>
-    </message>
-    <message>
-        <source>The terminal&apos;s screen did not arrive in time.</source>
-        <translation>L&apos;écran du terminal n&apos;est pas arrivé à temps.</translation>
+        <source>The session closed.</source>
+        <translation>La session s&apos;est fermée.</translation>
     </message>
 </context>
 <context>
     <name>kodosi::TerminalView</name>
     <message>
-        <source>Terminal updates exceeded their limit. Reconnect this view.</source>
-        <translation>Les mises à jour du terminal ont dépassé leur limite. Reconnectez cette vue.</translation>
-    </message>
-    <message>
-        <source>Kodosi could not focus the terminal.</source>
-        <translation>Kodosi n&apos;a pas pu mettre le terminal au premier plan.</translation>
-    </message>
-    <message>
-        <source>The terminal input queue is full, so Kodosi did not take the input.</source>
-        <translation>La file de saisie du terminal est pleine, Kodosi n&apos;a donc pas accepté la saisie.</translation>
+        <source>That paste is too large, so Kodosi did not send it.</source>
+        <translation>Le contenu collé est trop volumineux, Kodosi ne l&apos;a donc pas envoyé.</translation>
     </message>
 </context>
 <context>

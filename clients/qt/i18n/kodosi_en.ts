@@ -233,34 +233,6 @@
 <context>
     <name>kodosi::AgentLauncherModel</name>
     <message numerus="yes">
-        <source>Last %n days</source>
-        <translation>
-            <numerusform>Last %n day</numerusform>
-            <numerusform>Last %n days</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <source>Last %n hours</source>
-        <translation>
-            <numerusform>Last %n hour</numerusform>
-            <numerusform>Last %n hours</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <source>%1, last %n days</source>
-        <translation>
-            <numerusform>%1, last %n day</numerusform>
-            <numerusform>%1, last %n days</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <source>%1, last %n hours</source>
-        <translation>
-            <numerusform>%1, last %n hour</numerusform>
-            <numerusform>%1, last %n hours</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
         <source>%n days</source>
         <translation>
             <numerusform>%n day</numerusform>

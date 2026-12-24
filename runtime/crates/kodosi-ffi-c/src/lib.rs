@@ -45,7 +45,7 @@ pub use app::{kodosi_close_app, kodosi_forward_activation, kodosi_log, kodosi_pr
 pub use instance::kodosi_start;
 
 use callbacks::{CallbackScope, State, UserData, lock};
-use instance::{Done, Instance, caught, done, failure, payload, with_instance};
+use instance::{Done, Instance, caught, code_words, done, payload, with_instance};
 #[cfg(feature = "phone")]
 pub use talk::*;
 pub use terminal_bridge::*;
@@ -367,10 +367,7 @@ pub unsafe extern "C" fn kodosi_failure_words(code: i32, out: *mut c_char, capac
         if out.is_null() || capacity == 0 {
             return KODOSI_FFI_NULL_HANDLE;
         }
-        let Some(error) = failure(code) else {
-            return 0;
-        };
-        let said = words(&error);
+        let said = code_words(code).in_language(text::language());
         let end = said.floor_char_boundary(capacity - 1);
         unsafe {
             ptr::copy_nonoverlapping(said.as_ptr().cast::<c_char>(), out, end);

@@ -44,7 +44,7 @@ public:
     {
         input.append(bytes.toByteArray());
         inputFor.append(subscription.sessionId + u' ' + incarnation);
-        return taken(busy > 0 ? (--busy, KODOSI_FFI_BUSY) : KODOSI_FFI_OK, u"Input"_s);
+        return taken(busy > 0 ? (--busy, KODOSI_FFI_BUSY) : KODOSI_FFI_OK);
     }
     [[nodiscard]] QStringList types() const
     {
@@ -191,7 +191,7 @@ private slots:
             if (const auto* next = std::get_if<GhosttyTerminalKernel::Frame>(&event))
                 frame = *next;
             else if (const auto* focus = std::get_if<kodosi::TerminalFocusOutcome>(&event))
-                heard.append(focus->requestId + (focus->applied ? u" applied"_s : focus->reason));
+                heard.append(focus->requestId + (focus->applied ? u" applied"_s : u" refused"_s));
             else if (const auto* size = std::get_if<kodosi::TerminalResizeOutcome>(&event))
                 heard.append(size->requestId + (size->applied ? u" applied"_s : u" refused"_s));
             else if (const auto* closed = std::get_if<kodosi::TerminalClosed>(&event))
@@ -373,17 +373,16 @@ private slots:
         kodosi::SessionCatalogModel sessions(runtime);
         kodosi::TerminalSurfaceController controller(registry, runtime, sessions);
         kodosi::TerminalView view;
-        QSignalSpy rejected(&controller, &kodosi::TerminalSurfaceController::attachmentRejected);
+        QSignalSpy lost(&controller, &kodosi::TerminalSurfaceController::attachmentLost);
         const auto list = [&](const QJsonArray& listed) {
             runtime.receive({ { u"type"_s, u"sessions.snapshot"_s }, { u"accountEpoch"_s, 0 }, { u"sessions"_s, listed } });
         };
         list({ test::session(1) });
-        QVERIFY(controller.bind(&view, test::id(1)));
-        QVERIFY(!controller.bind(&view, test::id(2)));
-        rejected.clear();
+        controller.bind(&view, test::id(1));
+        QVERIFY(lost.isEmpty());
         list({ test::session(2) });
-        QCOMPARE(rejected.size(), 1);
-        QCOMPARE(rejected.first().at(1).toString(), test::id(1));
+        QCOMPARE(lost.size(), 1);
+        QCOMPARE(lost.first().at(1).toString(), test::id(1));
         QVERIFY(!view.terminalReady());
     }
 };

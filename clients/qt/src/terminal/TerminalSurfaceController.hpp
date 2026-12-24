@@ -22,13 +22,14 @@ class TerminalSurfaceController final : public QObject {
 public:
     TerminalSurfaceController(TerminalSessionRegistry& registry, RuntimeBridge& runtime, SessionCatalogModel& sessions);
 
-    Q_INVOKABLE [[nodiscard]] bool bind(kodosi::TerminalView* view, const QString& sessionId);
-    Q_INVOKABLE [[nodiscard]] bool retry(kodosi::TerminalView* view, const QString& sessionId);
+    /// Shows the terminal of a session in a view, also again after the view lost it.
+    Q_INVOKABLE void bind(kodosi::TerminalView* view, const QString& sessionId);
     Q_INVOKABLE void detach(kodosi::TerminalView* view);
 
 signals:
-    void attachmentRejected(kodosi::TerminalView* surface, QString sessionId, QString reason);
-    void attachmentReady(kodosi::TerminalView* surface, QString sessionId);
+    void attachmentReady(kodosi::TerminalView* view, QString sessionId);
+    /// The view has no terminal now. The reason is empty when the session is not there to be shown.
+    void attachmentLost(kodosi::TerminalView* view, QString sessionId, QString reason);
 
 private:
     struct Binding {
@@ -56,11 +57,13 @@ private:
     [[nodiscard]] Binding* bindingOf(const TerminalView* view);
     void watch(TerminalView* view);
     /// The view lets its terminal go. The binding stays and can attach again.
-    void release(Binding& binding);
+    static void release(Binding& binding);
+    void lose(Binding& binding, const QString& reason);
     void waitForCatalog();
     void reconcile();
     void tryAttach(Binding& binding);
-    void scheduleRemoteRetry(Binding& binding, const QString& reason);
+    /// A session elsewhere is tried again by itself, because its connection can come any moment.
+    void tryAgainOrLose(Binding& binding, const QString& reason);
     void retryPendingAttachments();
     void armCheckpointTimeout(Binding& binding);
     static void cancelCheckpointTimeout(Binding& binding);

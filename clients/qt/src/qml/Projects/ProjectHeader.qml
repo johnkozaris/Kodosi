@@ -211,7 +211,7 @@ RowLayout {
             sourceComponent: Question {
                 destructive: true
                 title: root.owner ? qsTr("Delete %1?").arg(root.project.name || "") : qsTr("Leave %1?").arg(root.project.name || "")
-                message: root.owner ? qsTr("Kodosi deletes the chat and tasks for everyone. The sessions keep running.") : qsTr("You lose its sessions, chat and tasks.")
+                message: root.owner ? qsTr("Kodosi deletes the chat and tasks for everyone. The sessions keep running.") : qsTr("You lose its sessions and conversation until someone invites you again.")
                 action: root.owner ? qsTr("Delete") : qsTr("Leave")
                 onAccepted: root.owner ? Models.Projects.remove() : Models.Projects.leave()
             }

@@ -211,7 +211,7 @@ bool TerminalView::roomForInput(qsizetype bytes)
 {
     if (bytes <= mostWaitingBytes - m_terminal->inputBytes && m_terminal->input.size() < mostWaitingParts)
         return true;
-    emit operationError(tr("The terminal input queue is full, so Kodosi did not take the input."));
+    emit operationError(tr("That paste is too large, so Kodosi did not send it."));
     return false;
 }
 

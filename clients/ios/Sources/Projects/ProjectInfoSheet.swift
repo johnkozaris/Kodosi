@@ -82,7 +82,7 @@ struct ProjectInfoSheet: View {
             Button(owner ? "Delete project" : "Leave project", role: .destructive, action: end)
         } message: {
             if owner {
-                Text("Its conversation and sharing end. Sessions keep running.")
+                Text("Kodosi deletes the chat and tasks for everyone. The sessions keep running.")
             } else {
                 Text("You lose its sessions and conversation until someone invites you again.")
             }

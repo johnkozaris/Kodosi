@@ -36,37 +36,6 @@ std::optional<TimeLeft> timeLeft(const QVariantMap& limit, double now)
 }
 }
 
-QVariantMap AgentLauncherModel::describedLimit(QVariantMap limit)
-{
-    const auto scope = limit.value(u"scope"_s).toString();
-    const auto minutes = limit.value(u"minutes"_s);
-    const bool monthly = minutes.isNull();
-    const auto duration = minutes.toInt();
-    const int count = duration / 60;
-    const bool partial = duration % 60 != 0;
-    const bool days = count > 24 && count % 24 == 0;
-    const auto period = monthly ? tr("month")
-        : partial ? tr("%1m").arg(duration)
-        : count == 24 ? tr("day")
-        : count == 168 ? tr("week")
-        : count % 24 == 0 ? tr("%1d").arg(count / 24)
-                          : tr("%1h").arg(count);
-    const auto window = scope.isEmpty() ? period : (monthly ? scope : scope + u" · "_s + period);
-    const auto name = partial ? (scope.isEmpty() ? QString() : scope + u", "_s) + tr("%n minutes", "", duration)
-        : scope.isEmpty()
-        ? (monthly ? tr("This month")
-                : count == 168 ? tr("This week")
-                : days         ? tr("Last %n days", "", count / 24)
-                               : tr("Last %n hours", "", count))
-        : (monthly ? tr("%1, this month").arg(scope)
-                : count == 168 ? tr("%1, this week").arg(scope)
-                : days         ? tr("%1, last %n days", "", count / 24).arg(scope)
-                               : tr("%1, last %n hours", "", count).arg(scope));
-    limit.insert({ { u"id"_s, QString::number(duration) + u':' + scope }, { u"period"_s, period }, { u"window"_s, window },
-        { u"spoken"_s, tr("%1: %2% used").arg(name, QString::number(limit.value(u"used"_s).toInt())) } });
-    return limit;
-}
-
 QVariant AgentLauncherModel::nearestLimit(const QVariantList& limits, const QString& model)
 {
     static const QStringList levels { u"normal"_s, u"near"_s, u"reached"_s };
@@ -130,9 +99,9 @@ QVariantList AgentLauncherModel::usageSections() const
             if (signedIn ? usage.isNull() && !pending : place > 0)
                 continue;
             for (const auto& limit : usage.toMap().value(u"limits"_s).toList()) {
-                const auto id = limit.toMap().value(u"id"_s).toString();
-                if (!seen.contains(id)) {
-                    seen.append(id);
+                const auto window = limit.toMap().value(u"window"_s).toString();
+                if (!seen.contains(window)) {
+                    seen.append(window);
                     windows.append(limit);
                 }
             }

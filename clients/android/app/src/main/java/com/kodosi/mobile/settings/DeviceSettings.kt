@@ -22,7 +22,9 @@ import com.kodosi.mobile.R
 import com.kodosi.mobile.account.AccountState
 import com.kodosi.mobile.account.Device
 import com.kodosi.mobile.account.DeviceCode
+import com.kodosi.mobile.machines.RemoveDeviceDialog
 import com.kodosi.mobile.machines.computerSymbol
+import com.kodosi.mobile.machines.name
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.ButtonKind
@@ -51,7 +53,7 @@ internal class DeviceAsks {
     var scanning by mutableStateOf(false)
     var checked by mutableStateOf<Pair<String, String>?>(null)
     var removing by mutableStateOf<Device?>(null)
-    var creatingRecovery by mutableStateOf(false)
+    var replacingRecovery by mutableStateOf(false)
 }
 
 @Composable
@@ -98,7 +100,7 @@ internal fun DeviceList(model: AppModel, account: AccountState, asks: DeviceAsks
                 }
             } else {
                 ListLine(
-                    if (device.recoveryKey) stringResource(R.string.recovery_key) else device.label,
+                    device.name,
                     subtitle = when {
                         device.deviceId == account.selfDeviceId -> stringResource(R.string.this_device)
                         device.recoveryKey -> stringResource(R.string.recovery_message)
@@ -145,13 +147,18 @@ internal fun DeviceList(model: AppModel, account: AccountState, asks: DeviceAsks
 }
 
 @Composable
-internal fun RecoveryKeySettings(asks: DeviceAsks) {
+internal fun RecoveryKeySettings(model: AppModel, account: AccountState, asks: DeviceAsks) {
     ListGroup(
         title = stringResource(R.string.recovery_key),
         footer = stringResource(R.string.recovery_message)
     ) {
-        ListButton({ asks.creatingRecovery = true }) {
-            ListLine(stringResource(R.string.create_recovery_key), leading = {
+        val replaces = account.hasRecoveryKey
+        ListButton(
+            { if (replaces) asks.replacingRecovery = true else model.act { model.account.createRecoveryKey() } },
+            enabled = !account.creatingRecoveryKey
+        ) {
+            val label = if (replaces) R.string.replace_recovery_key else R.string.create_recovery_key
+            ListLine(stringResource(label), leading = {
                 IconTile(AppSymbol.KEY, TileTint.amber)
             }) {
                 RowArrow()
@@ -201,30 +208,19 @@ internal fun DeviceQuestions(model: AppModel, account: AccountState, asks: Devic
     }
     asks.checked?.let { (code, label) ->
         ConfirmDialog(
-            stringResource(R.string.approve_device_title),
-            label,
+            stringResource(R.string.approve_device_title, label),
+            stringResource(R.string.approve_device_message),
             stringResource(R.string.approve),
             { asks.checked = null }
         ) { model.act { model.account.approveDevice(code) } }
     }
-    asks.removing?.let { device ->
+    asks.removing?.let { RemoveDeviceDialog(model, it) { asks.removing = null } }
+    if (asks.replacingRecovery) {
         ConfirmDialog(
-            stringResource(R.string.remove),
-            stringResource(
-                if (device.recoveryKey) R.string.replace_recovery_key_message else R.string.remove_device_message
-            ),
-            stringResource(R.string.remove),
-            { asks.removing = null },
-            destructive = true
-        ) { model.act { model.account.revokeDevice(device) } }
-    }
-    if (asks.creatingRecovery) {
-        val replaces = account.devices.any { it.recoveryKey }
-        ConfirmDialog(
-            stringResource(R.string.create_recovery_key),
-            stringResource(if (replaces) R.string.replace_recovery_key_message else R.string.recovery_message),
-            stringResource(R.string.create),
-            { asks.creatingRecovery = false }
+            stringResource(R.string.replace_recovery_key_title),
+            stringResource(R.string.replace_recovery_key_message),
+            stringResource(R.string.replace_recovery_key_action),
+            { asks.replacingRecovery = false }
         ) { model.act { model.account.createRecoveryKey() } }
     }
     account.newRecoveryKey?.let { key ->

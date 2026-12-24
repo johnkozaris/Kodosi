@@ -49,7 +49,7 @@ final class SessionOpener {
             return stage.staged.contains(id)
         }
         guard session.canOpen else {
-            commands.onFailure(String(localized: "This session is not available. Check that its computer is on."))
+            commands.onFailure(session.message ?? String(localized: "This session is no longer available."))
             return false
         }
         workbench.showSession(id, inProject: project, picked: picked)

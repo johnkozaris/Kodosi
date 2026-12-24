@@ -136,7 +136,7 @@ ColumnLayout {
 
         destructive: true
         title: qsTr("Start fresh on this computer?")
-        message: qsTr("Your other devices lose access until you approve them again from this computer. Friends must trust you again, and you make your projects again. When your account has devices, this computer waits a day. If you have another device or a recovery key, cancel and use it: you keep your friends and projects.")
+        message: qsTr("Your other devices lose access until you approve them again from this computer. Friends confirm your identity again, and you make your projects again. When your account has devices, this computer waits a day. If you have another device or a recovery key, cancel and use it: you keep your friends and projects.")
 
         onAccepted: Models.Account.startFresh()
         action: qsTr("Start fresh")

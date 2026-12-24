@@ -17928,58 +17928,6 @@
         }
       }
     },
-    "Its conversation and sharing end. Sessions keep running." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Die Unterhaltung endet, und die Sessions sind nicht mehr geteilt. Sie laufen weiter."
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Η συζήτηση και η κοινή χρήση του τερματίζονται. Οι συνεδρίες συνεχίζουν να τρέχουν."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Su conversación y el uso compartido terminan. Las sesiones siguen en marcha."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sa conversation et ses partages prennent fin. Les sessions continuent de fonctionner."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La sua conversazione e le condivisioni terminano. Le sessioni restano attive."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "会話と共有は終了します。セッションは実行を続けます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "대화와 공유가 끝나요. 세션은 계속 실행돼요."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "其对话和共享将结束，会话将继续运行。"
-          }
-        }
-      }
-    },
     "Its programs stop." : {
       "localizations" : {
         "de" : {
@@ -19120,6 +19068,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kodosi 无法启动。"
+          }
+        }
+      }
+    },
+    "Kodosi deletes the chat and tasks for everyone. The sessions keep running." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kodosi löscht den Chat und die Aufgaben für alle. Die Sessions laufen weiter."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Το Kodosi διαγράφει τη συνομιλία και τις εργασίες για όλους. Οι συνεδρίες συνεχίζουν να τρέχουν."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kodosi elimina el chat y las tareas para todos. Las sesiones siguen en marcha."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kodosi supprime le chat et les tâches pour tout le monde. Les sessions continuent de fonctionner."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kodosi elimina la chat e le attività per tutti. Le sessioni restano attive."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kodosi は全員のチャットとタスクを削除します。セッションは実行を続けます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kodosi가 모두의 채팅과 작업을 삭제해요. 세션은 계속 실행돼요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kodosi 会为所有人删除聊天和任务。会话将继续运行。"
           }
         }
       }
@@ -20511,7 +20511,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lascia"
+            "value" : "Esci"
           }
         },
         "ja" : {
@@ -20686,58 +20686,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "离开项目…"
-          }
-        }
-      }
-    },
-    "Leave this session?" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diese Session verlassen?"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Αποχώρηση από αυτή τη συνεδρία;"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "¿Salir de esta sesión?"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Quitter cette session ?"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lasciare questa sessione?"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このセッションから退出しますか？"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이 세션에서 나갈까요?"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "离开此会话？"
           }
         }
       }
@@ -39309,7 +39257,7 @@
         "el" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Τυπική"
+            "value" : "Κανονική"
           }
         },
         "es" : {
@@ -40349,19 +40297,19 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wird beendet"
+            "value" : "Stoppt"
           }
         },
         "el" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Διακοπή…"
+            "value" : "Σταματά"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Deteniendo"
+            "value" : "Deteniéndose"
           }
         },
         "fr" : {
@@ -40373,7 +40321,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Interruzione in corso"
+            "value" : "In arresto"
           }
         },
         "ja" : {
@@ -40385,7 +40333,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "중지하는 중"
+            "value" : "멈추는 중"
           }
         },
         "zh-Hans" : {
@@ -43594,6 +43542,58 @@
         }
       }
     },
+    "This session is no longer available." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Session ist nicht mehr verfügbar."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Αυτή η συνεδρία δεν είναι πλέον διαθέσιμη."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta sesión ya no está disponible."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette session n'est plus disponible."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questa sessione non è più disponibile."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このセッションはもう利用できません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 세션은 더 이상 사용할 수 없어요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此会话已不可用。"
+          }
+        }
+      }
+    },
     "This session is not available" : {
       "localizations" : {
         "de" : {
@@ -43642,110 +43642,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此会话不可用"
-          }
-        }
-      }
-    },
-    "This session is not available." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diese Session ist nicht verfügbar."
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Αυτή η συνεδρία δεν είναι διαθέσιμη."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Esta sesión no está disponible."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cette session n'est pas disponible."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Questa sessione non è disponibile."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このセッションは利用できません。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이 세션을 사용할 수 없어요."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此会话不可用。"
-          }
-        }
-      }
-    },
-    "This session is not available. Check that its computer is on." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diese Session ist nicht verfügbar. Prüfe, ob ihr Computer eingeschaltet ist."
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Αυτή η συνεδρία δεν είναι διαθέσιμη. Ελέγξτε ότι ο υπολογιστής της είναι ανοιχτός."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Esta sesión no está disponible. Comprueba que su ordenador esté encendido."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cette session n'est pas disponible. Vérifiez que son ordinateur est allumé."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Questa sessione non è disponibile. Controlla che il suo computer sia acceso."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このセッションは利用できません。コンピュータの電源が入っているか確認してください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이 세션을 사용할 수 없어요. 컴퓨터가 켜져 있는지 확인하세요."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此会话不可用。请确认它所在的电脑已开机。"
           }
         }
       }

@@ -119,6 +119,8 @@ pub struct DeviceEntry {
     pub label: String,
     pub cert_issued_at_ms: i64,
     pub recovery_key: bool,
+    /// What the person gives up with it, for the question before they remove it.
+    pub removal: Text,
 }
 
 /// A device wants to start fresh. The other devices can stop it until then.

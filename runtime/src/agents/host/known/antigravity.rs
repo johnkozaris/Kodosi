@@ -230,9 +230,8 @@ fn bucket(bucket: &Value, window: &str, scope: Option<String>) -> Option<UsageLi
         .as_f64()
         .filter(|_| bucket["disabled"] != true)?;
     Some(UsageLimit {
-        scope,
         resets_at_ms: moment(&bucket["reset_time"]),
-        ..limit(Some(minutes), (1.0 - left) * 100.0, false, false)?
+        ..limit(Some(minutes), scope, (1.0 - left) * 100.0, false, false)?
     })
 }
 

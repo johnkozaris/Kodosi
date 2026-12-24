@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="account_changed">操作完成前，你的账号已发生变更。</string>
-    <string name="account_restore_offline">Kodosi 无法连接。请检查连接后重试。</string>
     <string name="account_restore_update_required">请更新 Kodosi 以连接。</string>
     <string name="agent_shell">Shell</string>
     <string name="approval_instructions">在你已在使用的设备上打开“设置”并选择“添加设备”，然后扫描此二维码，或输入验证码。</string>
     <string name="approve">批准</string>
+    <string name="allow">允许</string>
     <string name="approve_from_another_device">从其他设备批准</string>
     <string name="asking_other_devices">正在询问你的其他设备</string>
     <string name="back">后退</string>
@@ -61,22 +61,19 @@
     <string name="signing_in">正在登录</string>
     <string name="start_fresh">重新开始</string>
     <string name="do_not_start_fresh">不重新开始</string>
-    <string name="start_fresh_message">在你从这部手机重新批准之前，你的其他设备将无法访问。好友需要重新确认你的身份，你也需要重新创建项目。如果你有恢复密钥，请取消并使用它：这样可以保留你的好友和项目。</string>
+    <string name="start_fresh_message">在你从这部手机重新批准之前，你的其他设备将无法访问。好友需要重新确认你的身份，你也需要重新创建项目。如果你的账号有设备，这部手机需要等待一天。如果你有另一台设备或恢复密钥，请取消并使用它：这样可以保留你的好友和项目。</string>
     <string name="start_fresh_title">在这部手机上重新开始？</string>
     <string name="starting_fresh">正在重新开始</string>
     <string name="storage_failed">Kodosi 无法准备其存储空间。</string>
     <string name="straight_connection">直接连接</string>
     <string name="session_closed">会话已关闭。</string>
-    <string name="session_could_not_connect">会话无法连接。</string>
     <string name="session_ended">此会话已结束。</string>
-    <string name="session_fell_behind">此会话跟不上更新速度，请重试。</string>
-    <string name="terminal_input_too_large">要粘贴的文本过长，未发送任何内容。</string>
+    <string name="terminal_input_too_large">粘贴的内容太大，Kodosi 没有发送。</string>
     <string name="terminal_typing_interrupted">输入已暂停</string>
     <string name="terminal_unsent_text">未发送的文本</string>
     <string name="terminal_review">查看</string>
     <string name="terminal_discard_text">丢弃未发送的文本</string>
     <string name="terminal_paste_note">请先查看当前提示。粘贴时不会按下回车键。</string>
-    <string name="session_invalid_control">Kodosi 无法读取此会话的数据。请重试以重新连接。</string>
     <string name="session_not_available">此会话不可用</string>
     <string name="session_opens_when_back">电脑重新上线后，会话就会打开。</string>
     <string name="session_opens_when_connection_back">连接恢复后，会话就会打开。</string>
@@ -116,6 +113,7 @@
     <string name="save">保存</string>
     <string name="close">关闭</string>
     <string name="remove">移除</string>
+    <string name="remove_title">移除 %1$s？</string>
     <string name="copy">复制</string>
     <string name="copied">已复制</string>
     <string name="copy_link">复制链接</string>
@@ -134,16 +132,19 @@
     <string name="all_friends_here">你的好友都在这里。</string>
     <string name="add_friends_to_invite">在“设置”中添加好友后即可邀请。</string>
     <string name="invite">邀请</string>
-    <string name="leave_project">退出项目</string>
+    <string name="leave_project">离开项目</string>
+    <string name="leave_title">离开 %1$s？</string>
     <string name="delete_project">删除项目</string>
-    <string name="delete_project_message">此项目将对所有人关闭。此操作无法撤销。</string>
-    <string name="leave_project_message">你需要邀请才能重新加入此项目。</string>
+    <string name="delete_title">删除 %1$s？</string>
+    <string name="delete_project_message">Kodosi 会为所有人删除聊天和任务。会话将继续运行。</string>
+    <string name="leave_project_message">在有人再次邀请你之前，你将无法使用其中的会话和对话。</string>
+    <string name="remove_member_message">在你再次邀请之前，对方将无法使用其中的会话和对话。</string>
     <string name="project_unavailable">此项目已不可用。</string>
     <string name="projects_empty_title">你的项目</string>
     <string name="projects_empty_message">聊天、任务和会话，尽在一处。</string>
     <string name="projects_truncated">部分项目未显示。</string>
     <string name="invitations">邀请</string>
-    <string name="accept">接受…</string>
+    <string name="accept">接受</string>
     <string name="decline">拒绝</string>
     <string name="no_messages">还没有消息</string>
     <string name="write_message">写消息</string>
@@ -194,11 +195,11 @@
     <string name="trust_identity">信任此身份</string>
     <string name="verify_invite">粘贴对方的邀请</string>
     <string name="remove_friend">移除好友</string>
-    <string name="remove_friend_message">双方将失去彼此共享的会话，并退出对方拥有的项目。</string>
+    <string name="remove_friend_message">你们将不再互相共享会话，并且各自退出对方拥有的项目。Kodosi 不会撤销对方已执行的命令。</string>
     <string name="block">屏蔽</string>
     <string name="block_person">屏蔽 %1$s？</string>
     <string name="unblock">解除屏蔽</string>
-    <string name="block_message">你将失去双方共享的内容。在你解除屏蔽之前，此人无法向你发送好友请求。</string>
+    <string name="block_message">此人无法再向你发送好友请求。如果你们是好友，你们将不再互相共享会话，并且各自退出对方拥有的项目。</string>
     <string name="report">举报</string>
     <string name="report_person">举报 %1$s</string>
     <string name="report_message">Kodosi 会收到对方的用户名和你在这里写的内容。</string>
@@ -217,7 +218,8 @@
     <string name="add_device">添加设备</string>
     <string name="device_code">设备代码</string>
     <string name="check_device">检查设备</string>
-    <string name="approve_device_title">批准此设备？</string>
+    <string name="approve_device_title">批准 %1$s？</string>
+    <string name="approve_device_message">它将获得你的所有会话、项目和好友。只有当那台设备在你身边时才批准。</string>
     <string name="scan_computer_code">扫描电脑上的二维码</string>
     <string name="device_code_description">此验证码的二维码</string>
     <string name="waiting_for_computer">正在等待你的电脑</string>
@@ -227,7 +229,6 @@
     <string name="point_at_device_code">将相机对准新设备上显示的二维码。</string>
     <string name="not_a_new_device_code">这不是新设备的二维码。</string>
     <string name="code_scanner_unavailable">二维码扫描器不可用。</string>
-    <string name="remove_device_message">在你重新批准之前，它将无法访问。Kodosi 不会撤销它已做的事。</string>
     <string name="sleep_computer">睡眠</string>
     <string name="sleep_computer_title">要让 %1$s 进入睡眠吗？</string>
     <string name="sleep_computer_message">在它被唤醒之前，它的会话将暂停。</string>
@@ -255,9 +256,12 @@
     <string name="check_wake_title">要检查 %1$s 能否从睡眠中唤醒吗？</string>
     <string name="check_wake_message">Kodosi 会让它进入睡眠，然后唤醒它。</string>
     <string name="create_recovery_key">生成恢复密钥</string>
+    <string name="replace_recovery_key">生成新密钥…</string>
+    <string name="replace_recovery_key_title">生成新的恢复密钥？</string>
     <string name="recovery_message">没有其他设备时批准新设备</string>
     <string name="keep_recovery_key">请将此密钥保存在安全的地方。它只会显示一次。</string>
-    <string name="replace_recovery_key_message">旧的恢复密钥将失效。请将新密钥保存在安全的地方。</string>
+    <string name="replace_recovery_key_message">你现在的恢复密钥将失效。</string>
+    <string name="replace_recovery_key_action">生成新密钥</string>
     <string name="start_fresh_wait">你可以在 %1$s 之后重新开始。已批准的设备可以停止此请求。</string>
     <string name="stop_reset">停止请求</string>
     <string name="appearance">外观</string>
@@ -267,8 +271,8 @@
     <string name="light">浅色</string>
     <string name="dark">深色</string>
     <string name="epaper_display">电子纸屏幕</string>
-    <string name="on">开</string>
-    <string name="off">关</string>
+    <string name="on">开启</string>
+    <string name="off">关闭</string>
     <string name="epaper_found">已在此 %1$s 上开启</string>
     <string name="boox_notifications">要在 BOOX 上收到通知，请在“应用优化”中允许 Kodosi 在后台保持活动，并关闭“应用冻结”。</string>
     <string name="refresh_screen">刷新屏幕</string>
@@ -301,7 +305,10 @@
     <string name="support">支持</string>
     <string name="delete_account">删除我的账号…</string>
     <string name="delete_account_title">删除你的 Kodosi 账号？</string>
-    <string name="delete_account_message">Kodosi 将删除你的设备、好友和共享。你拥有的项目将对所有人关闭。你在其他项目中写下的内容会保留。你电脑上的会话将继续运行。笔记会保留在此设备上。此操作无法撤销。</string>
+    <string name="delete_account_message">Kodosi 会删除你的设备和好友，并停止所有共享。你在其他项目中写的内容会保留。</string>
+    <string name="delete_account_projects">这些项目将对其中所有人关闭：%1$s。</string>
+    <string name="delete_account_notes">笔记会保留在此设备上。</string>
+    <string name="delete_account_sessions">你电脑上的会话将继续运行。此操作无法撤销。</string>
     <string name="confirm_account_deletion">请在账号页面上确认删除。</string>
     <string name="open_page">打开页面</string>
     <string name="computer">电脑</string>
@@ -320,12 +327,13 @@
     <string name="first_prompt">首条提示词</string>
     <string name="type_task">输入任务</string>
     <string name="open_terminal">打开终端</string>
-    <string name="start_agent">启动%1$s</string>
+    <string name="start_agent">启动 %1$s</string>
     <string name="no_computer">在电脑上打开 Kodosi</string>
     <string name="no_computer_message">你的会话在那里运行。此设备用于查看和控制它们。</string>
     <string name="new_chat">新建聊天</string>
     <string name="new_chat_title">开始新聊天？</string>
-    <string name="new_chat_message">这将结束当前与 Dosi 的对话。</string>
+    <string name="new_chat_message">Dosi 会忘记这段聊天，包括你其他电脑上的。</string>
+    <string name="start_new_chat">开始新聊天</string>
     <string name="dosi_welcome">你在 Kodosi 中的个人助手</string>
     <string name="ask_dosi">问 Dosi</string>
     <string name="dosi_ask_needs_me">有什么需要我处理？</string>
@@ -345,7 +353,7 @@
     <string name="add_file">添加文件…</string>
     <string name="files_empty">暂无文件</string>
     <string name="canvas_empty">画布上暂无内容</string>
-    <string name="save_copy">保存副本…</string>
+    <string name="save_copy">保存副本</string>
     <string name="ask_about_this">就此提问</string>
     <string name="save_to_notes">保存到笔记</string>
     <string name="remove_from_canvas">从画布移除</string>
@@ -361,27 +369,6 @@
     <string name="uploading">正在发送文件</string>
     <string name="loading">正在加载</string>
     <string name="reading_usage">正在读取套餐用量</string>
-    <string name="usage_month">本月</string>
-    <string name="usage_week">本周</string>
-    <string name="usage_scope_month">%1$s，本月</string>
-    <string name="usage_scope_week">%1$s，本周</string>
-    <string name="usage_window_month">月</string>
-    <string name="usage_window_day">天</string>
-    <string name="usage_window_week">周</string>
-    <string name="usage_window_days">%1$d天</string>
-    <string name="usage_window_hours">%1$d小时</string>
-    <plurals name="usage_hours">
-        <item quantity="other">过去 %d 小时</item>
-    </plurals>
-    <plurals name="usage_days">
-        <item quantity="other">过去 %d 天</item>
-    </plurals>
-    <plurals name="usage_scope_hours">
-        <item quantity="other">%1$s，过去 %2$d 小时</item>
-    </plurals>
-    <plurals name="usage_scope_days">
-        <item quantity="other">%1$s，过去 %2$d 天</item>
-    </plurals>
     <string name="browser_address">搜索或输入网址</string>
     <string name="new_browser_tab">新标签页</string>
     <string name="browser_back">后退</string>
@@ -434,7 +421,7 @@
     <string name="screen_locked">%1$s 已锁定</string>
     <string name="screen_asleep">%1$s 正在睡眠</string>
     <string name="screen_another_account">%1$s 正在使用另一个账户</string>
-    <string name="screen_allow_recording">请在 %1$s 上允许屏幕录制</string>
+    <string name="screen_allow_recording">在 %1$s 上允许录屏</string>
     <string name="screen_uncontrolled">%1$s 不允许控制。请在那里的 Kodosi 设置中允许。</string>
     <string name="screen_cant_show">无法显示屏幕</string>
     <string name="browser_cant_show">无法显示页面</string>
@@ -465,7 +452,7 @@
     <string name="stop_sharing">停止共享</string>
     <string name="a_project">项目</string>
     <string name="share_caption">你共享给的每个人都能完全控制此会话。</string>
-    <string name="share_project_caption">项目里你的好友（包括之后加入的好友）都能完全控制此会话。</string>
+    <string name="share_project_caption">项目里你的好友（包括之后加入的好友）都能完全控制。</string>
     <string name="shared_by">由 %1$s 共享</string>
     <string name="shared_by_in">由 %1$s 在 %2$s 中共享</string>
     <string name="here_now">当前在场</string>
@@ -477,9 +464,11 @@
     <string name="request_sent">已发送请求</string>
     <string name="in_project">在项目“%1$s”中</string>
     <string name="close_session">关闭会话</string>
-    <string name="close_session_message">这将为所有人结束此会话及其程序。</string>
+    <string name="close_title">关闭 %1$s？</string>
+    <string name="close_session_message">其中的程序将停止。</string>
     <string name="hide_session">隐藏至上线</string>
     <string name="leave_session">离开会话</string>
+    <string name="leave_session_message">在所有者再次共享前，你将无法访问。会话将继续运行。</string>
     <string name="mark_unread">标记为未读</string>
     <string name="mark_read">标记为已读</string>
     <string name="paste">粘贴</string>
@@ -509,7 +498,8 @@
     <string name="notifications_off_system">请在“设置”中打开 Kodosi 的通知</string>
     <string name="notifications_waiting_off">“等待你处理”在设置中已关闭</string>
     <string name="notifications_channels_off">通知类别在设置中已关闭</string>
-    <string name="clipboard_request">允许此终端读取剪贴板？</string>
+    <string name="clipboard_request">%1$s 中的程序请求读取你复制的文本。</string>
+    <string name="clipboard_title">允许程序读取你的剪贴板？</string>
     <string name="webview_update">请更新 Android System WebView 以打开实时文档。</string>
     <string name="open_in_app">在其他应用中打开</string>
     <string name="previous_page">上一页</string>
@@ -534,7 +524,7 @@
     <string name="nothing_shared">尚未与你共享任何内容</string>
     <string name="no_sessions_yet">还没有会话</string>
     <string name="terminal_preview">终端预览</string>
-    <string name="terminal_preview_message">欢迎回来。我们要构建什么？</string>
+    <string name="terminal_preview_message">欢迎回来。今天要做点什么？</string>
     <plurals name="session_count">
         <item quantity="other">%d 个会话</item>
     </plurals>
@@ -575,7 +565,7 @@
     <string name="agent_effort_low">低</string>
     <string name="agent_effort_medium">中</string>
     <string name="agent_effort_high">高</string>
-    <string name="agent_effort_xhigh">极高</string>
+    <string name="agent_effort_xhigh">超高</string>
     <string name="agent_effort_max">最高</string>
     <string name="terminal">终端</string>
     <string name="chat">聊天</string>
@@ -664,7 +654,6 @@
     <string name="chat_mode_rules">规则</string>
     <string name="today">今天</string>
     <string name="yesterday">昨天</string>
-    <string name="chat_usage_used">%1$s：已用 %2$d%%</string>
     <string name="chat_context_percent">上下文 %1$d%%</string>
     <string name="chat_limit_percent">%1$s %2$d%%</string>
     <plurals name="chat_changed_files">

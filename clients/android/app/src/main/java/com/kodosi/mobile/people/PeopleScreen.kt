@@ -457,9 +457,9 @@ fun FriendScreen(model: AppModel, id: String, back: () -> Unit, terminal: (Strin
     }
     if (removing && person != null) {
         ConfirmDialog(
-            stringResource(R.string.remove_friend),
+            stringResource(R.string.remove_title, person.name),
             stringResource(R.string.remove_friend_message),
-            stringResource(R.string.remove_friend),
+            stringResource(R.string.remove),
             { removing = false },
             destructive = true
         ) {

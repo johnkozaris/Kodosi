@@ -252,6 +252,7 @@ mod tests {
             label: (*id).to_owned(),
             cert_issued_at_ms: 0,
             recovery_key: false,
+            removal: crate::text::Text::plain(""),
         };
         EventBody::DevicesList {
             devices: devices.iter().map(device).collect(),

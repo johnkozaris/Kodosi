@@ -45,7 +45,7 @@ struct AppModelTests {
 
     @Test func `a talk goes only to a live computer that this account trusts`() throws {
         let trusted: [String: Any] = [
-            "devices": [["deviceId": "mac", "label": "Mac", "certIssuedAtMs": 1, "recoveryKey": false]],
+            "devices": [["deviceId": "mac", "label": "Mac", "certIssuedAtMs": 1, "recoveryKey": false, "removal": ""]],
         ]
         model.wantTalk()
         try deliver("system.ready", userId: nil, epoch: 0, ["protocolVersion": RuntimeHandle.expectedProtocolVersion])

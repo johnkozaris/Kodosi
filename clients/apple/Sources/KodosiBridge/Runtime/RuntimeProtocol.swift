@@ -84,7 +84,7 @@ public enum RuntimeError: LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case .unavailable: String(localized: "Kodosi is not ready.", bundle: .module)
-        case let .rejected(code): Self.words(for: code) ?? String(localized: "That did not work.", bundle: .module)
+        case let .rejected(code): Self.words(for: code)
         case let .invalidResponse(message), let .operation(message), let .declined(message), let .notSent(message), let .refresh(message),
              let .timedOut(message): message
         case .fellBehind: String(localized: "Kodosi cannot tell if that worked. Check before you try again.", bundle: .module)
@@ -105,9 +105,9 @@ public enum RuntimeError: LocalizedError, Equatable {
         [.accountChanged, .fellBehind].contains(error as? RuntimeError)
     }
 
-    public static func words(for code: Int32) -> String? {
+    public static func words(for code: Int32) -> String {
         var words = [CChar](repeating: 0, count: Int(KODOSI_FAILURE_WORDS_BYTES))
-        guard kodosi_failure_words(code, &words, UInt(words.count)) == 1 else { return nil }
+        _ = kodosi_failure_words(code, &words, UInt(words.count))
         return String(decoding: words.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
     }
 }

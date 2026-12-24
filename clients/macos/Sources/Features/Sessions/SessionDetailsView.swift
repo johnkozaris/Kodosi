@@ -82,7 +82,7 @@ struct SessionDetailsView: View {
                 name = value
             }
         }
-        .confirmationDialog("Leave this session?", isPresented: $confirmingLeave, titleVisibility: .visible) {
+        .confirmationDialog("Leave \(current?.name ?? "")?", isPresented: $confirmingLeave, titleVisibility: .visible) {
             Button("Leave", role: .destructive) { leave() }
         } message: {
             Text("You lose access until the owner shares it again. The session keeps running.")

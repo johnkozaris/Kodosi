@@ -336,7 +336,7 @@ macro_rules! words {
         }
     )*};
 }
-words!(String, &String, &str, &&str, u16, u64, usize);
+words!(String, &String, &str, &&str, u8, u16, u32, u64, usize);
 
 impl Serialize for Text {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {

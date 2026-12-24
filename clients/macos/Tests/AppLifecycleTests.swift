@@ -61,7 +61,7 @@ private func testApp(prefix: String) throws -> AppDependencies {
     #expect(away == nil && new.place == .computer("studio"))
 
     try app.receive(runtimeEvent("devices.list", fields: [
-        "devices": [["deviceId": "studio", "label": "Studio", "certIssuedAtMs": .uint(1), "recoveryKey": false]],
+        "devices": [["deviceId": "studio", "label": "Studio", "certIssuedAtMs": .uint(1), "recoveryKey": false, "removal": ""]],
     ]))
     try app.receive(runtimeEvent("power.state", fields: ["computers": [[
         "deviceId": "studio", "label": "Studio", "here": false, "online": true, "canStart": true, "canSleep": false,

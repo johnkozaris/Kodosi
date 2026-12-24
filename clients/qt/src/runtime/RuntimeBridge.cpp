@@ -218,44 +218,41 @@ void RuntimeBridge::unwatch(const QString& pipe)
 
 CommandSink::Sent RuntimeBridge::connectTerminal(const TerminalSubscription& subscription)
 {
-    return subscriptionCommand(subscription, kodosi_terminal_connect, tr("Terminal connection"));
+    return subscriptionCommand(subscription, kodosi_terminal_connect);
 }
 CommandSink::Sent RuntimeBridge::refreshTerminal(const TerminalSubscription& subscription)
 {
-    return subscriptionCommand(subscription, kodosi_terminal_refresh, tr("Terminal refresh"));
+    return subscriptionCommand(subscription, kodosi_terminal_refresh);
 }
 CommandSink::Sent RuntimeBridge::disconnectTerminal(const TerminalSubscription& subscription)
 {
-    return subscriptionCommand(subscription, kodosi_terminal_disconnect, tr("Terminal disconnect"));
+    return subscriptionCommand(subscription, kodosi_terminal_disconnect);
 }
 CommandSink::Sent RuntimeBridge::subscriptionCommand(const TerminalSubscription& subscription,
-    std::int32_t (*command)(void*, const char*, const char*, std::uint64_t), QString operation) const
+    std::int32_t (*command)(void*, const char*, const char*, std::uint64_t)) const
 {
     if (!isRunning())
-        return taken(KODOSI_FFI_RUNTIME_STOPPED, operation);
+        return taken(KODOSI_FFI_RUNTIME_STOPPED);
     const auto session = subscription.sessionId.toUtf8();
     const auto id = subscription.subscriptionId.toUtf8();
     if (!validIdentifier(session) || !validIdentifier(id))
-        return taken(KODOSI_FFI_DESER_FAILED, operation);
-    return taken(command(m_handle.load(std::memory_order_acquire), session.constData(), id.constData(), subscription.generation),
-        operation);
+        return taken(KODOSI_FFI_DESER_FAILED);
+    return taken(command(m_handle.load(std::memory_order_acquire), session.constData(), id.constData(), subscription.generation));
 }
 CommandSink::Sent RuntimeBridge::sendTerminalInput(const TerminalSubscription& subscription,
     const QString& expectedRuntimeIncarnationId, QByteArrayView bytes)
 {
-    const auto operation = tr("Terminal input");
     if (!isRunning())
-        return taken(KODOSI_FFI_RUNTIME_STOPPED, operation);
+        return taken(KODOSI_FFI_RUNTIME_STOPPED);
     const auto session = subscription.sessionId.toUtf8();
     const auto id = subscription.subscriptionId.toUtf8();
     const auto incarnation = expectedRuntimeIncarnationId.toUtf8();
     if (!validIdentifier(session) || !validIdentifier(id) || !validIdentifier(incarnation)
         || bytes.size() > maximumEventBytes)
-        return taken(KODOSI_FFI_DESER_FAILED, operation);
+        return taken(KODOSI_FFI_DESER_FAILED);
     return taken(kodosi_terminal_input(m_handle.load(std::memory_order_acquire), session.constData(), incarnation.constData(),
                      id.constData(), subscription.generation, reinterpret_cast<const std::uint8_t*>(bytes.data()),
-                     static_cast<std::uintptr_t>(bytes.size())),
-        operation);
+                     static_cast<std::uintptr_t>(bytes.size())));
 }
 
 void RuntimeBridge::queueEvent(const std::uint8_t* json, std::uintptr_t length)

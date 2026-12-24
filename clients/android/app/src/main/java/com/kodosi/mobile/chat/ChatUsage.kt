@@ -30,7 +30,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -121,17 +120,11 @@ internal fun ChatUsageKey(facts: ChatFacts, form: FactsForm, open: Boolean, setO
                         limit.used / 100f,
                         limit.level,
                         when (form) {
-                            FactsForm.WHOLE -> stringResource(
-                                R.string.chat_limit_percent,
-                                shortUsageWindow(limit.minutes, limit.scope),
-                                limit.used
-                            )
-
+                            FactsForm.WHOLE -> stringResource(R.string.chat_limit_percent, limit.window, limit.used)
                             FactsForm.SHORT, FactsForm.TIGHT -> "${limit.used}%"
-
                             FactsForm.LEAST -> null
                         },
-                        stringResource(R.string.chat_usage_used, usageWindow(limit.minutes, limit.scope), limit.used)
+                        limit.spoken
                     )
                 }
             }
@@ -182,7 +175,7 @@ internal fun ChatUsage(facts: ChatFacts) {
         facts.limits.forEach { limit ->
             UsageLine(
                 { UsageDial(limit, 22.dp) },
-                stringResource(R.string.chat_usage_used, usageWindow(limit.minutes, limit.scope), limit.used),
+                limit.spoken,
                 ChatWords.resetIn(limit)?.let { stringResource(R.string.chat_resets_in, it) }
             )
         }
@@ -264,53 +257,3 @@ internal fun ChatWords.tokens(count: Long): String {
         CompactDecimalFormat.getInstance(locale, CompactDecimalFormat.CompactStyle.SHORT).format(count)
     }
 }
-
-@Composable
-internal fun usageWindow(minutes: Int?, scope: String?): String {
-    if (minutes != null && minutes % 60 != 0) {
-        val duration = minuteWindow(minutes, MeasureFormat.FormatWidth.WIDE)
-        return listOfNotNull(scope, duration).joinToString(", ")
-    }
-    val hours = minutes?.div(60)
-    val days = hours?.takeIf { it > DAY_HOURS && it % DAY_HOURS == 0 }?.div(DAY_HOURS)
-    return if (scope == null) {
-        when {
-            hours == null -> stringResource(R.string.usage_month)
-            hours == WEEK_HOURS -> stringResource(R.string.usage_week)
-            days != null -> pluralStringResource(R.plurals.usage_days, days, days)
-            else -> pluralStringResource(R.plurals.usage_hours, hours, hours)
-        }
-    } else {
-        when {
-            hours == null -> stringResource(R.string.usage_scope_month, scope)
-            hours == WEEK_HOURS -> stringResource(R.string.usage_scope_week, scope)
-            days != null -> pluralStringResource(R.plurals.usage_scope_days, days, scope, days)
-            else -> pluralStringResource(R.plurals.usage_scope_hours, hours, scope, hours)
-        }
-    }
-}
-
-@Composable
-internal fun shortUsageWindow(minutes: Int?, scope: String?): String {
-    if (minutes == null) return scope ?: stringResource(R.string.usage_window_month)
-    val hours = minutes / 60
-    val period = when {
-        minutes % 60 != 0 -> minuteWindow(minutes, MeasureFormat.FormatWidth.NARROW)
-        hours == DAY_HOURS -> stringResource(R.string.usage_window_day)
-        hours == WEEK_HOURS -> stringResource(R.string.usage_window_week)
-        hours % DAY_HOURS == 0 -> stringResource(R.string.usage_window_days, hours / DAY_HOURS)
-        else -> stringResource(R.string.usage_window_hours, hours)
-    }
-    return if (scope == null) period else "$scope · $period"
-}
-
-@Composable
-private fun minuteWindow(minutes: Int, width: MeasureFormat.FormatWidth): String {
-    val locale = LocalConfiguration.current.locales[0]
-    return remember(minutes, width, locale) {
-        MeasureFormat.getInstance(locale, width).format(Measure(minutes, MeasureUnit.MINUTE))
-    }
-}
-
-private const val DAY_HOURS = 24
-private const val WEEK_HOURS = 7 * DAY_HOURS

@@ -36,16 +36,17 @@ Item {
     readonly property bool chatPending: chatting && session.showsChatProgress === true
     readonly property bool chatWritable: (chatView.item as SessionChatView)?.chat?.canCompose === true
     /// Why no terminal is shown. The first reason that holds counts.
-    readonly property string absence: session.noAccess ? "noAccess" : closing ? "closing" : terminalError.length > 0 ? "failed"
+    readonly property string absence: session.noAccess ? "noAccess" : closing ? "closing" : lost ? "lost"
         : unreachable && !remoteConnected ? "unreachable" : away ? "away" : ""
-    property string terminalError: ""
+    /// The terminal went or did not come. Why, as far as that is known.
+    property bool lost: false
+    property string loss: ""
     property bool connectingLong: false
 
     function bindTerminal(): void {
-        terminalError = "";
+        lost = false;
         header.problem = "";
-        if (!Models.TerminalSurfaces.bind(terminal, sessionId))
-            terminalError = qsTr("This session is not available now.");
+        Models.TerminalSurfaces.bind(terminal, sessionId);
     }
     function forceTerminalFocus(): void {
         if (!visible || !enabled || !interactionEnabled || header.renaming || (!active && !projectEmbedded))
@@ -110,10 +111,8 @@ Item {
         Models.Stage.select(sessionId);
     }
     function retry(): void {
-        terminalError = "";
-        const activated = projectEmbedded ? Models.SessionOpener.activateInProject(sessionId) : Models.SessionOpener.activate(sessionId);
-        if (activated && !Models.TerminalSurfaces.retry(terminal, sessionId))
-            terminalError = qsTr("The session could not connect again.");
+        if (projectEmbedded ? Models.SessionOpener.activateInProject(sessionId) : Models.SessionOpener.activate(sessionId))
+            bindTerminal();
     }
     function findInChat(): void {
         (chatView.item as SessionChatView)?.find();
@@ -147,13 +146,15 @@ Item {
     onTakesKeysChanged: giveTypedKeys()
 
     Connections {
-        function onAttachmentReady(surface: Models.TerminalView, id: string) {
-            if (surface === terminal && id === root.sessionId)
-                root.terminalError = "";
+        function onAttachmentReady(view: Models.TerminalView, id: string) {
+            if (view === terminal && id === root.sessionId)
+                root.lost = false;
         }
-        function onAttachmentRejected(surface: Models.TerminalView, id: string, reason: string) {
-            if (surface === terminal && id === root.sessionId)
-                root.terminalError = reason;
+        function onAttachmentLost(view: Models.TerminalView, id: string, reason: string) {
+            if (view !== terminal || id !== root.sessionId)
+                return;
+            root.loss = reason;
+            root.lost = true;
         }
 
         target: Models.TerminalSurfaces
@@ -243,11 +244,9 @@ Item {
                 }
                 onTerminalReadyChanged: if (!terminal.terminalReady) (clipboardRead.item as ClipboardReadDialog)?.close()
                 onLinkActivated: link => Models.Links.follow(link, Identity.otherComputer(root.session))
-                onOperationError: message => header.problem = message || qsTr("Session action failed")
+                onOperationError: message => header.problem = message
                 onPicturePasted: path => Models.SessionActions.pastePicture(root.sessionId, path)
                 onFilesPasted: paths => Models.SessionActions.pasteFiles(root.sessionId, paths)
-                onTerminalClosed: reason => root.terminalError = reason || qsTr("The session closed.")
-                onTerminalError: message => root.terminalError = message || qsTr("This session is not available now.")
             }
             Loader {
                 id: chatView
@@ -313,7 +312,7 @@ Item {
             }
             Loader {
                 anchors.fill: parent
-                active: !root.chatting && (!terminal.terminalReady || root.terminalError.length > 0)
+                active: !root.chatting && (!terminal.terminalReady || root.lost)
                 sourceComponent: Rectangle {
                     id: cover
 
@@ -349,7 +348,7 @@ Item {
                             absence: root.absence
                             session: root.session
                             power: root.power
-                            error: root.terminalError
+                            loss: root.loss
                             look: root.look
                             onRetryRequested: root.retry()
                         }

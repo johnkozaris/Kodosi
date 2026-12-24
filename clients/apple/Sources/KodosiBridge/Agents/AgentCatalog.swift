@@ -172,62 +172,19 @@ public struct UsageLimit: Decodable, Equatable, Identifiable, Sendable {
     public var used: Int
     public var level: UsageLevel
     public var resetsAtMs: UInt64?
+    /// How long it counts, in short, such as "week".
+    public var period: String
+    /// The same with what it counts, such as "Opus · week".
+    public var window: String
+    /// All of it in words, such as "Opus, this week: 45% used".
+    public var spoken: String
 
     public var id: String {
-        "\(minutes ?? 0):\(scope ?? "")"
+        window
     }
 
     public var resetsAt: Date? {
         resetsAtMs.map { Date(timeIntervalSince1970: Double($0) / 1000) }
-    }
-
-    private var hours: Int? {
-        minutes.map { $0 / 60 }
-    }
-
-    public var window: String {
-        if let scope {
-            return minutes == nil ? scope : "\(scope) · \(period)"
-        }
-        return period
-    }
-
-    public var period: String {
-        if let minutes, !minutes.isMultiple(of: 60) {
-            return duration(minutes, width: .narrow)
-        }
-        switch hours {
-        case nil: return String(localized: "month", bundle: .module)
-        case 24: return String(localized: "day", bundle: .module)
-        case 168: return String(localized: "week", bundle: .module)
-        case let hours? where hours % 24 == 0: return String(localized: "\(hours / 24)d", bundle: .module)
-        case let hours?: return String(localized: "\(hours)h", bundle: .module)
-        }
-    }
-
-    private func duration(_ minutes: Int, width: Duration.UnitsFormatStyle.UnitWidth) -> String {
-        Duration.seconds(minutes * 60).formatted(.units(allowed: [.minutes], width: width))
-    }
-
-    private var description: String {
-        if let minutes, !minutes.isMultiple(of: 60) {
-            return [scope, duration(minutes, width: .wide)].compactMap(\.self).joined(separator: ", ")
-        }
-        return switch (scope, hours) {
-        case (nil, nil): String(localized: "This month", bundle: .module)
-        case (nil, 168): String(localized: "This week", bundle: .module)
-        case let (nil, hours?) where hours > 24 && hours % 24 == 0: String(localized: "Last \(hours / 24) days", bundle: .module)
-        case let (nil, hours?): String(localized: "Last \(hours) hours", bundle: .module)
-        case let (scope?, nil): String(localized: "\(scope), this month", bundle: .module)
-        case let (scope?, 168): String(localized: "\(scope), this week", bundle: .module)
-        case let (scope?, hours?) where hours > 24 && hours % 24 == 0: String(localized: "\(scope), last \(hours / 24) days", bundle: .module)
-        case let (scope?, hours?): String(localized: "\(scope), last \(hours) hours", bundle: .module)
-        }
-    }
-
-    public var spoken: String {
-        let name = description
-        return String(localized: "\(name): \(used)% used", bundle: .module)
     }
 
     public static func nearest(of limits: [Self]) -> Self? {

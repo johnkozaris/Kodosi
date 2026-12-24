@@ -301,7 +301,7 @@
     </message>
     <message>
         <source>Auto</source>
-        <translation>Αυτόματα</translation>
+        <translation>Αυτόματο</translation>
     </message>
     <message>
         <source>Ask</source>
@@ -1060,7 +1060,7 @@
     <name>ChatFindBar</name>
     <message>
         <source>Find in chat</source>
-        <translation>Αναζήτηση στη συνομιλία</translation>
+        <translation>Εύρεση στη συνομιλία</translation>
     </message>
     <message>
         <source>Previous match</source>
@@ -1098,7 +1098,7 @@
     </message>
     <message>
         <source>Find in chat</source>
-        <translation>Αναζήτηση στη συνομιλία</translation>
+        <translation>Εύρεση στη συνομιλία</translation>
     </message>
 </context>
 <context>
@@ -1371,7 +1371,7 @@
     </message>
     <message>
         <source>Open %1 on canvas</source>
-        <translation>Άνοιγμα του %1 στον καμβά</translation>
+        <translation>Άνοιγμα του %1 στο canvas</translation>
     </message>
     <message numerus="yes">
         <source>%n references</source>
@@ -1428,7 +1428,7 @@
     </message>
     <message>
         <source>Auto</source>
-        <translation>Αυτόματα</translation>
+        <translation>Αυτόματο</translation>
     </message>
     <message>
         <source>Unrestricted</source>
@@ -1507,7 +1507,7 @@
     </message>
     <message>
         <source>%1h</source>
-        <translation>%1 ώ</translation>
+        <translation>%1 ώ.</translation>
     </message>
     <message>
         <source>%1m</source>
@@ -1582,8 +1582,8 @@
         <translation>Αντιγράφηκε</translation>
     </message>
     <message>
-        <source>Too much text to paste. Try a smaller selection.</source>
-        <translation>Το κείμενο είναι πολύ μεγάλο για επικόλληση. Επίλεξε λιγότερο κείμενο.</translation>
+        <source>That paste is too large, so Kodosi did not send it.</source>
+        <translation>Η επικόλληση είναι πολύ μεγάλη, οπότε το Kodosi δεν την έστειλε.</translation>
     </message>
 </context>
 <context>
@@ -1772,8 +1772,8 @@
         <translation>Νέα αρχή σε αυτόν τον υπολογιστή;</translation>
     </message>
     <message>
-        <source>Your other devices lose access until you approve them again from this computer. Friends must trust you again, and you make your projects again. When your account has devices, this computer waits a day. If you have another device or a recovery key, cancel and use it: you keep your friends and projects.</source>
-        <translation>Οι άλλες συσκευές σας χάνουν την πρόσβαση μέχρι να τις εγκρίνετε ξανά από αυτόν τον υπολογιστή. Οι φίλοι πρέπει να σας εμπιστευτούν ξανά και δημιουργείτε ξανά τα έργα σας. Αν ο λογαριασμός σας έχει συσκευές, αυτός ο υπολογιστής περιμένει μία ημέρα. Αν έχετε άλλη συσκευή ή κλειδί ανάκτησης, ακυρώστε και χρησιμοποιήστε τα: κρατάτε τους φίλους και τα έργα σας.</translation>
+        <source>Your other devices lose access until you approve them again from this computer. Friends confirm your identity again, and you make your projects again. When your account has devices, this computer waits a day. If you have another device or a recovery key, cancel and use it: you keep your friends and projects.</source>
+        <translation>Οι άλλες συσκευές σας χάνουν την πρόσβαση μέχρι να τις εγκρίνετε ξανά από αυτόν τον υπολογιστή. Οι φίλοι επιβεβαιώνουν ξανά την ταυτότητά σας και δημιουργείτε ξανά τα έργα σας. Αν ο λογαριασμός σας έχει συσκευές, αυτός ο υπολογιστής περιμένει μία ημέρα. Αν έχετε άλλη συσκευή ή κλειδί ανάκτησης, ακυρώστε και χρησιμοποιήστε τα: κρατάτε τους φίλους και τα έργα σας.</translation>
     </message>
 </context>
 <context>
@@ -1953,18 +1953,6 @@
     <message>
         <source>Remove</source>
         <translation>Αφαίρεση</translation>
-    </message>
-    <message>
-        <source>The recovery key stops working. You can make a new one.</source>
-        <translation>Το κλειδί ανάκτησης παύει να λειτουργεί. Μπορείτε να δημιουργήσετε νέο.</translation>
-    </message>
-    <message>
-        <source>It loses access until you approve it again. Kodosi does not undo what it already did. If it was lost or stolen, also make a new recovery key.</source>
-        <translation>Χάνει την πρόσβαση μέχρι να την εγκρίνετε ξανά. Το Kodosi δεν αναιρεί όσα έχει ήδη κάνει. Αν χάθηκε ή κλάπηκε, δημιουργήστε και νέο κλειδί ανάκτησης.</translation>
-    </message>
-    <message>
-        <source>It loses access until you approve it again. Kodosi does not undo what it already did.</source>
-        <translation>Χάνει την πρόσβαση μέχρι να την εγκρίνετε ξανά. Το Kodosi δεν αναιρεί όσα έχει ήδη κάνει.</translation>
     </message>
 </context>
 <context>
@@ -3587,8 +3575,8 @@
         <translation>Το Kodosi διαγράφει τη συνομιλία και τις εργασίες για όλους. Οι συνεδρίες συνεχίζουν να τρέχουν.</translation>
     </message>
     <message>
-        <source>You lose its sessions, chat and tasks.</source>
-        <translation>Χάνετε τις συνεδρίες, τη συνομιλία και τις εργασίες του.</translation>
+        <source>You lose its sessions and conversation until someone invites you again.</source>
+        <translation>Χάνετε τις συνεδρίες και τη συζήτησή του μέχρι κάποιος να σας προσκαλέσει ξανά.</translation>
     </message>
     <message>
         <source>Delete</source>
@@ -3683,6 +3671,14 @@
     <message>
         <source>Add friends</source>
         <translation>Προσθήκη φίλων</translation>
+    </message>
+    <message>
+        <source>Remove %1?</source>
+        <translation>Αφαίρεση %1;</translation>
+    </message>
+    <message>
+        <source>They lose its sessions and conversation until you invite them again.</source>
+        <translation>Χάνουν τις συνεδρίες και τη συζήτησή του μέχρι να τους προσκαλέσετε ξανά.</translation>
     </message>
 </context>
 <context>
@@ -4203,12 +4199,12 @@
         <translation>Αποχώρηση από %1;</translation>
     </message>
     <message>
-        <source>Leave</source>
-        <translation>Αποχώρηση</translation>
+        <source>You lose access until the owner shares it again. The session keeps running.</source>
+        <translation>Χάνετε την πρόσβαση μέχρι ο κάτοχος να τη μοιραστεί ξανά. Η συνεδρία συνεχίζει να τρέχει.</translation>
     </message>
     <message>
-        <source>The session keeps running. The owner can share it with you again.</source>
-        <translation>Η συνεδρία συνεχίζει να τρέχει. Ο κάτοχος μπορεί να τη μοιραστεί ξανά μαζί σας.</translation>
+        <source>Leave</source>
+        <translation>Αποχώρηση</translation>
     </message>
 </context>
 <context>
@@ -4274,20 +4270,8 @@
         <translation>Εκτός σύνδεσης</translation>
     </message>
     <message>
-        <source>This session is not available now.</source>
-        <translation>Αυτή η συνεδρία δεν είναι διαθέσιμη τώρα.</translation>
-    </message>
-    <message>
         <source>%1 session</source>
         <translation>Συνεδρία %1</translation>
-    </message>
-    <message>
-        <source>Session action failed</source>
-        <translation>Η ενέργεια συνεδρίας απέτυχε</translation>
-    </message>
-    <message>
-        <source>The session closed.</source>
-        <translation>Η συνεδρία έκλεισε.</translation>
     </message>
     <message>
         <source>Connecting</source>
@@ -4300,10 +4284,6 @@
     <message>
         <source>Try again</source>
         <translation>Δοκιμάστε ξανά</translation>
-    </message>
-    <message>
-        <source>The session could not connect again.</source>
-        <translation>Η συνεδρία δεν μπόρεσε να επανασυνδεθεί.</translation>
     </message>
     <message>
         <source>Copy</source>
@@ -5239,15 +5219,15 @@
     </message>
     <message>
         <source>%1 is locked</source>
-        <translation>%1: κλειδωμένο</translation>
+        <translation>Το %1 είναι κλειδωμένο</translation>
     </message>
     <message>
         <source>%1 is on another account</source>
-        <translation>Στο %1 είναι ενεργός άλλος λογαριασμός</translation>
+        <translation>Το %1 είναι σε άλλο λογαριασμό</translation>
     </message>
     <message>
         <source>%1 is asleep</source>
-        <translation>%1: σε αναστολή λειτουργίας</translation>
+        <translation>Το %1 είναι σε κατάσταση ύπνου</translation>
     </message>
     <message>
         <source>Allow screen recording on %1</source>
@@ -5370,74 +5350,6 @@
 <context>
     <name>kodosi::AgentLauncherModel</name>
     <message>
-        <source>month</source>
-        <translation>μήνας</translation>
-    </message>
-    <message>
-        <source>day</source>
-        <translation>ημέρα</translation>
-    </message>
-    <message>
-        <source>week</source>
-        <translation>εβδομάδα</translation>
-    </message>
-    <message>
-        <source>%1d</source>
-        <translation>%1 ημ.</translation>
-    </message>
-    <message>
-        <source>%1h</source>
-        <translation>%1 ώ.</translation>
-    </message>
-    <message>
-        <source>This month</source>
-        <translation>Αυτός ο μήνας</translation>
-    </message>
-    <message>
-        <source>This week</source>
-        <translation>Αυτή η εβδομάδα</translation>
-    </message>
-    <message numerus="yes">
-        <source>Last %n days</source>
-        <translation>
-            <numerusform>Τελευταία %n ημέρα</numerusform>
-            <numerusform>Τελευταίες %n ημέρες</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <source>Last %n hours</source>
-        <translation>
-            <numerusform>Τελευταία %n ώρα</numerusform>
-            <numerusform>Τελευταίες %n ώρες</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>%1, this month</source>
-        <translation>%1, αυτόν τον μήνα</translation>
-    </message>
-    <message>
-        <source>%1, this week</source>
-        <translation>%1, αυτή την εβδομάδα</translation>
-    </message>
-    <message numerus="yes">
-        <source>%1, last %n days</source>
-        <translation>
-            <numerusform>%1, τελευταία %n ημέρα</numerusform>
-            <numerusform>%1, τελευταίες %n ημέρες</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <source>%1, last %n hours</source>
-        <translation>
-            <numerusform>%1, τελευταία %n ώρα</numerusform>
-            <numerusform>%1, τελευταίες %n ώρες</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>%1: %2% used</source>
-        <translation>%1: %2% σε χρήση</translation>
-    </message>
-    <message>
         <source>%1d %2h</source>
         <translation>%1 η %2 ώ</translation>
     </message>
@@ -5453,7 +5365,7 @@
     <message>
         <source>%1h</source>
         <comment>time left</comment>
-        <translation>%1 ώ</translation>
+        <translation>%1 ώ.</translation>
     </message>
     <message>
         <source>%1m</source>
@@ -5603,29 +5515,6 @@
     </message>
 </context>
 <context>
-    <name>kodosi::CommandSink</name>
-    <message>
-        <source>Command</source>
-        <translation>Εντολή</translation>
-    </message>
-    <message>
-        <source>Kodosi is not ready.</source>
-        <translation>Το Kodosi δεν είναι έτοιμο.</translation>
-    </message>
-    <message>
-        <source>The command is too large.</source>
-        <translation>Η εντολή είναι πολύ μεγάλη.</translation>
-    </message>
-    <message>
-        <source>Wait for the current operations to finish.</source>
-        <translation>Περιμένετε να ολοκληρωθούν οι τρέχουσες ενέργειες.</translation>
-    </message>
-    <message>
-        <source>%1 failed (%2).</source>
-        <translation>%1: απέτυχε (%2).</translation>
-    </message>
-</context>
-<context>
     <name>kodosi::ConversationHistoryModel</name>
     <message>
         <source>The list shows the first 1,000 conversations. Choose a folder to narrow it.</source>
@@ -5760,22 +5649,6 @@
         <translation>Το Kodosi ξεκινά ακόμη.</translation>
     </message>
     <message>
-        <source>Terminal connection</source>
-        <translation>Σύνδεση τερματικού</translation>
-    </message>
-    <message>
-        <source>Terminal refresh</source>
-        <translation>Ανανέωση τερματικού</translation>
-    </message>
-    <message>
-        <source>Terminal disconnect</source>
-        <translation>Αποσύνδεση τερματικού</translation>
-    </message>
-    <message>
-        <source>Terminal input</source>
-        <translation>Είσοδος τερματικού</translation>
-    </message>
-    <message>
         <source>Kodosi could not start.</source>
         <translation>Το Kodosi δεν μπόρεσε να ξεκινήσει.</translation>
     </message>
@@ -5876,7 +5749,7 @@
     </message>
     <message>
         <source>Find in chat</source>
-        <translation>Αναζήτηση στη συνομιλία</translation>
+        <translation>Εύρεση στη συνομιλία</translation>
     </message>
     <message>
         <source>Chat or terminal</source>
@@ -5977,43 +5850,15 @@
 <context>
     <name>kodosi::TerminalSurfaceController</name>
     <message>
-        <source>The selected session is invalid.</source>
-        <translation>Η επιλεγμένη συνεδρία δεν είναι έγκυρη.</translation>
-    </message>
-    <message>
-        <source>This session is no longer available.</source>
-        <translation>Αυτή η συνεδρία δεν είναι πλέον διαθέσιμη.</translation>
-    </message>
-    <message>
-        <source>This session can no longer be shown.</source>
-        <translation>Αυτή η συνεδρία δεν μπορεί πλέον να εμφανιστεί.</translation>
-    </message>
-    <message>
-        <source>This session was replaced or closed.</source>
-        <translation>Αυτή η συνεδρία αντικαταστάθηκε ή έκλεισε.</translation>
-    </message>
-    <message>
-        <source>The session could not connect.</source>
-        <translation>Η συνεδρία δεν μπόρεσε να συνδεθεί.</translation>
-    </message>
-    <message>
-        <source>The terminal&apos;s screen did not arrive in time.</source>
-        <translation>Η οθόνη του τερματικού δεν έφτασε εγκαίρως.</translation>
+        <source>The session closed.</source>
+        <translation>Η συνεδρία έκλεισε.</translation>
     </message>
 </context>
 <context>
     <name>kodosi::TerminalView</name>
     <message>
-        <source>Terminal updates exceeded their limit. Reconnect this view.</source>
-        <translation>Οι ενημερώσεις τερματικού ξεπέρασαν το όριό τους. Συνδέστε ξανά αυτή την προβολή.</translation>
-    </message>
-    <message>
-        <source>Kodosi could not focus the terminal.</source>
-        <translation>Το Kodosi δεν μπόρεσε να εστιάσει στο τερματικό.</translation>
-    </message>
-    <message>
-        <source>The terminal input queue is full, so Kodosi did not take the input.</source>
-        <translation>Η ουρά εισόδου του τερματικού είναι γεμάτη, οπότε το Kodosi δεν δέχτηκε την είσοδο.</translation>
+        <source>That paste is too large, so Kodosi did not send it.</source>
+        <translation>Η επικόλληση είναι πολύ μεγάλη, οπότε το Kodosi δεν την έστειλε.</translation>
     </message>
 </context>
 <context>

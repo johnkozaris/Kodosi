@@ -200,8 +200,7 @@ private extension LiveTerminal {
 
     func receiver() -> TerminalReceiver {
         let (connection, news) = (connection, news)
-        let behind = String(localized: "This session fell behind. Try again.", bundle: .module)
-        let unreadable = String(localized: "Kodosi could not read this session's data. Try again to reconnect.", bundle: .module)
+        let behind = RuntimeError.words(for: Int32(KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED))
         @Sendable func lose(_ words: String) {
             if connection.close() { news.yield(.lost(words)) }
         }
@@ -217,7 +216,7 @@ private extension LiveTerminal {
             case let control?:
                 news.yield(.control(control))
             case nil:
-                lose(unreadable)
+                lose(behind)
             }
         } checkpoint: { [weak renderer] snapshot, console, columns, rows in
             guard connection.isOpen, let surface = renderer?.restoreCheckpointSynchronously(snapshot, console: console)

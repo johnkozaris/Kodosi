@@ -180,13 +180,16 @@ pub(super) fn code(error: &Error) -> i32 {
     }
 }
 
-pub(super) fn failure(code: i32) -> Option<Error> {
+/// What a person reads about a code. The apps have no words of their own for one.
+pub(super) fn code_words(code: i32) -> text::Text {
     match code {
-        KODOSI_FFI_BUSY => Some(Error::Busy),
-        KODOSI_FFI_RUNTIME_STOPPED => Some(Error::Stopped),
-        KODOSI_FFI_SESSION_NOT_FOUND => Some(Error::NotFound),
-        KODOSI_FFI_STALE_SUBSCRIPTION => Some(Error::Stale),
-        _ => None,
+        KODOSI_FFI_BUSY => Error::Busy.text(),
+        KODOSI_FFI_RUNTIME_STOPPED => Error::Stopped.text(),
+        KODOSI_FFI_SESSION_NOT_FOUND => Error::NotFound.text(),
+        KODOSI_FFI_STALE_SUBSCRIPTION => Error::Stale.text(),
+        KODOSI_FFI_PAYLOAD_TOO_LARGE => text!("This message is too large to send."),
+        KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED => text!("This session fell behind. Try again."),
+        _ => text!("That did not work."),
     }
 }
 

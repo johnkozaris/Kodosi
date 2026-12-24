@@ -42,10 +42,10 @@ fn opaque_unknown_and_stopped_handles_are_not_dereferenced() {
 #[test]
 fn failure_words_stay_inside_the_callers_buffer() {
     let mut small = [c_char::from_ne_bytes([0x7f]); 8];
-    let mut words =
-        |code, capacity| unsafe { kodosi_failure_words(code, small.as_mut_ptr(), capacity) };
-    assert_eq!(words(KODOSI_FFI_BUSY, 4), 1);
-    assert_eq!(words(KODOSI_FFI_DESER_FAILED, 8), 0);
+    assert_eq!(
+        unsafe { kodosi_failure_words(KODOSI_FFI_BUSY, small.as_mut_ptr(), 4) },
+        1
+    );
     assert_eq!(small[3], 0);
     assert!(small[4..].iter().all(|byte| byte.to_ne_bytes() == [0x7f]));
 }

@@ -143,7 +143,7 @@ KSheet {
         sourceComponent: Question {
             destructive: true
             title: qsTr("Leave %1?").arg(root.session.name || "")
-            message: qsTr("The session keeps running. The owner can share it with you again.")
+            message: qsTr("You lose access until the owner shares it again. The session keeps running.")
 
             onAccepted: {
                 Models.SessionActions.leave(root.sessionId);

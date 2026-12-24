@@ -214,7 +214,7 @@ void TerminalView::setCanType(bool canType)
     emit canTypeChanged();
 }
 
-bool TerminalView::attach(TerminalSessionRegistry& registry, TerminalChannel& runtime, const TerminalSubscription& subscription,
+CommandSink::Sent TerminalView::attach(TerminalSessionRegistry& registry, TerminalChannel& runtime, const TerminalSubscription& subscription,
     const QString& incarnationId, std::uint64_t surfaceGeneration)
 {
     detach();
@@ -228,19 +228,18 @@ bool TerminalView::attach(TerminalSessionRegistry& registry, TerminalChannel& ru
         },
         kernelSettings());
     if (!registered)
-        return false;
+        return std::unexpected(Refusal {});
     terminal->kernel = registered->kernel;
     const auto connected = registered->requiresConnection ? runtime.connectTerminal(subscription)
         : registered->requiresRefresh                     ? runtime.refreshTerminal(subscription)
                                                           : TerminalChannel::Sent {};
     if (!connected) {
         (void)registry.unregisterSurface(surface);
-        emit terminalError(connected.error().message);
-        return false;
+        return connected;
     }
     m_terminal = terminal;
     catchUpLater();
-    return true;
+    return {};
 }
 
 void TerminalView::detach()
@@ -267,11 +266,8 @@ void TerminalView::takeEvents()
     if (!terminal)
         return;
     auto told = terminal->inbox.take(!m_frame || onScreen());
-    if (told.overflowed) {
-        detach();
-        emit terminalError(tr("Terminal updates exceeded their limit. Reconnect this view."));
-        return;
-    }
+    if (told.overflowed)
+        return fallBehind(u"what it waits for does not fit any more"_s);
     if (told.frame)
         show(told.frame);
     if (told.output)
@@ -281,11 +277,10 @@ void TerminalView::takeEvents()
             return;
         std::visit(
             Overloaded {
-                [this](GhosttyTerminalKernel::Failure& failure) { fail(failure); },
+                [this](GhosttyTerminalKernel::Failure& failure) { fallBehind(failure.message); },
                 [&](TerminalConnected& connected) {
-                    const bool made = connected.result == KODOSI_FFI_OK;
-                    emit connectionCompleted(made, connected.result);
-                    if (!made || m_terminal != terminal)
+                    emit connectionCompleted(connected.result);
+                    if (connected.result != KODOSI_FFI_OK || m_terminal != terminal)
                         return;
                     tellFocus(!m_focusMovedHere);
                     catchUpLater();
@@ -295,10 +290,13 @@ void TerminalView::takeEvents()
                         return;
                     terminal->focusRequest.clear();
                     terminal->focused = outcome.applied;
-                    if (outcome.applied)
+                    if (outcome.applied) {
                         m_focusMovedHere = false;
-                    else
-                        emit operationError(outcome.reason.isEmpty() ? tr("Kodosi could not focus the terminal.") : outcome.reason);
+                        terminal->focusRefused = false;
+                    } else if (!std::exchange(terminal->focusRefused, true)) {
+                        // Asks once more, and then not before the person does something here.
+                        catchUpLater();
+                    }
                 },
                 [&](TerminalResizeOutcome& outcome) {
                     if (outcome.requestId == terminal->sizeRequest && !outcome.applied)
@@ -325,7 +323,7 @@ bool TerminalView::show(const GhosttyTerminalKernel::Result& made)
         return true;
     }
     if (made.error().code != Code::StaleFrame)
-        fail(made.error());
+        fallBehind(made.error().message);
     return false;
 }
 
@@ -363,17 +361,18 @@ void TerminalView::present(GhosttyTerminalKernel::Frame frame)
         announce(textBefore, readyChanged);
 }
 
-// The words of the kernel are for the log. The tile says it in the person's language.
-void TerminalView::fail(const GhosttyTerminalKernel::Failure& failure)
+// The reason is for the log. The person can ask for the terminal again.
+void TerminalView::fallBehind(const QString& why)
 {
-    qWarning().noquote() << "A terminal cannot go on:" << failure.message;
-    emit terminalError({});
+    qWarning().noquote() << "A view lets its terminal go:" << why;
+    detach();
+    emit fellBehind();
 }
 
 void TerminalView::refuse(const GhosttyTerminalKernel::Failure& failure)
 {
     qWarning().noquote() << "A terminal did not take the input:" << failure.message;
-    emit operationError({});
+    emit operationError(CommandSink::words(KODOSI_FFI_DESER_FAILED));
 }
 
 void TerminalView::geometryChange(const QRectF& newGeometry, const QRectF& oldGeometry)

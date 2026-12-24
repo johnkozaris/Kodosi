@@ -109,7 +109,7 @@ internal fun shownLook(host: TerminalLook): TerminalLook {
 }
 
 /** What the page asks the person, one thing at a time. */
-private enum class SessionPrompt { RENAME, CLOSE, SHARE }
+private enum class SessionPrompt { RENAME, SHARE, CLOSE, LEAVE }
 
 /** What a person has open over the terminal of a session: its view, its composer and the keys they hold. */
 @Stable
@@ -188,7 +188,7 @@ fun SessionScreen(
             canvas,
             { prompt = SessionPrompt.RENAME },
             { prompt = SessionPrompt.SHARE },
-            { prompt = SessionPrompt.CLOSE },
+            { prompt = if (session.isOwner) SessionPrompt.CLOSE else SessionPrompt.LEAVE },
             find = if (finds) ({ finding = true }) else null
         )
     }
@@ -571,9 +571,9 @@ private fun SessionPrompts(
             if (!answer(text) && text.isNotEmpty()) model.notify(model.words.didNotWork)
         }
         ConfirmDialog(
-            session.name,
-            stringResource(R.string.clipboard_request),
-            stringResource(R.string.approve),
+            stringResource(R.string.clipboard_title),
+            stringResource(R.string.clipboard_request, session.name),
+            stringResource(R.string.allow),
             { desk.clipboardAnswer = null },
             decline = { reply("") }
         ) {
@@ -592,7 +592,7 @@ private fun SessionPrompts(
         }
 
         SessionPrompt.CLOSE -> ConfirmDialog(
-            stringResource(R.string.close_session),
+            stringResource(R.string.close_title, session.name),
             stringResource(R.string.close_session_message),
             stringResource(R.string.close_session),
             dismiss,
@@ -606,6 +606,19 @@ private fun SessionPrompts(
                     closing(false)
                     throw error
                 }
+                back()
+            }
+        }
+
+        SessionPrompt.LEAVE -> ConfirmDialog(
+            stringResource(R.string.leave_title, session.name),
+            stringResource(R.string.leave_session_message),
+            stringResource(R.string.leave_session),
+            dismiss,
+            destructive = true
+        ) {
+            model.act {
+                model.sessions.act("session.leave", session)
                 back()
             }
         }

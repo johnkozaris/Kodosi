@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="account_changed">Ο λογαριασμός σας άλλαξε πριν ολοκληρωθεί αυτό.</string>
-    <string name="account_restore_offline">Το Kodosi δεν μπορεί να συνδεθεί. Ελέγξτε τη σύνδεσή σας και δοκιμάστε ξανά.</string>
     <string name="account_restore_update_required">Ενημερώστε το Kodosi για να συνδεθείτε.</string>
     <string name="agent_shell">Shell</string>
     <string name="approval_instructions">Σε μια συσκευή που ήδη χρησιμοποιείτε, ανοίξτε τις Ρυθμίσεις και επιλέξτε «Προσθήκη συσκευής». Μετά σαρώστε αυτόν τον κωδικό ή εισαγάγετέ τον.</string>
     <string name="approve">Έγκριση</string>
+    <string name="allow">Να επιτρέπεται</string>
     <string name="approve_from_another_device">Έγκριση από άλλη συσκευή</string>
     <string name="asking_other_devices">Ρωτάμε τις άλλες συσκευές σας</string>
     <string name="back">Πίσω</string>
@@ -61,22 +61,19 @@
     <string name="signing_in">Σύνδεση</string>
     <string name="start_fresh">Νέα αρχή</string>
     <string name="do_not_start_fresh">Να μη γίνει νέα αρχή</string>
-    <string name="start_fresh_message">Οι άλλες συσκευές σας χάνουν την πρόσβαση μέχρι να τις εγκρίνετε ξανά από αυτό το τηλέφωνο. Οι φίλοι επιβεβαιώνουν ξανά την ταυτότητά σας και δημιουργείτε ξανά τα έργα σας. Αν έχετε κλειδί ανάκτησης, ακυρώστε και χρησιμοποιήστε το: κρατάτε τους φίλους και τα έργα σας.</string>
+    <string name="start_fresh_message">Οι άλλες συσκευές σας χάνουν την πρόσβαση μέχρι να τις εγκρίνετε ξανά από αυτό το τηλέφωνο. Οι φίλοι επιβεβαιώνουν ξανά την ταυτότητά σας και δημιουργείτε ξανά τα έργα σας. Αν ο λογαριασμός σας έχει συσκευές, αυτό το τηλέφωνο περιμένει μία ημέρα. Αν έχετε άλλη συσκευή ή κλειδί ανάκτησης, ακυρώστε και χρησιμοποιήστε τα: κρατάτε τους φίλους και τα έργα σας.</string>
     <string name="start_fresh_title">Νέα αρχή σε αυτό το τηλέφωνο;</string>
     <string name="starting_fresh">Νέα αρχή</string>
     <string name="storage_failed">Το Kodosi δεν μπόρεσε να προετοιμάσει τον χώρο αποθήκευσής του.</string>
     <string name="straight_connection">Απευθείας σύνδεση</string>
     <string name="session_closed">Η συνεδρία έκλεισε.</string>
-    <string name="session_could_not_connect">Η συνεδρία δεν μπόρεσε να συνδεθεί.</string>
     <string name="session_ended">Αυτή η συνεδρία τερματίστηκε.</string>
-    <string name="session_fell_behind">Αυτή η συνεδρία δεν πρόλαβε τις ενημερώσεις. Δοκιμάστε ξανά.</string>
-    <string name="terminal_input_too_large">Το κείμενο για επικόλληση είναι πολύ μεγάλο. Δεν στάλθηκε τίποτα.</string>
+    <string name="terminal_input_too_large">Η επικόλληση είναι πολύ μεγάλη, οπότε το Kodosi δεν την έστειλε.</string>
     <string name="terminal_typing_interrupted">Παύση πληκτρολόγησης</string>
     <string name="terminal_unsent_text">Κείμενο που δεν στάλθηκε</string>
     <string name="terminal_review">Έλεγχος</string>
     <string name="terminal_discard_text">Απόρριψη κειμένου που δεν στάλθηκε</string>
     <string name="terminal_paste_note">Δες τι ζητάει τώρα το τερματικό. Η επικόλληση δεν πατάει Enter.</string>
-    <string name="session_invalid_control">Το Kodosi δεν μπόρεσε να διαβάσει τα δεδομένα αυτής της συνεδρίας. Δοκιμάστε ξανά για επανασύνδεση.</string>
     <string name="session_not_available">Αυτή η συνεδρία δεν είναι διαθέσιμη</string>
     <string name="session_opens_when_back">Η συνεδρία θα ανοίξει όταν επιστρέψει ο υπολογιστής της.</string>
     <string name="session_opens_when_connection_back">Η συνεδρία θα ανοίξει όταν επανέλθει η σύνδεση.</string>
@@ -116,6 +113,7 @@
     <string name="save">Αποθήκευση</string>
     <string name="close">Κλείσιμο</string>
     <string name="remove">Αφαίρεση</string>
+    <string name="remove_title">Αφαίρεση %1$s;</string>
     <string name="copy">Αντιγραφή</string>
     <string name="copied">Αντιγράφηκε</string>
     <string name="copy_link">Αντιγραφή συνδέσμου</string>
@@ -135,15 +133,18 @@
     <string name="add_friends_to_invite">Προσθέστε φίλους στις Ρυθμίσεις για να τους προσκαλέσετε.</string>
     <string name="invite">Πρόσκληση</string>
     <string name="leave_project">Αποχώρηση από το έργο</string>
+    <string name="leave_title">Αποχώρηση από %1$s;</string>
     <string name="delete_project">Διαγραφή έργου</string>
-    <string name="delete_project_message">Αυτό το έργο κλείνει για όλους. Δεν μπορείτε να το αναιρέσετε.</string>
-    <string name="leave_project_message">Χρειάζεστε πρόσκληση για να συμμετάσχετε ξανά σε αυτό το έργο.</string>
+    <string name="delete_title">Διαγραφή %1$s;</string>
+    <string name="delete_project_message">Το Kodosi διαγράφει τη συνομιλία και τις εργασίες για όλους. Οι συνεδρίες συνεχίζουν να τρέχουν.</string>
+    <string name="leave_project_message">Χάνετε τις συνεδρίες και τη συζήτησή του μέχρι κάποιος να σας προσκαλέσει ξανά.</string>
+    <string name="remove_member_message">Χάνουν τις συνεδρίες και τη συζήτησή του μέχρι να τους προσκαλέσετε ξανά.</string>
     <string name="project_unavailable">Αυτό το έργο δεν είναι πλέον διαθέσιμο.</string>
     <string name="projects_empty_title">Τα έργα σας</string>
     <string name="projects_empty_message">Συνομιλία, εργασίες και συνεδρίες, μαζί.</string>
     <string name="projects_truncated">Ορισμένα έργα δεν εμφανίζονται.</string>
     <string name="invitations">Προσκλήσεις</string>
-    <string name="accept">Αποδοχή…</string>
+    <string name="accept">Αποδοχή</string>
     <string name="decline">Απόρριψη</string>
     <string name="no_messages">Δεν υπάρχουν ακόμη μηνύματα</string>
     <string name="write_message">Γράψτε ένα μήνυμα</string>
@@ -194,11 +195,11 @@
     <string name="trust_identity">Εμπιστοσύνη σε αυτή την ταυτότητα</string>
     <string name="verify_invite">Επικόλληση της πρόσκλησής τους</string>
     <string name="remove_friend">Αφαίρεση φίλου</string>
-    <string name="remove_friend_message">Χάνετε τις κοινόχρηστες συνεδρίες ο ένας του άλλου και αποχωρείτε από τα έργα που ανήκουν στον άλλον.</string>
+    <string name="remove_friend_message">Σταματάτε να μοιράζεστε συνεδρίες μεταξύ σας, και ο καθένας φεύγει από τα έργα του άλλου. Το Kodosi δεν αναιρεί τις εντολές που έχει ήδη εκτελέσει.</string>
     <string name="block">Αποκλεισμός</string>
     <string name="block_person">Αποκλεισμός %1$s;</string>
     <string name="unblock">Άρση αποκλεισμού</string>
-    <string name="block_message">Χάνετε όσα μοιράζεστε. Αυτό το άτομο δεν μπορεί να σας στείλει αίτημα φιλίας μέχρι να το ξεμπλοκάρετε.</string>
+    <string name="block_message">Το άτομο δεν μπορεί να σας στέλνει αιτήματα φιλίας. Αν είστε φίλοι, σταματάτε να μοιράζεστε συνεδρίες μεταξύ σας, και ο καθένας φεύγει από τα έργα του άλλου.</string>
     <string name="report">Αναφορά</string>
     <string name="report_person">Αναφορά: %1$s</string>
     <string name="report_message">Το Kodosi λαμβάνει το όνομα χρήστη και ό,τι γράψετε εδώ.</string>
@@ -217,7 +218,8 @@
     <string name="add_device">Προσθήκη συσκευής</string>
     <string name="device_code">Κωδικός συσκευής</string>
     <string name="check_device">Έλεγχος συσκευής</string>
-    <string name="approve_device_title">Έγκριση αυτής της συσκευής;</string>
+    <string name="approve_device_title">Έγκριση της συσκευής %1$s;</string>
+    <string name="approve_device_message">Αποκτά όλες τις συνεδρίες, τα έργα και τους φίλους σας. Εγκρίνετέ τη μόνο αν έχετε αυτή τη συσκευή μαζί σας.</string>
     <string name="scan_computer_code">Σάρωση του κωδικού στον υπολογιστή σας</string>
     <string name="device_code_description">Κωδικός QR αυτού του κωδικού</string>
     <string name="waiting_for_computer">Αναμονή για τον υπολογιστή σας</string>
@@ -227,7 +229,6 @@
     <string name="point_at_device_code">Στρέψτε την κάμερα στον κωδικό που δείχνει η νέα συσκευή.</string>
     <string name="not_a_new_device_code">Αυτός δεν είναι ο κωδικός μιας νέας συσκευής.</string>
     <string name="code_scanner_unavailable">Ο σαρωτής κωδικών δεν είναι διαθέσιμος.</string>
-    <string name="remove_device_message">Χάνει την πρόσβαση μέχρι να την εγκρίνετε ξανά. Το Kodosi δεν αναιρεί όσα έχει ήδη κάνει.</string>
     <string name="sleep_computer">Ύπνος</string>
     <string name="sleep_computer_title">Να τεθεί ο υπολογιστής %1$s σε ύπνο;</string>
     <string name="sleep_computer_message">Οι συνεδρίες του σταματούν προσωρινά μέχρι να ξυπνήσει.</string>
@@ -255,9 +256,12 @@
     <string name="check_wake_title">Έλεγχος αφύπνισης του υπολογιστή %1$s;</string>
     <string name="check_wake_message">Το Kodosi τον βάζει σε ύπνο και μετά τον ξυπνά.</string>
     <string name="create_recovery_key">Δημιουργία κλειδιού ανάκτησης</string>
+    <string name="replace_recovery_key">Δημιουργία νέου κλειδιού…</string>
+    <string name="replace_recovery_key_title">Δημιουργία νέου κλειδιού ανάκτησης;</string>
     <string name="recovery_message">Εγκρίνει μια νέα συσκευή όταν δεν έχετε άλλη</string>
     <string name="keep_recovery_key">Φυλάξτε αυτό το κλειδί σε ασφαλές μέρος. Εμφανίζεται μόνο μία φορά.</string>
-    <string name="replace_recovery_key_message">Το προηγούμενο κλειδί ανάκτησης παύει να λειτουργεί. Φυλάξτε το νέο κλειδί σε ασφαλές μέρος.</string>
+    <string name="replace_recovery_key_message">Το κλειδί ανάκτησης που έχετε τώρα παύει να λειτουργεί.</string>
+    <string name="replace_recovery_key_action">Δημιουργία νέου κλειδιού</string>
     <string name="start_fresh_wait">Μπορείτε να ξεκινήσετε από την αρχή μετά τις %1$s. Μια εγκεκριμένη συσκευή μπορεί να σταματήσει αυτό το αίτημα.</string>
     <string name="stop_reset">Διακοπή αιτήματος</string>
     <string name="appearance">Εμφάνιση</string>
@@ -267,8 +271,8 @@
     <string name="light">Ανοιχτόχρωμο</string>
     <string name="dark">Σκουρόχρωμο</string>
     <string name="epaper_display">Οθόνη ηλεκτρονικού χαρτιού</string>
-    <string name="on">Ναι</string>
-    <string name="off">Όχι</string>
+    <string name="on">Ενεργό</string>
+    <string name="off">Ανενεργό</string>
     <string name="epaper_found">Ενεργό σε αυτό το %1$s</string>
     <string name="boox_notifications">Για να λαμβάνετε ειδοποιήσεις σε ένα BOOX, επιτρέψτε στο Kodosi να μένει ενεργό στο παρασκήνιο στη Βελτιστοποίηση εφαρμογών και απενεργοποιήστε το Πάγωμα εφαρμογών.</string>
     <string name="refresh_screen">Ανανέωση οθόνης</string>
@@ -301,7 +305,10 @@
     <string name="support">Υποστήριξη</string>
     <string name="delete_account">Διαγραφή του λογαριασμού μου…</string>
     <string name="delete_account_title">Διαγραφή του λογαριασμού σας στο Kodosi;</string>
-    <string name="delete_account_message">Το Kodosi διαγράφει τις συσκευές, τους φίλους και τις κοινές χρήσεις σας. Τα έργα που σας ανήκουν κλείνουν για όλους. Όσα γράψατε σε άλλα έργα παραμένουν εκεί. Οι συνεδρίες στους υπολογιστές σας συνεχίζουν να λειτουργούν. Οι σημειώσεις σας μένουν σε αυτή τη συσκευή. Δεν μπορείτε να το αναιρέσετε.</string>
+    <string name="delete_account_message">Το Kodosi διαγράφει τις συσκευές και τους φίλους σας και σταματά ό,τι μοιράζεστε. Ό,τι γράψατε σε άλλα έργα μένει εκεί.</string>
+    <string name="delete_account_projects">Αυτά τα έργα κλείνουν για όλους όσους είναι μέσα: %1$s.</string>
+    <string name="delete_account_notes">Οι σημειώσεις σας μένουν σε αυτή τη συσκευή.</string>
+    <string name="delete_account_sessions">Οι συνεδρίες στους υπολογιστές σας συνεχίζουν να τρέχουν. Δεν μπορείτε να το αναιρέσετε.</string>
     <string name="confirm_account_deletion">Επιβεβαιώστε τη διαγραφή στη σελίδα λογαριασμού.</string>
     <string name="open_page">Άνοιγμα σελίδας</string>
     <string name="computer">Υπολογιστής</string>
@@ -318,14 +325,15 @@
     <string name="context_window_own">Παράθυρο του μοντέλου</string>
     <string name="context_window_costs_more">Κοστίζει περισσότερο με αυτό το μοντέλο.</string>
     <string name="first_prompt">Πρώτο prompt</string>
-    <string name="type_task">Γράψτε μια εργασία</string>
+    <string name="type_task">Πληκτρολογήστε μια εργασία</string>
     <string name="open_terminal">Άνοιγμα τερματικού</string>
-    <string name="start_agent">Έναρξη %1$s</string>
+    <string name="start_agent">Εκκίνηση %1$s</string>
     <string name="no_computer">Ανοίξτε το Kodosi σε έναν υπολογιστή</string>
     <string name="no_computer_message">Οι συνεδρίες σας τρέχουν εκεί. Αυτή η συσκευή τις παρακολουθεί και τις ελέγχει.</string>
     <string name="new_chat">Νέα συνομιλία</string>
     <string name="new_chat_title">Έναρξη νέας συνομιλίας;</string>
-    <string name="new_chat_message">Αυτό τερματίζει την τρέχουσα συνομιλία με το Dosi.</string>
+    <string name="new_chat_message">Το Dosi ξεχνά αυτή τη συνομιλία, εδώ και στους άλλους υπολογιστές σας.</string>
+    <string name="start_new_chat">Έναρξη νέας συνομιλίας</string>
     <string name="dosi_welcome">Ο προσωπικός σου βοηθός στο Kodosi</string>
     <string name="ask_dosi">Ρωτήστε το Dosi</string>
     <string name="dosi_ask_needs_me">Τι χρειάζεται την προσοχή μου;</string>
@@ -344,8 +352,8 @@
     <string name="browser">Browser</string>
     <string name="add_file">Προσθήκη αρχείου…</string>
     <string name="files_empty">Δεν υπάρχουν ακόμα αρχεία</string>
-    <string name="canvas_empty">Δεν υπάρχει ακόμη κάτι στον καμβά</string>
-    <string name="save_copy">Αποθήκευση αντιγράφου…</string>
+    <string name="canvas_empty">Δεν υπάρχει ακόμη κάτι στο canvas</string>
+    <string name="save_copy">Αποθήκευση αντιγράφου</string>
     <string name="ask_about_this">Ερώτηση γι\' αυτό</string>
     <string name="save_to_notes">Αποθήκευση στις σημειώσεις</string>
     <string name="remove_from_canvas">Αφαίρεση από το canvas</string>
@@ -362,31 +370,6 @@
     <string name="uploading">Αποστολή αρχείου</string>
     <string name="loading">Φόρτωση</string>
     <string name="reading_usage">Διαβάζει τη χρήση του πλάνου</string>
-    <string name="usage_month">Αυτός ο μήνας</string>
-    <string name="usage_week">Αυτή η εβδομάδα</string>
-    <string name="usage_scope_month">%1$s, αυτόν τον μήνα</string>
-    <string name="usage_scope_week">%1$s, αυτή την εβδομάδα</string>
-    <string name="usage_window_month">μήνας</string>
-    <string name="usage_window_day">ημέρα</string>
-    <string name="usage_window_week">εβδομάδα</string>
-    <string name="usage_window_days">%1$d ημ.</string>
-    <string name="usage_window_hours">%1$d ώ.</string>
-    <plurals name="usage_hours">
-        <item quantity="one">Τελευταία %d ώρα</item>
-        <item quantity="other">Τελευταίες %d ώρες</item>
-    </plurals>
-    <plurals name="usage_days">
-        <item quantity="one">Τελευταία %d ημέρα</item>
-        <item quantity="other">Τελευταίες %d ημέρες</item>
-    </plurals>
-    <plurals name="usage_scope_hours">
-        <item quantity="one">%1$s, τελευταία %2$d ώρα</item>
-        <item quantity="other">%1$s, τελευταίες %2$d ώρες</item>
-    </plurals>
-    <plurals name="usage_scope_days">
-        <item quantity="one">%1$s, τελευταία %2$d ημέρα</item>
-        <item quantity="other">%1$s, τελευταίες %2$d ημέρες</item>
-    </plurals>
     <string name="browser_address">Αναζήτηση ή εισαγωγή διεύθυνσης</string>
     <string name="new_browser_tab">Νέα καρτέλα</string>
     <string name="browser_back">Πίσω</string>
@@ -435,11 +418,11 @@
     <string name="screen_trackpad">Επιφάνεια αφής</string>
     <string name="screen_trackpad_hint">Σύρετε για μετακίνηση, αγγίξτε για κλικ και κρατήστε πατημένο για σύρσιμο. Κύλιση με δύο δάχτυλα.</string>
     <string name="screen_whole">Εμφάνιση ολόκληρης της οθόνης</string>
-    <string name="screen_sharing_off">Η κοινή χρήση είναι απενεργοποιημένη στο %1$s</string>
+    <string name="screen_sharing_off">Η κοινή χρήση είναι ανενεργή στο %1$s</string>
     <string name="computer_offline">Το %1$s είναι εκτός σύνδεσης</string>
     <string name="screen_locked">Το %1$s είναι κλειδωμένο</string>
-    <string name="screen_asleep">Το %1$s είναι σε αδράνεια</string>
-    <string name="screen_another_account">Στο %1$s είναι συνδεδεμένος άλλος λογαριασμός</string>
+    <string name="screen_asleep">Το %1$s είναι σε κατάσταση ύπνου</string>
+    <string name="screen_another_account">Το %1$s είναι σε άλλο λογαριασμό</string>
     <string name="screen_allow_recording">Επιτρέψτε την εγγραφή οθόνης στο %1$s</string>
     <string name="screen_uncontrolled">Το %1$s δεν επιτρέπει τον έλεγχο. Επιτρέψτε τον εκεί, στις ρυθμίσεις του Kodosi.</string>
     <string name="screen_cant_show">Δεν είναι δυνατή η εμφάνιση της οθόνης</string>
@@ -461,7 +444,7 @@
     <string name="interrupt">Διακοπή</string>
     <string name="share_menu">Κοινή χρήση…</string>
     <string name="sharing">Κοινή χρήση</string>
-    <string name="share_session">Κοινή χρήση της συνεδρίας %1$s</string>
+    <string name="share_session">Κοινή χρήση %1$s</string>
     <string name="share_with">Κοινή χρήση με %1$s</string>
     <string name="share_with_project">Κοινή χρήση στο έργο %1$s</string>
     <plurals name="share_with_people">
@@ -484,9 +467,11 @@
     <string name="request_sent">Το αίτημα στάλθηκε</string>
     <string name="in_project">Στο έργο %1$s</string>
     <string name="close_session">Κλείσιμο συνεδρίας</string>
-    <string name="close_session_message">Αυτό τερματίζει τη συνεδρία και τα προγράμματά της για όλους.</string>
+    <string name="close_title">Κλείσιμο της συνεδρίας «%1$s»;</string>
+    <string name="close_session_message">Τα προγράμματά του σταματούν.</string>
     <string name="hide_session">Απόκρυψη μέχρι να συνδεθεί</string>
     <string name="leave_session">Αποχώρηση από τη συνεδρία</string>
+    <string name="leave_session_message">Χάνετε την πρόσβαση μέχρι ο κάτοχος να τη μοιραστεί ξανά. Η συνεδρία συνεχίζει να τρέχει.</string>
     <string name="mark_unread">Σήμανση ως μη αναγνωσμένο</string>
     <string name="mark_read">Σήμανση ως αναγνωσμένο</string>
     <string name="paste">Επικόλληση</string>
@@ -516,7 +501,8 @@
     <string name="notifications_off_system">Ενεργοποιήστε τις ειδοποιήσεις για το Kodosi στις Ρυθμίσεις</string>
     <string name="notifications_waiting_off">Η κατηγορία «Περιμένει εσάς» είναι απενεργοποιημένη στις Ρυθμίσεις</string>
     <string name="notifications_channels_off">Οι κατηγορίες ειδοποιήσεων είναι απενεργοποιημένες στις Ρυθμίσεις</string>
-    <string name="clipboard_request">Να επιτρέπεται σε αυτό το τερματικό να διαβάζει το πρόχειρό σας;</string>
+    <string name="clipboard_request">Ένα πρόγραμμα στη συνεδρία «%1$s» ζητά το κείμενο που αντιγράψατε.</string>
+    <string name="clipboard_title">Να επιτρέπεται σε ένα πρόγραμμα να διαβάσει το πρόχειρό σας;</string>
     <string name="webview_update">Ενημερώστε το Android System WebView για να ανοίξετε ζωντανά έγγραφα.</string>
     <string name="open_in_app">Άνοιγμα σε άλλη εφαρμογή</string>
     <string name="previous_page">Προηγούμενη σελίδα</string>
@@ -636,7 +622,7 @@
         <item quantity="one">Φιλτράρισμα %d αρχείου</item>
         <item quantity="other">Φιλτράρισμα %d αρχείων</item>
     </plurals>
-    <string name="chat_find">Αναζήτηση στη συνομιλία</string>
+    <string name="chat_find">Εύρεση στη συνομιλία</string>
     <string name="chat_previous_match">Προηγούμενο αποτέλεσμα</string>
     <string name="chat_next_match">Επόμενο αποτέλεσμα</string>
     <string name="chat_quote">Παράθεση στην απάντηση</string>
@@ -681,7 +667,6 @@
     <string name="chat_mode_rules">Κανόνες</string>
     <string name="today">Σήμερα</string>
     <string name="yesterday">Χθες</string>
-    <string name="chat_usage_used">%1$s: %2$d%% σε χρήση</string>
     <string name="chat_context_percent">%1$d%% συμφραζομένων</string>
     <string name="chat_limit_percent">%1$s %2$d%%</string>
     <plurals name="chat_changed_files">
@@ -753,8 +738,8 @@
     <string name="show_changes">Εμφάνιση των αλλαγών</string>
     <string name="branch_changes">Γραμμές που προστέθηκαν: %1$d. Γραμμές που αφαιρέθηκαν: %2$d.</string>
     <string name="dosi_stopped">Το Dosi σταμάτησε</string>
-    <string name="dosi_sign_in">Το Dosi χρειάζεται να συνδεθείς</string>
-    <string name="dosi_not_answered">χωρίς απάντηση</string>
+    <string name="dosi_sign_in">Το Dosi χρειάζεται να συνδεθείτε</string>
+    <string name="dosi_not_answered">δεν απαντήθηκε</string>
     <string name="chat_sent_by">Εστάλη από</string>
     <string name="chat_sent_by_your">Εστάλη από τον δικό σου</string>
     <string name="chat_sent_by_possessive">Εστάλη από του/της %1$s</string>

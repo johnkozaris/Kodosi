@@ -1,6 +1,7 @@
 //! How a session starts: its folder, its branch, its program and its agent.
 
 use std::{
+    io::ErrorKind,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -71,21 +72,19 @@ async fn start_folder(
         )));
     }
     let shown = directory.display().to_string();
+    let missing = || Error::Refused(text!("There is no folder {folder}.", folder = &shown));
     let directory = tokio::task::spawn_blocking(move || kodosi_os::fs::canonicalize(&directory))
         .await
         .map_err(std::io::Error::from)?
         .map_err(|error| match error.kind() {
-            std::io::ErrorKind::NotFound => {
-                Error::Refused(text!("There is no folder {folder}.", folder = &shown))
-            }
+            ErrorKind::NotFound | ErrorKind::NotADirectory => missing(),
             _ => Error::Io(error),
         })?;
-    if !tokio::fs::metadata(&directory).await?.is_dir() {
-        return Err(Error::Invalid(
-            "working directory is not a directory".to_owned(),
-        ));
+    if tokio::fs::metadata(&directory).await?.is_dir() {
+        Ok(directory)
+    } else {
+        Err(missing())
     }
-    Ok(directory)
 }
 
 /// What a session that comes back brings along.

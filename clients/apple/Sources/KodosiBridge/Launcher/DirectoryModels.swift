@@ -49,21 +49,14 @@ public struct MyDeviceEntry: Decodable, Equatable, Identifiable, Sendable {
     public let label: String
     public let certIssuedAtMs: UInt64
     public let recoveryKey: Bool
+    /// What the person gives up when they remove it.
+    public let removal: String
     public var id: String {
         deviceId
     }
 
     public var title: String {
         recoveryKey ? String(localized: "Recovery key", bundle: .module) : label
-    }
-
-    public func removalMessage(hasRecoveryKey: Bool) -> String {
-        if recoveryKey {
-            return String(localized: "The recovery key stops working. You can make a new one.", bundle: .module)
-        }
-        let removal = String(localized: "It loses access until you approve it again. Kodosi does not undo what it already did.", bundle: .module)
-        guard hasRecoveryKey else { return removal }
-        return removal + " " + String(localized: "If it was lost or stolen, also make a new recovery key.", bundle: .module)
     }
 }
 

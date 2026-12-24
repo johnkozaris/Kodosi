@@ -120,15 +120,7 @@ private fun ComputerDetail(model: AppModel, id: String, back: (() -> Unit)?, ter
     }
     if (device == null) return
     if (ready != null) SleepQuestions(model, device, ready, asks, wakeGate)
-    if (removing) {
-        ConfirmDialog(
-            stringResource(R.string.remove),
-            stringResource(R.string.remove_device_message),
-            stringResource(R.string.remove),
-            { removing = false },
-            destructive = true
-        ) { model.act { model.account.revokeDevice(device) } }
-    }
+    if (removing) RemoveDeviceDialog(model, device) { removing = false }
 }
 
 /** What the page asks before the computer sleeps, or tries to wake. */

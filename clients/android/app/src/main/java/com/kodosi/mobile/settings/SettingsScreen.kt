@@ -1,5 +1,6 @@
 package com.kodosi.mobile.settings
 
+import android.icu.text.ListFormatter
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -33,6 +34,7 @@ import com.kodosi.mobile.BuildConfig
 import com.kodosi.mobile.Place
 import com.kodosi.mobile.R
 import com.kodosi.mobile.RestPlaces
+import com.kodosi.mobile.account.AccountState
 import com.kodosi.mobile.account.AppLock
 import com.kodosi.mobile.notifications.FirebaseConfiguration
 import com.kodosi.mobile.terminal.TerminalPreview
@@ -117,7 +119,7 @@ internal fun SettingsScreen(
                 }
             }
             item { DeviceList(model, account, asks, computer) }
-            item { RecoveryKeySettings(asks) }
+            item { RecoveryKeySettings(model, account, asks) }
             item { AppearanceSettings(model, preferences) }
             item { TerminalPreview(preferences.textSize) }
             item { SessionSettings(model, preferences) }
@@ -171,17 +173,32 @@ internal fun SettingsScreen(
             confirm = model.account::signOut
         )
     }
-    if (delete) {
-        ConfirmDialog(
-            stringResource(R.string.delete_account_title),
-            stringResource(R.string.delete_account_message),
-            stringResource(R.string.delete_account),
-            { delete = false },
-            destructive = true,
-            confirm = model.account::deleteAccount
-        )
-    }
+    if (delete) DeleteAccountDialog(model, account) { delete = false }
     DeviceQuestions(model, account, asks)
+}
+
+@Composable
+private fun DeleteAccountDialog(model: AppModel, account: AccountState, close: () -> Unit) {
+    val projects by model.projects.state.collectAsStateWithLifecycle()
+    val owned = projects.projects.filter { it.ownerUserId == account.userId }.map { it.name }
+    val closes = if (owned.isEmpty()) {
+        null
+    } else {
+        stringResource(R.string.delete_account_projects, ListFormatter.getInstance().format(owned))
+    }
+    ConfirmDialog(
+        stringResource(R.string.delete_account_title),
+        listOfNotNull(
+            stringResource(R.string.delete_account_message),
+            closes,
+            stringResource(R.string.delete_account_notes),
+            stringResource(R.string.delete_account_sessions)
+        ).joinToString("\n\n"),
+        stringResource(R.string.delete_account),
+        close,
+        destructive = true,
+        confirm = model.account::deleteAccount
+    )
 }
 
 /** Who is signed in, and the way out. */

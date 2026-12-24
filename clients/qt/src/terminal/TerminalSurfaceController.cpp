@@ -5,7 +5,6 @@
 #include <kodosi_runtime.h>
 
 #include <algorithm>
-#include <array>
 #include <chrono>
 #include <utility>
 
@@ -13,12 +12,6 @@ namespace kodosi {
 namespace {
 
 constexpr std::chrono::seconds checkpointWait { 15 };
-
-QString failureWords(std::int32_t code)
-{
-    std::array<char, KODOSI_FAILURE_WORDS_BYTES> words {};
-    return kodosi_failure_words(code, words.data(), words.size()) == 1 ? QString::fromUtf8(words.data()) : QString {};
-}
 
 }
 
@@ -36,21 +29,12 @@ TerminalSurfaceController::TerminalSurfaceController(
     connect(&sessions, &SessionCatalogModel::forgotten, this, &TerminalSurfaceController::waitForCatalog);
 }
 
-bool TerminalSurfaceController::bind(TerminalView* view, const QString& sessionId)
+void TerminalSurfaceController::bind(TerminalView* view, const QString& sessionId)
 {
-    const auto reject = [&](const QString& reason) {
-        emit attachmentRejected(view, sessionId, reason);
-        return false;
-    };
-    if (view == nullptr || sessionId.isEmpty()) {
-        return reject(tr("The selected session is invalid."));
-    }
     const auto* session = m_sessions.session(sessionId);
-    if (!session && !m_waitingForFreshCatalog) {
-        return reject(tr("This session is no longer available."));
-    }
-    if (session && session->blocked()) {
-        return reject(tr("This session can no longer be shown."));
+    if (session ? session->blocked() : !m_waitingForFreshCatalog) {
+        emit attachmentLost(view, sessionId, {});
+        return;
     }
     auto* binding = bindingOf(view);
     if (binding == nullptr) {
@@ -65,21 +49,6 @@ bool TerminalSurfaceController::bind(TerminalView* view, const QString& sessionI
     }
     view->setCanType(session && session->canControl);
     tryAttach(*binding);
-    return true;
-}
-
-bool TerminalSurfaceController::retry(TerminalView* view, const QString& sessionId)
-{
-    const auto* session = m_sessions.session(sessionId);
-    if (!session || session->blocked()) {
-        emit attachmentRejected(view, sessionId, tr("This session is no longer available."));
-        return false;
-    }
-    if (auto* binding = bindingOf(view)) {
-        release(*binding);
-        binding->sessionId.clear();
-    }
-    return bind(view, sessionId);
 }
 
 void TerminalSurfaceController::detach(TerminalView* view)
@@ -111,22 +80,26 @@ void TerminalSurfaceController::watch(TerminalView* view)
             emit attachmentReady(view, binding->sessionId);
         }
     });
-    connect(view, &TerminalView::connectionCompleted, this, [this, view](const bool connected, const std::int32_t result) {
+    connect(view, &TerminalView::connectionCompleted, this, [this, view](const std::int32_t result) {
         auto* binding = bindingOf(view);
         if (binding == nullptr) {
             return;
         }
-        if (!connected) {
+        if (result != KODOSI_FFI_OK) {
             release(*binding);
-            const auto words = failureWords(result);
-            scheduleRemoteRetry(*binding, words.isEmpty() ? tr("The session could not connect.") : words);
+            tryAgainOrLose(*binding, CommandSink::words(result));
         } else if (binding->checkpointTimer == nullptr) {
             emit attachmentReady(view, binding->sessionId);
         }
     });
-    connect(view, &TerminalView::terminalClosed, this, [this, view] {
+    connect(view, &TerminalView::terminalClosed, this, [this, view](const QString& reason) {
         if (auto* binding = bindingOf(view)) {
-            release(*binding);
+            lose(*binding, reason.isEmpty() ? tr("The session closed.") : reason);
+        }
+    });
+    connect(view, &TerminalView::fellBehind, this, [this, view] {
+        if (auto* binding = bindingOf(view)) {
+            lose(*binding, CommandSink::words(KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED));
         }
     });
 }
@@ -139,6 +112,12 @@ void TerminalSurfaceController::release(Binding& binding)
         binding.subscription = {};
         binding.view->detach();
     }
+}
+
+void TerminalSurfaceController::lose(Binding& binding, const QString& reason)
+{
+    release(binding);
+    emit attachmentLost(binding.view, binding.sessionId, reason);
 }
 
 void TerminalSurfaceController::waitForCatalog()
@@ -174,7 +153,7 @@ void TerminalSurfaceController::reconcile()
     }
     for (const auto& binding : std::as_const(gone)) {
         detach(binding.view);
-        emit attachmentRejected(binding.view, binding.sessionId, tr("This session was replaced or closed."));
+        emit attachmentLost(binding.view, binding.sessionId, tr("The session closed."));
     }
 }
 
@@ -198,9 +177,10 @@ void TerminalSurfaceController::tryAttach(Binding& binding)
               .subscriptionId = CommandSink::newId(),
               .generation = ++m_nextSubscriptionGeneration,
           };
-    if (!binding.view->attach(
-            m_registry, m_runtime, subscription, binding.runtimeIncarnationId, ++m_nextSurfaceGeneration)) {
-        scheduleRemoteRetry(binding, tr("The session could not connect."));
+    if (const auto attached
+        = binding.view->attach(m_registry, m_runtime, subscription, binding.runtimeIncarnationId, ++m_nextSurfaceGeneration);
+        !attached) {
+        tryAgainOrLose(binding, attached.error().message);
         return;
     }
     binding.subscription = subscription;
@@ -209,11 +189,11 @@ void TerminalSurfaceController::tryAttach(Binding& binding)
     }
 }
 
-void TerminalSurfaceController::scheduleRemoteRetry(Binding& binding, const QString& reason)
+void TerminalSurfaceController::tryAgainOrLose(Binding& binding, const QString& reason)
 {
     const auto* session = m_sessions.session(binding.sessionId);
     if (!session || !session->connectable()) {
-        emit attachmentRejected(binding.view, binding.sessionId, reason);
+        lose(binding, reason);
         return;
     }
     binding.retryPending = true;
@@ -238,8 +218,7 @@ void TerminalSurfaceController::armCheckpointTimeout(Binding& binding)
     binding.checkpointTimer = timer;
     connect(timer, &QTimer::timeout, this, [this, view = binding.view] {
         if (auto* late = bindingOf(view)) {
-            release(*late);
-            emit attachmentRejected(view, late->sessionId, tr("The terminal's screen did not arrive in time."));
+            lose(*late, CommandSink::words(KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED));
         }
     });
     timer->start(checkpointWait);

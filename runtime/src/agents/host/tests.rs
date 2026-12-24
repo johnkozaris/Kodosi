@@ -4,7 +4,7 @@ use std::path::Path;
 use super::*;
 #[cfg(unix)]
 use super::{accounts, usage};
-use crate::agents::{Agent, AgentsLook, UsageLevel, UsageLimit, live::AgentSettings};
+use crate::agents::{Agent, AgentsLook, live::AgentSettings};
 
 #[cfg(unix)]
 #[tokio::test]
@@ -63,14 +63,9 @@ fn sessions_of_different_accounts_show_no_plan_as_the_other_s() {
         agent: Agent::Antigravity,
         account: account.map(str::to_owned),
         read_at_ms,
-        limits: vec![UsageLimit {
-            minutes: None,
-            scope: None,
-            model: None,
-            used: 6,
-            level: UsageLevel::Normal,
-            resets_at_ms: None,
-        }],
+        limits: usage::limit(None, None, 6.0, false, false)
+            .into_iter()
+            .collect(),
     };
     let shown = |readings: &[PlanReading]| {
         usage::said_by_sessions(Agent::Antigravity, readings).map(|usage| usage.read_at_ms)

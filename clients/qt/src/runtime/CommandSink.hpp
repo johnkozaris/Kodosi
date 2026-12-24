@@ -51,6 +51,8 @@ public:
     using QObject::QObject;
 
     [[nodiscard]] static QString newId();
+    /// What a person reads about a code of the runtime.
+    [[nodiscard]] static QString words(std::int32_t code);
     /// The account that commands are for and events come from.
     [[nodiscard]] const Account& account() const { return m_account; }
 
@@ -87,7 +89,7 @@ protected:
     /// Gives a command to the runtime. The answer is the runtime's code.
     [[nodiscard]] virtual std::int32_t post(const QByteArray& command) = 0;
     /// What the runtime's code says about something that it was asked to do.
-    [[nodiscard]] static Sent taken(std::int32_t code, const QString& operation);
+    [[nodiscard]] static Sent taken(std::int32_t code);
     /// No open question gets an answer any more.
     void endQuestions(const Refusal& why);
     void setAccount(const Account& account);

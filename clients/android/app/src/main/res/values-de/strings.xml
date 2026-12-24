@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="account_changed">Dein Konto hat sich geändert, bevor das fertig war.</string>
-    <string name="account_restore_offline">Kodosi kann keine Verbindung herstellen. Prüfe deine Verbindung und versuche es erneut.</string>
     <string name="account_restore_update_required">Aktualisiere Kodosi, um dich zu verbinden.</string>
     <string name="agent_shell">Shell</string>
     <string name="approval_instructions">Öffne auf einem Gerät, das du schon nutzt, die Einstellungen und wähle „Gerät hinzufügen“. Scanne dann diesen Code oder gib ihn ein.</string>
     <string name="approve">Freigeben</string>
+    <string name="allow">Erlauben</string>
     <string name="approve_from_another_device">Von einem anderen Gerät freigeben</string>
     <string name="asking_other_devices">Deine anderen Geräte werden gefragt</string>
     <string name="back">Zurück</string>
@@ -61,22 +61,19 @@
     <string name="signing_in">Anmeldung läuft</string>
     <string name="start_fresh">Neu beginnen</string>
     <string name="do_not_start_fresh">Nicht neu beginnen</string>
-    <string name="start_fresh_message">Deine anderen Geräte verlieren den Zugriff, bis du sie von diesem Telefon aus erneut freigibst. Freunde bestätigen deine Identität erneut, und du erstellst deine Projekte neu. Wenn du einen Wiederherstellungsschlüssel hast, brich ab und verwende ihn: Dann behältst du deine Freunde und Projekte.</string>
+    <string name="start_fresh_message">Deine anderen Geräte verlieren den Zugriff, bis du sie von diesem Telefon aus erneut freigibst. Freunde bestätigen deine Identität erneut, und du erstellst deine Projekte neu. Wenn dein Konto Geräte hat, wartet Kodosi auf diesem Telefon einen Tag. Wenn du ein anderes Gerät oder einen Wiederherstellungsschlüssel hast, brich ab und verwende es: Dann behältst du deine Freunde und Projekte.</string>
     <string name="start_fresh_title">Auf diesem Telefon neu beginnen?</string>
     <string name="starting_fresh">Beginnt neu</string>
     <string name="storage_failed">Kodosi konnte seinen Speicher nicht vorbereiten.</string>
     <string name="straight_connection">Direkte Verbindung</string>
     <string name="session_closed">Die Session wurde geschlossen.</string>
-    <string name="session_could_not_connect">Die Session konnte keine Verbindung herstellen.</string>
     <string name="session_ended">Diese Session ist beendet.</string>
-    <string name="session_fell_behind">Diese Session kommt nicht mehr hinterher. Versuche es erneut.</string>
-    <string name="terminal_input_too_large">Der eingefügte Text ist zu lang. Es wurde nichts gesendet.</string>
+    <string name="terminal_input_too_large">Das Eingefügte ist zu groß, darum hat Kodosi es nicht gesendet.</string>
     <string name="terminal_typing_interrupted">Eingabe pausiert</string>
     <string name="terminal_unsent_text">Nicht gesendeter Text</string>
     <string name="terminal_review">Prüfen</string>
     <string name="terminal_discard_text">Nicht gesendeten Text verwerfen</string>
     <string name="terminal_paste_note">Prüfe die Eingabeaufforderung. Beim Einfügen wird die Eingabetaste nicht gedrückt.</string>
-    <string name="session_invalid_control">Kodosi konnte die Daten dieser Session nicht lesen. Versuche es erneut, um die Verbindung wiederherzustellen.</string>
     <string name="session_not_available">Diese Session ist nicht verfügbar</string>
     <string name="session_opens_when_back">Die Session öffnet sich, sobald ihr Computer wieder da ist.</string>
     <string name="session_opens_when_connection_back">Die Session öffnet sich, sobald die Verbindung wieder da ist.</string>
@@ -116,6 +113,7 @@
     <string name="save">Speichern</string>
     <string name="close">Schließen</string>
     <string name="remove">Entfernen</string>
+    <string name="remove_title">%1$s entfernen?</string>
     <string name="copy">Kopieren</string>
     <string name="copied">Kopiert</string>
     <string name="copy_link">Link kopieren</string>
@@ -135,15 +133,18 @@
     <string name="add_friends_to_invite">Füge in den Einstellungen Freunde hinzu, um sie einzuladen.</string>
     <string name="invite">Einladen</string>
     <string name="leave_project">Projekt verlassen</string>
+    <string name="leave_title">%1$s verlassen?</string>
     <string name="delete_project">Projekt löschen</string>
-    <string name="delete_project_message">Dieses Projekt wird für alle geschlossen. Das lässt sich nicht rückgängig machen.</string>
-    <string name="leave_project_message">Du brauchst eine Einladung, um diesem Projekt erneut beizutreten.</string>
+    <string name="delete_title">%1$s löschen?</string>
+    <string name="delete_project_message">Kodosi löscht den Chat und die Aufgaben für alle. Die Sessions laufen weiter.</string>
+    <string name="leave_project_message">Du verlierst seine Sessions und die Unterhaltung, bis dich jemand erneut einlädt.</string>
+    <string name="remove_member_message">Sie verlieren seine Sessions und die Unterhaltung, bis du sie erneut einlädst.</string>
     <string name="project_unavailable">Dieses Projekt ist nicht mehr verfügbar.</string>
     <string name="projects_empty_title">Deine Projekte</string>
     <string name="projects_empty_message">Chat, Aufgaben und Sessions an einem Ort.</string>
     <string name="projects_truncated">Einige Projekte werden nicht angezeigt.</string>
     <string name="invitations">Einladungen</string>
-    <string name="accept">Annehmen…</string>
+    <string name="accept">Annehmen</string>
     <string name="decline">Ablehnen</string>
     <string name="no_messages">Noch keine Nachrichten</string>
     <string name="write_message">Nachricht schreiben</string>
@@ -194,11 +195,11 @@
     <string name="trust_identity">Dieser Identität vertrauen</string>
     <string name="verify_invite">Einladung einfügen</string>
     <string name="remove_friend">Freund entfernen</string>
-    <string name="remove_friend_message">Ihr verliert die geteilten Sessions des anderen und verlasst die Projekte, die dem anderen gehören.</string>
+    <string name="remove_friend_message">Ihr teilt keine Sessions mehr miteinander, und jeder von euch verlässt die Projekte, die dem anderen gehören. Kodosi macht bereits ausgeführte Befehle nicht rückgängig.</string>
     <string name="block">Blockieren</string>
     <string name="block_person">%1$s blockieren?</string>
     <string name="unblock">Blockierung aufheben</string>
-    <string name="block_message">Du verlierst die geteilten Inhalte. Diese Person kann dir erst nach dem Entsperren wieder eine Freundschaftsanfrage senden.</string>
+    <string name="block_message">Die Person kann dir keine Freundschaftsanfragen mehr senden. Wenn ihr befreundet seid, teilt ihr keine Sessions mehr miteinander, und jeder von euch verlässt die Projekte, die dem anderen gehören.</string>
     <string name="report">Melden</string>
     <string name="report_person">%1$s melden</string>
     <string name="report_message">Kodosi erhält den Benutzernamen und das, was du hier schreibst.</string>
@@ -217,7 +218,8 @@
     <string name="add_device">Gerät hinzufügen</string>
     <string name="device_code">Gerätecode</string>
     <string name="check_device">Gerät prüfen</string>
-    <string name="approve_device_title">Dieses Gerät genehmigen?</string>
+    <string name="approve_device_title">%1$s freigeben?</string>
+    <string name="approve_device_message">Es bekommt alle deine Sessions, Projekte und Freunde. Gib es nur frei, wenn du dieses Gerät bei dir hast.</string>
     <string name="scan_computer_code">Code auf deinem Computer scannen</string>
     <string name="device_code_description">QR-Code dieses Codes</string>
     <string name="waiting_for_computer">Wartet auf deinen Computer</string>
@@ -227,7 +229,6 @@
     <string name="point_at_device_code">Richte die Kamera auf den Code, den das neue Gerät anzeigt.</string>
     <string name="not_a_new_device_code">Das ist nicht der Code eines neuen Geräts.</string>
     <string name="code_scanner_unavailable">Der Code-Scanner ist nicht verfügbar.</string>
-    <string name="remove_device_message">Es verliert den Zugriff, bis du es wieder freigibst. Kodosi macht nicht rückgängig, was es schon getan hat.</string>
     <string name="sleep_computer">Ruhezustand</string>
     <string name="sleep_computer_title">%1$s in den Ruhezustand versetzen?</string>
     <string name="sleep_computer_message">Seine Sessions pausieren, bis er wieder aufwacht.</string>
@@ -255,9 +256,12 @@
     <string name="check_wake_title">Prüfen, ob %1$s aus dem Ruhezustand aufwacht?</string>
     <string name="check_wake_message">Kodosi versetzt ihn in den Ruhezustand und weckt ihn dann auf.</string>
     <string name="create_recovery_key">Wiederherstellungsschlüssel erstellen</string>
+    <string name="replace_recovery_key">Neuen Schlüssel erstellen…</string>
+    <string name="replace_recovery_key_title">Neuen Wiederherstellungsschlüssel erstellen?</string>
     <string name="recovery_message">Gibt ein neues Gerät frei, wenn du kein anderes hast</string>
     <string name="keep_recovery_key">Bewahre diesen Schlüssel sicher auf. Er wird nur einmal angezeigt.</string>
-    <string name="replace_recovery_key_message">Der bisherige Wiederherstellungsschlüssel funktioniert nicht mehr. Bewahre den neuen Schlüssel sicher auf.</string>
+    <string name="replace_recovery_key_message">Dein jetziger Wiederherstellungsschlüssel funktioniert dann nicht mehr.</string>
+    <string name="replace_recovery_key_action">Neuen Schlüssel erstellen</string>
     <string name="start_fresh_wait">Nach %1$s kannst du neu anfangen. Ein genehmigtes Gerät kann diese Anfrage stoppen.</string>
     <string name="stop_reset">Anfrage stoppen</string>
     <string name="appearance">Erscheinungsbild</string>
@@ -267,7 +271,7 @@
     <string name="light">Hell</string>
     <string name="dark">Dunkel</string>
     <string name="epaper_display">E-Paper-Display</string>
-    <string name="on">An</string>
+    <string name="on">Ein</string>
     <string name="off">Aus</string>
     <string name="epaper_found">Auf diesem %1$s an</string>
     <string name="boox_notifications">Damit Mitteilungen auf einem BOOX ankommen, lass Kodosi unter App-Optimierung im Hintergrund aktiv bleiben und schalte das Einfrieren von Apps aus.</string>
@@ -301,7 +305,10 @@
     <string name="support">Support</string>
     <string name="delete_account">Mein Konto löschen…</string>
     <string name="delete_account_title">Dein Kodosi-Konto löschen?</string>
-    <string name="delete_account_message">Kodosi löscht deine Geräte, Freunde und Freigaben. Deine Projekte werden für alle geschlossen. Was du in anderen Projekten geschrieben hast, bleibt dort. Sessions auf deinen Computern laufen weiter. Deine Notizen bleiben auf diesem Gerät. Das lässt sich nicht rückgängig machen.</string>
+    <string name="delete_account_message">Kodosi löscht deine Geräte und Freunde und beendet das Teilen. Was du in anderen Projekten geschrieben hast, bleibt dort.</string>
+    <string name="delete_account_projects">Diese Projekte werden für alle darin geschlossen: %1$s.</string>
+    <string name="delete_account_notes">Deine Notizen bleiben auf diesem Gerät.</string>
+    <string name="delete_account_sessions">Die Sessions auf deinen Computern laufen weiter. Du kannst das nicht rückgängig machen.</string>
     <string name="confirm_account_deletion">Bestätige das Löschen auf der Kontoseite.</string>
     <string name="open_page">Seite öffnen</string>
     <string name="computer">Computer</string>
@@ -325,7 +332,8 @@
     <string name="no_computer_message">Deine Sessions laufen dort. Dieses Gerät verfolgt und steuert sie.</string>
     <string name="new_chat">Neuer Chat</string>
     <string name="new_chat_title">Neuen Chat starten?</string>
-    <string name="new_chat_message">Dies beendet die aktuelle Unterhaltung mit Dosi.</string>
+    <string name="new_chat_message">Dosi vergisst diesen Chat, hier und auf deinen anderen Computern.</string>
+    <string name="start_new_chat">Neuen Chat starten</string>
     <string name="dosi_welcome">Dein persönlicher Assistent in Kodosi</string>
     <string name="ask_dosi">Dosi fragen</string>
     <string name="dosi_ask_needs_me">Wo werde ich gerade gebraucht?</string>
@@ -344,8 +352,8 @@
     <string name="browser">Browser</string>
     <string name="add_file">Datei hinzufügen…</string>
     <string name="files_empty">Noch keine Dateien</string>
-    <string name="canvas_empty">Noch nichts auf der Arbeitsfläche</string>
-    <string name="save_copy">Kopie speichern…</string>
+    <string name="canvas_empty">Noch nichts im Canvas</string>
+    <string name="save_copy">Kopie speichern</string>
     <string name="ask_about_this">Dazu fragen</string>
     <string name="save_to_notes">In Notizen speichern</string>
     <string name="remove_from_canvas">Aus dem Canvas entfernen</string>
@@ -362,31 +370,6 @@
     <string name="uploading">Datei wird gesendet</string>
     <string name="loading">Wird geladen</string>
     <string name="reading_usage">Liest die Plannutzung</string>
-    <string name="usage_month">Dieser Monat</string>
-    <string name="usage_week">Diese Woche</string>
-    <string name="usage_scope_month">%1$s, dieser Monat</string>
-    <string name="usage_scope_week">%1$s, diese Woche</string>
-    <string name="usage_window_month">Monat</string>
-    <string name="usage_window_day">Tag</string>
-    <string name="usage_window_week">Woche</string>
-    <string name="usage_window_days">%1$d T.</string>
-    <string name="usage_window_hours">%1$d h</string>
-    <plurals name="usage_hours">
-        <item quantity="one">Letzte %d Stunde</item>
-        <item quantity="other">Letzte %d Stunden</item>
-    </plurals>
-    <plurals name="usage_days">
-        <item quantity="one">Letzter %d Tag</item>
-        <item quantity="other">Letzte %d Tage</item>
-    </plurals>
-    <plurals name="usage_scope_hours">
-        <item quantity="one">%1$s, letzte %2$d Stunde</item>
-        <item quantity="other">%1$s, letzte %2$d Stunden</item>
-    </plurals>
-    <plurals name="usage_scope_days">
-        <item quantity="one">%1$s, letzter %2$d Tag</item>
-        <item quantity="other">%1$s, letzte %2$d Tage</item>
-    </plurals>
     <string name="browser_address">Suchen oder Adresse eingeben</string>
     <string name="new_browser_tab">Neuer Tab</string>
     <string name="browser_back">Zurück</string>
@@ -435,12 +418,12 @@
     <string name="screen_trackpad">Trackpad</string>
     <string name="screen_trackpad_hint">Zum Bewegen streichen, zum Klicken tippen und zum Ziehen gedrückt halten. Mit zwei Fingern scrollen.</string>
     <string name="screen_whole">Ganzen Bildschirm zeigen</string>
-    <string name="screen_sharing_off">Die Freigabe ist auf %1$s aus</string>
+    <string name="screen_sharing_off">Teilen ist auf %1$s aus</string>
     <string name="computer_offline">%1$s ist offline</string>
     <string name="screen_locked">%1$s ist gesperrt</string>
-    <string name="screen_asleep">%1$s schläft</string>
+    <string name="screen_asleep">%1$s ist im Ruhezustand</string>
     <string name="screen_another_account">Auf %1$s ist ein anderes Konto aktiv</string>
-    <string name="screen_allow_recording">Erlaube die Bildschirmaufnahme auf %1$s</string>
+    <string name="screen_allow_recording">Bildschirmaufnahme auf %1$s erlauben</string>
     <string name="screen_uncontrolled">%1$s erlaubt keine Steuerung. Erlaube sie dort in den Einstellungen von Kodosi.</string>
     <string name="screen_cant_show">Der Bildschirm kann nicht angezeigt werden</string>
     <string name="browser_cant_show">Die Seite kann nicht angezeigt werden</string>
@@ -484,9 +467,11 @@
     <string name="request_sent">Anfrage gesendet</string>
     <string name="in_project">Im Projekt %1$s</string>
     <string name="close_session">Session schließen</string>
-    <string name="close_session_message">Dies beendet die Session und ihre Programme für alle.</string>
+    <string name="close_title">%1$s schließen?</string>
+    <string name="close_session_message">Die Programme darin werden beendet.</string>
     <string name="hide_session">Bis zur nächsten Verbindung ausblenden</string>
     <string name="leave_session">Session verlassen</string>
+    <string name="leave_session_message">Du verlierst den Zugriff, bis der Eigentümer sie wieder teilt. Die Session läuft weiter.</string>
     <string name="mark_unread">Als ungelesen markieren</string>
     <string name="mark_read">Als gelesen markieren</string>
     <string name="paste">Einfügen</string>
@@ -516,7 +501,8 @@
     <string name="notifications_off_system">Schalte Mitteilungen für Kodosi in den Einstellungen ein</string>
     <string name="notifications_waiting_off">„Wartet auf dich“ ist in den Einstellungen aus</string>
     <string name="notifications_channels_off">Benachrichtigungskategorien sind in den Einstellungen aus</string>
-    <string name="clipboard_request">Darf dieses Terminal deine Zwischenablage lesen?</string>
+    <string name="clipboard_request">Ein Programm in %1$s möchte den Text lesen, den du kopiert hast.</string>
+    <string name="clipboard_title">Einem Programm erlauben, deine Zwischenablage zu lesen?</string>
     <string name="webview_update">Aktualisiere Android System WebView, um Live-Dokumente zu öffnen.</string>
     <string name="open_in_app">In einer anderen App öffnen</string>
     <string name="previous_page">Vorherige Seite</string>
@@ -540,8 +526,8 @@
     <string name="yours">Deine</string>
     <string name="nothing_shared">Noch nichts mit dir geteilt</string>
     <string name="no_sessions_yet">Noch keine Sessions</string>
-    <string name="terminal_preview">Terminalvorschau</string>
-    <string name="terminal_preview_message">Willkommen zurück. Was bauen wir?</string>
+    <string name="terminal_preview">Terminal-Vorschau</string>
+    <string name="terminal_preview_message">Willkommen zurück. Was bauen wir heute?</string>
     <plurals name="session_count">
         <item quantity="one">%d Session</item>
         <item quantity="other">%d Sessions</item>
@@ -585,7 +571,7 @@
     <string name="agent_effort_medium">Mittel</string>
     <string name="agent_effort_high">Hoch</string>
     <string name="agent_effort_xhigh">Sehr hoch</string>
-    <string name="agent_effort_max">Maximum</string>
+    <string name="agent_effort_max">Maximal</string>
     <string name="terminal">Terminal</string>
     <string name="chat">Chat</string>
     <string name="chat_message_agent">Nachricht an %1$s</string>
@@ -681,7 +667,6 @@
     <string name="chat_mode_rules">Regeln</string>
     <string name="today">Heute</string>
     <string name="yesterday">Gestern</string>
-    <string name="chat_usage_used">%1$s: %2$d %% genutzt</string>
     <string name="chat_context_percent">%1$d %% Kontext</string>
     <string name="chat_limit_percent">%1$s %2$d %%</string>
     <plurals name="chat_changed_files">
@@ -752,8 +737,8 @@
     <string name="continue_task">Weiter</string>
     <string name="show_changes">Änderungen zeigen</string>
     <string name="branch_changes">Hinzugefügte Zeilen: %1$d. Entfernte Zeilen: %2$d.</string>
-    <string name="dosi_stopped">Dosi wurde angehalten</string>
-    <string name="dosi_sign_in">Dosi benötigt deine Anmeldung</string>
+    <string name="dosi_stopped">Dosi wurde gestoppt</string>
+    <string name="dosi_sign_in">Dosi braucht deine Anmeldung</string>
     <string name="dosi_not_answered">nicht beantwortet</string>
     <string name="chat_sent_by">Gesendet von</string>
     <string name="chat_sent_by_your">Gesendet von deinem</string>
@@ -770,7 +755,7 @@
     <string name="share_answer_first">Beantworte zuerst die Anfrage in der Sitzung.</string>
     <string name="share_add_message">Nachricht hinzufügen</string>
     <string name="choose_computer">Computer auswählen</string>
-    <string name="share_session_unavailable">Diese Sitzung ist nicht mehr verfügbar.</string>
+    <string name="share_session_unavailable">Diese Session ist nicht mehr verfügbar.</string>
     <plurals name="share_items_count">
         <item quantity="one">%d Datei</item>
         <item quantity="other">%d Dateien</item>

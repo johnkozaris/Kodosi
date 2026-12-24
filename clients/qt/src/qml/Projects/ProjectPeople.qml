@@ -75,7 +75,10 @@ KKey {
                                         text: qsTr("Remove from project")
                                         iconName: "person-remove"
                                         destructive: true
-                                        onTriggered: Models.Projects.removeMember(member.modelData.userId)
+                                        onTriggered: {
+                                            people.close();
+                                            removal.ask(member.modelData.userId, member.fullName);
+                                        }
                                     }
                                     KMenuItem {
                                         text: qsTr("Block…")
@@ -124,6 +127,27 @@ KKey {
                     onClicked: { people.close(); Models.Workbench.page = Models.Workbench.People; }
                 }
             }
+        }
+    }
+    Later {
+        id: removal
+
+        property string userId: ""
+        property string fullName: ""
+
+        function ask(id: string, name: string): void {
+            userId = id;
+            fullName = name;
+            (made() as Question).open();
+        }
+
+        sourceComponent: Question {
+            destructive: true
+            title: qsTr("Remove %1?").arg(removal.fullName)
+            message: qsTr("They lose its sessions and conversation until you invite them again.")
+            action: qsTr("Remove from project")
+
+            onAccepted: Models.Projects.removeMember(removal.userId)
         }
     }
 }

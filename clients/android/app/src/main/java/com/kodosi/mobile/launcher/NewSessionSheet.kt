@@ -45,7 +45,6 @@ import com.kodosi.mobile.account.AccountState
 import com.kodosi.mobile.account.ComputerPower
 import com.kodosi.mobile.chat.UsageRing
 import com.kodosi.mobile.chat.tint
-import com.kodosi.mobile.chat.usageWindow
 import com.kodosi.mobile.machines.computerSymbol
 import com.kodosi.mobile.projects.ProjectStore
 import com.kodosi.mobile.runtime.string
@@ -500,7 +499,7 @@ private fun AgentOptions(
     enabled: Boolean,
     chatOnly: Boolean
 ) {
-    val permissions = pick.permissions?.takeIf(agent.permissions::contains) ?: agent.defaultPermissions
+    val permissions = pick.permissions ?: agent.defaultPermissions
     fun choose(next: AgentPick) = model.act { launcher.choose(next) }
     if (agent.accounts.size > 1 || (agent.addsAccounts && agent.accounts.isNotEmpty())) {
         val account = agent.accounts.indexOfFirst { it.name == pick.account }.coerceAtLeast(0)
@@ -535,7 +534,7 @@ private fun AgentOptions(
     }
     if (agent.permissions.size > 1) rows.Permissions(agent.permissions)
     if (agent.outputs.isNotEmpty() && !(chat && agent.ownChat)) {
-        val output = pick.output?.takeIf(agent.outputs::contains) ?: agent.defaultOutput
+        val output = pick.output ?: agent.defaultOutput
         MenuPicker(
             stringResource(R.string.agent_output),
             output.label(),
@@ -550,7 +549,7 @@ private fun AgentOptions(
     }
     agent.accounts.forEach { account ->
         account.usage?.limits.orEmpty().forEach { limit ->
-            ListLine(account.label, subtitle = usageWindow(limit.minutes, limit.scope), leading = {
+            ListLine(account.label, subtitle = limit.window, leading = {
                 UsageRing(limit.used / 100f, limit.level, Modifier.size(26.dp), stroke = 2.dp)
             }) { Text(percentWords(limit.used), style = KodosiType.mono, color = limit.level.tint()) }
         }

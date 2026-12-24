@@ -1569,8 +1569,8 @@
         <translation>복사됨</translation>
     </message>
     <message>
-        <source>Too much text to paste. Try a smaller selection.</source>
-        <translation>붙여넣을 텍스트가 너무 깁니다. 선택한 텍스트를 줄여 보세요.</translation>
+        <source>That paste is too large, so Kodosi did not send it.</source>
+        <translation>붙여넣은 내용이 너무 커서 Kodosi가 보내지 않았어요.</translation>
     </message>
 </context>
 <context>
@@ -1759,8 +1759,8 @@
         <translation>이 컴퓨터에서 새로 시작할까요?</translation>
     </message>
     <message>
-        <source>Your other devices lose access until you approve them again from this computer. Friends must trust you again, and you make your projects again. When your account has devices, this computer waits a day. If you have another device or a recovery key, cancel and use it: you keep your friends and projects.</source>
-        <translation>다른 기기는 이 컴퓨터에서 다시 승인할 때까지 접근할 수 없어요. 친구가 나를 다시 신뢰해야 하고, 프로젝트도 다시 만들어야 해요. 계정에 기기가 있으면 이 컴퓨터는 하루를 기다려야 해요. 다른 기기나 복구 키가 있다면 취소하고 그것을 사용하세요. 친구와 프로젝트를 그대로 유지할 수 있어요.</translation>
+        <source>Your other devices lose access until you approve them again from this computer. Friends confirm your identity again, and you make your projects again. When your account has devices, this computer waits a day. If you have another device or a recovery key, cancel and use it: you keep your friends and projects.</source>
+        <translation>다른 기기는 이 컴퓨터에서 다시 승인할 때까지 접근할 수 없어요. 친구가 내 신원을 다시 확인해야 하고, 프로젝트도 다시 만들어야 해요. 계정에 기기가 있으면 이 컴퓨터는 하루를 기다려야 해요. 다른 기기나 복구 키가 있다면 취소하고 그것을 사용하세요. 친구와 프로젝트를 그대로 유지할 수 있어요.</translation>
     </message>
 </context>
 <context>
@@ -1940,18 +1940,6 @@
     <message>
         <source>Remove</source>
         <translation>제거</translation>
-    </message>
-    <message>
-        <source>The recovery key stops working. You can make a new one.</source>
-        <translation>복구 키를 더는 쓸 수 없어요. 새 키를 만들 수 있어요.</translation>
-    </message>
-    <message>
-        <source>It loses access until you approve it again. Kodosi does not undo what it already did. If it was lost or stolen, also make a new recovery key.</source>
-        <translation>다시 승인할 때까지 접근할 수 없어요. 이미 한 일은 Kodosi가 되돌리지 않아요. 분실이나 도난이라면 새 복구 키도 만드세요.</translation>
-    </message>
-    <message>
-        <source>It loses access until you approve it again. Kodosi does not undo what it already did.</source>
-        <translation>다시 승인할 때까지 접근할 수 없어요. 이미 한 일은 Kodosi가 되돌리지 않아요.</translation>
     </message>
 </context>
 <context>
@@ -2331,7 +2319,7 @@
     </message>
     <message>
         <source>Off</source>
-        <translation>꺼짐</translation>
+        <translation>끔</translation>
     </message>
     <message>
         <source>Ready</source>
@@ -3567,8 +3555,8 @@
         <translation>Kodosi가 모두의 채팅과 작업을 삭제해요. 세션은 계속 실행돼요.</translation>
     </message>
     <message>
-        <source>You lose its sessions, chat and tasks.</source>
-        <translation>이 프로젝트의 세션, 채팅, 작업에 접근할 수 없게 돼요.</translation>
+        <source>You lose its sessions and conversation until someone invites you again.</source>
+        <translation>누군가 다시 초대할 때까지 이 프로젝트의 세션과 대화에 접근할 수 없어요.</translation>
     </message>
     <message>
         <source>Delete</source>
@@ -3663,6 +3651,14 @@
     <message>
         <source>Add friends</source>
         <translation>친구 추가</translation>
+    </message>
+    <message>
+        <source>Remove %1?</source>
+        <translation>%1을(를) 제거할까요?</translation>
+    </message>
+    <message>
+        <source>They lose its sessions and conversation until you invite them again.</source>
+        <translation>다시 초대할 때까지 상대는 이 프로젝트의 세션과 대화에 접근할 수 없어요.</translation>
     </message>
 </context>
 <context>
@@ -4181,12 +4177,12 @@
         <translation>%1에서 나갈까요?</translation>
     </message>
     <message>
-        <source>Leave</source>
-        <translation>나가기</translation>
+        <source>You lose access until the owner shares it again. The session keeps running.</source>
+        <translation>소유자가 다시 공유할 때까지 접근할 수 없어요. 세션은 계속 실행돼요.</translation>
     </message>
     <message>
-        <source>The session keeps running. The owner can share it with you again.</source>
-        <translation>세션은 계속 실행돼요. 소유자가 다시 공유할 수 있어요.</translation>
+        <source>Leave</source>
+        <translation>나가기</translation>
     </message>
 </context>
 <context>
@@ -4251,20 +4247,8 @@
         <translation>오프라인</translation>
     </message>
     <message>
-        <source>This session is not available now.</source>
-        <translation>이 세션은 지금 사용할 수 없어요.</translation>
-    </message>
-    <message>
         <source>%1 session</source>
         <translation>%1 세션</translation>
-    </message>
-    <message>
-        <source>Session action failed</source>
-        <translation>세션 동작을 실행하지 못했어요</translation>
-    </message>
-    <message>
-        <source>The session closed.</source>
-        <translation>세션이 닫혔어요.</translation>
     </message>
     <message>
         <source>Connecting</source>
@@ -4277,10 +4261,6 @@
     <message>
         <source>Try again</source>
         <translation>다시 시도</translation>
-    </message>
-    <message>
-        <source>The session could not connect again.</source>
-        <translation>세션에 다시 연결하지 못했어요.</translation>
     </message>
     <message>
         <source>Copy</source>
@@ -4952,7 +4932,7 @@
     </message>
     <message>
         <source>Keep terminals dark</source>
-        <translation>터미널 항상 다크로 유지</translation>
+        <translation>터미널을 항상 다크로 유지</translation>
     </message>
     <message>
         <source>Title</source>
@@ -5214,7 +5194,7 @@
     </message>
     <message>
         <source>%1 is locked</source>
-        <translation>%1 잠김</translation>
+        <translation>%1이(가) 잠겨 있어요</translation>
     </message>
     <message>
         <source>%1 is on another account</source>
@@ -5222,7 +5202,7 @@
     </message>
     <message>
         <source>%1 is asleep</source>
-        <translation>%1 잠자기 상태</translation>
+        <translation>%1이(가) 잠자기 상태예요</translation>
     </message>
     <message>
         <source>Allow screen recording on %1</source>
@@ -5344,70 +5324,6 @@
 </context>
 <context>
     <name>kodosi::AgentLauncherModel</name>
-    <message>
-        <source>month</source>
-        <translation>월</translation>
-    </message>
-    <message>
-        <source>day</source>
-        <translation>일</translation>
-    </message>
-    <message>
-        <source>week</source>
-        <translation>주</translation>
-    </message>
-    <message>
-        <source>%1d</source>
-        <translation>%1일</translation>
-    </message>
-    <message>
-        <source>%1h</source>
-        <translation>%1시간</translation>
-    </message>
-    <message>
-        <source>This month</source>
-        <translation>이번 달</translation>
-    </message>
-    <message>
-        <source>This week</source>
-        <translation>이번 주</translation>
-    </message>
-    <message numerus="yes">
-        <source>Last %n days</source>
-        <translation>
-            <numerusform>최근 %n일</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <source>Last %n hours</source>
-        <translation>
-            <numerusform>최근 %n시간</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>%1, this month</source>
-        <translation>%1, 이번 달</translation>
-    </message>
-    <message>
-        <source>%1, this week</source>
-        <translation>%1, 이번 주</translation>
-    </message>
-    <message numerus="yes">
-        <source>%1, last %n days</source>
-        <translation>
-            <numerusform>%1, 최근 %n일</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <source>%1, last %n hours</source>
-        <translation>
-            <numerusform>%1, 최근 %n시간</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>%1: %2% used</source>
-        <translation>%1: %2% 사용</translation>
-    </message>
     <message>
         <source>%1d %2h</source>
         <translation>%1일 %2시간</translation>
@@ -5569,29 +5485,6 @@
     </message>
 </context>
 <context>
-    <name>kodosi::CommandSink</name>
-    <message>
-        <source>Command</source>
-        <translation>명령어</translation>
-    </message>
-    <message>
-        <source>Kodosi is not ready.</source>
-        <translation>Kodosi가 아직 준비되지 않았어요.</translation>
-    </message>
-    <message>
-        <source>The command is too large.</source>
-        <translation>명령이 너무 커요.</translation>
-    </message>
-    <message>
-        <source>Wait for the current operations to finish.</source>
-        <translation>진행 중인 작업이 끝날 때까지 기다려 주세요.</translation>
-    </message>
-    <message>
-        <source>%1 failed (%2).</source>
-        <translation>%1 실패(%2).</translation>
-    </message>
-</context>
-<context>
     <name>kodosi::ConversationHistoryModel</name>
     <message>
         <source>The list shows the first 1,000 conversations. Choose a folder to narrow it.</source>
@@ -5724,22 +5617,6 @@
     <message>
         <source>Kodosi is still starting.</source>
         <translation>Kodosi가 아직 시작 중이에요.</translation>
-    </message>
-    <message>
-        <source>Terminal connection</source>
-        <translation>터미널 연결</translation>
-    </message>
-    <message>
-        <source>Terminal refresh</source>
-        <translation>터미널 새로고침</translation>
-    </message>
-    <message>
-        <source>Terminal disconnect</source>
-        <translation>터미널 연결 해제</translation>
-    </message>
-    <message>
-        <source>Terminal input</source>
-        <translation>터미널 입력</translation>
     </message>
     <message>
         <source>Kodosi could not start.</source>
@@ -5943,43 +5820,15 @@
 <context>
     <name>kodosi::TerminalSurfaceController</name>
     <message>
-        <source>The selected session is invalid.</source>
-        <translation>선택한 세션이 올바르지 않아요.</translation>
-    </message>
-    <message>
-        <source>This session is no longer available.</source>
-        <translation>이 세션은 더 이상 사용할 수 없어요.</translation>
-    </message>
-    <message>
-        <source>This session can no longer be shown.</source>
-        <translation>이 세션은 더 이상 표시할 수 없어요.</translation>
-    </message>
-    <message>
-        <source>This session was replaced or closed.</source>
-        <translation>이 세션은 교체되었거나 닫혔어요.</translation>
-    </message>
-    <message>
-        <source>The session could not connect.</source>
-        <translation>세션에 연결하지 못했어요.</translation>
-    </message>
-    <message>
-        <source>The terminal&apos;s screen did not arrive in time.</source>
-        <translation>터미널 화면이 제때 도착하지 않았어요.</translation>
+        <source>The session closed.</source>
+        <translation>세션이 닫혔어요.</translation>
     </message>
 </context>
 <context>
     <name>kodosi::TerminalView</name>
     <message>
-        <source>Terminal updates exceeded their limit. Reconnect this view.</source>
-        <translation>터미널 업데이트가 한도를 넘었어요. 이 화면을 다시 연결하세요.</translation>
-    </message>
-    <message>
-        <source>Kodosi could not focus the terminal.</source>
-        <translation>Kodosi가 터미널에 포커스를 두지 못했어요.</translation>
-    </message>
-    <message>
-        <source>The terminal input queue is full, so Kodosi did not take the input.</source>
-        <translation>터미널 입력 대기열이 가득 차서 Kodosi가 입력을 받지 않았어요.</translation>
+        <source>That paste is too large, so Kodosi did not send it.</source>
+        <translation>붙여넣은 내용이 너무 커서 Kodosi가 보내지 않았어요.</translation>
     </message>
 </context>
 <context>

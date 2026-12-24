@@ -60,7 +60,7 @@ internal fun SessionActions(
     canvas: (String?) -> Unit,
     rename: () -> Unit,
     share: () -> Unit,
-    close: () -> Unit,
+    end: () -> Unit,
     find: (() -> Unit)? = null
 ) {
     MenuKey(AppSymbol.MENU, R.string.session_actions) {
@@ -74,7 +74,7 @@ internal fun SessionActions(
             Item(stringResource(R.string.interrupt), enabled = session.canControl) {
                 model.act { model.sessions.act("session.interrupt", session) }
             }
-            Item(stringResource(R.string.close_session), choose = close)
+            Item(stringResource(R.string.close_session), choose = end)
             if (session.hostOffline) {
                 Item(stringResource(R.string.hide_session)) {
                     model.act {
@@ -84,12 +84,7 @@ internal fun SessionActions(
                 }
             }
         } else {
-            Item(stringResource(R.string.leave_session)) {
-                model.act {
-                    model.sessions.act("session.leave", session)
-                    back()
-                }
-            }
+            Item(stringResource(R.string.leave_session), choose = end)
         }
         LocalScreenRefresh.current?.let { Item(stringResource(R.string.refresh_screen), choose = it) }
         if (view != null) {

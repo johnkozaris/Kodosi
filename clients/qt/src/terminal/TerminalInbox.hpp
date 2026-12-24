@@ -17,7 +17,6 @@ struct TerminalConnected {
 struct TerminalFocusOutcome {
     bool applied;
     QString requestId;
-    QString reason;
 };
 struct TerminalResizeOutcome {
     bool applied;

@@ -23,7 +23,7 @@ internal object NativeRuntime {
 
     @JvmStatic external fun lastStartFailure(): String?
 
-    @JvmStatic external fun failureWords(code: Int): String?
+    @JvmStatic external fun failureWords(code: Int): String
 
     @JvmStatic external fun sendCommand(handle: Long, json: ByteArray): Int
 
@@ -113,7 +113,7 @@ internal object Limits {
 
 object Ffi {
     const val ABI_VERSION = 22
-    const val PROTOCOL_VERSION = 172
+    const val PROTOCOL_VERSION = 173
     const val OK = 0
     const val RUNTIME_STOPPED = 5
     const val BUSY = 6

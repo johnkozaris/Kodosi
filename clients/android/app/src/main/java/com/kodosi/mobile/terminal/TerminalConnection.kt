@@ -285,7 +285,7 @@ class TerminalConnection(
                     result == Ffi.BUSY && wait > 0 -> delay(wait)
 
                     else -> {
-                        fail(next, words.couldNotConnect)
+                        fail(next, words.rejected(result))
                         return@launch
                     }
                 }
@@ -415,7 +415,7 @@ class TerminalConnection(
                 RuntimeJson.parseToJsonElement(json.decodeToString()) as? JsonObject
             }.getOrNull()
             when {
-                fields == null -> scope.launch { fail(this@Link, words.invalidControl) }
+                fields == null -> scope.launch { fail(this@Link, words.fellBehind) }
                 fields.string("type") != "term.resize" -> scope.launch { control(this@Link, fields) }
                 resize(fields) -> onChange()
                 else -> scope.launch { fail(this@Link, words.fellBehind) }
@@ -458,7 +458,7 @@ class TerminalConnection(
                     connected = true
                     render()
                 } else {
-                    fail(this@Link, words.couldNotConnect)
+                    fail(this@Link, words.rejected(result))
                 }
             }
         }

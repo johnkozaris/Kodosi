@@ -258,7 +258,7 @@ fn limits(quota: &Value, resets_at_ms: Option<u64>) -> Vec<UsageLimit> {
         .filter(|_| quota["isUnlimitedEntitlement"] != true);
     let continues = quota["usageAllowedWithExhaustedQuota"] == true;
     remaining
-        .and_then(|remaining| limit(None, 100.0 - remaining, false, continues))
+        .and_then(|remaining| limit(None, None, 100.0 - remaining, false, continues))
         .map(|limit| UsageLimit {
             resets_at_ms,
             ..limit

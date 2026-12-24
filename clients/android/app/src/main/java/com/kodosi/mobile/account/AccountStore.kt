@@ -18,7 +18,13 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 
 @Serializable
-data class Device(val deviceId: String, val label: String, val recoveryKey: Boolean = false)
+data class Device(
+    val deviceId: String,
+    val label: String,
+    val recoveryKey: Boolean = false,
+    /** What the person gives up when they remove it. */
+    val removal: String = ""
+)
 
 @Serializable
 data class DeviceRequest(val deviceLabel: String)
@@ -66,6 +72,7 @@ data class AccountState(
     val requests: List<DeviceRequest> = emptyList(),
     /** Another device that wants to start fresh. */
     val otherReset: DeviceReset? = null,
+    val creatingRecoveryKey: Boolean = false,
     /** A key that nobody has seen yet. The old one no longer works, so it stays until the person puts it away. */
     val newRecoveryKey: String? = null
 ) {
@@ -74,6 +81,7 @@ data class AccountState(
     /** It is certain whether somebody is signed in. */
     val settled: Boolean get() = signIn.step != SignIn.Step.RESTORING
     val selfDeviceId: String? get() = signIn.deviceId
+    val hasRecoveryKey: Boolean get() = devices.any { it.recoveryKey }
     private fun Device.isOtherDevice() = deviceId != selfDeviceId && !recoveryKey
 
     fun otherDevice(id: String?): Device? = devices.firstOrNull { it.deviceId == id && it.isOtherDevice() }
@@ -223,8 +231,14 @@ class AccountStore(
     }
 
     suspend fun createRecoveryKey() {
-        val key = commands.request("devices.recovery.create").value<String>("key")
-        state.update { it.copy(newRecoveryKey = key) }
+        if (state.value.creatingRecoveryKey) return
+        state.update { it.copy(creatingRecoveryKey = true) }
+        try {
+            val key = commands.request("devices.recovery.create").value<String>("key")
+            state.update { it.copy(newRecoveryKey = key) }
+        } finally {
+            state.update { it.copy(creatingRecoveryKey = false) }
+        }
     }
 
     fun dismissRecoveryKey() = state.update { it.copy(newRecoveryKey = null) }

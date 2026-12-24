@@ -263,8 +263,9 @@ private fun DosiHeader(
         ConfirmDialog(
             stringResource(R.string.new_chat_title),
             stringResource(R.string.new_chat_message),
-            stringResource(R.string.new_chat),
-            { renewing = false }
+            stringResource(R.string.start_new_chat),
+            { renewing = false },
+            destructive = true
         ) { model.act { model.dosi.renew() } }
     }
 }

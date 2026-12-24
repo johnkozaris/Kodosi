@@ -72,7 +72,6 @@ public:
     Q_INVOKABLE [[nodiscard]] QString resetIn(const QVariantMap& limit, double now) const;
     Q_INVOKABLE [[nodiscard]] QString timeToReset(const QVariantMap& limit, double now) const;
     Q_INVOKABLE [[nodiscard]] QString spokenWithReset(const QVariantMap& limit, double now) const;
-    [[nodiscard]] static QVariantMap describedLimit(QVariantMap limit);
     [[nodiscard]] static QVariant nearestLimit(const QVariantList& limits, const QString& model);
 
     void reset();

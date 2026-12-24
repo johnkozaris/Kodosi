@@ -127,7 +127,7 @@ ColumnLayout {
                     onClicked: {
                         revoke.deviceId = deviceRow.modelData.deviceId;
                         revoke.label = deviceRow.title;
-                        revoke.removesRecoveryKey = deviceRow.recoveryKey;
+                        revoke.message = deviceRow.modelData.removal;
                         revoke.open();
                     }
                 }
@@ -383,13 +383,9 @@ ColumnLayout {
 
         property string deviceId: ""
         property string label: ""
-        property bool removesRecoveryKey: false
 
         destructive: true
         title: qsTr("Remove %1?").arg(label)
-        message: revoke.removesRecoveryKey ? qsTr("The recovery key stops working. You can make a new one.")
-            : Models.Devices.hasRecoveryKey ? qsTr("It loses access until you approve it again. Kodosi does not undo what it already did. If it was lost or stolen, also make a new recovery key.")
-            : qsTr("It loses access until you approve it again. Kodosi does not undo what it already did.")
         action: qsTr("Remove")
 
         onAccepted: Models.Devices.revoke(deviceId)

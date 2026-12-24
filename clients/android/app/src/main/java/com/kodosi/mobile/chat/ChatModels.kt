@@ -478,11 +478,13 @@ data class ChatCredits(
 
 @Serializable
 data class UsageLimit(
-    val minutes: Int? = null,
-    val scope: String? = null,
     val used: Int,
     val level: UsageLevel,
-    val resetsAtMs: Long? = null
+    val resetsAtMs: Long? = null,
+    /** How long it counts and what, such as "Opus · week". */
+    val window: String,
+    /** All of it in words, such as "Opus, this week: 45% used". */
+    val spoken: String
 ) {
     companion object {
         fun nearest(limits: List<UsageLimit>): UsageLimit? {

@@ -33,7 +33,7 @@ Capsule {
     }
     Footnote {
         id: label
-        text: root.copied ? qsTr("Copied") : qsTr("Too much text to paste. Try a smaller selection.")
+        text: root.copied ? qsTr("Copied") : qsTr("That paste is too large, so Kodosi did not send it.")
         wraps: true
         color: root.look.ink
     }

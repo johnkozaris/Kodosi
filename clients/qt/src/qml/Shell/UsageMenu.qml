@@ -244,7 +244,7 @@ KMenu {
         required property string scope
         required property bool loading
         readonly property var limit: usage && period
-            ? usage.limits.find(entry => scope ? entry.scope === scope && entry.minutes === period.minutes : entry.id === period.id) ?? null : null
+            ? usage.limits.find(entry => scope ? entry.scope === scope && entry.minutes === period.minutes : entry.window === period.window) ?? null : null
         readonly property string reset: limit ? Models.Launcher.resetIn(limit, root.now) : ""
 
         width: root.column

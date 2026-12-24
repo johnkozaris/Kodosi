@@ -66,7 +66,12 @@ private struct SessionPrompts: ViewModifier {
                 }
                 .accessibilityIdentifier("terminal.offline.close")
             }
-            .confirmationDialog("Leave this session?", isPresented: asks(.leave), titleVisibility: .visible, presenting: prompt) { current in
+            .confirmationDialog(
+                prompt.map { String(localized: "Leave \($0.session.name)?") } ?? "",
+                isPresented: asks(.leave),
+                titleVisibility: .visible,
+                presenting: prompt,
+            ) { current in
                 Button("Leave", role: .destructive) {
                     sessions.leave(current.session)
                     onEnd()

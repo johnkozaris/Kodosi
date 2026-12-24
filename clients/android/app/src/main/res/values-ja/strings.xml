@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="account_changed">完了する前にアカウントが変わりました。</string>
-    <string name="account_restore_offline">Kodosi に接続できません。接続を確認して、もう一度お試しください。</string>
     <string name="account_restore_update_required">接続するには Kodosi を更新してください。</string>
     <string name="agent_shell">シェル</string>
     <string name="approval_instructions">すでに使っているデバイスで設定を開き、「デバイスを追加」を選びます。次に、このコードをスキャンするか入力してください。</string>
     <string name="approve">承認</string>
+    <string name="allow">許可</string>
     <string name="approve_from_another_device">別のデバイスから承認</string>
     <string name="asking_other_devices">ほかのデバイスに確認中</string>
     <string name="back">戻る</string>
@@ -61,22 +61,19 @@
     <string name="signing_in">サインイン中</string>
     <string name="start_fresh">新しく始める</string>
     <string name="do_not_start_fresh">新しく始めない</string>
-    <string name="start_fresh_message">ほかのデバイスは、このスマートフォンから再び承認するまでアクセスできなくなります。フレンドにはあなたの ID を確認し直してもらい、プロジェクトも作り直しになります。リカバリーキーがある場合は、キャンセルしてキーを使ってください。フレンドとプロジェクトをそのまま残せます。</string>
+    <string name="start_fresh_message">ほかのデバイスは、このスマートフォンから再び承認するまでアクセスできなくなります。フレンドにはあなたの ID を確認し直してもらい、プロジェクトも作り直しになります。アカウントにデバイスがある場合、このスマートフォンは1日待ちます。ほかのデバイスやリカバリーキーがある場合は、キャンセルしてそれを使ってください。フレンドとプロジェクトをそのまま残せます。</string>
     <string name="start_fresh_title">このスマートフォンで新しく始めますか？</string>
     <string name="starting_fresh">新しく始めています</string>
     <string name="storage_failed">Kodosi はストレージを準備できませんでした。</string>
     <string name="straight_connection">直接接続</string>
     <string name="session_closed">セッションが閉じました。</string>
-    <string name="session_could_not_connect">セッションに接続できませんでした。</string>
     <string name="session_ended">このセッションは終了しました。</string>
-    <string name="session_fell_behind">このセッションの処理が追いつきません。もう一度お試しください。</string>
-    <string name="terminal_input_too_large">貼り付けるテキストが長すぎます。何も送信されませんでした。</string>
+    <string name="terminal_input_too_large">貼り付けた内容が大きすぎるため、Kodosi は送信しませんでした。</string>
     <string name="terminal_typing_interrupted">入力を一時停止中</string>
     <string name="terminal_unsent_text">未送信のテキスト</string>
     <string name="terminal_review">確認</string>
     <string name="terminal_discard_text">未送信のテキストを破棄</string>
     <string name="terminal_paste_note">現在のプロンプトを確認してください。貼り付けても Return キーは押されません。</string>
-    <string name="session_invalid_control">Kodosi はこのセッションのデータを読み取れませんでした。再接続するには、もう一度お試しください。</string>
     <string name="session_not_available">このセッションは利用できません</string>
     <string name="session_opens_when_back">コンピュータがオンラインに戻ると、セッションが開きます。</string>
     <string name="session_opens_when_connection_back">接続が戻ると、セッションが開きます。</string>
@@ -116,6 +113,7 @@
     <string name="save">保存</string>
     <string name="close">閉じる</string>
     <string name="remove">削除</string>
+    <string name="remove_title">%1$s を削除しますか？</string>
     <string name="copy">コピー</string>
     <string name="copied">コピーしました</string>
     <string name="copy_link">リンクをコピー</string>
@@ -135,15 +133,18 @@
     <string name="add_friends_to_invite">招待するには、「設定」でフレンドを追加してください。</string>
     <string name="invite">招待</string>
     <string name="leave_project">プロジェクトから退出</string>
+    <string name="leave_title">%1$s から退出しますか？</string>
     <string name="delete_project">プロジェクトを削除</string>
-    <string name="delete_project_message">このプロジェクトは全員に対して閉じられます。この操作は取り消せません。</string>
-    <string name="leave_project_message">このプロジェクトに再参加するには招待が必要です。</string>
+    <string name="delete_title">%1$s を削除しますか？</string>
+    <string name="delete_project_message">Kodosi は全員のチャットとタスクを削除します。セッションは実行を続けます。</string>
+    <string name="leave_project_message">再び招待されるまで、そのプロジェクトのセッションと会話を使えなくなります。</string>
+    <string name="remove_member_message">再び招待するまで、相手はそのプロジェクトのセッションと会話を使えなくなります。</string>
     <string name="project_unavailable">このプロジェクトは利用できなくなりました。</string>
     <string name="projects_empty_title">自分のプロジェクト</string>
     <string name="projects_empty_message">チャット、タスク、セッションをひとつに。</string>
     <string name="projects_truncated">一部のプロジェクトは表示されていません。</string>
     <string name="invitations">招待</string>
-    <string name="accept">承認…</string>
+    <string name="accept">承認</string>
     <string name="decline">辞退</string>
     <string name="no_messages">まだメッセージはありません</string>
     <string name="write_message">メッセージを入力</string>
@@ -194,11 +195,11 @@
     <string name="trust_identity">この本人情報を信頼する</string>
     <string name="verify_invite">相手の招待を貼り付け</string>
     <string name="remove_friend">フレンドを削除</string>
-    <string name="remove_friend_message">お互いの共有セッションにアクセスできなくなり、相手が所有するプロジェクトから退出します。</string>
+    <string name="remove_friend_message">お互いにセッションを共有しなくなり、それぞれ相手が所有するプロジェクトから退出します。相手がすでに実行したコマンドを Kodosi が元に戻すことはありません。</string>
     <string name="block">ブロック</string>
     <string name="block_person">%1$s をブロックしますか？</string>
     <string name="unblock">ブロックを解除</string>
-    <string name="block_message">共有しているものにアクセスできなくなります。ブロックを解除するまで、相手は友達リクエストを送れません。</string>
+    <string name="block_message">この人はあなたにフレンドリクエストを送れなくなります。フレンドの場合は、お互いにセッションを共有しなくなり、それぞれ相手が所有するプロジェクトから退出します。</string>
     <string name="report">報告</string>
     <string name="report_person">%1$s を報告</string>
     <string name="report_message">Kodosi には相手のユーザー名と、ここに書いた内容が届きます。</string>
@@ -217,7 +218,8 @@
     <string name="add_device">デバイスを追加</string>
     <string name="device_code">デバイスコード</string>
     <string name="check_device">デバイスを確認</string>
-    <string name="approve_device_title">このデバイスを承認しますか？</string>
+    <string name="approve_device_title">%1$s を承認しますか？</string>
+    <string name="approve_device_message">そのデバイスで、あなたのすべてのセッション、プロジェクト、フレンドを使えるようになります。そのデバイスが手元にある場合にだけ承認してください。</string>
     <string name="scan_computer_code">コンピュータのコードをスキャン</string>
     <string name="device_code_description">このコードの QR コード</string>
     <string name="waiting_for_computer">コンピュータを待っています</string>
@@ -227,7 +229,6 @@
     <string name="point_at_device_code">新しいデバイスに表示されたコードにカメラを向けてください。</string>
     <string name="not_a_new_device_code">これは新しいデバイスのコードではありません。</string>
     <string name="code_scanner_unavailable">コードスキャナーを使えません。</string>
-    <string name="remove_device_message">もう一度承認するまで、アクセスできなくなります。すでに行われた操作を Kodosi が元に戻すことはありません。</string>
     <string name="sleep_computer">スリープ</string>
     <string name="sleep_computer_title">%1$s をスリープさせますか？</string>
     <string name="sleep_computer_message">スリープが解除されるまで、そのセッションは一時停止します。</string>
@@ -255,9 +256,12 @@
     <string name="check_wake_title">%1$s がスリープから復帰するか確認しますか？</string>
     <string name="check_wake_message">Kodosi はこのコンピュータをスリープさせてから、復帰させます。</string>
     <string name="create_recovery_key">リカバリーキーを作成</string>
+    <string name="replace_recovery_key">新しいキーを作成…</string>
+    <string name="replace_recovery_key_title">新しいリカバリーキーを作成しますか？</string>
     <string name="recovery_message">ほかのデバイスがないときに新しいデバイスを承認します</string>
     <string name="keep_recovery_key">このキーは安全な場所に保管してください。表示されるのは一度だけです。</string>
-    <string name="replace_recovery_key_message">以前のリカバリーキーは使用できなくなります。新しいキーを安全な場所に保管してください。</string>
+    <string name="replace_recovery_key_message">現在のリカバリーキーは使えなくなります。</string>
+    <string name="replace_recovery_key_action">新しいキーを作成</string>
     <string name="start_fresh_wait">%1$s以降に新しく開始できます。承認済みのデバイスでこのリクエストを停止できます。</string>
     <string name="stop_reset">リクエストを停止</string>
     <string name="appearance">外観</string>
@@ -301,7 +305,10 @@
     <string name="support">サポート</string>
     <string name="delete_account">アカウントを削除…</string>
     <string name="delete_account_title">Kodosi アカウントを削除しますか？</string>
-    <string name="delete_account_message">Kodosiはデバイス、友達、共有を削除します。所有するプロジェクトは全員に対して閉じられます。ほかのプロジェクトに書いた内容は残ります。コンピューターのセッションは動作し続けます。ノートはこのデバイスに残ります。この操作は取り消せません。</string>
+    <string name="delete_account_message">Kodosi はデバイス、フレンド、共有を削除します。ほかのプロジェクトに書いた内容はそのまま残ります。</string>
+    <string name="delete_account_projects">次のプロジェクトは全員に対して閉じられます：%1$s。</string>
+    <string name="delete_account_notes">ノートはこのデバイスに残ります。</string>
+    <string name="delete_account_sessions">コンピュータのセッションは実行を続けます。この操作は元に戻せません。</string>
     <string name="confirm_account_deletion">アカウントページで削除を確定してください。</string>
     <string name="open_page">ページを開く</string>
     <string name="computer">コンピュータ</string>
@@ -320,12 +327,13 @@
     <string name="first_prompt">最初のプロンプト</string>
     <string name="type_task">タスクを入力</string>
     <string name="open_terminal">ターミナルを開く</string>
-    <string name="start_agent">%1$sを開始</string>
+    <string name="start_agent">%1$s を起動</string>
     <string name="no_computer">コンピューターでKodosiを開く</string>
     <string name="no_computer_message">セッションはそこで動作します。このデバイスで状況を確認し、操作できます。</string>
     <string name="new_chat">新しいチャット</string>
     <string name="new_chat_title">新しいチャットを始めますか？</string>
-    <string name="new_chat_message">Dosiとの現在の会話を終了します。</string>
+    <string name="new_chat_message">Dosi はこのチャットを忘れます。ほかのコンピュータでも同じです。</string>
+    <string name="start_new_chat">新しいチャットを始める</string>
     <string name="dosi_welcome">Kodosi のパーソナルアシスタント</string>
     <string name="ask_dosi">Dosi に聞く</string>
     <string name="dosi_ask_needs_me">対応が必要なものは？</string>
@@ -345,7 +353,7 @@
     <string name="add_file">ファイルを追加…</string>
     <string name="files_empty">まだファイルはありません</string>
     <string name="canvas_empty">キャンバスにはまだ何もありません</string>
-    <string name="save_copy">コピーを保存…</string>
+    <string name="save_copy">コピーを保存</string>
     <string name="ask_about_this">これについて質問</string>
     <string name="save_to_notes">ノートに保存</string>
     <string name="remove_from_canvas">キャンバスから削除</string>
@@ -361,27 +369,6 @@
     <string name="uploading">ファイルを送信中</string>
     <string name="loading">読み込み中</string>
     <string name="reading_usage">プランの使用量を読み込み中</string>
-    <string name="usage_month">今月</string>
-    <string name="usage_week">今週</string>
-    <string name="usage_scope_month">%1$s、今月</string>
-    <string name="usage_scope_week">%1$s、今週</string>
-    <string name="usage_window_month">月</string>
-    <string name="usage_window_day">日</string>
-    <string name="usage_window_week">週</string>
-    <string name="usage_window_days">%1$d日</string>
-    <string name="usage_window_hours">%1$d時間</string>
-    <plurals name="usage_hours">
-        <item quantity="other">過去 %d 時間</item>
-    </plurals>
-    <plurals name="usage_days">
-        <item quantity="other">過去 %d 日</item>
-    </plurals>
-    <plurals name="usage_scope_hours">
-        <item quantity="other">%1$s、過去 %2$d 時間</item>
-    </plurals>
-    <plurals name="usage_scope_days">
-        <item quantity="other">%1$s、過去 %2$d 日</item>
-    </plurals>
     <string name="browser_address">検索またはアドレスを入力</string>
     <string name="new_browser_tab">新規タブ</string>
     <string name="browser_back">戻る</string>
@@ -433,7 +420,7 @@
     <string name="computer_offline">%1$s はオフラインです</string>
     <string name="screen_locked">%1$s はロックされています</string>
     <string name="screen_asleep">%1$s はスリープ中です</string>
-    <string name="screen_another_account">%1$s では別のアカウントが使われています</string>
+    <string name="screen_another_account">%1$s は別のアカウントを使用中です</string>
     <string name="screen_allow_recording">%1$s で画面収録を許可してください</string>
     <string name="screen_uncontrolled">%1$s は操作を許可していません。そこで Kodosi の設定から許可してください。</string>
     <string name="screen_cant_show">画面を表示できません</string>
@@ -465,7 +452,7 @@
     <string name="stop_sharing">共有を停止</string>
     <string name="a_project">プロジェクト</string>
     <string name="share_caption">共有した相手は全員、このセッションをフル操作できます。</string>
-    <string name="share_project_caption">後から参加するフレンドも含め、プロジェクトのフレンドはこのセッションのすべての操作ができます。</string>
+    <string name="share_project_caption">後から参加するフレンドも含め、プロジェクトにいるフレンドがフル操作できます。</string>
     <string name="shared_by">%1$s さんが共有</string>
     <string name="shared_by_in">%1$s さんが %2$s で共有</string>
     <string name="here_now">参加中</string>
@@ -477,9 +464,11 @@
     <string name="request_sent">リクエストを送信しました</string>
     <string name="in_project">プロジェクト「%1$s」内</string>
     <string name="close_session">セッションを閉じる</string>
-    <string name="close_session_message">全員に対してセッションとそのプログラムを終了します。</string>
+    <string name="close_title">%1$s を閉じますか？</string>
+    <string name="close_session_message">実行中のプログラムは停止します。</string>
     <string name="hide_session">オンラインになるまで非表示</string>
     <string name="leave_session">セッションから退出</string>
+    <string name="leave_session_message">オーナーが再び共有するまでアクセスできなくなります。セッションは実行を続けます。</string>
     <string name="mark_unread">未読にする</string>
     <string name="mark_read">既読にする</string>
     <string name="paste">貼り付け</string>
@@ -509,7 +498,8 @@
     <string name="notifications_off_system">設定で Kodosi の通知をオンにしてください</string>
     <string name="notifications_waiting_off">「あなたの対応を待っています」が設定でオフになっています</string>
     <string name="notifications_channels_off">通知カテゴリが設定でオフになっています</string>
-    <string name="clipboard_request">このターミナルにクリップボードの読み取りを許可しますか？</string>
+    <string name="clipboard_request">%1$s のプログラムがクリップボードの内容を読み取ろうとしています。</string>
+    <string name="clipboard_title">プログラムにクリップボードの読み取りを許可しますか？</string>
     <string name="webview_update">ライブドキュメントを開くにはAndroid System WebViewを更新してください。</string>
     <string name="open_in_app">別のアプリで開く</string>
     <string name="previous_page">前のページ</string>
@@ -541,7 +531,7 @@
     <plurals name="member_count">
         <item quantity="other">メンバー %d 人</item>
     </plurals>
-    <string name="hide_keyboard">キーボードを隠す</string>
+    <string name="hide_keyboard">キーボードを非表示</string>
     <string name="agent_permissions">権限</string>
     <string name="agent_output">詳細度</string>
     <string name="opens_in">開く場所</string>
@@ -575,7 +565,7 @@
     <string name="agent_effort_low">低</string>
     <string name="agent_effort_medium">中</string>
     <string name="agent_effort_high">高</string>
-    <string name="agent_effort_xhigh">最高</string>
+    <string name="agent_effort_xhigh">超高</string>
     <string name="agent_effort_max">最大</string>
     <string name="terminal">ターミナル</string>
     <string name="chat">チャット</string>
@@ -664,7 +654,6 @@
     <string name="chat_mode_rules">ルール</string>
     <string name="today">今日</string>
     <string name="yesterday">昨日</string>
-    <string name="chat_usage_used">%1$s：%2$d%% 使用</string>
     <string name="chat_context_percent">コンテキスト %1$d%%</string>
     <string name="chat_limit_percent">%1$s %2$d%%</string>
     <plurals name="chat_changed_files">
@@ -730,8 +719,8 @@
     <string name="continue_task">続ける</string>
     <string name="show_changes">変更を表示</string>
     <string name="branch_changes">追加した行: %1$d。削除した行: %2$d。</string>
-    <string name="dosi_stopped">Dosiが停止しました</string>
-    <string name="dosi_sign_in">Dosiはサインインが必要です</string>
+    <string name="dosi_stopped">Dosi が停止しました</string>
+    <string name="dosi_sign_in">Dosi を使うにはサインインが必要です</string>
     <string name="dosi_not_answered">未回答</string>
     <string name="chat_sent_by">送信者:</string>
     <string name="chat_sent_by_your">あなたの</string>

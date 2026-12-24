@@ -1569,8 +1569,8 @@
         <translation>コピーしました</translation>
     </message>
     <message>
-        <source>Too much text to paste. Try a smaller selection.</source>
-        <translation>貼り付けるテキストが長すぎます。選択範囲を小さくしてください。</translation>
+        <source>That paste is too large, so Kodosi did not send it.</source>
+        <translation>貼り付けた内容が大きすぎるため、Kodosi は送信しませんでした。</translation>
     </message>
 </context>
 <context>
@@ -1759,8 +1759,8 @@
         <translation>このコンピュータで新しく始めますか？</translation>
     </message>
     <message>
-        <source>Your other devices lose access until you approve them again from this computer. Friends must trust you again, and you make your projects again. When your account has devices, this computer waits a day. If you have another device or a recovery key, cancel and use it: you keep your friends and projects.</source>
-        <translation>ほかのデバイスは、このコンピュータから再び承認するまでアクセスできなくなります。フレンドには再び信頼してもらう必要があり、プロジェクトも作り直しになります。アカウントにデバイスがある場合、このコンピュータは1日待ちます。ほかのデバイスやリカバリーキーがある場合は、キャンセルしてそれを使ってください。フレンドとプロジェクトをそのまま残せます。</translation>
+        <source>Your other devices lose access until you approve them again from this computer. Friends confirm your identity again, and you make your projects again. When your account has devices, this computer waits a day. If you have another device or a recovery key, cancel and use it: you keep your friends and projects.</source>
+        <translation>ほかのデバイスは、このコンピュータから再び承認するまでアクセスできなくなります。フレンドにはあなたの ID を確認し直してもらい、プロジェクトも作り直しになります。アカウントにデバイスがある場合、このコンピュータは1日待ちます。ほかのデバイスやリカバリーキーがある場合は、キャンセルしてそれを使ってください。フレンドとプロジェクトをそのまま残せます。</translation>
     </message>
 </context>
 <context>
@@ -1940,18 +1940,6 @@
     <message>
         <source>Remove</source>
         <translation>削除</translation>
-    </message>
-    <message>
-        <source>The recovery key stops working. You can make a new one.</source>
-        <translation>リカバリーキーは使えなくなります。新しいキーを作成できます。</translation>
-    </message>
-    <message>
-        <source>It loses access until you approve it again. Kodosi does not undo what it already did. If it was lost or stolen, also make a new recovery key.</source>
-        <translation>もう一度承認するまで、アクセスできなくなります。すでに行われた操作を Kodosi が元に戻すことはありません。紛失や盗難の場合は、新しいリカバリーキーも作成してください。</translation>
-    </message>
-    <message>
-        <source>It loses access until you approve it again. Kodosi does not undo what it already did.</source>
-        <translation>もう一度承認するまで、アクセスできなくなります。すでに行われた操作を Kodosi が元に戻すことはありません。</translation>
     </message>
 </context>
 <context>
@@ -3567,8 +3555,8 @@
         <translation>Kodosi は全員のチャットとタスクを削除します。セッションは実行を続けます。</translation>
     </message>
     <message>
-        <source>You lose its sessions, chat and tasks.</source>
-        <translation>そのプロジェクトのセッション、チャット、タスクにアクセスできなくなります。</translation>
+        <source>You lose its sessions and conversation until someone invites you again.</source>
+        <translation>再び招待されるまで、そのプロジェクトのセッションと会話を使えなくなります。</translation>
     </message>
     <message>
         <source>Delete</source>
@@ -3663,6 +3651,14 @@
     <message>
         <source>Add friends</source>
         <translation>フレンドを追加</translation>
+    </message>
+    <message>
+        <source>Remove %1?</source>
+        <translation>%1 を削除しますか？</translation>
+    </message>
+    <message>
+        <source>They lose its sessions and conversation until you invite them again.</source>
+        <translation>再び招待するまで、相手はそのプロジェクトのセッションと会話を使えなくなります。</translation>
     </message>
 </context>
 <context>
@@ -4181,12 +4177,12 @@
         <translation>%1 から退出しますか？</translation>
     </message>
     <message>
-        <source>Leave</source>
-        <translation>退出</translation>
+        <source>You lose access until the owner shares it again. The session keeps running.</source>
+        <translation>オーナーが再び共有するまでアクセスできなくなります。セッションは実行を続けます。</translation>
     </message>
     <message>
-        <source>The session keeps running. The owner can share it with you again.</source>
-        <translation>セッションは実行を続けます。オーナーは再びあなたと共有できます。</translation>
+        <source>Leave</source>
+        <translation>退出</translation>
     </message>
 </context>
 <context>
@@ -4251,20 +4247,8 @@
         <translation>オフライン</translation>
     </message>
     <message>
-        <source>This session is not available now.</source>
-        <translation>このセッションは現在利用できません。</translation>
-    </message>
-    <message>
         <source>%1 session</source>
         <translation>%1 セッション</translation>
-    </message>
-    <message>
-        <source>Session action failed</source>
-        <translation>セッションの操作に失敗しました</translation>
-    </message>
-    <message>
-        <source>The session closed.</source>
-        <translation>セッションが閉じました。</translation>
     </message>
     <message>
         <source>Connecting</source>
@@ -4277,10 +4261,6 @@
     <message>
         <source>Try again</source>
         <translation>再試行</translation>
-    </message>
-    <message>
-        <source>The session could not connect again.</source>
-        <translation>セッションに再接続できませんでした。</translation>
     </message>
     <message>
         <source>Copy</source>
@@ -4952,7 +4932,7 @@
     </message>
     <message>
         <source>Keep terminals dark</source>
-        <translation>ターミナルを常にダークにする</translation>
+        <translation>ターミナルを常にダークに保つ</translation>
     </message>
     <message>
         <source>Title</source>
@@ -5345,70 +5325,6 @@
 <context>
     <name>kodosi::AgentLauncherModel</name>
     <message>
-        <source>month</source>
-        <translation>月</translation>
-    </message>
-    <message>
-        <source>day</source>
-        <translation>日</translation>
-    </message>
-    <message>
-        <source>week</source>
-        <translation>週</translation>
-    </message>
-    <message>
-        <source>%1d</source>
-        <translation>%1日</translation>
-    </message>
-    <message>
-        <source>%1h</source>
-        <translation>%1時間</translation>
-    </message>
-    <message>
-        <source>This month</source>
-        <translation>今月</translation>
-    </message>
-    <message>
-        <source>This week</source>
-        <translation>今週</translation>
-    </message>
-    <message numerus="yes">
-        <source>Last %n days</source>
-        <translation>
-            <numerusform>過去 %n 日</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <source>Last %n hours</source>
-        <translation>
-            <numerusform>過去 %n 時間</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>%1, this month</source>
-        <translation>%1、今月</translation>
-    </message>
-    <message>
-        <source>%1, this week</source>
-        <translation>%1、今週</translation>
-    </message>
-    <message numerus="yes">
-        <source>%1, last %n days</source>
-        <translation>
-            <numerusform>%1、過去 %n 日</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <source>%1, last %n hours</source>
-        <translation>
-            <numerusform>%1、過去 %n 時間</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>%1: %2% used</source>
-        <translation>%1：%2% 使用</translation>
-    </message>
-    <message>
         <source>%1d %2h</source>
         <translation>%1日%2時間</translation>
     </message>
@@ -5569,29 +5485,6 @@
     </message>
 </context>
 <context>
-    <name>kodosi::CommandSink</name>
-    <message>
-        <source>Command</source>
-        <translation>コマンド</translation>
-    </message>
-    <message>
-        <source>Kodosi is not ready.</source>
-        <translation>Kodosi の準備ができていません。</translation>
-    </message>
-    <message>
-        <source>The command is too large.</source>
-        <translation>コマンドが大きすぎます。</translation>
-    </message>
-    <message>
-        <source>Wait for the current operations to finish.</source>
-        <translation>実行中の処理が終わるまでお待ちください。</translation>
-    </message>
-    <message>
-        <source>%1 failed (%2).</source>
-        <translation>%1 に失敗しました（%2）。</translation>
-    </message>
-</context>
-<context>
     <name>kodosi::ConversationHistoryModel</name>
     <message>
         <source>The list shows the first 1,000 conversations. Choose a folder to narrow it.</source>
@@ -5724,22 +5617,6 @@
     <message>
         <source>Kodosi is still starting.</source>
         <translation>Kodosi はまだ起動中です。</translation>
-    </message>
-    <message>
-        <source>Terminal connection</source>
-        <translation>ターミナルの接続</translation>
-    </message>
-    <message>
-        <source>Terminal refresh</source>
-        <translation>ターミナルの更新</translation>
-    </message>
-    <message>
-        <source>Terminal disconnect</source>
-        <translation>ターミナルの切断</translation>
-    </message>
-    <message>
-        <source>Terminal input</source>
-        <translation>ターミナルへの入力</translation>
     </message>
     <message>
         <source>Kodosi could not start.</source>
@@ -5943,43 +5820,15 @@
 <context>
     <name>kodosi::TerminalSurfaceController</name>
     <message>
-        <source>The selected session is invalid.</source>
-        <translation>選択したセッションは無効です。</translation>
-    </message>
-    <message>
-        <source>This session is no longer available.</source>
-        <translation>このセッションはもう利用できません。</translation>
-    </message>
-    <message>
-        <source>This session can no longer be shown.</source>
-        <translation>このセッションはもう表示できません。</translation>
-    </message>
-    <message>
-        <source>This session was replaced or closed.</source>
-        <translation>このセッションは置き換えられたか、閉じられました。</translation>
-    </message>
-    <message>
-        <source>The session could not connect.</source>
-        <translation>セッションに接続できませんでした。</translation>
-    </message>
-    <message>
-        <source>The terminal&apos;s screen did not arrive in time.</source>
-        <translation>ターミナルの画面が時間内に届きませんでした。</translation>
+        <source>The session closed.</source>
+        <translation>セッションが閉じました。</translation>
     </message>
 </context>
 <context>
     <name>kodosi::TerminalView</name>
     <message>
-        <source>Terminal updates exceeded their limit. Reconnect this view.</source>
-        <translation>ターミナルの更新が上限を超えました。この表示を再接続してください。</translation>
-    </message>
-    <message>
-        <source>Kodosi could not focus the terminal.</source>
-        <translation>Kodosi はターミナルにフォーカスできませんでした。</translation>
-    </message>
-    <message>
-        <source>The terminal input queue is full, so Kodosi did not take the input.</source>
-        <translation>ターミナルの入力キューがいっぱいのため、Kodosi は入力を受け付けませんでした。</translation>
+        <source>That paste is too large, so Kodosi did not send it.</source>
+        <translation>貼り付けた内容が大きすぎるため、Kodosi は送信しませんでした。</translation>
     </message>
 </context>
 <context>

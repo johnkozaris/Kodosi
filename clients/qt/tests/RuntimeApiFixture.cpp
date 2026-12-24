@@ -33,6 +33,11 @@ uint32_t kodosi_protocol_version()
 {
     return kodosi::RuntimeBridge::protocolVersion;
 }
+int32_t kodosi_failure_words(int32_t, char* out, uintptr_t)
+{
+    *out = '\0';
+    return 1;
+}
 int32_t kodosi_send_command(void*, const uint8_t* bytes, uintptr_t size)
 {
     runtime_fixture::lastCommand

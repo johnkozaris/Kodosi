@@ -116,20 +116,6 @@ void AgentLauncherModel::adopt(const QJsonObject& shown)
         // The models that no page shows now do not come along.
         if (agent.value(u"models"_s).isNull())
             agent.insert(u"models"_s, info(field(agent, u"agent"_s)).value(u"models"_s));
-        auto accounts = agent.value(u"accounts"_s).toList();
-        for (auto& entry : accounts) {
-            auto account = entry.toMap();
-            auto usage = account.value(u"usage"_s).toMap();
-            auto limits = usage.value(u"limits"_s).toList();
-            for (auto& limit : limits)
-                limit = describedLimit(limit.toMap());
-            if (!limits.isEmpty()) {
-                usage.insert(u"limits"_s, limits);
-                account.insert(u"usage"_s, usage);
-            }
-            entry = account;
-        }
-        agent.insert(u"accounts"_s, accounts);
         value = agent;
     }
     const bool checking = shown["checksUpdates"_L1].toBool();

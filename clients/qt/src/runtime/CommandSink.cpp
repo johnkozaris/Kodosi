@@ -8,6 +8,7 @@
 #include <QUuid>
 
 #include <algorithm>
+#include <array>
 #include <utility>
 
 using namespace Qt::StringLiterals;
@@ -41,30 +42,23 @@ CommandSink::Sent CommandSink::send(QLatin1StringView type, QJsonObject fields)
         fields.insert("requestId"_L1, newId());
     fields.insert("accountUserId"_L1, m_account.userId.isEmpty() ? QJsonValue() : QJsonValue(m_account.userId));
     fields.insert("accountEpoch"_L1, static_cast<qint64>(m_account.epoch));
-    return taken(post(QJsonDocument(fields).toJson(QJsonDocument::Compact)), tr("Command"));
+    return taken(post(QJsonDocument(fields).toJson(QJsonDocument::Compact)));
 }
 
-CommandSink::Sent CommandSink::taken(std::int32_t code, const QString& operation)
+QString CommandSink::words(std::int32_t code)
 {
-    Refusal why { .message = {}, .cause = {}, .code = code };
-    switch (code) {
-    case KODOSI_FFI_OK:
+    std::array<char, KODOSI_FAILURE_WORDS_BYTES> words {};
+    (void)kodosi_failure_words(code, words.data(), words.size());
+    return QString::fromUtf8(words.data());
+}
+
+CommandSink::Sent CommandSink::taken(std::int32_t code)
+{
+    if (code == KODOSI_FFI_OK)
         return {};
-    case KODOSI_FFI_RUNTIME_STOPPED:
-        // The window says so itself.
-        why.message = tr("Kodosi is not ready.");
-        why.cause = u"ended"_s;
-        break;
-    case KODOSI_FFI_PAYLOAD_TOO_LARGE:
-        why.message = tr("The command is too large.");
-        break;
-    case KODOSI_FFI_BUSY:
-        why.message = tr("Wait for the current operations to finish.");
-        break;
-    default:
-        why.message = tr("%1 failed (%2).").arg(operation, QString::number(code));
-    }
-    return std::unexpected(why);
+    // The window itself says that the runtime stopped.
+    const auto cause = code == KODOSI_FFI_RUNTIME_STOPPED ? u"ended"_s : QString {};
+    return std::unexpected(Refusal { .message = words(code), .cause = cause, .code = code });
 }
 
 bool CommandSink::perform(QLatin1StringView type, QJsonObject fields)

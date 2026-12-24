@@ -14,8 +14,7 @@ public enum TerminalInputFailure: Equatable, Sendable {
         case .tooLarge: ProductInput.pasteTooLarge
         case .waiting: String(localized: "This terminal still waits for earlier typing. Kodosi did not send your paste.", bundle: .module)
         case .runtimeUnavailable: String(localized: "Kodosi stopped before it sent your typing.", bundle: .module)
-        case let .rejected(code):
-            RuntimeError.words(for: code) ?? String(localized: "Kodosi did not send your typing.", bundle: .module)
+        case let .rejected(code): RuntimeError.words(for: code)
         }
     }
 }
