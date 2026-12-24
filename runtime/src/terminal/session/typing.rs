@@ -447,8 +447,9 @@ mod tests {
             let (heard, hears) = std::sync::mpsc::channel();
             for words in ["began", "waits"] {
                 let heard = heard.clone();
-                let done: Done =
-                    Box::new(move |result| heard.send((words, result.is_ok())).unwrap());
+                let done: Done = Box::new(move |result| {
+                    let _heard = heard.send((words, result.is_ok()));
+                });
                 let write = typing.awaited(words.into(), writer.clone(), done);
                 typing.add_keys(write.unwrap());
             }
