@@ -179,14 +179,28 @@ pub fn is_running(pid: u32) -> bool {
     rustix::process::test_kill_process(pid) != Err(rustix::io::Errno::SRCH)
 }
 
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
 pub(super) fn computer_name() -> Option<String> {
-    if !cfg!(target_os = "macos") {
-        return host_name();
+    use core_foundation::{
+        base::TCFType as _,
+        string::{CFString, CFStringRef},
+    };
+
+    #[link(name = "SystemConfiguration", kind = "framework")]
+    unsafe extern "C" {
+        fn SCDynamicStoreCopyComputerName(
+            store: *const std::ffi::c_void,
+            encoding: *mut u32,
+        ) -> CFStringRef;
     }
-    let mut asked = std::process::Command::new("/usr/sbin/scutil");
-    let output = asked.args(["--get", "ComputerName"]).output().ok()?;
-    let said = output.status.success().then_some(output.stdout)?;
-    String::from_utf8(said).ok()
+    let name = unsafe { SCDynamicStoreCopyComputerName(std::ptr::null(), std::ptr::null_mut()) };
+    (!name.is_null()).then(|| unsafe { CFString::wrap_under_create_rule(name) }.to_string())
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(super) fn computer_name() -> Option<String> {
+    host_name()
 }
 
 pub(super) fn host_name() -> Option<String> {
