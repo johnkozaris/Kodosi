@@ -136,9 +136,10 @@ one asks the session how far it has the line and sends what follows, so a short 
 no words and repeats none. All that is typed waits there and nowhere else, so it goes in as a whole or not at
 all. The first second of a loss does not show at all. Then the session says that it reconnects, and the
 person can type on. After ten seconds typing ends, words that still wait do not go in any more, and the
-person hears so. The first word that waits decides that for all of them. A stale view never controls a session
-that replaced the one it knew. A terminal takes the size of the view that a person used last, a person's
-typing takes priority over the `kodosi` command, and terminal traffic goes ahead of canvas traffic.
+person hears so. The first word that waits decides that for all of them, by a clock that also counts the time
+that the device slept. A stale view never controls a session that replaced the one it knew. A terminal takes
+the size of the view that a person used last, a person's typing takes priority over the `kodosi` command, and
+terminal traffic goes ahead of canvas traffic.
 
 The runtime puts the list of sessions together
 ([catalog.rs](../runtime/src/runtime/catalog.rs)), and the apps draw it as it comes: the computers and

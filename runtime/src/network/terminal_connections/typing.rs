@@ -3,9 +3,10 @@
 use std::collections::VecDeque;
 
 use bytes::{Buf as _, BytesMut};
-use tokio::{sync::watch, time::Instant};
+use tokio::sync::watch;
 
 use super::*;
+use crate::network::Moment;
 
 const MOST_UNCONFIRMED: u64 = 64 * 1024;
 const MOST_AT_ONCE: usize = 64 * 1024;
@@ -28,7 +29,7 @@ pub(super) struct Line {
     /// Where the next words start.
     end: u64,
     /// What the session did not confirm yet, and when it was typed.
-    kept: VecDeque<(Bytes, Instant)>,
+    kept: VecDeque<(Bytes, Moment)>,
     /// Who waits until the session has everything before this.
     waiting: VecDeque<(u64, oneshot::Sender<()>)>,
     /// Whether a connection carried it already.
@@ -81,12 +82,16 @@ impl TypingLine {
 
     /// Takes what is typed. It goes as soon as it is released, in this order.
     pub(crate) fn write(&self, bytes: Vec<u8>) -> Words {
+        self.write_at(bytes, Moment::now())
+    }
+
+    fn write_at(&self, bytes: Vec<u8>, typed: Moment) -> Words {
         let length = bytes.len() as u64;
         let mut let_go = 0;
         self.line.send_if_modified(|line| {
             if !bytes.is_empty() {
                 line.end += length;
-                line.kept.push_back((bytes.into(), Instant::now()));
+                line.kept.push_back((bytes.into(), typed));
             }
             let_go = line.let_go;
             false
@@ -176,7 +181,7 @@ impl TypingLine {
             }
             let first = line.kept.front();
             if carried == Carried::On
-                && first.is_some_and(|(_, typed)| typed.elapsed() >= RECONNECT_WAIT)
+                && first.is_some_and(|(_, typed)| Moment::now().since(*typed) >= RECONNECT_WAIT)
             {
                 carried = Carried::Late;
             }
@@ -306,6 +311,16 @@ mod tests {
         assert!(lost.await.is_err() && line.after(0).is_none());
         line.types(b"four\r");
         assert_eq!(line.after(0).unwrap(), &b"four\r"[..]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn words_from_before_the_device_slept_do_not_go_in_after_it() {
+        let line = TypingLine::default();
+        let wall = std::time::SystemTime::now() - Duration::from_hours(1);
+        // The monotonic clock stood still for that hour.
+        let monotonic = tokio::time::Instant::now();
+        line.write_at(b"y\r".to_vec(), Moment { monotonic, wall });
+        assert_eq!(line.go_on(0), Carried::Late);
     }
 
     #[tokio::test(start_paused = true)]

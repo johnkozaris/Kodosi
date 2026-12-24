@@ -61,6 +61,13 @@ impl Moment {
         }
     }
 
+    /// The time since then. What the device slept counts, unlike on the monotonic clock alone.
+    pub(crate) fn since(self, earlier: Self) -> Duration {
+        let awake = self.monotonic.saturating_duration_since(earlier.monotonic);
+        let passed = self.wall.duration_since(earlier.wall);
+        passed.unwrap_or_default().max(awake)
+    }
+
     pub(crate) fn slept_until(self, later: Self) -> bool {
         let awake = later.monotonic.saturating_duration_since(self.monotonic);
         let passed = later.wall.duration_since(self.wall).unwrap_or_default();
