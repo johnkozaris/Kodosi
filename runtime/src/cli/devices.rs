@@ -34,10 +34,8 @@ pub(super) async fn run(action: DeviceAction, cli: &mut Cli) -> Result<()> {
         }
         DeviceAction::Approve { code } => {
             let command = json!({"type":"devices.link.approve","code":code});
-            let words = |_: &Value, context: &Context| {
-                let device = text(context.latest("devices.link.resolved"), "deviceLabel");
-                format!("{device} is approved.")
-            };
+            let words =
+                |event: &Value, _: &Context| format!("{} is approved.", text(event, "deviceLabel"));
             return cli.run(command, words).await;
         }
         DeviceAction::Revoke { device } => {

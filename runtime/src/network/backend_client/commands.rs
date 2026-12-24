@@ -191,8 +191,11 @@ impl BackendClient {
                 Done::with(Reply::DeviceLabel { device_label })
             }
             Command::ApproveDevice { code, .. } => {
-                self.approve_link(code).await?;
-                self.device_events_after_change().await.into()
+                let device_label = self.approve_link(code).await?;
+                Done {
+                    events: self.device_events_after_change().await,
+                    answer: Answered::With(Reply::DeviceApproved { device_label }),
+                }
             }
             Command::RevokeDevice { device_id, .. } => {
                 self.revoke_device(device_id).await?;

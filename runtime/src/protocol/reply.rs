@@ -49,6 +49,8 @@ pub enum Reply {
     DeviceOffer { text: String, qr: Vec<String> },
     #[serde(rename = "devices.link.check")]
     DeviceLabel { device_label: String },
+    #[serde(rename = "devices.link.approve")]
+    DeviceApproved { device_label: String },
     #[serde(rename = "devices.recovery.create")]
     RecoveryKey { key: String },
     #[serde(rename = "friends.invite")]

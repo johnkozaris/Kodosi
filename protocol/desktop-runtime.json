@@ -390,6 +390,7 @@
           "canvas.request": {"answer":"CanvasAnswer"},
           "canvas.show": {"answer":"CanvasAnswer"},
           "chat.picture": {"file":"string"},
+          "devices.link.approve": {"deviceLabel":"string"},
           "devices.link.check": {"deviceLabel":"string"},
           "devices.link.offer": {"qr":"[string]","text":"string"},
           "devices.recovery.create": {"key":"string"},
@@ -496,7 +497,7 @@
   "everyCommand": {"accountEpoch":"u64","accountUserId":"string | null","computer?":"string | null"},
   "everyEvent": {"accountEpoch":"u64","accountUserId":"string | null"},
   "ffiAbiVersion": 20,
-  "protocolVersion": 166,
+  "protocolVersion": 167,
   "terminal": {"rawInputMaxBytes":1048576},
   "types": {
     "AccountDeletion": {"page?":"string | null"},
