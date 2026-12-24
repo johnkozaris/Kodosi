@@ -30,14 +30,19 @@ import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.runtime.string
 import com.kodosi.mobile.runtime.strings
 import java.io.ByteArrayOutputStream
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
@@ -271,13 +276,17 @@ class ShareTest {
             val body = fields("operation" to "dosi.send", "requestId" to id, "cause" to cause)
             commands.receive(RuntimeEvent(if (refused) "command.error" else "command.done", "owner", 1, body))
         }
-        val store = DosiStore(commands, this)
+        val scope = CoroutineScope(coroutineContext + Job())
+        val store = DosiStore(commands, scope)
         val draft = store.draft
-        suspend fun settled() = draft.scope.coroutineContext[Job]!!.children.toList().joinAll()
+        suspend fun settled() = withTimeout(5.seconds) { while (draft.sending) delay(1.milliseconds) }
         try {
             val last = fields("device" to "other", "name" to "Other")
-            val snapshot = fields("state" to "idle", "shared" to true, "last" to last)
-            store.receive(RuntimeEvent("dosi.snapshot", "owner", 1, fields("dosi" to snapshot)))
+            store.receive(
+                RuntimeEvent("dosi.snapshot", "owner", 1, fields("dosi" to fields("shared" to true, "last" to last)))
+            )
+            val status = fields("state" to "idle", "takesMessages" to true)
+            store.receive(RuntimeEvent("dosi.status", "owner", 1, fields("dosi" to status)))
             store.pick(computer.device)
             draft.attachments.add(context, share.streams, 32)
             draft.words.edit { append(share.message()) }
@@ -317,6 +326,7 @@ class ShareTest {
             assertFalse(file.exists() || picture.exists())
         } finally {
             store.reset()
+            scope.cancel()
         }
     }
 
