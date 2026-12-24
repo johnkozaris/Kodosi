@@ -10,24 +10,14 @@ public sealed class ConnectionDirectory
     internal const int MaximumSessionPipes = 64;
     internal const int MaximumDevicePipes = 256;
     internal const int MaximumCalls = 16;
-    internal static readonly TimeSpan PresenceLease = TimeSpan.FromSeconds(150);
-    internal static readonly TimeSpan PresenceGrace = TimeSpan.FromSeconds(30);
-    internal static readonly TimeSpan RelayGrace = TimeSpan.FromSeconds(30);
     private readonly TimeProvider clock;
     private readonly Lock sync = new();
     private readonly Dictionary<Guid, Dictionary<string, Entry>> accounts = [];
     private readonly Dictionary<DeviceConnection, Entry> entries = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Guid, Hosted> hosted = [];
     private readonly ConcurrentDictionary<Guid, Pipe> pipes = new();
-    private readonly Dictionary<Guid, Dictionary<string, DevicePresence>> present = [];
-    private readonly Dictionary<DevicePair, PairRelay> relayed = [];
-    // Every change that revokes device approval or session access commits first, then calls a
-    // directory method that bumps the matching counter inside `sync`; registration and open skip
-    // their second database check only when that counter did not move.
-    private const int RevocationStripes = 1024;
-    private readonly long[] deviceRevocations = new long[RevocationStripes];
-    private readonly long[] sessionRevocations = new long[RevocationStripes];
-    private long allRevocations;
+    private readonly PeoplePresent present;
+    private readonly DeviceRelays relays;
     private bool stopped;
 
     internal event Action<Guid>? HostChanged;
@@ -40,22 +30,15 @@ public sealed class ConnectionDirectory
     {
         this.clock = clock;
         Relays = new RelayBudget(relayBytes);
-        Allocations = new RelayAllocations(clock);
+        present = new PeoplePresent(clock);
+        relays = new DeviceRelays(clock);
     }
 
     internal RelayBudget Relays { get; }
 
-    internal RelayAllocations Allocations { get; }
+    internal RelayAllocations Allocations => relays.Allocations;
 
-    private static int Stripe(Guid id) => (int)((uint)id.GetHashCode() & (RevocationStripes - 1));
-
-    internal long DeviceRevocation(Guid userId) =>
-        Volatile.Read(ref allRevocations) + Volatile.Read(ref deviceRevocations[Stripe(userId)]);
-
-    internal long SessionRevocation(Guid userId, Guid sessionId) =>
-        Volatile.Read(ref allRevocations)
-        + Volatile.Read(ref deviceRevocations[Stripe(userId)])
-        + Volatile.Read(ref sessionRevocations[Stripe(sessionId)]);
+    internal Revocations Revocations { get; } = new();
 
     public (bool Online, SessionStatus? Status) Live(Guid sessionId)
     {
@@ -75,7 +58,7 @@ public sealed class ConnectionDirectory
 
     internal bool Away(Guid userId)
     {
-        lock (sync) return AwayLocked(userId);
+        lock (sync) return present.IsAway(userId);
     }
 
     internal (int Devices, int Pipes, int Hosted) Counts()
@@ -129,8 +112,8 @@ public sealed class ConnectionDirectory
             var entry = new Entry(connection);
             devices[connection.DeviceId] = entry;
             entries[connection] = entry;
-            present.GetValueOrDefault(connection.UserId)?.GetValueOrDefault(connection.DeviceId)?.Lost = null;
-            sequence = DeviceRevocation(connection.UserId);
+            present.Connected(connection.UserId, connection.DeviceId);
+            sequence = Revocations.OfDevices(connection.UserId);
         }
         afterUnlock.Apply(this);
         return sequence;
@@ -149,28 +132,12 @@ public sealed class ConnectionDirectory
 
     internal void Present(DeviceConnection connection, Presence presence)
     {
-        AfterUnlock afterUnlock;
+        var afterUnlock = new AfterUnlock();
         lock (sync)
         {
             if (!entries.ContainsKey(connection)) return;
-            var wasAway = AwayLocked(connection.UserId);
-            if (presence == Presence.Away)
-            {
-                if (!ForgetPresenceLocked(connection.UserId, connection.DeviceId)) return;
-            }
-            else
-            {
-                if (!present.TryGetValue(connection.UserId, out var devices))
-                    present[connection.UserId] = devices = [with(StringComparer.Ordinal)];
-                var now = clock.GetUtcNow();
-                if (devices.TryGetValue(connection.DeviceId, out var previous) && previous.State == presence)
-                {
-                    previous.Renewed = now;
-                    return;
-                }
-                devices[connection.DeviceId] = new DevicePresence(presence, now);
-            }
-            afterUnlock = new AfterUnlock();
+            var wasAway = present.IsAway(connection.UserId);
+            if (!present.Set(connection.UserId, connection.DeviceId, presence)) return;
             PresenceChangedLocked(connection.UserId, wasAway, afterUnlock);
         }
         afterUnlock.Apply(this);
@@ -178,19 +145,10 @@ public sealed class ConnectionDirectory
 
     internal void ExpirePresence()
     {
-        AfterUnlock? afterUnlock = null;
+        var afterUnlock = new AfterUnlock();
         lock (sync)
-        {
-            var now = clock.GetUtcNow();
-            foreach (var (userId, devices) in present)
-            {
-                var before = devices.Count;
-                foreach (var (deviceId, presence) in devices)
-                    if (presence.EndedAt(now)) ForgetPresenceLocked(userId, deviceId);
-                if (before != devices.Count) PresenceChangedLocked(userId, wasAway: false, afterUnlock ??= new AfterUnlock());
-            }
-        }
-        afterUnlock?.Apply(this);
+            foreach (var userId in present.Expire()) PresenceChangedLocked(userId, wasAway: false, afterUnlock);
+        afterUnlock.Apply(this);
     }
 
     internal void Remove(DeviceConnection connection)
@@ -207,9 +165,9 @@ public sealed class ConnectionDirectory
         var afterUnlock = new AfterUnlock();
         lock (sync)
         {
-            Interlocked.Increment(ref deviceRevocations[Stripe(userId)]);
+            Revocations.CountDevice(userId);
             if (accounts.GetValueOrDefault(userId)?.GetValueOrDefault(deviceId) is { } entry) DetachLocked(entry, afterUnlock, removed: true);
-            else if (ForgetPresenceLocked(userId, deviceId)) PresenceChangedLocked(userId, wasAway: false, afterUnlock);
+            else if (present.Forget(userId, deviceId)) PresenceChangedLocked(userId, wasAway: false, afterUnlock);
         }
         afterUnlock.Apply(this);
     }
@@ -224,7 +182,7 @@ public sealed class ConnectionDirectory
             if (hosted.TryGetValue(session.Id, out var live))
             {
                 if (live.Host == entry && live.IncarnationId == session.IncarnationId)
-                    return SessionRevocation(connection.UserId, session.Id);
+                    return Revocations.OfSession(connection.UserId, session.Id);
                 EndPipesLocked(live.Pipes, 409, "This session was replaced.", afterUnlock);
                 if (live.Status is not null) afterUnlock.Reports.Add(new SessionReport(session.Id, live.Host.Connection.UserId, null));
                 live.Host.Hosted.Remove(session.Id);
@@ -237,7 +195,7 @@ public sealed class ConnectionDirectory
             }
             entry.Hosted.Add(session.Id);
             afterUnlock.Changed.Add(session.Id);
-            revocation = SessionRevocation(connection.UserId, session.Id);
+            revocation = Revocations.OfSession(connection.UserId, session.Id);
         }
         afterUnlock.Apply(this);
         return revocation;
@@ -269,7 +227,7 @@ public sealed class ConnectionDirectory
         var afterUnlock = new AfterUnlock();
         lock (sync)
         {
-            Interlocked.Increment(ref sessionRevocations[Stripe(sessionId)]);
+            Revocations.CountSession(sessionId);
             if (hosted.TryGetValue(sessionId, out var live)) RemoveHostedLocked(sessionId, live, afterUnlock, ended: true);
             else afterUnlock.Reports.Add(new SessionReport(sessionId, ownerId, null));
         }
@@ -290,9 +248,9 @@ public sealed class ConnectionDirectory
             watcher.Pipes.Add(pipeId);
             watcher.Views++;
             live.Host.Pipes.Add(pipeId);
-            KeepRelayLocked(pipes[pipeId]);
+            relays.Keep(DevicePair.Of(pipes[pipeId]));
             live.Host.Connection.Send(Wire.Encode(new ViewerNotice(pipeId, session.Id, viewer.UserId, viewer.DeviceId)));
-            return SessionRevocation(viewer.UserId, session.Id);
+            return Revocations.OfSession(viewer.UserId, session.Id);
         }
     }
 
@@ -311,7 +269,7 @@ public sealed class ConnectionDirectory
             calling.Views++;
             called.Pipes.Add(pipeId);
             called.Calls++;
-            KeepRelayLocked(pipes[pipeId]);
+            relays.Keep(DevicePair.Of(pipes[pipeId]));
             called.Connection.Send(Wire.Encode(new CallerNotice(pipeId, caller.UserId, caller.DeviceId)));
         }
     }
@@ -334,10 +292,8 @@ public sealed class ConnectionDirectory
         {
             if (!pipes.TryGetValue(pipeId, out pipe) || (pipe.Viewer != from && pipe.Host != from)) return;
             pair = DevicePair.Of(pipe);
-            if (pair.First == pair.Second) return;
-            if (!relayed.TryGetValue(pair, out var relay)) relayed[pair] = relay = new PairRelay(Allocations.Open());
-            relay.IdleSince = null;
-            allocation = relay.Allocation;
+            if (pair.IsOneDevice) return;
+            allocation = relays.Open(pair);
         }
         Span<byte> id = stackalloc byte[sizeof(ulong)];
         BinaryPrimitives.WriteUInt64BigEndian(id, allocation.Id);
@@ -352,14 +308,7 @@ public sealed class ConnectionDirectory
 
     internal void SweepRelays()
     {
-        var now = clock.GetUtcNow();
-        lock (sync)
-            foreach (var (pair, relay) in relayed)
-            {
-                if (relay.IdleSince is not { } idle || now - idle < RelayGrace) continue;
-                relayed.Remove(pair);
-                Allocations.Close(relay.Allocation.Id);
-            }
+        lock (sync) relays.Sweep();
     }
 
     internal int Relay(DeviceConnection from, Guid pipeId, ReadOnlySpan<byte> frame)
@@ -388,7 +337,7 @@ public sealed class ConnectionDirectory
         DeviceConnection host;
         lock (sync)
         {
-            Interlocked.Increment(ref sessionRevocations[Stripe(sessionId)]);
+            Revocations.CountSession(sessionId);
             if (!hosted.TryGetValue(sessionId, out var live)) return;
             host = live.Host.Connection;
             foreach (var pipe in live.Pipes.Select(id => pipes[id]).Where(x => !keep(x.Viewer.UserId, x.Viewer.DeviceId)).ToArray())
@@ -419,11 +368,10 @@ public sealed class ConnectionDirectory
         DeviceConnection[] all;
         lock (sync)
         {
-            Interlocked.Increment(ref allRevocations);
+            Revocations.CountAll();
             stopped = true;
             all = entries.Keys.ToArray();
-            accounts.Clear(); entries.Clear(); hosted.Clear(); pipes.Clear(); present.Clear(); relayed.Clear();
-            Allocations.Clear();
+            accounts.Clear(); entries.Clear(); hosted.Clear(); pipes.Clear(); present.Clear(); relays.Clear();
         }
         foreach (var connection in all) connection.Close();
     }
@@ -431,7 +379,7 @@ public sealed class ConnectionDirectory
     private void DetachLocked(Entry entry, AfterUnlock afterUnlock, bool removed)
     {
         var connection = entry.Connection;
-        var away = AwayLocked(connection.UserId);
+        var away = present.IsAway(connection.UserId);
         foreach (var sessionId in entry.Hosted.ToArray()) RemoveHostedLocked(sessionId, hosted[sessionId], afterUnlock, ended: false);
         foreach (var pipe in entry.Pipes.Select(id => pipes[id]).ToArray())
             if (RemovePipeLocked(pipe))
@@ -440,8 +388,8 @@ public sealed class ConnectionDirectory
                 afterUnlock.Pipes.Add((pipe, lost ? 409 : 0, !lost ? "" : pipe.IsCall ? "That computer is not online." : "The session's computer is offline.", connection));
             }
         entries.Remove(connection);
-        if (removed) ForgetPresenceLocked(connection.UserId, connection.DeviceId);
-        else present.GetValueOrDefault(connection.UserId)?.GetValueOrDefault(connection.DeviceId)?.Lost = clock.GetUtcNow();
+        if (removed) present.Forget(connection.UserId, connection.DeviceId);
+        else present.Lost(connection.UserId, connection.DeviceId);
         if (accounts.TryGetValue(connection.UserId, out var devices) && devices.GetValueOrDefault(connection.DeviceId) == entry)
         {
             devices.Remove(connection.DeviceId);
@@ -452,29 +400,18 @@ public sealed class ConnectionDirectory
         afterUnlock.Aborted.Add(connection);
     }
 
-    private bool AwayLocked(Guid userId) => !present.ContainsKey(userId);
-
-    private bool ForgetPresenceLocked(Guid userId, string deviceId)
-    {
-        if (!present.TryGetValue(userId, out var devices) || !devices.Remove(deviceId)) return false;
-        if (devices.Count == 0) present.Remove(userId);
-        return true;
-    }
-
     private void PresenceChangedLocked(Guid userId, bool wasAway, AfterUnlock afterUnlock)
     {
         TellPresenceLocked(userId);
-        if (!wasAway && AwayLocked(userId)) afterUnlock.Away.Add(userId);
+        if (!wasAway && present.IsAway(userId)) afterUnlock.Away.Add(userId);
     }
 
     private void TellPresenceLocked(Guid userId)
     {
         if (!accounts.TryGetValue(userId, out var devices)) return;
-        var held = present.GetValueOrDefault(userId);
         foreach (var entry in devices.Values.Where(x => x.Ready))
         {
-            var others = held?.Where(x => x.Key != entry.Connection.DeviceId).Select(x => x.Value.State).ToArray() ?? [];
-            var notice = new PresenceNotice(others.Contains(Presence.Kodosi), others.Contains(Presence.Here));
+            var notice = present.Others(userId, entry.Connection.DeviceId);
             if (notice == entry.Told) continue;
             entry.Told = notice;
             entry.Connection.Send(Wire.Encode(notice));
@@ -524,33 +461,8 @@ public sealed class ConnectionDirectory
             if (pipe.IsCall) host.Calls--;
         }
         var pair = DevicePair.Of(pipe);
-        if (relayed.TryGetValue(pair, out var relay) && viewer?.Pipes.All(id => DevicePair.Of(pipes[id]) != pair) != false)
-            relay.IdleSince = clock.GetUtcNow();
+        relays.Rest(pair, hasPipes: () => viewer?.Pipes.Any(id => DevicePair.Of(pipes[id]) == pair) == true);
         return true;
-    }
-
-    private void KeepRelayLocked(Pipe pipe)
-    {
-        if (relayed.TryGetValue(DevicePair.Of(pipe), out var relay)) relay.IdleSince = null;
-    }
-
-    private readonly record struct DevicePair((Guid User, string Device) First, (Guid User, string Device) Second)
-    {
-        public static DevicePair Of(Pipe pipe)
-        {
-            var (viewer, host) = ((pipe.Viewer.UserId, pipe.Viewer.DeviceId), (pipe.Host.UserId, pipe.Host.DeviceId));
-            var order = viewer.UserId.CompareTo(host.UserId);
-            if (order == 0) order = string.CompareOrdinal(viewer.DeviceId, host.DeviceId);
-            return order <= 0 ? new DevicePair(viewer, host) : new DevicePair(host, viewer);
-        }
-
-        public int SlotOf(DeviceConnection end) => (end.UserId, end.DeviceId) == First ? 0 : 1;
-    }
-
-    private sealed class PairRelay(Allocation allocation)
-    {
-        public Allocation Allocation { get; } = allocation;
-        public DateTimeOffset? IdleSince { get; set; }
     }
 
     private sealed class Entry(DeviceConnection connection)
@@ -562,15 +474,6 @@ public sealed class ConnectionDirectory
         public int Calls { get; set; }
         public bool Ready { get; set; }
         public PresenceNotice? Told { get; set; }
-    }
-
-    private sealed class DevicePresence(Presence state, DateTimeOffset renewed)
-    {
-        public Presence State { get; } = state;
-        public DateTimeOffset Renewed { get; set; } = renewed;
-        public DateTimeOffset? Lost { get; set; }
-
-        public bool EndedAt(DateTimeOffset now) => now - Renewed >= PresenceLease || (Lost is { } lost && now - lost >= PresenceGrace);
     }
 
     private sealed class Hosted(Guid incarnationId, Entry host)

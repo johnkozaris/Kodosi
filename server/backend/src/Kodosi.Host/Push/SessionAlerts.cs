@@ -17,7 +17,7 @@ internal sealed record PushRecord(Guid OwnerId, Guid SessionId, SessionStatus St
 
 internal sealed partial class SessionAlerts(ConnectionDirectory directory, TimeProvider clock, ILogger<SessionAlerts> logger)
 {
-    internal static readonly TimeSpan Delay = ConnectionDirectory.PresenceGrace;
+    internal static readonly TimeSpan Delay = PeoplePresent.Grace;
     internal static readonly TimeSpan SoundSpacing = TimeSpan.FromSeconds(30);
     internal static readonly TimeSpan Hour = TimeSpan.FromHours(1);
     internal static readonly TimeSpan Remembered = TimeSpan.FromDays(1);
@@ -106,7 +106,7 @@ internal sealed partial class SessionAlerts(ConnectionDirectory directory, TimeP
                 remembered++;
                 unconfirmed[record.SessionId] = record.OwnerId;
             }
-            forgetsFrom = clock.GetUtcNow() + ConnectionDirectory.PresenceLease;
+            forgetsFrom = clock.GetUtcNow() + PeoplePresent.Lease;
         }
     }
 

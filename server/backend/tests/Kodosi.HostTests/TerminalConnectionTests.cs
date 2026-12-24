@@ -111,13 +111,13 @@ public sealed class TerminalConnectionTests
 
         directory.Open(viewer, second, state);
         directory.Close(viewer, first);
-        clock.Advance(ConnectionDirectory.RelayGrace);
+        clock.Advance(DeviceRelays.Grace);
         directory.SweepRelays();
         Assert.Same(allocation, directory.Allocations.Find(allocation.Id));
         directory.Close(host, second);
         directory.SweepRelays();
         Assert.Same(allocation, directory.Allocations.Find(allocation.Id));
-        clock.Advance(ConnectionDirectory.RelayGrace);
+        clock.Advance(DeviceRelays.Grace);
         directory.SweepRelays();
         Assert.Null(directory.Allocations.Find(allocation.Id));
     }
@@ -411,26 +411,26 @@ public sealed class TerminalConnectionTests
         await using var disposeHost = host;
         await using var disposeViewer = viewer;
 
-        var beforeHost = directory.DeviceRevocation(host.UserId);
+        var beforeHost = directory.Revocations.OfDevices(host.UserId);
         directory.RemoveSession(state.Id, host.UserId);
         Assert.Equal(beforeHost, directory.Register(host));
 
-        var beforeViewer = directory.DeviceRevocation(viewer.UserId);
+        var beforeViewer = directory.Revocations.OfDevices(viewer.UserId);
         directory.RemoveDevice(viewer.UserId, viewer.DeviceId);
         Assert.NotEqual(beforeViewer, directory.Register(viewer));
 
         directory.Host(host, state);
-        var beforeOpen = directory.SessionRevocation(viewer.UserId, state.Id);
+        var beforeOpen = directory.Revocations.OfSession(viewer.UserId, state.Id);
         Assert.Equal(beforeOpen, directory.Open(viewer, Guid.CreateVersion7(), state));
 
-        var beforeRevokedOpen = directory.SessionRevocation(viewer.UserId, state.Id);
+        var beforeRevokedOpen = directory.Revocations.OfSession(viewer.UserId, state.Id);
         directory.Revoke(state.Id, (_, _) => true);
         Assert.NotEqual(beforeRevokedOpen, directory.Open(viewer, Guid.CreateVersion7(), state));
 
         var unhosted = NewSession();
-        var beforeUnhostedRevoke = directory.SessionRevocation(viewer.UserId, unhosted.Id);
+        var beforeUnhostedRevoke = directory.Revocations.OfSession(viewer.UserId, unhosted.Id);
         directory.Revoke(unhosted.Id, (_, _) => false);
-        Assert.NotEqual(beforeUnhostedRevoke, directory.SessionRevocation(viewer.UserId, unhosted.Id));
+        Assert.NotEqual(beforeUnhostedRevoke, directory.Revocations.OfSession(viewer.UserId, unhosted.Id));
     }
 
     private static string[] Hosts(JsonElement notice) => notice.GetProperty("deviceIds").EnumerateArray().Select(x => x.GetString()!).ToArray();

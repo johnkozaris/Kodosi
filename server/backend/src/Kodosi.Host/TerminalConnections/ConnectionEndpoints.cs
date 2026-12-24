@@ -51,7 +51,7 @@ internal static partial class ConnectionEndpoints
                 handshake.CancelAfter(Handshake);
                 (deviceId, var secret, var hosts) = await HelloAsync(socket, reader, handshake.Token);
                 await RequireSessionAsync(socket, deviceSessions, user.Id, deviceId, secret, handshake.Token);
-                var beforeRevocation = directory.DeviceRevocation(user.Id);
+                var beforeRevocation = directory.Revocations.OfDevices(user.Id);
                 await RequireApprovedAsync(scopes, user.Id, deviceId, handshake.Token);
                 connection = new DeviceConnection(socket, user.Id, deviceId, directory.Relays, clock, hosts);
                 connection.ExtendUntil(expires);
@@ -145,7 +145,7 @@ internal static partial class ConnectionEndpoints
                 {
                     var refusal = await AdmitAsync(scopes, ct, async (sessions, admission) =>
                     {
-                        var beforeRevocation = directory.SessionRevocation(connection.UserId, host.SessionId);
+                        var beforeRevocation = directory.Revocations.OfSession(connection.UserId, host.SessionId);
                         var session = await sessions.HostAsync(host.SessionId, connection.UserId, connection.DeviceId, admission);
                         SessionService.Incarnation(session, host.IncarnationId);
                         var afterRevocation = directory.Host(connection, session);
@@ -178,7 +178,7 @@ internal static partial class ConnectionEndpoints
                 {
                     var refusal = open.Pipe == Guid.Empty ? ApiException.Invalid("A view identity is required.") : await AdmitAsync(scopes, ct, async (sessions, admission) =>
                     {
-                        var beforeRevocation = directory.SessionRevocation(connection.UserId, open.SessionId);
+                        var beforeRevocation = directory.Revocations.OfSession(connection.UserId, open.SessionId);
                         var afterRevocation = directory.Open(connection, open.Pipe, await AuthorizedAsync(sessions, open, connection.UserId, admission));
                         if (afterRevocation != beforeRevocation)
                         {
