@@ -73,7 +73,7 @@ pub(super) struct Here {
 }
 
 impl Here {
-    pub(super) fn new(
+    fn new(
         config: Config,
         launcher: Arc<crate::agents::Launcher>,
         services: crate::canvas::CanvasServices,

@@ -97,14 +97,16 @@ pub(in crate::runtime) struct Sharing {
     pub people: Vec<String>,
 }
 
-pub(in crate::runtime) struct Restore {
+/// The sessions of the last host, on their way back: read from the file, then waiting for room,
+/// then starting. What runs again is saved with them for the next time.
+pub(super) struct Restore {
     screens: PathBuf,
     updating: PathBuf,
     updated_at: Option<u64>,
     can_prune: bool,
     pending: Vec<Saved>,
-    pub(super) waiting: VecDeque<Saved>,
-    pub starting: BTreeMap<Uuid, Saved>,
+    waiting: VecDeque<Saved>,
+    starting: BTreeMap<Uuid, Saved>,
     requested: Vec<Saved>,
     save_rejected: bool,
     saver: Saver,
@@ -206,9 +208,48 @@ impl Restore {
         std::mem::take(&mut self.pending)
     }
 
-    pub(super) fn failed(&mut self, id: Uuid) -> Option<Text> {
+    /// Lets the sessions of the last host wait for their start.
+    fn queue(&mut self) {
+        let saved = self.take();
+        if !saved.is_empty() {
+            tracing::info!(
+                terminals = saved.len(),
+                "the terminals of the last host come back"
+            );
+        }
+        self.waiting.extend(saved);
+    }
+
+    /// The session that comes back next.
+    fn next(&mut self) -> Option<Saved> {
+        self.waiting.pop_front()
+    }
+
+    /// There was no room for it, so it is the next one again.
+    fn wait_again(&mut self, saved: Saved) {
+        self.waiting.push_front(saved);
+    }
+
+    /// It starts as the session with this id.
+    fn starts(&mut self, id: Uuid, saved: Saved) {
+        self.starting.insert(id, saved);
+    }
+
+    /// Whether the session that starts with this id comes back from the last host.
+    pub(super) fn brings_back(&self, id: Uuid) -> bool {
+        self.starting.contains_key(&id)
+    }
+
+    /// The session runs again. Gives what it was saved with.
+    pub(super) fn came_back(&mut self, id: Uuid) -> Option<Saved> {
+        self.starting.remove(&id)
+    }
+
+    /// The session did not start. It waits for the next time that somebody asks, and the person
+    /// hears of it once for all that failed together.
+    pub(super) fn failed(&mut self, id: Uuid, error: &crate::Error) -> Option<Text> {
         let saved = self.starting.remove(&id)?;
-        // Wait for the next restore request, not the next free job. Notify once per batch.
+        tracing::warn!(%error, name = %saved.name, "a terminal did not come back");
         self.pending.push(saved);
         (self.pending.len() == 1)
             .then(|| text!("Kodosi could not reopen every session. Reopen the app to try again."))
@@ -485,22 +526,14 @@ impl Runtime {
     }
 
     pub(super) fn restore_saved(&mut self) {
-        let saved = self.here.restore.take();
-        if !saved.is_empty() {
-            tracing::info!(
-                terminals = saved.len(),
-                "the terminals of the last host come back"
-            );
-        }
-        self.here.restore.waiting.extend(saved);
+        self.here.restore.queue();
         self.start_waiting_restores();
     }
 
     pub(in crate::runtime) fn start_waiting_restores(&mut self) {
-        while !self.here.restore.waiting.is_empty()
-            && self.jobs.len() < MAX_JOBS
+        while self.jobs.len() < MAX_JOBS
             && self.here.local.len() + self.here.creating.len() < MAX_SESSIONS
-            && let Some(saved) = self.here.restore.waiting.pop_front()
+            && let Some(saved) = self.here.restore.next()
         {
             let command = Command::CreateSession {
                 request_id: Uuid::now_v7().to_string(),
@@ -526,11 +559,9 @@ impl Runtime {
                     chat: saved.chat,
                 },
             ) {
-                Ok(id) => {
-                    self.here.restore.starting.insert(id, saved);
-                }
+                Ok(id) => self.here.restore.starts(id, saved),
                 Err(error) => {
-                    self.here.restore.waiting.push_front(saved);
+                    self.here.restore.wait_again(saved);
                     tracing::debug!(%error, "a terminal waits for room to come back");
                     break;
                 }
