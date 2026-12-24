@@ -27,9 +27,9 @@ extension RuntimeHandle {
         }
     }
 
-    static let onVideoDetail: kodosi_video_message_cb_t = { pipe, update, len, ud in
-        guard let pipe, let update, let runtime = resolve(ud) else { return }
-        runtime.videoPipes[String(cString: pipe)]?.detail(Data(bytes: update, count: Int(len)))
+    static let onVideoDetail: kodosi_video_detail_cb_t = { pipe, detail, ud in
+        guard let pipe, let detail, let runtime = resolve(ud) else { return }
+        runtime.videoPipes[String(cString: pipe)]?.detail(VideoPatch(detail.pointee))
     }
 
     static let onVideoSound: kodosi_video_sound_cb_t = { pipe, stream, samples, count, ud in
@@ -42,6 +42,25 @@ extension RuntimeHandle {
             guard let pipe, let runtime = resolve(ud) else { return }
             runtime.videoPipes[String(cString: pipe)]?.stale(stale)
         }
+    }
+}
+
+private extension VideoPatch {
+    init(_ detail: kodosi_video_detail_t) {
+        let places = UnsafeBufferPointer(start: detail.places, count: Int(detail.place_count)).map(Place.init)
+        width = Int(detail.width)
+        height = Int(detail.height)
+        change = switch Int32(detail.kind) {
+        case KODOSI_DETAIL_EXACT: .exact(Place(detail.area), parts: places, png: Data(bytes: detail.png, count: Int(detail.length)))
+        case KODOSI_DETAIL_CLEAR: .clear(places)
+        default: .reset
+        }
+    }
+}
+
+private extension VideoPatch.Place {
+    init(_ place: kodosi_video_place_t) {
+        self.init(x: Int(place.x), y: Int(place.y), width: Int(place.width), height: Int(place.height))
     }
 }
 

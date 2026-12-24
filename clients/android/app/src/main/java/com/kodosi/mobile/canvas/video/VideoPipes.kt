@@ -75,8 +75,8 @@ class VideoPipes(
         watched[pipe]?.message(pipe, json)
     }
 
-    fun detail(pipe: String, update: ByteArray) {
-        watched[pipe]?.detail(pipe, update)
+    internal fun detail(pipe: String, patch: VideoPatch) {
+        watched[pipe]?.detail(pipe, patch)
     }
 
     fun sound(pipe: String, stream: Int, pcm: ShortArray) {

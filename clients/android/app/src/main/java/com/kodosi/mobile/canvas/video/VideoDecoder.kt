@@ -265,7 +265,7 @@ internal class VideoDecoder(
         handler.post(showHeld)
     }
 
-    private fun queue(codec: MediaCodec, bytes: ByteBuffer, crop: FrameRegion?, damage: ByteArray?) {
+    private fun queue(codec: MediaCodec, bytes: ByteBuffer, crop: FrameRegion?, damage: VideoPatch?) {
         val index = buffers.removeFirst()
         val input = codec.getInputBuffer(index) ?: throw IllegalStateException()
         val size = bytes.remaining()
@@ -369,7 +369,7 @@ internal class VideoDecoder(
         val bytes: ByteArray,
         val stream: VideoStream,
         val crop: FrameRegion?,
-        val damage: ByteArray?
+        val damage: VideoPatch?
     )
 
     private companion object {

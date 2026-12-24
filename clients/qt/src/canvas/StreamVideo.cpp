@@ -365,7 +365,7 @@ void StreamVideo::paintLayer()
 
 void StreamVideo::showPicture()
 {
-    auto [frame, region, stale, reset, patches] = m_stream->takeShown();
+    auto [frame, region, stale, reset, overlays] = m_stream->takeShown();
     if (frame) {
         stopLayer();
         m_pixels = frame->image();
@@ -383,10 +383,10 @@ void StreamVideo::showPicture()
         m_detail = {};
         m_changedDetail = {};
     }
-    if (m_frame && !patches.isEmpty()) {
-        for (const auto& patch : patches) {
+    if (m_frame && !overlays.isEmpty()) {
+        for (const auto& overlay : overlays) {
             if (m_detail.isNull()) {
-                if (patch.pixels.isNull())
+                if (overlay.pixels.isNull())
                     continue;
                 m_detail = QImage(m_frame->size(), QImage::Format_ARGB32_Premultiplied);
                 m_detail.fill(Qt::transparent);
@@ -394,13 +394,13 @@ void StreamVideo::showPicture()
             }
             QPainter painter(&m_detail);
             painter.setCompositionMode(QPainter::CompositionMode_Source);
-            if (!patch.clip.isEmpty())
-                painter.setClipRegion(patch.clip);
-            if (patch.pixels.isNull())
-                painter.fillRect(patch.rect, Qt::transparent);
+            if (!overlay.clip.isEmpty())
+                painter.setClipRegion(overlay.clip);
+            if (overlay.pixels.isNull())
+                painter.fillRect(overlay.rect, Qt::transparent);
             else
-                painter.drawImage(patch.rect.topLeft(), patch.pixels);
-            m_changedDetail |= patch.rect;
+                painter.drawImage(overlay.rect.topLeft(), overlay.pixels);
+            m_changedDetail |= overlay.rect;
         }
         update();
     }

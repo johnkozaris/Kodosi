@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import ImageIO
+import KodosiBridge
 import Metal
 
 struct VideoDetail {
@@ -9,78 +10,48 @@ struct VideoDetail {
         var changes: [Change] = []
     }
 
+    /// A place that gets these pixels, in all of it or only in these parts. Without pixels it shows the video again.
     struct Change {
-        let x: Int
-        let y: Int
-        let width: Int
-        let height: Int
-        let png: Data?
-        var clips: [MTLRegion] = []
+        let place: VideoPatch.Place
+        var parts: [VideoPatch.Place] = []
+        var png: Data?
     }
 
-    private var incoming: Data?
-    private var current: Data?
+    /// What belongs to the picture that is being decoded.
+    private var incoming: VideoPatch?
+    /// The size of the picture that shows, while it takes exact pixels.
+    private var width = 0
+    private var height = 0
     private var batch = Batch()
     private var waiting = 0
 
-    mutating func receive(_ update: Data) -> Bool {
-        guard update.count >= 10, update.first == 8 else { return false }
-        if update[1] == 1 || update[1] == 2 {
-            incoming = update
+    mutating func receive(_ patch: VideoPatch) -> Bool {
+        guard case let .exact(place, parts, png) = patch.change else {
+            incoming = patch
             return false
         }
-        guard let current, current[6 ..< 10] == update[6 ..< 10],
-              batch.changes.count < 256, waiting + update.count <= 4 * 1024 * 1024 else { return false }
-        let start: Int
-        switch update[1] {
-        case 0:
-            start = 18
-        case 3:
-            guard update.count > 20, Self.number(update, 18) > 0 else { return false }
-            start = 20 + Self.number(update, 18) * 8
-        default:
-            return false
-        }
-        guard start < update.count,
-              var tile = Self.rectangle(update, at: 10, png: update.subdata(in: start ..< update.count)),
-              tile.width * tile.height <= 65536 else { return false }
-        for offset in stride(from: 20, to: start, by: 8) {
-            guard let part = Self.rectangle(update, at: offset, png: nil),
-                  part.x + part.width <= tile.width, part.y + part.height <= tile.height else { return false }
-            tile.clips.append(MTLRegionMake2D(part.x, part.y, part.width, part.height))
-        }
-        batch.changes.append(tile)
-        waiting += update.count
+        guard patch.width == width, patch.height == height,
+              batch.changes.count < 256, waiting + png.count <= 4 * 1024 * 1024 else { return false }
+        batch.changes.append(Change(place: place, parts: parts, png: png))
+        waiting += png.count
         return true
     }
 
     mutating func decoded(width: Int, height: Int) {
         defer { incoming = nil }
-        guard let packet = incoming, Self.number(packet, 6) == width, Self.number(packet, 8) == height,
-              width > 0, height > 0, width * height <= 4096 * 2304
-        else {
+        guard let incoming, incoming.width == width, incoming.height == height else {
             stop()
             return
         }
-        let resized = current?[6 ..< 10] != packet[6 ..< 10]
-        current = packet
-        guard !resized, packet[1] == 1, (packet.count - 10).isMultiple(of: 8) else {
+        let resized = width != self.width || height != self.height
+        (self.width, self.height) = (width, height)
+        guard !resized, case let .clear(places) = incoming.change, batch.changes.count + places.count <= 512,
+              places.reduce(0, { $0 + $1.width * $1.height }) < width * height
+        else {
             clear()
             return
         }
-        var area = 0
-        for offset in stride(from: 10, to: packet.count, by: 8) {
-            guard batch.changes.count < 512, let rect = Self.rectangle(packet, at: offset, png: nil) else {
-                clear()
-                return
-            }
-            area += rect.width * rect.height
-            if area >= width * height {
-                clear()
-                return
-            }
-            batch.changes.append(rect)
-        }
+        batch.changes += places.map { Change(place: $0) }
     }
 
     mutating func take() -> Batch {
@@ -93,26 +64,13 @@ struct VideoDetail {
 
     mutating func stop() {
         incoming = nil
-        current = nil
+        (width, height) = (0, 0)
         clear()
     }
 
     private mutating func clear() {
         batch = Batch(reset: true)
         waiting = 0
-    }
-
-    private static func number(_ data: Data, _ index: Int) -> Int {
-        Int(data[index]) << 8 | Int(data[index + 1])
-    }
-
-    private static func rectangle(_ data: Data, at offset: Int, png: Data?) -> Change? {
-        let x = number(data, offset)
-        let y = number(data, offset + 2)
-        let width = number(data, offset + 4)
-        let height = number(data, offset + 6)
-        guard width > 0, height > 0, x + width <= number(data, 6), y + height <= number(data, 8) else { return nil }
-        return Change(x: x, y: y, width: width, height: height, png: png)
     }
 }
 
@@ -165,20 +123,21 @@ final class VideoDetailTexture {
 
     private func write(_ change: VideoDetail.Change, to texture: Texture, with blit: any MTLBlitCommandEncoder) -> Bool {
         let device = texture.device
-        let stride = (change.width * 4 + 255) & ~255
+        let place = change.place
+        let stride = (place.width * 4 + 255) & ~255
         let buffer: Buffer
         if let png = change.png {
             guard let source = CGImageSourceCreateWithData(png as CFData, nil),
                   let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
-                  image.width == change.width, image.height == change.height,
-                  let staging = device.makeBuffer(length: stride * change.height, options: .storageModeShared),
+                  image.width == place.width, image.height == place.height,
+                  let staging = device.makeBuffer(length: stride * place.height, options: .storageModeShared),
                   let space = CGColorSpace(name: CGColorSpace.sRGB),
                   let context = CGContext(
-                      data: staging.contents(), width: change.width, height: change.height, bitsPerComponent: 8,
+                      data: staging.contents(), width: place.width, height: place.height, bitsPerComponent: 8,
                       bytesPerRow: stride, space: space,
                       bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue,
                   ) else { return false }
-            context.draw(image, in: CGRect(x: 0, y: 0, width: change.width, height: change.height))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: place.width, height: place.height))
             buffer = staging
         } else {
             if transparent == nil {
@@ -189,24 +148,23 @@ final class VideoDetailTexture {
             guard let transparent else { return false }
             buffer = transparent
         }
-        if !change.clips.isEmpty {
-            for part in change.clips {
-                blit.copy(
-                    from: buffer, sourceOffset: part.origin.y * stride + part.origin.x * 4, sourceBytesPerRow: stride,
-                    sourceBytesPerImage: 0, sourceSize: part.size, to: texture, destinationSlice: 0, destinationLevel: 0,
-                    destinationOrigin: MTLOrigin(x: change.x + part.origin.x, y: change.y + part.origin.y, z: 0),
-                )
-            }
-            return true
+        for part in change.parts {
+            blit.copy(
+                from: buffer, sourceOffset: part.y * stride + part.x * 4, sourceBytesPerRow: stride, sourceBytesPerImage: 0,
+                sourceSize: MTLSize(width: part.width, height: part.height, depth: 1),
+                to: texture, destinationSlice: 0, destinationLevel: 0,
+                destinationOrigin: MTLOrigin(x: place.x + part.x, y: place.y + part.y, z: 0),
+            )
         }
+        guard change.parts.isEmpty else { return true }
         var row = 0
-        while row < change.height {
-            let rows = min(buffer.length / stride, change.height - row)
+        while row < place.height {
+            let rows = min(buffer.length / stride, place.height - row)
             blit.copy(
                 from: buffer, sourceOffset: 0, sourceBytesPerRow: stride, sourceBytesPerImage: stride * rows,
-                sourceSize: MTLSize(width: change.width, height: rows, depth: 1),
+                sourceSize: MTLSize(width: place.width, height: rows, depth: 1),
                 to: texture, destinationSlice: 0, destinationLevel: 0,
-                destinationOrigin: MTLOrigin(x: change.x, y: change.y + row, z: 0),
+                destinationOrigin: MTLOrigin(x: place.x, y: place.y + row, z: 0),
             )
             row += rows
         }

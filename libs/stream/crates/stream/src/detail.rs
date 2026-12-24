@@ -4,7 +4,7 @@ pub const MESSAGE: u8 = 8;
 const TILE: u8 = 0;
 const CLEAR: u8 = 1;
 const RESET: u8 = 2;
-// Local display instruction only. Peer packets cannot supply their own clip.
+// Only for the display on this device. No packet of a peer can bring a clip.
 const CLIPPED: u8 = 3;
 const HEADER: usize = 10;
 const RECT: usize = 8;
@@ -20,42 +20,30 @@ pub struct Update(Bytes);
 
 impl Update {
     pub fn decode(bytes: Bytes) -> Option<Self> {
-        if bytes.len() > MAX_PACKET || *bytes.first()? != MESSAGE {
+        if bytes.len() > MAX_PACKET {
             return None;
         }
-        let body = bytes.get(HEADER..)?;
-        let number = |pair: &[u8]| usize::from(u16::from_be_bytes([pair[0], pair[1]]));
-        let width = number(&bytes[6..]);
-        let height = number(&bytes[8..]);
+        let Display { size, change } = Display::read(&bytes)?;
+        let [width, height] = size.map(usize::from);
         if !(1..=MAX_PIXELS).contains(&(width * height)) || width.max(height) > 4096 {
             return None;
         }
-        let rectangle = |rect: &[u8]| {
-            let (x, y) = (number(rect), number(&rect[2..]));
-            let (w, h) = (number(&rect[4..]), number(&rect[6..]));
-            (w > 0 && h > 0 && x + w <= width && y + h <= height).then_some((w, h))
+        let good = match change {
+            Change::Reset => bytes.len() == HEADER,
+            Change::Clear(places) => places.len() <= 256,
+            Change::Exact {
+                area: [.., w, h],
+                parts,
+                png,
+            } => {
+                parts.is_empty()
+                    && usize::from(w) * usize::from(h) <= MAX_TILE_PIXELS
+                    && png.starts_with(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR")
+                    && png.get(16..20)? == u32::from(w).to_be_bytes()
+                    && png.get(20..24)? == u32::from(h).to_be_bytes()
+            }
         };
-        match bytes[1] {
-            RESET if body.is_empty() => {}
-            CLEAR if body.len() <= 256 * RECT && body.len().is_multiple_of(RECT) => {
-                for rect in body.chunks_exact(RECT) {
-                    rectangle(rect)?;
-                }
-            }
-            TILE => {
-                let (w, h) = rectangle(body.get(..RECT)?)?;
-                let png = body.get(RECT..)?;
-                if w * h > MAX_TILE_PIXELS
-                    || !png.starts_with(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR")
-                    || png.get(16..20)? != u32::try_from(w).ok()?.to_be_bytes()
-                    || png.get(20..24)? != u32::try_from(h).ok()?.to_be_bytes()
-                {
-                    return None;
-                }
-            }
-            _ => return None,
-        }
-        Some(Self(bytes))
+        good.then_some(Self(bytes))
     }
 
     fn header(kind: u8, stamp: u32, size: [u16; 2], room: usize) -> BytesMut {
@@ -102,12 +90,9 @@ impl Update {
     }
 
     fn rectangles(&self) -> impl Iterator<Item = [usize; 4]> {
-        self.0[HEADER..]
-            .chunks_exact(RECT)
+        rects(&self.0[HEADER..])
             .take(if self.is_tile() { 1 } else { 256 })
-            .map(|rect| {
-                [0, 2, 4, 6].map(|i| usize::from(u16::from_be_bytes([rect[i], rect[i + 1]])))
-            })
+            .map(|rect| rect.map(usize::from))
     }
 
     pub fn receipt(&self) -> Option<[u32; 2]> {
@@ -157,6 +142,76 @@ impl Update {
                 .rectangles()
                 .any(|[a, b, c, d]| a <= x && b <= y && a + c >= x + w && b + d >= y + h)
     }
+}
+
+/// What a display does with the exact pixels over the pictures.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Display<'a> {
+    /// The size of the picture that it belongs to.
+    pub size: [u16; 2],
+    pub change: Change<'a>,
+}
+
+/// Each place is its left, its top, its width and its height.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Change<'a> {
+    /// An area gets exact pixels. Only these parts of it do, or all of it if there are none.
+    Exact {
+        area: [u16; 4],
+        parts: Vec<[u16; 4]>,
+        png: &'a [u8],
+    },
+    /// These places show the video again.
+    Clear(Vec<[u16; 4]>),
+    /// So does the whole picture.
+    Reset,
+}
+
+impl<'a> Display<'a> {
+    /// Reads an update, or what [`Coverage::display`] left of a tile.
+    pub fn read(bytes: &'a [u8]) -> Option<Self> {
+        let body = bytes.get(HEADER..)?;
+        let number = |at: usize| u16::from_be_bytes([bytes[at], bytes[at + 1]]);
+        let size = [number(6), number(8)];
+        let change = match bytes[..2] {
+            [MESSAGE, RESET] => Change::Reset,
+            [MESSAGE, CLEAR] if body.len().is_multiple_of(RECT) => {
+                let places: Vec<_> = rects(body).collect();
+                let good = places.iter().all(|place| lies_within(*place, size));
+                good.then_some(Change::Clear(places))?
+            }
+            [MESSAGE, kind @ (TILE | CLIPPED)] => {
+                let (area, mut png) = body.split_at_checked(RECT)?;
+                let area = rects(area).next()?;
+                let mut parts = Vec::new();
+                if kind == CLIPPED {
+                    let (count, rest) = png.split_first_chunk()?;
+                    let count = usize::from(u16::from_be_bytes(*count));
+                    let (clips, rest) = rest.split_at_checked(count * RECT)?;
+                    (parts, png) = (rects(clips).collect(), rest);
+                }
+                let inside = [area[2], area[3]];
+                let good = lies_within(area, size)
+                    && parts.is_empty() == (kind == TILE)
+                    && parts.iter().all(|part| lies_within(*part, inside));
+                good.then_some(Change::Exact { area, parts, png })?
+            }
+            _ => return None,
+        };
+        Some(Self { size, change })
+    }
+}
+
+fn rects(bytes: &[u8]) -> impl Iterator<Item = [u16; 4]> {
+    let places = bytes.chunks_exact(RECT);
+    places.map(|place| [0, 2, 4, 6].map(|at| u16::from_be_bytes([place[at], place[at + 1]])))
+}
+
+fn lies_within([x, y, w, h]: [u16; 4], [width, height]: [u16; 2]) -> bool {
+    let fits = |start: u16, length: u16, most: u16| {
+        length > 0 && u32::from(start) + u32::from(length) <= u32::from(most)
+    };
+    fits(x, w, width) && fits(y, h, height)
 }
 
 #[derive(Debug)]

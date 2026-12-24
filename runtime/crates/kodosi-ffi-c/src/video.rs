@@ -5,13 +5,15 @@ use std::{
 };
 
 use kodosi_runtime::video::{Frame, FrameKind, Shown, Took};
+use stream::detail::{Change, Display};
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    KODOSI_FFI_BUSY, KODOSI_FFI_DESER_FAILED, KODOSI_FFI_RUNTIME_STOPPED,
-    KODOSI_FFI_SESSION_NOT_FOUND, KODOSI_VIDEO_ANCHOR, KODOSI_VIDEO_DELTA, KODOSI_VIDEO_FAILED,
-    KODOSI_VIDEO_KEY, KodosiVideoFrame, KodosiVideoRegion,
+    KODOSI_DETAIL_CLEAR, KODOSI_DETAIL_EXACT, KODOSI_DETAIL_RESET, KODOSI_FFI_BUSY,
+    KODOSI_FFI_DESER_FAILED, KODOSI_FFI_RUNTIME_STOPPED, KODOSI_FFI_SESSION_NOT_FOUND,
+    KODOSI_VIDEO_ANCHOR, KODOSI_VIDEO_DELTA, KODOSI_VIDEO_FAILED, KODOSI_VIDEO_KEY,
+    KodosiVideoDetail, KodosiVideoFrame, KodosiVideoPlace, KodosiVideoRegion,
     callbacks::{CallbackScope, Gate, State, lock},
     instance::{named_id, with_instance},
 };
@@ -135,6 +137,17 @@ fn call(
     }
 }
 
+impl From<[u16; 4]> for KodosiVideoPlace {
+    fn from([x, y, width, height]: [u16; 4]) -> Self {
+        Self {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+}
+
 impl State {
     fn video_call<R>(&self, watch: &Watch, action: impl FnOnce() -> R) -> Option<R> {
         let _permit = self.gate.enter()?;
@@ -145,16 +158,30 @@ impl State {
     }
 
     fn video_detail(&self, watch: &Watch, update: &[u8]) {
-        if let Some(callback) = self.callbacks.on_video_detail {
-            unsafe {
-                callback(
-                    watch.pipe.as_ptr(),
-                    update.as_ptr(),
-                    update.len(),
-                    self.userdata.get(),
-                );
-            }
-        }
+        let (Some(callback), Some(Display { size, change })) =
+            (self.callbacks.on_video_detail, Display::read(update))
+        else {
+            return;
+        };
+        let nowhere = KodosiVideoPlace::default();
+        let (kind, area, places, png) = match change {
+            Change::Exact { area, parts, png } => (KODOSI_DETAIL_EXACT, area.into(), parts, png),
+            Change::Clear(places) => (KODOSI_DETAIL_CLEAR, nowhere, places, &[][..]),
+            Change::Reset => (KODOSI_DETAIL_RESET, nowhere, Vec::new(), &[][..]),
+        };
+        let places: Vec<KodosiVideoPlace> = places.into_iter().map(Into::into).collect();
+        let [width, height] = size;
+        let detail = KodosiVideoDetail {
+            kind,
+            width,
+            height,
+            area,
+            places: places.as_ptr(),
+            place_count: places.len(),
+            png: png.as_ptr(),
+            length: png.len(),
+        };
+        unsafe { callback(watch.pipe.as_ptr(), &raw const detail, self.userdata.get()) };
     }
 
     fn video_frame(&self, watch: &Watch, message: &bytes::Bytes) -> Option<Took> {

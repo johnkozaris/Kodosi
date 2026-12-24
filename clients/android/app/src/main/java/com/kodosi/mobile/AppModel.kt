@@ -470,7 +470,7 @@ class AppModel(
             ?.takeIf { account.state.value.isReady && account.state.value.userId == target.account }
         if (!account.state.value.isReady || account.state.value.userId != target.account) return null
         // A session that is not in a complete list has ended.
-        withTimeoutOrNull(10_000) { sessions.state.first { shown() != null || it.complete } }
+        withTimeoutOrNull(30_000) { sessions.state.first { shown() != null || it.complete } }
         return shown()
     }
 

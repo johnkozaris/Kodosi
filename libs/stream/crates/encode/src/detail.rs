@@ -456,7 +456,10 @@ fn work(shared: &Shared, output: &dyn Output) {
 
 #[cfg(test)]
 mod tests {
-    use stream::{Codec, detail::Coverage};
+    use stream::{
+        Codec,
+        detail::{Change, Coverage, Display},
+    };
 
     use super::*;
 
@@ -473,16 +476,16 @@ mod tests {
             Update::decode(visible.clone()).is_none(),
             "a peer cannot choose the clip"
         );
-        assert_eq!(visible[1], 3);
-        let numbers: Vec<_> = visible[18..44]
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .copied()
-            .map(u16::from_be_bytes)
-            .collect();
-        assert_eq!(numbers, [3, 0, 0, 12, 8, 28, 0, 12, 8, 0, 8, 40, 12]);
-        assert_eq!(&visible[44..], &png);
+        let change = Change::Exact {
+            area: [4, 8, 40, 20],
+            parts: vec![[0, 0, 12, 8], [28, 0, 12, 8], [0, 8, 40, 12]],
+            png: &png,
+        };
+        assert_eq!(Display::read(&visible), Some(Display { size, change }));
+        assert!(
+            Display::read(&visible[..43]).is_none(),
+            "a clip is missing its end"
+        );
         view.show(Some(&Update::reset(18, size)));
         assert!(view.display(&strip).is_none());
     }

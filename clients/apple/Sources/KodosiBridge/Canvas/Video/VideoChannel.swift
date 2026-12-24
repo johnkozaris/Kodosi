@@ -54,7 +54,7 @@ public struct VideoSample {
 
 public protocol VideoDisplay: Sendable {
     func enqueue(_ sample: VideoSample) -> Bool
-    func detail(_ update: Data)
+    func detail(_ patch: VideoPatch)
     func stop()
 }
 
@@ -94,8 +94,8 @@ final class VideoChannel<Message: Decodable & Sendable>: Sendable {
             channel?.frame(frame, on: self) ?? true
         }
 
-        func detail(_ update: Data) {
-            samples.withLock { _ in channel?.state(of: self)?.display?.detail(update) }
+        func detail(_ patch: VideoPatch) {
+            samples.withLock { _ in channel?.state(of: self)?.display?.detail(patch) }
         }
 
         func message(_ json: Data) {

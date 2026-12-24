@@ -6,7 +6,6 @@ import android.view.MotionEvent
 import android.view.inputmethod.EditorInfo
 import androidx.compose.ui.geometry.Offset
 import com.kodosi.mobile.canvas.browser.BrowserFeed
-import com.kodosi.mobile.canvas.screen.Placement
 import com.kodosi.mobile.canvas.screen.ScreenFeed
 import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.runtime.SentCommands

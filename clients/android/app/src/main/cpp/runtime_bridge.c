@@ -41,7 +41,7 @@ static const struct {
                                 "(Ljava/lang/String;Ljava/lang/String;JJIIZLjava/nio/ByteBuffer;)I"},
     [ON_VIDEO_FRAME] = {"onVideoFrame", "(Ljava/lang/String;IIII[FLjava/nio/ByteBuffer;)I"},
     [ON_VIDEO_MESSAGE] = {"onVideoMessage", "(Ljava/lang/String;[B)V"},
-    [ON_VIDEO_DETAIL] = {"onVideoDetail", "(Ljava/lang/String;[B)V"},
+    [ON_VIDEO_DETAIL] = {"onVideoDetail", "(Ljava/lang/String;III[S[S[B)V"},
     [ON_VIDEO_STALE] = {"onVideoStale", "(Ljava/lang/String;Z)V"},
     [ON_VIDEO_SOUND] = {"onVideoSound", "(Ljava/lang/String;I[S)V"},
     [ON_TALK_SOUND] = {"onTalkSound", "(JIJ[F)V"},
@@ -190,22 +190,36 @@ static int32_t video_frame_callback(const char *pipe, const kodosi_video_frame_t
     return leave(env) && answer == KODOSI_VIDEO_TAKEN ? KODOSI_VIDEO_TAKEN : KODOSI_VIDEO_FAILED;
 }
 
-static void video_bytes(callback_t callback, const char *pipe, const uint8_t *bytes, uintptr_t length,
-                        void *userdata) {
+static void video_message_callback(const char *pipe, const uint8_t *json, uintptr_t length, void *userdata) {
     JNIEnv *env = enter();
     if (env == NULL) return;
     jstring pipe_id = (*env)->NewStringUTF(env, pipe);
-    jbyteArray array = byte_array(env, bytes, length);
-    if (READY(env)) (*env)->CallVoidMethod(env, (jobject)userdata, methods[callback], pipe_id, array);
+    jbyteArray array = byte_array(env, json, length);
+    if (READY(env)) (*env)->CallVoidMethod(env, (jobject)userdata, methods[ON_VIDEO_MESSAGE], pipe_id, array);
     leave(env);
 }
 
-static void video_message_callback(const char *pipe, const uint8_t *json, uintptr_t length, void *userdata) {
-    video_bytes(ON_VIDEO_MESSAGE, pipe, json, length, userdata);
+/// Left, top, width and height of each place.
+static jshortArray place_array(JNIEnv *env, const kodosi_video_place_t *places, uintptr_t count) {
+    _Static_assert(sizeof(kodosi_video_place_t) == 4 * sizeof(jshort), "a place is four numbers");
+    jsize length = (jsize)(4 * count);
+    jshortArray array = READY(env) ? (*env)->NewShortArray(env, length) : NULL;
+    if (array != NULL && length > 0) (*env)->SetShortArrayRegion(env, array, 0, length, (const jshort *)places);
+    return array;
 }
 
-static void video_detail_callback(const char *pipe, const uint8_t *update, uintptr_t length, void *userdata) {
-    video_bytes(ON_VIDEO_DETAIL, pipe, update, length, userdata);
+static void video_detail_callback(const char *pipe, const kodosi_video_detail_t *detail, void *userdata) {
+    JNIEnv *env = enter();
+    if (env == NULL) return;
+    jstring pipe_id = (*env)->NewStringUTF(env, pipe);
+    jshortArray area = place_array(env, &detail->area, 1);
+    jshortArray places = place_array(env, detail->places, detail->place_count);
+    jbyteArray png = byte_array(env, detail->png, detail->length);
+    if (READY(env)) {
+        (*env)->CallVoidMethod(env, (jobject)userdata, methods[ON_VIDEO_DETAIL], pipe_id, (jint)detail->kind,
+                               (jint)detail->width, (jint)detail->height, area, places, png);
+    }
+    leave(env);
 }
 
 static void video_sound_callback(const char *pipe, uint32_t stream, const int16_t *samples, uintptr_t count,

@@ -2,6 +2,7 @@ package com.kodosi.mobile.runtime
 
 import android.content.Context
 import androidx.compose.ui.unit.IntSize
+import com.kodosi.mobile.canvas.video.VideoPatch
 import com.kodosi.mobile.canvas.video.VideoPipes
 import com.kodosi.mobile.dosi.TalkPlayback
 import com.kodosi.mobile.launcher.detail
@@ -162,7 +163,15 @@ class RuntimeHandle(private val video: VideoPipes) : TerminalRuntime {
 
     fun onVideoMessage(pipe: String, json: ByteArray) = video.message(pipe, json)
 
-    fun onVideoDetail(pipe: String, update: ByteArray) = video.detail(pipe, update)
+    fun onVideoDetail(
+        pipe: String,
+        kind: Int,
+        width: Int,
+        height: Int,
+        area: ShortArray,
+        places: ShortArray,
+        png: ByteArray
+    ) = video.detail(pipe, VideoPatch.of(kind, IntSize(width, height), area, places, png))
 
     fun onVideoSound(pipe: String, stream: Int, pcm: ShortArray) = video.sound(pipe, stream, pcm)
 

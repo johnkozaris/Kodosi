@@ -225,11 +225,11 @@
         "sessionId": "string"
       },
       "session.blur": {
-        "clientId": "string",
         "expectedRuntimeIncarnationId": "string",
         "requestId": "string",
         "sessionId": "string",
-        "subscriptionGeneration": "u64"
+        "subscriptionGeneration": "u64",
+        "subscriptionId": "string"
       },
       "session.changes": {"expectedRuntimeIncarnationId":"string","requestId":"string","sessionId":"string"},
       "session.close": {"expectedRuntimeIncarnationId":"string","requestId":"string","sessionId":"string"},
@@ -252,12 +252,12 @@
       "session.disconnect": {"requestId":"string","sessionId":"string"},
       "session.face": {"face":"TerminalFace","requestId":"string","sessionId":"string"},
       "session.focus": {
-        "clientId": "string",
         "expectedRuntimeIncarnationId": "string",
         "requestId": "string",
         "returning?": "boolean",
         "sessionId": "string",
-        "subscriptionGeneration": "u64"
+        "subscriptionGeneration": "u64",
+        "subscriptionId": "string"
       },
       "session.hide": {"expectedRuntimeIncarnationId":"string","requestId":"string","sessionId":"string"},
       "session.input": {
@@ -497,8 +497,8 @@
   },
   "everyCommand": {"accountEpoch":"u64","accountUserId":"string | null","computer?":"string | null"},
   "everyEvent": {"accountEpoch":"u64","accountUserId":"string | null"},
-  "ffiAbiVersion": 21,
-  "protocolVersion": 171,
+  "ffiAbiVersion": 22,
+  "protocolVersion": 172,
   "terminal": {"rawInputMaxBytes":1048576},
   "types": {
     "AccountDeletion": {"page?":"string | null"},

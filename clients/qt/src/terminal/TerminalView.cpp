@@ -510,7 +510,7 @@ void TerminalView::sendFocus(Attachment& terminal, bool focused)
     const auto& subscription = terminal.surface.subscription;
     const auto request = CommandSink::newId();
     QJsonObject fields { { u"requestId"_s, request }, { u"sessionId"_s, subscription.sessionId },
-        { u"expectedRuntimeIncarnationId"_s, terminal.incarnationId }, { u"clientId"_s, subscription.subscriptionId },
+        { u"expectedRuntimeIncarnationId"_s, terminal.incarnationId }, { u"subscriptionId"_s, subscription.subscriptionId },
         { u"subscriptionGeneration"_s, static_cast<qint64>(subscription.generation) } };
     if (terminal.returning && focused)
         fields.insert("returning"_L1, true);

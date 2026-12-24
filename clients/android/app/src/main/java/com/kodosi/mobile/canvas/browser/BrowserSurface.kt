@@ -12,8 +12,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
-import com.kodosi.mobile.canvas.screen.VideoZoom
 import com.kodosi.mobile.canvas.video.StreamInput
+import com.kodosi.mobile.canvas.video.VideoZoom
 import com.kodosi.mobile.chat.shows
 
 @SuppressLint("ViewConstructor")

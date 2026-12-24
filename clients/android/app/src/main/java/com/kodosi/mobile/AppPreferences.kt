@@ -50,7 +50,7 @@ class AppPreferences(context: Context) {
             runCatching {
                 RuntimeJson.decodeFromString<List<BrowserPage>>(saved.getString("browser/history", "[]").orEmpty())
             }
-                .getOrDefault(emptyList()).take(100)
+                .getOrDefault(emptyList())
         )
     val notificationPermissionAsked: Boolean get() = saved.getBoolean("notifications/asked", false)
 
@@ -87,11 +87,12 @@ class AppPreferences(context: Context) {
         browserHistory.value = emptyList()
     }
 
-    fun browsed(title: String, address: String) {
+    fun browsed(profile: String, title: String, address: String) {
         if (address.isBlank() || address == "about:blank" || address.length > 8192) return
-        val page = BrowserPage(title.take(256).ifBlank { address }, address)
+        val page = BrowserPage(profile, title.take(256).ifBlank { address }, address)
         if (browserHistory.value.firstOrNull() == page) return
-        val next = (listOf(page) + browserHistory.value.filter { it.address != address }).take(100)
+        val others = browserHistory.value.filter { it.profile != profile || it.address != address }
+        val next = (listOf(page) + others).take(300)
         saved.edit { putString("browser/history", RuntimeJson.encodeToString(next)) }
         browserHistory.value = next
     }

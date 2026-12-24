@@ -258,7 +258,7 @@ pub fn control_answer(command: &Command, result: Result<()>) -> Option<Value> {
             request_id,
             session_id,
             expected_runtime_incarnation_id,
-            client_id,
+            subscription_id,
             subscription_generation,
             ..
         } => (
@@ -271,7 +271,7 @@ pub fn control_answer(command: &Command, result: Result<()>) -> Option<Value> {
                 session_id: session_id.clone(),
                 request_id: request_id.clone(),
                 runtime_incarnation_id: expected_runtime_incarnation_id.clone(),
-                subscription_id: client_id.clone(),
+                subscription_id: subscription_id.clone(),
                 subscription_generation: *subscription_generation,
                 reason,
             }),

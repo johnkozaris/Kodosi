@@ -11,6 +11,7 @@ import android.view.TextureView
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
 import com.kodosi.mobile.canvas.video.FrameRegion
+import com.kodosi.mobile.canvas.video.Placement
 import com.kodosi.mobile.canvas.video.StreamInput
 import com.kodosi.mobile.canvas.video.canPaste
 import com.kodosi.mobile.canvas.video.copiedText
@@ -27,9 +28,9 @@ internal class ScreenSurface(context: Context, private val feed: ScreenFeed) :
     private val video = TextureView(context).also {
         addView(it, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         it.surfaceTextureListener = this
-        feed.keptTexture()?.let(it::setSurfaceTexture)
+        feed.texture.take()?.let(it::setSurfaceTexture)
     }
-    private val committed = Runnable { video.surfaceTexture?.let(feed::textureUpdated) }
+    private val committed = Runnable { video.surfaceTexture?.let(feed.texture::updated) }
     private var resting = false
     private var placement: Placement? = null
     private var region: FrameRegion? = null
@@ -115,7 +116,7 @@ internal class ScreenSurface(context: Context, private val feed: ScreenFeed) :
         val text = context.copiedText()
         // Without words to send, the other computer pastes what it copied itself, such as a picture.
         if (text == null) {
-            key("v", "KeyV", 86, CONTROL)
+            pasteThere()
         } else if (canPaste(text, pasteTooLarge)) {
             feed.paste(text)
         }
@@ -130,18 +131,18 @@ internal class ScreenSurface(context: Context, private val feed: ScreenFeed) :
     }
 
     override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) =
-        feed.textureMade(texture, this.width, this.height, resources.displayMetrics.density)
+        feed.texture.made(texture, this.width, this.height, resources.displayMetrics.density)
 
     override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) = Unit
 
     override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
         removeCallbacks(committed)
-        feed.textureLeft(texture)
+        feed.texture.left(texture)
         return false
     }
 
     override fun onSurfaceTextureUpdated(texture: SurfaceTexture) {
-        feed.textureUpdated(texture)
+        feed.texture.updated(texture)
         // RenderThread may latch the new timestamp after this callback. A
         // static screen need not produce another frame to reveal it.
         postOnAnimation(committed)

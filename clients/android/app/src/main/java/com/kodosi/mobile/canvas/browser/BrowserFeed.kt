@@ -35,7 +35,7 @@ class BrowserFeed(pipes: VideoPipes, session: String, scope: CoroutineScope, dec
     private var nextListener = 0
     val window: StateFlow<BrowserWindow?>
         field = MutableStateFlow<BrowserWindow?>(null)
-    private val remote = RemotePointers(emptyMap<String, BrowserWindow.Pointer>())
+    private val remote = pointers(emptyMap<String, BrowserWindow.Pointer>())
     val pointers = remote.shown
     val icons: StateFlow<Map<String, ImageBitmap>>
         field = MutableStateFlow(emptyMap<String, ImageBitmap>())

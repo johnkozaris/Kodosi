@@ -1023,7 +1023,7 @@ pub enum Command {
         session_id: String,
         expected_runtime_incarnation_id: String,
         #[check(id)]
-        client_id: String,
+        subscription_id: String,
         #[check(not_zero)]
         subscription_generation: u64,
         #[serde(default)]
@@ -1034,7 +1034,7 @@ pub enum Command {
         session_id: String,
         expected_runtime_incarnation_id: String,
         #[check(id)]
-        client_id: String,
+        subscription_id: String,
         #[check(not_zero)]
         subscription_generation: u64,
         request_id: String,

@@ -81,11 +81,11 @@ import com.kodosi.mobile.canvas.CanvasBrowser
 import com.kodosi.mobile.canvas.CanvasTab
 import com.kodosi.mobile.canvas.keepInView
 import com.kodosi.mobile.canvas.screen.RESTING
-import com.kodosi.mobile.canvas.screen.VideoZoom
 import com.kodosi.mobile.canvas.video.CopiesToClipboard
 import com.kodosi.mobile.canvas.video.KeyboardButton
 import com.kodosi.mobile.canvas.video.VideoCover
 import com.kodosi.mobile.canvas.video.VideoShows
+import com.kodosi.mobile.canvas.video.VideoZoom
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.runtime.quietly
 import com.kodosi.mobile.runtime.string
@@ -112,6 +112,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** What a help sheet of the browser explains. */
 private enum class BrowserHelpTopic { SIGN_INS, SHARED }
 
+/** [profile] is whose sign-ins and visited pages the browser has: those of a computer, or of a shared session alone. */
 @Composable
 fun BrowserScreen(
     model: AppModel,
@@ -119,6 +120,7 @@ fun BrowserScreen(
     browser: CanvasBrowser,
     computer: String,
     offline: Boolean,
+    profile: String,
     ask: ((String?) -> Unit)? = null
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
@@ -144,7 +146,8 @@ fun BrowserScreen(
     val address = remember(feed) { BrowserAddress(tab) }
     SideEffect(tabs, feedTabs) {
         address.follow(tab)
-        feedTabs.firstOrNull { it.active && !it.loading }?.let { model.preferences.browsed(it.title, it.address) }
+        feedTabs.firstOrNull { it.active && !it.loading }
+            ?.let { model.preferences.browsed(profile, it.title, it.address) }
     }
     CopiesToClipboard(feed)
     LifecycleResumeEffect(feed, browser.problem) {
@@ -180,7 +183,7 @@ fun BrowserScreen(
             },
             explain = { help = it }
         )
-        BrowserAddressRow(model, feed, address, addressFocus, tab, view, awake, connected, open)
+        BrowserAddressRow(model, feed, profile, address, addressFocus, tab, view, awake, connected, open)
         window?.downloads?.firstOrNull { !it.done }?.let { ProgressCaption(it.name) }
         BrowserPage(
             model,
@@ -279,6 +282,7 @@ private fun BrowserTabs(
 private fun BrowserAddressRow(
     model: AppModel,
     feed: BrowserFeed,
+    profile: String,
     address: BrowserAddress,
     addressFocus: FocusRequester,
     tab: BrowserTab?,
@@ -296,8 +300,8 @@ private fun BrowserAddressRow(
     val addressFocused = address.focused
     val suggestions = if (addressFocused) {
         val query = if (address.edited) address.state.text.toString().trim() else ""
-        remember(history, query) {
-            history.asSequence().filter {
+        remember(history, profile, query) {
+            history.asSequence().filter { it.profile == profile }.filter {
                 query.isEmpty() || it.address.contains(query, ignoreCase = true) || it.title.contains(query, true)
             }.take(6).toList()
         }

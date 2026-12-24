@@ -9,60 +9,87 @@ import android.graphics.Rect
 import android.graphics.RectF
 import androidx.compose.ui.unit.IntSize
 import androidx.core.graphics.createBitmap
+import com.kodosi.mobile.runtime.Ffi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
+
+/** What changes in the exact pixels that lie over the video. */
+internal sealed interface VideoPatch {
+    /** The size of the picture that it belongs to. */
+    val size: IntSize
+
+    /** The [png] has the pixels of the [area]. Only these [parts] of it show, or all of it if there are none. */
+    class Exact(override val size: IntSize, val area: Rect, val parts: List<Rect>, val png: ByteArray) : VideoPatch
+
+    /** These [places] show the video again. */
+    class Clear(override val size: IntSize, val places: List<Rect>) : VideoPatch
+
+    /** So does the whole picture. */
+    class Reset(override val size: IntSize) : VideoPatch
+
+    companion object {
+        fun of(kind: Int, size: IntSize, area: ShortArray, places: ShortArray, png: ByteArray): VideoPatch =
+            when (kind) {
+                Ffi.DETAIL_EXACT -> Exact(size, area.places().single(), places.places(), png)
+                Ffi.DETAIL_CLEAR -> Clear(size, places.places())
+                else -> Reset(size)
+            }
+
+        private fun ShortArray.places(): List<Rect> = List(this.size / 4) { index ->
+            val (x, y, width, height) = List(4) { this[4 * index + it].toInt() }
+            Rect(x, y, x + width, y + height)
+        }
+    }
+}
 
 // MediaCodec can hold the last few pictures indefinitely on a static page.
 // Once it shows the right geometry, apply source updates in stream order
 // without waiting for every refinement of the same picture to come out.
 internal class VideoDetail(private val redraw: () -> Unit) {
-    private var damage: ByteArray? = null
+    private var damage: VideoPatch? = null
     private var size = IntSize.Zero
     private var crop: FrameRegion? = null
     private var first = Long.MAX_VALUE
     private var shown = Long.MIN_VALUE
     private var marked = false
-    private val pending = ArrayDeque<ByteArray>()
+    private val pending = ArrayDeque<VideoPatch>()
     private var waiting = 0
     private var drawing = false
     private var pixels: Bitmap? = null
     private val clear = Paint().apply { blendMode = BlendMode.CLEAR }
 
     @Synchronized
-    fun receive(update: ByteArray) {
-        if (update.size < HEADER || update[0] != MESSAGE) return
-        when (update[1]) {
-            CLEAR, RESET -> damage = update
-
-            TILE, CLIPPED -> {
-                if (!marked || update.size <= 18 || update.sizeOfFrame() != size) return
-                if (pending.size >= MAX_TILES || waiting + update.size > MAX_BYTES) return
-                pending.addLast(update)
-                waiting += update.size
-                schedule()
-            }
+    fun receive(patch: VideoPatch) {
+        if (patch !is VideoPatch.Exact) {
+            damage = patch
+            return
         }
+        if (!marked || patch.size != size) return
+        if (pending.size >= MAX_TILES || waiting + patch.png.size > MAX_BYTES) return
+        pending.addLast(patch)
+        waiting += patch.png.size
+        schedule()
     }
 
     @Synchronized
     fun takeDamage() = damage.also { damage = null }
 
     @Synchronized
-    fun submitted(time: Long, frame: IntSize, update: ByteArray?, region: FrameRegion? = null) {
+    fun submitted(time: Long, frame: IntSize, damage: VideoPatch?, region: FrameRegion? = null) {
         if (size != frame || crop != region) {
             clearLayer()
             size = frame
             crop = region
             first = time
         }
-        marked = update != null && update.sizeOfFrame() == frame && frame.width.toLong() * frame.height <= MAX_PIXELS
-        if (!marked || update == null || update[1] == RESET || (update.size - HEADER) % 8 != 0) {
+        marked = damage?.size == frame
+        if (!marked || damage !is VideoPatch.Clear) {
             clearLayer()
-        } else if (update.size > HEADER && (pending.isNotEmpty() || pixels != null)) {
+        } else if (damage.places.isNotEmpty() && (pending.isNotEmpty() || pixels != null)) {
             if (pending.size >= MAX_PENDING) {
                 clearLayer()
             } else {
-                pending.addLast(update)
+                pending.addLast(damage)
                 schedule()
             }
         }
@@ -109,24 +136,28 @@ internal class VideoDetail(private val redraw: () -> Unit) {
 
     private fun render() {
         while (true) {
-            val data = synchronized(this) {
+            val patch = synchronized(this) {
                 next() ?: run {
                     drawing = false
                     return
                 }
             }
-            val tile = data.takeIf { it[1] != CLEAR }?.decode()
+            val tile = (patch as? VideoPatch.Exact)?.decode()
             synchronized(this) {
-                if (next() === data) {
+                if (next() === patch) {
                     pending.removeFirst()
-                    if (data[1] == CLEAR) {
-                        pixels?.let { bitmap ->
-                            val canvas = Canvas(bitmap)
-                            for (at in HEADER until data.size step 8) canvas.drawRect(data.rect(at), clear)
+                    when (patch) {
+                        is VideoPatch.Exact -> {
+                            waiting -= patch.png.size
+                            if (tile != null) apply(patch, tile)
                         }
-                    } else {
-                        waiting -= data.size
-                        if (tile != null) apply(data, tile)
+
+                        is VideoPatch.Clear -> pixels?.let { bitmap ->
+                            val canvas = Canvas(bitmap)
+                            patch.places.forEach { canvas.drawRect(it, clear) }
+                        }
+
+                        is VideoPatch.Reset -> Unit
                     }
                     redraw()
                 }
@@ -134,52 +165,19 @@ internal class VideoDetail(private val redraw: () -> Unit) {
         }
     }
 
-    private fun ByteArray.decode(): Bitmap? {
-        val from = when (this[1]) {
-            TILE -> 18
-            CLIPPED -> if (size > 20 && number(18) > 0) 20 + 8 * number(18) else return null
-            else -> return null
-        }
-        val area = rect(HEADER)
-        if (from >= size || area.width().toLong() * area.height() > 65536) return null
-        return BitmapFactory.decodeByteArray(this, from, size - from)?.takeIf {
-            it.width == area.width() && it.height == area.height()
-        }
-    }
+    private fun VideoPatch.Exact.decode(): Bitmap? = BitmapFactory.decodeByteArray(png, 0, png.size)
+        ?.takeIf { it.width == area.width() && it.height == area.height() }
 
-    private fun apply(data: ByteArray, tile: Bitmap) {
-        val area = data.rect(HEADER)
+    private fun apply(patch: VideoPatch.Exact, tile: Bitmap) {
         val bitmap = pixels ?: createBitmap(size.width, size.height).also { pixels = it }
         val canvas = Canvas(bitmap)
-        if (data[1] == TILE) {
-            canvas.drawBitmap(tile, null, area, null)
-        } else {
-            repeat(data.number(18)) { index ->
-                val from = data.rect(20 + 8 * index)
-                val to = Rect(from).apply { offset(area.left, area.top) }
-                if (area.contains(to)) canvas.drawBitmap(tile, from, to, null)
-            }
+        if (patch.parts.isEmpty()) canvas.drawBitmap(tile, null, patch.area, null)
+        for (part in patch.parts) {
+            canvas.drawBitmap(tile, part, Rect(part).apply { offset(patch.area.left, patch.area.top) }, null)
         }
-    }
-
-    private fun ByteArray.number(at: Int) = ((this[at].toInt() and 255) shl 8) or (this[at + 1].toInt() and 255)
-
-    private fun ByteArray.sizeOfFrame() = IntSize(number(6), number(8))
-
-    private fun ByteArray.rect(at: Int): Rect {
-        val x = number(at)
-        val y = number(at + 2)
-        return Rect(x, y, x + number(at + 4), y + number(at + 6))
     }
 
     private companion object {
-        const val MESSAGE: Byte = 8
-        const val TILE: Byte = 0
-        const val CLEAR: Byte = 1
-        const val RESET: Byte = 2
-        const val CLIPPED: Byte = 3
-        const val HEADER = 10
-        const val MAX_PIXELS = 4096 * 2304
         const val MAX_TILES = 256
         const val MAX_PENDING = 512
         const val MAX_BYTES = 4 * 1024 * 1024

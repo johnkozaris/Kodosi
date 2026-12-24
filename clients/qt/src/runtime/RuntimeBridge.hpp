@@ -5,7 +5,10 @@
 #include <QByteArray>
 #include <QByteArrayView>
 #include <QHash>
+#include <QList>
+#include <QRect>
 #include <QRectF>
+#include <QSize>
 #include <QString>
 
 #include <atomic>
@@ -18,6 +21,7 @@
 #include <span>
 
 struct kodosi_video_frame_t;
+struct kodosi_video_detail_t;
 
 namespace kodosi {
 
@@ -43,9 +47,22 @@ public:
         std::optional<QRectF> region;
         QByteArrayView data;
     };
+    /// What changes in the exact pixels that lie over the video.
+    struct Patch {
+        enum class Kind : std::uint8_t { Exact, Clear, Reset };
+
+        Kind kind = Kind::Reset;
+        /// The size of the picture that it belongs to.
+        QSize size;
+        /// Where the exact pixels go.
+        QRect area;
+        /// The parts of the area that get them, all of it if there are none. To clear, the places that show the video again.
+        QList<QRect> places;
+        QByteArrayView png;
+    };
     virtual ~VideoSink() = default;
     [[nodiscard]] virtual bool take(const Frame& frame) noexcept = 0;
-    virtual void detail(QByteArrayView update) noexcept = 0;
+    virtual void detail(const Patch& patch) noexcept = 0;
     virtual void hand(QByteArrayView message) noexcept = 0;
     virtual void stale(bool stale) noexcept = 0;
     virtual void sound(std::uint32_t stream, std::span<const std::int16_t> samples) noexcept = 0;
@@ -115,7 +132,7 @@ class RuntimeBridge : public TerminalChannel, public VideoWatcher {
     Q_OBJECT
 public:
     using Started = std::expected<void, StartFailure>;
-    static constexpr std::uint32_t protocolVersion = 171;
+    static constexpr std::uint32_t protocolVersion = 172;
 
     explicit RuntimeBridge(QObject* parent = nullptr);
     RuntimeBridge(TerminalEventSink& terminalSink, QObject* parent = nullptr);
@@ -150,6 +167,14 @@ private:
         std::recursive_mutex mutex;
         RuntimeBridge* bridge = nullptr;
     };
+    /// The terminals, while one of the runtime's threads calls. The bridge and they stay until the call is over.
+    struct CalledTerminals {
+        std::unique_lock<std::recursive_mutex> held;
+        TerminalEventSink* sink;
+
+        explicit operator bool() const noexcept { return sink != nullptr; }
+        TerminalEventSink* operator->() const noexcept { return sink; }
+    };
     struct Backlog {
         int events = 0;
         qsizetype bytes = 0;
@@ -181,7 +206,7 @@ private:
     void receiveQueued(std::uint64_t generation, const QueuedEvent& event);
     void catchUp(std::uint64_t generation);
     void deliverEvent(const QByteArray& payload);
-    static RuntimeBridge* resolve(void* userdata) noexcept;
+    [[nodiscard]] static CalledTerminals calledTerminals(void* userdata) noexcept;
     static void runtimeEvent(const std::uint8_t* json, std::uintptr_t length, void* userdata) noexcept;
     static void terminalData(const char*, const char*, std::uint64_t, std::uint64_t, const std::uint8_t*,
         std::uintptr_t, void*) noexcept;
@@ -193,7 +218,7 @@ private:
     static std::shared_ptr<VideoSink> videoSink(const char* pipe, void* userdata) noexcept;
     static std::int32_t videoFrame(const char*, const kodosi_video_frame_t*, void*) noexcept;
     static void videoMessage(const char*, const std::uint8_t*, std::uintptr_t, void*) noexcept;
-    static void videoDetail(const char*, const std::uint8_t*, std::uintptr_t, void*) noexcept;
+    static void videoDetail(const char*, const kodosi_video_detail_t*, void*) noexcept;
     static void videoStale(const char*, bool, void*) noexcept;
     static void videoSound(const char*, std::uint32_t, const std::int16_t*, std::uintptr_t, void*) noexcept;
 };

@@ -63,10 +63,8 @@ public class VideoFeed {
     /// Shows the stream until the task ends. `copied` gets what a person copied in it.
     public func watch(copied _: (String) -> Void = { _ in }) async {}
 
-    /// Asks for the pictures.
-    func ask(for _: VideoSize, opened _: Bool) {}
-
-    func resize(to _: VideoSize) {}
+    /// What else the computer has to know before it sends pictures.
+    var wishes: [String: JSONValue] { [:] }
 
     func settled() {
         sendSize()
@@ -128,7 +126,10 @@ public class VideoFeed {
         joined = true
         let size = currentSize
         sentSize = size
-        ask(for: size, opened: opened)
+        let watch: [String: JSONValue] = [
+            "type": "watch", "size": size.json, "decoders": DeviceDecoder.json, "anchors": true, "opened": .bool(opened),
+        ]
+        outlet.post(.object(watch.merging(wishes) { $1 }), motion: false)
         opened = false
     }
 
@@ -175,7 +176,7 @@ public class VideoFeed {
         let size = currentSize
         guard joined, takesSize, size != sentSize else { return }
         sentSize = size
-        resize(to: size)
+        outlet.post(["type": "size", "size": size.json], motion: false)
     }
 }
 
@@ -183,6 +184,7 @@ protocol VideoOutlet: Sendable {
     func show(on surface: Int, _ display: any VideoDisplay)
     func hide()
     func restart()
+    func post(_ message: JSONValue, motion: Bool)
 }
 
 extension VideoChannel: VideoOutlet {}

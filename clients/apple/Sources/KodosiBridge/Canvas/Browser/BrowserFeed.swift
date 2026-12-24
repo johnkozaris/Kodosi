@@ -55,16 +55,7 @@ public final class BrowserFeed: VideoFeed {
         }
     }
 
-    override func resize(to size: VideoSize) {
-        channel.post(["type": "size", "size": size.json])
-    }
-
-    override func ask(for size: VideoSize, opened: Bool) {
-        channel.post([
-            "type": "watch", "size": size.json, "decoders": DeviceDecoder.json, "anchors": true, "opened": .bool(opened),
-            "layer": .bool(Self.hostsLayer),
-        ])
-    }
+    override var wishes: [String: JSONValue] { ["layer": .bool(Self.hostsLayer)] }
 
     override func join() {
         super.join()

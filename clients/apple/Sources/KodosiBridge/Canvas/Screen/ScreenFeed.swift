@@ -65,15 +65,7 @@ public final class ScreenFeed: VideoFeed {
         super.join()
     }
 
-    override func resize(to size: VideoSize) {
-        channel.post(["type": "size", "size": size.json])
-    }
-
-    override func ask(for size: VideoSize, opened: Bool) {
-        channel.post([
-            "type": "watch", "size": size.json, "decoders": DeviceDecoder.json, "anchors": true, "opened": .bool(opened), "commandKey": true,
-        ])
-    }
+    override var wishes: [String: JSONValue] { ["commandKey": true] }
 
     func beginWindow() {
         if window, !shared { shareID = UUID() }

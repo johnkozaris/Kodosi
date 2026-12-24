@@ -112,8 +112,8 @@ internal object Limits {
 }
 
 object Ffi {
-    const val ABI_VERSION = 21
-    const val PROTOCOL_VERSION = 171
+    const val ABI_VERSION = 22
+    const val PROTOCOL_VERSION = 172
     const val OK = 0
     const val RUNTIME_STOPPED = 5
     const val BUSY = 6
@@ -125,6 +125,8 @@ object Ffi {
     const val VIDEO_TAKEN = 0
     const val VIDEO_FAILED = 1
     const val VIDEO_KEY = 1
+    const val DETAIL_EXACT = 0
+    const val DETAIL_CLEAR = 1
     const val TALK_MICROPHONE_RATE = 16_000
     const val TALK_VOICE_RATE = 24_000
     const val TALK_SOUND = 0

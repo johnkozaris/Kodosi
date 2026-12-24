@@ -51,7 +51,7 @@ pub use talk::*;
 pub use terminal_bridge::*;
 pub use video::{kodosi_video_restart, kodosi_video_unwatch, kodosi_video_watch};
 
-pub const KODOSI_FFI_ABI_VERSION: u32 = 21;
+pub const KODOSI_FFI_ABI_VERSION: u32 = 22;
 pub const KODOSI_MAX_FRAME_BYTES: usize = 8_388_608;
 pub const KODOSI_TERMINAL_SNAPSHOT_MAX_BYTES: usize = 281_018_368;
 pub const KODOSI_TERMINAL_IMAGE_STORAGE_MAX_BYTES: u64 = 67_108_864;
@@ -98,6 +98,12 @@ pub const KODOSI_VIDEO_HEVC: u8 = 1;
 pub const KODOSI_VIDEO_DELTA: u8 = 0;
 pub const KODOSI_VIDEO_KEY: u8 = 1;
 pub const KODOSI_VIDEO_ANCHOR: u8 = 2;
+/// An area gets exact pixels over the video.
+pub const KODOSI_DETAIL_EXACT: u8 = 0;
+/// The places show the video again.
+pub const KODOSI_DETAIL_CLEAR: u8 = 1;
+/// The whole picture shows the video again.
+pub const KODOSI_DETAIL_RESET: u8 = 2;
 pub const KODOSI_PICTURE_QUALITY: u8 = 80;
 pub const KODOSI_PICTURE_HEAD_BYTES: usize = 65_536;
 pub const KODOSI_PICTURE_MAX_BYTES: u64 = 3_145_728;
@@ -154,6 +160,8 @@ type TerminalCheckpointCb = Option<
 type VideoFrameCb =
     Option<unsafe extern "C" fn(*const c_char, *const KodosiVideoFrame, *mut c_void) -> i32>;
 type VideoMessageCb = Option<unsafe extern "C" fn(*const c_char, *const u8, usize, *mut c_void)>;
+type VideoDetailCb =
+    Option<unsafe extern "C" fn(*const c_char, *const KodosiVideoDetail, *mut c_void)>;
 type VideoSoundCb =
     Option<unsafe extern "C" fn(*const c_char, u32, *const i16, usize, *mut c_void)>;
 type VideoStaleCb = Option<unsafe extern "C" fn(*const c_char, bool, *mut c_void)>;
@@ -179,6 +187,35 @@ pub struct KodosiVideoFrame {
     pub length: usize,
 }
 
+/// A place in pixels.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct KodosiVideoPlace {
+    pub x: u16,
+    pub y: u16,
+    pub width: u16,
+    pub height: u16,
+}
+
+/// What changes in the exact pixels that lie over the video.
+#[repr(C)]
+pub struct KodosiVideoDetail {
+    /// `KODOSI_DETAIL_EXACT`, `KODOSI_DETAIL_CLEAR` or `KODOSI_DETAIL_RESET`.
+    pub kind: u8,
+    /// The size of the picture that it belongs to.
+    pub width: u16,
+    pub height: u16,
+    /// Where the exact pixels go.
+    pub area: KodosiVideoPlace,
+    /// For exact pixels the parts of the area that get them, and all of it if there are none.
+    /// Otherwise the places that show the video again.
+    pub places: *const KodosiVideoPlace,
+    pub place_count: usize,
+    /// The exact pixels of the whole area.
+    pub png: *const u8,
+    pub length: usize,
+}
+
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct KodosiCallbacks {
@@ -193,8 +230,8 @@ pub struct KodosiCallbacks {
     /// Pipe, listener, interleaved 48 kHz stereo PCM, sample count, userdata.
     /// Samples are borrowed for this call only, on the video watch thread.
     pub on_video_sound: VideoSoundCb,
-    /// Borrowed Selkies still update, on the same thread as the video frame.
-    pub on_video_detail: VideoMessageCb,
+    /// On the same thread as the video frame. The one of a frame comes right before it.
+    pub on_video_detail: VideoDetailCb,
 }
 
 #[repr(C)]
@@ -452,19 +489,19 @@ fn dispatch(instance: &Arc<Instance>, envelope: CommandEnvelope) -> Done {
         Focus {
             session_id,
             expected_runtime_incarnation_id,
-            client_id,
+            subscription_id,
             subscription_generation,
             ..
         }
         | Blur {
             session_id,
             expected_runtime_incarnation_id,
-            client_id,
+            subscription_id,
             subscription_generation,
             ..
         } => (
             session_id,
-            client_id,
+            subscription_id,
             *subscription_generation,
             expected_runtime_incarnation_id,
         ),

@@ -32,7 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.canvas.CanvasBrowser
 import com.kodosi.mobile.canvas.screen.CanvasPointer
-import com.kodosi.mobile.canvas.screen.VideoZoom
+import com.kodosi.mobile.canvas.video.VideoZoom
 import com.kodosi.mobile.sessions.AgentKind
 import com.kodosi.mobile.ui.AgentMark
 import com.kodosi.mobile.ui.KodosiTheme

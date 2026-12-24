@@ -48,6 +48,21 @@ import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.rememberTouch
 import com.kodosi.mobile.ui.sinking
 
+/** What the ad blocker does on the page in view. Without a [host] there is no page to stop it for. */
+private class Adblock(val on: Boolean, val paused: Boolean, val blocked: Int, val host: String?) {
+    val blocks: Boolean get() = on && !paused
+    val symbol: AppSymbol get() = if (blocks) AppSymbol.SHIELD else AppSymbol.SHIELD_OFF
+}
+
+@Composable
+private fun Adblock.status(): String = when {
+    !on -> stringResource(R.string.adblock_off)
+    paused -> stringResource(R.string.adblock_paused)
+    blocked > 0 -> pluralStringResource(R.plurals.adblock_blocked, blocked, blocked)
+    else -> stringResource(R.string.adblock_none)
+}
+
+/** [onChange] gets whether it blocks, and whether that is for the page in view only. */
 @Composable
 internal fun BrowserAdblockKey(
     enabled: Boolean,
@@ -57,146 +72,147 @@ internal fun BrowserAdblockKey(
     address: String,
     onChange: (Boolean, Boolean) -> Unit
 ) {
-    val colors = KodosiTheme.colors
     var open by remember { mutableStateOf(false) }
-    val blocking = adblockEnabled && !adblockPaused
-    val host = remember(address) { pageHost(address) }
-    val badge = if (blocking && blocked > 0) (if (blocked > 99) "99+" else blocked.toString()) else null
-    val status = when {
-        !adblockEnabled -> stringResource(R.string.adblock_off)
-        adblockPaused -> stringResource(R.string.adblock_paused)
-        blocked > 0 -> pluralStringResource(R.plurals.adblock_blocked, blocked, blocked)
-        else -> stringResource(R.string.adblock_none)
+    val adblock = Adblock(adblockEnabled, adblockPaused, blocked, remember(address) { pageHost(address) })
+    Box {
+        AdblockShield(adblock, enabled, open) { open = !open }
+        KodosiMenu(open, { open = false }) { AdblockMenu(adblock, onChange) }
     }
-    val label = stringResource(R.string.adblock)
+}
+
+@Composable
+private fun AdblockShield(adblock: Adblock, enabled: Boolean, open: Boolean, toggle: () -> Unit) {
+    val colors = KodosiTheme.colors
     val touch = rememberTouch()
+    val label = stringResource(R.string.adblock)
+    val status = adblock.status()
+    val badge = when {
+        !adblock.blocks || adblock.blocked == 0 -> null
+        adblock.blocked > 99 -> "99+"
+        else -> adblock.blocked.toString()
+    }
     val faceWidth = when {
         badge == null -> 32.dp
-        blocked > 99 -> 42.dp
+        adblock.blocked > 99 -> 42.dp
         else -> 38.dp
     }
     val iconTint = when {
         !enabled -> colors.inkFaint.copy(alpha = 0.4f)
-        adblockPaused -> colors.caution
-        !adblockEnabled -> if (open) colors.inkMuted else colors.inkFaint
+        adblock.paused -> colors.caution
+        !adblock.on -> if (open) colors.inkMuted else colors.inkFaint
         open || touch.pressed -> colors.accentStrong
         else -> colors.inkMuted
     }
-    Box {
+    Box(
+        Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .clickable(touch.source, null, enabled = enabled, role = Role.Button, onClick = toggle)
+            .semantics {
+                contentDescription = label
+                stateDescription = status
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        val shape = RoundedCornerShape(9.dp)
         Box(
-            Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                .clickable(touch.source, null, enabled = enabled, role = Role.Button) { open = !open }
-                .semantics {
-                    contentDescription = label
-                    stateDescription = status
-                },
+            Modifier.size(faceWidth, 32.dp).sinking(touch.pressed, to = 0.9f)
+                .then(if (open) Modifier.raised(colors, shape, fill = colors.lifted) else Modifier)
+        ) {
+            AppIcon(
+                adblock.symbol,
+                Modifier.align(Alignment.Center).offset(x = if (badge != null) (-3).dp else 0.dp).size(18.dp),
+                tint = iconTint,
+                solid = open
+            )
+            if (badge != null) {
+                // A ring in the color of the ground sets the badge off from the shield.
+                val ground = if (open) colors.lifted else colors.surface
+                AdblockBadge(
+                    badge,
+                    open,
+                    Modifier.align(Alignment.BottomEnd).offset(x = 0.5.dp, y = 0.5.dp)
+                        .background(ground, RoundedCornerShape(5.dp)).padding(1.5.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdblockMenu(adblock: Adblock, onChange: (Boolean, Boolean) -> Unit) {
+    val colors = KodosiTheme.colors
+    Column(
+        Modifier.width(264.dp).padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        AdblockTitle(adblock)
+        AdblockSwitch(adblock, onChange)
+        if (adblock.host != null) {
+            Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.hairline.copy(alpha = 0.6f)))
+            SpacedRow(8.dp, Modifier.fillMaxWidth()) {
+                if (adblock.on) {
+                    Text(
+                        stringResource(R.string.adblock_turn_off),
+                        Modifier.clickable(role = Role.Button) { onChange(false, false) }.padding(vertical = 4.dp),
+                        style = KodosiType.caption.copy(fontWeight = FontWeight.Medium),
+                        color = colors.inkMuted
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                Text(stringResource(R.string.adblock_reloads), style = KodosiType.caption, color = colors.inkFaint)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdblockTitle(adblock: Adblock) {
+    val colors = KodosiTheme.colors
+    val (fill, ink) = when {
+        !adblock.on -> colors.well to colors.inkFaint
+        adblock.paused -> (if (colors.paper) colors.well else colors.caution.copy(alpha = 0.18f)) to colors.caution
+        else -> colors.readySoft to colors.ready
+    }
+    SpacedRow(10.dp) {
+        Box(
+            Modifier.size(32.dp).clip(RoundedCornerShape(Radius.sm)).background(fill),
             contentAlignment = Alignment.Center
         ) {
-            val shape = RoundedCornerShape(9.dp)
-            Box(
-                Modifier.size(faceWidth, 32.dp).sinking(touch.pressed, to = 0.9f)
-                    .then(if (open) Modifier.raised(colors, shape, fill = colors.lifted) else Modifier)
-            ) {
-                AppIcon(
-                    if (blocking) AppSymbol.SHIELD else AppSymbol.SHIELD_OFF,
-                    Modifier.align(Alignment.Center).offset(x = if (badge != null) (-3).dp else 0.dp).size(18.dp),
-                    tint = iconTint,
-                    solid = open
-                )
-                if (badge != null) {
-                    // A ring in the color of the ground sets the badge off from the shield.
-                    val ground = if (open) colors.lifted else colors.surface
-                    AdblockBadge(
-                        badge,
-                        open,
-                        Modifier.align(Alignment.BottomEnd).offset(x = 0.5.dp, y = 0.5.dp)
-                            .background(ground, RoundedCornerShape(5.dp)).padding(1.5.dp)
-                    )
-                }
-            }
+            AppIcon(adblock.symbol, Modifier.size(16.dp), tint = ink, solid = adblock.on)
         }
-        KodosiMenu(open, { open = false }) {
-            val siteMode = adblockEnabled && host != null
-            val title = if (adblockEnabled && host != null) host else label
-            val tileFill = when {
-                !adblockEnabled -> colors.well
-                adblockPaused -> if (colors.paper) colors.well else colors.caution.copy(alpha = 0.18f)
-                else -> colors.readySoft
-            }
-            val tileInk = when {
-                !adblockEnabled -> colors.inkFaint
-                adblockPaused -> colors.caution
-                else -> colors.ready
-            }
-            val toggleLabel = stringResource(
-                if (siteMode) R.string.adblock_site else R.string.adblock_all
+        Column(Modifier.weight(1f)) {
+            OneLine(
+                adblock.host?.takeIf { adblock.on } ?: stringResource(R.string.adblock),
+                KodosiType.footnote.copy(fontWeight = FontWeight.SemiBold),
+                colors.ink
             )
-            Column(
-                Modifier.width(264.dp).padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                SpacedRow(10.dp) {
-                    Box(
-                        Modifier.size(32.dp).clip(RoundedCornerShape(Radius.sm)).background(tileFill),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        AppIcon(
-                            if (blocking) AppSymbol.SHIELD else AppSymbol.SHIELD_OFF,
-                            Modifier.size(16.dp),
-                            tint = tileInk,
-                            solid = adblockEnabled
-                        )
-                    }
-                    Column(Modifier.weight(1f)) {
-                        OneLine(title, KodosiType.footnote.copy(fontWeight = FontWeight.SemiBold), colors.ink)
-                        Text(
-                            status,
-                            style = KodosiType.caption,
-                            color = if (adblockPaused) colors.caution else colors.inkMuted,
-                            maxLines = 1
-                        )
-                    }
-                }
-                SpacedRow(
-                    8.dp,
-                    Modifier.fillMaxWidth()
-                        .raised(colors, RoundedCornerShape(Radius.md), fill = colors.raised)
-                        .padding(horizontal = 12.dp, vertical = 10.dp)
-                ) {
-                    OneLine(
-                        toggleLabel,
-                        KodosiType.footnote.copy(fontWeight = FontWeight.Medium),
-                        colors.ink,
-                        Modifier.weight(1f)
-                    )
-                    KodosiSwitch(
-                        checked = if (siteMode) !adblockPaused else adblockEnabled,
-                        onCheckedChange = { onChange(it, siteMode) },
-                        label = toggleLabel
-                    )
-                }
-                if (host != null) {
-                    Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.hairline.copy(alpha = 0.6f)))
-                    SpacedRow(8.dp, Modifier.fillMaxWidth()) {
-                        if (adblockEnabled) {
-                            Text(
-                                stringResource(R.string.adblock_turn_off),
-                                Modifier.clickable(role = Role.Button) { onChange(false, false) }
-                                    .padding(vertical = 4.dp),
-                                style = KodosiType.caption.copy(fontWeight = FontWeight.Medium),
-                                color = colors.inkMuted
-                            )
-                        }
-                        Spacer(Modifier.weight(1f))
-                        Text(
-                            stringResource(R.string.adblock_reloads),
-                            style = KodosiType.caption,
-                            color = colors.inkFaint
-                        )
-                    }
-                }
-            }
+            Text(
+                adblock.status(),
+                style = KodosiType.caption,
+                color = if (adblock.paused) colors.caution else colors.inkMuted,
+                maxLines = 1
+            )
         }
+    }
+}
+
+/** Stops the ad blocker for the site in view, or for all of them when there is none. */
+@Composable
+private fun AdblockSwitch(adblock: Adblock, onChange: (Boolean, Boolean) -> Unit) {
+    val colors = KodosiTheme.colors
+    val forSite = adblock.on && adblock.host != null
+    val label = stringResource(if (forSite) R.string.adblock_site else R.string.adblock_all)
+    SpacedRow(
+        8.dp,
+        Modifier.fillMaxWidth()
+            .raised(colors, RoundedCornerShape(Radius.md), fill = colors.raised)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    ) {
+        OneLine(label, KodosiType.footnote.copy(fontWeight = FontWeight.Medium), colors.ink, Modifier.weight(1f))
+        KodosiSwitch(
+            checked = if (forSite) !adblock.paused else adblock.on,
+            onCheckedChange = { onChange(it, forSite) },
+            label = label
+        )
     }
 }
 

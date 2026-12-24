@@ -12,8 +12,6 @@ import java.nio.ByteBuffer
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.nanoseconds
-import kotlin.time.TimeMark
-import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -25,31 +23,25 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 
-data class FrameRegion(val x: Float, val y: Float, val width: Float, val height: Float)
-
 abstract class VideoFeed(
     protected val pipes: VideoPipes,
     internal val session: String,
     internal val part: String,
     scope: CoroutineScope,
     private val decoders: List<JsonObject>,
-    private val textureBacked: Boolean = false
+    textureBacked: Boolean = false
 ) : AutoCloseable {
-    val picture: StateFlow<Boolean>
-        field = MutableStateFlow(false)
-
-    val live: StateFlow<Boolean>
-        field = MutableStateFlow(false)
-    val pictureSize: StateFlow<IntSize?>
-        field = MutableStateFlow<IntSize?>(null)
-
-    val region: StateFlow<FrameRegion?>
-        field = MutableStateFlow<FrameRegion?>(null)
+    private val shown = VideoPicture(pipes, textureBacked, ::pace, ::restart, ::tellShows)
+    val picture: StateFlow<Boolean> get() = shown.visible
+    val live: StateFlow<Boolean> get() = shown.live
+    val pictureSize: StateFlow<IntSize?> get() = shown.size
+    val region: StateFlow<FrameRegion?> get() = shown.region
+    val undecodable: StateFlow<Boolean> get() = shown.undecodable
+    internal val detail: VideoDetail? get() = shown.detail
+    internal var redrawDetail by shown::redrawDetail
 
     val failure: StateFlow<String?>
         field = MutableStateFlow<String?>(null)
-    val undecodable: StateFlow<Boolean>
-        field = MutableStateFlow(false)
     val touches: StateFlow<Long>
         field = MutableStateFlow(0L)
 
@@ -63,21 +55,8 @@ abstract class VideoFeed(
     private var closed = false
     private val streaming get() = active && shared && !closed
 
-    @Volatile
-    private var openPipe: String? = null
-
     protected var watching = false
         private set
-
-    @Volatile
-    private var surface: Surface? = null
-
-    @Volatile
-    private var decoder: VideoDecoder? = null
-
-    @Volatile
-    internal var redrawDetail: (() -> Unit)? = null
-    internal val detail get() = decoder?.detail
 
     private var pixels = IntSize.Zero
     private var density = 1f
@@ -85,7 +64,6 @@ abstract class VideoFeed(
     private var sent: JsonObject? = null
     private var settling: Job? = null
     private var holding = false
-    private var staleAt = Long.MIN_VALUE
 
     @Volatile
     private var inputAt = 0L
@@ -102,10 +80,7 @@ abstract class VideoFeed(
     protected fun execute(job: () -> Unit) = pipes.execute(job)
 
     fun surface(surface: Surface, width: Int, height: Int, density: Float) = pipes.execute {
-        this.surface = surface
-        picture.value = false
-        undecodable.value = false
-        resetDecoder()
+        shown.show(surface)
         settle(width, height, density)
         restart()
     }
@@ -118,45 +93,10 @@ abstract class VideoFeed(
 
     fun detachAsync(leaving: Surface, onDetached: () -> Unit = {}) = pipes.execute {
         try {
-            if (surface === leaving) {
-                surface = null
-                resetDecoder()
-                picture.value = false
-                undecodable.value = false
-            }
+            shown.leave(leaving)
         } finally {
             onDetached()
         }
-    }
-
-    private fun resetDecoder() {
-        val previous = decoder
-        decoder = null
-        live.value = false
-        previous?.close()
-        val surface = surface
-        if (openPipe != null && surface != null) {
-            undecodable.value = false
-            decoder = VideoDecoder(
-                surface,
-                sized = { shown -> pictureSize.value = shown },
-                rendered = { shown ->
-                    pipes.execute {
-                        if (decoder === shown) {
-                            picture.value = true
-                            live.value = true
-                        }
-                    }
-                },
-                refused = { refused -> pipes.execute { if (decoder === refused) refuse() } },
-                lost = { failed -> pipes.execute { if (decoder === failed) restart() } },
-                detail = VideoDetail { redrawDetail?.invoke() },
-                heat = { pipes.heat },
-                pace = ::pace,
-                textureBacked = textureBacked
-            )
-        }
-        shows()
     }
 
     private fun pace(): Long = when {
@@ -165,74 +105,14 @@ abstract class VideoFeed(
         else -> WATCHING_PACE_NANOS
     }
 
-    protected inner class RemotePointers<T>(initial: T) {
-        val shown: StateFlow<T>
-            field = MutableStateFlow(initial)
+    protected fun <T> pointers(initial: T) =
+        RemotePointers(initial, work, { pipes.paced }, WORKING_PACE_NANOS.nanoseconds)
 
-        @Volatile
-        var latest = initial
-            private set
+    protected fun stale() = shown.stale()
 
-        private var presented: TimeMark? = null
-        private var pending: Job? = null
+    internal fun presented(timestamp: Long) = shown.presented(timestamp)
 
-        fun move(value: T) {
-            latest = value
-            if (pipes.paced) {
-                if (pending != null) return
-                val wait = presented?.let { WORKING_PACE_NANOS.nanoseconds - it.elapsedNow() }
-                if (wait != null && wait.isPositive()) {
-                    pending = work.launch {
-                        delay(wait)
-                        pending = null
-                        publish()
-                    }
-                    return
-                }
-            }
-            publish()
-        }
-
-        fun replace(value: T) {
-            pending?.cancel()
-            pending = null
-            presented = null
-            latest = value
-            shown.value = value
-        }
-
-        private fun publish() {
-            if (pipes.paced) presented = TimeSource.Monotonic.markNow()
-            shown.value = latest
-        }
-    }
-
-    private fun refuse() {
-        decoder?.close()
-        decoder = null
-        shows()
-        live.value = false
-        undecodable.value = true
-    }
-
-    protected fun stale(at: Long = System.nanoTime() / 1000) {
-        staleAt = at
-        live.value = false
-    }
-
-    protected fun presented(timestamp: Long) {
-        val current = decoder ?: return
-        current.presented(timestamp) { crop ->
-            region.value = crop
-            execute {
-                if (decoder !== current) return@execute
-                picture.value = true
-                live.value = timestamp / 1000 > staleAt
-            }
-        }
-    }
-
-    internal fun shows(surface: Surface) = this.surface === surface && picture.value
+    internal fun shows(surface: Surface) = shown.isOn(surface)
 
     internal open fun freeStill() = Unit
 
@@ -248,7 +128,7 @@ abstract class VideoFeed(
             "scale" to pipes.scale(density)
         )
         settling?.cancel()
-        if (openPipe != null && !watching) {
+        if (shown.pipe != null && !watching) {
             watch()
             return
         }
@@ -289,12 +169,11 @@ abstract class VideoFeed(
     }
 
     private fun disconnect() {
-        openPipe = null
         watching = false
         holding = false
         settling?.cancel()
         disconnected()
-        resetDecoder()
+        shown.stream(from = null)
     }
 
     protected open fun disconnected() = Unit
@@ -310,7 +189,7 @@ abstract class VideoFeed(
         if (watching) watch()
     }
 
-    protected val liveOrUnstarted: Boolean get() = if (decoder != null) live.value else staleAt == Long.MIN_VALUE
+    protected val liveOrUnstarted: Boolean get() = shown.liveOrUnstarted
 
     protected open val takesInput: Boolean get() = liveOrUnstarted
 
@@ -384,8 +263,7 @@ abstract class VideoFeed(
         when (news) {
             DocumentLink.News.Open -> {
                 failure.value = null
-                openPipe = link.pipe
-                resetDecoder()
+                shown.stream(from = link.pipe)
                 opened()
                 watch()
             }
@@ -418,10 +296,7 @@ abstract class VideoFeed(
 
     protected open fun watched() = Unit
 
-    internal fun detail(pipe: String, update: ByteArray) {
-        val current = decoder ?: return
-        if (openPipe == pipe) current.detail.receive(update)
-    }
+    internal fun detail(pipe: String, patch: VideoPatch) = shown.patch(pipe, patch)
 
     internal fun frame(
         pipe: String,
@@ -429,23 +304,13 @@ abstract class VideoFeed(
         key: Boolean,
         shows: FrameRegion?,
         bytes: ByteBuffer
-    ): Boolean {
-        val decoder = decoder ?: return true
-        if (openPipe != pipe) return true
-        val took = decoder.frame(bytes, key, stream, shows)
-        execute {
-            if (openPipe != pipe || this.decoder !== decoder) return@execute
-            pipes.wake(this)
-            if (took && (!textureBacked || !decoder.showed)) live.value = decoder.showed
-        }
-        return took
-    }
+    ): Boolean = shown.frame(pipe, stream, key, shows, bytes) { pipes.wake(this) }
 
     internal fun message(pipe: String, json: ByteArray) {
         val message = runCatching { RuntimeJson.parseToJsonElement(json.decodeToString()) as? JsonObject }.getOrNull()
             ?: return
         execute {
-            if (openPipe != pipe) return@execute
+            if (shown.pipe != pipe) return@execute
             message.string("copied")?.let(copies::tryEmit)
             take(message)
         }
@@ -454,19 +319,17 @@ abstract class VideoFeed(
     internal fun stale(pipe: String, stale: Boolean) {
         val at = System.nanoTime() / 1000
         execute {
-            if (openPipe != pipe) return@execute
-            if (stale) {
-                stale(at)
-            } else {
-                staleAt = Long.MIN_VALUE
-                if (decoder?.showed == true && picture.value) live.value = true
-                if (pipes.paced) decoder?.newest()
-            }
+            if (shown.pipe != pipe) return@execute
+            if (stale) shown.stale(at) else shown.fresh()
         }
     }
 
+    private fun tellShows() {
+        pipes.shows(this, active && shown.decodes)
+    }
+
     protected fun restart() {
-        if (decoder != null) link.pipe?.let(pipes::restart)
+        if (shown.decodes) link.pipe?.let(pipes::restart)
     }
 
     protected fun post(value: JsonObject, motion: Boolean = false) {
@@ -477,13 +340,11 @@ abstract class VideoFeed(
         closed = true
         active = false
         disconnect()
+        shown.show(on = null)
         pipes.unfollow(this)
         joining?.cancel()
         link.close()
-        surface = null
     }
-
-    private fun shows() = pipes.shows(this, active && decoder != null)
 
     private companion object {
         const val SETTLE_MS = 250L

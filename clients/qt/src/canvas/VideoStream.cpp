@@ -3,8 +3,6 @@
 
 #include <kodosi_runtime.h>
 
-#include <QtEndian>
-
 #include <utility>
 
 using namespace Qt::StringLiterals;
@@ -15,18 +13,6 @@ static_assert(static_cast<int>(VideoCodec::H264) == KODOSI_VIDEO_H264
     && static_cast<int>(VideoCodec::Hevc) == KODOSI_VIDEO_HEVC);
 constexpr int mostWaitingStates = 64;
 constexpr qsizetype mostWaitingStateBytes = 8 * 1024 * 1024;
-
-QSize detailSize(QByteArrayView bytes)
-{
-    return { qFromBigEndian<quint16>(bytes.data() + 6), qFromBigEndian<quint16>(bytes.data() + 8) };
-}
-
-QRect detailRect(QByteArrayView bytes, qsizetype offset)
-{
-    const auto* r = bytes.data() + offset;
-    return { qFromBigEndian<quint16>(r), qFromBigEndian<quint16>(r + 2), qFromBigEndian<quint16>(r + 4),
-        qFromBigEndian<quint16>(r + 6) };
-}
 }
 
 void VideoStream::renew(auto change)
@@ -61,45 +47,23 @@ bool VideoStream::take(const Frame& frame) noexcept
     return true;
 }
 
-void VideoStream::detail(QByteArrayView update) noexcept
+void VideoStream::detail(const Patch& patch) noexcept
 {
-    if (update.size() < 10 || update[0] != 8)
-        return;
-    if (update[1] == 1 || update[1] == 2) {
+    if (patch.kind != Patch::Kind::Exact) {
         std::lock_guard lock(m_showing);
-        m_damage = update.toByteArray();
+        m_damage = patch;
         return;
     }
-    if (update.size() <= 18)
-        return;
-    const QRect area = detailRect(update, 10);
-    const auto size = detailSize(update);
-    if (!QRect(QPoint(), size).contains(area) || qint64(area.width()) * area.height() > 65536)
+    auto pixels = QImage::fromData(patch.png, "PNG");
+    if (pixels.isNull() || pixels.size() != patch.area.size())
         return;
     QRegion clip;
-    qsizetype start = 18;
-    if (update[1] == 3) {
-        if (update.size() <= 20)
-            return;
-        start = 20 + 8 * qFromBigEndian<quint16>(update.data() + 18);
-        if (start == 20 || start >= update.size())
-            return;
-        for (qsizetype at = 20; at < start; at += 8) {
-            const QRect part = detailRect(update, at).translated(area.topLeft());
-            if (!part.isValid() || !area.contains(part))
-                return;
-            clip += part;
-        }
-    } else if (update[1] != 0) {
-        return;
-    }
-    auto pixels = QImage::fromData(update.sliced(start), "PNG");
-    if (pixels.isNull() || pixels.size() != area.size())
-        return;
+    for (const auto& part : patch.places)
+        clip += part.translated(patch.area.topLeft());
     renew([&] {
-        if (!m_pictured || m_size != size || m_shown.patches.size() >= 256)
+        if (!m_pictured || m_size != patch.size || m_shown.overlays.size() >= 256)
             return false;
-        m_shown.patches.append({ area, std::move(pixels), std::move(clip) });
+        m_shown.overlays.append({ patch.area, std::move(pixels), std::move(clip) });
         return true;
     });
 }
@@ -161,7 +125,7 @@ void VideoStream::forget()
     m_behind = false;
     std::lock_guard lock(m_showing);
     m_shown = {};
-    m_damage.clear();
+    m_damage.reset();
     m_size = {};
     m_pictured = false;
 }
@@ -184,15 +148,15 @@ void VideoStream::show(std::shared_ptr<const VideoFrame> frame, std::optional<QR
 {
     renew([&] {
         const auto size = frame->size();
-        if (size != m_size || m_damage.size() < 10 || m_damage[1] != 1 || detailSize(m_damage) != size
-            || m_shown.patches.size() + (m_damage.size() - 10) / 8 > 512) {
+        if (size != m_size || !m_damage || m_damage->kind != Patch::Kind::Clear || m_damage->size != size
+            || m_shown.overlays.size() + m_damage->places.size() > 512) {
             m_shown.reset = true;
-            m_shown.patches.clear();
+            m_shown.overlays.clear();
         } else {
-            for (qsizetype at = 10; at + 8 <= m_damage.size(); at += 8)
-                m_shown.patches.append(Patch { detailRect(m_damage, at), {}, {} });
+            for (const auto& place : m_damage->places)
+                m_shown.overlays.append(Overlay { place, {}, {} });
         }
-        m_damage.clear();
+        m_damage.reset();
         m_size = size;
         m_shown.frame = std::move(frame);
         m_shown.region = region;

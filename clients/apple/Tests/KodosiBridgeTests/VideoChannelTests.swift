@@ -19,7 +19,7 @@ struct ScreenDisplay: VideoDisplay {
         accepted()
     }
 
-    func detail(_: Data) {}
+    func detail(_: VideoPatch) {}
 
     func stop() {}
 }
@@ -67,7 +67,7 @@ struct VideoChannelTests {
                 return true
             }
 
-            func detail(_: Data) {}
+            func detail(_: VideoPatch) {}
 
             func stop() {}
         }

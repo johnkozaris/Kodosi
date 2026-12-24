@@ -497,7 +497,7 @@ fn rendered() -> Result<String> {
     types.remove("Reply");
     let value = json!({
         "protocolVersion":protocol::VERSION,
-        "ffiAbiVersion":21,
+        "ffiAbiVersion":22,
         "types":types,
         "everyCommand":envelope(&command, &commands, &names),
         "commands":shown(&commands, &names),

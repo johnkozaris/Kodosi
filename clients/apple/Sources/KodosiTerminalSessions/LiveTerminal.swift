@@ -302,7 +302,7 @@ public extension LiveTerminal {
     private func sendFocus(_ command: String, request: String, returning: Bool = false) -> Bool {
         let subscription = connection.subscription
         return CommandSink.didAcceptSynchronously(commands.send(command, [
-            "sessionId": .string(session), "clientId": .string(subscription.id), "subscriptionGeneration": .uint(subscription.generation),
+            "sessionId": .string(session), "subscriptionId": .string(subscription.id), "subscriptionGeneration": .uint(subscription.generation),
             "requestId": .string(request), "expectedRuntimeIncarnationId": .string(incarnation), "returning": returning ? true : nil,
         ]))
     }

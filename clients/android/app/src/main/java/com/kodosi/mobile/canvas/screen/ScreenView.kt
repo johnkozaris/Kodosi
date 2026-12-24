@@ -48,6 +48,7 @@ import com.kodosi.mobile.R
 import com.kodosi.mobile.canvas.video.CopiesToClipboard
 import com.kodosi.mobile.canvas.video.FrameRegion
 import com.kodosi.mobile.canvas.video.KeyboardButton
+import com.kodosi.mobile.canvas.video.Placement
 import com.kodosi.mobile.canvas.video.VideoCover
 import com.kodosi.mobile.canvas.video.VideoShows
 import com.kodosi.mobile.ui.ActionIcon
@@ -75,17 +76,8 @@ fun ScreenView(
     val feed = remember(session, run) {
         if (run == null) model.video.screen(session) else model.video.window(session, run)
     }
-    val picture by feed.picture.collectAsStateWithLifecycle()
-    val live by feed.live.collectAsStateWithLifecycle()
-    val pictureSize by feed.pictureSize.collectAsStateWithLifecycle()
-    val region by feed.region.collectAsStateWithLifecycle()
-    val failure by feed.failure.collectAsStateWithLifecycle()
-    val undecodable by feed.undecodable.collectAsStateWithLifecycle()
     val access by feed.access.collectAsStateWithLifecycle()
-    val away by feed.away.collectAsStateWithLifecycle()
-    val control by feed.control.collectAsStateWithLifecycle()
-    val zoom by feed.zoom.collectAsStateWithLifecycle()
-    val placing by feed.placing.collectAsStateWithLifecycle()
+    val generation by feed.generation.collectAsStateWithLifecycle()
     var view by remember(feed) { mutableStateOf<ScreenSurface?>(null) }
     var trackpad by remember(feed) { mutableStateOf(false) }
     var area by remember { mutableStateOf(IntSize.Zero) }
@@ -97,22 +89,72 @@ fun ScreenView(
         feed.show(true)
         onPauseOrDispose { feed.show(false) }
     }
-    if (desktop == null) CopiesToClipboard(feed)
-    val generation by feed.generation.collectAsStateWithLifecycle()
-    val marker by feed.windowMark.collectAsStateWithLifecycle()
-    val following by feed.followsAgent.collectAsStateWithLifecycle()
-    val density = LocalDensity.current.density
+    if (desktop == null) CopiesToClipboard(feed) else FollowsWindow(feed, desktop, area)
     val writer = desktop?.inputGeneration
-    if (desktop != null) {
-        LaunchedEffect(feed, marker, following, placing, area, density) {
-            val mark = marker ?: return@LaunchedEffect
-            feed.followMark(mark, area.width.toFloat(), area.height.toFloat(), density)
+    val shows = screenShows(feed, computer, shared, offline)
+    val controls =
+        access?.input != false && (desktop == null || (writer != null && (generation == null || writer == generation)))
+    val placement = rememberPlacement(feed, area)
+    Column(Modifier.fillMaxSize()) {
+        ScreenBar(feed, desktop, controls, trackpad, { trackpad = it }) {
+            KeyboardButton(view, enabled = shows == VideoShows.Live && controls)
         }
-        DisposableEffect(feed, writer) {
-            feed.authorization = writer
-            onDispose { feed.authorization = null }
+        if (desktop == null && !controls && shows.pictured) {
+            Text(
+                stringResource(R.string.screen_uncontrolled, computer),
+                Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
+                style = KodosiType.footnote,
+                fontWeight = FontWeight.Medium,
+                color = KodosiTheme.colors.caution
+            )
+        }
+        Box(Modifier.weight(1f).fillMaxWidth().background(DarkColors.terminal).onSizeChanged { area = it }) {
+            ScreenPicture(feed, placement, resting = shows == VideoShows.Resting, {
+                it.pasteTooLarge = { model.notify(model.words.inputTooLarge) }
+                view = it
+            }) {
+                it.interactive = shows == VideoShows.Live && (desktop == null || controls)
+                it.typing = it.interactive
+                it.trackpad = trackpad && controls
+            }
+            if (desktop != null && !controls) LooksOnly(feed)
+            if (placement != null) {
+                ScreenPointers(model, session, feed, desktop, controls, controls && trackpad, placement, area, shows)
+            }
+            KodosiTheme(dark = true) {
+                VideoCover(shows, feed::retry)
+            }
         }
     }
+}
+
+/** Keeps the window of an agent in view while the person follows it, and says who may write to it. */
+@Composable
+private fun FollowsWindow(feed: ScreenFeed, desktop: DesktopState, area: IntSize) {
+    val marker by feed.windowMark.collectAsStateWithLifecycle()
+    val following by feed.followsAgent.collectAsStateWithLifecycle()
+    val placing by feed.placing.collectAsStateWithLifecycle()
+    val density = LocalDensity.current.density
+    LaunchedEffect(feed, marker, following, placing, area, density) {
+        val mark = marker ?: return@LaunchedEffect
+        feed.followMark(mark, area.width.toFloat(), area.height.toFloat(), density)
+    }
+    val writer = desktop.inputGeneration
+    DisposableEffect(feed, writer) {
+        feed.authorization = writer
+        onDispose { feed.authorization = null }
+    }
+}
+
+/** The live picture, an older one, or what stands in its place. */
+@Composable
+private fun screenShows(feed: ScreenFeed, computer: String, shared: Boolean, offline: Boolean): VideoShows {
+    val picture by feed.picture.collectAsStateWithLifecycle()
+    val live by feed.live.collectAsStateWithLifecycle()
+    val failure by feed.failure.collectAsStateWithLifecycle()
+    val undecodable by feed.undecodable.collectAsStateWithLifecycle()
+    val access by feed.access.collectAsStateWithLifecycle()
+    val away by feed.away.collectAsStateWithLifecycle()
     val instead = when {
         offline -> VideoShows.Note(AppSymbol.OFFLINE, stringResource(R.string.computer_offline, computer))
 
@@ -135,95 +177,123 @@ fun ScreenView(
 
         else -> null
     }
-    val shows = VideoShows.of(instead, live = live && picture, kept = picture)
-    val controls =
-        access?.input != false && (desktop == null || (writer != null && (generation == null || writer == generation)))
-    val placement = remember(feed, zoom, placing, area, region, control) {
+    return VideoShows.of(instead, live = live && picture, kept = picture)
+}
+
+@Composable
+private fun rememberPlacement(feed: ScreenFeed, area: IntSize): Placement? {
+    val zoom by feed.zoom.collectAsStateWithLifecycle()
+    val placing by feed.placing.collectAsStateWithLifecycle()
+    val region by feed.region.collectAsStateWithLifecycle()
+    val control by feed.control.collectAsStateWithLifecycle()
+    return remember(feed, zoom, placing, area, region, control) {
         feed.placement(area.width.toFloat(), area.height.toFloat())
     }
-    Column(Modifier.fillMaxSize()) {
-        SpacedRow(4.dp, Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
-            if (desktop == null) ScreenSources(feed, Modifier.weight(1f, fill = false))
-            if (desktop?.phase == "agent") {
-                Text(
-                    stringResource(R.string.control_follow),
-                    Modifier.clip(CircleShape).well(KodosiTheme.colors, CircleShape)
-                        .toggleable(following, enabled = live, role = Role.Switch) {
-                            if (it) feed.followsAgent.value = true else feed.showWhole()
-                        }.padding(horizontal = 10.dp, vertical = 12.dp),
-                    color = if (following) KodosiTheme.colors.accent else KodosiTheme.colors.inkMuted,
-                    maxLines = 1
-                )
+}
+
+/** Which screen shows, and how the person moves in it. */
+@Composable
+private fun ScreenBar(
+    feed: ScreenFeed,
+    desktop: DesktopState?,
+    controls: Boolean,
+    trackpad: Boolean,
+    useTrackpad: (Boolean) -> Unit,
+    keyboard: @Composable () -> Unit
+) {
+    val live by feed.live.collectAsStateWithLifecycle()
+    val zoom by feed.zoom.collectAsStateWithLifecycle()
+    val following by feed.followsAgent.collectAsStateWithLifecycle()
+    SpacedRow(4.dp, Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
+        if (desktop == null) ScreenSources(feed, Modifier.weight(1f, fill = false))
+        if (desktop?.phase == "agent") {
+            ScreenSwitch(stringResource(R.string.control_follow), following, enabled = live) {
+                if (it) feed.followsAgent.value = true else feed.showWhole()
             }
-            if (zoom.scale > 1f) ActionIcon(AppSymbol.SHRINK, R.string.screen_whole, feed::showWhole)
-            Box(Modifier.weight(1f))
-            if (controls) {
-                val hint = stringResource(R.string.screen_trackpad_hint)
-                Text(
-                    stringResource(R.string.screen_trackpad),
-                    Modifier.clip(CircleShape).well(KodosiTheme.colors, CircleShape)
-                        .toggleable(trackpad, role = Role.Switch) { trackpad = it }
-                        .semantics { contentDescription = hint }.padding(horizontal = 10.dp, vertical = 12.dp),
-                    color = if (trackpad) KodosiTheme.colors.accent else KodosiTheme.colors.inkMuted,
-                    maxLines = 1
-                )
-            }
-            KeyboardButton(view, enabled = shows == VideoShows.Live && controls)
         }
-        if (desktop == null && !controls && shows.pictured) {
-            Text(
-                stringResource(R.string.screen_uncontrolled, computer),
-                Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
-                style = KodosiType.footnote,
-                fontWeight = FontWeight.Medium,
-                color = KodosiTheme.colors.caution
-            )
+        if (zoom.scale > 1f) ActionIcon(AppSymbol.SHRINK, R.string.screen_whole, feed::showWhole)
+        Box(Modifier.weight(1f))
+        if (controls) {
+            val hint = stringResource(R.string.screen_trackpad_hint)
+            ScreenSwitch(stringResource(R.string.screen_trackpad), trackpad, hint = hint, toggle = useTrackpad)
         }
-        Box(Modifier.weight(1f).fillMaxWidth().background(DarkColors.terminal).onSizeChanged { area = it }) {
-            key(feed) {
-                AndroidView(
-                    factory = {
-                        ScreenSurface(it, feed).also { created ->
-                            created.pasteTooLarge = { model.notify(model.words.inputTooLarge) }
-                            view = created
-                        }
-                    },
-                    update = {
-                        it.interactive = shows == VideoShows.Live && (desktop == null || controls)
-                        it.typing = it.interactive
-                        it.place(placement, region, pictureSize)
-                        it.rest(shows == VideoShows.Resting)
-                        it.trackpad = trackpad && controls
-                    },
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-            if (desktop != null && !controls) {
-                Box(
-                    Modifier.fillMaxSize().pointerInput(feed) {
-                        detectTransformGestures { center, pan, scale, _ ->
-                            feed.move(center, center + pan, scale, size.width.toFloat(), size.height.toFloat())
-                        }
-                    }
-                )
-            }
-            val directed = desktop?.phase == "live"
-            val point = marker?.takeIf { desktop?.phase == "agent" || directed }
-            if (placement != null && point != null && shows == VideoShows.Live) {
-                model.canvasSession(session)?.let { WindowPointer(it, point, placement, area, directed) }
-            } else if (((desktop == null && controls) || desktop?.phase == "human") && placement != null &&
-                shows.pictured
-            ) {
-                ScreenPointer(feed, placement, area)
-            }
-            if (desktop != null && desktop.phase != "human" && trackpad && controls && placement != null) {
-                ScreenPointer(feed, placement, area, aimOnly = true)
-            }
-            KodosiTheme(dark = true) {
-                VideoCover(shows, feed::retry)
-            }
+        keyboard()
+    }
+}
+
+@Composable
+private fun ScreenSwitch(
+    label: String,
+    on: Boolean,
+    enabled: Boolean = true,
+    hint: String? = null,
+    toggle: (Boolean) -> Unit
+) = Text(
+    label,
+    Modifier.clip(CircleShape).well(KodosiTheme.colors, CircleShape)
+        .toggleable(on, enabled = enabled, role = Role.Switch, onValueChange = toggle)
+        .semantics { if (hint != null) contentDescription = hint }
+        .padding(horizontal = 10.dp, vertical = 12.dp),
+    color = if (on) KodosiTheme.colors.accent else KodosiTheme.colors.inkMuted,
+    maxLines = 1
+)
+
+@Composable
+private fun ScreenPicture(
+    feed: ScreenFeed,
+    placement: Placement?,
+    resting: Boolean,
+    made: (ScreenSurface) -> Unit,
+    update: (ScreenSurface) -> Unit
+) {
+    val region by feed.region.collectAsStateWithLifecycle()
+    val pictureSize by feed.pictureSize.collectAsStateWithLifecycle()
+    key(feed) {
+        AndroidView(
+            factory = { ScreenSurface(it, feed).also(made) },
+            update = {
+                update(it)
+                it.place(placement, region, pictureSize)
+                it.rest(resting)
+            },
+            modifier = Modifier.fillMaxSize()
+        )
+    }
+}
+
+/** Moves and zooms the picture for someone who may not write to the window. */
+@Composable
+private fun LooksOnly(feed: ScreenFeed) = Box(
+    Modifier.fillMaxSize().pointerInput(feed) {
+        detectTransformGestures { center, pan, scale, _ ->
+            feed.move(center, center + pan, scale, size.width.toFloat(), size.height.toFloat())
         }
     }
+)
+
+/** Where the pointer of the agent, of the other computer or of this phone's trackpad is. */
+@Composable
+private fun ScreenPointers(
+    model: AppModel,
+    session: String,
+    feed: ScreenFeed,
+    desktop: DesktopState?,
+    controls: Boolean,
+    trackpad: Boolean,
+    placement: Placement,
+    area: IntSize,
+    shows: VideoShows
+) {
+    val marker by feed.windowMark.collectAsStateWithLifecycle()
+    val phase = desktop?.phase
+    val directed = phase == "live"
+    val point = marker?.takeIf { phase == "agent" || directed }
+    if (point != null && shows == VideoShows.Live) {
+        model.canvasSession(session)?.let { WindowPointer(it, point, placement, area, directed) }
+    } else if (((desktop == null && controls) || phase == "human") && shows.pictured) {
+        ScreenPointer(feed, placement, area)
+    }
+    if (desktop != null && phase != "human" && trackpad) ScreenPointer(feed, placement, area, aimOnly = true)
 }
 
 @Composable

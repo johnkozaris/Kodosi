@@ -39,8 +39,8 @@ final class VideoPlayer: VideoDisplay, @unchecked Sendable {
         return true
     }
 
-    func detail(_ update: Data) {
-        if pictures.withLock({ $0.detail.receive(update) }) {
+    func detail(_ patch: VideoPatch) {
+        if pictures.withLock({ $0.detail.receive(patch) }) {
             redraw()
         }
     }

@@ -15,11 +15,35 @@ public struct VideoFrame {
     }
 }
 
+/// What changes in the exact pixels that lie over the video.
+public struct VideoPatch: Sendable {
+    public struct Place: Sendable {
+        public let x: Int
+        public let y: Int
+        public let width: Int
+        public let height: Int
+    }
+
+    public enum Change: Sendable {
+        /// The PNG has the pixels of the area. Only these parts of it show, or all of it if there are none.
+        case exact(Place, parts: [Place], png: Data)
+        /// These places show the video again.
+        case clear([Place])
+        /// So does the whole picture.
+        case reset
+    }
+
+    /// The size of the picture that it belongs to.
+    public let width: Int
+    public let height: Int
+    public let change: Change
+}
+
 /// What a pipe's video goes to. The runtime calls it on its own threads.
 protocol VideoReceiver: AnyObject, Sendable {
     /// False when the picture could not be shown.
     func frame(_ frame: VideoFrame) -> Bool
-    func detail(_ update: Data)
+    func detail(_ patch: VideoPatch)
     func message(_ json: Data)
     func sound(_ stream: UInt32, _ samples: UnsafeBufferPointer<Int16>)
     func stale(_ stale: Bool)

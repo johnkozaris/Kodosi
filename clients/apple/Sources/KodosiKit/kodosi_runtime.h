@@ -12,7 +12,7 @@
 #endif
 
 
-#define KODOSI_FFI_ABI_VERSION 21
+#define KODOSI_FFI_ABI_VERSION 22
 
 #define KODOSI_MAX_FRAME_BYTES 8388608
 
@@ -105,6 +105,12 @@
 #define KODOSI_VIDEO_KEY 1
 
 #define KODOSI_VIDEO_ANCHOR 2
+
+#define KODOSI_DETAIL_EXACT 0
+
+#define KODOSI_DETAIL_CLEAR 1
+
+#define KODOSI_DETAIL_RESET 2
 
 #define KODOSI_PICTURE_QUALITY 80
 
@@ -220,6 +226,26 @@ typedef void (*kodosi_video_stale_cb_t)(const char*, bool, void*);
 
 typedef void (*kodosi_video_sound_cb_t)(const char*, uint32_t, const int16_t*, uintptr_t, void*);
 
+typedef struct kodosi_video_place_t {
+  uint16_t x;
+  uint16_t y;
+  uint16_t width;
+  uint16_t height;
+} kodosi_video_place_t;
+
+typedef struct kodosi_video_detail_t {
+  uint8_t kind;
+  uint16_t width;
+  uint16_t height;
+  struct kodosi_video_place_t area;
+  const struct kodosi_video_place_t *places;
+  uintptr_t place_count;
+  const uint8_t *png;
+  uintptr_t length;
+} kodosi_video_detail_t;
+
+typedef void (*kodosi_video_detail_cb_t)(const char*, const struct kodosi_video_detail_t*, void*);
+
 typedef struct kodosi_callbacks_t {
   kodosi_event_cb_t on_event;
   kodosi_terminal_data_cb_t on_terminal_data;
@@ -230,7 +256,7 @@ typedef struct kodosi_callbacks_t {
   kodosi_video_message_cb_t on_video_message;
   kodosi_video_stale_cb_t on_video_stale;
   kodosi_video_sound_cb_t on_video_sound;
-  kodosi_video_message_cb_t on_video_detail;
+  kodosi_video_detail_cb_t on_video_detail;
 } kodosi_callbacks_t;
 
 #if defined(KODOSI_PHONE)

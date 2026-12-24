@@ -23,7 +23,7 @@ class VideoStream final : public QObject, public VideoSink {
 
 public:
     /// What lies over the picture at a place, or nothing any more.
-    struct Patch {
+    struct Overlay {
         QRect rect;
         QImage pixels;
         QRegion clip;
@@ -34,15 +34,15 @@ public:
         std::optional<QRectF> region;
         std::optional<bool> stale;
         bool reset = false;
-        QList<Patch> patches;
+        QList<Overlay> overlays;
 
-        [[nodiscard]] bool empty() const { return !frame && !stale && patches.isEmpty(); }
+        [[nodiscard]] bool empty() const { return !frame && !stale && overlays.isEmpty(); }
     };
 
     const bool software = QQuickWindow::sceneGraphBackend() == QLatin1StringView("software");
 
     bool take(const Frame& frame) noexcept override;
-    void detail(QByteArrayView update) noexcept override;
+    void detail(const Patch& patch) noexcept override;
     void hand(QByteArrayView message) noexcept override;
     void stale(bool stale) noexcept override;
     void sound(std::uint32_t stream, std::span<const std::int16_t> samples) noexcept override;
@@ -72,7 +72,8 @@ private:
     std::unique_ptr<VideoDecoder> m_decoder;
     std::mutex m_showing;
     Shown m_shown;
-    QByteArray m_damage;
+    /// What belongs to the picture that is being decoded.
+    std::optional<Patch> m_damage;
     QSize m_size;
     bool m_pictured = false;
     std::atomic<bool> m_behind { false };

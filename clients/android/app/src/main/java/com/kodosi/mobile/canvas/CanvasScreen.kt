@@ -90,7 +90,6 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
     var opening by rememberSaveable(sessionId) { mutableStateOf(true) }
     var menu by remember(sessionId, session?.incarnationId) { mutableStateOf<CanvasMenu?>(null) }
     val menuItem = menu?.item ?: item
-    val links = LocalLinkOpener.current
 
     val choose: (CanvasItem) -> Unit = { model.canvas.pick(sessionId, it.key) }
     val actions: (CanvasItem) -> Unit = { menu = CanvasMenu(it) }
@@ -100,19 +99,7 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
     fun askAbout(key: String?, words: suspend () -> String?) {
         val current = session ?: return
         model.act {
-            val address = canvas?.browser?.tabs?.firstOrNull { it.active }?.url.orEmpty()
-            val question = NativeRuntime.canvasQuestion(
-                (key ?: "browser").encodeToByteArray(),
-                address.encodeToByteArray(),
-                words().orEmpty().encodeToByteArray()
-            )?.decodeToString() ?: throw RuntimeFailure(model.words.didNotWork)
-            if (current.dosi) {
-                model.dosi.ask(question)
-            } else if (current.shownFace == SessionFace.CHAT && current.face != null) {
-                model.chats.chat(current.id).write(question)
-            } else {
-                model.sessions.act("session.input", current, fields("text" to question))
-            }
+            model.askAbout(current, key, words)
             ask()
         }
     }
@@ -130,17 +117,7 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
         opening = false
         if (initialKey == "browser" && canvas?.browser == null && session?.canControl == true) show("browser")
     }
-    SideEffect(part) {
-        if (part == "files") model.video.forget(sessionId)
-    }
-    DisposableEffect(sessionId) {
-        model.canvas.watch(sessionId)
-        onDispose {
-            model.canvas.shut(sessionId)
-            model.video.forget(sessionId)
-        }
-    }
-    LaunchedEffect(drawn.current) { drawn.current?.let { model.canvas.saw(sessionId, it) } }
+    CanvasWatched(model, sessionId, part, drawn.current)
     val parts = canvasParts(session, drawn, part)
     val asks = session?.asks == true && (menuItem != null || (part == "browser" && canvas?.browser != null))
     Column(Modifier.fillMaxSize().background(KodosiTheme.colors.sheet)) {
@@ -179,13 +156,8 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
         }
         Unfolding(files.working) { ProgressCaption(stringResource(R.string.uploading)) }
         Unfolding(drawn.opening) { ProgressCaption(stringResource(R.string.loading)) }
-        val canvasLinks = remember(links, session?.hostName) {
-            LinkOpener { address, computer ->
-                links.open(address, computer ?: session?.hostName)
-            }
-        }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            CompositionLocalProvider(LocalLinkOpener provides canvasLinks) {
+        CanvasLinks(session?.hostName) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
                 when {
                     shelf -> CanvasShelf(canvas.items, model.canvas, sessionId, choose, actions)
 
@@ -197,34 +169,72 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
                         canvas.browser,
                         session.hostLabel,
                         session.hostOffline,
-                        ask = if (session.asks) {
-                            { words -> askAbout(null) { words } }
-                        } else {
-                            null
-                        }
+                        profile = session.hostDeviceId?.takeUnless { canvas.browser.ownSignIns } ?: sessionId,
+                        ask = if (session.asks) ({ words -> askAbout(null) { words } }) else null
                     )
 
-                    part == "screen" && canvas?.screen != null -> ScreenView(
-                        model,
-                        sessionId,
-                        session.hostLabel,
-                        canvas.screen.shared,
-                        session.hostOffline
-                    )
+                    part == "screen" && canvas?.screen != null ->
+                        ScreenView(model, sessionId, session.hostLabel, canvas.screen.shared, session.hostOffline)
 
-                    drawn.opening -> Unit
-
-                    else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        EmptyState(
-                            stringResource(if (drawn.emptyFiles) R.string.files_empty else R.string.canvas_empty),
-                            symbol = if (drawn.emptyFiles) AppSymbol.STACK else AppSymbol.CANVAS
-                        ) {
-                            files.add?.let { KodosiButton(stringResource(R.string.add_file), it) }
-                        }
-                    }
+                    !drawn.opening -> EmptyCanvas(files.add, ofFiles = drawn.emptyFiles)
                 }
             }
         }
+    }
+}
+
+/** The canvas counts as looked at while it shows, and so does what is on it. */
+@Composable
+private fun CanvasWatched(model: AppModel, session: String, part: String?, current: String?) {
+    SideEffect(part) {
+        if (part == "files") model.video.forget(session)
+    }
+    DisposableEffect(session) {
+        model.canvas.watch(session)
+        onDispose {
+            model.canvas.shut(session)
+            model.video.forget(session)
+        }
+    }
+    LaunchedEffect(current) { current?.let { model.canvas.saw(session, it) } }
+}
+
+/** A link on the canvas belongs to the computer of its session. */
+@Composable
+private fun CanvasLinks(computer: String?, content: @Composable () -> Unit) {
+    val links = LocalLinkOpener.current
+    val opener = remember(links, computer) {
+        LinkOpener { address, named -> links.open(address, named ?: computer) }
+    }
+    CompositionLocalProvider(LocalLinkOpener provides opener, content = content)
+}
+
+@Composable
+private fun EmptyCanvas(add: (() -> Unit)?, ofFiles: Boolean) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        EmptyState(
+            stringResource(if (ofFiles) R.string.files_empty else R.string.canvas_empty),
+            symbol = if (ofFiles) AppSymbol.STACK else AppSymbol.CANVAS
+        ) {
+            add?.let { KodosiButton(stringResource(R.string.add_file), it) }
+        }
+    }
+}
+
+/** Puts a question about something on the canvas where a person writes to the session: Dosi, its chat or its terminal. */
+private suspend fun AppModel.askAbout(session: RuntimeSession, key: String?, selected: suspend () -> String?) {
+    val address = session.canvas?.browser?.tabs?.firstOrNull { it.active }?.url.orEmpty()
+    val question = NativeRuntime.canvasQuestion(
+        (key ?: "browser").encodeToByteArray(),
+        address.encodeToByteArray(),
+        selected().orEmpty().encodeToByteArray()
+    )?.decodeToString() ?: throw RuntimeFailure(words.didNotWork)
+    if (session.dosi) {
+        dosi.ask(question)
+    } else if (session.shownFace == SessionFace.CHAT && session.face != null) {
+        chats.chat(session.id).write(question)
+    } else {
+        sessions.act("session.input", session, fields("text" to question))
     }
 }
 

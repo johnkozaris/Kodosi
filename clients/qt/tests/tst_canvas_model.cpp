@@ -87,7 +87,7 @@ struct Fixture {
 class Decoder final : public kodosi::VideoSink {
 public:
     bool take(const Frame&) noexcept override { return true; }
-    void detail(QByteArrayView) noexcept override { }
+    void detail(const Patch&) noexcept override { }
     void hand(QByteArrayView) noexcept override { }
     void stale(bool) noexcept override { }
     void sound(std::uint32_t, std::span<const std::int16_t>) noexcept override { }
