@@ -40,6 +40,7 @@ bytes = "1.12.2"
 futures-util = "0.3.34"
 jni = { version = "0.22.5", default-features = false }
 kodosi-os = { path = "crates/kodosi-os" }
+libdeflater = "1.27.1"
 nix = "0.32.0"
 reqwest = { version = "0.13.5", default-features = false, features = ["form", "json", "rustls"] }
 rustix = "1.1.6"
@@ -79,7 +80,7 @@ desktop = { path = "../libs/desktop", features = ["schema"] }
 ghostty-vt = { path = "crates/ghostty-vt" }
 kodosi-os = { workspace = true }
 kodosi-pty = { path = "crates/kodosi-pty", optional = true }
-libdeflater = { version = "1.27.1", optional = true }
+libdeflater = { workspace = true, optional = true }
 documents = { path = "../libs/documents/crates/documents", optional = true }
 documents-cli = { path = "../libs/documents/crates/cli", optional = true }
 if-addrs = "0.16.0"
@@ -137,7 +138,7 @@ serde_json = { workspace = true }
 [dev-dependencies]
 document = { path = "../libs/documents/crates/document" }
 kodosi-os = { workspace = true, features = ["test-programs"] }
-libdeflater = { version = "1.27.1" }
+libdeflater = { workspace = true }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
