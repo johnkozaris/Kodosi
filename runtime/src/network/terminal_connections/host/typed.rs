@@ -3,8 +3,6 @@
 use super::*;
 
 const UNCONFIRMED_INPUT: u64 = 256 * 1024;
-/// How long the last words of a connection may take to go in, once it is gone.
-const SETTLING: Duration = Duration::from_secs(5);
 const MOST_LINES: usize = 64;
 
 /// How far the session has each line of typing. A viewer that comes back goes on from there.
@@ -12,62 +10,51 @@ const MOST_LINES: usize = 64;
 pub(in super::super) struct Lines(std::sync::Mutex<HashMap<(String, Uuid), Line>>);
 
 struct Line {
-    /// How far the session has it, while no connection carries it.
-    has: watch::Sender<Option<u64>>,
+    has: watch::Sender<Free>,
     /// Ends the connection that carries it.
     carrier: CancellationToken,
-    since: Instant,
 }
 
+/// How far the session has a line and since when, while no connection carries it.
+type Free = Option<(u64, Instant)>;
+
 impl Lines {
-    /// Gives the line of a device to a new connection, as soon as the one before is done with it.
+    /// Gives the line of a device to a new connection, as soon as the one before is done with it:
+    /// its last words went in or never will. A program can take its time to read them. Who goes on
+    /// before that types them twice.
     async fn take(self: Arc<Self>, device: String, line: Uuid) -> Carried {
-        let key = (device, line);
         let replaced = CancellationToken::new();
-        let has = self.hand_over(key.clone(), replaced.clone());
+        let has = self.hand_over((device, line), replaced.clone());
         let mut free = has.subscribe();
-        let offset = tokio::time::timeout(SETTLING, async {
-            loop {
-                let mut offset = None;
-                has.send_if_modified(|has| {
-                    offset = has.take();
-                    offset.is_some()
-                });
-                match offset {
-                    Some(offset) => return offset,
-                    None => drop(free.changed().await),
-                }
+        loop {
+            let mut taken = None;
+            has.send_if_modified(|has| {
+                taken = has.take();
+                taken.is_some()
+            });
+            match taken {
+                Some((offset, _)) => return Carried::new(has, offset, replaced),
+                None => drop(free.changed().await),
             }
-        });
-        if let Ok(offset) = offset.await {
-            return Carried::new(has, offset, replaced);
         }
-        // Nobody can say what became of the last words, so the line starts over.
-        self.lock().remove(&key);
-        let has = self.hand_over(key, replaced.clone());
-        has.send_replace(None);
-        Carried::new(has, 0, replaced)
     }
 
-    fn hand_over(
-        &self,
-        key: (String, Uuid),
-        carrier: CancellationToken,
-    ) -> watch::Sender<Option<u64>> {
+    fn hand_over(&self, key: (String, Uuid), carrier: CancellationToken) -> watch::Sender<Free> {
         let mut lines = self.lock();
         if !lines.contains_key(&key) && lines.len() >= MOST_LINES {
-            let idle = lines.iter().filter(|(_, line)| line.has.borrow().is_some());
-            let oldest = idle.min_by_key(|(_, line)| line.since);
-            if let Some(oldest) = oldest.map(|(key, _)| key.clone()) {
-                lines.remove(&oldest);
+            let free = lines
+                .iter()
+                .filter_map(|(key, line)| Some(((*line.has.borrow())?.1, key)));
+            // A view that lost its connection just now is about to come back.
+            let longest = free.min_by_key(|(since, _)| *since);
+            if let Some(longest) = longest.map(|(_, key)| key.clone()) {
+                lines.remove(&longest);
             }
         }
         let line = lines.entry(key).or_insert_with(|| Line {
-            has: watch::Sender::new(Some(0)),
+            has: watch::Sender::new(Some((0, Instant::now()))),
             carrier: CancellationToken::new(),
-            since: Instant::now(),
         });
-        line.since = Instant::now();
         std::mem::replace(&mut line.carrier, carrier).cancel();
         line.has.clone()
     }
@@ -81,7 +68,7 @@ impl Lines {
 
 /// A line of typing for as long as one connection carries it.
 struct Carried {
-    has: watch::Sender<Option<u64>>,
+    has: watch::Sender<Free>,
     replaced: CancellationToken,
     offset: u64,
     confirmed: u64,
@@ -89,7 +76,7 @@ struct Carried {
 }
 
 impl Carried {
-    fn new(has: watch::Sender<Option<u64>>, offset: u64, replaced: CancellationToken) -> Self {
+    fn new(has: watch::Sender<Free>, offset: u64, replaced: CancellationToken) -> Self {
         Self {
             has,
             replaced,
@@ -111,7 +98,7 @@ impl Drop for Carried {
             while let Some((end, true)) = answers.next().await {
                 confirmed = end;
             }
-            has.send_replace(Some(confirmed));
+            has.send_replace(Some((confirmed, Instant::now())));
         });
     }
 }
@@ -259,10 +246,42 @@ mod tests {
         assert_eq!(offset, 8, "a refused word did not go in");
         assert_eq!(has(&mut connect("tablet")).await, 0);
 
-        let (_stuck, answer) = oneshot::channel();
+        let (slow, answer) = oneshot::channel();
         next.sent(4, answer);
         drop(next);
-        let unsure = has(&mut connect("laptop")).await;
-        assert_eq!(unsure, 0, "nobody knows what became of the last words");
+        let mut last = connect("laptop");
+        let early = tokio::time::timeout(Duration::from_mins(1), has(&mut last)).await;
+        assert!(
+            early.is_err(),
+            "a program that reads slowly still takes them"
+        );
+        slow.send(Ok(Value::Null)).unwrap();
+        assert_eq!(has(&mut last).await, 12);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_line_of_a_view_that_was_just_here_is_not_forgotten_for_a_new_one() {
+        let lines = Arc::new(Lines::default());
+        let visit = async |line| {
+            let mut typed = Typed::new(Arc::clone(&lines), "laptop".to_owned());
+            typed.carries(line).unwrap();
+            let Ok(LineNews::Has(offset)) = typed.next().await else {
+                panic!("the connection has the line");
+            };
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            (offset, typed)
+        };
+        let open_all_day = Uuid::now_v7();
+        let (_, mut typed) = visit(open_all_day).await;
+        let (answer, taken) = oneshot::channel();
+        typed.sent(4, taken);
+        answer.send(Ok(Value::Null)).unwrap();
+        for _ in 1..MOST_LINES {
+            visit(Uuid::now_v7()).await;
+        }
+        drop(typed);
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        visit(Uuid::now_v7()).await;
+        assert_eq!(visit(open_all_day).await.0, 4);
     }
 }

@@ -34,6 +34,8 @@ pub(super) struct Line {
     waiting: VecDeque<(u64, oneshot::Sender<()>)>,
     /// Whether a connection carried it already.
     carried: bool,
+    /// When the connection asked the session how far it has the line.
+    asked: Option<Moment>,
     /// How often it let go of words that waited.
     let_go: u64,
 }
@@ -162,16 +164,20 @@ impl TypingLine {
     /// Where the first connection starts. A later one has to ask the session.
     pub(super) fn starts(&self) -> Option<u64> {
         let mut first = false;
-        self.line
-            .send_modify(|line| first = !std::mem::replace(&mut line.carried, true));
+        self.line.send_modify(|line| {
+            first = !std::mem::replace(&mut line.carried, true);
+            line.asked = Some(Moment::now());
+        });
         first.then_some(0)
     }
 
-    /// A new connection carries the line on. The session has everything before `has`. The first
-    /// word that waits decides for all of them: the end of a command never goes in alone.
+    /// A new connection carries the line on. The session has everything before `has`, and may have
+    /// taken long to say so. The first word that waits decides for all of them by its age when the
+    /// connection asked: the end of a command never goes in alone.
     pub(super) fn go_on(&self, has: u64) -> Carried {
         let mut carried = Carried::On;
         self.line.send_modify(|line| {
+            let asked = line.asked.unwrap_or_else(Moment::now);
             if (line.confirmed..=line.ready).contains(&has) {
                 line.confirm(has);
             } else if line.confirmed == line.ready {
@@ -181,7 +187,7 @@ impl TypingLine {
             }
             let first = line.kept.front();
             if carried == Carried::On
-                && first.is_some_and(|(_, typed)| Moment::now().since(*typed) >= RECONNECT_WAIT)
+                && first.is_some_and(|(_, typed)| asked.since(*typed) >= RECONNECT_WAIT)
             {
                 carried = Carried::Late;
             }
@@ -321,6 +327,15 @@ mod tests {
         let monotonic = tokio::time::Instant::now();
         line.write_at(b"y\r".to_vec(), Moment { monotonic, wall });
         assert_eq!(line.go_on(0), Carried::Late);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn words_do_not_get_too_old_while_the_session_takes_its_time_to_answer() {
+        let line = TypingLine::default();
+        line.types(b"ls\r");
+        line.starts();
+        tokio::time::advance(RECONNECT_WAIT).await;
+        assert_eq!(line.go_on(0), Carried::On);
     }
 
     #[tokio::test(start_paused = true)]
