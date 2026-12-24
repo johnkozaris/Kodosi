@@ -728,11 +728,31 @@ mod tests {
                 object["name"] = json!("picture-0123456789abcdef.png");
             }
             key_conversations(&mut value);
-            let command: protocol::CommandEnvelope = serde_json::from_value(value.clone())
-                .unwrap_or_else(|error| panic!("{value}: {error}"));
-            assert_eq!(value["type"], command.command.operation());
-            assert_eq!(value["requestId"], command.command.request_id());
-            assert!(matches(&schema, &serde_json::to_value(command).unwrap()));
+            for without in left_out(value["type"].as_str().unwrap()) {
+                let mut value = value.clone();
+                for name in *without {
+                    value[name] = Value::Null;
+                }
+                let command: protocol::CommandEnvelope = serde_json::from_value(value.clone())
+                    .unwrap_or_else(|error| panic!("{value}: {error}"));
+                assert_eq!(value["type"], command.command.operation());
+                assert_eq!(value["requestId"], command.command.request_id());
+                assert!(matches(&schema, &serde_json::to_value(command).unwrap()));
+            }
+        }
+    }
+
+    /// What a command has to leave out, once for each way to give it.
+    fn left_out(command: &str) -> &'static [&'static [&'static str]] {
+        match command {
+            // A session starts with a command, an agent, a conversation, or like another one.
+            "session.create" => &[
+                &["agent", "resume", "like"],
+                &["command", "resume", "like"],
+                &["command", "agent", "like", "prompt", "branch"],
+                &["command", "agent", "resume", "prompt"],
+            ],
+            _ => &[&[]],
         }
     }
 }

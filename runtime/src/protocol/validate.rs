@@ -42,32 +42,7 @@ impl Command {
 
     fn check_together(&self) -> Result<()> {
         match self {
-            Self::CreateSession {
-                name,
-                working_dir,
-                resume,
-                branch,
-                command,
-                agent,
-                prompt,
-                ..
-            } => {
-                if !name.is_empty() {
-                    check::name(name, "name")?;
-                }
-                if prompt.is_some() && command.is_none() && agent.is_none() {
-                    return invalid("A prompt needs an agent or a command.");
-                }
-                if let Some(branch) = branch {
-                    crate::worktree::check_branch_text(branch)?;
-                    if working_dir.is_none() {
-                        return invalid("A new branch needs the folder of its repository.");
-                    }
-                }
-                if resume.is_some() && working_dir.is_none() {
-                    return invalid("resume requires workingDir");
-                }
-            }
+            Self::CreateSession { .. } => self.check_start()?,
             Self::Message { text, .. }
                 if text.trim().is_empty() || text.len() > MESSAGE_MAX_BYTES =>
             {
@@ -166,6 +141,68 @@ impl Command {
             _ => {}
         }
         Ok(())
+    }
+}
+
+impl Command {
+    /// A session starts with one thing: a shell, a command, an agent, a conversation, or what
+    /// another session has.
+    fn check_start(&self) -> Result<()> {
+        let Self::CreateSession {
+            name,
+            working_dir,
+            resume,
+            branch,
+            command,
+            agent,
+            prompt,
+            like,
+            ..
+        } = self
+        else {
+            return Ok(());
+        };
+        if !name.is_empty() {
+            check::name(name, "name")?;
+        }
+        if let Some(branch) = branch {
+            crate::worktree::check_branch_text(branch)?;
+        }
+        let starts = command.is_some() || agent.is_some();
+        let refusals = [
+            (
+                prompt.is_some() && !starts,
+                "A prompt needs an agent or a command.",
+            ),
+            (
+                command.is_some() && agent.is_some(),
+                "Start either a command or an agent.",
+            ),
+            (
+                starts && resume.is_some(),
+                "A resumed conversation starts without a command.",
+            ),
+            (
+                like.is_some() && (starts || resume.is_some() || prompt.is_some()),
+                "A session like another starts without a command, an agent, a conversation or a prompt.",
+            ),
+            (
+                branch.is_some() && resume.is_some(),
+                "A conversation resumes in its own folder, not on a new branch.",
+            ),
+            (
+                branch.is_some() && working_dir.is_none(),
+                "A new branch needs the folder of its repository.",
+            ),
+            (
+                resume.is_some() && working_dir.is_none(),
+                "A conversation resumes in its folder. Name it.",
+            ),
+        ];
+        match refusals.into_iter().find(|(refused, _)| *refused) {
+            Some((_, why)) => invalid(why),
+            None => Ok(()),
+        }
     }
 }
 

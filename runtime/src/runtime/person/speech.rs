@@ -164,135 +164,154 @@ impl Runtime {
         asker: &Client,
     ) -> Result<()> {
         match command {
-            Command::SpeechSave {
-                revision,
-                enabled,
-                region,
-                voice,
-                key,
-                remove,
-                ..
-            } => {
-                let (account, _) = self.approved_account().ok_or(Error::Stale)?;
-                if *revision != self.speech.revision {
-                    return Err(Error::Stale);
-                }
-                if self.speech.saving {
-                    return Err(Error::Busy);
-                }
-                self.job_capacity()?;
-                let settings = if *remove {
-                    Settings::default()
-                } else if !enabled {
-                    Settings {
-                        enabled: false,
-                        ..self.speech.settings.clone()
-                    }
-                } else {
-                    if key.is_none() && *region != self.speech.settings.region {
-                        return Err(speech::invalid_key());
-                    }
-                    Settings {
-                        enabled: *enabled,
-                        key: key.clone().or_else(|| self.speech.settings.key.clone()),
-                        region: *region,
-                        voice: voice.trim().to_owned(),
-                    }
-                };
-                settings.validate()?;
-                let client = if settings.enabled {
-                    Some(settings.client(Arc::clone(self.network.websocket_tls()))?)
-                } else {
-                    self.speech_disable();
-                    None
-                };
-                let network = self.network.clone();
-                let (command, revision) = (command.clone(), *revision);
-                self.speech.saving = true;
-                self.speech.refresh |= self.speech.reading;
-                let saving = async move {
-                    if let Some(client) = client {
-                        client.check().await?;
-                    }
-                    network.speech_save(account, revision, &settings).await?;
-                    let next = revision
-                        .checked_add(1)
-                        .ok_or_else(|| Error::Invalid("Invalid speech settings.".into()))?;
-                    Ok((next, settings))
-                };
-                self.spawn_for_person(saving, move |runtime, result| {
-                    runtime.speech_updated(Some(&command), result);
-                });
-            }
-            Command::SpeechOpen {
-                revision,
-                stream,
-                source,
-                ..
-            } => {
-                let client = self.speech_client(*revision)?;
-                if self.speech.streams.len() >= 4 || self.speech.streams.contains_key(stream) {
-                    return Err(Error::Busy);
-                }
-                let meeting = if let Source::Meeting { call, side, .. } = source {
-                    if !self.here.is_meeting_app(asker.id, call) {
-                        return Err(Error::Stale);
-                    }
-                    Some((call.clone(), *side))
-                } else {
-                    None
-                };
-                let (input, audio) = mpsc::channel(128);
-                let (tell, frames) = mpsc::channel(64);
-                let cancel = asker.lifetime.child_token();
-                self.speech.streams.insert(
-                    stream.clone(),
-                    Stream {
-                        client: asker.id,
-                        input,
-                        frames,
-                        _cancel: cancel.clone().drop_guard(),
-                        meeting,
-                    },
-                );
-                let source = source.clone();
-                tokio::spawn(async move {
-                    let output = |frame| tell.try_send(frame).map_err(|_| Error::Busy);
-                    let result = run(client, source, audio, &cancel, output).await;
-                    let problem = result.err().map(|error| error.text());
-                    drop(tell.send(Frame::Closed { problem }).await);
-                });
-                self.result(command);
-            }
+            Command::SpeechSave { .. } => self.speech_save(command),
+            Command::SpeechOpen { .. } => self.speech_open(command, asker),
             Command::SpeechFeed { stream, feed, .. } => {
-                let Some(owner) = self
-                    .speech
-                    .streams
-                    .get(stream)
-                    .filter(|s| s.client == asker.id)
-                else {
-                    return Ok(());
-                };
-                let input = match feed {
-                    Feed::Cancel => {
-                        self.speech_end(stream, Some(Error::Stale));
-                        return Ok(());
-                    }
-                    Feed::Audio { data } => BASE64
-                        .decode(data)
-                        .ok()
-                        .filter(|pcm| !pcm.is_empty() && pcm.len() <= 32_000 && pcm.len() % 2 == 0)
-                        .map(Input::Audio),
-                    Feed::Flush => Some(Input::Flush),
-                    Feed::Finish => Some(Input::Finish),
-                };
-                if !input.is_some_and(|input| owner.input.try_send(input).is_ok()) {
-                    self.speech_end(stream, Some(Error::Busy));
-                }
+                self.speech_feed(stream, feed, asker);
+                Ok(())
             }
-            _ => return Err(Error::Stale),
+            _ => Err(Error::Stale),
         }
+    }
+
+    /// Asks the service whether the new settings work, before the server keeps them.
+    fn speech_save(&mut self, command: &Command) -> Result<()> {
+        let Command::SpeechSave {
+            revision,
+            enabled,
+            region,
+            voice,
+            key,
+            remove,
+            ..
+        } = command
+        else {
+            return Err(Error::Stale);
+        };
+        let (account, _) = self.approved_account().ok_or(Error::Stale)?;
+        if *revision != self.speech.revision {
+            return Err(Error::Stale);
+        }
+        if self.speech.saving {
+            return Err(Error::Busy);
+        }
+        self.job_capacity()?;
+        let settings = if *remove {
+            Settings::default()
+        } else if !enabled {
+            Settings {
+                enabled: false,
+                ..self.speech.settings.clone()
+            }
+        } else {
+            if key.is_none() && *region != self.speech.settings.region {
+                return Err(speech::invalid_key());
+            }
+            Settings {
+                enabled: *enabled,
+                key: key.clone().or_else(|| self.speech.settings.key.clone()),
+                region: *region,
+                voice: voice.trim().to_owned(),
+            }
+        };
+        settings.validate()?;
+        let client = if settings.enabled {
+            Some(settings.client(Arc::clone(self.network.websocket_tls()))?)
+        } else {
+            self.speech_disable();
+            None
+        };
+        let network = self.network.clone();
+        let (command, revision) = (command.clone(), *revision);
+        self.speech.saving = true;
+        self.speech.refresh |= self.speech.reading;
+        let saving = async move {
+            if let Some(client) = client {
+                client.check().await?;
+            }
+            network.speech_save(account, revision, &settings).await?;
+            let next = revision
+                .checked_add(1)
+                .ok_or_else(|| Error::Invalid("Invalid speech settings.".into()))?;
+            Ok((next, settings))
+        };
+        self.spawn_for_person(saving, move |runtime, result| {
+            runtime.speech_updated(Some(&command), result);
+        });
         Ok(())
+    }
+
+    fn speech_open(&mut self, command: &Command, asker: &Client) -> Result<()> {
+        let Command::SpeechOpen {
+            revision,
+            stream,
+            source,
+            ..
+        } = command
+        else {
+            return Err(Error::Stale);
+        };
+        let client = self.speech_client(*revision)?;
+        if self.speech.streams.len() >= 4 || self.speech.streams.contains_key(stream) {
+            return Err(Error::Busy);
+        }
+        let meeting = if let Source::Meeting { call, side, .. } = source {
+            if !self.here.is_meeting_app(asker.id, call) {
+                return Err(Error::Stale);
+            }
+            Some((call.clone(), *side))
+        } else {
+            None
+        };
+        let (input, audio) = mpsc::channel(128);
+        let (tell, frames) = mpsc::channel(64);
+        let cancel = asker.lifetime.child_token();
+        self.speech.streams.insert(
+            stream.clone(),
+            Stream {
+                client: asker.id,
+                input,
+                frames,
+                _cancel: cancel.clone().drop_guard(),
+                meeting,
+            },
+        );
+        let source = source.clone();
+        tokio::spawn(async move {
+            let output = |frame| tell.try_send(frame).map_err(|_| Error::Busy);
+            let result = run(client, source, audio, &cancel, output).await;
+            let problem = result.err().map(|error| error.text());
+            drop(tell.send(Frame::Closed { problem }).await);
+        });
+        self.result(command);
+        Ok(())
+    }
+
+    fn speech_feed(&mut self, stream: &str, feed: &Feed, asker: &Client) {
+        let Some(owner) = self
+            .speech
+            .streams
+            .get(stream)
+            .filter(|s| s.client == asker.id)
+        else {
+            return;
+        };
+        let input = match feed {
+            Feed::Cancel => {
+                self.speech_end(stream, Some(Error::Stale));
+                return;
+            }
+            Feed::Audio { data } => BASE64
+                .decode(data)
+                .ok()
+                .filter(|pcm| !pcm.is_empty() && pcm.len() <= 32_000 && pcm.len() % 2 == 0)
+                .map(Input::Audio),
+            Feed::Flush => Some(Input::Flush),
+            Feed::Finish => Some(Input::Finish),
+        };
+        if !input.is_some_and(|input| owner.input.try_send(input).is_ok()) {
+            self.speech_end(stream, Some(Error::Busy));
+        }
     }
 
     pub(in crate::runtime) fn speech_closed(

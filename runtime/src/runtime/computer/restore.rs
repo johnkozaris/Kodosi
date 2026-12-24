@@ -356,7 +356,16 @@ pub(super) fn newest_lines(screen: &[u8], most: usize) -> &[u8] {
         .map_or(&[], |line| &screen[start + line + 2..])
 }
 
-pub(super) fn earlier_screen(file: &Path) -> Vec<u8> {
+/// What a session that comes back shows first, if it kept its last screen.
+pub(super) async fn earlier_screen(file: Option<PathBuf>) -> Vec<u8> {
+    let Some(file) = file else {
+        return Vec::new();
+    };
+    let reading = tokio::task::spawn_blocking(move || read_screen(&file));
+    reading.await.unwrap_or_default()
+}
+
+fn read_screen(file: &Path) -> Vec<u8> {
     let mut screen = Vec::new();
     let read = std::fs::File::open(file).and_then(|file| {
         file.take(SCREEN_MOST_BYTES as u64 + 1)

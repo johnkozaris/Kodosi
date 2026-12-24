@@ -91,6 +91,36 @@ pub(super) struct Program {
 }
 
 impl Local {
+    /// A session whose terminal just opened.
+    pub(super) fn new(
+        terminal: TerminalSession,
+        creation: Command,
+        files: (Uuid, PathBuf),
+    ) -> Self {
+        let repository_dir = terminal.record.borrow().repository_dir.clone();
+        Self {
+            terminal,
+            record: TerminalMetadata {
+                repository_dir,
+                ..TerminalMetadata::default()
+            },
+            prompt: false,
+            name: String::new(),
+            access: Access::default(),
+            joined: None,
+            program: Program::default(),
+            closing: false,
+            restored_from: None,
+            creation,
+            published: false,
+            branch: None,
+            wanted: None,
+            conversation: restore::Conversation::default(),
+            shared: watch::Sender::default(),
+            files,
+        }
+    }
+
     /// Whom `owner` shares the session with, to share it again when they are back.
     pub(super) fn sharing(&self, owner: Option<&str>) -> Option<restore::Sharing> {
         self.wanted.clone().or_else(|| {

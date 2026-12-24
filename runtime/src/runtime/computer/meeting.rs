@@ -75,102 +75,13 @@ impl Runtime {
         client: &Client,
     ) -> Result<()> {
         match command {
-            Command::MeetingControl {
-                request_id,
-                target,
-                action,
-            } => {
-                if !cfg!(target_os = "macos") {
-                    return Err(Error::Invalid("Record meetings in the Mac app.".into()));
-                }
-                if let Some(target) = target {
-                    self.here.meeting_session(target)?;
-                }
-                let app = self
-                    .here
-                    .meeting
-                    .as_ref()
-                    .map(|meeting| meeting.app)
-                    .or_else(|| self.clients.apps().next())
-                    .ok_or_else(|| Error::Invalid("Open Kodosi on this Mac first.".into()))?;
-                self.clients.answered_by(request_id, app)?;
-                let request = EventBody::MeetingRequest {
-                    ticket: request_id.clone(),
-                    target: target.clone(),
-                    action: action.clone(),
-                };
-                self.tell(app, request);
-                return Ok(());
-            }
+            Command::MeetingControl { .. } => return self.ask_recorder(command),
+            Command::MeetingStart { .. } => return self.start_meeting(command, client),
             Command::MeetingReply { ticket, report, .. } => {
                 if self.clients.recorder(ticket) != Some(client.id) {
                     return Err(Error::Stale);
                 }
                 self.meeting_reply(ticket, report);
-            }
-            Command::MeetingStart {
-                target,
-                source,
-                utc_offset_minutes,
-                notes,
-                room,
-                ..
-            } => {
-                if self.here.records() {
-                    return Err(Error::Busy);
-                }
-                let (folder, canvas, session) = if let Some(target) = target {
-                    let local = self.here.meeting_session(target)?;
-                    (
-                        self.here.config.data_root.clone(),
-                        local.terminal.canvas.clone(),
-                        local.name.clone(),
-                    )
-                } else {
-                    let folder = self.dosi.meeting_folder()?;
-                    self.keep_dosi_canvas();
-                    let canvas = self.here.dosi_canvas.canvas().ok_or(Error::NotFound)?;
-                    (folder, canvas.clone(), super::dosi_canvas::NAME.to_owned())
-                };
-                let listening = Listening::start(
-                    &folder,
-                    source,
-                    now(),
-                    *utc_offset_minutes,
-                    *notes,
-                    *room,
-                    client.lifetime.clone(),
-                )?;
-                let meeting = listening.state();
-                let show = Show {
-                    paths: vec![listening.path().to_owned()],
-                    address: None,
-                    browser_as_it_is: false,
-                    screen: None,
-                    folder,
-                    session,
-                    agent: None,
-                };
-                if target.is_none() {
-                    self.dosi.transcript = Some(listening.name().to_owned());
-                }
-                let show_canvas = canvas.clone();
-                let shown = tokio::spawn(async move {
-                    if let Err(error) = show_canvas.show(show).await {
-                        tracing::warn!(%error, "the canvas did not show the meeting transcript");
-                    }
-                });
-                self.here.meeting = Some(Active {
-                    app: client.id,
-                    target: target.clone(),
-                    canvas,
-                    shown,
-                    listening,
-                    incomplete: false,
-                });
-                self.meeting_changed(target.is_none());
-                self.reply(command, Reply::MeetingStarted { meeting });
-                return Ok(());
             }
             Command::MeetingHeard {
                 call,
@@ -183,22 +94,118 @@ impl Runtime {
             }
             Command::MeetingStop {
                 call, incomplete, ..
-            } => {
-                if self
-                    .here
-                    .meeting
-                    .as_ref()
-                    .is_some_and(|active| active.app == client.id && active.listening.is(call))
-                {
-                    if *incomplete {
-                        self.here.meeting_incomplete(call);
-                    }
-                    self.stop_meeting(true)?;
+            } if self.here.is_meeting_app(client.id, call) => {
+                if *incomplete {
+                    self.here.meeting_incomplete(call);
                 }
+                self.stop_meeting(true)?;
             }
+            Command::MeetingStop { .. } => {}
             _ => return Err(Error::Invalid("Expected a meeting command.".into())),
         }
         self.result(command);
+        Ok(())
+    }
+
+    /// Only an app hears the call, so the one that records gets the request. It answers itself.
+    fn ask_recorder(&mut self, command: &Command) -> Result<()> {
+        let Command::MeetingControl {
+            request_id,
+            target,
+            action,
+        } = command
+        else {
+            return Err(Error::Stale);
+        };
+        if !cfg!(target_os = "macos") {
+            return Err(Error::Invalid("Record meetings in the Mac app.".into()));
+        }
+        if let Some(target) = target {
+            self.here.meeting_session(target)?;
+        }
+        let app = self
+            .here
+            .meeting
+            .as_ref()
+            .map(|meeting| meeting.app)
+            .or_else(|| self.clients.apps().next())
+            .ok_or_else(|| Error::Invalid("Open Kodosi on this Mac first.".into()))?;
+        self.clients.answered_by(request_id, app)?;
+        let request = EventBody::MeetingRequest {
+            ticket: request_id.clone(),
+            target: target.clone(),
+            action: action.clone(),
+        };
+        self.tell(app, request);
+        Ok(())
+    }
+
+    fn start_meeting(&mut self, command: &Command, client: &Client) -> Result<()> {
+        let Command::MeetingStart {
+            target,
+            source,
+            utc_offset_minutes,
+            notes,
+            room,
+            ..
+        } = command
+        else {
+            return Err(Error::Stale);
+        };
+        if self.here.records() {
+            return Err(Error::Busy);
+        }
+        let (folder, canvas, session) = if let Some(target) = target {
+            let local = self.here.meeting_session(target)?;
+            (
+                self.here.config.data_root.clone(),
+                local.terminal.canvas.clone(),
+                local.name.clone(),
+            )
+        } else {
+            let folder = self.dosi.meeting_folder()?;
+            self.keep_dosi_canvas();
+            let canvas = self.here.dosi_canvas.canvas().ok_or(Error::NotFound)?;
+            (folder, canvas.clone(), super::dosi_canvas::NAME.to_owned())
+        };
+        let listening = Listening::start(
+            &folder,
+            source,
+            now(),
+            *utc_offset_minutes,
+            *notes,
+            *room,
+            client.lifetime.clone(),
+        )?;
+        let meeting = listening.state();
+        let show = Show {
+            paths: vec![listening.path().to_owned()],
+            address: None,
+            browser_as_it_is: false,
+            screen: None,
+            folder,
+            session,
+            agent: None,
+        };
+        if target.is_none() {
+            self.dosi.transcript = Some(listening.name().to_owned());
+        }
+        let show_canvas = canvas.clone();
+        let shown = tokio::spawn(async move {
+            if let Err(error) = show_canvas.show(show).await {
+                tracing::warn!(%error, "the canvas did not show the meeting transcript");
+            }
+        });
+        self.here.meeting = Some(Active {
+            app: client.id,
+            target: target.clone(),
+            canvas,
+            shown,
+            listening,
+            incomplete: false,
+        });
+        self.meeting_changed(target.is_none());
+        self.reply(command, Reply::MeetingStarted { meeting });
         Ok(())
     }
 

@@ -1,4 +1,9 @@
-use std::{io, path::Path, process::Stdio, time::Duration};
+use std::{
+    io,
+    path::{Path, PathBuf},
+    process::Stdio,
+    time::Duration,
+};
 
 use kodosi_os::{ipc, process::Identity};
 use tokio::{io::AsyncReadExt as _, process::Command};
@@ -54,16 +59,52 @@ pub(super) async fn serve(root: &Path, mut pipe: ipc::Stream) -> io::Result<()> 
         return Err(io::ErrorKind::PermissionDenied.into());
     }
     #[cfg(target_os = "linux")]
-    let login: screen::WindowLogin = tokio::time::timeout(HELLO_TIMEOUT, async {
-        let len = pipe.read_u32().await? as usize;
-        if !(1..=::desktop::MAX_REQUEST).contains(&len) {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-        let mut body = vec![0; len];
-        pipe.read_exact(&mut body).await?;
-        serde_json::from_slice(&body).map_err(|_| io::Error::from(io::ErrorKind::InvalidData))
-    })
-    .await??;
+    let login = tokio::time::timeout(HELLO_TIMEOUT, read_login(&mut pipe)).await??;
+    let helper = helper().await?;
+    let mut first = [0; 4];
+    tokio::time::timeout(HELLO_TIMEOUT, pipe.read_exact(&mut first)).await??;
+    if !(1..=::desktop::MAX_REQUEST).contains(&(u32::from_be_bytes(first) as usize)) {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let temp = tempfile::Builder::new().prefix("desktop-").tempdir()?;
+    let mut command = command(
+        &helper,
+        temp.path(),
+        #[cfg(target_os = "linux")]
+        &login,
+    )?;
+    let mut child = command.spawn()?;
+    let mut input = child.stdin.take().ok_or(io::ErrorKind::BrokenPipe)?;
+    let mut output = child.stdout.take().ok_or(io::ErrorKind::BrokenPipe)?;
+    let (mut reader, mut writer) = tokio::io::split(pipe);
+    let mut feed = (&first[..]).chain(&mut reader);
+    tokio::select! {
+        _ = tokio::io::copy(&mut feed, &mut input) => {},
+        _ = tokio::io::copy(&mut output, &mut writer) => {},
+    }
+    drop(input);
+    if tokio::time::timeout(Duration::from_secs(1), child.wait())
+        .await
+        .is_err()
+    {
+        child.kill().await?;
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+async fn read_login(pipe: &mut ipc::Stream) -> io::Result<screen::WindowLogin> {
+    let len = pipe.read_u32().await? as usize;
+    if !(1..=::desktop::MAX_REQUEST).contains(&len) {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let mut body = vec![0; len];
+    pipe.read_exact(&mut body).await?;
+    serde_json::from_slice(&body).map_err(|_| io::ErrorKind::InvalidData.into())
+}
+
+/// The helper that came with this program, and only that one.
+async fn helper() -> io::Result<PathBuf> {
     let binary = std::env::current_exe()?;
     let mut folder = binary.parent().ok_or(io::ErrorKind::NotFound)?.to_owned();
     if cfg!(target_os = "macos") {
@@ -80,14 +121,17 @@ pub(super) async fn serve(root: &Path, mut pipe: ipc::Stream) -> io::Result<()> 
     {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
-    let mut first = [0; 4];
-    tokio::time::timeout(HELLO_TIMEOUT, pipe.read_exact(&mut first)).await??;
-    if !(1..=::desktop::MAX_REQUEST).contains(&(u32::from_be_bytes(first) as usize)) {
-        return Err(io::ErrorKind::InvalidData.into());
-    }
-    let temp = tempfile::Builder::new().prefix("desktop-").tempdir()?;
+    Ok(helper)
+}
+
+/// It keeps nothing of this person: its home is a folder that goes with it.
+fn command(
+    helper: &Path,
+    home: &Path,
+    #[cfg(target_os = "linux")] login: &screen::WindowLogin,
+) -> io::Result<Command> {
     let mut command = Command::new(helper);
-    command.env_clear().current_dir(temp.path());
+    command.env_clear().current_dir(home);
     for name in [
         "PATH",
         "LANG",
@@ -110,7 +154,7 @@ pub(super) async fn serve(root: &Path, mut pipe: ipc::Stream) -> io::Result<()> 
         "XDG_CACHE_HOME",
         "XDG_DATA_HOME",
     ] {
-        command.env(name, temp.path());
+        command.env(name, home);
     }
     #[cfg(target_os = "linux")]
     {
@@ -132,23 +176,7 @@ pub(super) async fn serve(root: &Path, mut pipe: ipc::Stream) -> io::Result<()> 
         .kill_on_drop(true);
     #[cfg(windows)]
     command.creation_flags(0x08000000);
-    let mut child = command.spawn()?;
-    let mut input = child.stdin.take().ok_or(io::ErrorKind::BrokenPipe)?;
-    let mut output = child.stdout.take().ok_or(io::ErrorKind::BrokenPipe)?;
-    let (mut reader, mut writer) = tokio::io::split(pipe);
-    let mut feed = (&first[..]).chain(&mut reader);
-    tokio::select! {
-        _ = tokio::io::copy(&mut feed, &mut input) => {},
-        _ = tokio::io::copy(&mut output, &mut writer) => {},
-    }
-    drop(input);
-    if tokio::time::timeout(Duration::from_secs(1), child.wait())
-        .await
-        .is_err()
-    {
-        child.kill().await?;
-    }
-    Ok(())
+    Ok(command)
 }
 
 #[cfg(target_os = "macos")]

@@ -232,17 +232,7 @@ impl Copilot {
                 }
             }
             "session.compaction_complete" if text(data, "trigger") != "threshold" => {
-                if self.compacting.as_deref() == Some(text(data, "compactionAttemptId")) {
-                    self.compacting = None;
-                    if text(data, "trigger") == "manual" {
-                        let note = if data["success"] == true {
-                            ChatNote::Compacted.into()
-                        } else {
-                            failed_note(text(data, "error"), "/compact")
-                        };
-                        chat.push(at, note);
-                    }
-                }
+                self.compacted(chat, data, at);
             }
             "assistant.message_start" if !self.items.knows(text(data, "messageId")) => {
                 self.now = Some(ChatNow::Writing);
@@ -277,24 +267,7 @@ impl Copilot {
                     chat.change_facts(|facts| facts.folder = Some(folder));
                 }
             }
-            "session.model_change" => {
-                let model = words(data, "newModel");
-                let switched = model.is_some() && model != chat.facts().model;
-                let tier = words(data, "contextTier");
-                let resized = (switched || data.get("contextTier").is_some()) && self.tier != tier;
-                if resized {
-                    self.tier = tier;
-                }
-                chat.change_facts(|facts| {
-                    if switched || resized {
-                        facts.context = None;
-                    }
-                    facts.model = model.or_else(|| facts.model.take());
-                    if switched || data.get("reasoningEffort").is_some() {
-                        facts.effort = words(data, "reasoningEffort");
-                    }
-                });
-            }
+            "session.model_change" => self.model_changed(chat, data),
             "session.mode_changed" => {
                 self.planning = text(data, "newMode") == "plan";
                 chat.change_facts(|facts| facts.mode = self.mode());
@@ -329,6 +302,40 @@ impl Copilot {
             }
             _ => {}
         }
+    }
+
+    fn compacted(&mut self, chat: &mut Chat, data: &Value, at: u64) {
+        if self.compacting.as_deref() == Some(text(data, "compactionAttemptId")) {
+            self.compacting = None;
+            if text(data, "trigger") == "manual" {
+                let note = if data["success"] == true {
+                    ChatNote::Compacted.into()
+                } else {
+                    failed_note(text(data, "error"), "/compact")
+                };
+                chat.push(at, note);
+            }
+        }
+    }
+
+    /// Another model or another size of its context starts without the numbers of the last one.
+    fn model_changed(&mut self, chat: &mut Chat, data: &Value) {
+        let model = words(data, "newModel");
+        let switched = model.is_some() && model != chat.facts().model;
+        let tier = words(data, "contextTier");
+        let resized = (switched || data.get("contextTier").is_some()) && self.tier != tier;
+        if resized {
+            self.tier = tier;
+        }
+        chat.change_facts(|facts| {
+            if switched || resized {
+                facts.context = None;
+            }
+            facts.model = model.or_else(|| facts.model.take());
+            if switched || data.get("reasoningEffort").is_some() {
+                facts.effort = words(data, "reasoningEffort");
+            }
+        });
     }
 
     fn current(&self, data: &Value) -> bool {

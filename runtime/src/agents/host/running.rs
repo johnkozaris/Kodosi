@@ -120,6 +120,17 @@ impl Agent {
         face: Option<TerminalFace>,
         running: Option<Permissions>,
     ) -> Result<Vec<(String, AgentSettings)>, String> {
+        self.takes_live(change, face, running)?;
+        Ok(self.lines_of(change))
+    }
+
+    /// Whether it can change so while it runs, or why not.
+    fn takes_live(
+        self,
+        change: &AgentSettings,
+        face: Option<TerminalFace>,
+        running: Option<Permissions>,
+    ) -> Result<(), String> {
         let (label, known) = (self.label(), self.known());
         if change.is_empty() {
             return Err("Choose what to change.".to_owned());
@@ -169,14 +180,20 @@ impl Agent {
         if change.fast.is_some() && !can.fast {
             return Err(format!("{label} has no fast mode."));
         }
-        let permissions = change.permissions;
-        if permissions.is_some_and(|wanted| !can.permissions.contains(&wanted)) {
+        if change
+            .permissions
+            .is_some_and(|wanted| !can.permissions.contains(&wanted))
+        {
             return Err(unchanged("permissions"));
         }
         if change.output.is_some() {
             return Err(unchanged("output"));
         }
+        Ok(())
+    }
 
+    fn lines_of(self, change: &AgentSettings) -> Vec<(String, AgentSettings)> {
+        let known = self.known();
         let only = AgentSettings::default;
         let (model, effort) = (&change.model, &change.effort);
         let mut lines = Vec::new();
@@ -227,6 +244,7 @@ impl Agent {
                 },
             ));
         }
+        let permissions = change.permissions;
         if let Some(line) = permissions.and_then(|wanted| known.permissions.line(wanted)) {
             lines.push((
                 line.to_owned(),
@@ -236,6 +254,6 @@ impl Agent {
                 },
             ));
         }
-        Ok(lines)
+        lines
     }
 }

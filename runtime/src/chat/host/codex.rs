@@ -232,20 +232,7 @@ impl Codex {
             }
             "thread/goal/cleared" if !ours => self.look(text(params, "threadId")),
             _ if !ours => {}
-            "thread/reverted" => {
-                let thread = text(params, "threadId");
-                if let Some(turn) = self.turn.take() {
-                    self.reverted_turns.extend(turn.id);
-                    self.reverted_turns.extend(turn.root);
-                }
-                self.reverted_turns.extend(self.last_ended.take());
-                self.reverted_turns.retain_back(HISTORY);
-                self.keep_senders(chat);
-                self.reset_transcript(chat, thread);
-                chat.change_facts(|facts| facts.context = None);
-                chat.push(at, ChatNote::Reverted);
-                self.load_history(chat, thread, 0, None);
-            }
+            "thread/reverted" => self.reverted(chat, text(params, "threadId"), at),
             "thread/status/changed" => match text(&params["status"], "type") {
                 "active" => {
                     if self.turn.is_none() || self.follows == Follows::No {
@@ -259,41 +246,8 @@ impl Codex {
                 _ if self.follows != Follows::Yes => self.turn = None,
                 _ => {}
             },
-            "turn/started" => {
-                let turn = &params["turn"];
-                if self.retired(text(turn, "id")) || self.retired(text(turn, "rootTurnId")) {
-                    return;
-                }
-                if let Some(active) = &self.turn {
-                    if active.review_root(text(turn, "id")) {
-                        return;
-                    }
-                    if !active.review_root(text(turn, "rootTurnId")) {
-                        self.turn = None;
-                    }
-                }
-                self.identify_turn(turn);
-                self.now = None;
-                self.summary_part = None;
-                self.plan = None;
-                chat.queue.rests = false;
-                let plan = |ask: &Ask| matches!(ask.body, AskBody::Plan { .. });
-                chat.end_ask(plan, |_| (ToolState::Done, None));
-            }
-            "turn/completed" => {
-                let turn = &params["turn"];
-                let id = text(turn, "id");
-                if !self.accepts_turn(id) {
-                    return;
-                }
-                self.last_ended = words(turn, "id");
-                self.completed_items(chat, turn, at);
-                self.end_turn(chat, turn, at);
-                if let Some(read) = self.handed.take_if(|handed| !handed.asks) {
-                    chat.queue.remove(&read.queued);
-                }
-                self.offer_plan(chat, turn);
-            }
+            "turn/started" => self.turn_started(chat, &params["turn"]),
+            "turn/completed" => self.turn_completed(chat, &params["turn"], at),
             "turn/plan/updated" if current => chat.tasks = tasks(list(params, "plan"), "step"),
             "item/started" | "item/completed"
                 if text(&params["item"], "type") == "enteredReviewMode" =>
@@ -326,26 +280,7 @@ impl Codex {
                 self.item(chat, &params["item"], at, true)
             }
             "item/reasoning/summaryTextDelta" if current => self.summary_delta(chat, params, at),
-            "item/fileChange/patchUpdated" if current => {
-                let id = text(params, "itemId");
-                if !is_name(id) {
-                    return;
-                }
-                let known = self.items.get(id);
-                if known.is_none_or(|row| {
-                    chat.tool(row).is_some_and(|tool| {
-                        tool.state == ToolState::Running
-                            && matches!(tool.kind, ToolKind::Edit | ToolKind::Write)
-                    })
-                }) && let Some(tool) = change(params, &Places::of(chat))
-                {
-                    if let Some(row) = known {
-                        chat.put(row, tool);
-                    } else {
-                        self.items.show(chat, id, at, tool);
-                    }
-                }
-            }
+            "item/fileChange/patchUpdated" if current => self.patched(chat, params, at),
             "item/mcpToolCall/progress" => {
                 if let Some(id) = self.items.get(text(params, "itemId")) {
                     chat.mcp_progress(id, text(params, "message"));
@@ -354,23 +289,7 @@ impl Codex {
             "item/agentMessage/delta" if current => self.piece(chat, method, params, at),
             "item/plan/delta" if current => self.piece(chat, method, params, at),
             "item/commandExecution/outputDelta" => self.piece(chat, method, params, at),
-            "serverRequest/resolved" => {
-                let Some(ask) = ask_name(&params["requestId"]) else {
-                    return;
-                };
-                let stopped = self.turn.as_ref().is_some_and(|turn| turn.stopped);
-                chat.end_ask(
-                    |open| open.id == ask,
-                    |open| {
-                        let state = match open.body {
-                            AskBody::Permission { .. } => ToolState::Running,
-                            AskBody::Question { .. } if stopped => ToolState::Stopped,
-                            _ => ToolState::Done,
-                        };
-                        (state, None)
-                    },
-                );
-            }
+            "serverRequest/resolved" => self.resolved(chat, &params["requestId"]),
             "thread/tokenUsage/updated" => {
                 let usage = &params["tokenUsage"];
                 if let (Some(tokens), Some(window)) = (
@@ -395,6 +314,97 @@ impl Codex {
         {
             turn.observe_pause(method, params);
         }
+    }
+
+    /// The person took the conversation back to an earlier turn.
+    fn reverted(&mut self, chat: &mut Chat, thread: &str, at: u64) {
+        if let Some(turn) = self.turn.take() {
+            self.reverted_turns.extend(turn.id);
+            self.reverted_turns.extend(turn.root);
+        }
+        self.reverted_turns.extend(self.last_ended.take());
+        self.reverted_turns.retain_back(HISTORY);
+        self.keep_senders(chat);
+        self.reset_transcript(chat, thread);
+        chat.change_facts(|facts| facts.context = None);
+        chat.push(at, ChatNote::Reverted);
+        self.load_history(chat, thread, 0, None);
+    }
+
+    fn turn_started(&mut self, chat: &mut Chat, turn: &Value) {
+        if self.retired(text(turn, "id")) || self.retired(text(turn, "rootTurnId")) {
+            return;
+        }
+        if let Some(active) = &self.turn {
+            if active.review_root(text(turn, "id")) {
+                return;
+            }
+            if !active.review_root(text(turn, "rootTurnId")) {
+                self.turn = None;
+            }
+        }
+        self.identify_turn(turn);
+        self.now = None;
+        self.summary_part = None;
+        self.plan = None;
+        chat.queue.rests = false;
+        let plan = |ask: &Ask| matches!(ask.body, AskBody::Plan { .. });
+        chat.end_ask(plan, |_| (ToolState::Done, None));
+    }
+
+    fn turn_completed(&mut self, chat: &mut Chat, turn: &Value, at: u64) {
+        let id = text(turn, "id");
+        if !self.accepts_turn(id) {
+            return;
+        }
+        self.last_ended = words(turn, "id");
+        self.completed_items(chat, turn, at);
+        self.end_turn(chat, turn, at);
+        if let Some(read) = self.handed.take_if(|handed| !handed.asks) {
+            chat.queue.remove(&read.queued);
+        }
+        self.offer_plan(chat, turn);
+    }
+
+    /// What an edit changes, as far as Codex knows it while it waits or runs.
+    fn patched(&mut self, chat: &mut Chat, params: &Value, at: u64) {
+        let id = text(params, "itemId");
+        if !is_name(id) {
+            return;
+        }
+        let known = self.items.get(id);
+        if known.is_none_or(|row| {
+            chat.tool(row).is_some_and(|tool| {
+                tool.state == ToolState::Running
+                    && matches!(tool.kind, ToolKind::Edit | ToolKind::Write)
+            })
+        }) && let Some(tool) = change(params, &Places::of(chat))
+        {
+            if let Some(row) = known {
+                chat.put(row, tool);
+            } else {
+                self.items.show(chat, id, at, tool);
+            }
+        }
+    }
+
+    /// Somebody answered a question, here or in the terminal.
+    fn resolved(&self, chat: &mut Chat, request: &Value) {
+        let Some(ask) = ask_name(request) else {
+            return;
+        };
+        let stopped = self.turn.as_ref().is_some_and(|turn| turn.stopped);
+        chat.end_ask(
+            |open| open.id == ask,
+            |open| {
+                let state = match open.body {
+                    AskBody::Permission { .. } => ToolState::Running,
+                    AskBody::Question { .. } if stopped => ToolState::Stopped,
+                    _ => ToolState::Done,
+                };
+                (state, None)
+            },
+        );
     }
 
     fn end_turn(&mut self, chat: &mut Chat, turn: &Value, at: u64) {

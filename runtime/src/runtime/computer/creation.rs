@@ -1,256 +1,29 @@
-//! How a session starts: its folder, its branch, its program and its agent.
+//! A new session, from the command that asks for one until it stands among the others.
 
 use std::{
-    io::ErrorKind,
     path::{Path, PathBuf},
     sync::Arc,
 };
 
-use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use super::{
     Here, Runtime,
-    local::{Access, Local, Program, StartedSession},
-    restore::Unfinished,
+    branch::Branch,
+    local::{Local, StartedSession},
+    restore::{Saved, Unfinished},
 };
 use crate::{
-    Command, Config, Error, EventBody, Result,
-    agents::{Launcher, RunningAgent},
+    Command, Error, EventBody, Result,
+    agents::RunningAgent,
+    canvas::SavedCanvas,
     protocol::{Reply, parse_id},
-    provider::{self, ConversationIdentity},
-    terminal::{NewSession, SessionChange, TerminalMetadata, TerminalSession},
 };
 
-pub(super) fn shell(config: &Config) -> PathBuf {
-    config
-        .initial_shell
-        .as_ref()
-        .map_or_else(kodosi_os::process::default_shell, PathBuf::from)
-}
+mod start;
 
-async fn session_program(
-    config: &Config,
-    launcher: &Arc<Launcher>,
-    directory: &Path,
-    resume: Option<&ConversationIdentity>,
-) -> Result<(PathBuf, Vec<String>)> {
-    let Some(resume) = resume else {
-        return Ok((shell(config), Vec::new()));
-    };
-    let root = provider::state_root(&config.home, resume.provider).map_err(Error::Invalid)?;
-    let directory = provider::validate_resume(
-        &root,
-        resume.provider,
-        directory
-            .to_str()
-            .ok_or_else(|| Error::Invalid("working directory is not UTF-8".to_owned()))?,
-        &resume.native_conversation_id,
-    )
-    .await
-    .map_err(Error::Invalid)?;
-    let executable = crate::agents::executable(&shell(config), resume.provider.executable())
-        .await
-        .ok_or_else(|| Error::Refused(text!("The provider CLI is not installed.")))?;
-    let conversation = &resume.native_conversation_id;
-    let arguments = launcher
-        .words_back(resume.provider.agent(), root, directory, conversation)
-        .await
-        .ok_or_else(|| Error::Invalid("This agent continues no conversation.".to_owned()))?;
-    Ok((executable, arguments))
-}
-
-async fn start_folder(
-    config: &Config,
-    working_dir: Option<&str>,
-    worktrees: Option<&str>,
-) -> Result<PathBuf> {
-    let directory = working_dir.map_or_else(|| config.home.clone(), PathBuf::from);
-    if !directory.is_absolute() || worktrees.is_some_and(|place| !Path::new(place).is_absolute()) {
-        return Err(Error::Refused(text!(
-            "Choose a folder by its full path on that computer."
-        )));
-    }
-    let shown = directory.display().to_string();
-    let missing = || Error::Refused(text!("There is no folder {folder}.", folder = &shown));
-    let directory = tokio::task::spawn_blocking(move || kodosi_os::fs::canonicalize(&directory))
-        .await
-        .map_err(std::io::Error::from)?
-        .map_err(|error| match error.kind() {
-            ErrorKind::NotFound | ErrorKind::NotADirectory => missing(),
-            _ => Error::Io(error),
-        })?;
-    if tokio::fs::metadata(&directory).await?.is_dir() {
-        Ok(directory)
-    } else {
-        Err(missing())
-    }
-}
-
-/// What a session that comes back brings along.
-#[derive(Default)]
-pub(super) struct Restored {
-    pub(super) files: Option<Uuid>,
-    pub(super) screen: Option<PathBuf>,
-    pub(super) quiet_settings: Option<PathBuf>,
-    pub(super) chat: Option<crate::agents::Agent>,
-}
-
-async fn create_session(
-    id: Uuid,
-    cleanup: tokio_util::task::TaskTracker,
-    config: Config,
-    services: crate::canvas::CanvasServices,
-    chat: crate::chat::SessionChat,
-    look: tokio::sync::watch::Receiver<crate::terminal::TerminalLook>,
-    launcher: &Arc<Launcher>,
-    command: &Command,
-    like: Option<RunningAgent>,
-    restored: Restored,
-    files: PathBuf,
-    changes: mpsc::Sender<SessionChange>,
-) -> Result<StartedSession> {
-    let Restored {
-        screen,
-        quiet_settings,
-        chat: restored_chat,
-        ..
-    } = restored;
-    let Command::CreateSession {
-        name,
-        working_dir,
-        resume,
-        branch,
-        worktrees,
-        command: start,
-        agent,
-        prompt,
-        like: like_terminal,
-        size,
-        ..
-    } = command
-    else {
-        return Err(Error::Invalid("expected session creation".to_owned()));
-    };
-    let grid = size
-        .map(crate::protocol::StartSize::geometry)
-        .transpose()?
-        .unwrap_or_default();
-    let directory = start_folder(&config, working_dir.as_deref(), worktrees.as_deref()).await?;
-    if like_terminal.is_some()
-        && (start.is_some() || agent.is_some() || resume.is_some() || prompt.is_some())
-    {
-        return Err(Error::Invalid(
-            "A session like another starts without a command, an agent, a conversation or a prompt."
-                .to_owned(),
-        ));
-    }
-    if branch.is_some() && resume.is_some() {
-        return Err(Error::Invalid(
-            "A conversation resumes in its own folder, not on a new branch.".to_owned(),
-        ));
-    }
-    if (start.is_some() || agent.is_some()) && resume.is_some() {
-        return Err(Error::Invalid(
-            "A resumed conversation starts without a command.".to_owned(),
-        ));
-    }
-    if start.is_some() && agent.is_some() {
-        return Err(Error::Invalid(
-            "Start either a command or an agent.".to_owned(),
-        ));
-    }
-    let chat_handle = chat.handle.clone();
-    let planned = async {
-        let agent = match like {
-            Some(running) => Some(launcher.start_like(running).await),
-            None => agent.clone(),
-        };
-        let prompt = prompt.as_deref();
-        match (agent, start) {
-            (Some(agent), _) => {
-                let launch = launcher.line(&agent, name, prompt).await;
-                launch.map(Some).map_err(Error::Invalid)
-            }
-            (None, Some(line)) => Ok(Some(launcher.own_line(line, prompt, quiet_settings).await)),
-            (None, None) => Ok(None),
-        }
-    };
-    let opened = Box::pin(async {
-        let (program, arguments) =
-            session_program(&config, launcher, &directory, resume.as_ref()).await?;
-        let worktree = match branch {
-            Some(branch) => Some(
-                crate::worktree::create(&directory, branch, worktrees.as_deref().map(Path::new))
-                    .await?,
-            ),
-            None => None,
-        };
-        let directory = worktree
-            .as_ref()
-            .map_or_else(|| directory.clone(), |worktree| worktree.path.clone());
-        // From here on one owner handles failed launch, cancellation and a late result.
-        let mut started = StartedSession {
-            cleanup,
-            terminal: None,
-            opens_chat: false,
-            directory,
-            worktree,
-        };
-        let screen = match screen {
-            Some(file) => {
-                tokio::task::spawn_blocking(move || super::restore::earlier_screen(&file))
-                    .await
-                    .unwrap_or_default()
-            }
-            None => Vec::new(),
-        };
-        let new = NewSession {
-            id,
-            program,
-            arguments,
-            directory: started.directory.clone(),
-            prompt_marks: Some(config.data_root.join("shell")),
-            notes: Some(crate::agents::notes_folder(&config.data_root)),
-            screen,
-            grid,
-            canvas: crate::canvas::CanvasHandle::spawn(
-                id,
-                &super::local::canvas_folder(&files),
-                services,
-            ),
-            chat,
-            look,
-            files,
-            changes,
-        };
-        started.terminal = Some(TerminalSession::spawn(new).await?);
-        Ok::<_, Error>(started)
-    });
-    let (start, opened) = tokio::join!(planned, opened);
-    let mut started = opened?;
-    let start = start?;
-    let opens_chat = start
-        .as_ref()
-        .and_then(|start| start.opens_in)
-        .or(restored_chat)
-        .or_else(|| {
-            let agent = resume.as_ref()?.provider.agent();
-            launcher.choice().pick(agent).chat.then_some(agent)
-        });
-    if let Some(agent) = opens_chat {
-        chat_handle.opens_in(Some(agent.name())).await;
-    }
-    if let Some(start) = start {
-        launcher
-            .prepare(&start, Some(started.directory.clone()))
-            .await;
-        let terminal = started.terminal.as_ref().ok_or(Error::Stopped)?;
-        terminal.start(start.line, start.quiet)?;
-    }
-    started.opens_chat = opens_chat.is_some();
-    Ok(started)
-}
+use start::Start;
+pub(super) use start::{Restored, shell};
 
 impl Here {
     fn running_agent(&self, terminal: &str) -> Result<Option<RunningAgent>> {
@@ -329,25 +102,24 @@ impl Runtime {
         let files = restored.files.unwrap_or(id);
         let folder =
             crate::terminal::files_root(&self.here.config.data_root).join(files.to_string());
-        let kept = (files, folder.clone());
-        let config = self.here.config.clone();
-        let changes = self.changes.clone();
-        let launcher = Arc::clone(&self.here.launcher);
-        let services = self.here.services.clone();
-        let room = self.here.links.room(id, folder.clone());
-        let cleanup = self.here.cleanup.clone();
-        let look = self.here.look.watch();
         self.postpone_restart();
         self.here.creating.insert(id, command.clone());
-        let creating = async move {
-            create_session(
-                id, cleanup, config, services, room, look, &launcher, &command, like, restored,
-                folder, changes,
-            )
-            .await
+        let start = Start {
+            id,
+            command,
+            like,
+            restored,
+            files: folder.clone(),
+            chat: self.here.links.room(id, folder.clone()),
+            look: self.here.look.watch(),
+            changes: self.changes.clone(),
+            config: self.here.config.clone(),
+            launcher: Arc::clone(&self.here.launcher),
+            services: self.here.services.clone(),
+            cleanup: self.here.cleanup.clone(),
         };
-        self.spawn(creating, move |runtime, result, current| {
-            runtime.created(id, kept, result, current);
+        self.spawn(start.run(), move |runtime, result, current| {
+            runtime.created(id, (files, folder), result, current);
         });
         Ok(id)
     }
@@ -397,65 +169,25 @@ impl Runtime {
                 "The process exited before its terminal was ready."
             )));
         }
-        let restored = self.here.restore.came_back(id);
-        let unfinished = restored
-            .as_ref()
-            .and_then(|saved| self.here.restore.unfinished(saved));
-        let restored_from = restored.as_ref().map(|saved| saved.id);
-        let folder = started.directory.to_string_lossy().into_owned();
-        let repository_dir = terminal.record.borrow().repository_dir.clone();
         if started.opens_chat {
             self.faces.start_chat(&id.to_string());
         }
-        if restored.is_none() {
-            self.here.recent.remember(&folder);
+        let folder = &started.directory;
+        let mut local = Local::new(terminal, command.clone(), files);
+        name.clone_into(&mut local.name);
+        local.access.project.clone_from(project_id);
+        local.record.directory = Some(folder.to_string_lossy().into_owned());
+        local.record.look = self.here.look.now();
+        let mut unfinished = None;
+        if let Some(saved) = self.here.restore.came_back(id) {
+            unfinished = self.here.restore.unfinished(&saved);
+            bring_back(saved, &mut local, folder);
+        } else {
+            self.here.recent.remember(&folder.to_string_lossy());
         }
-        let (kept, wanted) = restored.map_or((None, None), |saved| {
-            let kept = saved
-                .worktree
-                .filter(|tree| started.directory.starts_with(&tree.path));
-            terminal.canvas.restore(
-                crate::canvas::SavedCanvas {
-                    paths: saved.canvas,
-                    preferred: saved.canvas_pick,
-                    browser: saved.browser,
-                    screen: saved.screen,
-                },
-                saved.id,
-            );
-            (kept, saved.sharing)
-        });
-        let branch = started
-            .worktree
-            .take()
-            .or(kept)
-            .map(|tree| super::branch::Branch::new(tree, &files.1));
-        let local = Local {
-            record: TerminalMetadata {
-                directory: Some(folder),
-                repository_dir,
-                look: self.here.look.now(),
-                ..TerminalMetadata::default()
-            },
-            prompt: false,
-            name: name.clone(),
-            access: Access {
-                project: project_id.clone(),
-                ..Access::default()
-            },
-            joined: None,
-            program: Program::default(),
-            closing: false,
-            restored_from,
-            terminal,
-            creation: command.clone(),
-            published: false,
-            branch,
-            wanted,
-            conversation: super::restore::Conversation::default(),
-            shared: tokio::sync::watch::Sender::default(),
-            files,
-        };
+        if let Some(tree) = started.worktree.take() {
+            local.branch = Some(Branch::new(tree, &local.files.1));
+        }
         let resumes = (unfinished == Some(Unfinished::Continue))
             .then(|| local.terminal.await_resume().ok())
             .flatten();
@@ -473,4 +205,19 @@ impl Runtime {
         self.publish_locals();
         Ok(())
     }
+}
+
+/// What the session had before this computer stopped.
+fn bring_back(saved: Saved, local: &mut Local, folder: &Path) {
+    let canvas = SavedCanvas {
+        paths: saved.canvas,
+        preferred: saved.canvas_pick,
+        browser: saved.browser,
+        screen: saved.screen,
+    };
+    local.terminal.canvas.restore(canvas, saved.id);
+    local.restored_from = Some(saved.id);
+    local.wanted = saved.sharing;
+    let tree = saved.worktree.filter(|tree| folder.starts_with(&tree.path));
+    local.branch = tree.map(|tree| Branch::new(tree, &local.files.1));
 }

@@ -147,26 +147,7 @@ pub(crate) async fn run(
                 incoming = stream.next() => {
                     let message = incoming.ok_or(Error::Closed)?.map_err(|error| invalid(error.to_string()))?;
                     hearing.heard(tokio::time::Instant::now());
-                    match message {
-                        Message::Binary(frame) => link.frame(&frame),
-                        Message::Text(message) => {
-                            if message.len() > 16 * 1024 {
-                                return Err(invalid("Device connection message exceeds its size limit."));
-                            }
-                            let value: Value = serde_json::from_str(&message)?;
-                            if value.get("type").and_then(Value::as_str) == Some("relayed") {
-                                let (pipe, grant) = peers::Grant::read(&value)?;
-                                if let Ok(peers) = network.peers(credentials) {
-                                    peers.relayed(pipe, grant);
-                                }
-                            } else if let Some(notice) = link.message(&value)? {
-                                drop(notices.send(notice));
-                            }
-                        }
-                        Message::Ping(_) | Message::Pong(_) => {}
-                        Message::Close(_) => return Err(Error::Closed),
-                        Message::Frame(_) => return Err(invalid("Unexpected device connection payload.")),
-                    }
+                    receive(network, credentials, notices, message)?;
                 }
             }
         }
@@ -175,4 +156,35 @@ pub(crate) async fn run(
         result = writer => result,
         result = reader => result,
     }
+}
+
+/// Hands on what the server sent.
+fn receive(
+    network: &BackendClient,
+    credentials: &Credentials,
+    notices: &mpsc::UnboundedSender<wire::Notice>,
+    message: Message,
+) -> Result<()> {
+    let link = &network.inner.link;
+    match message {
+        Message::Binary(frame) => link.frame(&frame),
+        Message::Text(message) => {
+            if message.len() > 16 * 1024 {
+                return Err(invalid("Device connection message exceeds its size limit."));
+            }
+            let value: Value = serde_json::from_str(&message)?;
+            if value.get("type").and_then(Value::as_str) == Some("relayed") {
+                let (pipe, grant) = peers::Grant::read(&value)?;
+                if let Ok(peers) = network.peers(credentials) {
+                    peers.relayed(pipe, grant);
+                }
+            } else if let Some(notice) = link.message(&value)? {
+                drop(notices.send(notice));
+            }
+        }
+        Message::Ping(_) | Message::Pong(_) => {}
+        Message::Close(_) => return Err(Error::Closed),
+        Message::Frame(_) => return Err(invalid("Unexpected device connection payload.")),
+    }
+    Ok(())
 }
