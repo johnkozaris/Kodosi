@@ -10,13 +10,16 @@ Sign-in opens in a browser Auth Tab (falling back to a Custom Tab if unsupported
 the app automatically. A new phone or tablet can be approved by scanning a computer's QR code,
 entering or scanning a verification code on an existing approved device, entering a recovery key,
 or starting fresh. Scanning with the system camera can only start enrolling a new device; approving
-another device always starts inside Kodosi. Connection failures explain the cause and offer Retry.
+another device always starts inside Kodosi. While you are on the way in, three steps (you, Kodosi,
+this device) show how far it is. Connection failures explain the cause and offer Retry.
 
 ## Sessions
 
 The **Sessions** tab groups sessions by computer and folder (your own computers first, then each
-friend's), displaying each agent's icon and status indicator. The tab badge counts waiting
-sessions you can answer. Tapping the name of one of your computers opens its page. A long press on
+friend's), displaying each agent's icon and status indicator. A small square at the icon marks a
+session that others can use, in the colour of its project, and the pictures of the people who are
+in it now stand at the end of its card. A folded folder says how many sessions it holds. The tab
+badge counts waiting sessions you can answer. Tapping the name of one of your computers opens its page. A long press on
 a session, or on a project in the Projects tab, marks it unread or read.
 
 Tapping `+` launches a shell or agent on any of your online computers running Kodosi, letting you

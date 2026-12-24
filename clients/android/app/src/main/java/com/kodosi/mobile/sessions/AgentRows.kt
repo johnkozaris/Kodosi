@@ -67,10 +67,11 @@ internal class AgentRows(
             R.string.effort,
             AppSymbol.GAUGE,
             TileTint.amber,
-            settings.effort?.let { effortLabel(it) } ?: stringResource(R.string.default_value),
+            settings.effort?.let { effortLabel(it) } ?: stringResource(R.string.automatic),
             settings.effort,
             levels.map { it to effortLabel(it) },
-            waits = waiting?.effort != null
+            waits = waiting?.effort != null,
+            unset = R.string.automatic
         ) { AgentSettings(effort = it) }
     }
 

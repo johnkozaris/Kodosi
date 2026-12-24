@@ -154,7 +154,7 @@ fun DosiScreen(
     }
     val sizing = snappy<IntSize>()
     val rows = remember(state.items, state.canvases, state.status.turn) { state.rows() }
-    val end = rows.size + if (state.status.pending) 2 else 1
+    val end = rows.size + 1 + listOf(state.status.pending, state.status.workingOn != null).count { it }
     val following = rememberEndFollowing(scroll, end)
     var finding by rememberSaveable { mutableStateOf(false) }
     val before = if (state.earlier) 1 else 0

@@ -2,13 +2,15 @@ package com.kodosi.mobile.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -23,6 +25,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -30,6 +34,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kodosi.mobile.R
+import com.kodosi.mobile.people.Person
 
 @Composable
 fun PersonAvatar(name: String, id: String = name, size: Dp = 28.dp, own: Boolean = false) {
@@ -130,6 +135,47 @@ fun ProjectMark(id: String, size: Dp = 38.dp) {
             }
         }
     }
+}
+
+/** People beside each other, each a little over the one before. The rest is a number. */
+@Composable
+fun AvatarStack(
+    people: List<Person>,
+    size: Dp,
+    ring: Color,
+    modifier: Modifier = Modifier,
+    limit: Int = 3,
+    own: String? = null,
+    words: String = people.joinToString { it.name }
+) {
+    val colors = KodosiTheme.colors
+    val face = Modifier.background(ring, CircleShape).padding(2.dp)
+    Row(
+        modifier.clearAndSetSemantics { contentDescription = words },
+        horizontalArrangement = Arrangement.spacedBy(-(size * 0.1f + 4.dp))
+    ) {
+        people.take(limit).forEach { person ->
+            Box(face) { PersonAvatar(person.name, person.userId, size, own = person.userId == own) }
+        }
+        if (people.size > limit) {
+            Box(face.size(size).background(colors.well, CircleShape), contentAlignment = Alignment.Center) {
+                Text("+${people.size - limit}", style = KodosiType.caption, color = colors.inkMuted)
+            }
+        }
+    }
+}
+
+/** The sign at the picture of a session that others can use, in the colour of its project. */
+@Composable
+fun ShareBadge(project: String?, modifier: Modifier = Modifier) {
+    val colors = KodosiTheme.colors
+    Box(
+        modifier
+            .background(colors.raised, RoundedCornerShape(4.dp))
+            .padding(2.dp)
+            .size(8.dp)
+            .background(project?.let(::projectTint) ?: colors.inkFaint, RoundedCornerShape(2.5.dp))
+    )
 }
 
 internal fun identityHash(text: String): ULong {

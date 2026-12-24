@@ -8,6 +8,8 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class SignIn(
     val step: Step = Step.RESTORING,
+    /** How much of the sign-in is behind the person, of three parts. */
+    val done: Int = 0,
     /** What went wrong, or what Kodosi waits for. */
     val message: String? = null,
     val displayName: String? = null,

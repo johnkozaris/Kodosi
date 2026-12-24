@@ -214,11 +214,14 @@
     <string name="report_received">Kodosi got your report.</string>
     <string name="account">Account</string>
     <string name="you">You</string>
+    <string name="account_signs_in_later">Signs in when it starts</string>
     <string name="sign_out">Sign out</string>
     <string name="sign_out_title">Sign out?</string>
     <string name="sign_out_message">Sessions on your computers keep running. Sign in again to use them here.</string>
     <string name="your_devices">Your devices</string>
     <string name="this_device">This device</string>
+    <string name="sign_in_progress">Sign-in progress</string>
+    <string name="sign_in_steps_done">%1$d of 3 steps complete</string>
     <string name="add_device">Add a device</string>
     <string name="device_code">Device code</string>
     <string name="check_device">Check device</string>
@@ -481,6 +484,9 @@
     <string name="share_project_caption">Your friends in the project get full control, including friends who join later.</string>
     <string name="shared_by">Shared by %1$s</string>
     <string name="shared_by_in">Shared by %1$s in %2$s</string>
+    <string name="here_now">Here now</string>
+    <string name="someone">Someone</string>
+    <string name="here_now_named">Here now: %1$s</string>
     <string name="add_my_session">Add one of my sessions</string>
     <string name="project_sessions_caption">Share one of your sessions with this project. Your friends in the project get full control.</string>
     <string name="friend_only_sessions">%1$s shares sessions here with friends only.</string>

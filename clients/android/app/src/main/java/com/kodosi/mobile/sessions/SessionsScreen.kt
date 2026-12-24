@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -50,10 +51,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.R
 import com.kodosi.mobile.account.ComputerPower
 import com.kodosi.mobile.machines.computerSymbol
+import com.kodosi.mobile.people.Person
 import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AgentMark
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
+import com.kodosi.mobile.ui.AvatarStack
 import com.kodosi.mobile.ui.DarkColors
 import com.kodosi.mobile.ui.HelperMarks
 import com.kodosi.mobile.ui.KodosiField
@@ -63,8 +66,10 @@ import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.MarkActivity
 import com.kodosi.mobile.ui.OneLine
+import com.kodosi.mobile.ui.PersonAvatar
 import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.RowArrow
+import com.kodosi.mobile.ui.ShareBadge
 import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.StatusSign
 import com.kodosi.mobile.ui.Still
@@ -79,6 +84,7 @@ fun SessionsScreen(
     wake: (String) -> Unit,
     online: Boolean,
     summaryFirst: Boolean,
+    viewers: (RuntimeSession) -> List<Person>,
     open: (String) -> Unit,
     computer: (String) -> Unit,
     start: (NewSessionRequest) -> Unit
@@ -156,11 +162,13 @@ fun SessionsScreen(
                                 colors.inkMuted,
                                 Modifier.weight(1f)
                             )
-                            Text(
-                                folder.sessionIds.size.toString(),
-                                style = KodosiType.caption,
-                                color = colors.inkFaint
-                            )
+                            if (folder.id in folded) {
+                                Text(
+                                    folder.sessionIds.size.toString(),
+                                    style = KodosiType.caption,
+                                    color = colors.inkFaint
+                                )
+                            }
                         }
                     }
                 }
@@ -169,7 +177,8 @@ fun SessionsScreen(
                         SessionCard(
                             session,
                             online,
-                            summaryFirst = summaryFirst,
+                            summaryFirst,
+                            viewers(session),
                             showsFolder = false,
                             onClick = { open(session.id) },
                             modifier = Modifier.moving(this).padding(vertical = 5.dp),
@@ -281,8 +290,10 @@ fun SessionCard(
     session: RuntimeSession,
     online: Boolean,
     summaryFirst: Boolean,
+    viewers: List<Person>,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    inProject: Boolean = false,
     showsFolder: Boolean = true,
     markUnread: ((unread: Boolean) -> Unit)? = null
 ) {
@@ -292,16 +303,21 @@ fun SessionCard(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.heightIn(min = 68.dp).padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
-            AgentMark(
-                session.agent,
-                34.dp,
-                account = session.programAccount,
-                activity = when {
-                    session.isWorking -> MarkActivity.WORKING
-                    session.canOpen -> MarkActivity.AWAKE
-                    else -> MarkActivity.ASLEEP
+            Box {
+                AgentMark(
+                    session.agent,
+                    34.dp,
+                    account = session.programAccount,
+                    activity = when {
+                        session.isWorking -> MarkActivity.WORKING
+                        session.canOpen -> MarkActivity.AWAKE
+                        else -> MarkActivity.ASLEEP
+                    }
+                )
+                if (session.isShared && !inProject) {
+                    ShareBadge(session.projectId, Modifier.align(Alignment.BottomEnd).offset(4.dp, 4.dp))
                 }
-            )
+            }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 val (title, detail) = session.cardLines(online, summaryFirst)
@@ -310,10 +326,15 @@ fun SessionCard(
             }
             Spacer(Modifier.width(8.dp))
             SpacedRow(8.dp) {
+                if (viewers.isNotEmpty()) AvatarStack(viewers, 20.dp, ring = colors.raised)
                 if (session.helpers > 0) HelperMarks(session.agent, session.helpers, account = session.programAccount)
                 when {
                     session.sign != null -> StatusSign(session.sign, 13.dp)
+
                     session.isTroubled -> Box(Modifier.size(6.dp).background(colors.caution, CircleShape))
+
+                    inProject && !session.isOwner && session.ownerName != null ->
+                        PersonAvatar(session.ownerName, session.ownerUserId ?: session.ownerName, 20.dp)
                 }
             }
         }

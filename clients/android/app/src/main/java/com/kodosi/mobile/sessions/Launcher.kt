@@ -43,6 +43,8 @@ data class AgentInfo(
     val defaultPermissions: AgentPermissions,
     val defaultOutput: AgentOutput,
     val accounts: List<AgentAccount> = emptyList(),
+    /** More accounts can be added to it on its computer. */
+    val addsAccounts: Boolean = false,
     val fast: Boolean = false,
     val chat: Boolean = false,
     val ownChat: Boolean = false,

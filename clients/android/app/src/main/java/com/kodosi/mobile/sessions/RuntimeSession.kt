@@ -48,6 +48,8 @@ data class RuntimeSession(
     val hidden: Boolean = false,
     val projectId: String? = null,
     val sharedWith: List<String> = emptyList(),
+    /** Everybody who is in it now. */
+    val connectedUsers: List<String> = emptyList(),
     val restoredFrom: String? = null,
     val canvas: Canvas? = null,
     val face: SessionFace? = null,
@@ -78,6 +80,7 @@ data class RuntimeSession(
     val offersContinue: Boolean get() = stopped && canControl && !isWorking
     val waitsForConnection: Boolean
         get() = kind == Kind.REMOTE && isConnected && (status == Status.RECONNECTING || stalled)
+    val isShared: Boolean get() = projectId != null || (isOwner && sharedWith.isNotEmpty())
     val canOpen: Boolean get() = status != Status.CLOSING && connectionState != Connection.BLOCKED
     val hostOffline: Boolean get() = kind == Kind.REMOTE && status == Status.OFFLINE
     val isTroubled: Boolean

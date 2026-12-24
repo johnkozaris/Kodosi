@@ -387,6 +387,7 @@ fun FriendScreen(model: AppModel, id: String, back: () -> Unit, terminal: (Strin
     val preferences by model.preferences.state.collectAsStateWithLifecycle()
     val person = people.friends.firstOrNull { it.userId == id }
     val shared = catalog.sharedBy(id)
+    val viewers = rememberViewers(model)
     var verifying by remember { mutableStateOf(false) }
     var trusting by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf(false) }
@@ -431,7 +432,8 @@ fun FriendScreen(model: AppModel, id: String, back: () -> Unit, terminal: (Strin
                 SessionCard(
                     session,
                     account.online,
-                    summaryFirst = preferences.summaryFirst,
+                    preferences.summaryFirst,
+                    viewers(session),
                     onClick = { terminal(session.id) },
                     modifier = Modifier.padding(vertical = 5.dp)
                 )

@@ -43,6 +43,7 @@ import com.kodosi.mobile.notes.NotesScreen
 import com.kodosi.mobile.notifications.FirebaseConfiguration
 import com.kodosi.mobile.people.FriendScreen
 import com.kodosi.mobile.people.PeopleScreen
+import com.kodosi.mobile.people.rememberViewers
 import com.kodosi.mobile.projects.Project
 import com.kodosi.mobile.projects.ProjectScreen
 import com.kodosi.mobile.projects.ProjectsScreen
@@ -292,6 +293,7 @@ private fun PlacePages(
                         { computer -> wakeGate { model.account.wakeComputer(computer) } },
                         account.online,
                         summaryFirst = preferences.summaryFirst,
+                        viewers = rememberViewers(model),
                         open = openSession,
                         computer = openComputer,
                         start = start

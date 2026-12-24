@@ -203,23 +203,29 @@ fun StatusSign(form: SessionSign, size: Dp, modifier: Modifier = Modifier) {
     Box(area, contentAlignment = Alignment.Center) { AppIcon(symbol, Modifier.size(size), tint = tint, solid = true) }
 }
 
+/** Light that turns around something at work, inside its edge. */
 @Composable
-internal fun WorkingLight(colors: KodosiColors, size: Dp, modifier: Modifier) {
+internal fun WorkingLight(
+    light: Color,
+    size: Dp,
+    modifier: Modifier = Modifier,
+    corner: Dp = size * 0.3f,
+    line: Dp = maxOf(size * 0.07f, 1.5.dp)
+) {
     val moving = signsMove()
     val sign = rememberSignNode()
     if (moving) SignSteps { sign.turn(360f * it) } else SideEffect { sign.turn(0f) }
     Spacer(
         modifier
-            .clip(RoundedCornerShape(size * 0.3f))
+            .size(size)
+            .clip(RoundedCornerShape(corner))
             .sign(sign, reach = size * 0.21f) {
-                val width = (size * 0.07f).toPx().coerceAtLeast(1.5.dp.toPx())
-                val light = if (moving) {
-                    val glow = colors.glowOrange
-                    Brush.sweepGradient(listOf(Color.Transparent, glow.copy(alpha = 0.2f), glow, Color.Transparent))
+                val brush = if (moving) {
+                    Brush.sweepGradient(listOf(Color.Transparent, light.copy(alpha = 0.2f), light, Color.Transparent))
                 } else {
-                    SolidColor(colors.glowOrange)
+                    SolidColor(light)
                 }
-                drawRoundRect(light, cornerRadius = CornerRadius((size * 0.3f).toPx()), style = Stroke(width * 2))
+                drawRoundRect(brush, cornerRadius = CornerRadius(corner.toPx()), style = Stroke(line.toPx() * 2))
             }
     )
 }

@@ -58,6 +58,7 @@ import com.kodosi.mobile.chat.PersonWords
 import com.kodosi.mobile.people.BlockDialog
 import com.kodosi.mobile.people.Person
 import com.kodosi.mobile.people.ReportDialog
+import com.kodosi.mobile.people.rememberViewers
 import com.kodosi.mobile.sessions.AgentKind
 import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.sessions.SessionCard
@@ -65,6 +66,7 @@ import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AgentMark
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
+import com.kodosi.mobile.ui.AvatarStack
 import com.kodosi.mobile.ui.ConfirmDialog
 import com.kodosi.mobile.ui.DockItem
 import com.kodosi.mobile.ui.EmptyState
@@ -145,11 +147,12 @@ fun ProjectScreen(
             }
         }, actions = {
             if (section != 4) {
-                Row(horizontalArrangement = Arrangement.spacedBy((-6).dp)) {
-                    members.orEmpty().take(3).forEach {
-                        PersonAvatar(it.name, it.userId, 22.dp, own = it.userId == account.userId)
-                    }
-                }
+                AvatarStack(
+                    members.orEmpty().map { it.person },
+                    22.dp,
+                    ring = KodosiTheme.colors.ground,
+                    own = account.userId
+                )
                 ActionIcon(AppSymbol.INFO, R.string.project_info, {
                     beforeInfo = section
                     section = 4
@@ -458,6 +461,7 @@ private fun ProjectSessions(model: AppModel, projectId: String, terminal: (Strin
     val preferences by model.preferences.state.collectAsStateWithLifecycle()
     val projects by model.projects.state.collectAsStateWithLifecycle()
     val people by model.people.state.collectAsStateWithLifecycle()
+    val viewers = rememberViewers(model)
     var choosing by remember { mutableStateOf(false) }
     val work = rememberWork()
     val sessions = catalog.sessions.filter { it.projectId == projectId }
@@ -513,8 +517,10 @@ private fun ProjectSessions(model: AppModel, projectId: String, terminal: (Strin
             SessionCard(
                 session,
                 account.online,
-                summaryFirst = preferences.summaryFirst,
+                preferences.summaryFirst,
+                viewers(session),
                 onClick = { terminal(session.id) },
+                inProject = true,
                 modifier = Modifier.moving(this).padding(vertical = 5.dp)
             )
         }

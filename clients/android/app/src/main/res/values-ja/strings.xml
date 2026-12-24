@@ -206,11 +206,14 @@
     <string name="report_received">Kodosi に報告が届きました。</string>
     <string name="account">アカウント</string>
     <string name="you">あなた</string>
+    <string name="account_signs_in_later">起動時にサインイン</string>
     <string name="sign_out">サインアウト</string>
     <string name="sign_out_title">サインアウトしますか？</string>
     <string name="sign_out_message">コンピュータのセッションは実行を続けます。ここで使うにはもう一度サインインしてください。</string>
     <string name="your_devices">お使いのデバイス</string>
     <string name="this_device">このデバイス</string>
+    <string name="sign_in_progress">サインインの進行状況</string>
+    <string name="sign_in_steps_done">3 ステップ中 %1$d ステップ完了</string>
     <string name="add_device">デバイスを追加</string>
     <string name="device_code">デバイスコード</string>
     <string name="check_device">デバイスを確認</string>
@@ -466,6 +469,9 @@
     <string name="share_project_caption">後から参加するフレンドも含め、プロジェクトのフレンドはこのセッションのすべての操作ができます。</string>
     <string name="shared_by">%1$s さんが共有</string>
     <string name="shared_by_in">%1$s さんが %2$s で共有</string>
+    <string name="here_now">参加中</string>
+    <string name="someone">誰か</string>
+    <string name="here_now_named">参加中：%1$s</string>
     <string name="add_my_session">自分のセッションを追加</string>
     <string name="project_sessions_caption">セッションをこのプロジェクトと共有しましょう。プロジェクトにいるフレンドがフル操作できます。</string>
     <string name="friend_only_sessions">%1$s さんはここのセッションをフレンドとだけ共有しています。</string>

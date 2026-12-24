@@ -206,11 +206,14 @@
     <string name="report_received">Kodosi 已收到你的举报。</string>
     <string name="account">账号</string>
     <string name="you">你</string>
+    <string name="account_signs_in_later">启动时登录</string>
     <string name="sign_out">退出登录</string>
     <string name="sign_out_title">退出登录？</string>
     <string name="sign_out_message">你电脑上的会话将继续运行。重新登录即可在这里使用。</string>
     <string name="your_devices">你的设备</string>
     <string name="this_device">此设备</string>
+    <string name="sign_in_progress">登录进度</string>
+    <string name="sign_in_steps_done">已完成 %1$d/3 步</string>
     <string name="add_device">添加设备</string>
     <string name="device_code">设备代码</string>
     <string name="check_device">检查设备</string>
@@ -466,6 +469,9 @@
     <string name="share_project_caption">项目里你的好友（包括之后加入的好友）都能完全控制此会话。</string>
     <string name="shared_by">由 %1$s 共享</string>
     <string name="shared_by_in">由 %1$s 在 %2$s 中共享</string>
+    <string name="here_now">当前在场</string>
+    <string name="someone">某人</string>
+    <string name="here_now_named">当前在场：%1$s</string>
     <string name="add_my_session">添加我的一个会话</string>
     <string name="project_sessions_caption">与此项目共享你的一个会话。项目里你的好友都能完全控制它。</string>
     <string name="friend_only_sessions">%1$s 在这里只与好友共享会话。</string>

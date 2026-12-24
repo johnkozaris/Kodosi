@@ -89,7 +89,7 @@ fun AgentMark(
                 shape
             )
     ) {
-        if (activity == MarkActivity.WORKING) WorkingLight(colors, size, Modifier.matchParentSize())
+        if (activity == MarkActivity.WORKING) WorkingLight(colors.glowOrange, size)
         val glyph = kind.glyph()
         if (glyph != null) {
             Icon(painterResource(glyph), contentDescription = null, tint = ink, modifier = Modifier.size(size * 0.6f))

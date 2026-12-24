@@ -500,14 +500,16 @@ private fun AgentOptions(
 ) {
     val permissions = pick.permissions?.takeIf(agent.permissions::contains) ?: agent.defaultPermissions
     fun choose(next: AgentPick) = model.act { launcher.choose(next) }
-    if (agent.accounts.size > 1) {
+    if (agent.accounts.size > 1 || (agent.addsAccounts && agent.accounts.isNotEmpty())) {
         val account = agent.accounts.indexOfFirst { it.name == pick.account }.coerceAtLeast(0)
+        val signedOut = agent.accounts[account].identity == null
         MenuPicker(
             stringResource(R.string.account),
             agent.accounts[account].label,
             agent.accounts.map { it.name to it.label },
             leading = { AgentMark(agent.kind, 28.dp, account = account) },
-            enabled = enabled
+            enabled = enabled,
+            subtitle = stringResource(R.string.account_signs_in_later).takeIf { signedOut }
         ) { choose(pick.copy(account = it)) }
     }
     val settings = pick.settings.copy(permissions = permissions)

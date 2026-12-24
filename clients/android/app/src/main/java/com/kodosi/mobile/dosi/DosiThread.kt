@@ -53,6 +53,8 @@ import com.kodosi.mobile.chat.WorkingLabel
 import com.kodosi.mobile.chat.matchMark
 import com.kodosi.mobile.runtime.string
 import com.kodosi.mobile.sessions.RuntimeSession
+import com.kodosi.mobile.ui.AppIcon
+import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.ButtonKind
 import com.kodosi.mobile.ui.ButtonSize
 import com.kodosi.mobile.ui.DosiFace
@@ -189,6 +191,14 @@ internal fun DosiThread(
         if (state.status.pending) {
             item(key = "thinking") {
                 WorkingLabel(stringResource(R.string.thinking), Modifier.moving(this))
+            }
+        }
+        if (state.status.workingOn != null) {
+            item(key = "away") {
+                SpacedRow(7.dp, Modifier.moving(this).padding(start = 30.dp)) {
+                    AppIcon(AppSymbol.PLACE_MACHINES, Modifier.size(12.dp), tint = KodosiTheme.colors.inkFaint)
+                    Text(state.status.line, style = KodosiType.caption, color = KodosiTheme.colors.inkFaint)
+                }
             }
         }
         item(key = "tail") { Spacer(Modifier.height(1.dp)) }

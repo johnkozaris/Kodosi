@@ -82,6 +82,7 @@ import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.ScanCode
 import com.kodosi.mobile.ui.ScanCodeCard
 import com.kodosi.mobile.ui.Still
+import com.kodosi.mobile.ui.Unfolding
 import com.kodosi.mobile.ui.Wordmark
 import com.kodosi.mobile.ui.canScanCodes
 import com.kodosi.mobile.ui.fade
@@ -112,7 +113,12 @@ fun OnboardingScreen(account: AccountStore, openSignIn: (String) -> Unit, notes:
             verticalArrangement = Arrangement.spacedBy(32.dp),
             modifier = Modifier.widthIn(max = 440.dp).padding(horizontal = 24.dp, vertical = 32.dp)
         ) {
-            Wordmark(height = 30.dp)
+            Stacked(0.dp) {
+                Wordmark(height = 30.dp)
+                Unfolding(shownSignIn.underWay && shownSignIn.done > 0) {
+                    SignInTrack(shownSignIn.done, Modifier.padding(top = 32.dp))
+                }
+            }
             Fading(shownSignIn, align = Alignment.Center, sizing = fade(), key = ::stageKey) { signIn ->
                 when (stageKey(signIn)) {
                     "browser" -> Stacked(22.dp) {

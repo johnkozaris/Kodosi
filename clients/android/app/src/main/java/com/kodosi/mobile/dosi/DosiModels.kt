@@ -26,6 +26,8 @@ data class DosiStatus(
     val state: State = State.CONNECTING,
     /** The turn that runs. */
     val turn: String? = null,
+    /** The other computer on which Dosi works. */
+    val workingOn: String? = null,
     val mood: DosiMood = DosiMood.RESTING,
     /** A few words for the place beside Dosi's face or name. */
     val line: String = "",

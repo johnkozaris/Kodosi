@@ -55,11 +55,13 @@ import com.kodosi.mobile.canvas.CanvasArrival
 import com.kodosi.mobile.canvas.CanvasKey
 import com.kodosi.mobile.canvas.WindowControls
 import com.kodosi.mobile.chat.SessionChatView
+import com.kodosi.mobile.people.rememberViewers
 import com.kodosi.mobile.runtime.Limits
 import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AppSymbol
+import com.kodosi.mobile.ui.AvatarStack
 import com.kodosi.mobile.ui.ButtonKind
 import com.kodosi.mobile.ui.ButtonSize
 import com.kodosi.mobile.ui.ConfirmDialog
@@ -74,6 +76,7 @@ import com.kodosi.mobile.ui.ReconnectingNotice
 import com.kodosi.mobile.ui.TextEntryDialog
 import com.kodosi.mobile.ui.colors
 import com.kodosi.mobile.ui.compactIme
+import com.kodosi.mobile.ui.compactWindow
 import com.kodosi.mobile.ui.rememberHideKeyboard
 import com.kodosi.mobile.ui.rememberWakeGate
 import com.kodosi.mobile.ui.terminalTile
@@ -133,6 +136,7 @@ fun SessionScreen(
         return
     }
     val wakeGate = rememberWakeGate(model.preferences)
+    val viewers = rememberViewers(model)
     val connection = remember(sessionId, model.commands.accountEpoch) { model.visits.visit(sessionId) } ?: return
     val state by connection.state.collectAsStateWithLifecycle()
     val keptScreen by connection.showsKeptScreen.collectAsStateWithLifecycle()
@@ -242,6 +246,16 @@ fun SessionScreen(
                         hideKeyboard()
                         model.sessions.pick(if (shown) SessionFace.CHAT else SessionFace.TERMINAL, sessionId)
                     }
+                }
+                val here = viewers(session)
+                if (here.isNotEmpty()) {
+                    AvatarStack(
+                        here,
+                        22.dp,
+                        ring = colors.surface,
+                        limit = if (compactWindow()) 2 else 3,
+                        words = stringResource(R.string.here_now_named, here.joinToString { it.name })
+                    )
                 }
                 if (session.canvas?.isEmpty == false) {
                     CanvasKey(model.canvas, sessionId) { canvas(null) }

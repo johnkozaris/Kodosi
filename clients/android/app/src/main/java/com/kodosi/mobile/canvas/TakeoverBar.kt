@@ -75,7 +75,7 @@ private fun TakeoverMark(live: Takeover) {
                 scaleY = scale
             }
         )
-        if (live.checking) WorkingLight(colors, 30.dp, Modifier.matchParentSize())
+        if (live.checking) WorkingLight(colors.glowOrange, 30.dp)
     }
 }
 

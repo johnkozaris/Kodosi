@@ -33,12 +33,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
 import com.kodosi.mobile.people.Person
+import com.kodosi.mobile.people.rememberViewers
 import com.kodosi.mobile.projects.Project
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AgentMark
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
+import com.kodosi.mobile.ui.AvatarStack
 import com.kodosi.mobile.ui.ButtonSize
 import com.kodosi.mobile.ui.CheckRow
 import com.kodosi.mobile.ui.ChoicePill
@@ -98,6 +100,13 @@ fun SharingSheet(model: AppModel, session: RuntimeSession, dismiss: () -> Unit, 
                     }
                 }
                 ActionIcon(AppSymbol.CLOSE, R.string.close, close, enabled = !work.busy)
+            }
+            val here = rememberViewers(model)(session)
+            Unfolding(here.isNotEmpty()) {
+                SpacedRow(8.dp) {
+                    AvatarStack(here, 22.dp, ring = colors.sheet, limit = 4)
+                    Text(stringResource(R.string.here_now), style = KodosiType.footnote, color = colors.inkMuted)
+                }
             }
             if (session.isOwner) {
                 OwnerChoices(model, session, work, close, addFriend)

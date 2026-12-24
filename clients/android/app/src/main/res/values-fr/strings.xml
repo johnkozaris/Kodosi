@@ -206,11 +206,14 @@
     <string name="report_received">Kodosi a reçu votre signalement.</string>
     <string name="account">Compte</string>
     <string name="you">Vous</string>
+    <string name="account_signs_in_later">Se connecte au démarrage</string>
     <string name="sign_out">Se déconnecter</string>
     <string name="sign_out_title">Se déconnecter ?</string>
     <string name="sign_out_message">Les sessions de vos ordinateurs continuent de fonctionner. Reconnectez-vous pour les utiliser ici.</string>
     <string name="your_devices">Vos appareils</string>
     <string name="this_device">Cet appareil</string>
+    <string name="sign_in_progress">Progression de la connexion</string>
+    <string name="sign_in_steps_done">Étapes terminées : %1$d sur 3</string>
     <string name="add_device">Ajouter un appareil</string>
     <string name="device_code">Code de l\'appareil</string>
     <string name="check_device">Vérifier l\'appareil</string>
@@ -480,6 +483,9 @@
     <string name="share_project_caption">Vos amis dans le projet en ont le contrôle total, y compris ceux qui le rejoindront plus tard.</string>
     <string name="shared_by">Partagée par %1$s</string>
     <string name="shared_by_in">Partagée par %1$s dans %2$s</string>
+    <string name="here_now">Ici en ce moment</string>
+    <string name="someone">Quelqu\'un</string>
+    <string name="here_now_named">Ici en ce moment : %1$s</string>
     <string name="add_my_session">Ajouter l\'une de mes sessions</string>
     <string name="project_sessions_caption">Partagez l\'une de vos sessions avec ce projet. Vos amis dans le projet en auront le contrôle total.</string>
     <string name="friend_only_sessions">%1$s partage des sessions ici avec ses amis uniquement.</string>
