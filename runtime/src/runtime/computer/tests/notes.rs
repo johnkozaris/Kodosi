@@ -34,11 +34,9 @@ async fn notes_can_only_pick_a_current_picture_from_the_owners_canvas() {
     let sketch = root.path().join("studio.ink.svg");
     std::fs::write(&sketch, "<svg/>").unwrap();
     let show = async |runtime: &mut Runtime| {
-        let canvas = runtime.here.dosi_canvas.as_ref().unwrap();
-        let id = canvas.id;
+        let id = runtime.here.dosi_canvas.id().unwrap();
+        let canvas = runtime.here.dosi_canvas.canvas().unwrap();
         canvas
-            .place
-            .canvas
             .show(crate::canvas::Show {
                 paths: vec![sketch.clone()],
                 address: None,
@@ -86,7 +84,7 @@ async fn notes_can_only_pick_a_current_picture_from_the_owners_canvas() {
     std::fs::write(&sketch, "<svg>different revision</svg>").unwrap();
     show(&mut runtime).await;
     assert_eq!(ask(&mut runtime, Some(item)).await["data"], Value::Null);
-    runtime.here.stop_dosi_canvas().await;
+    runtime.here.dosi_canvas.stop().await;
     runtime.notes.shutdown().await;
 }
 

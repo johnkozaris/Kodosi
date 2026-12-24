@@ -62,8 +62,7 @@ pub(super) struct Here {
     mentions: messages::Mentions,
     agent_changes: changes::AgentChanges,
     meeting: Option<meeting::Active>,
-    dosi_canvas: Option<Box<dosi_canvas::DosiCanvas>>,
-    dosi_shown: dosi_canvas::Kept,
+    dosi_canvas: dosi_canvas::DosiCanvas,
     terminals_owner: Option<String>,
     sign_in_origin: Option<Origin>,
     cleanup: tokio_util::task::TaskTracker,
@@ -97,8 +96,7 @@ impl Here {
             mentions: messages::Mentions::default(),
             agent_changes: changes::AgentChanges::default(),
             meeting: None,
-            dosi_canvas: None,
-            dosi_shown: dosi_canvas::Kept::load(root),
+            dosi_canvas: dosi_canvas::DosiCanvas::load(root),
             sign_in_origin: None,
             cleanup: tokio_util::task::TaskTracker::new(),
             details: watch::channel(0).0,
@@ -226,8 +224,7 @@ impl Here {
     }
 
     pub(super) fn serves(&self, id: &Uuid) -> bool {
-        let dosi = self.dosi_canvas.as_ref();
-        self.hosts(id) || dosi.is_some_and(|dosi| dosi.id == *id)
+        self.hosts(id) || self.dosi_canvas.is(*id)
     }
 
     /// The run of a session here.
@@ -318,14 +315,14 @@ impl Runtime {
         self.here.save_screens().await;
         self.stop_locals().await;
         self.here.links.shutdown().await;
-        self.here.stop_dosi_canvas().await;
+        self.here.dosi_canvas.stop().await;
         self.here.launcher.clear_up().await;
         self.here.services.close().await;
         let config = &self.here.config;
         crate::canvas::close_left(&config.data_root).await;
         remove_files(crate::terminal::pictures_root(&config.data_root)).await;
         self.here.restore.finish(for_update).await;
-        self.here.dosi_shown.saved().await;
+        self.here.dosi_canvas.saved().await;
         self.here.look.saved().await;
         self.here.power.saved().await;
         self.here.launcher.saved().await;
@@ -378,9 +375,7 @@ impl Runtime {
             local.published = false;
             local.access = local::Access::default();
         }
-        if let Some(canvas) = &mut self.here.dosi_canvas {
-            canvas.published = false;
-        }
+        self.here.dosi_canvas.forget_publication();
         self.apply_wanted();
     }
 

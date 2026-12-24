@@ -50,16 +50,12 @@ impl Runtime {
         for id in ids {
             self.publish(id, self.here.local[&id].publication(id));
         }
-        let waiting = self
-            .here
-            .dosi_canvas
-            .as_ref()
-            .filter(|canvas| {
-                !canvas.published && !self.publications.publishing.contains(&canvas.id)
-            })
-            .filter(|_| self.jobs.len() < MAX_JOBS)
-            .map(|canvas| (canvas.id, canvas.publication()));
-        if let Some((id, publication)) = waiting {
+        let dosi = self.here.dosi_canvas.unpublished();
+        if let Some(id) = dosi
+            && !self.publications.publishing.contains(&id)
+            && self.jobs.len() < MAX_JOBS
+            && let Some(publication) = self.here.dosi_canvas.publication()
+        {
             self.publish(id, publication);
         }
     }

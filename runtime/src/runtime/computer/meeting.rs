@@ -124,12 +124,8 @@ impl Runtime {
                 } else {
                     let folder = self.dosi.meeting_folder()?;
                     self.keep_dosi_canvas();
-                    let canvas = self.here.dosi_canvas.as_ref().ok_or(Error::NotFound)?;
-                    (
-                        folder,
-                        canvas.place.canvas.clone(),
-                        super::dosi_canvas::NAME.to_owned(),
-                    )
+                    let canvas = self.here.dosi_canvas.canvas().ok_or(Error::NotFound)?;
+                    (folder, canvas.clone(), super::dosi_canvas::NAME.to_owned())
                 };
                 let listening = Listening::start(
                     &folder,
@@ -353,7 +349,7 @@ impl Runtime {
         match listening.close() {
             Ended::Empty(path) => {
                 if target.is_none() {
-                    self.here.dosi_shown.forget(&path);
+                    self.here.dosi_canvas.forget(&path);
                 }
                 tokio::spawn(async move {
                     drop(shown.await);

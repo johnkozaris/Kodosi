@@ -1,3 +1,5 @@
+//! Dosi's canvas on the computer where Dosi runs.
+
 use std::{
     collections::BTreeSet,
     path::{Path, PathBuf},
@@ -6,28 +8,182 @@ use std::{
 use tokio::sync::{broadcast, mpsc, watch};
 use uuid::Uuid;
 
-use super::{Here, Runtime, saver::Saver};
+use super::{Runtime, saver::Saver};
 use crate::{
     canvas::{Canvas, CanvasHandle, Place, SavedCanvas},
     network::{HostRequest, LocalPublication, PublishedFrame, PublishedStatus},
     protocol::SessionEntry,
-    terminal::TerminalLook,
+    terminal::{SessionChange, TerminalLook},
 };
 
 pub(super) const NAME: &str = "Dosi";
 
-pub(in crate::runtime) struct Kept {
+/// The canvas of Dosi. It is open while Dosi is on. What it showed last is kept, and it shows the
+/// same when it opens again.
+pub(super) struct DosiCanvas {
+    open: Option<Box<Open>>,
     shown: SavedCanvas,
     saver: Saver,
 }
 
-impl Kept {
+struct Open {
+    id: Uuid,
+    place: Place,
+    folder: PathBuf,
+    /// What it shows, as the apps last heard.
+    shows: Option<Canvas>,
+    published: bool,
+}
+
+impl DosiCanvas {
     pub(super) fn load(data_root: &Path) -> Self {
         let (shown, saver) = Saver::load(
             data_root.join("dosi").join("canvas.json"),
             "what Dosi's canvas shows",
         );
-        Self { shown, saver }
+        Self {
+            open: None,
+            shown,
+            saver,
+        }
+    }
+
+    pub(super) const fn is_open(&self) -> bool {
+        self.open.is_some()
+    }
+
+    pub(super) fn id(&self) -> Option<Uuid> {
+        self.open.as_ref().map(|open| open.id)
+    }
+
+    /// Whether Dosi's canvas has this id.
+    pub(super) fn is(&self, id: Uuid) -> bool {
+        self.id() == Some(id)
+    }
+
+    /// Whether this is the canvas as it runs now, and none that was open before.
+    pub(super) fn runs(&self, id: Uuid, incarnation: Uuid) -> bool {
+        let open = self.open.as_ref();
+        open.is_some_and(|open| open.id == id && open.place.incarnation_id == incarnation)
+    }
+
+    pub(super) fn canvas(&self) -> Option<&CanvasHandle> {
+        self.open.as_ref().map(|open| &open.place.canvas)
+    }
+
+    /// The canvas, if a session with this id means Dosi's.
+    pub(super) fn canvas_of(&self, id: Uuid) -> Option<&CanvasHandle> {
+        self.canvas().filter(|_| self.is(id))
+    }
+
+    /// How the canvas stands beside the sessions. `owner` and `device` are this person and this computer.
+    pub(super) fn entry(
+        &self,
+        owner: Option<String>,
+        device: Option<String>,
+        look: TerminalLook,
+    ) -> Option<SessionEntry> {
+        let open = self.open.as_ref()?;
+        Some(SessionEntry {
+            id: open.id.to_string(),
+            incarnation_id: open.place.incarnation_id.to_string(),
+            name: NAME.to_owned(),
+            dosi: true,
+            is_owner: true,
+            owner_user_id: owner,
+            host_device_id: device,
+            host_name: Some(crate::network::host_label()),
+            working_dir: Some(open.folder.to_string_lossy().into_owned()),
+            canvas: open.shows.clone(),
+            look,
+            ..SessionEntry::default()
+        })
+    }
+
+    /// The canvas that the server does not list yet.
+    pub(super) fn unpublished(&self) -> Option<Uuid> {
+        let open = self.open.as_ref()?;
+        (!open.published).then_some(open.id)
+    }
+
+    pub(super) fn publication(
+        &self,
+    ) -> Option<(
+        LocalPublication,
+        mpsc::Sender<HostRequest>,
+        broadcast::Receiver<PublishedFrame>,
+        PublishedStatus,
+    )> {
+        let open = self.open.as_ref()?;
+        Some((
+            LocalPublication {
+                session_id: open.id,
+                incarnation_id: open.place.incarnation_id,
+                name: NAME.to_owned(),
+                project_id: None,
+                project_sequence: 0,
+                shared_with: BTreeSet::new(),
+                restored_from: None,
+                dosi: true,
+            },
+            open.place.host_requests.clone(),
+            open.place.output(),
+            watch::Sender::default().subscribe(),
+        ))
+    }
+
+    /// The server lists this run of the canvas now. False if it is another one that it lists.
+    fn published(&mut self, id: Uuid, incarnation: Uuid) -> bool {
+        let runs = self.runs(id, incarnation);
+        if let Some(open) = self.open.as_mut().filter(|_| runs) {
+            open.published = true;
+        }
+        runs
+    }
+
+    /// Another account is signed in, and its server lists nothing of this computer yet.
+    pub(super) fn forget_publication(&mut self) {
+        if let Some(open) = &mut self.open {
+            open.published = false;
+        }
+    }
+
+    /// Opens the canvas in this folder, with what it showed last.
+    fn open(
+        &mut self,
+        id: Uuid,
+        folder: PathBuf,
+        canvas: CanvasHandle,
+        changes: mpsc::Sender<SessionChange>,
+    ) {
+        canvas.restore(self.shown.clone(), id);
+        let place = Place::open(id, folder.clone(), canvas, changes);
+        self.open = Some(Box::new(Open {
+            id,
+            place,
+            folder,
+            shows: None,
+            published: false,
+        }));
+    }
+
+    /// Closes the canvas for good. Gives its id and whether the server lists it.
+    fn close(&mut self) -> Option<(Uuid, bool)> {
+        let open = self.open.take()?;
+        tokio::spawn(open.place.close(true));
+        Some((open.id, open.published))
+    }
+
+    /// Takes over what the canvas shows now, if a session with this id means Dosi's. Says whether
+    /// the apps have something new to hear.
+    fn sync(&mut self, id: Uuid) -> Option<bool> {
+        let open = self.open.as_mut().filter(|open| open.id == id)?;
+        let shown = open.place.canvas.saved();
+        let current = open.place.canvas.current();
+        let news = open.shows != current;
+        open.shows = current;
+        self.keep(shown);
+        Some(news)
     }
 
     fn keep(&mut self, shown: SavedCanvas) {
@@ -38,6 +194,7 @@ impl Kept {
         self.shown = shown;
     }
 
+    /// The file is gone, so the canvas does not show it the next time.
     pub(super) fn forget(&mut self, file: &Path) {
         let mut shown = self.shown.clone();
         if let Some(at) = shown.paths.iter().position(|path| Path::new(path) == file) {
@@ -50,87 +207,24 @@ impl Kept {
         self.keep(shown);
     }
 
-    pub(super) async fn saved(&self) {
-        self.saver.saved().await;
-    }
-}
-
-pub(in crate::runtime) struct DosiCanvas {
-    pub(super) id: Uuid,
-    pub(super) place: Place,
-    folder: PathBuf,
-    /// What it shows, as the apps last heard.
-    shows: Option<Canvas>,
-    pub(super) published: bool,
-}
-
-impl DosiCanvas {
-    /// How the canvas stands beside the sessions. `owner` and `device` are this person and this computer.
-    pub(super) fn entry(
-        &self,
-        owner: Option<String>,
-        device: Option<String>,
-        look: TerminalLook,
-    ) -> SessionEntry {
-        SessionEntry {
-            id: self.id.to_string(),
-            incarnation_id: self.place.incarnation_id.to_string(),
-            name: NAME.to_owned(),
-            dosi: true,
-            is_owner: true,
-            owner_user_id: owner,
-            host_device_id: device,
-            host_name: Some(crate::network::host_label()),
-            working_dir: Some(self.folder.to_string_lossy().into_owned()),
-            canvas: self.shows.clone(),
-            look,
-            ..SessionEntry::default()
-        }
-    }
-
-    pub(super) fn publication(
-        &self,
-    ) -> (
-        LocalPublication,
-        mpsc::Sender<HostRequest>,
-        broadcast::Receiver<PublishedFrame>,
-        PublishedStatus,
-    ) {
-        (
-            LocalPublication {
-                session_id: self.id,
-                incarnation_id: self.place.incarnation_id,
-                name: NAME.to_owned(),
-                project_id: None,
-                project_sequence: 0,
-                shared_with: BTreeSet::new(),
-                restored_from: None,
-                dosi: true,
-            },
-            self.place.host_requests.clone(),
-            self.place.output(),
-            watch::Sender::default().subscribe(),
-        )
-    }
-}
-
-impl Here {
-    pub(super) fn stop_dosi_canvas(&self) -> impl Future<Output = ()> + use<> {
-        let closing = self
-            .dosi_canvas
-            .as_ref()
-            .map(|canvas| canvas.place.close(false));
+    /// Ends the canvas with the host. It opens again with the next one.
+    pub(super) fn stop(&self) -> impl Future<Output = ()> + use<> {
+        let closing = self.open.as_ref().map(|open| open.place.close(false));
         async move {
             if let Some(closing) = closing {
                 closing.await;
             }
         }
     }
+
+    pub(super) async fn saved(&self) {
+        self.saver.saved().await;
+    }
 }
 
 impl Runtime {
     pub(in crate::runtime) fn keep_dosi_canvas(&mut self) {
-        match (self.dosi.is_on(), self.here.dosi_canvas.is_some()) {
+        match (self.dosi.is_on(), self.here.dosi_canvas.is_open()) {
             (true, false) => self.open_dosi_canvas(),
             (false, true) => self.close_dosi_canvas(),
             _ => {}
@@ -154,59 +248,37 @@ impl Runtime {
         canvas
             .desktop
             .decide_with(&self.here.launcher, self.dosi.desktop_decisions());
-        canvas.restore(self.here.dosi_shown.shown.clone(), id);
-        let place = Place::open(id, folder.clone(), canvas, self.changes.clone());
-        self.here.dosi_canvas = Some(Box::new(DosiCanvas {
-            id,
-            place,
-            folder,
-            shows: None,
-            published: false,
-        }));
+        let changes = self.changes.clone();
+        self.here.dosi_canvas.open(id, folder, canvas, changes);
         self.tell_dosi_canvases();
         self.publish_locals();
     }
 
     fn close_dosi_canvas(&mut self) {
-        let Some(canvas) = self.here.dosi_canvas.take() else {
+        let Some((id, published)) = self.here.dosi_canvas.close() else {
             return;
         };
-        tokio::spawn(canvas.place.close(true));
-        if canvas.published || self.publications.publishing.contains(&canvas.id) {
-            self.publications.retiring.insert(canvas.id);
+        if published || self.publications.publishing.contains(&id) {
+            self.publications.retiring.insert(id);
         }
         self.tell_dosi_canvases();
     }
 
     pub(super) fn sync_dosi_canvas(&mut self, id: Uuid) -> bool {
-        let Some(canvas) = self
-            .here
-            .dosi_canvas
-            .as_mut()
-            .filter(|canvas| canvas.id == id)
-        else {
+        let Some(news) = self.here.dosi_canvas.sync(id) else {
             return false;
         };
-        self.here.dosi_shown.keep(canvas.place.canvas.saved());
-        let current = canvas.place.canvas.current();
-        if canvas.shows != current {
-            canvas.shows = current;
+        if news {
             self.tell_dosi_canvases();
         }
         true
     }
 
     pub(super) fn dosi_canvas_published(&mut self, id: Uuid, incarnation: Uuid) -> bool {
-        let Some(canvas) = self
-            .here
-            .dosi_canvas
-            .as_mut()
-            .filter(|canvas| canvas.id == id && canvas.place.incarnation_id == incarnation)
-        else {
-            return false;
-        };
-        canvas.published = true;
-        self.tell_dosi_canvases();
-        true
+        let published = self.here.dosi_canvas.published(id, incarnation);
+        if published {
+            self.tell_dosi_canvases();
+        }
+        published
     }
 }
