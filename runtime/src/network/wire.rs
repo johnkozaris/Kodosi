@@ -1,3 +1,5 @@
+//! How requests, answers and frames look on their way, and what of them is refused.
+
 use serde::Deserialize;
 use serde_json::Value;
 use uuid::Uuid;

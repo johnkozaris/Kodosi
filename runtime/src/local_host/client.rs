@@ -1,3 +1,5 @@
+//! The side of an app or a command: it finds the host, starts it when needed, and talks with it.
+
 use std::{
     io,
     path::{Path, PathBuf},

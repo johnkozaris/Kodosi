@@ -1,3 +1,5 @@
+//! Dosi on the device of a person: which computer runs it, and what the apps hear of it.
+
 use futures_util::future::BoxFuture;
 use tokio::time::{Duration, Instant};
 use uuid::Uuid;

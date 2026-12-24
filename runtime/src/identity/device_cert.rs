@@ -1,3 +1,5 @@
+//! The certificate of a device: which key it has, and which device of the person vouches for it.
+
 use aws_lc_rs::signature::{KeyPair, PqdsaKeyPair};
 
 use super::wire_codec::{

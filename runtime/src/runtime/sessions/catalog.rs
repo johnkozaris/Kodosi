@@ -1,3 +1,5 @@
+//! The list of sessions as the apps get it, put together again after each change.
+
 use std::{collections::HashMap, time::Duration};
 
 use tokio::time::Instant;

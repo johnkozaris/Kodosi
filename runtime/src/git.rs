@@ -1,3 +1,5 @@
+//! Asks Git on this computer, with an end to how much it answers.
+
 use std::{path::Path, process::Stdio, time::Duration};
 
 use tokio::io::AsyncReadExt as _;

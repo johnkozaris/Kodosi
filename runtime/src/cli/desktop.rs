@@ -1,3 +1,5 @@
+//! `kodosi desktop`: working with windows from the command line.
+
 use std::{
     io::{self, Read as _, Write as _},
     path::{Path, PathBuf},

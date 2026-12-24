@@ -1,3 +1,5 @@
+//! Words that a shell takes as they are.
+
 use std::path::Path;
 
 pub(crate) fn variable_word(shell: &Path, prefix: &str, variable: &str) -> String {

@@ -1,3 +1,5 @@
+//! A session's terminal, on this computer or on another one, behind one interface.
+
 mod context;
 #[cfg(feature = "host")]
 mod emulator;

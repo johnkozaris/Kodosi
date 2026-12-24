@@ -1,3 +1,5 @@
+//! A chat as plain text, for an agent that takes over the work of another one.
+
 use std::{
     fmt::Write as _,
     path::{Path, PathBuf},

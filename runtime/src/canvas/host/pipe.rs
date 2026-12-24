@@ -1,3 +1,5 @@
+//! Carries what is open on a canvas, frame by frame, to the one who views it.
+
 use std::future::Future;
 
 use tokio::sync::mpsc;

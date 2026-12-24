@@ -1,3 +1,5 @@
+//! New settings for an agent that runs, until it takes them.
+
 use std::{
     collections::{HashMap, VecDeque},
     sync::Arc,

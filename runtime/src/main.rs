@@ -1,3 +1,5 @@
+//! The `kodosi` command, which is also the host that the apps start.
+
 fn main() -> std::process::ExitCode {
     kodosi_os::process::reset_signals();
     let Ok(runtime) = tokio::runtime::Runtime::new() else {

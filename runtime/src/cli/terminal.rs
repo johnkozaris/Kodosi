@@ -1,3 +1,5 @@
+//! `kodosi session attach`: a session in the terminal that the command runs in.
+
 use crate::{
     Error, Result,
     local_host::{self, TerminalFrame},

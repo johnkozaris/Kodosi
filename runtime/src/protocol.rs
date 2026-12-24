@@ -1,3 +1,5 @@
+//! The contract between the engine and its apps: commands, events and what they are made of.
+
 use crate::{Error, Result, text::Text};
 use kodosi_protocol_derive::Checked;
 use serde::{Deserialize, Serialize};

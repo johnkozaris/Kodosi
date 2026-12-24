@@ -1,3 +1,5 @@
+//! The canvas of Dosi, which has no terminal but can be viewed like the one of a session.
+
 use std::path::PathBuf;
 
 use tokio::sync::{broadcast, mpsc, watch};

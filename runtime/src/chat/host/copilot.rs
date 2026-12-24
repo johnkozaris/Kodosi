@@ -1,3 +1,5 @@
+//! The chat of Copilot.
+
 mod asks;
 mod messages;
 mod steps;

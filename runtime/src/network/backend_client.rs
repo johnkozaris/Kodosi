@@ -1,3 +1,6 @@
+//! The connection of one sign-in to Kodosi's server: who is signed in, what is open, and what it
+//! keeps.
+
 use std::{
     collections::BTreeSet,
     sync::{

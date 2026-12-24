@@ -1,3 +1,5 @@
+//! How long each step of an answer took in a talk.
+
 use tokio::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

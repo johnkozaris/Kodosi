@@ -1,3 +1,5 @@
+//! Who looks at a canvas from other devices, and which of them belong to its owner.
+
 use std::collections::HashMap;
 
 use tokio::sync::oneshot;

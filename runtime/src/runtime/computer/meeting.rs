@@ -1,3 +1,5 @@
+//! A meeting that an app records: who hears it, and where its words go.
+
 use uuid::Uuid;
 
 use super::{Client, Here, Runtime, local::Local, target::type_with};

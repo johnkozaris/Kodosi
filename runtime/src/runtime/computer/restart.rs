@@ -1,3 +1,5 @@
+//! When the host can restart for an update without a loss, and which agents go on after it.
+
 use std::collections::HashMap;
 use std::time::Duration;
 

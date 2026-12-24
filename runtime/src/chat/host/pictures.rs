@@ -1,3 +1,5 @@
+//! Takes the pictures out of what an agent sent, and keeps them as files.
+
 use std::path::{Path, PathBuf};
 
 use base64::Engine as _;

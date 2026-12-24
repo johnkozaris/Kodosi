@@ -1,3 +1,5 @@
+//! The secret keys of this device, for signing and for opening what others encrypt for it.
+
 use aws_lc_rs::{
     agreement,
     encoding::{AsBigEndian as _, Curve25519SeedBin},

@@ -1,3 +1,5 @@
+//! The step that Dosi's conversation shows for a line of the `kodosi` command.
+
 use std::path::{Component, Path};
 
 use clap::{CommandFactory as _, FromArgMatches as _};

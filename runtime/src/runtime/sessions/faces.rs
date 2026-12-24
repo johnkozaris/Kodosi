@@ -1,3 +1,5 @@
+//! Whether a session shows its chat or its terminal, for this person on this device.
+
 use std::{collections::BTreeMap, path::Path, time::Duration};
 
 use serde::{Deserialize, Serialize};

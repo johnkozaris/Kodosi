@@ -1,3 +1,6 @@
+//! A message from another agent, a project or a person, as the agent reads it and as the chat shows
+//! it.
+
 use uuid::Uuid;
 
 use super::{MOST_TARGET, cut::start_of, mention::labeled};

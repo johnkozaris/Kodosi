@@ -1,3 +1,5 @@
+//! The canvas beside a session: what stands on it, and what people and agents ask of it.
+
 use std::sync::LazyLock;
 
 use base64::{

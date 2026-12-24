@@ -1,3 +1,5 @@
+//! The views of a terminal, and what each of them still has to get.
+
 use std::{
     collections::{HashMap, VecDeque},
     sync::{

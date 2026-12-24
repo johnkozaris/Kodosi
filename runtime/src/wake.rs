@@ -1,3 +1,5 @@
+//! Whether a sleeping computer can be started, and which other computer of the person can do it.
+
 use std::{collections::BTreeSet, net::Ipv4Addr, time::Duration};
 
 use futures_util::{StreamExt as _, stream::FuturesUnordered};

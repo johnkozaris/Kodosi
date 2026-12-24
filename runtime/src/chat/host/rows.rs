@@ -1,3 +1,5 @@
+//! The rows of a chat: messages stand alone, and the steps between them fold into one line.
+
 use std::ops::Range;
 
 use crate::chat::{

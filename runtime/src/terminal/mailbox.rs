@@ -1,3 +1,5 @@
+//! How others reach the task of a terminal, and how much may wait for it.
+
 use std::{sync::Arc, time::Duration};
 
 use futures_util::future::BoxFuture;

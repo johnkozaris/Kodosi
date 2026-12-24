@@ -1,3 +1,5 @@
+//! The chat of an agent that runs in a session here, translated from the agent's own words.
+
 #[cfg(unix)]
 mod acp;
 mod agent;

@@ -1,3 +1,5 @@
+//! The socket over which an agent's link tells its chat, and hears what to do.
+
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},

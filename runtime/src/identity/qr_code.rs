@@ -1,3 +1,5 @@
+//! A text as a QR code, in rows of dots.
+
 use qrcodegen::{QrCode, QrCodeEcc};
 
 /// A square of `1` and `0`. Text that is too long for a code gives none.

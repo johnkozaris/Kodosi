@@ -1,3 +1,5 @@
+//! The encrypted channel between two devices, which proves on both ends who is there.
+
 use std::{
     io::{Read as _, Write as _},
     sync::{

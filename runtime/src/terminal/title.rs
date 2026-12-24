@@ -1,3 +1,5 @@
+//! The words of a terminal's title without the spinner that a program draws in it.
+
 const SPINNER: std::ops::RangeInclusive<char> = '\u{2800}'..='\u{28ff}';
 const MARKS: [char; 8] = [
     '\u{2733}', '\u{2722}', '\u{2736}', '\u{273b}', '\u{273d}', '\u{b7}', '\u{25cf}', '\u{25cb}',

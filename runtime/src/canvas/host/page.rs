@@ -1,3 +1,5 @@
+//! A page or a diff from a file, as the canvas shows it without the network.
+
 use pulldown_cmark::{Options, Parser, html};
 
 use crate::text::escape_html;

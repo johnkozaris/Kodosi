@@ -1,3 +1,6 @@
+//! The code that a new device shows and another one takes, and the proof that both have the same
+//! one.
+
 use std::num::NonZeroU32;
 
 use aws_lc_rs::{hkdf, hmac, pbkdf2, rand};

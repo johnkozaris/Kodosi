@@ -1,3 +1,6 @@
+//! What the engine hears from Kodosi's server and from the person's other devices, and what it
+//! tells them.
+
 use std::{collections::BTreeSet, path::PathBuf};
 
 use reqwest::Url;

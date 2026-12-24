@@ -1,3 +1,5 @@
+//! An agent's program that answers over its pipes, such as Codex's app server.
+
 use std::{io, path::Path, process::Stdio, time::Duration};
 
 use serde_json::{Value, json};

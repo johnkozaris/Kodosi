@@ -1,3 +1,5 @@
+//! What of an agent can change while it runs.
+
 use serde::{Deserialize, Serialize};
 
 use super::{Agent, Output, Permissions};

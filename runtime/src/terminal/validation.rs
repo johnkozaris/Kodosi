@@ -1,3 +1,5 @@
+//! Whether a snapshot of a terminal from elsewhere can be shown.
+
 use super::types::Checkpoint;
 use crate::{Error, Result};
 use ghostty_vt::{Terminal, TerminalPolicy};

@@ -1,3 +1,5 @@
+//! The agents, files and pictures that a person names in a message.
+
 use std::sync::Arc;
 
 use super::relay;

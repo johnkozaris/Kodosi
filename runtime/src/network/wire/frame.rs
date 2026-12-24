@@ -1,3 +1,5 @@
+//! The frames between a session's computer and a viewer, and their bytes.
+
 use std::net::SocketAddr;
 
 use bytes::{Buf as _, Bytes, BytesMut};

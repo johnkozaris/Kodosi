@@ -1,3 +1,6 @@
+//! Who a person is and which devices are theirs: keys, certificates, the signed lists, and the
+//! sign-in.
+
 pub(crate) mod device_cert;
 pub(crate) mod friends;
 pub(crate) mod keys;

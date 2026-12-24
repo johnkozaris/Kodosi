@@ -1,3 +1,5 @@
+//! The one connection of this device to the server, and the pipes to other devices that go over it.
+
 use std::{
     collections::BTreeMap,
     sync::{Arc, MutexGuard, PoisonError},

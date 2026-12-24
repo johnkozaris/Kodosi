@@ -1,3 +1,5 @@
+//! The keys of a project: who has them, who may change them, and what each message is sealed with.
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use aws_lc_rs::{aead, agreement, hkdf, kem, rand};

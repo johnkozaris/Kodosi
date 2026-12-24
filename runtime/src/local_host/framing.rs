@@ -1,3 +1,5 @@
+//! How messages, output and pictures lie on the socket.
+
 use std::io;
 
 use bytes::{Buf, Bytes};

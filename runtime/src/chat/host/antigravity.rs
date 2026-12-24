@@ -1,3 +1,5 @@
+//! The chat of Antigravity.
+
 mod asks;
 mod items;
 mod settings;

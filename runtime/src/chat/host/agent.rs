@@ -1,3 +1,5 @@
+//! What every agent's translation can do, and the small pieces that all of them use.
+
 use serde_json::Value;
 
 use super::{

@@ -1,3 +1,5 @@
+//! A session on this computer: one task that owns its program, its terminal and all who look at it.
+
 use std::{
     future::{Future, ready},
     path::PathBuf,

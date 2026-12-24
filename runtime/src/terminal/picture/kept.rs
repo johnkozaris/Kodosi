@@ -1,3 +1,5 @@
+//! Small copies of pictures, made once and kept.
+
 use std::{
     io::{BufReader, Cursor, Read as _},
     path::{Path, PathBuf},

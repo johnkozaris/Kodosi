@@ -1,3 +1,6 @@
+//! The terminal of a session in memory, which reads what programs write. It lives on a thread of
+//! its own.
+
 use std::{
     path::PathBuf,
     str,

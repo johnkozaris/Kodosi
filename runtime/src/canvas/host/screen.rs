@@ -1,3 +1,5 @@
+//! The screen of this computer, and whether the person at it shares it.
+
 mod helper;
 
 use std::{

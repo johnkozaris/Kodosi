@@ -1,3 +1,5 @@
+//! Since when nobody took the last words of a talk, and when to look for the way there again.
+
 use tokio::time::{Duration, Instant};
 
 const AGAIN: Duration = Duration::from_secs(3);

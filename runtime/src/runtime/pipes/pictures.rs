@@ -1,3 +1,5 @@
+//! Brings the pictures of a chat from the computer that has them, and keeps them for a while.
+
 use std::{
     path::{Path, PathBuf},
     time::Duration,

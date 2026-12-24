@@ -1,3 +1,5 @@
+//! What stands in a project, and what a person can do there, before it is encrypted.
+
 use serde::{Deserialize, Serialize};
 use specta::Type;
 

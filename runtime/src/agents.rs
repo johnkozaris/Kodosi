@@ -1,3 +1,6 @@
+//! The coding agents that Kodosi knows, as the apps see them. What a computer does with them is in
+//! `host`.
+
 #[cfg(feature = "host")]
 mod host;
 mod live;

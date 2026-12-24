@@ -1,3 +1,5 @@
+//! Packs the output of a terminal, and unpacks it with an end to its size.
+
 use flate2::{Decompress, FlushDecompress, Status};
 #[cfg(any(feature = "host", test))]
 use libdeflater::{CompressionLvl, Compressor};

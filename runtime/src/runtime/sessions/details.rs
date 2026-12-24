@@ -1,3 +1,5 @@
+//! What the person's other computers tell about their sessions besides the list.
+
 use std::collections::{BTreeSet, HashMap};
 
 use tokio::time::{Duration, Instant};

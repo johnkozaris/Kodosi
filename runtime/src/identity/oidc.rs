@@ -1,3 +1,5 @@
+//! Signs a person in at the identity provider, in a browser or with a code, and renews the sign-in.
+
 use std::{sync::Mutex, time::Duration};
 
 use aws_lc_rs::digest::{SHA256, digest};

@@ -1,3 +1,6 @@
+//! Where the secrets of this device lie: the keychain of the system, or files that only the person
+//! can read.
+
 use std::{
     fs, io,
     path::{Path, PathBuf},

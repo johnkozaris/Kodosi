@@ -1,3 +1,5 @@
+//! The container or machine in which the shell of a session works, as its programs report it.
+
 use serde::{Deserialize, Serialize};
 
 #[cfg(feature = "host")]

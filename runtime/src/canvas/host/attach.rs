@@ -1,3 +1,5 @@
+//! Puts a file that came from another device beside the others, and over none of them.
+
 use std::{
     io::{self, Write as _},
     path::{Path, PathBuf},

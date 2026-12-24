@@ -1,3 +1,5 @@
+//! The chat of Codex.
+
 mod asks;
 mod history;
 mod items;

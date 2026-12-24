@@ -1,3 +1,5 @@
+//! Which identity this device saw first for each person. Another one later is refused.
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::PathBuf,

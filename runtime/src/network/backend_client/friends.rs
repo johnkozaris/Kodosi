@@ -1,3 +1,5 @@
+//! The person's friends: the signed list, how it syncs, and whom this device trusts.
+
 use serde::Deserialize;
 
 use super::{

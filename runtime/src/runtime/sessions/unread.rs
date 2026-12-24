@@ -1,3 +1,5 @@
+//! Sessions that the person marked as unread.
+
 use std::{
     collections::{BTreeSet, HashMap},
     time::Duration,

@@ -1,3 +1,5 @@
+//! Keeps this computer awake while an agent works or somebody looks.
+
 use std::{io, path::Path, sync::Arc, time::Duration};
 
 use serde::{Deserialize, Serialize};

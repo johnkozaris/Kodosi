@@ -1,3 +1,5 @@
+//! The side of the host: it lets apps and commands in, and serves each until it leaves.
+
 use std::{
     fs::File,
     io,

@@ -1,3 +1,5 @@
+//! Follows what changes on the server, and reads again only what is new.
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use uuid::Uuid;

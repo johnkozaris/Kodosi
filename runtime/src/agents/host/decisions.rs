@@ -1,3 +1,5 @@
+//! Asks the small model of a Copilot plan to pick between answers.
+
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use serde_json::{Value, json};

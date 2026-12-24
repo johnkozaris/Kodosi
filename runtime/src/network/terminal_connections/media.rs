@@ -1,3 +1,5 @@
+//! Pictures of a video or a screen on the datagram lane.
+
 #[cfg(feature = "host")]
 mod send;
 

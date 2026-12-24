@@ -1,3 +1,5 @@
+//! The files on a canvas: which ones, whether they are still there, and what is new in them.
+
 use std::{
     path::{Path, PathBuf},
     sync::LazyLock,

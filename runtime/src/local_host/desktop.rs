@@ -1,3 +1,6 @@
+//! The helper that works with windows. An app starts it, because the system gives the app that
+//! right.
+
 use std::{
     io,
     path::{Path, PathBuf},

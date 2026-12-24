@@ -1,3 +1,5 @@
+//! The chat of Claude Code.
+
 mod asks;
 mod messages;
 mod rows;

@@ -1,3 +1,5 @@
+//! Where the server sends push notices for this phone.
+
 use std::time::Duration;
 
 use reqwest::Method;

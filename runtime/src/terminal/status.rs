@@ -1,3 +1,5 @@
+//! What the program of a session reports about itself: it works, it waits, it is done.
+
 use serde::{Deserialize, Serialize};
 
 #[cfg(feature = "host")]

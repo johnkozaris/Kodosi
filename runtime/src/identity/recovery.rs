@@ -1,3 +1,5 @@
+//! The recovery key: a device of its own, whose key is a text that a person writes down.
+
 use aws_lc_rs::{
     aead, hkdf, rand,
     signature::{KeyPair as _, ML_DSA_65_SIGNING, PqdsaKeyPair},

@@ -1,3 +1,5 @@
+//! Makes a branch in a folder of its own, and removes it when nothing was changed in it.
+
 use std::{
     ffi::OsStr,
     io::Read,

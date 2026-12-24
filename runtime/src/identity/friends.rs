@@ -1,3 +1,5 @@
+//! The signed list of a person's friends, and the invite that names an identity.
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::PathBuf,

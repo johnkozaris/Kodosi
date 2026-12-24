@@ -1,3 +1,5 @@
+//! The branch that a session has for itself: how much changed in it, and its diff.
+
 use std::{
     io::Read as _,
     path::{Path, PathBuf},

@@ -1,3 +1,5 @@
+//! Draws a document into pictures, so that an agent can look at it.
+
 use std::{
     fmt::Write as _,
     path::{Path, PathBuf},

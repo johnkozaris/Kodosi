@@ -1,3 +1,5 @@
+//! What this device holds of the person's projects: their keys, messages, tasks and repositories.
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     time::Duration,

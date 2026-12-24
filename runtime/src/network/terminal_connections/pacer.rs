@@ -1,3 +1,5 @@
+//! How much a session sends before its viewer said that it has it.
+
 use std::time::Duration;
 
 use tokio::time::Instant;

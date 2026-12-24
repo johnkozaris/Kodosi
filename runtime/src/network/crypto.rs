@@ -1,3 +1,5 @@
+//! Seals, opens and signs what goes over the server, which must not read or change it.
+
 use aws_lc_rs::{
     aead, rand,
     signature::{ML_DSA_65, PqdsaKeyPair, VerificationAlgorithm as _},

@@ -1,3 +1,5 @@
+//! What a link in a terminal, a chat or a document may do when a person opens it.
+
 mod place;
 
 use std::path::{Component, Path, PathBuf};

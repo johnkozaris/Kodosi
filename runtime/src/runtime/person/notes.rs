@@ -1,3 +1,6 @@
+//! The notebook and the account that it belongs to, and the pictures of canvases that a note can
+//! take.
+
 use notes::{Answer, Artwork, ArtworkRequest, Reach, ToView};
 use uuid::Uuid;
 

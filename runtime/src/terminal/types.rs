@@ -1,3 +1,5 @@
+//! Sizes, looks and snapshots of a terminal.
+
 use bytes::Bytes;
 use serde::{Deserialize, Serialize};
 

@@ -1,3 +1,6 @@
+//! Working with the windows of a computer: what an agent asks, and what the people who watch see of
+//! it.
+
 use kodosi_protocol_derive::Checked;
 use serde::{Deserialize, Serialize};
 

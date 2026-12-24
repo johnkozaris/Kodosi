@@ -1,3 +1,6 @@
+//! The signed request to close a session whose computer is away. That computer checks it when it is
+//! back.
+
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 #[cfg(feature = "host")]
 use reqwest::Method;

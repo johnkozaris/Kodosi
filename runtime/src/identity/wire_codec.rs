@@ -1,3 +1,5 @@
+//! The bytes that certificates and lists are signed over, field by field.
+
 use aws_lc_rs::signature::PqdsaKeyPair;
 
 use crate::network::{Result, crypto, invalid};

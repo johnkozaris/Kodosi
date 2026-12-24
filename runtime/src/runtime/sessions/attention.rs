@@ -1,3 +1,5 @@
+//! Which sessions wait for the person, and when that is over.
+
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
     time::Duration,

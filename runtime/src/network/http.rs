@@ -1,3 +1,5 @@
+//! Requests to Kodosi's server, each with the proof of the person and the device that ask.
+
 use std::{sync::Arc, time::Duration};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};

@@ -1,3 +1,5 @@
+//! A video on its way to an app: which picture shows, and when to ask for the next one.
+
 use std::time::Duration;
 
 use bytes::Bytes;

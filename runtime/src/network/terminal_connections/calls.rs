@@ -1,3 +1,5 @@
+//! Questions from one computer to another, each on a connection of its own that waits for the next.
+
 use std::{collections::BTreeMap, time::Duration};
 
 use serde_json::Value;

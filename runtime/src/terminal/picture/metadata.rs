@@ -1,3 +1,5 @@
+//! A picture without the place and the camera that it was taken with.
+
 use super::PictureFormat;
 
 const JPEG_START_OF_SCAN: u8 = 0xda;

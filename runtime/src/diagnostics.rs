@@ -1,3 +1,5 @@
+//! The log of the host and of an app, small and without private words.
+
 use std::{
     borrow::Cow,
     fmt::Write as _,

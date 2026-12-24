@@ -1,3 +1,5 @@
+//! The signed list of the devices of a person. Only a newer one replaces it.
+
 use aws_lc_rs::signature::PqdsaKeyPair;
 
 use super::wire_codec::{

@@ -1,3 +1,5 @@
+//! Files that people send into a session, and where they lie for it.
+
 use std::path::{Path, PathBuf};
 
 use aws_lc_rs::digest::{SHA256, digest};

@@ -1,3 +1,5 @@
+//! The conversations that an agent keeps itself. Kodosi reads them and never changes them.
+
 #[cfg(feature = "host")]
 mod host;
 

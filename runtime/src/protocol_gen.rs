@@ -1,3 +1,5 @@
+//! Writes the contract file between the engine and the apps from the types of the engine.
+
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet},

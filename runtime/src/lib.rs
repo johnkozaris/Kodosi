@@ -1,3 +1,6 @@
+//! The engine of Kodosi. One build is a computer (`host`), which runs sessions and agents, the
+//! other a phone (`phone`).
+
 #![forbid(unsafe_code)]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 

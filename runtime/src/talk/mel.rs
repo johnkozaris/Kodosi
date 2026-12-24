@@ -1,3 +1,5 @@
+//! Sound as the model that hears speech wants it.
+
 use std::sync::Arc;
 
 use rustfft::{Fft, FftPlanner, num_complex::Complex32};

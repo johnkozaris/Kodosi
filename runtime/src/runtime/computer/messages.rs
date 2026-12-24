@@ -1,3 +1,6 @@
+//! Messages from projects to the agent of a session: checked, waiting, and typed when it can read
+//! them.
+
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
     sync::Arc,

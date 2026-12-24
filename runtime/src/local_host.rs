@@ -1,3 +1,5 @@
+//! The one host of a data folder, and the socket over which apps and commands reach it.
+
 use std::{path::Path, time::Duration};
 
 use serde::{Deserialize, Serialize};

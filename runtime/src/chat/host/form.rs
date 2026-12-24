@@ -1,3 +1,5 @@
+//! A form that a tool asks a person to fill in, as questions with answers.
+
 use std::ops::RangeInclusive;
 
 use serde_json::{Map, Value, json};

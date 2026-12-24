@@ -1,3 +1,5 @@
+//! The colours that the person chose for the terminals of this computer.
+
 use std::path::Path;
 
 use tokio::sync::watch;

@@ -1,3 +1,5 @@
+//! What an edit changes, from the words before and after it.
+
 use super::{MOST_LINES, MOST_TARGET, cut::start_of};
 use crate::chat::steps::{ChangeLine, ChangeSign, FileChange, ToolDetail};
 

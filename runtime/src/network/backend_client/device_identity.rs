@@ -1,3 +1,5 @@
+//! Gives this device its place in the person's identity, and checks the identity of others.
+
 use std::{collections::BTreeSet, sync::MutexGuard, time::Duration};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};

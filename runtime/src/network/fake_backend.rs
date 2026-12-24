@@ -1,3 +1,5 @@
+//! A server for tests.
+
 use std::{
     collections::VecDeque,
     sync::{Arc, Mutex},

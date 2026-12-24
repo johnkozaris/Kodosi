@@ -1,3 +1,5 @@
+//! How Kodosi itself starts the program of an agent with one of its accounts.
+
 use std::{
     ffi::OsString,
     path::{Path, PathBuf},

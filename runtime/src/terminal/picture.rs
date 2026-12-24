@@ -1,3 +1,5 @@
+//! Pictures that people paste and agents show: their format, their size and how long they stay.
+
 use aws_lc_rs::digest::{SHA256, digest};
 use bytes::Bytes;
 

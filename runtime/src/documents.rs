@@ -1,3 +1,5 @@
+//! The documents that are open on a canvas, one live copy for all who edit it.
+
 use std::path::{Path, PathBuf};
 
 use clap::{Args, Parser, Subcommand};

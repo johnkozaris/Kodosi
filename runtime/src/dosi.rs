@@ -1,3 +1,5 @@
+//! Dosi as every device sees it: the conversation, its rows and the limits of what goes into it.
+
 #[cfg(feature = "host")]
 pub(crate) mod attachments;
 mod chat;

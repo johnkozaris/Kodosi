@@ -1,3 +1,6 @@
+//! A person's notebook on this device: it opens, saves and syncs it, and lets several windows write
+//! in it.
+
 use std::{
     io,
     path::{Path, PathBuf},

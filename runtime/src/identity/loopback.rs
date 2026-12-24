@@ -1,3 +1,5 @@
+//! The page on this computer that the browser comes back to after a sign-in.
+
 use std::{net::Ipv4Addr, time::Duration};
 
 use reqwest::Url;

@@ -1,3 +1,5 @@
+//! A small file of the engine that is written soon after a change, and whole or not at all.
+
 use std::{
     io::{self, Read as _},
     path::{Path, PathBuf},

@@ -1,3 +1,5 @@
+//! Everything that an app or a command can ask of the engine.
+
 use super::{
     AppLifecycle, BrowserCopyScope, ChatDraft, DraftPlace, KeepAwake, ListenSide, ListenWord,
     MeetingAction, MeetingReport, MeetingTarget, Presence, PushEnvironment, PushPlatform,
