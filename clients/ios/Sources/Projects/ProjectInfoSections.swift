@@ -3,7 +3,7 @@ import KodosiDesign
 import SwiftUI
 
 struct ProjectMembersSection: View {
-    @Environment(AppModel.self) private var model
+    @Environment(ProjectStore.self) private var projects
     @Environment(\.theme) private var theme
     @Environment(\.personActions) private var personActions
     let projectId: String
@@ -11,7 +11,7 @@ struct ProjectMembersSection: View {
     let remove: (ProjectMemberEntry) -> Void
 
     var body: some View {
-        let members = model.projects.details[projectId]?.members
+        let members = projects.details[projectId]?.members
         ListGroup(title: "\(members.map { Counted.people($0.count) } ?? String(localized: "People"))") {
             if let members {
                 ForEach(members) { member in
@@ -30,9 +30,9 @@ struct ProjectMembersSection: View {
     }
 
     private func row(_ member: ProjectMemberEntry) -> some View {
-        let me = member.userId == model.projects.userId
+        let me = member.userId == projects.userId
         let removable = owner && !member.isOwner
-        return ListRow(title: member.listedName(you: model.projects.userId), subtitle: "@\(member.handle)") {
+        return ListRow(title: member.listedName(you: projects.userId), subtitle: "@\(member.handle)") {
             PersonAvatar(name: member.personName, key: member.userId, size: 28, isSelf: me)
         } trailing: {
             if member.isOwner {
@@ -61,7 +61,7 @@ struct ProjectMembersSection: View {
 }
 
 struct ProjectRepositoriesSection: View {
-    @Environment(AppModel.self) private var model
+    @Environment(ProjectStore.self) private var projects
     @Environment(\.theme) private var theme
     @ScaledMetric(relativeTo: .body) private var arrow: CGFloat = 12
     let projectId: String
@@ -73,7 +73,7 @@ struct ProjectRepositoriesSection: View {
     }
 
     var body: some View {
-        let repositories = model.projects.snapshots[projectId]?.repositories ?? []
+        let repositories = projects.snapshots[projectId]?.repositories ?? []
         ListGroup(title: "Repositories",
                   footer: "Kodosi on a computer turns their issues into project tasks. Your sign-in for them stays on that computer.")
         {
@@ -122,7 +122,7 @@ struct ProjectRepositoriesSection: View {
     private func connect() {
         guard ready else { return }
         let value = address
-        connecting.run { [projects = model.projects] in
+        connecting.run { [projects] in
             try await projects.addRepository(value, to: projectId)
             if address == value {
                 address = ""

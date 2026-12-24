@@ -3,7 +3,7 @@ import KodosiDesign
 import SwiftUI
 
 struct DeviceTrustCard: View {
-    @Environment(AppModel.self) private var model
+    @Environment(AccountStore.self) private var account
     @Environment(\.theme) private var theme
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var scanning = false
@@ -24,7 +24,7 @@ struct DeviceTrustCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         } trail: {
-            DeviceTrustChoices(account: model.account, device: ThisDevice.name, scan: { scanning = true })
+            DeviceTrustChoices(account: account, device: ThisDevice.name, scan: { scanning = true })
         }
         .sheet(isPresented: $scanning) {
             CodeScanSheet(title: "Scan the code", scan: CodeScan(
@@ -33,7 +33,7 @@ struct DeviceTrustCard: View {
                 identifier: "deviceTrust.scan", accepts: { DeviceCode.scanned(in: $0, for: .join) },
                 found: { code in
                     scanning = false
-                    model.account.joinDevice(scanned: code)
+                    account.joinDevice(scanned: code)
                 },
             ))
         }

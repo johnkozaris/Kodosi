@@ -3,13 +3,9 @@ import KodosiDesign
 import SwiftUI
 
 struct DevicesSection: View {
-    @Environment(AppModel.self) private var model
+    @Environment(AccountStore.self) private var account
     @Environment(\.theme) private var theme
     @State private var approving = false
-
-    private var account: AccountStore {
-        model.account
-    }
 
     var body: some View {
         if account.isReady, let reset = account.otherDeviceReset {

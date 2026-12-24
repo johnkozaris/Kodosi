@@ -3,11 +3,12 @@ import KodosiDesign
 import SwiftUI
 
 struct MachinesHome: View {
-    @Environment(AppModel.self) private var model
+    @Environment(AccountStore.self) private var account
+    @Environment(PowerStore.self) private var power
     @Environment(\.theme) private var theme
 
     var body: some View {
-        let computers = model.power.computers(of: model.account)
+        let computers = power.computers(of: account)
         Group {
             if computers.count == 1, let only = computers.first {
                 ComputerDetailView(deviceId: only.deviceId).id(only.deviceId)
@@ -32,7 +33,7 @@ struct MachinesHome: View {
             .animation(theme.motion.spring, value: computers)
         }
         .background(theme.colors.surface)
-        .refreshable { await model.account.refreshDevices() }
+        .refreshable { await account.refreshDevices() }
         .overlay {
             if computers.isEmpty {
                 EmptyState(title: "No computer is online", message: "Open Kodosi on one of your computers.") {

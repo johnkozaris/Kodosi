@@ -3,12 +3,8 @@ import KodosiDesign
 import SwiftUI
 
 struct InviteCodeSheet: View {
-    @Environment(AppModel.self) private var model
+    @Environment(PeopleStore.self) private var people
     @Environment(\.theme) private var theme
-
-    private var people: PeopleStore {
-        model.people
-    }
 
     var body: some View {
         VStack(spacing: 22) {

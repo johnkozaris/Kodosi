@@ -3,7 +3,7 @@ import KodosiDesign
 import SwiftUI
 
 struct AgentMenuSection: View {
-    @Environment(AppModel.self) private var model
+    @Environment(SessionStore.self) private var sessions
     let controls: AgentControls
 
     private var agent: AgentKind {
@@ -100,7 +100,7 @@ struct AgentMenuSection: View {
     private func choice<Value: Equatable & Sendable>(_ current: Value, change: @escaping (Value) -> AgentSettings) -> Binding<Value> {
         Binding(get: { current }, set: { picked in
             if picked != current {
-                model.sessions.changeAgent(change(picked), in: controls.session)
+                sessions.changeAgent(change(picked), in: controls.session)
             }
         })
     }

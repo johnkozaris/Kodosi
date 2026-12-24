@@ -3,16 +3,12 @@ import KodosiDesign
 import SwiftUI
 
 struct ApproveDeviceSheet: View {
-    @Environment(AppModel.self) private var model
+    @Environment(AccountStore.self) private var account
     @Environment(\.theme) private var theme
     @Environment(\.dismiss) private var dismiss
     @State private var code = ""
     @State private var scanning = false
     @FocusState private var codeFocused: Bool
-
-    private var account: AccountStore {
-        model.account
-    }
 
     private var approving: Bool {
         account.approval?.isBusy == true

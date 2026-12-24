@@ -3,13 +3,13 @@ import KodosiDesign
 import SwiftUI
 
 struct FriendDetailView: View {
-    @Environment(AppModel.self) private var model
+    @Environment(PeopleStore.self) private var people
     @Environment(\.theme) private var theme
     @Environment(\.dismiss) private var dismiss
     let userId: String
 
     private var friend: FriendEntry? {
-        model.people.friend(userId)
+        people.friend(userId)
     }
 
     var body: some View {
@@ -193,7 +193,7 @@ private struct FriendHero: View {
 }
 
 private struct IdentityChangedCard: View {
-    @Environment(AppModel.self) private var model
+    @Environment(PeopleStore.self) private var people
     @Environment(\.theme) private var theme
     let friend: FriendEntry
 
@@ -220,10 +220,10 @@ private struct IdentityChangedCard: View {
             if !friend.inviteNeeded {
                 HStack {
                     Spacer()
-                    if model.people.isBusy(friend.handle) {
+                    if people.isBusy(friend.handle) {
                         Spinner(size: 14)
                     } else {
-                        Button("Trust") { model.people.trust(friend) }
+                        Button("Trust") { people.trust(friend) }
                             .buttonStyle(.kodosi(.primary, size: .small))
                             .accessibilityIdentifier("people.trust.\(friend.handle)")
                     }
@@ -239,7 +239,7 @@ private struct IdentityChangedCard: View {
 }
 
 private struct VerifyForm: View {
-    @Environment(AppModel.self) private var model
+    @Environment(PeopleStore.self) private var people
     @Environment(\.theme) private var theme
     @State private var invite = ""
     let friend: FriendEntry
@@ -269,7 +269,7 @@ private struct VerifyForm: View {
             }
             HStack {
                 Spacer()
-                if model.people.isBusy(friend.handle) {
+                if people.isBusy(friend.handle) {
                     ProgressCaption(text: String(localized: "Verifying"))
                 } else {
                     Button("Verify", action: verify)
@@ -285,6 +285,6 @@ private struct VerifyForm: View {
 
     private func verify() {
         guard !trimmed.isEmpty else { return }
-        model.people.verify(friend, invite: trimmed)
+        people.verify(friend, invite: trimmed)
     }
 }

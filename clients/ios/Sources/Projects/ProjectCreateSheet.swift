@@ -3,7 +3,8 @@ import KodosiDesign
 import SwiftUI
 
 struct ProjectCreateSheet: View {
-    @Environment(AppModel.self) private var model
+    @Environment(PeopleStore.self) private var people
+    @Environment(ProjectStore.self) private var projects
     @Environment(\.theme) private var theme
     @Environment(\.dismiss) private var dismiss
     let created: (String) -> Void
@@ -54,7 +55,7 @@ struct ProjectCreateSheet: View {
     private var friends: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Invite friends").appTextStyle(.subhead).foregroundStyle(theme.colors.inkMuted).padding(.leading, 4)
-            if model.people.friends.isEmpty {
+            if people.friends.isEmpty {
                 Text("Add friends in Settings to invite them.")
                     .appTextStyle(.footnote)
                     .foregroundStyle(theme.colors.inkMuted)
@@ -62,11 +63,11 @@ struct ProjectCreateSheet: View {
             } else {
                 VStack(alignment: .leading, spacing: 14) {
                     FlowLayout(spacing: 10) {
-                        ForEach(model.people.friends) { friend in
+                        ForEach(people.friends) { friend in
                             choice(friend)
                         }
                     }
-                    ForEach(model.people.friends.filter(\.identityChanged)) { friend in
+                    ForEach(people.friends.filter(\.identityChanged)) { friend in
                         ChangedIdentityNote(name: friend.personName)
                     }
                 }
@@ -101,9 +102,9 @@ struct ProjectCreateSheet: View {
 
     private func create() {
         guard valid else { return }
-        let friends = model.people.friends.map(\.userId).filter { invited.contains($0) }
+        let friends = people.friends.map(\.userId).filter { invited.contains($0) }
         making.run {
-            try await created(model.projects.create(name: name, inviting: friends))
+            try await created(projects.create(name: name, inviting: friends))
             dismiss()
         }
     }

@@ -117,13 +117,13 @@ private struct DosiScreen: View {
 }
 
 private struct DosiNewChat: View {
-    @Environment(AppModel.self) private var model
+    @Environment(DosiStore.self) private var dosi
     @State private var asking = false
 
     var body: some View {
         IconButton(title: "New chat", symbol: .compose, identifier: "dosi.new", size: 32) { asking = true }
             .confirmationDialog("Start a new chat?", isPresented: $asking, titleVisibility: .visible) {
-                Button("Start new chat", role: .destructive) { model.dosi.renew() }
+                Button("Start new chat", role: .destructive) { dosi.renew() }
                     .accessibilityIdentifier("dosi.new.start")
             } message: {
                 Text("Dosi forgets this chat, here and on your other computers.")

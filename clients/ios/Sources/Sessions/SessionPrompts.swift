@@ -16,7 +16,7 @@ struct SessionPrompt: Equatable {
 }
 
 private struct SessionPrompts: ViewModifier {
-    @Environment(AppModel.self) private var model
+    @Environment(SessionStore.self) private var sessions
     @Binding var prompt: SessionPrompt?
     let onEnd: () -> Void
 
@@ -32,7 +32,7 @@ private struct SessionPrompts: ViewModifier {
         content
             .sheet(item: renaming) { session in
                 RenameSheet(title: "Rename session", field: "Name", name: session.name, identifier: "terminal.rename") { name in
-                    model.sessions.rename(session, to: name)
+                    sessions.rename(session, to: name)
                 }
             }
             .confirmationDialog(
@@ -42,7 +42,7 @@ private struct SessionPrompts: ViewModifier {
                 presenting: prompt,
             ) { current in
                 Button("Close session", role: .destructive) {
-                    model.sessions.close(current.session)
+                    sessions.close(current.session)
                     onEnd()
                 }
                 .accessibilityIdentifier("terminal.close.confirm")
@@ -56,19 +56,19 @@ private struct SessionPrompts: ViewModifier {
                 presenting: prompt,
             ) { current in
                 Button("Hide until it's back") {
-                    model.sessions.hide(current.session)
+                    sessions.hide(current.session)
                     onEnd()
                 }
                 .accessibilityIdentifier("terminal.offline.hide")
                 Button("Close forever", role: .destructive) {
-                    model.sessions.close(current.session)
+                    sessions.close(current.session)
                     onEnd()
                 }
                 .accessibilityIdentifier("terminal.offline.close")
             }
             .confirmationDialog("Leave this session?", isPresented: asks(.leave), titleVisibility: .visible, presenting: prompt) { current in
                 Button("Leave", role: .destructive) {
-                    model.sessions.leave(current.session)
+                    sessions.leave(current.session)
                     onEnd()
                 }
                 .accessibilityIdentifier("terminal.leave.confirm")

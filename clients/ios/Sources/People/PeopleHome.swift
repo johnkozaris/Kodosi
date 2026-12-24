@@ -182,16 +182,12 @@ private struct PeopleSheet: Identifiable {
 }
 
 private struct FriendListItem: View {
-    @Environment(AppModel.self) private var model
+    @Environment(PeopleStore.self) private var people
     @Environment(\.theme) private var theme
     @Environment(\.openRoute) private var openRoute
     @State private var removing: FriendEntry?
     let friend: FriendEntry
     let sessions: [RuntimeSession]
-
-    private var people: PeopleStore {
-        model.people
-    }
 
     private func open() {
         openRoute(FriendRoute(userId: friend.userId))

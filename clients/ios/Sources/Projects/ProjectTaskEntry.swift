@@ -4,7 +4,7 @@ import SwiftUI
 
 /// Opens the sheet that writes a task, and filters the list below it.
 struct ProjectTaskEntry: View {
-    @Environment(AppModel.self) private var model
+    @Environment(ProjectStore.self) private var projects
     @Environment(\.theme) private var theme
     let projectId: String
     let repositories: [ProjectRepository]
@@ -25,7 +25,7 @@ struct ProjectTaskEntry: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("project.task.new")
             if !repositories.isEmpty {
-                ProjectTaskFilter(state: model.projects.view(projectId), repositories: repositories)
+                ProjectTaskFilter(state: projects.view(projectId), repositories: repositories)
             }
         }
         .padding(.leading, 14).padding(.trailing, 6)
@@ -35,7 +35,7 @@ struct ProjectTaskEntry: View {
 }
 
 private struct ProjectTaskComposer: View {
-    @Environment(AppModel.self) private var model
+    @Environment(ProjectStore.self) private var projects
     @Environment(\.theme) private var theme
     @Environment(\.dismiss) private var dismiss
     let projectId: String
@@ -57,7 +57,7 @@ private struct ProjectTaskComposer: View {
                         .focused($focused)
                         .accessibilityIdentifier("project.task.title")
                 }
-                ProjectTaskContext(draft: $draft, repositories: model.projects.snapshots[projectId]?.repositories ?? [])
+                ProjectTaskContext(draft: $draft, repositories: projects.snapshots[projectId]?.repositories ?? [])
             }
             .padding(14)
             .raised(Radius.xl, elevation: focused ? .lifted : .resting)
@@ -85,7 +85,7 @@ private struct ProjectTaskComposer: View {
     private func create() {
         let submitted = draft
         guard submitted.canCreate else { return }
-        adding.run { [projects = model.projects] in
+        adding.run { [projects] in
             try await projects.createTask(submitted, in: projectId)
             if draft == submitted { dismiss() }
         }
