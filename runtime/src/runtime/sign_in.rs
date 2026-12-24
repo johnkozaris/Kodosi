@@ -232,6 +232,7 @@ impl SignIn {
             state.code.clone_from(&entering.code);
         } else if let SavedSignIn::Waits(why) = known.saved {
             state.step = AccountStep::Restoring;
+            state.waits_for = why;
             state.message = why.map(|why| waiting_for(why, known.store, known.folder.as_deref()));
         } else if known.person.is_none() {
             state.step = AccountStep::SignedOut;
@@ -301,7 +302,8 @@ fn waiting_for(why: Waits, store: Option<CredentialStore>, folder: Option<&str>)
         (Waits::Keys, Some(CredentialStore::Keychain), _) if cfg!(target_os = "linux") => {
             text!("Unlock the keychain. Kodosi tries again.")
         }
-        (Waits::Keys, Some(CredentialStore::Keychain), _) => text!(
+        // Android keeps the keys in a store that has no name for a person.
+        (Waits::Keys, Some(CredentialStore::Keychain), _) if !cfg!(target_os = "android") => text!(
             "Kodosi cannot open the Keychain, where it keeps your sign-in. Kodosi tries again."
         ),
         (Waits::Keys, _, Some(folder)) if !phone => {

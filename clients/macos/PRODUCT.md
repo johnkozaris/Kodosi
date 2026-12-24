@@ -42,8 +42,8 @@ Sleep while it is awake. The page says little: a check when a wake was tried and
 only for the one thing that you must change. Settings lists your devices only to add and remove
 them.
 
-When devices have the same name, the Mac distinguishes this Mac from the others and adds a short
-part of each other device’s ID to its name. Requests to sign in use a request reference instead.
+When devices have the same name, each of them has the end of its ID behind its name, also a device
+that asks for approval, so the question names the row that the list shows.
 
 ## Starting and controlling sessions
 

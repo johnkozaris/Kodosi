@@ -9,17 +9,35 @@ import { Avatar } from "../parts/person";
 import { QuietButton, QuietLink } from "../parts/text";
 import { Apps, Details, LinkedAccounts, SignedIn, SignIn } from "./groups";
 import type { KcContext } from "./KcContext";
-import type { Account, Device, Linked, Person, Program, Way } from "./keycloak";
+import {
+  type Account,
+  Denied,
+  type Device,
+  type Linked,
+  type Person,
+  type Program,
+  type Way,
+} from "./keycloak";
 import { useProfile } from "./profile";
 import { named, say } from "./words";
+
+/** A list that Keycloak may keep to itself. The page then shows none, and the rest of it opens. */
+async function optional<T>(list: Promise<T[]>): Promise<T[]> {
+  try {
+    return await list;
+  } catch (error) {
+    if (error instanceof Denied) return [];
+    throw error;
+  }
+}
 
 async function gather({ call }: Account, kcContext: KcContext) {
   const [person, ways, devices, linked, programs] = await Promise.all([
     call<Person>("/?userProfileMetadata=true"),
     call<Way[]>("/credentials"),
     call<Device[]>("/sessions/devices"),
-    kcContext.isLinkedAccountsEnabled ? call<Linked[]>("/linked-accounts") : [],
-    kcContext.isViewApplicationsEnabled ? call<Program[]>("/applications") : [],
+    kcContext.isLinkedAccountsEnabled ? optional(call<Linked[]>("/linked-accounts")) : [],
+    kcContext.isViewApplicationsEnabled === false ? [] : optional(call<Program[]>("/applications")),
   ]);
   return { person, ways, devices, linked, programs };
 }

@@ -30,6 +30,7 @@ const ko: Table = {
   unreachable: "계정을 열지 못했어요.",
   failed: "문제가 생겼어요.",
   emailTaken: "이 이메일은 다른 계정에서 사용 중이에요.",
+  readOnly: "여기서는 바꿀 수 없어요.",
 };
 
 export default ko;

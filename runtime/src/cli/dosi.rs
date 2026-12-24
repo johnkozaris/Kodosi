@@ -164,7 +164,10 @@ async fn show(cli: &mut Cli) -> Result<()> {
         return Err(Error::Other("Dosi is off on this computer.".into()));
     }
     if cli.json {
-        return print_json(dosi);
+        // How Dosi is stands in an event of its own. A script reads both here.
+        let mut shown = dosi.clone();
+        shown["status"] = cli.context.latest("dosi.status")["dosi"].clone();
+        return print_json(&shown);
     }
     let items: Vec<DosiItem> = serde_json::from_value(dosi["items"].clone())?;
     let lines: Vec<_> = items.iter().filter_map(|item| line(&item.body)).collect();

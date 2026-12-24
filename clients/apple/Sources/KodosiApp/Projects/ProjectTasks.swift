@@ -195,7 +195,7 @@ private struct ProjectTaskRow: View {
         .onHover { hovered = $0 }
         .animation(theme.motion.hover, value: hovered)
         #if os(iOS)
-            .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            .swipeKeys(edge: .leading, allowsFullSwipe: true) {
                 if task.changesHere {
                     Button { change(task.closed ? .reopen : .close) } label: {
                         Label(task.closed ? "Reopen" : "Complete", icon: task.closed ? .reopen : .done)
@@ -203,7 +203,7 @@ private struct ProjectTaskRow: View {
                     .tint(task.closed ? TileTint.graphite : theme.colors.ready)
                 }
             }
-            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            .swipeKeys(edge: .trailing, allowsFullSwipe: true) {
                 if task.changesHere, !task.closed { assignment.tint(task.assignedTo == nil ? theme.colors.accent : TileTint.graphite) }
             }
             .contextMenu { menu }

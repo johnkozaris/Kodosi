@@ -30,6 +30,7 @@ const zh: Table = {
   unreachable: "无法加载你的账号。",
   failed: "操作未成功。",
   emailTaken: "其他账号已使用该邮箱。",
+  readOnly: "此处无法更改。",
 };
 
 export default zh;

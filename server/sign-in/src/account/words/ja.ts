@@ -30,6 +30,7 @@ const ja: Table = {
   unreachable: "アカウントを開けませんでした。",
   failed: "うまくいきませんでした。",
   emailTaken: "このメールアドレスは別のアカウントで使われています。",
+  readOnly: "ここでは変更できません。",
 };
 
 export default ja;

@@ -58,16 +58,7 @@ pub(crate) enum SavedSignIn {
     Waits(Option<Waits>),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Waits {
-    /// This device does not reach the server.
-    Offline,
-    /// The server does not answer as it should.
-    Server,
-    Update,
-    /// This device cannot read where it keeps its keys.
-    Keys,
-}
+pub(crate) use crate::protocol::Waits;
 
 /// The account is there before its person is known.
 pub(super) struct SignedIn {

@@ -363,7 +363,8 @@
         "page?": "string | null",
         "qr?": "[string] | null",
         "reset?": "DeviceReset | null",
-        "step": "AccountStep"
+        "step": "AccountStep",
+        "waitsFor?": "Waits | null"
       },
       "command.done": {"operation":"string","requestId":"string"},
       "command.error": {"cause?":"ErrorCause | null","message":"string","operation":"string","requestId":"string"},
@@ -522,7 +523,8 @@
       "page?": "string | null",
       "qr?": "[string] | null",
       "reset?": "DeviceReset | null",
-      "step": "AccountStep"
+      "step": "AccountStep",
+      "waitsFor?": "Waits | null"
     },
     "AccountStep": "'restoring' | 'signedOut' | 'opening' | 'browser' | 'finishing' | 'choosing' | 'asking' | 'showingCode' | 'joining' | 'recovering' | 'startingFresh' | 'waiting' | 'ready'",
     "Action": {
@@ -1464,6 +1466,7 @@
       "used": "u8"
     },
     "Waiting": "'blocked' | 'done' | 'error'",
+    "Waits": "'offline' | 'server' | 'update' | 'keys'",
     "WakeDetails": {
       "fastStartup": "boolean",
       "keepAwake": "KeepAwake",

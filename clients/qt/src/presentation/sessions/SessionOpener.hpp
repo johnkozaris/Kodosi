@@ -45,7 +45,7 @@ public:
     /// Shows a session as soon as the list names it, on the page of a project if one is given. Someone who asked for it
     /// from this place and went on stays where they are, and finds it on the stage.
     void showWhenListed(const QString& sessionId, const Place& askedFrom, const QString& projectId = {});
-    /// Opens the session of a notification, also when the list that names it is still on its way.
+    /// Opens the session of a notification or a link, also when the list that names it is still on its way.
     void openNotified(const QString& sessionId, const QString& activationToken);
 
     /// Connects a session of another computer. It needs no tile, as Dosi's canvas has none.

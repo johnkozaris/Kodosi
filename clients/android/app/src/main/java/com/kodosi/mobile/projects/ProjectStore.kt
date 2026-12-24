@@ -108,6 +108,8 @@ class ProjectStore(private val commands: CommandSink, private val scope: Corouti
         return copy(snapshots = snapshots + (next.projectId to next))
     }
 
+    fun refresh() = commands.perform("project.list")
+
     suspend fun open(id: String) {
         val membership = membership(id) ?: return
         val reply = commands.request("project.open", fields("projectId" to id))

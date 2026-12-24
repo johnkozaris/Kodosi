@@ -47,7 +47,7 @@ an elevated PowerShell prompt:
 Add-AppxPackage -Path build\release\kodosi-<version>-windows-x64.msix -AllowUnsigned
 ```
 
-The MSIX package puts `kodosi` on `PATH`, registers `kodosi://` for its notifications, stores data in
+The MSIX package puts `kodosi` on `PATH`, registers the `kodosi://` URL handler, stores data in
 `%USERPROFILE%\.kodosi`, and pulls updates from its
 [App Installer file](packaging/windows/Kodosi.appinstaller.in). Because Windows only applies MSIX
 updates at launch, a running instance downloads the update and restarts to apply it once nothing

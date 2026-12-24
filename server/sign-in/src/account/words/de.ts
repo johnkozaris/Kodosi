@@ -30,6 +30,7 @@ const de: Table = {
   unreachable: "Dein Konto konnte nicht geladen werden.",
   failed: "Das hat nicht geklappt.",
   emailTaken: "Ein anderes Konto hat diese E-Mail-Adresse.",
+  readOnly: "Das kannst du hier nicht ändern.",
 };
 
 export default de;

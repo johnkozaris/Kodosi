@@ -39,6 +39,19 @@ pub enum AccountStep {
     Ready,
 }
 
+/// What a saved sign-in waits for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum Waits {
+    /// This device does not reach the server.
+    Offline,
+    /// The server does not answer as it should.
+    Server,
+    Update,
+    /// This device cannot read where it keeps its keys.
+    Keys,
+}
+
 /// The sign-in of this device. An app draws it as it is and keeps none of it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -49,6 +62,9 @@ pub struct AccountState {
     /// What went wrong, or what Kodosi waits for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<Text>,
+    /// Why a saved sign-in is not in use yet. The apps show the message. The command has a way out of its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waits_for: Option<Waits>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display_name: Option<String>,
     /// This device, once somebody is signed in.

@@ -255,6 +255,13 @@ public struct Disclosure: View {
     }
 }
 
+public extension View {
+    /// The keys behind a row. The button style of the app would switch them off.
+    func swipeKeys(edge: HorizontalEdge = .trailing, allowsFullSwipe: Bool = true, @ContentBuilder keys: () -> some View) -> some View {
+        swipeActions(edge: edge, allowsFullSwipe: allowsFullSwipe) { Group(content: keys).buttonStyle(.automatic) }
+    }
+}
+
 public enum TileTint {
     public static let orange = hex(0xD98A5F)
     public static let amber = hex(0xD9A441)
