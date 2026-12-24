@@ -233,6 +233,32 @@ impl Pins {
         Self::last_known(bundle, root, super::now_ms())
     }
 
+    /// The pin that a bundle has to continue. A bundle that names another identity than the approved
+    /// one is refused, and so is one of a person who was never trusted when a pin is asked for.
+    fn pinned(
+        &self,
+        bundle: &IdentityBundle,
+        anchor: Anchor<'_>,
+        root: &Root,
+    ) -> Result<Option<&Pin>> {
+        let existing = self.pins.get(&bundle.user_id).filter(|pin| match anchor {
+            Anchor::Pinned => true,
+            Anchor::Root(approved) => pin.root == *approved,
+        });
+        match anchor {
+            Anchor::Pinned if existing.is_none() => {
+                Err(Error::Trust(text!("You have not trusted this person yet.")))
+            }
+            Anchor::Root(approved) if approved != root => Err(Error::Trust(text!(
+                "This account's identity is not the identity that was approved."
+            ))),
+            _ => Ok(existing),
+        }
+    }
+
+    /// Checks a bundle in this order: what it says, whether it continues what this device trusted
+    /// before, and whether everything is signed by the device that it names. Only then the pin
+    /// moves on.
     fn verify_current(
         &mut self,
         bundle: &IdentityBundle,
@@ -254,56 +280,209 @@ impl Pins {
             return Err(invalid("Device list belongs to another account."));
         }
         let root = bundle.root()?;
-        let existing = self.pins.get(&bundle.user_id).filter(|pin| match anchor {
-            Anchor::Pinned => true,
-            Anchor::Root(approved) => pin.root == *approved,
-        });
-        match anchor {
-            Anchor::Pinned if existing.is_none() => {
-                return Err(Error::Trust(text!("You have not trusted this person yet.")));
-            }
-            Anchor::Root(approved) if *approved != root => {
-                return Err(Error::Trust(text!(
-                    "This account's identity is not the identity that was approved."
-                )));
-            }
-            _ => {}
-        }
+        let existing = self.pinned(bundle, anchor, &root)?;
         if let Some(pin) = existing {
-            if pin.identity_incarnation_id != bundle.identity_incarnation_id || pin.root != root {
-                return Err(Error::Trust(text!(
-                    "This person started fresh. Trust their new identity in Friends first."
-                )));
-            }
-            if list.generation < pin.generation {
-                return Err(untrusted(
-                    "The server sent an older device list than this device has.",
-                ));
-            }
-            if list.generation > pin.generation {
-                let previous = SignedDeviceList::parse_body(&decode(
-                    &pin.list_body,
-                    MAX_SIGNED_DEVICE_LIST_BODY_LEN,
-                )?)?;
-                if list.issued_at_ms <= previous.issued_at_ms {
-                    return Err(untrusted("Device list issuance did not advance."));
-                }
-            }
-            if list.generation == pin.generation
-                && (bundle.device_list.body != pin.list_body
-                    || bundle.device_list.signature != pin.list_signature)
-            {
-                return Err(untrusted(
-                    "A device list changed without a newer generation.",
-                ));
-            }
+            pin.is_continued_by(bundle, &list, &root)?;
         }
         if list.issued_at_ms > now_ms.saturating_add(5 * 60_000)
             || (!allow_expired && list.has_ended(now_ms))
         {
             return Err(untrusted("The signed device list is no longer current."));
         }
+        let devices = Devices::read(bundle, &list, now_ms)?;
+        let prior = match existing {
+            Some(pin) => pin.known()?,
+            None => BTreeMap::new(),
+        };
+        let list_signer = devices
+            .bodies
+            .get(&list.signer_device_id)
+            .ok_or_else(|| invalid("The device-list signer is not active."))?;
+        if let Some(pin) = existing {
+            pin.keeps_trust(&list, &devices, &prior)?;
+        }
+        verify_signed_device_list(&list_body, &list_signature, &list_signer.0.sig_public_key)?;
+        devices.signed_right(&list, &prior)?;
+        let entries = &devices.entries;
+        let mut revoked = existing.map_or_default(|p| p.revoked.clone());
+        revoked.extend(
+            devices
+                .bodies
+                .keys()
+                .filter(|id| !entries.contains(*id))
+                .cloned(),
+        );
+        if let Some(pin) = existing {
+            revoked.extend(
+                pin.certificates
+                    .keys()
+                    .filter(|id| !entries.contains(*id))
+                    .cloned(),
+            );
+        }
+        let pin = Pin {
+            identity_incarnation_id: bundle.identity_incarnation_id,
+            generation: list.generation,
+            list_body: bundle.device_list.body.clone(),
+            list_signature: bundle.device_list.signature.clone(),
+            certificates: devices.incoming,
+            revoked,
+            root,
+        };
+        if self.pins.get(&bundle.user_id) != Some(&pin) {
+            let mut pins = self.pins.clone();
+            pins.insert(bundle.user_id.clone(), pin);
+            if persist {
+                self.save(pins)?;
+            } else {
+                self.pins = pins;
+            }
+        }
+        let listed = devices.entries;
+        Ok(VerifiedIdentity {
+            generation: list.generation,
+            devices: devices
+                .bodies
+                .into_iter()
+                .filter(|(id, _)| listed.contains(id))
+                .map(|(id, (cert, _))| (id, cert))
+                .collect(),
+            list,
+            root,
+        })
+    }
+}
 
+impl Pin {
+    /// The bundle is of the same identity, and its list is the one this device holds or a later one.
+    fn is_continued_by(
+        &self,
+        bundle: &IdentityBundle,
+        list: &SignedDeviceList,
+        root: &Root,
+    ) -> Result<()> {
+        if self.identity_incarnation_id != bundle.identity_incarnation_id || self.root != *root {
+            return Err(Error::Trust(text!(
+                "This person started fresh. Trust their new identity in Friends first."
+            )));
+        }
+        if list.generation < self.generation {
+            return Err(untrusted(
+                "The server sent an older device list than this device has.",
+            ));
+        }
+        if list.generation > self.generation {
+            let previous = SignedDeviceList::parse_body(&decode(
+                &self.list_body,
+                MAX_SIGNED_DEVICE_LIST_BODY_LEN,
+            )?)?;
+            if list.issued_at_ms <= previous.issued_at_ms {
+                return Err(untrusted("Device list issuance did not advance."));
+            }
+        }
+        if list.generation == self.generation
+            && (bundle.device_list.body != self.list_body
+                || bundle.device_list.signature != self.list_signature)
+        {
+            return Err(untrusted(
+                "A device list changed without a newer generation.",
+            ));
+        }
+        Ok(())
+    }
+
+    /// The certificates of the devices that this device trusted last.
+    fn known(&self) -> Result<BTreeMap<String, DeviceCertificate>> {
+        let mut known = BTreeMap::new();
+        for (id, envelope) in &self.certificates {
+            let body = decode(&envelope.certificate, MAX_DEVICE_CERTIFICATE_BODY_LEN)?;
+            known.insert(id.clone(), DeviceCertificate::parse_body(&body)?);
+        }
+        Ok(known)
+    }
+
+    /// A removed device never returns, a newer list is approved by a device that was trusted before,
+    /// and no device changes its keys.
+    fn keeps_trust(
+        &self,
+        list: &SignedDeviceList,
+        devices: &Devices,
+        prior: &BTreeMap<String, DeviceCertificate>,
+    ) -> Result<()> {
+        if self.revoked.contains(&list.signer_device_id)
+            || devices.entries.iter().any(|id| self.revoked.contains(id))
+        {
+            return Err(untrusted("A removed device cannot become trusted again."));
+        }
+        if list.generation > self.generation {
+            self.endorsed(&list.signer_device_id, devices, prior)?;
+            for added in devices.entries.iter().filter(|id| !prior.contains_key(*id)) {
+                self.endorsed(added, devices, prior)?;
+            }
+        }
+        for (id, envelope) in &devices.incoming {
+            if let Some(previous) = self.certificates.get(id)
+                && (previous.certificate != envelope.certificate
+                    || previous.certificate_signature != envelope.certificate_signature)
+            {
+                return Err(untrusted("An existing device changed its key material."));
+            }
+        }
+        Ok(())
+    }
+
+    /// Follows who approved a device, back to a device that was trusted before.
+    fn endorsed<'a>(
+        &self,
+        start: &'a str,
+        devices: &'a Devices,
+        prior: &BTreeMap<String, DeviceCertificate>,
+    ) -> Result<()> {
+        let mut signer = start;
+        let mut seen = BTreeSet::new();
+        loop {
+            if !seen.insert(signer) || self.revoked.contains(signer) {
+                return Err(untrusted("Device update has no currently trusted signer."));
+            }
+            let candidate = &devices
+                .bodies
+                .get(signer)
+                .ok_or_else(|| invalid("Device signer is absent."))?
+                .0;
+            if let Some(trusted) = prior.get(signer) {
+                if trusted != candidate {
+                    return Err(untrusted(
+                        "A previously trusted signer changed its certificate.",
+                    ));
+                }
+                return Ok(());
+            }
+            if candidate.is_self_signed() {
+                return Err(untrusted(
+                    "Device update is not endorsed by an already trusted device.",
+                ));
+            }
+            signer = &candidate.signer_device_id;
+        }
+    }
+}
+
+/// The devices of a bundle, as their certificates name them.
+struct Devices {
+    /// The certificates of the devices that the list names.
+    incoming: BTreeMap<String, CertificateEnvelope>,
+    /// Those and the devices that approved them, each with the bytes that were signed.
+    bodies: BTreeMap<String, (DeviceCertificate, Vec<u8>)>,
+    /// The envelopes of all of them, for their signatures.
+    certificates: BTreeMap<String, CertificateEnvelope>,
+    /// The devices that the list names.
+    entries: BTreeSet<String>,
+}
+
+impl Devices {
+    /// Reads the certificates of a bundle. They are all of this account, each device stands once,
+    /// and the list names exactly the active ones.
+    fn read(bundle: &IdentityBundle, list: &SignedDeviceList, now_ms: u64) -> Result<Self> {
         let mut incoming = BTreeMap::new();
         let mut bodies = BTreeMap::new();
         for envelope in &bundle.devices {
@@ -349,81 +528,31 @@ impl Pins {
             certificates.insert(certificate.device_id.clone(), envelope.clone());
             bodies.insert(certificate.device_id.clone(), (certificate, body));
         }
-        let mut prior = BTreeMap::new();
-        if let Some(pin) = existing {
-            for (id, envelope) in &pin.certificates {
-                prior.insert(
-                    id.clone(),
-                    DeviceCertificate::parse_body(&decode(
-                        &envelope.certificate,
-                        MAX_DEVICE_CERTIFICATE_BODY_LEN,
-                    )?)?,
-                );
-            }
-        }
-        let list_signer = bodies
-            .get(&list.signer_device_id)
-            .ok_or_else(|| invalid("The device-list signer is not active."))?;
-        if let Some(pin) = existing {
-            if pin.revoked.contains(&list.signer_device_id)
-                || entries.iter().any(|id| pin.revoked.contains(id))
-            {
-                return Err(untrusted("A removed device cannot become trusted again."));
-            }
-            if list.generation > pin.generation {
-                let endorsed = |start: &str| -> Result<()> {
-                    let mut signer = start;
-                    let mut seen = BTreeSet::new();
-                    loop {
-                        if !seen.insert(signer) || pin.revoked.contains(signer) {
-                            return Err(untrusted(
-                                "Device update has no currently trusted signer.",
-                            ));
-                        }
-                        let candidate = &bodies
-                            .get(signer)
-                            .ok_or_else(|| invalid("Device signer is absent."))?
-                            .0;
-                        if let Some(trusted) = prior.get(signer) {
-                            if trusted != candidate {
-                                return Err(untrusted(
-                                    "A previously trusted signer changed its certificate.",
-                                ));
-                            }
-                            return Ok(());
-                        }
-                        if candidate.is_self_signed() {
-                            return Err(untrusted(
-                                "Device update is not endorsed by an already trusted device.",
-                            ));
-                        }
-                        signer = &candidate.signer_device_id;
-                    }
-                };
-                endorsed(&list.signer_device_id)?;
-                for added in entries.iter().filter(|id| !prior.contains_key(*id)) {
-                    endorsed(added)?;
-                }
-            }
-            for (id, envelope) in &incoming {
-                if let Some(previous) = pin.certificates.get(id)
-                    && (previous.certificate != envelope.certificate
-                        || previous.certificate_signature != envelope.certificate_signature)
-                {
-                    return Err(untrusted("An existing device changed its key material."));
-                }
-            }
-        }
-        verify_signed_device_list(&list_body, &list_signature, &list_signer.0.sig_public_key)?;
-        for (device_id, (cert, body)) in &bodies {
-            if entries.contains(device_id)
+        Ok(Self {
+            incoming,
+            bodies,
+            certificates,
+            entries,
+        })
+    }
+
+    /// Every certificate is signed by the device that it names, within that device's time, and
+    /// leads back to a device that signed itself.
+    fn signed_right(
+        &self,
+        list: &SignedDeviceList,
+        prior: &BTreeMap<String, DeviceCertificate>,
+    ) -> Result<()> {
+        for (device_id, (cert, body)) in &self.bodies {
+            if self.entries.contains(device_id)
                 && !list.entries.iter().any(|entry| {
                     entry.device_id == *device_id && entry.signer_device_id == cert.signer_device_id
                 })
             {
                 return Err(invalid("Certificate signer and device list disagree."));
             }
-            let signer = bodies
+            let signer = self
+                .bodies
                 .get(&cert.signer_device_id)
                 .map(|x| &x.0)
                 .or_else(|| prior.get(&cert.signer_device_id))
@@ -436,51 +565,14 @@ impl Pins {
             verify_certificate(
                 body,
                 &decode(
-                    &certificates[device_id].certificate_signature,
+                    &self.certificates[device_id].certificate_signature,
                     ML_DSA_65_SIGNATURE_LEN,
                 )?,
                 &signer.sig_public_key,
             )?;
-            validate_bootstrap_chain(device_id, &bodies)?;
+            validate_bootstrap_chain(device_id, &self.bodies)?;
         }
-        let mut revoked = existing.map_or_default(|p| p.revoked.clone());
-        revoked.extend(bodies.keys().filter(|id| !entries.contains(*id)).cloned());
-        if let Some(pin) = existing {
-            revoked.extend(
-                pin.certificates
-                    .keys()
-                    .filter(|id| !entries.contains(*id))
-                    .cloned(),
-            );
-        }
-        let pin = Pin {
-            identity_incarnation_id: bundle.identity_incarnation_id,
-            generation: list.generation,
-            list_body: bundle.device_list.body.clone(),
-            list_signature: bundle.device_list.signature.clone(),
-            certificates: incoming,
-            revoked,
-            root,
-        };
-        if self.pins.get(&bundle.user_id) != Some(&pin) {
-            let mut pins = self.pins.clone();
-            pins.insert(bundle.user_id.clone(), pin);
-            if persist {
-                self.save(pins)?;
-            } else {
-                self.pins = pins;
-            }
-        }
-        Ok(VerifiedIdentity {
-            generation: list.generation,
-            devices: bodies
-                .into_iter()
-                .filter(|(id, _)| entries.contains(id))
-                .map(|(id, (cert, _))| (id, cert))
-                .collect(),
-            list,
-            root,
-        })
+        Ok(())
     }
 }
 
