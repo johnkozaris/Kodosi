@@ -45,6 +45,10 @@ Workspace::Workspace(CommandSink& commands, SessionCatalogModel& sessions, Canva
     connect(&m_account, &AccountModel::changed, this, [this] {
         if (!m_account.ready() && !m_projects.selectedProjectId().isEmpty())
             m_projects.open({});
+        // A new host can say the same step as the one before it, so every word about the sign-in is the moment to ask.
+        const auto step = m_account.step();
+        if (step == "ready"_L1 || step == "signedOut"_L1 || step == "restoring"_L1)
+            restoreSessions();
     });
     connect(&m_account, &AccountModel::stepChanged, this, &Workspace::followSignIn);
 
@@ -125,8 +129,6 @@ void Workspace::followSignIn(const QString& before)
     const auto step = m_account.step();
     if (!before.isEmpty() && step == "signedOut"_L1 && !m_account.message().isEmpty())
         setError(m_account.message());
-    if (step == "ready"_L1 || step == "signedOut"_L1 || step == "restoring"_L1)
-        restoreSessions();
 }
 
 void Workspace::restoreSessions()
