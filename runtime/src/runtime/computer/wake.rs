@@ -60,12 +60,10 @@ impl Runtime {
 
     /// This computer in the list of the person's computers, once it knows its own network.
     pub(in crate::runtime) fn own_power(&self, device: &str) -> Option<ComputerPower> {
-        self.wakes.own_read?;
         let power = &self.here.power;
         let details = self
             .wakes
-            .own
-            .details(power.keeps_awake(), power.tested().cloned());
+            .own_details(power.keeps_awake(), power.tested().cloned())?;
         let ability = wake::ability(&details, None);
         Some(ComputerPower {
             device_id: device.to_owned(),
@@ -84,7 +82,7 @@ impl Runtime {
     }
 
     pub(in crate::runtime) fn desktop_computers(&self) {
-        let online = self.wakes.hosts.borrow();
+        let online = self.wakes.hosts();
         let labels = self.lists.device_names();
         self.here
             .services

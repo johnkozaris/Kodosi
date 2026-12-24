@@ -56,10 +56,15 @@ pub(super) struct Remotes {
     /// The ones that start there for somebody here, until the server lists them.
     starting: HashMap<Uuid, Starting>,
     /// The connection to the server on which it listed them last.
-    pub(super) listed_on: Option<u64>,
+    listed_on: Option<u64>,
 }
 
 impl Remotes {
+    /// Whether the server listed them on this connection. Without a connection it did not.
+    pub(super) fn is_listed_on(&self, connection: Option<u64>) -> bool {
+        connection.is_some() && self.listed_on == connection
+    }
+
     pub(super) fn get(&self, id: Uuid) -> Option<&Remote> {
         self.known.get(&id)
     }

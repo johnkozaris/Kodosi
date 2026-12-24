@@ -27,7 +27,7 @@ impl Runtime {
             epoch: self.scope.epoch.checked_add(1).ok_or(Error::Stopped)?,
         };
         self.forget_views();
-        self.details.watches.clear();
+        self.details.forget_account();
         self.dosi_watch = dosi::Watch::default();
         self.dosi_told = dosi::Told::default();
         self.speech = speech::Speech::default();
