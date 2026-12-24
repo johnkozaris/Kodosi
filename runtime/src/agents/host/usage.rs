@@ -12,7 +12,8 @@ use crate::{
 };
 
 /// How long what a session said of the plan is as good as asking for it.
-const REPORT_LIFE: Duration = Duration::from_mins(1);
+/// What was read of a plan is good for this long.
+pub(super) const PLAN_LIFE: Duration = Duration::from_mins(1);
 const READS_AT_ONCE: usize = 3;
 const READ_TIME: Duration = Duration::from_secs(20);
 const MOST_SCOPE_CHARS: usize = 32;
@@ -80,7 +81,7 @@ impl Launcher {
     ) -> Option<PlanUsage> {
         if agent == Agent::Antigravity {
             let said = said_by_sessions(agent, reported).filter(|said| {
-                Duration::from_millis(now_ms().saturating_sub(said.read_at_ms)) < REPORT_LIFE
+                Duration::from_millis(now_ms().saturating_sub(said.read_at_ms)) < PLAN_LIFE
             });
             if said.is_some() || !self.is_antigravity_signed_in().await {
                 return said;

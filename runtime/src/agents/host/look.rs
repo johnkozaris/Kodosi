@@ -8,14 +8,13 @@ use std::{
 use futures_util::future::join_all;
 use tokio::time::timeout;
 
-use super::{Launcher, PlanReading, accounts::AgentHere, kept::lock};
+use super::{Launcher, PlanReading, accounts::AgentHere, kept::lock, usage::PLAN_LIFE};
 use crate::agents::{
     AccountInfo, Agent, AgentInfo, AgentTaskKind, AgentUpdate, AgentsLook, AgentsShown,
 };
 
 const AGENTS_LIFE: Duration = Duration::from_secs(8);
 const MODELS_LIFE: Duration = Duration::from_mins(10);
-const PLAN_LIFE: Duration = Duration::from_mins(1);
 /// How long a question waits for something new.
 const HOLD: Duration = Duration::from_secs(12);
 
