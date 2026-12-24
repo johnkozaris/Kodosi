@@ -386,6 +386,7 @@ pub(crate) use backend_client::NotesServer;
 pub(crate) use terminal_connections::RemoteRequest as TestRemoteRequest;
 pub(crate) use terminal_connections::{
     CONTROL_TIMEOUT, Carried, LATE, RECONNECT_WAIT, STABLE_CONNECTION, TypingLine, Words,
+    is_too_old,
 };
 pub(crate) use wire::FileUse;
 pub(crate) use wire::{Elsewhere, End as TerminalEnd, TerminalNotice};

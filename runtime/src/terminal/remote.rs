@@ -19,8 +19,8 @@ use crate::protocol::check::Checked as _;
 use crate::{
     Error, Result,
     network::{
-        CONTROL_TIMEOUT, FileUse, RECONNECT_WAIT, RemoteConnection, RemoteControl, RemoteUpdate,
-        TerminalControl, TerminalEnd,
+        CONTROL_TIMEOUT, FileUse, Moment, RECONNECT_WAIT, RemoteConnection, RemoteControl,
+        RemoteUpdate, TerminalControl, TerminalEnd, is_too_old,
     },
     text::Text,
 };
@@ -321,7 +321,7 @@ enum Link {
     Lost {
         since: Instant,
         /// Since when the first words wait, which can be before anybody noticed the loss.
-        words: Instant,
+        words: Moment,
     },
     /// Nobody looks, so the connection went away until somebody needs it.
     Paused,
@@ -338,7 +338,7 @@ impl Link {
 
     /// The first words that wait are too old to go in, and none goes in without them.
     fn typing_is_over(self) -> bool {
-        matches!(self, Self::Lost { words, .. } if words.elapsed() >= RECONNECT_WAIT)
+        matches!(self, Self::Lost { words, .. } if is_too_old(words))
     }
 }
 
@@ -465,9 +465,11 @@ impl RemoteActor {
         if self.screen.views().is_empty() {
             return Some(loss);
         }
-        let since = Instant::now();
-        let words = self.controls.words_since().unwrap_or(since);
-        self.link = Link::Lost { since, words };
+        let words = self.controls.words_since();
+        self.link = Link::Lost {
+            since: Instant::now(),
+            words: words.unwrap_or_else(Moment::now),
+        };
         self.disconnected();
         self.screen.refuse(&loss);
         self.controls.interrupted(&loss);
@@ -616,7 +618,7 @@ impl RemoteActor {
         let waits = self.controls.has_waiting() || !self.held.is_empty();
         let given_up = match self.link {
             Link::Lost { words, .. } if self.controls.words_since().is_some() => {
-                Some(words + RECONNECT_WAIT)
+                Some(words.monotonic + RECONNECT_WAIT)
             }
             Link::Lost { since, .. } if waits => Some(since + RECONNECT_WAIT),
             _ => None,

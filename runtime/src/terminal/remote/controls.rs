@@ -13,7 +13,9 @@ use uuid::Uuid;
 use super::{reconnecting, screen::Screen};
 use crate::{
     Error, Result,
-    network::{CONTROL_TIMEOUT, RemoteControl, TerminalControl, TypingLine, Words, unconfirmed},
+    network::{
+        CONTROL_TIMEOUT, Moment, RemoteControl, TerminalControl, TypingLine, Words, unconfirmed,
+    },
     terminal::{TYPING, input_lost, mailbox::Reply, someone_typing, views::Views},
     text::Text,
 };
@@ -145,7 +147,7 @@ impl Controls {
     }
 
     /// Since when the first words wait that did not go yet.
-    pub(super) fn words_since(&self) -> Option<Instant> {
+    pub(super) fn words_since(&self) -> Option<Moment> {
         self.queue
             .iter()
             .find_map(|queued| Some(queued.words?.since))

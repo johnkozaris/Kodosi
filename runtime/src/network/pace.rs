@@ -47,7 +47,7 @@ impl Backoff {
 
 const SHORTEST_SLEEP: Duration = Duration::from_secs(5);
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Moment {
     pub(crate) monotonic: tokio::time::Instant,
     pub(crate) wall: std::time::SystemTime,

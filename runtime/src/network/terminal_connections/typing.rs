@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 
 use bytes::{Buf as _, BytesMut};
-use tokio::{sync::watch, time::Instant};
+use tokio::sync::watch;
 
 use super::*;
 use crate::network::Moment;
@@ -12,6 +12,11 @@ const MOST_UNCONFIRMED: u64 = 64 * 1024;
 const MOST_AT_ONCE: usize = 64 * 1024;
 /// Who does not type for this time begins a new line.
 const PAUSE: Duration = Duration::from_secs(1);
+
+/// Whether words that were typed then do not go in any more.
+pub(crate) fn is_too_old(typed: Moment) -> bool {
+    Moment::now().since(typed) >= RECONNECT_WAIT
+}
 
 /// One line of typing for each view. Every connection to the session carries it on from where the
 /// session has it, so a lost connection loses no words and repeats none. Words that cannot go yet
@@ -45,7 +50,7 @@ pub(super) struct Line {
 /// Words that wait on their line until they may go.
 #[derive(Clone, Copy)]
 pub(crate) struct Words {
-    pub(crate) since: Instant,
+    pub(crate) since: Moment,
     length: u64,
     let_go: u64,
 }
@@ -120,7 +125,7 @@ impl TypingLine {
             false
         });
         Words {
-            since: typed.monotonic,
+            since: typed,
             length,
             let_go,
         }
@@ -227,9 +232,7 @@ impl TypingLine {
                 carried = Carried::Unknown;
             }
             let first = line.kept.front();
-            if carried == Carried::On
-                && first.is_some_and(|(_, typed)| Moment::now().since(*typed) >= RECONNECT_WAIT)
-            {
+            if carried == Carried::On && first.is_some_and(|(_, typed)| is_too_old(*typed)) {
                 carried = Carried::Late;
                 for (_, told) in line.waiting.drain(..) {
                     let _told = told.send(false);
