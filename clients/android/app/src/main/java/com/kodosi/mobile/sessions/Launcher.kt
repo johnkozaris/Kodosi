@@ -29,6 +29,14 @@ data class AgentAccount(
     val usagePending: Boolean = false
 ) {
     val label: String get() = identity ?: name
+
+    /** Its name as a person reads it, without the agent's name in front. Null for the account the agent has by itself. */
+    fun title(agent: String): String? {
+        if (name == agent) return null
+        val own = name.removePrefix(agent)
+        val short = own.drop(1).takeIf { own != name && own.length > 1 && own[0] in "-_" } ?: name
+        return short.replaceFirstChar(Char::uppercase)
+    }
 }
 
 @Serializable
