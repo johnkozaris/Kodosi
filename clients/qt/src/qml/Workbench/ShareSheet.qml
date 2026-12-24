@@ -63,14 +63,11 @@ KSheet {
             resetChoices();
         return same;
     }
+    /// The project that the person picked is still there.
     function validAudience(): bool {
-        if (projectId !== currentProjectId)
-            return !projectId || projects.some(p => p.id === projectId);
-        return people.every(id => originalPeople.includes(id)
-            || friends.some(p => p.userId === id && p.identityState !== "changed"));
+        return !projectId || projects.some(p => p.id === projectId);
     }
     onLiveChanged: if (visible) refresh()
-    onFriendsChanged: if (!validAudience()) resetChoices()
     onProjectsChanged: if (!validAudience()) resetChoices()
 
     function toggle(userId: string): void {

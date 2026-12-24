@@ -33,7 +33,6 @@ public extension RuntimeError {
 
 public extension ProjectStore {
     func attach(_ expected: SessionAudience, to projectId: String?, current: RuntimeSession?) async throws {
-        if let projectId, project(projectId) == nil { throw RuntimeError.unavailable }
         try await commands.share("session.attachProject", expected: expected, current: current, fields: [
             "projectId": projectId.map(JSONValue.string) ?? .null,
             "expectedProjectId": expected.projectId.map(JSONValue.string) ?? .null,

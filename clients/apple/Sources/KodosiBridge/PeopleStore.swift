@@ -31,8 +31,6 @@ public final class PeopleStore {
     }
 
     public func share(_ expected: SessionAudience, with users: Set<String>, current: RuntimeSession?) async throws {
-        guard expected.projectId == nil, current?.status != .offline,
-              users.subtracting(expected.people).isSubset(of: eligibleFriendIds) else { throw RuntimeError.unavailable }
         try await commands.share("session.share", expected: expected, current: current, fields: [
             "userIds": .strings(users.sorted()),
         ])
