@@ -63,6 +63,14 @@ impl Queued {
         self.answer(Err(if input { error.before_send() } else { error }));
     }
 
+    /// Says that it was not sent. What the person types on after it does not go in either.
+    pub(super) fn lose(self, typing: &TypingLine, error: Error) {
+        if let (Some(_), TerminalControl::Input { bytes }) = (self.view, &self.control) {
+            typing.lose(bytes);
+        }
+        self.refuse(error);
+    }
+
     /// Its input goes now, unless the line let go of it.
     fn release(self, words: Words, typing: &TypingLine) {
         if !typing.release(words) {
@@ -142,14 +150,17 @@ impl Controls {
         lost: bool,
     ) {
         if self.queue.len() >= MOST_QUEUED {
-            return queued.refuse(Error::Busy);
+            return queued.lose(typing, Error::Busy);
         }
         match (queued.view, &queued.control) {
-            (Some(view), TerminalControl::Input { .. }) => {
+            (Some(view), TerminalControl::Input { bytes }) => {
                 if let Err(error) = screen.views().authorization(view) {
                     return queued.answer(Err(error));
                 }
                 self.typed = Some(Instant::now());
+                if typing.lost_the_start_of(bytes) {
+                    return queued.lose(typing, Error::Text(input_lost()));
+                }
                 if !self.has_size_of(view, screen) && !self.claims(view) {
                     self.queue.extend(self.claim(view));
                 }

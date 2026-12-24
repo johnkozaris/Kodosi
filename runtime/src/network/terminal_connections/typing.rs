@@ -10,6 +10,8 @@ use crate::network::Moment;
 
 const MOST_UNCONFIRMED: u64 = 64 * 1024;
 const MOST_AT_ONCE: usize = 64 * 1024;
+/// Who does not type for this time begins a new line.
+const PAUSE: Duration = Duration::from_secs(1);
 
 /// One line of typing for each view. Every connection to the session carries it on from where the
 /// session has it, so a lost connection loses no words and repeats none. Words that cannot go yet
@@ -38,6 +40,8 @@ pub(super) struct Line {
     asked: Option<Moment>,
     /// How often it let go of words that waited.
     let_go: u64,
+    /// When the last word was typed that does not go in.
+    lost: Option<Moment>,
 }
 
 /// Words that wait on their line until they may go.
@@ -130,9 +134,29 @@ impl TypingLine {
         })
     }
 
+    /// What a person typed now does not go in.
+    pub(crate) fn lose(&self, typed: &[u8]) {
+        if belongs_to_a_line(typed) {
+            self.line.send_if_modified(|line| {
+                line.lost = Some(Moment::now());
+                false
+            });
+        }
+    }
+
+    /// Whether a person types this on, without a pause, after words that do not go in. It must not
+    /// go in either, because half a command could still run.
+    pub(crate) fn lost_the_start_of(&self, typed: &[u8]) -> bool {
+        let lost = self.line.borrow().lost;
+        belongs_to_a_line(typed) && lost.is_some_and(|last| Moment::now().since(last) < PAUSE)
+    }
+
     /// Lets go of the words that are not released.
     pub(crate) fn give_up(&self) {
         self.line.send_if_modified(|line| {
+            if line.end > line.ready {
+                line.lost = line.last_lost();
+            }
             while line.end > line.ready
                 && let Some((bytes, _)) = line.kept.pop_back()
             {
@@ -217,6 +241,14 @@ impl TypingLine {
     }
 }
 
+/// Text, a paste, and the keys that edit or end a line. A key such as Escape or Ctrl+C stands for
+/// itself.
+fn belongs_to_a_line(typed: &[u8]) -> bool {
+    let first = typed.first();
+    first.is_some_and(|key| !key.is_ascii_control() || b"\r\n\t\x08\x7f".contains(key))
+        || typed.starts_with(b"\x1b[200~")
+}
+
 #[cfg(test)]
 impl TypingLine {
     /// What goes to the session and is not confirmed yet.
@@ -256,8 +288,16 @@ impl Line {
             end: has,
             carried: true,
             let_go: self.let_go + 1,
+            lost: self.last_lost(),
             ..Self::default()
         };
+    }
+
+    /// When the last word was typed that does not go in, once those that wait do not either.
+    fn last_lost(&self) -> Option<Moment> {
+        let waits = self.kept.back().map(|(_, typed)| *typed);
+        let lost = self.lost.into_iter().chain(waits);
+        lost.max_by_key(|typed| typed.monotonic)
     }
 
     const fn has_room(&self) -> bool {
@@ -335,6 +375,19 @@ mod tests {
         assert!(lost.await.is_err() && line.after(0).is_none());
         line.types(b"four\r");
         assert_eq!(line.after(0).unwrap(), &b"four\r"[..]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_rest_of_a_line_whose_start_does_not_go_in_does_not_go_in_either() {
+        let line = TypingLine::default();
+        line.types(b"rm -rf build");
+        tokio::time::advance(RECONNECT_WAIT).await;
+        line.types(b"/ol");
+        assert_eq!(line.go_on(0), Carried::Late);
+        assert!(line.lost_the_start_of(b"d\r"));
+        assert!(!line.lost_the_start_of(b"\x03"), "it stands for itself");
+        tokio::time::advance(PAUSE).await;
+        assert!(!line.lost_the_start_of(b"ls\r"), "a new line");
     }
 
     #[tokio::test(start_paused = true)]

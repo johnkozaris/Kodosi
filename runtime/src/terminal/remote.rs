@@ -502,12 +502,12 @@ impl RemoteActor {
         if !quiet {
             self.wake().await;
         }
+        let typing = &self.connection.typing;
         if self.link.lost_too_long() {
-            queued.refuse(Error::Text(reconnecting()));
+            queued.lose(typing, Error::Text(reconnecting()));
         } else {
             let lost = matches!(self.link, Link::Lost(_));
-            self.controls
-                .queue(queued, &self.screen, &self.connection.typing, lost);
+            self.controls.queue(queued, &self.screen, typing, lost);
         }
         Ok(())
     }

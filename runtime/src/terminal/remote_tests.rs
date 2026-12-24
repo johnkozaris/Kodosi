@@ -360,10 +360,11 @@ async fn work_that_waits_too_long_for_the_link_is_refused_and_never_sent() {
         reconnecting
     );
     let (_requests, _updates) = reconnect(&terminal, &typing).await;
-    terminal
-        .write_input(view.connection_id, Bytes::from_static(b"fresh"), false)
-        .await
-        .expect("typed");
+    let typed = |words| terminal.write_input(view.connection_id, Bytes::from_static(words), false);
+    let rest = typed(b" and on").await;
+    assert!(rest.is_err(), "it belongs to what was refused");
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    typed(b"fresh").await.expect("a new line");
     assert_eq!(typing.waits(), b"fresh");
     terminal.disconnect();
 }
