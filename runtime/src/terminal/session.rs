@@ -1,5 +1,4 @@
 use std::{
-    collections::VecDeque,
     future::{Future, ready},
     path::{Path, PathBuf},
     sync::Arc,
@@ -9,7 +8,7 @@ use std::{
 use bytes::Bytes;
 use futures_util::future::BoxFuture;
 use kodosi_pty::{Foreground, KodosiPty, PtyReader, ShutdownStage, Transfer, WaitOutcome};
-use tokio::sync::{OwnedSemaphorePermit, Semaphore, broadcast, mpsc, oneshot, watch};
+use tokio::sync::{Semaphore, broadcast, mpsc, oneshot, watch};
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -18,7 +17,7 @@ use uuid::Uuid;
 use super::SentFile;
 use super::context::{Contexts, LocalMachine};
 use super::emulator::{SessionTerminal, SessionTerminalHandle, TerminalEffect};
-use super::mailbox::{Answer, MOST_WAITING_INPUT, Mailbox, refused, reserve};
+use super::mailbox::{Answer, MOST_WAITING_INPUT, Mailbox, refused};
 use super::status::ProgramStatusRecords;
 use super::subscribers::{MAX_RAW_BYTES, Subscribers};
 use super::title::titles_look_same;
@@ -26,8 +25,8 @@ use super::views::Views;
 use super::{
     AgentRuns, BlockedKind, CellPixels, ChatAgent, Checkpoint, ControlFrame, DataFrame, NO_AGENT,
     ProgramState, ProgramStatus, Resize, Said, SessionChange, SessionView, Subscription,
-    TERMINAL_TITLE_MAX_BYTES, TYPING, Terminal, TerminalFace, TerminalLook, TerminalMetadata,
-    TerminalSize, ViewSize, agent_asks, someone_typing,
+    TERMINAL_TITLE_MAX_BYTES, Terminal, TerminalFace, TerminalLook, TerminalMetadata, TerminalSize,
+    ViewSize, agent_asks,
 };
 use crate::{
     Error, Result,
@@ -39,6 +38,7 @@ use crate::{
 };
 
 mod host_requests;
+mod input;
 mod launch;
 mod program;
 mod report;
@@ -58,8 +58,6 @@ const HOST_REQUESTS: usize = 64;
 const READ_BYTES: usize = MAX_RAW_BYTES;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 const STOP_TIMEOUT: Duration = Duration::from_secs(10);
-const START_PATIENCE: Duration = Duration::from_secs(3);
-const START_LIMIT: Duration = Duration::from_secs(15);
 const LINE_STARTS_WITHIN: Duration = if kodosi_pty::CONSOLE_HOST {
     Duration::from_secs(15)
 } else {
@@ -135,7 +133,7 @@ impl TerminalSession {
         PendingWrite::new(bytes, &self.input_budget, authorization)
             .and_then(|mut write| {
                 self.mailbox.post(|reply| {
-                    write.done = Some(Box::new(|result| drop(reply.send(result))));
+                    write.tells(Box::new(|result| drop(reply.send(result))));
                     Box::new(|actor| take(actor, write))
                 })
             })
