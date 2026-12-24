@@ -30,6 +30,7 @@ const it: Table = {
   unreachable: "Impossibile aprire il tuo account.",
   failed: "Non ha funzionato.",
   emailTaken: "Questa email è già usata da un altro account.",
+  readOnly: "Non puoi modificarlo qui.",
 };
 
 export default it;

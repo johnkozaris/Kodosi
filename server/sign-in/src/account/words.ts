@@ -35,6 +35,7 @@ const en = {
   unreachable: "Your account did not open.",
   failed: "That did not work.",
   emailTaken: "A different account has that email.",
+  readOnly: "You cannot change this here.",
 };
 
 type OwnKey = keyof typeof en;
@@ -100,6 +101,11 @@ function problemWords({ errorMessage, params = [] }: Problem): string {
       return say("emailTaken");
     case "usernameExistsMessage":
       return say("usernameExistsMessage");
+    case "error-user-attribute-read-only":
+    case "readOnlyUserMessage":
+    case "readOnlyUsernameMessage":
+    case "updateReadOnlyAttributesRejectedMessage":
+      return say("readOnly");
   }
   const theirs = keycloak[errorMessage];
   if (theirs) return theirs.replace(/\{\{param_(\d)\}\}/g, (_, i) => named(params[i] ?? ""));

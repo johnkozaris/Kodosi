@@ -47,6 +47,7 @@ const PATIENCE_MS = 8000;
 
 const REFUSALS = [
   "recaptchaFailed",
+  "recaptchaNotConfigured",
   "turnstileVerificationFailed",
   "turnstileMissingToken",
   "turnstileVerificationError",

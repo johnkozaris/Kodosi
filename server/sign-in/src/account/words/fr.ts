@@ -30,6 +30,7 @@ const fr: Table = {
   unreachable: "Impossible de charger votre compte.",
   failed: "Une erreur est survenue.",
   emailTaken: "Un autre compte utilise cette adresse e-mail.",
+  readOnly: "Vous ne pouvez pas modifier ceci ici.",
 };
 
 export default fr;
