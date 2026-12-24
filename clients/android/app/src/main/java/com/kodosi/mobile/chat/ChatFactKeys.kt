@@ -108,7 +108,7 @@ private fun FactsLine(
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (model != null) {
             ChatModelKey(
-                ChatWords.modelName(model, models?.models),
+                facts.modelName ?: models?.models?.firstOrNull { it.id == model }?.label ?: model,
                 facts.effort,
                 models?.levels(model).orEmpty(),
                 mode,

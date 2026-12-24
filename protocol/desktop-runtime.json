@@ -833,7 +833,8 @@
       "folder?": "string | null",
       "limits?": "[UsageLimit]",
       "mode?": "ChatMode | null",
-      "model?": "string | null"
+      "model?": "string | null",
+      "modelName?": "string | null"
     },
     "ChatFile": {"name":"string"},
     "ChatGiven": "'step' | 'turn'",

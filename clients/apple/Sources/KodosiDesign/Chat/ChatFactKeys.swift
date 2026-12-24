@@ -26,7 +26,7 @@ extension ChatFacts {
 struct ChatFactKeys<ModelKey: View, BarKey: View>: View {
     @Environment(\.theme) private var theme
     let facts: ChatFacts
-    let modelKey: (_ model: String, _ effort: String?, _ open: Binding<Bool>) -> ModelKey
+    let modelKey: (_ facts: ChatFacts, _ open: Binding<Bool>) -> ModelKey
     let barKey: (_ named: Bool) -> BarKey
     @Binding var modelOpen: Bool
     @Binding var usageOpen: Bool
@@ -75,8 +75,8 @@ struct ChatFactKeys<ModelKey: View, BarKey: View>: View {
     }
 
     @ContentBuilder private func model(_ form: ChatFactsForm) -> some View {
-        if let model = facts.model {
-            modelKey(model, facts.effort, $modelOpen)
+        if facts.model != nil {
+            modelKey(facts, $modelOpen)
                 .environment(\.chatMode, facts.mode)
                 .environment(\.chatFactsForm, form)
                 .environment(\.chatModelOpen, modelOpen)
@@ -237,27 +237,26 @@ public struct ChatModelFace: View {
     @Environment(\.chatMode) private var mode
     @Environment(\.chatFactsForm) private var form
     @Environment(\.chatModelOpen) private var open
+    let facts: ChatFacts
     let models: AgentModels?
-    let model: String
-    let effort: String?
     let opens: Bool
 
-    public init(models: AgentModels?, model: String, effort: String?, opens: Bool = false) {
+    public init(facts: ChatFacts, models: AgentModels?, opens: Bool) {
+        self.facts = facts
         self.models = models
-        self.model = model
-        self.effort = effort
         self.opens = opens
     }
 
     public var title: String {
-        Self.name(of: model, in: models)
+        let listed = models?.models.first { $0.id == facts.model }
+        return facts.modelName ?? listed?.label ?? facts.model ?? ""
     }
 
     public var body: some View {
-        let levels = models?.efforts(for: model) ?? []
+        let levels = models?.efforts(for: facts.model) ?? []
         HStack(spacing: 6) {
             Text(verbatim: title).lineLimit(1).frame(maxWidth: form == .tight ? 96 : nil)
-            if let effort {
+            if let effort = facts.effort {
                 if let level = levels.firstIndex(where: { $0.id == effort }) {
                     EffortBars(level: level, count: levels.count, height: 10, width: 2)
                         .help(Text(verbatim: levels[level].label))
@@ -276,19 +275,5 @@ public struct ChatModelFace: View {
         }
         .appTextStyle(.footnote)
         .fontWeight(.medium)
-    }
-
-    static func name(of model: String, in models: AgentModels?) -> String {
-        guard let models else { return model }
-        if let known = models.models.first(where: { $0.id == model }) {
-            return known.label
-        }
-        let parts = model.prefix { $0 != "[" }.split(separator: "-").map(String.init)
-        for known in models.models {
-            guard let at = parts.firstIndex(of: known.id) else { continue }
-            let version = parts[(at + 1)...].prefix { $0.count <= 2 && $0.allSatisfy(\.isNumber) }
-            return version.isEmpty ? known.label : "\(known.label) \(version.joined(separator: "."))"
-        }
-        return model
     }
 }

@@ -18,7 +18,7 @@ public struct SessionChatView<ModelKey: View, BarKey: View>: View {
     let selectChat: (() -> Void)?
     let goOn: (() -> Void)?
     let showTerminal: () -> Void
-    let modelKey: (_ model: String, _ effort: String?, _ open: Binding<Bool>) -> ModelKey
+    let modelKey: (_ facts: ChatFacts, _ open: Binding<Bool>) -> ModelKey
     let barKey: (_ named: Bool) -> BarKey
     let findingBinding: Binding<Bool>?
     #if os(macOS)
@@ -43,7 +43,7 @@ public struct SessionChatView<ModelKey: View, BarKey: View>: View {
         canChangeModel: Bool, openSession: ((String) -> Void)? = nil, selectChat: (() -> Void)? = nil, goOn: (() -> Void)? = nil,
         finding: Binding<Bool>? = nil,
         showTerminal: @escaping () -> Void,
-        @ContentBuilder modelKey: @escaping (_ model: String, _ effort: String?, _ open: Binding<Bool>) -> ModelKey,
+        @ContentBuilder modelKey: @escaping (_ facts: ChatFacts, _ open: Binding<Bool>) -> ModelKey,
         @ContentBuilder barKey: @escaping (_ named: Bool) -> BarKey = { _ in EmptyView() },
     ) {
         self.chat = chat

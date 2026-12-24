@@ -145,8 +145,8 @@ struct SessionTileView: View, Equatable {
                                openSession: openSession, selectChat: selectChat, finding: $finding)
         {
             deps.sessions.pick(.terminal, of: session.id)
-        } modelKey: { name, effort, open in
-            ChatModelKey(session: session, name: name, effort: effort, open: open)
+        } modelKey: { facts, open in
+            ChatModelKey(session: session, facts: facts, open: open)
         } barKey: { named in
             if let target = MeetingTarget(session) {
                 MeetingKey(target: target, face: .bar(named: named))

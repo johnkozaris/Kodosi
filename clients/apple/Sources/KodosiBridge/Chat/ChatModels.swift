@@ -452,6 +452,8 @@ public struct ChatFacts: Decodable, Equatable, Sendable {
     public private(set) var agent: String?
     private(set) var draftKey: String?
     public private(set) var model: String?
+    /// What a person calls the model, where the list of the agent's models does not have its id.
+    public private(set) var modelName: String?
     public private(set) var folder: String?
     public private(set) var effort: String?
     public private(set) var mode: ChatMode?

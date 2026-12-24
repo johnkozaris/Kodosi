@@ -77,7 +77,8 @@ QVariantMap facts(const QJsonObject& facts)
     const auto mode = text(facts, "mode");
     const auto limits = facts.value(u"limits"_s).toArray().toVariantList();
     const auto cost = facts.value(u"cost"_s).toDouble();
-    QVariantMap shown { { u"agent"_s, text(facts, "agent") }, { u"model"_s, text(facts, "model") }, { u"effort"_s, text(facts, "effort") },
+    QVariantMap shown { { u"agent"_s, text(facts, "agent") }, { u"model"_s, text(facts, "model") },
+        { u"modelName"_s, text(facts, "modelName") }, { u"effort"_s, text(facts, "effort") },
         { u"background"_s, facts.value(u"background"_s).toInt() }, { u"mode"_s, mode }, { u"modeLabel"_s, ChatWords::mode(mode) },
         { u"modeIcon"_s, ChatWords::modeIcon(mode) }, { u"limits"_s, limits }, { u"limit"_s, AgentLauncherModel::nearestLimit(limits, {}) },
         { u"cost"_s, cost > 0 ? ChatWords::cost(cost) : QString {} } };

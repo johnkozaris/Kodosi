@@ -17,7 +17,7 @@ ChatFactKey {
     readonly property var launcher: works.launcher
     readonly property var models: launcher?.agents.find(entry => entry.agent === agent)?.models ?? null
     readonly property string model: facts.model || ""
-    readonly property string modelName: Models.Chats.modelName(model, models || ({}))
+    readonly property string modelName: facts.modelName || models?.models.find(option => option.id === model)?.label || model
     readonly property var levels: models ? Models.Launcher.efforts(models, model) : []
     readonly property int level: levels.indexOf(facts.effort)
     readonly property string effortWords: level >= 0 ? Models.Agents.effort(facts.effort) : facts.effort || ""

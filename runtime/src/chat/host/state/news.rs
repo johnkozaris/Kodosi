@@ -3,9 +3,12 @@
 use std::collections::HashMap;
 
 use super::{Chat, ChatBody, ChatClip, ChatFacts, ChatSnapshot, MOST_OUTPUT};
-use crate::chat::{
-    ChatChange, ChatUpdate,
-    host::{cut::units, rows},
+use crate::{
+    agents::Agent,
+    chat::{
+        ChatChange, ChatUpdate,
+        host::{cut::units, rows},
+    },
 };
 
 /// What is new of an item.
@@ -93,9 +96,12 @@ impl Chat {
 
     /// The agent counts the commands that it runs in the background, or their steps do.
     fn shown_facts(&self, background: u32) -> ChatFacts {
+        let facts = &self.facts;
+        let agent = facts.agent.as_deref().and_then(Agent::named);
         ChatFacts {
-            background: background.max(self.facts.background),
-            ..self.facts.clone()
+            background: background.max(facts.background),
+            model_name: agent.and_then(|agent| agent.model_name(facts.model.as_deref()?)),
+            ..facts.clone()
         }
     }
 

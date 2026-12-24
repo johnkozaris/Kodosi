@@ -22,7 +22,6 @@ public:
     SessionChats(CommandSink& commands, CanvasDocuments& documents, SessionCatalogModel& sessions, QObject* parent = nullptr);
 
     Q_INVOKABLE kodosi::SessionChat* chat(const QString& sessionId);
-    Q_INVOKABLE [[nodiscard]] static QString modelName(const QString& model, const QVariantMap& models);
     void reopenWatched();
     void reset();
     void forgetClosed();

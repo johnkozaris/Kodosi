@@ -94,6 +94,8 @@ pub(crate) struct Known {
     pub questions: &'static [&'static str],
     /// The model of the menu that its chat names so.
     pub(super) model_named: fn(&str) -> Option<&str>,
+    /// What a person calls a model whose whole id the menu does not have.
+    pub(super) model_called: fn(&str) -> Option<String>,
     /// The variable that tells a running one with Kodosi's note, when it has no account to show.
     pub(super) note_variable: &'static str,
     /// The words that show it the note of Kodosi.
@@ -149,6 +151,7 @@ const PLAIN: Known = Known {
     chat_note: |_| None,
     questions: &[],
     model_named: |_| None,
+    model_called: |_| None,
     note_variable: CONTEXT_VARIABLE,
     note_words: |_| Vec::new(),
     noted: |_, _| None,
@@ -348,6 +351,10 @@ impl Agent {
 
     pub(crate) fn has_chat(self) -> bool {
         self.known().chat != Chat::None
+    }
+
+    pub(crate) fn model_name(self, id: &str) -> Option<String> {
+        (self.known().model_called)(id)
     }
 
     /// The variable of its process that tells its account, or whether Kodosi started it.

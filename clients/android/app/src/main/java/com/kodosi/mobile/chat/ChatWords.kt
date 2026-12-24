@@ -12,7 +12,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.kodosi.mobile.R
-import com.kodosi.mobile.launcher.AgentModel
 import com.kodosi.mobile.launcher.AgentPermissions
 import com.kodosi.mobile.launcher.label
 import com.kodosi.mobile.ui.AppSymbol
@@ -44,19 +43,6 @@ internal object ChatWords {
         ChatMode.AUTO -> AppSymbol.WAND
         ChatMode.RULES -> AppSymbol.LOCK
         ChatMode.UNRESTRICTED -> AppSymbol.UNRESTRICTED
-    }
-
-    fun modelName(id: String, models: List<AgentModel>?): String {
-        val known = models ?: return id
-        known.firstOrNull { it.id == id }?.let { return it.label }
-        val parts = id.substringBefore('[').split('-')
-        for (model in known) {
-            val at = parts.indexOf(model.id)
-            if (at < 0) continue
-            val version = parts.drop(at + 1).takeWhile { part -> part.length in 1..2 && part.all(Char::isDigit) }
-            return if (version.isEmpty()) model.label else "${model.label} ${version.joinToString(".")}"
-        }
-        return id
     }
 
     fun monospaced(kind: ChatToolKind): Boolean = kind in setOf(

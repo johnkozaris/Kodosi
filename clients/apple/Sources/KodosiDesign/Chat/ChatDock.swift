@@ -25,7 +25,7 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
         private static var activityMinimum: CGFloat { 0 }
         private static var questionMinimum: CGFloat { 0 }
     #endif
-    let modelKey: (_ model: String, _ effort: String?, _ open: Binding<Bool>) -> ModelKey
+    let modelKey: (_ facts: ChatFacts, _ open: Binding<Bool>) -> ModelKey
     let barKey: (_ named: Bool) -> BarKey
     let goOn: (() -> Void)?
     let showTerminal: () -> Void

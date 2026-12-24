@@ -119,6 +119,7 @@ pub(super) static KNOWN: Known = Known {
     chat: Chat::Linked,
     questions: &["Switch model?", "Change effort level?"],
     model_named: alias,
+    model_called: called,
     models: |cli| Box::pin(models(cli)),
     plan: Some(Plan {
         arguments: &[
@@ -163,6 +164,21 @@ fn alias(name: &str) -> Option<&str> {
                 .find(|(_, label)| label.eq_ignore_ascii_case(word))
         })
         .map(|(id, _)| *id)
+}
+
+/// "Opus 4.6" for `claude-opus-4-6[1m]`.
+fn called(id: &str) -> Option<String> {
+    let mut parts = id.split('[').next()?.split('-');
+    let (_, label) = parts.find_map(|part| MODELS.iter().find(|(alias, _)| *alias == part))?;
+    let numbers = |part: &&str| {
+        (1..=2).contains(&part.len()) && part.bytes().all(|digit| digit.is_ascii_digit())
+    };
+    let version: Vec<_> = parts.take_while(numbers).collect();
+    Some(if version.is_empty() {
+        (*label).to_owned()
+    } else {
+        format!("{label} {}", version.join("."))
+    })
 }
 
 async fn models(cli: &Cli<'_>) -> AgentModels {

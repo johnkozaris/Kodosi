@@ -6,14 +6,13 @@ struct ChatModelKey: View {
     @Environment(AppDependencies.self) private var deps
     @Environment(\.theme) private var theme
     let session: RuntimeSession
-    let name: String
-    let effort: String?
+    let facts: ChatFacts
     @Binding var open: Bool
     @State private var flyout: AgentActions.Flyout?
 
     var body: some View {
         let launcher = deps.launcher(of: session)
-        let face = ChatModelFace(models: launcher?.agent(session.agent.rawValue)?.models, model: name, effort: effort, opens: session.changesAgent)
+        let face = ChatModelFace(facts: facts, models: launcher?.agent(session.agent.rawValue)?.models, opens: session.changesAgent)
         if let controls = AgentControls(session, launcher: launcher) {
             Button { open.toggle() } label: { face }
                 .buttonStyle(.factKey(open: open))

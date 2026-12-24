@@ -23,7 +23,6 @@ public:
     [[nodiscard]] static QString tokens(qint64 used, qint64 window);
     [[nodiscard]] static QString cost(double dollars);
     [[nodiscard]] static QString credits(double count);
-    [[nodiscard]] static QString modelName(const QString& model, const QVariantMap& models);
 };
 
 }

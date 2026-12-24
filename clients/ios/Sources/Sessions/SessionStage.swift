@@ -73,8 +73,8 @@ struct SessionStage: View {
                 goOn: session.offersContinue ? { controller.goOn() } : nil, finding: $controller.finding,
             ) {
                 controller.face = .terminal
-            } modelKey: { name, effort, open in
-                ChatModelMenu(session: session, name: name, effort: effort, open: open)
+            } modelKey: { facts, open in
+                ChatModelMenu(session: session, facts: facts, open: open)
             }
             .environment(\.takesKeys, takesKeys && !controller.covered)
             .onChange(of: session.isConnected) { _, connected in
@@ -164,13 +164,12 @@ struct SessionStage: View {
 private struct ChatModelMenu: View {
     @Environment(AppModel.self) private var model
     let session: RuntimeSession
-    let name: String
-    let effort: String?
+    let facts: ChatFacts
     @Binding var open: Bool
 
     var body: some View {
         let launcher = model.launcher(of: session)
-        let face = ChatModelFace(models: launcher?.agent(session.agent.rawValue)?.models, model: name, effort: effort, opens: session.changesAgent)
+        let face = ChatModelFace(facts: facts, models: launcher?.agent(session.agent.rawValue)?.models, opens: session.changesAgent)
         if let controls = AgentControls(session, launcher: launcher) {
             Button { open = true } label: { face }
                 .buttonStyle(.factKey(open: open))

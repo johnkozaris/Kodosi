@@ -119,31 +119,4 @@ QString ChatWords::credits(double count)
     return QLocale().toString(std::round(count * 100) / 100, 'f', QLocale::FloatingPointShortest);
 }
 
-QString ChatWords::modelName(const QString& model, const QVariantMap& models)
-{
-    const auto known = models.value(u"models"_s).toList();
-    for (const auto& entry : known) {
-        const auto option = entry.toMap();
-        if (option.value(u"id"_s).toString() == model)
-            return option.value(u"label"_s).toString();
-    }
-    const auto parts = model.section(u'[', 0, 0).split(u'-');
-    for (const auto& entry : known) {
-        const auto option = entry.toMap();
-        const auto at = parts.indexOf(option.value(u"id"_s).toString());
-        if (at < 0)
-            continue;
-        QStringList version;
-        for (auto part = at + 1; part < parts.size(); ++part) {
-            const auto& piece = parts.at(part);
-            if (piece.isEmpty() || piece.size() > 2 || !std::ranges::all_of(piece, [](QChar c) { return c.isDigit(); }))
-                break;
-            version.append(piece);
-        }
-        const auto label = option.value(u"label"_s).toString();
-        return version.isEmpty() ? label : label + u' ' + version.join(u'.');
-    }
-    return model;
-}
-
 }

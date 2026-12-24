@@ -1,7 +1,6 @@
 #include "presentation/chat/SessionChats.hpp"
 #include "presentation/canvas/CanvasDocuments.hpp"
 #include "presentation/sessions/SessionCatalogModel.hpp"
-#include "presentation/chat/ChatWords.hpp"
 
 #include <QClipboard>
 #include <QCoreApplication>
@@ -55,11 +54,6 @@ SessionChat* SessionChats::chat(const QString& sessionId)
         m_chats.insert(sessionId, chat);
     }
     return chat;
-}
-
-QString SessionChats::modelName(const QString& model, const QVariantMap& models)
-{
-    return ChatWords::modelName(model, models);
 }
 
 void SessionChats::reopenWatched()

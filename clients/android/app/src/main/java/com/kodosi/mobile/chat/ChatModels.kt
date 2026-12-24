@@ -455,6 +455,8 @@ data class ChatFacts(
     val agent: String? = null,
     val draftKey: String? = null,
     val model: String? = null,
+    /** What a person calls the model, where the list of the agent's models does not have its id. */
+    val modelName: String? = null,
     val effort: String? = null,
     val mode: ChatMode? = null,
     val folder: String? = null,
