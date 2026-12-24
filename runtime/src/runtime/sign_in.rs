@@ -303,7 +303,8 @@ fn waiting_for(why: Waits, store: Option<CredentialStore>, folder: Option<&str>)
         (Waits::Keys, Some(CredentialStore::Keychain), _) if cfg!(target_os = "linux") => {
             text!("Unlock the keychain. Kodosi tries again.")
         }
-        (Waits::Keys, Some(CredentialStore::Keychain), _) => text!(
+        // Android keeps the keys in a store that has no name for a person.
+        (Waits::Keys, Some(CredentialStore::Keychain), _) if !cfg!(target_os = "android") => text!(
             "Kodosi cannot open the Keychain, where it keeps your sign-in. Kodosi tries again."
         ),
         (Waits::Keys, _, Some(folder)) if !phone => {
