@@ -165,8 +165,8 @@ public struct SessionChatView<ModelKey: View, BarKey: View>: View {
                     closePicture()
                 }
             }
-            .task(id: chat.canWrite ? keys : nil) {
-                guard keys != nil, chat.canWrite, !finding.wrappedValue, opened == nil, !Task.isCancelled else { return }
+            .task(id: chat.canCompose ? keys : nil) {
+                guard keys != nil, chat.canCompose, !finding.wrappedValue, opened == nil, !Task.isCancelled else { return }
                 #if os(macOS)
                     guard takesKeys else { return }
                     // A box that has the keyboard already answers like one that takes it.

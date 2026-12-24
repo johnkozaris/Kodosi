@@ -394,7 +394,7 @@ abstract class VideoFeed(
                 failure.value = news.reason
             }
 
-            DocumentLink.News.Closed -> disconnect()
+            is DocumentLink.News.Closed -> disconnect()
         }
     }
 

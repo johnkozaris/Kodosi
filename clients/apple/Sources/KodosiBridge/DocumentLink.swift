@@ -6,7 +6,8 @@ public final class DocumentLink: Sendable {
     public enum News: Equatable, Sendable {
         case open
         case lost(String?)
-        case closed
+        /// The pipe is gone: its session left the list, or the link failed to renew.
+        case closed(failed: Bool)
     }
 
     private struct State {
@@ -199,7 +200,7 @@ public final class DocumentLink: Sendable {
         case .nothing:
             break
         case let .news(news, onNews):
-            if news == .closed {
+            if case .closed = news {
                 videoPipes?.unwatch(pipe)
             }
             onNews(news)
@@ -224,7 +225,7 @@ public final class DocumentLink: Sendable {
                 return .news(.lost(event.string("message")), state.onNews)
             case "document.closed":
                 state.close()
-                return .news(.closed, state.onNews)
+                return .news(.closed(failed: false), state.onNews)
             default:
                 return .nothing
             }
@@ -281,7 +282,7 @@ public final class DocumentLink: Sendable {
             } catch {
                 guard forget(pipe) else { return }
                 videoPipes?.unwatch(pipe)
-                onNews(.closed)
+                onNews(.closed(failed: true))
             }
         }
     }

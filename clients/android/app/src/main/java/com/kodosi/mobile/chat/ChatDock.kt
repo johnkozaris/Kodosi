@@ -198,7 +198,7 @@ internal fun ChatDock(
     val attachedSend = attachments.attached.isNotEmpty() || attachments.preparing > 0
     val missing = if (message) chat.draft.missingFiles else emptyList()
     val ready = missing.isEmpty() && attachments.preparing == 0
-    val away = view.linked && view.state == ChatState.AWAY
+    val away = view.chat != null && view.state == ChatState.AWAY
     val compact = compactIme()
     val fading = fade<Float>()
     val exitFade = if (reducedMotion()) snap<Float>() else tween(120)
@@ -337,7 +337,7 @@ internal fun ChatDock(
                         MessageComposer(
                             draft,
                             busy = sending,
-                            send = sendDraft,
+                            send = sendDraft.takeIf { view.canWrite },
                             enabled = view.canCompose,
                             focusRequester = composer,
                             placeholder = if (ask?.body == AskBody.Terminal) {
@@ -354,7 +354,7 @@ internal fun ChatDock(
                                 startTalk()
                             }.takeIf { talk.recognizes && missing.isEmpty() },
                             attachments = attachments.composer(
-                                view.canCompose && !sending,
+                                view.canWrite && view.canCompose && !sending,
                                 attachedSend,
                                 ready,
                                 showPreview = !compact

@@ -32,6 +32,7 @@ class SessionChat final : public QObject {
     Q_PROPERTY(QString state READ state NOTIFY stateChanged FINAL)
     Q_PROPERTY(bool working READ working NOTIFY stateChanged FINAL)
     Q_PROPERTY(bool canWrite READ canWrite NOTIFY stateChanged FINAL)
+    Q_PROPERTY(bool canCompose READ canCompose NOTIFY stateChanged FINAL)
     Q_PROPERTY(QString failure MEMBER m_failure NOTIFY stateChanged FINAL)
     Q_PROPERTY(QVariantMap ask READ ask NOTIFY asksChanged FINAL)
     Q_PROPERTY(bool asking READ asking NOTIFY asksChanged FINAL)
@@ -66,7 +67,10 @@ public:
     Q_INVOKABLE [[nodiscard]] kodosi::KeyedListModel* prose(const QString& id) const { return m_thread.prose(id); }
     [[nodiscard]] QString state() const;
     [[nodiscard]] bool working() const;
+    /// The chat takes what a person does now: it is connected, and an agent runs in the session.
     [[nodiscard]] bool canWrite() const;
+    /// The message box is open. Its words stay on this device until they are sent, so it does not need the connection.
+    [[nodiscard]] bool canCompose() const;
     [[nodiscard]] QVariantMap ask() const { return m_ask; }
     [[nodiscard]] bool asking() const;
     [[nodiscard]] bool waitingForAgent() const;

@@ -47,6 +47,11 @@ bool SessionChat::canWrite() const
     return m_linked && state() != "away"_L1;
 }
 
+bool SessionChat::canCompose() const
+{
+    return state() != "away"_L1;
+}
+
 void SessionChat::watch(bool shown)
 {
     ++m_watchers;

@@ -194,7 +194,7 @@ internal class DocumentPage(
 
                 is DocumentLink.News.Lost -> inOrder("detach()")
 
-                DocumentLink.News.Closed -> {
+                is DocumentLink.News.Closed -> {
                     inOrder("detach()")
                     openFailed = live
                 }

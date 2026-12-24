@@ -428,7 +428,7 @@ Item {
                     topPadding: 7
                     bottomPadding: 4
                     leftPadding: 10
-                    enabled: root.chat.canWrite && !root.inTerminal
+                    enabled: root.chat.canCompose && !root.inTerminal
                     onActiveFocusChanged: root.giveTypedKeys()
                     onEdited: words => root.chat.draft = words
                     onSubmitted: {

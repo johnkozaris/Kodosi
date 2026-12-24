@@ -134,12 +134,15 @@ public final class SessionChat {
         state == .working || state == .asking
     }
 
+    /// The chat takes what a person does now: it is connected, and an agent runs in the session.
     public var canWrite: Bool {
         linked && state != .away
     }
 
+    /// The message box is open. Its words stay on this device until they are sent, so the box does not close while
+    /// the connection is away.
     public var canCompose: Bool {
-        canWrite && question?.body != .terminal
+        loaded && state != .away && question?.body != .terminal
     }
 
     public var replyTarget: ChatTarget? {
@@ -270,16 +273,17 @@ public final class SessionChat {
         case let .lost(reason):
             linked = false
             failure = reason
-        case .closed:
+        case let .closed(failed):
             closeLink()
-            failure = RuntimeError.unavailable.localizedDescription
+            // A session that left the list takes its chat with it. Only a link that failed to renew says so.
+            failure = failed ? RuntimeError.unavailable.localizedDescription : nil
         }
     }
 
     @discardableResult
     public func submit() -> Bool {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let target = replyTarget, !sending else { return false }
+        guard canWrite, let target = replyTarget, !sending else { return false }
         if let question = target.question {
             return !text.isEmpty && answer(question, .deny(text))
         }
@@ -358,7 +362,7 @@ public final class SessionChat {
 
     @discardableResult
     public func answer(_ ask: ChatAsk, _ answer: ChatAnswer) -> Bool {
-        guard canCompose, let reply, reply.ask == ask else { return false }
+        guard canWrite, canCompose, let reply, reply.ask == ask else { return false }
         let sent = request(.answer(ask: ask.id, answer))
         if sent {
             // Only a denial carries the typed words. With any other answer they stay, for the message.

@@ -42,8 +42,12 @@ internal data class ChatView(
     val question: ChatAsk? get() = reply?.ask
     val target: ChatTarget? get() = chat?.let { ChatTarget(it.destination, question, it.facts.draftKey) }
     val working: Boolean get() = state == ChatState.WORKING || state == ChatState.ASKING
+
+    /** The chat takes what a person does now: it is connected, and an agent runs in the session. */
     val canWrite: Boolean get() = linked && state != ChatState.AWAY
-    val canCompose: Boolean get() = canWrite && question?.body != AskBody.Terminal
+
+    /** The message box is open. Its words stay on this device until sent, so it does not need the connection. */
+    val canCompose: Boolean get() = state != ChatState.AWAY && question?.body != AskBody.Terminal
     val canWriteMessage: Boolean get() = canWrite && question == null
     internal val messageDestination: String? get() = chat?.destination?.takeIf { canWriteMessage }
 

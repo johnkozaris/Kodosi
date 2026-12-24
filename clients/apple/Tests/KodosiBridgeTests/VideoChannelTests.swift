@@ -45,7 +45,7 @@ struct VideoChannelTests {
         let events = try #require(await channel.start(fresh))
         old.stale(true)
         old.message(Data(#""old""#.utf8))
-        news(.closed)
+        news(.closed(failed: false))
         fresh.video?.message(Data(#""current""#.utf8))
         channel.stop()
         var messages: [String] = []

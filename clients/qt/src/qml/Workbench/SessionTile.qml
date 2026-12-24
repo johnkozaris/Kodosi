@@ -34,7 +34,7 @@ Item {
     readonly property string shownFace: session.shownFace || "terminal"
     final readonly property bool chatting: shownFace === "chat" && (session.kind === "local" || session.connectionState === "connected")
     readonly property bool chatPending: chatting && (session.startingChat === true || closing)
-    readonly property bool chatWritable: (chatView.item as SessionChatView)?.chat?.canWrite === true
+    readonly property bool chatWritable: (chatView.item as SessionChatView)?.chat?.canCompose === true
     /// Why no terminal is shown. The first reason that holds counts.
     readonly property string absence: session.noAccess ? "noAccess" : closing ? "closing" : terminalError.length > 0 ? "failed"
         : unreachable && !remoteConnected ? "unreachable" : away ? "away" : ""

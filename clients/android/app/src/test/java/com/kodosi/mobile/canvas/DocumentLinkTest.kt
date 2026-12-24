@@ -74,7 +74,7 @@ class DocumentLinkTest {
         link.onNews = { news += it }
         sent.result = Ffi.BUSY
         assertFalse(link.send(reply))
-        assertEquals(DocumentLink.News.Closed, news.last())
+        assertEquals(DocumentLink.News.Closed(failed = true), news.last())
         assertFalse(link.send(reply))
         assertEquals(3, sent.types.count { it == "document.send" })
     }

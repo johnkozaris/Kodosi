@@ -156,13 +156,15 @@ class SessionChat internal constructor(
 
                 is DocumentLink.News.Lost -> view.update { it.copy(linked = false, failure = news.reason) }
 
-                DocumentLink.News.Closed -> {
-                    val linked = view.value.linked
+                is DocumentLink.News.Closed -> {
                     disconnect()
-                    if (linked) {
-                        openings.update { it + 1 }
-                    } else {
-                        view.update { it.copy(failure = it.failure ?: store.unavailable, canReopen = true) }
+                    // A session that left the list takes its chat with it. Only a link that failed to renew says so.
+                    view.update {
+                        if (news.failed) {
+                            it.copy(failure = it.failure ?: store.unavailable, canReopen = true)
+                        } else {
+                            it.copy(failure = null)
+                        }
                     }
                 }
             }
@@ -202,7 +204,7 @@ class SessionChat internal constructor(
 
     internal fun submit(target: ChatTarget?): Boolean {
         val current = view.value
-        if (!scope.isActive || draft.sending || !current.canCompose ||
+        if (!scope.isActive || draft.sending || !current.canWrite || !current.canCompose ||
             target == null || target != current.target
         ) {
             return false
@@ -264,7 +266,7 @@ class SessionChat internal constructor(
 
     fun answer(ask: ChatAsk, answer: ChatAnswer): Boolean {
         val current = view.value
-        if (!current.canCompose || current.question != ask) return false
+        if (!current.canWrite || !current.canCompose || current.question != ask) return false
         val sent = request(ChatRequest.Answer(ask.id, answer))
         val words = (answer as? ChatAnswer.Deny)?.text.orEmpty()
         val replies = current.replies.map { reply ->

@@ -29,7 +29,8 @@ class DocumentLink(
 
         data class Lost(val reason: String?) : News
 
-        data object Closed : News
+        /** The pipe is gone: its session left the list, or the link failed to renew. */
+        data class Closed(val failed: Boolean) : News
     }
 
     var pipe: String? = null
@@ -73,7 +74,7 @@ class DocumentLink(
                 throw cancelled
             } catch (failure: Exception) {
                 onNews(News.Lost(failure.message))
-                onNews(News.Closed)
+                onNews(News.Closed(failed = true))
             }
         }
     }
@@ -123,7 +124,7 @@ class DocumentLink(
                 next = null
                 filling = null
                 watch(pipe, false)
-                onNews(News.Closed)
+                onNews(News.Closed(failed = false))
             }
 
             "document.frame" -> frame(event)
