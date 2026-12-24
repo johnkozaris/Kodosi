@@ -168,7 +168,7 @@ private:
     QString m_destination;
     QVariantMap m_reading;
     std::optional<ChatSnapshot> m_chat;
-    bool m_awaitsSnapshot = true;
+    /// The conversation came over the connection that is open now, so what shows is current.
     bool m_linked = false;
     QString m_failure;
     QList<Reply> m_replies;

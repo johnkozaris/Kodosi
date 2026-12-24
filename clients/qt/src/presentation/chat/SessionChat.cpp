@@ -68,7 +68,6 @@ void SessionChat::openIfNeeded()
 {
     if (!watched() || !m_pipe.isEmpty() || !m_documents)
         return;
-    m_awaitsSnapshot = true;
     m_pipe = m_documents->openChat(m_sessionId);
 }
 
@@ -163,14 +162,12 @@ bool SessionChat::request(const QJsonObject& request)
         return false;
     if (m_documents->send(m_pipe, QString::fromLatin1(QJsonDocument(request).toJson(QJsonDocument::Compact).toBase64())))
         return true;
-    m_awaitsSnapshot = true;
     setLinked(false);
     return false;
 }
 
 void SessionChat::pipeOpened()
 {
-    m_awaitsSnapshot = true;
     setLinked(false);
 }
 
@@ -199,7 +196,6 @@ void SessionChat::renew()
 {
     if (!m_documents || m_pipe.isEmpty())
         return;
-    m_awaitsSnapshot = true;
     setLinked(false);
     m_documents->renew(m_pipe);
 }
@@ -215,7 +211,7 @@ void SessionChat::retire()
 void SessionChat::unreadable()
 {
     qWarning().noquote() << "A chat frame could not be read";
-    if (!m_awaitsSnapshot)
+    if (m_linked)
         renew();
 }
 
@@ -225,7 +221,7 @@ void SessionChat::receive(const QByteArray& frame)
     if (value.contains(u"answerRejected"_s)) {
         const auto id = text(value, "answerRejected");
         const auto reply = std::ranges::find_if(m_replies, [&id](const Reply& entry) { return text(entry.question, "id") == id; });
-        if (m_awaitsSnapshot || reply == m_replies.end() || reply->state != Reply::State::Sent)
+        if (!m_linked || reply == m_replies.end() || reply->state != Reply::State::Sent)
             return;
         reply->state = Reply::State::Unconfirmed;
         refreshQuestion();
@@ -239,7 +235,6 @@ void SessionChat::receive(const QByteArray& frame)
         auto chat = ChatSnapshot::read(value.value(u"snapshot"_s).toObject());
         if (!chat)
             return unreadable();
-        m_awaitsSnapshot = false;
         m_chat = std::move(chat);
         place();
         followDraft();
@@ -256,7 +251,7 @@ void SessionChat::receive(const QByteArray& frame)
     const auto revision = update.value(u"revision"_s).toInteger(-1);
     if (revision < 0 || !update.value(u"changes"_s).isArray())
         return unreadable();
-    if (m_awaitsSnapshot || !m_chat || revision <= m_chat->revision)
+    if (!m_linked || !m_chat || revision <= m_chat->revision)
         return;
     if (revision != m_chat->revision + 1)
         return renew();

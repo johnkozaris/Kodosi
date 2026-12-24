@@ -4,7 +4,7 @@ import os
 
 public extension SessionChat {
     func picture(_ picture: ChatPicture, small: Bool, filling pixels: CGSize? = nil) async -> CGImage? {
-        guard store != nil, !picture.name.isEmpty else { return nil }
+        guard link.isListed, !picture.name.isEmpty else { return nil }
         let key = ChatPictureLoads.Key(session: session, name: picture.name, small: small)
         if let kept = ChatPictureLoads.kept(key), kept.fills(pixels) {
             return kept.image
@@ -12,7 +12,7 @@ public extension SessionChat {
         for _ in 0 ..< 2 {
             guard let file = await pictureLoads.file(key, fetch: { [weak self] in await self?.fetchFile(key) }) else { return nil }
             if let decoded = await ChatPictureLoads.decode(file, filling: pixels) {
-                guard store != nil, !Task.isCancelled else { return nil }
+                guard link.isListed, !Task.isCancelled else { return nil }
                 ChatPictureLoads.keep(decoded, as: key)
                 return decoded.image
             }
@@ -21,19 +21,19 @@ public extension SessionChat {
     }
 
     func keptPicture(_ picture: ChatPicture, small: Bool) -> CGImage? {
-        guard store != nil else { return nil }
+        guard link.isListed else { return nil }
         return ChatPictureLoads.kept(ChatPictureLoads.Key(session: session, name: picture.name, small: small))?.image
     }
 
     func pictureFile(_ picture: ChatPicture) async throws -> URL {
-        guard let link else { throw RuntimeError.unavailable }
-        return try await link.picture(picture.name, small: false)
+        guard let document = link.document else { throw RuntimeError.unavailable }
+        return try await document.picture(picture.name, small: false)
     }
 
     private func fetchFile(_ key: ChatPictureLoads.Key) async -> URL? {
-        guard let link else { return nil }
+        guard let document = link.document else { return nil }
         do {
-            return try await link.picture(key.name, small: key.small)
+            return try await document.picture(key.name, small: key.small)
         } catch is CancellationError {
             return nil
         } catch {

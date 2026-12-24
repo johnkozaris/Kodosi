@@ -12,26 +12,6 @@ public struct ChatTarget: Equatable {
 @MainActor
 @Observable
 public final class SessionChat {
-    @Observable
-    fileprivate final class Reply {
-        enum State { case editing, sent, unconfirmed }
-
-        let ask: ChatAsk
-        var state = State.editing
-        var text = ""
-        /// The words that went out with the answer. Any other words in the field were never sent.
-        var submitted = ""
-        var picks: [Int: [String]] = [:]
-
-        init(_ ask: ChatAsk) {
-            self.ask = ask
-        }
-
-        var unsent: String? {
-            text == submitted || text.allSatisfy(\.isWhitespace) ? nil : text
-        }
-    }
-
     public private(set) var destination = ""
     public private(set) var loaded = false
     public private(set) var state = ChatState.away
@@ -43,26 +23,21 @@ public final class SessionChat {
     public private(set) var commands: [ChatCommand] = []
     public private(set) var settings: [ChatSetting] = []
     public private(set) var peers: [ChatPeer] = []
-    public private(set) var linked = false
-    public private(set) var failure: String?
-    private var replies: [Reply] = []
+    let link: ChatLink
+    private let replies = ChatReplies()
     private let unsent: UnsentWords
     /// What the engine kept. It comes just before the conversation that it belongs to.
     @ObservationIgnored private var kept: ChatDraft?
     public private(set) var attachments = DraftAttachments()
 
-    private var reply: Reply? {
-        replies.first { $0.state != .sent }
-    }
-
     public var draft: String {
         get {
-            guard let reply, reply.ask.body != .terminal else { return unsent.words.text }
+            guard let reply = replies.current, reply.ask.body != .terminal else { return unsent.words.text }
             return reply.text
         }
         set {
             guard newValue != draft else { return }
-            if let reply, reply.ask.body != .terminal {
+            if let reply = replies.current, reply.ask.body != .terminal {
                 reply.text = newValue
             } else {
                 unsent.text = newValue
@@ -82,20 +57,16 @@ public final class SessionChat {
     private var sendingAttachments: DraftAttachments?
     public var sending: Bool { sendingAttachments != nil }
 
-    @ObservationIgnored private(set) weak var store: ChatStore?
     @ObservationIgnored let session: String
-    @ObservationIgnored private(set) var link: DocumentLink?
-    @ObservationIgnored private var openTask: Task<Void, Never>?
-    @ObservationIgnored private var watchers = 0
     private let transcript = ChatTranscript()
-    @ObservationIgnored private var awaitsSnapshot = true
     @ObservationIgnored private var revision: UInt64 = 0
     let pictureLoads = ChatPictureLoads()
 
     init(store: ChatStore, session: String, commands: CommandSink) {
-        self.store = store
         self.session = session
+        link = ChatLink(store: store, session: session)
         unsent = UnsentWords(commands: commands)
+        link.onFrame = { [weak self] in self?.receive($0) }
     }
 
     public var items: [ChatItem] { transcript.items }
@@ -122,17 +93,21 @@ public final class SessionChat {
         return commands.first { $0.name == name }?.opens
     }
 
-    public var question: ChatAsk? { reply?.ask }
-    public var pendingAnswers: Int { replies.count { $0.state == .sent } }
+    public var question: ChatAsk? { replies.current?.ask }
+    public var pendingAnswers: Int { replies.sent }
 
     public var unconfirmedAnswer: ChatAsk? {
-        guard let reply, reply.state == .unconfirmed else { return nil }
+        guard let reply = replies.current, reply.state == .unconfirmed else { return nil }
         return reply.ask
     }
 
     public var working: Bool {
         state == .working || state == .asking
     }
+
+    public var linked: Bool { link.isLive }
+    public var failure: String? { link.failure }
+    public var canReopen: Bool { link.canReopen }
 
     /// The chat takes what a person does now: it is connected, and an agent runs in the session.
     public var canWrite: Bool {
@@ -167,52 +142,25 @@ public final class SessionChat {
         canWriteMessage && !sending ? destination : nil
     }
 
-    public var canReopen: Bool {
-        watchers > 0 && link == nil && openTask == nil
-    }
-
     public func reopenIfNeeded() {
-        guard canReopen else { return }
-        startOpen()
+        link.reopenIfNeeded()
     }
 
     public func watch() async {
-        attach()
-        defer { detach() }
+        link.attach()
+        defer { link.detach() }
         try? await Task.sleep(nanoseconds: .max)
-    }
-
-    private func attach() {
-        watchers += 1
-        reopenIfNeeded()
-    }
-
-    private func detach() {
-        watchers -= 1
-        if watchers == 0 {
-            closeLink()
-        }
-    }
-
-    private func closeLink() {
-        openTask?.cancel()
-        openTask = nil
-        link?.close()
-        link = nil
-        awaitsSnapshot = true
-        linked = false
     }
 
     /// SwiftUI can retain the previous tile after it leaves the session list.
     /// Release its history and detach it from the account at removal.
     func retire() {
-        store = nil
-        closeLink()
+        link.retire()
         loaded = false
         clearHistory()
         unsent.forget()
         replaceAttachments()
-        replies = []
+        replies.forget()
         queued = []
     }
 
@@ -222,62 +170,10 @@ public final class SessionChat {
     }
 
     func releaseIdleHistory() {
-        guard watchers == 0, loaded else { return }
-        awaitsSnapshot = true
+        guard !link.isWatched, loaded else { return }
         loaded = false
-        replies.removeAll { $0.state == .editing && $0.text.isEmpty && $0.picks.isEmpty }
+        replies.forgetUntouched()
         clearHistory()
-    }
-
-    private func startOpen() {
-        failure = nil
-        guard let link = store?.link(of: session) else { return }
-        self.link = link
-        link.onFrame = { [weak self, weak link] frame in
-            MainActor.assumeIsolated {
-                guard let link, self?.link === link else { return }
-                self?.receive(frame)
-            }
-        }
-        link.onNews = { [weak self, weak link] news in
-            MainActor.assumeIsolated { self?.hear(news, on: link) }
-        }
-        openTask = Task { [weak self] in
-            do {
-                try await link.open()
-                guard let self, self.link === link, !Task.isCancelled else {
-                    link.close()
-                    return
-                }
-                openTask = nil
-            } catch {
-                guard let self, self.link === link else {
-                    link.close()
-                    return
-                }
-                openTask = nil
-                self.link = nil
-                if !Task.isCancelled {
-                    failure = error.localizedDescription
-                }
-            }
-        }
-    }
-
-    private func hear(_ news: DocumentLink.News, on link: DocumentLink?) {
-        guard let link, self.link === link else { return }
-        switch news {
-        case .open:
-            linked = false
-            awaitsSnapshot = true
-        case let .lost(reason):
-            linked = false
-            failure = reason
-        case let .closed(failed):
-            closeLink()
-            // A session that left the list takes its chat with it. Only a link that failed to renew says so.
-            failure = failed ? RuntimeError.unavailable.localizedDescription : nil
-        }
     }
 
     @discardableResult
@@ -288,23 +184,23 @@ public final class SessionChat {
             return !text.isEmpty && answer(question, .deny(text))
         }
         guard !text.isEmpty || quote != nil || !attachments.isEmpty, attachments.preparing == 0,
-              let link else { return false }
+              let document = link.document else { return false }
         let message = unsent.words
         let sentPictures = attachments.pictures
         let sentFiles = attachments.files
         sendingAttachments = attachments
         attachments.holdForSend()
-        attach()
+        link.attach()
         attachments.refusal = nil
         Task { [attachments] in
             defer {
                 attachments.finishSend()
                 sendingAttachments = nil
-                detach()
+                link.detach()
             }
             do {
-                try await link.sendMessage(message, to: target.destination, of: target.draftKey,
-                                           pictures: sentPictures.map(\.data), files: sentFiles.map(\.url))
+                try await document.sendMessage(message, to: target.destination, of: target.draftKey,
+                                               pictures: sentPictures.map(\.data), files: sentFiles.map(\.url))
                 attachments.sent(sentPictures, sentFiles)
                 // A chat that has not named its conversation yet can begin anew, and the box still shows this message.
                 if sameDraft(as: target) || (target.draftKey == nil && unsent.place == nil) { unsent.sent(message) }
@@ -318,17 +214,17 @@ public final class SessionChat {
     public func sendShared(
         _ text: String, attachments: DraftAttachments, to expected: String, stillCurrent: @MainActor @Sendable () -> Bool,
     ) async throws {
-        guard messageDestination == expected, let link else { throw RuntimeError.unavailable }
-        attach()
+        guard messageDestination == expected, let document = link.document else { throw RuntimeError.unavailable }
+        link.attach()
         sendingAttachments = attachments
         attachments.holdForSend()
         defer {
             attachments.finishSend()
             sendingAttachments = nil
-            detach()
+            link.detach()
         }
-        try await link.sendMessage(MessageWords(text: text, literal: true), to: expected, of: nil,
-                                   pictures: attachments.pictures.map(\.data), files: attachments.files.map(\.url))
+        try await document.sendMessage(MessageWords(text: text, literal: true), to: expected, of: nil,
+                                       pictures: attachments.pictures.map(\.data), files: attachments.files.map(\.url))
         {
             destination == expected && canWriteMessage && stillCurrent()
         }
@@ -341,7 +237,7 @@ public final class SessionChat {
     }
 
     public func keepDictation(_ words: String, for target: ChatTarget) {
-        guard !words.isEmpty, target.chat == ObjectIdentifier(self), store != nil else { return }
+        guard !words.isEmpty, target.chat == ObjectIdentifier(self), link.isListed else { return }
         if target.question != nil, target == replyTarget {
             draft = TalkWords.joined(draft, words)
         } else if let place = place(of: target.draftKey) {
@@ -352,24 +248,18 @@ public final class SessionChat {
     }
 
     public func picks(for ask: ChatAsk) -> [Int: [String]] {
-        replies.first { $0.ask == ask }?.picks ?? [:]
+        replies.picks(for: ask)
     }
 
     public func pick(_ values: [String], at index: Int, for ask: ChatAsk) {
-        guard let reply, reply.ask == ask, case let .question(fields) = ask.body, fields.indices.contains(index) else { return }
-        reply.picks[index] = values
+        replies.pick(values, at: index, for: ask)
     }
 
     @discardableResult
     public func answer(_ ask: ChatAsk, _ answer: ChatAnswer) -> Bool {
-        guard canWrite, canCompose, let reply, reply.ask == ask else { return false }
+        guard canWrite, canCompose, let reply = replies.current, reply.ask == ask else { return false }
         let sent = request(.answer(ask: ask.id, answer))
-        if sent {
-            // Only a denial carries the typed words. With any other answer they stay, for the message.
-            reply.submitted = if case let .deny(words?) = answer { words } else { "" }
-            if !reply.submitted.isEmpty { reply.text = reply.submitted }
-        }
-        reply.state = sent ? .sent : .unconfirmed
+        reply.answered(answer, sent: sent)
         return sent
     }
 
@@ -401,14 +291,8 @@ public final class SessionChat {
 
     @discardableResult
     private func request(_ request: ChatRequest) -> Bool {
-        guard linked, let link,
-              let frame = try? JSONEncoder().encode(request.json(destination: destination, revision: revision)) else { return false }
-        guard link.send(frame) else {
-            linked = false
-            awaitsSnapshot = true
-            return false
-        }
-        return true
+        guard let frame = try? JSONEncoder().encode(request.json(destination: destination, revision: revision)) else { return false }
+        return link.send(frame)
     }
 
     func receive(_ frame: Data) {
@@ -417,36 +301,28 @@ public final class SessionChat {
             decoded = try JSONDecoder().decode(ChatFrame.self, from: frame)
         } catch {
             Logger.app.error("A chat frame could not be read: \(error.localizedDescription, privacy: .public)")
-            if !awaitsSnapshot {
-                renew()
-            }
+            if linked { link.renew() }
             return
         }
         switch decoded {
         case let .snapshot(snapshot):
-            awaitsSnapshot = false
             show(snapshot)
-            linked = true
-            failure = nil
+            link.caughtUp()
         case let .draft(draft):
             kept = draft
         case let .answerRejected(id):
-            guard !awaitsSnapshot, let reply = replies.first(where: { $0.ask.id == id }), reply.state == .sent else { return }
-            reply.state = .unconfirmed
+            if linked { replies.rejected(id) }
         case let .update(update):
-            guard !awaitsSnapshot, loaded, update.revision > revision else { return }
-            guard update.revision == revision + 1 else {
-                renew()
-                return
-            }
+            guard linked, loaded, update.revision > revision else { return }
+            guard update.revision == revision + 1 else { return link.renew() }
             // The draft key and the closing question can arrive in either order in one revision.
             var questions: [ChatAsk]?
             for change in update.changes {
-                guard apply(change, questions: &questions) else { return renew() }
+                guard apply(change, questions: &questions) else { return link.renew() }
             }
             if let questions { updateQuestions(questions) }
             if let outline = update.outline {
-                guard transcript.outline(from: outline.from, outline.rows) else { return renew() }
+                guard transcript.outline(from: outline.from, outline.rows) else { return link.renew() }
             }
             revision = update.revision
         }
@@ -459,7 +335,7 @@ public final class SessionChat {
         if unsent.place != nil {
             updateQuestions([])
         } else {
-            replies.removeAll()
+            replies.forget()
             if !destination.isEmpty { replaceAttachments() }
         }
         destination = next
@@ -475,21 +351,16 @@ public final class SessionChat {
         unsent.move(to: next, kept: words ?? MessageWords())
     }
 
-    private func updateQuestions(_ next: [ChatAsk], snapshot: Bool = false) {
-        for reply in replies where !next.contains(reply.ask) {
-            if let words = reply.unsent { write(words, focus: false) }
-        }
-        replies = next.map { ask in
-            guard let kept = replies.first(where: { $0.ask == ask }) else { return Reply(ask) }
-            if snapshot, kept.state == .sent { kept.state = .unconfirmed }
-            return kept
+    private func updateQuestions(_ next: [ChatAsk], renewed: Bool = false) {
+        for words in replies.follow(next, renewed: renewed) {
+            write(words, focus: false)
         }
     }
 
     private func show(_ snapshot: ChatSnapshot) {
         changeDestination(snapshot.destination)
         follow(snapshot.facts.draftKey)
-        updateQuestions(snapshot.asks, snapshot: true)
+        updateQuestions(snapshot.asks, renewed: true)
         revision = snapshot.revision
         put(\.loaded, true)
         put(\.state, snapshot.state)
@@ -547,10 +418,5 @@ public final class SessionChat {
         transcript.clear()
         put(\.tasks, [])
         put(\.workingHelpers, [])
-    }
-
-    private func renew() {
-        closeLink()
-        reopenIfNeeded()
     }
 }

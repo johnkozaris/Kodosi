@@ -59,7 +59,7 @@ class SessionChat internal constructor(
     internal fun savedMessage(): ChatDraft.Saved? = if (scope.isActive) draft.saved() else null
 
     internal fun restore(saved: ChatDraft.Saved?) {
-        if (scope.isActive) draft.restore(saved, view.value.chat?.takeIf { !awaitsSnapshot && view.value.linked })
+        if (scope.isActive) draft.restore(saved, view.value.chat?.takeIf { view.value.linked })
     }
 
     internal fun keep(words: String, target: ChatTarget?) {
@@ -90,8 +90,6 @@ class SessionChat internal constructor(
     private var link: DocumentLink? = null
     private var opening: Job? = null
     private var watchers = 0
-
-    private var awaitsSnapshot = true
 
     private val openings = MutableStateFlow(0)
 
@@ -125,7 +123,6 @@ class SessionChat internal constructor(
         if (watchers != 0) return
         val previous = view.value
         if (previous.chat == null) return
-        awaitsSnapshot = true
         writings.clear()
         view.value = previous.copy(chat = null, linked = false)
     }
@@ -150,10 +147,7 @@ class SessionChat internal constructor(
         next.onNews = news@{ news ->
             if (link !== next) return@news
             when (news) {
-                DocumentLink.News.Open -> {
-                    awaitsSnapshot = true
-                    view.update { it.copy(linked = false) }
-                }
+                DocumentLink.News.Open -> view.update { it.copy(linked = false) }
 
                 is DocumentLink.News.Lost -> view.update { it.copy(linked = false, failure = news.reason) }
 
@@ -325,7 +319,6 @@ class SessionChat internal constructor(
         if (!shown.linked) return false
         val frame = request.json(destination, revision).toString().encodeToByteArray()
         if (link?.send(frame) == true) return true
-        awaitsSnapshot = true
         view.update { it.copy(linked = false) }
         return false
     }
@@ -339,13 +332,13 @@ class SessionChat internal constructor(
             read
         } catch (failure: IllegalArgumentException) {
             RuntimeEventFaults.unreadableChatFrame(failure.message.orEmpty())
-            if (!awaitsSnapshot) renew()
+            if (view.value.linked) renew()
             return
         }
         frame.draft?.let { draft.stored = it }
         frame.answerRejected?.let { id ->
-            if (awaitsSnapshot) return
             val current = view.value
+            if (!current.linked) return
             val replies = current.replies.map {
                 if (it.ask.id == id && it.state == ChatReply.State.SENT) {
                     it.copy(state = ChatReply.State.UNCONFIRMED)
@@ -357,7 +350,6 @@ class SessionChat internal constructor(
             return
         }
         frame.snapshot?.let { snapshot ->
-            awaitsSnapshot = false
             revision = snapshot.revision
             follow(snapshot)
             updateQuestions(ChatView(chat = snapshot, linked = true), snapshot = true)
@@ -365,7 +357,7 @@ class SessionChat internal constructor(
         }
         frame.update?.let { update ->
             val shown = view.value.chat
-            if (awaitsSnapshot || shown == null || update.revision <= revision) return
+            if (!view.value.linked || shown == null || update.revision <= revision) return
             if (update.revision != revision + 1) {
                 renew()
                 return
@@ -404,7 +396,6 @@ class SessionChat internal constructor(
     }
 
     private fun renew() {
-        awaitsSnapshot = true
         view.update { it.copy(linked = false) }
         link?.renewAfterLoss()
     }
