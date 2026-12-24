@@ -123,7 +123,7 @@ internal class ScreenSurface(context: Context, private val feed: ScreenFeed) :
     }
 
     override fun move(from: Offset, to: Offset, factor: Float) =
-        feed.move(from, to, factor, width.toFloat(), height.toFloat())
+        feed.move(from, to, factor, width.toFloat(), height.toFloat(), resources.displayMetrics.density)
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         place()

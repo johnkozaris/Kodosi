@@ -266,7 +266,7 @@ private fun ScreenPicture(
 private fun LooksOnly(feed: ScreenFeed) = Box(
     Modifier.fillMaxSize().pointerInput(feed) {
         detectTransformGestures { center, pan, scale, _ ->
-            feed.move(center, center + pan, scale, size.width.toFloat(), size.height.toFloat())
+            feed.move(center, center + pan, scale, size.width.toFloat(), size.height.toFloat(), density)
         }
     }
 )

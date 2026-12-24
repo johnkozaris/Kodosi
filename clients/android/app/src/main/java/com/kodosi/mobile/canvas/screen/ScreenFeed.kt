@@ -161,10 +161,11 @@ class ScreenFeed(
         return before.viewPoint(point, viewWidth, viewHeight)
     }
 
-    internal fun move(from: Offset, to: Offset, factor: Float, viewWidth: Float, viewHeight: Float) {
+    internal fun move(from: Offset, to: Offset, factor: Float, viewWidth: Float, viewHeight: Float, density: Float) {
         val before = placement(viewWidth, viewHeight) ?: return
         followsAgent.value = false
-        val most = maxOf(1f, CLOSEST / minOf(viewWidth / before.sourceWidth, viewHeight / before.sourceHeight))
+        val whole = minOf(viewWidth / before.sourceWidth, viewHeight / before.sourceHeight)
+        val most = maxOf(1f, CLOSEST_DP * density / whole)
         val next = zoom.value.moved(before, viewWidth, viewHeight, from, to, factor, most)
         if (next == zoom.value) return
         zoom.value = next
@@ -185,7 +186,7 @@ class ScreenFeed(
         val x = before.sourceWidth / 10000f
         val y = before.sourceHeight / 10000f
         val fit = minOf(width / before.sourceWidth, height / before.sourceHeight)
-        val readable = minOf(CLOSEST, 1.85f * density, width / (mark.width * x + 96), height / (mark.height * y + 128))
+        val readable = minOf(1.85f * density, width / (mark.width * x + 96), height / (mark.height * y + 128))
         zoom.value = VideoZoom(
             (readable / fit).coerceIn(1f, 4f),
             Offset((mark.x + mark.width / 2) * x, (mark.y + mark.height / 2) * y)
@@ -336,7 +337,8 @@ class ScreenFeed(
     private companion object {
         const val LOOK_MS = 200L
 
-        const val CLOSEST = 8f
+        /** How large one pixel of the screen can get here. */
+        const val CLOSEST_DP = 4f
 
         const val MAX_SHAPES = 256
     }
