@@ -35,7 +35,7 @@ fn the_apple_apps_compile_against_this_header() {
 fn each_app_expects_the_versions_of_this_runtime() {
     let swift = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../../clients/apple/Sources/KodosiBridge/RuntimeHandle.swift"
+        "/../../../clients/apple/Sources/KodosiBridge/Runtime/RuntimeHandle.swift"
     ));
     let qt = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
