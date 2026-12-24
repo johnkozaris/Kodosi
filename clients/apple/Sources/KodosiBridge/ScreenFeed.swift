@@ -333,7 +333,7 @@ public final class ScreenFeed: VideoFeed {
             }
         case let .message(.state(state)):
             take(state)
-            if !window, let text = state.copied {
+            if let text = state.copied {
                 copied(text)
             }
         case let .shown(number, region):

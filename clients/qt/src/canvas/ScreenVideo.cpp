@@ -118,7 +118,7 @@ void ScreenVideo::take(const QJsonObject& message)
         emit computerPointerChanged();
         update();
     }
-    if (const auto text = message.value(u"copied"_s).toString(); !windowOnly() && !text.isEmpty()) {
+    if (const auto text = message.value(u"copied"_s).toString(); !text.isEmpty()) {
         QGuiApplication::clipboard()->setText(text);
         emit copied();
     }

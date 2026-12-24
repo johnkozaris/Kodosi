@@ -445,7 +445,7 @@ abstract class VideoFeed(
             ?: return
         execute {
             if (openPipe != pipe) return@execute
-            if (part != WINDOW_PIPE) message.string("copied")?.let(copies::tryEmit)
+            message.string("copied")?.let(copies::tryEmit)
             take(message)
         }
     }
