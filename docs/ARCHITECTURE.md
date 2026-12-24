@@ -109,7 +109,9 @@ a sign-out they are shared with nobody.
 Where a sign-in is, step by step, is one value that the runtime works out and tells whole
 ([sign_in.rs](../runtime/src/runtime/sign_in.rs)): the page to open, the code to show, what this device
 waits for, or why it did not work, in words for the person. An app shows it and keeps none of it. It asks
-for the next step with a command and does not look at how that ends, because the state says so.
+for the next step with a command and does not look at how that ends, because the state says so. A page where
+a code is typed belongs to the `kodosi` command that started the sign-in: it stands in a place of its own, no
+app opens it, and only that command prints it.
 
 ## Sessions
 

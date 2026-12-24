@@ -62,8 +62,8 @@ impl Cli {
 
     /// Asks the host, and shows on the way what a person has to know or do before the answer comes.
     pub(super) async fn request(&mut self, mut command: Value) -> Result<Value> {
-        let operation = command["type"].as_str().unwrap_or_default();
-        let time = answer_time(operation);
+        let operation = command["type"].as_str().unwrap_or_default().to_owned();
+        let time = answer_time(&operation);
         // The host does not repeat in its answer what the command is about. A script reads it there.
         let about = if operation.starts_with("project.") {
             "projectId"
@@ -97,7 +97,7 @@ impl Cli {
             if event.get("requestId").is_some_and(|id| *id != request_id) {
                 continue;
             }
-            let Some(line) = meanwhile(&event) else {
+            let Some(line) = meanwhile(&event, &operation) else {
                 continue;
             };
             if event["type"] == "sharing.waiting" {
@@ -135,17 +135,19 @@ impl Cli {
     }
 }
 
-/// What a person has to know or do before the answer comes.
-fn meanwhile(event: &Value) -> Option<String> {
-    let page = |place: &Value| place["page"].as_str().map(str::to_owned);
-    match event["type"].as_str()? {
-        "account.state" => page(event)
-            .map(|page| format!("Open {page} and enter {}", text(event, "code")))
-            .or_else(|| {
-                let page = page(&event["deletion"])?;
-                Some(format!("Open {page} and confirm the deletion"))
-            }),
-        "sharing.waiting" => Some(text(event, "message")),
+/// What a person has to know or do before the answer comes. Where the sign-in is goes to every
+/// client, so a command shows a page only when it asked for that sign-in or deletion itself.
+fn meanwhile(event: &Value, operation: &str) -> Option<String> {
+    match (event["type"].as_str()?, operation) {
+        ("account.state", "auth.login.start") => {
+            let page = event["codePage"].as_str()?;
+            Some(format!("Open {page} and enter {}", text(event, "code")))
+        }
+        ("account.state", "auth.deleteAccount") => {
+            let page = event["deletion"]["page"].as_str()?;
+            Some(format!("Open {page} and confirm the deletion"))
+        }
+        ("sharing.waiting", _) => Some(text(event, "message")),
         _ => None,
     }
 }
@@ -271,4 +273,35 @@ pub(super) fn path(value: &Path) -> Result<String> {
     kodosi_os::fs::canonicalize(value)?
         .into_string()
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "path is not UTF-8").into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_command_shows_only_the_page_of_a_sign_in_or_a_deletion_that_it_asked_for() {
+        let state = |fields: Value| {
+            let mut state = json!({"type":"account.state","step":"browser"});
+            state
+                .as_object_mut()
+                .unwrap()
+                .extend(fields.as_object().unwrap().clone());
+            state
+        };
+        let with_a_code =
+            state(json!({"codePage":"https://auth.example/device#ABCD","code":"ABCD"}));
+        let asked = meanwhile(&with_a_code, "auth.login.start");
+        let line = "Open https://auth.example/device#ABCD and enter ABCD";
+        assert_eq!(asked.as_deref(), Some(line));
+        assert_eq!(meanwhile(&with_a_code, "session.wait"), None);
+
+        let in_an_app = state(json!({"page":"https://auth.example/auth"}));
+        assert_eq!(meanwhile(&in_an_app, "auth.login.start"), None);
+        assert_eq!(meanwhile(&in_an_app, "session.wait"), None);
+
+        let deleting = state(json!({"deletion":{"page":"https://auth.example/delete"}}));
+        assert!(meanwhile(&deleting, "auth.deleteAccount").is_some());
+        assert_eq!(meanwhile(&deleting, "canvas.browser"), None);
+    }
 }

@@ -54,9 +54,13 @@ pub struct AccountState {
     /// This device, once somebody is signed in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device_id: Option<String>,
-    /// The page that signs the person in.
+    /// The page that signs the person in. An app opens it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page: Option<String>,
+    /// The page where the person types the code of a sign-in. No app opens it: it belongs to the
+    /// `kodosi` command, which names it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code_page: Option<String>,
     /// What the person types on that page or on another device.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,

@@ -229,8 +229,13 @@ impl SignIn {
             state.step = AccountStep::Ready;
         } else if let Some(entering) = &self.entering {
             state.step = entering.step;
-            state.page.clone_from(&entering.page);
             state.code.clone_from(&entering.code);
+            let page = if entering.code.is_some() {
+                &mut state.code_page
+            } else {
+                &mut state.page
+            };
+            page.clone_from(&entering.page);
         } else if let SavedSignIn::Waits(why) = known.saved {
             state.step = AccountStep::Restoring;
             state.message = why.map(|why| waiting_for(why, known.store, known.folder.as_deref()));
