@@ -12,6 +12,9 @@ use crate::protocol::ChatDraft;
 pub enum DraftAction {
     /// Words come from elsewhere, such as dictation or a question about a picture.
     Append { text: String },
+    /// Words come from elsewhere and stand on a line of their own, such as a question to Dosi about
+    /// something on the canvas.
+    Line { text: String },
     /// These were here first, so what the person wrote since then comes after them.
     Join { kept: ChatDraft },
     /// This arrived. What the person wrote since then stays.
@@ -25,6 +28,7 @@ impl ChatDraft {
     pub fn step(self, action: DraftAction) -> Self {
         match action {
             DraftAction::Append { text } => self.append(&text),
+            DraftAction::Line { text } => self.line(&text),
             DraftAction::Join { kept } => self.join(kept),
             DraftAction::Sent { draft } => self.without(&draft),
             DraftAction::Returned { draft } => self.below(draft),
@@ -33,6 +37,16 @@ impl ChatDraft {
 
     pub(crate) fn append(self, words: &str) -> Self {
         Self::put(joined(&self.text, words), self.quote)
+    }
+
+    fn line(self, words: &str) -> Self {
+        let written = self.text.trim();
+        let text = if written.is_empty() {
+            words.to_owned()
+        } else {
+            format!("{written}\n{words}")
+        };
+        Self::put(text, self.quote)
     }
 
     /// A slash that nobody typed as the first letter begins a message, not a command.
@@ -168,6 +182,11 @@ mod tests {
         );
         assert_eq!(draft("").join(kept.clone()), kept);
         assert_eq!(draft("Hello").append("there").text, "Hello there");
+        assert_eq!(
+            draft(" Hello \n").line("What is this?").text,
+            "Hello\nWhat is this?"
+        );
+        assert_eq!(draft(" ").line("What is this?").text, "What is this?");
         assert_eq!(draft("Hello").append(", you").text, "Hello, you");
         assert_eq!(kept.message(), "> What now?\n\nこれは");
     }

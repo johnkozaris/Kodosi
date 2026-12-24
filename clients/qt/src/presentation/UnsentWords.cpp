@@ -38,6 +38,11 @@ void UnsentWords::append(const QString& text)
     put(step({ { u"type"_s, u"append"_s }, { u"text"_s, text } }));
 }
 
+void UnsentWords::line(const QString& text)
+{
+    put(step({ { u"type"_s, u"line"_s }, { u"text"_s, text } }));
+}
+
 void UnsentWords::sent(const MessageWords& message)
 {
     put(step({ { u"type"_s, u"sent"_s }, { u"draft"_s, message.json() } }));

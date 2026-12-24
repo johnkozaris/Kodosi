@@ -69,6 +69,9 @@ internal class UnsentWords(private val commands: CommandSink, private val scope:
     /** Adds words from elsewhere, such as dictation. */
     fun append(text: String) = put(step(fields("type" to "append", "text" to text)))
 
+    /** Adds words that stand on a line of their own, such as a question about something on the canvas. */
+    fun line(text: String) = put(step(fields("type" to "line", "text" to text)))
+
     /** This arrived. What was written since then stays. */
     fun sent(message: MessageWords) = put(step(fields("type" to "sent", "draft" to message.json)))
 
