@@ -59,6 +59,8 @@ public:
     /// The session that the kept keys are for has got its id. Without one they are gone.
     void moveKeys(const QString& started, const QString& sessionId);
     Q_INVOKABLE void giveTypedKeys(const QString& sessionId, QObject* target, const QJSValue& accepts);
+    /// The terminal of this session takes no keys for a while. The person may type on there.
+    Q_INVOKABLE void loseTypedKeys(const QString& sessionId);
 
 signals:
     /// The person did something new.

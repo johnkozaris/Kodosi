@@ -187,6 +187,11 @@ void SessionOpener::holdKeys(const QString& id)
     m_typeAhead.hold(m_windows.main(), id);
 }
 
+void SessionOpener::loseTypedKeys(const QString& id)
+{
+    m_typeAhead.lose(m_windows.main(), id);
+}
+
 void SessionOpener::moveKeys(const QString& started, const QString& id)
 {
     m_typeAhead.follow(started, id);

@@ -60,6 +60,14 @@ struct TypeAheadTests {
         #expect(type("no\r", at: 0.5) == "no\r")
     }
 
+    @Test func `the end of a line that began while the connection was gone never runs`() {
+        ahead.lose(for: "a")
+        #expect(type("rm -r ol", at: 10) == "rm -r ol")
+        #expect(ahead.arrive(at: "a").isEmpty)
+        #expect(type("d\r", at: 10.8).isEmpty)
+        #expect(type("ls\r", at: 11) == "ls\r")
+    }
+
     @Test func `a person who starts again after a while is heard`() {
         ahead.hold(for: "a")
         #expect(type("ec", at: 0).isEmpty)

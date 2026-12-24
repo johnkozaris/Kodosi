@@ -25,6 +25,9 @@ public:
     /// What the person types into the window from now on waits for this session.
     void hold(QWindow* window, const QString& session);
     [[nodiscard]] bool holdsFor(const QString& session) const { return m_keys && m_session == session; }
+    /// The session that the person types in takes no keys until its connection is back. What they type there goes nowhere,
+    /// and so does the rest of that line.
+    void lose(QWindow* window, const QString& session);
     /// The session that the person started has its name now. Without one it did not start.
     void follow(const QString& started, const QString& session);
     /// The session has the keyboard now. What it does not accept is lost.

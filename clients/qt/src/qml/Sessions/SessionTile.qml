@@ -143,7 +143,11 @@ Item {
     }
     onSessionChanged: reportShown()
     onShownChanged: reportShown()
-    onTakesKeysChanged: giveTypedKeys()
+    onTakesKeysChanged: {
+        if (terminal.activeFocus && !takesKeys)
+            Models.SessionOpener.loseTypedKeys(sessionId);
+        giveTypedKeys();
+    }
 
     Connections {
         function onAttachmentReady(view: Models.TerminalView, id: string) {

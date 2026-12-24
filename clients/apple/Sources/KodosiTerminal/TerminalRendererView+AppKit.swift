@@ -9,6 +9,11 @@
             guard let view = target as? TerminalRendererHostedView else { return false }
             return view.owner === self && view.allowsInput
         }
+
+        /// One of its views has the keyboard, though it may take no keys now.
+        var hasKeyboard: Bool {
+            mountedViews.allObjects.contains { $0.window?.firstResponder === $0 }
+        }
     }
 
     @MainActor

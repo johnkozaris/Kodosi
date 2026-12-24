@@ -37,6 +37,11 @@ final class HeldKeys {
         }
     }
 
+    /// The terminal of this session takes no keys for a while. The person may type on there.
+    func lose(at id: String) {
+        if sessions.live[id]?.renderer.hasKeyboard == true { typeAhead.lose(for: id) }
+    }
+
     /// True when the key waits for the session that the person picked.
     func takes(_ event: NSEvent, covered: Bool) -> Bool {
         guard let id = typeAhead.session else { return false }

@@ -36,6 +36,14 @@ public final class TypeAhead<Key> {
         }
     }
 
+    /// The session that the person types in takes no keys until its connection is back. What they type there goes nowhere, and
+    /// so does the rest of that line.
+    public func lose(for session: String) {
+        guard keys == nil else { return }
+        hold(for: session)
+        giveUp()
+    }
+
     /// The session that the person started has its name now, or did not start.
     public func follow(_ started: String, to session: String?) {
         guard self.session == started else { return }

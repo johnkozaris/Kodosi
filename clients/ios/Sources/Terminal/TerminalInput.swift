@@ -15,7 +15,7 @@ enum TerminalInput {
 }
 
 struct TerminalKeyboard {
-    private var hardware: Bool
+    private(set) var hardware: Bool
     private var wanted: Bool
     private var typing = false
     private var writing = false

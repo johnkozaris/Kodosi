@@ -204,12 +204,13 @@ struct SessionTileView: View, Equatable {
 
     private func surface(_ live: LiveTerminal) -> some View {
         let state = live.state
+        let takesKeys = session.canControl && state == .rendered
         return ZStack {
             TerminalSurfaceWrapper(
                 renderer: live.renderer, sessionId: session.id, sessionName: session.name, connection: live.connection,
                 isFocused: isSelected && state == .rendered && !renaming,
                 focusRequest: isSelected ? deps.stage.keyRequest : 0,
-                allowsInput: session.canControl && state == .rendered,
+                allowsInput: takesKeys,
                 asksBeforeClipboardRead: !session.isOwner,
                 otherComputer: session.otherComputer,
                 isSurfaceVisible: state == .rendered,
@@ -224,6 +225,9 @@ struct SessionTileView: View, Equatable {
                 }
             }
             .id(live.connection.subscription)
+            .onChange(of: takesKeys) { _, takes in
+                if !takes { deps.keys.lose(at: session.id) }
+            }
             .accessibilityHidden(state != .rendered)
             switch state {
             case .rendered:

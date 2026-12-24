@@ -60,7 +60,7 @@ struct TerminalSurfaceWrapper: View {
         .background(theme.colors.terminal)
         .onChange(of: inputAllowed, initial: true) { _, enabled in
             connection.allowInput(enabled, by: view)
-            if !enabled { onFocusChange(false) }
+            onFocusChange(enabled && renderer.hasKeyboard)
         }
         .onDisappear {
             connection.allowInput(false, by: view)

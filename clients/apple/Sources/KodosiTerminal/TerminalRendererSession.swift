@@ -99,7 +99,7 @@ public final class TerminalRendererSession: ObservableObject {
         private var expiry: Task<Void, Never>?
 
         public var onLeftViewEvicted: (@MainActor () -> Void)?
-        private let mountedViews = NSHashTable<TerminalRendererHostedView>.weakObjects()
+        let mountedViews = NSHashTable<TerminalRendererHostedView>.weakObjects()
         private nonisolated let wordsAreNew = Atomic<Bool>(false)
         private var reads = false
 

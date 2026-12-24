@@ -103,6 +103,20 @@ private slots:
         QCOMPARE(line("echo ", "a\r"), u"echo a\r"_s);
     }
 
+    void aLineThatBeganWhileTheConnectionWasGoneDoesNotGoInWithItsEnd()
+    {
+        KeyWindow window;
+        kodosi::TypeAhead typeAhead;
+        window.ready = false;
+        typeAhead.lose(&window, u"away"_s);
+        type(&window, "rm -r ol");
+        window.ready = true;
+        typeAhead.deliver(u"away"_s, &window);
+        settle(typeAhead);
+        type(&window, "d\rls");
+        QCOMPARE(window.typed, u"ls"_s);
+    }
+
     void whatIsTypedForASessionReachesNothingElse()
     {
         KeyWindow window;

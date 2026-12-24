@@ -67,6 +67,14 @@ void TypeAhead::hold(QWindow* window, const QString& session)
     m_expiry.start();
 }
 
+void TypeAhead::lose(QWindow* window, const QString& session)
+{
+    if (m_keys)
+        return;
+    hold(window, session);
+    giveUp();
+}
+
 void TypeAhead::follow(const QString& started, const QString& session)
 {
     if (m_session != started)

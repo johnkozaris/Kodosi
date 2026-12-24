@@ -86,7 +86,11 @@ private struct SessionScreenContent: View {
                 if !wants { controller.typeAhead.drop() }
             }
             .onChange(of: controller.takesKeys) { _, takes in
-                if takes { controller.takeHeldKeys() }
+                if takes {
+                    controller.takeHeldKeys()
+                } else if wantsKeys, controller.keyboard.hardware, !controller.chatting {
+                    controller.typeAhead.lose(for: controller.sessionId)
+                }
             }
             .onChange(of: controller.session?.hidden != false) { _, gone in
                 if gone, controller.ending { dismiss() }
