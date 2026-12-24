@@ -5776,13 +5776,6 @@
     </message>
 </context>
 <context>
-    <name>kodosi::ProjectsModel</name>
-    <message>
-        <source>Use a name of 1 to 128 UTF-8 bytes.</source>
-        <translation>Verwende einen Namen mit 1 bis 128 UTF-8-Bytes.</translation>
-    </message>
-</context>
-<context>
     <name>kodosi::RuntimeBridge</name>
     <message>
         <source>This copy of Kodosi is damaged. Install it again.</source>
@@ -5874,10 +5867,6 @@
 </context>
 <context>
     <name>kodosi::SessionActionsModel</name>
-    <message>
-        <source>Use a name of 1 to 128 UTF-8 bytes.</source>
-        <translation>Verwende einen Namen mit 1 bis 128 UTF-8-Bytes.</translation>
-    </message>
     <message>
         <source>You cannot do this in the selected session.</source>
         <translation>Das ist in der ausgewählten Session nicht möglich.</translation>

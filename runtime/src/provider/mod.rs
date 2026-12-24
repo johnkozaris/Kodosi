@@ -42,6 +42,9 @@ pub struct ConversationRef {
     pub native_conversation_id: String,
     pub working_directory: String,
     pub title: Option<String>,
+    /// A session that continues the conversation can be called by its title.
+    #[serde(default)]
+    pub title_names: bool,
     pub created_at: Option<String>,
     pub updated_at: Option<String>,
 }

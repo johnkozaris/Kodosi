@@ -577,4 +577,5 @@ app asks to be updated and a newer one says that the server needs an upgrade.
 
 A field of a command or of a message from another computer says its limits where it is declared, with
 [these rules](../runtime/src/protocol/check.rs). What several fields owe each other stands in
-[validate.rs](../runtime/src/protocol/validate.rs).
+[validate.rs](../runtime/src/protocol/validate.rs). A rule for something that a person types, such as a name,
+refuses in words for that person, and an app shows them as they are instead of checking by itself.

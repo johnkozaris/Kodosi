@@ -231,7 +231,7 @@ public final class SessionStore {
 
     public func rename(_ session: RuntimeSession, to name: String) {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard ProductInput.validName(name), name != session.name else { return }
+        guard !name.isEmpty, name != session.name else { return }
         act("session.rename", on: session, fields: ["name": .string(name)])
     }
 

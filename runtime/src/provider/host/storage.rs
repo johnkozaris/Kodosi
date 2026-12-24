@@ -227,6 +227,7 @@ pub(super) fn claude_conversation(file: &mut File, id: &str) -> Option<Conversat
         native_conversation_id: id.to_owned(),
         working_directory: directory.to_string_lossy().into_owned(),
         title: custom.or(automatic).or(summary).or(prompt),
+        title_names: false,
         created_at: metadata.created().ok().and_then(timestamp),
         updated_at: metadata.modified().ok().and_then(timestamp),
     })

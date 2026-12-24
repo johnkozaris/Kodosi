@@ -5742,13 +5742,6 @@
     </message>
 </context>
 <context>
-    <name>kodosi::ProjectsModel</name>
-    <message>
-        <source>Use a name of 1 to 128 UTF-8 bytes.</source>
-        <translation>请使用 1 到 128 个 UTF-8 字节的名称。</translation>
-    </message>
-</context>
-<context>
     <name>kodosi::RuntimeBridge</name>
     <message>
         <source>This copy of Kodosi is damaged. Install it again.</source>
@@ -5840,10 +5833,6 @@
 </context>
 <context>
     <name>kodosi::SessionActionsModel</name>
-    <message>
-        <source>Use a name of 1 to 128 UTF-8 bytes.</source>
-        <translation>请使用 1 到 128 个 UTF-8 字节的名称。</translation>
-    </message>
     <message>
         <source>You cannot do this in the selected session.</source>
         <translation>无法在所选会话中执行此操作。</translation>

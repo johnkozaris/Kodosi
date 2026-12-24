@@ -128,6 +128,7 @@ fn copilot(
             native_conversation_id: id,
             working_directory,
             title,
+            title_names: false,
             created_at,
             updated_at,
         };

@@ -973,6 +973,7 @@
       "nativeConversationId": "string",
       "provider": "Provider",
       "title": "string | null",
+      "titleNames": "boolean",
       "updatedAt": "string | null",
       "workingDirectory": "string"
     },

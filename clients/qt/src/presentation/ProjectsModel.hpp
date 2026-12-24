@@ -44,7 +44,6 @@ public:
     ProjectsModel(CommandSink& commands, SessionCatalogModel& sessions, WorkbenchModel& workbench, AppWindows& windows,
         AccountModel& account);
 
-    [[nodiscard]] static bool validName(const QString& name);
     [[nodiscard]] bool busy() const;
     [[nodiscard]] QVariantList projects() const { return m_projects; }
     [[nodiscard]] QStringList unreadProjects() const;

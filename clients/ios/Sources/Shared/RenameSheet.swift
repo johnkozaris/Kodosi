@@ -19,8 +19,9 @@ struct RenameSheet: View {
         self.rename = rename
     }
 
+    /// Something is typed. Whether it can be a name, the engine says.
     private var valid: Bool {
-        ProductInput.validName(name)
+        !name.allSatisfy(\.isWhitespace)
     }
 
     var body: some View {

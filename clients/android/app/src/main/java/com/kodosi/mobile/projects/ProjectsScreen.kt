@@ -255,7 +255,7 @@ private fun NewProjectDialog(model: AppModel, close: () -> Unit, open: (String) 
                 open(id)
             }
         },
-        ready = name.text.isNotBlank() && name.text.toString().trim().encodeToByteArray().size <= 128
+        ready = name.text.isNotBlank()
     ) {
         KodosiField(
             name,
