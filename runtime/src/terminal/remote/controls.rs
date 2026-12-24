@@ -86,13 +86,15 @@ impl Queued {
         }
         let delivered = tokio::time::timeout(CONTROL_TIMEOUT, typing.delivered());
         tokio::spawn(async move {
-            let arrived = matches!(delivered.await, Ok(Ok(())));
-            let answer = arrived.then_some(Value::Null);
-            drop(reply.send(answer.ok_or_else(|| Error::from(unconfirmed()))));
+            drop(reply.send(match delivered.await {
+                Ok(Ok(true)) => Ok(Value::Null),
+                Ok(Ok(false)) => Err(Error::Text(input_lost()).before_send()),
+                _ => Err(Error::from(unconfirmed())),
+            }));
         });
     }
 
-    const fn is_input(&self) -> bool {
+    pub(super) const fn is_input(&self) -> bool {
         matches!(self.control, TerminalControl::Input { .. })
     }
 
@@ -140,6 +142,13 @@ impl Controls {
 
     pub(super) fn has_waiting(&self) -> bool {
         !self.queue.is_empty()
+    }
+
+    /// Since when the first words wait that did not go yet.
+    pub(super) fn words_since(&self) -> Option<Instant> {
+        self.queue
+            .iter()
+            .find_map(|queued| Some(queued.words?.since))
     }
 
     pub(super) fn queue(

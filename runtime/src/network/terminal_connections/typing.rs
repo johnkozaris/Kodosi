@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 
 use bytes::{Buf as _, BytesMut};
-use tokio::sync::watch;
+use tokio::{sync::watch, time::Instant};
 
 use super::*;
 use crate::network::Moment;
@@ -33,7 +33,7 @@ pub(super) struct Line {
     /// What the session did not confirm yet, and when it was typed.
     kept: VecDeque<(Bytes, Moment)>,
     /// Who waits until the session has everything before this.
-    waiting: VecDeque<(u64, oneshot::Sender<()>)>,
+    waiting: VecDeque<(u64, oneshot::Sender<bool>)>,
     /// Whether a connection carried it already.
     carried: bool,
     /// When the connection asked the session how far it has the line.
@@ -47,6 +47,7 @@ pub(super) struct Line {
 /// Words that wait on their line until they may go.
 #[derive(Clone, Copy)]
 pub(crate) struct Words {
+    pub(crate) since: Instant,
     length: u64,
     let_go: u64,
 }
@@ -120,7 +121,11 @@ impl TypingLine {
             let_go = line.let_go;
             false
         });
-        Words { length, let_go }
+        Words {
+            since: typed.monotonic,
+            length,
+            let_go,
+        }
     }
 
     /// Releases these words, unless the line let go of them meanwhile.
@@ -167,9 +172,9 @@ impl TypingLine {
         });
     }
 
-    /// Says when the session has everything that was released until now. It hears nothing when
-    /// nobody can say so any more.
-    pub(crate) fn delivered(&self) -> oneshot::Receiver<()> {
+    /// Says whether the session got everything that was released until now, as soon as that is sure.
+    /// It hears nothing when nobody can say so any more.
+    pub(crate) fn delivered(&self) -> oneshot::Receiver<bool> {
         let (told, delivered) = oneshot::channel();
         self.line.send_modify(|line| {
             line.waiting.push_back((line.ready, told));
@@ -232,6 +237,9 @@ impl TypingLine {
                 && first.is_some_and(|(_, typed)| asked.since(*typed) >= RECONNECT_WAIT)
             {
                 carried = Carried::Late;
+                for (_, told) in line.waiting.drain(..) {
+                    let _told = told.send(false);
+                }
             }
             if carried != Carried::On {
                 line.start_over(has);
@@ -342,7 +350,7 @@ impl Line {
 
     fn tell(&mut self) {
         while let Some((_, told)) = self.waiting.pop_front_if(|(end, _)| *end <= self.confirmed) {
-            let _told = told.send(());
+            let _told = told.send(true);
         }
     }
 }
@@ -361,13 +369,14 @@ mod tests {
         let mut delivered = line.delivered();
         assert!(delivered.try_recv().is_err());
         line.confirm(9).unwrap();
-        delivered.await.unwrap();
+        assert!(delivered.await.unwrap());
         assert!(line.after(9).is_none() && !line.is_unconfirmed());
 
         line.types(b"two\r");
+        let delivered = line.delivered();
         tokio::time::advance(RECONNECT_WAIT).await;
         assert_eq!(line.go_on(10), Carried::Late, "old words never go in");
-        assert!(line.after(10).is_none());
+        assert!(line.after(10).is_none() && !delivered.await.unwrap());
 
         line.types(b"three\r");
         let lost = line.delivered();

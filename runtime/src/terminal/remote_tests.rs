@@ -390,6 +390,27 @@ async fn what_is_typed_before_and_after_a_loss_is_noticed_goes_in_as_a_whole_or_
     }
 }
 
+#[tokio::test(start_paused = true)]
+async fn typing_ends_by_the_age_of_the_first_words_however_late_the_loss_is_noticed() {
+    let (terminal, view, mut requests, updates, mut changes) = start().await;
+    let _asked = terminal.end(false);
+    let _unanswered = next_request(&mut requests).await;
+    let words = Bytes::from_static(b"ls\r");
+    let typed = tokio::spawn(terminal.write_input(view.connection_id, words, false));
+    tokio::time::sleep(Duration::from_secs(9)).await;
+    drop(updates);
+    interrupted(&mut changes, &terminal).await;
+    let typed = tokio::time::timeout(Duration::from_secs(2), typed).await;
+    assert!(matches!(
+        typed.expect("in time").expect("task"),
+        Err(Error::Input {
+            unconfirmed: false,
+            ..
+        })
+    ));
+    terminal.disconnect();
+}
+
 #[tokio::test]
 async fn a_new_connection_gives_an_open_view_a_snapshot_in_place() {
     let (terminal, mut view, _requests, updates, mut changes) = start().await;
