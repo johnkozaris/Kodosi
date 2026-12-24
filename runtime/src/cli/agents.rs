@@ -11,19 +11,38 @@ use super::{
 use crate::{Error, Result, agents::Agent};
 
 pub(super) async fn run(action: AgentAction, cli: &mut Cli) -> Result<()> {
-    let (look, words): (_, fn(&Value) -> String) = match action {
-        AgentAction::List => (json!({"asked":true}), listed),
-        AgentAction::Models { agent } => {
-            let look = json!({"asked":true,"models":[named(&agent)?]});
-            (look, |shown| {
-                let offer = rows(shown, "agents").find(|info| !info["models"].is_null());
-                models(&offer.unwrap_or_default()["models"])
-            })
-        }
-        AgentAction::Usage => (json!({"asked":true,"usage":true}), usage),
+    let look = match &action {
+        AgentAction::List => json!({"asked":true}),
+        AgentAction::Models { agent } => json!({"asked":true,"models":[named(agent)?]}),
+        AgentAction::Usage => json!({"asked":true,"usage":true}),
     };
-    let command = json!({"type":"agents.read","look":look});
-    cli.run(command, |event, _| words(&event["agents"])).await
+    let answer = cli
+        .request(json!({"type":"agents.read","look":look}))
+        .await?;
+    let (words, answer) = told(action, answer)?;
+    cli.show(&answer, &words)
+}
+
+/// The words for a person, and the answer for a script with what it asked for at the top. The host answers with
+/// one value, named like the list in it, and for the models of one agent with all agents.
+fn told(action: AgentAction, mut answer: Value) -> Result<(String, Value)> {
+    let shown = answer["agents"].take();
+    let (words, top) = match action {
+        AgentAction::List => (listed(&shown), shown),
+        AgentAction::Usage => (usage(&shown), shown),
+        AgentAction::Models { agent } => {
+            let offer = rows(&shown, "agents").find(|info| !info["models"].is_null());
+            let offer = &offer.unwrap_or_default()["models"];
+            let top =
+                json!({"agent":named(&agent)?,"models":offer["models"],"efforts":offer["efforts"]});
+            (models(offer), top)
+        }
+    };
+    if let (Some(answer), Value::Object(top)) = (answer.as_object_mut(), top) {
+        answer.remove("agents");
+        answer.extend(top);
+    }
+    Ok((words, answer))
 }
 
 /// The saved conversations of an agent, as JSON also for a person.
@@ -219,5 +238,38 @@ fn window(limit: &Value) -> String {
     match scope {
         Some(name) => format!("{name} · {period}"),
         None => period,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_script_reads_what_it_asked_for_at_the_top_of_the_answer() {
+        let answer = || {
+            json!({"type":"command.result","operation":"agents.read","requestId":"r","agents":{
+                "agents":[
+                    {"agent":"claude","installed":true,"accounts":[{"name":"default"}],
+                     "models":{"models":[{"id":"opus"}],"efforts":["high"]}},
+                    {"agent":"codex","installed":false,"install":"npm","models":null}],
+                "choice":{"agent":"claude","picks":[]},"revision":3}})
+        };
+        let (_, listed) = told(AgentAction::List, answer()).unwrap();
+        assert_eq!(listed["agents"][0]["accounts"][0]["name"], "default");
+        assert_eq!(listed["agents"][1]["install"], "npm");
+        assert_eq!(listed["choice"]["agent"], "claude");
+        assert_eq!(
+            (&listed["revision"], &listed["requestId"]),
+            (&json!(3), &json!("r"))
+        );
+
+        let models = AgentAction::Models {
+            agent: "claude".to_owned(),
+        };
+        let (_, models) = told(models, answer()).unwrap();
+        let expected = json!({"type":"command.result","operation":"agents.read","requestId":"r",
+            "agent":"claude","models":[{"id":"opus"}],"efforts":["high"]});
+        assert_eq!(models, expected);
     }
 }
