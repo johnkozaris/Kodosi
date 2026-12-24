@@ -15,10 +15,9 @@ public extension View {
 }
 
 private struct ApprovalQuestion: ViewModifier {
-    @Environment(AppCore.self) private var app
+    @Environment(AccountStore.self) private var account
 
     func body(content: Content) -> some View {
-        let account = app.account
         content.confirmationDialog("Approve \(account.deviceToConfirm ?? "")?", isPresented: Binding { account.deviceToConfirm != nil } set: { _ in }, titleVisibility: .visible) {
             Button("Approve") { account.confirmApproval() }
                 .accessibilityIdentifier("settings.devices.confirmApprove")
@@ -30,15 +29,15 @@ private struct ApprovalQuestion: ViewModifier {
 }
 
 private struct RemovalQuestion: ViewModifier {
-    @Environment(AppCore.self) private var app
+    @Environment(AccountStore.self) private var account
     @Binding var device: MyDeviceEntry?
 
     func body(content: Content) -> some View {
         content.confirmationDialog("Remove \(device?.title ?? "")?", item: $device, titleVisibility: .visible) { device in
-            Button("Remove", role: .destructive) { app.account.revokeDevice(device) }
+            Button("Remove", role: .destructive) { account.revokeDevice(device) }
                 .accessibilityIdentifier("settings.devices.confirmRemove")
         } message: { device in
-            Text(device.removalMessage(hasRecoveryKey: app.account.hasRecoveryKey))
+            Text(device.removalMessage(hasRecoveryKey: account.hasRecoveryKey))
         }
     }
 }

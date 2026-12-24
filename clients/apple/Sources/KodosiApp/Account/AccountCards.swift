@@ -4,7 +4,7 @@ import SwiftUI
 
 /// Who is signed in, and the way out.
 public struct AccountCard: View {
-    @Environment(AppCore.self) private var app
+    @Environment(AccountStore.self) private var account
     @Environment(\.theme) private var theme
     @State private var signingOut = false
 
@@ -30,10 +30,10 @@ public struct AccountCard: View {
 
     private var identity: some View {
         HStack(spacing: 14) {
-            PersonAvatar(name: app.account.selfName, size: 52, isSelf: true)
+            PersonAvatar(name: account.selfName, size: 52, isSelf: true)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text(app.account.selfName).appTextStyle(.title).foregroundStyle(theme.colors.ink).lineLimit(2)
+                Text(account.selfName).appTextStyle(.title).foregroundStyle(theme.colors.ink).lineLimit(2)
                 Label("Encrypted end to end", icon: .lock.fill).appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
             }
         }
@@ -49,7 +49,7 @@ public struct AccountCard: View {
 }
 
 public struct RecoveryKeyCard: View {
-    @Environment(AppCore.self) private var app
+    @Environment(AccountStore.self) private var account
     @Environment(\.theme) private var theme
     @State private var replacing = false
 
@@ -74,7 +74,7 @@ public struct RecoveryKeyCard: View {
             .raised(Radius.lg)
         }
         .confirmationDialog("Make a new recovery key?", isPresented: $replacing, titleVisibility: .visible) {
-            Button("Make a new key") { app.account.createRecoveryKey() }
+            Button("Make a new key") { account.createRecoveryKey() }
                 .accessibilityIdentifier("settings.devices.confirmRecoveryKey")
         } message: {
             Text("The recovery key that you have now stops working.")
@@ -89,8 +89,7 @@ public struct RecoveryKeyCard: View {
     }
 
     private var key: some View {
-        let account = app.account
-        return Button {
+        Button {
             if account.hasRecoveryKey {
                 replacing = true
             } else {
@@ -113,7 +112,8 @@ public struct RecoveryKeyCard: View {
 
 /// Deletes the account. The person confirms it on a page of the server, which `open` shows again.
 public struct AccountDeletion: View {
-    @Environment(AppCore.self) private var app
+    @Environment(AccountStore.self) private var account
+    @Environment(ProjectStore.self) private var projects
     @Environment(\.theme) private var theme
     @State private var asking = false
     let open: (URL) -> Void
@@ -123,7 +123,7 @@ public struct AccountDeletion: View {
     }
 
     public var body: some View {
-        if let deletion = app.account.state.deletion {
+        if let deletion = account.state.deletion {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) {
                     words(deletion)
@@ -145,10 +145,10 @@ public struct AccountDeletion: View {
             .buttonStyle(.kodosi(.ghost, size: .small))
             .accessibilityIdentifier("settings.account.delete")
             .confirmationDialog("Delete your Kodosi account?", isPresented: $asking, titleVisibility: .visible) {
-                Button("Delete Account", role: .destructive) { app.account.deleteAccount() }
+                Button("Delete Account", role: .destructive) { account.deleteAccount() }
                     .accessibilityIdentifier("settings.account.confirmDelete")
             } message: {
-                Text(app.account.deletionSummary(projects: app.projects.entries, terminals: Self.sessions))
+                Text(account.deletionSummary(projects: projects.entries, terminals: Self.sessions))
             }
         }
     }
@@ -168,12 +168,12 @@ public struct AccountDeletion: View {
 
     @ContentBuilder
     private var keys: some View {
-        if let page = app.account.deletionPage {
+        if let page = account.deletionPage {
             Button("Open page") { open(page) }
                 .buttonStyle(.kodosi(.secondary, size: .small))
                 .accessibilityIdentifier("settings.account.deletionPage")
         }
-        Button("Cancel") { app.account.cancelAccountDeletion() }
+        Button("Cancel") { account.cancelAccountDeletion() }
             .buttonStyle(.kodosi(.ghost, size: .small))
             .accessibilityIdentifier("settings.account.deletionCancel")
     }
@@ -186,12 +186,12 @@ public struct AccountDeletion: View {
 }
 
 private struct SignOutQuestion: ViewModifier {
-    @Environment(AppCore.self) private var app
+    @Environment(AccountStore.self) private var account
     @Binding var asking: Bool
 
     func body(content: Content) -> some View {
         content.confirmationDialog("Sign out?", isPresented: $asking, titleVisibility: .visible) {
-            Button("Sign out", role: .destructive) { app.account.signOut() }
+            Button("Sign out", role: .destructive) { account.signOut() }
                 .accessibilityIdentifier("settings.account.confirmSignOut")
         } message: {
             #if os(macOS)

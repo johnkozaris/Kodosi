@@ -62,7 +62,8 @@ public struct SessionCover: Equatable {
 }
 
 public struct SessionCoverCard: View {
-    @Environment(AppCore.self) private var app
+    @Environment(AccountStore.self) private var account
+    @Environment(PowerStore.self) private var power
     @Environment(\.theme) private var theme
     private let cover: SessionCover
     private let session: RuntimeSession
@@ -97,13 +98,13 @@ public struct SessionCoverCard: View {
     @ContentBuilder private func key(_ key: SessionCover.Key) -> some View {
         switch key {
         case .wake, .waking:
-            Button(key == .wake ? "Wake" : "Waking…") { session.hostDeviceId.map(app.power.wake) }
+            Button(key == .wake ? "Wake" : "Waking…") { session.hostDeviceId.map(power.wake) }
                 .buttonStyle(.kodosi(.primary)).disabled(key == .waking)
                 .accessibilityIdentifier("\(identifier).wake")
         case .connect:
             Button("Connect", action: connect).buttonStyle(.kodosi(.primary)).accessibilityIdentifier("\(identifier).connect")
         case .reconnect:
-            Button("Try again") { app.account.retryConnection() }.buttonStyle(.kodosi(.primary))
+            Button("Try again") { account.retryConnection() }.buttonStyle(.kodosi(.primary))
                 .accessibilityIdentifier("\(identifier).unreachable.retry")
         case .retry:
             Button("Try again", action: retry).buttonStyle(.kodosi(.primary)).accessibilityIdentifier("\(identifier).retry")

@@ -4,7 +4,8 @@ import SwiftUI
 
 /// The chat of a project, with the box to write in it. The app that shows it opens a session when a link asks for one.
 public struct ProjectConversation: View {
-    @Environment(AppCore.self) private var app
+    @Environment(ProjectStore.self) private var projects
+    @Environment(SessionStore.self) private var sessions
     @Environment(\.theme) private var theme
     let projectId: String
     let snapshot: ProjectSnapshot
@@ -19,14 +20,14 @@ public struct ProjectConversation: View {
     }
 
     private var state: ProjectViewState {
-        app.projects.view(projectId)
+        projects.view(projectId)
     }
 
     public var body: some View {
         let targets = ProjectMentions.targets(
-            members: app.projects.details[projectId]?.members ?? [],
-            sessions: app.sessions.inProject(projectId),
-            userId: app.projects.userId,
+            members: projects.details[projectId]?.members ?? [],
+            sessions: sessions.inProject(projectId),
+            userId: projects.userId,
         )
         let composer = ProjectComposer(projectId: projectId, targets: targets)
         Group {
@@ -58,10 +59,10 @@ public struct ProjectConversation: View {
         @Bindable var state = state
         let messages = state.displayedMessages(snapshot.messages)
         let pending = state.pendingPost?.id
-        let new = app.projects.newMessages(in: projectId)
+        let new = projects.newMessages(in: projectId)
         return SteadyScrollView {
             if messages.isEmpty {
-                ProjectWelcome(name: app.projects.project(projectId)?.name ?? "", key: projectId, steps: steps)
+                ProjectWelcome(name: projects.project(projectId)?.name ?? "", key: projectId, steps: steps)
                     .frame(maxWidth: .infinity)
             }
             LazyVStack(alignment: .leading, spacing: 0) {
@@ -124,7 +125,7 @@ public struct ProjectConversation: View {
         restoringEarlier = true
         Task {
             defer { restoringEarlier = false }
-            guard await app.projects.readEarlier(projectId, before: first), restoringEarlier else { return }
+            guard await projects.readEarlier(projectId, before: first), restoringEarlier else { return }
             withTransaction(\.disablesAnimations, true) { position.scrollTo(id: first.id, anchor: .top) }
         }
     }
