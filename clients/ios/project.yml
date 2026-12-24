@@ -191,7 +191,7 @@ targets:
         excludes:
           - Info.plist
       - path: Sources/Shared/ShareInbox.swift
-      - path: ../apple/Sources/KodosiBridge/Models/ItemProviderFiles.swift
+      - path: ../apple/Sources/KodosiBridge/Support/ItemProviderFiles.swift
       - path: Resources/Share.xcstrings
     dependencies:
       - package: KodosiApple

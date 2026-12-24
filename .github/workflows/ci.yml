@@ -102,7 +102,7 @@ jobs:
             runtime/src/identity/wire_codec.rs runtime/src/network/wire.rs runtime/src/network/wire \
             ':(glob)runtime/src/**/crypto.rs' runtime/src/network/terminal_connections.rs runtime/src/network/terminal_connections \
             ':(glob)runtime/**/tests.rs' ':(glob)runtime/**/*_tests.rs' ':(glob)runtime/**/tests/**' \
-            clients/apple/Sources/KodosiKit/kodosi_runtime.h clients/apple/Sources/KodosiBridge/RuntimeHandle.swift \
+            clients/apple/Sources/KodosiKit/kodosi_runtime.h clients/apple/Sources/KodosiBridge/Runtime/RuntimeHandle.swift \
             clients/qt/src/runtime/RuntimeBridge.hpp clients/android/app/src/main/java/com/kodosi/mobile/runtime/NativeRuntime.kt
           changed backend server/backend/src server/backend/tests server/backend/.editorconfig server/backend/Dockerfile \
             server/backend/Directory.Build.props server/backend/Directory.Packages.props server/backend/Kodosi.slnx \
