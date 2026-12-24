@@ -227,12 +227,12 @@ public final class BrowserFeed: VideoFeed {
         guard takesWords else { return }
         if let menu {
             guard menu.context != nil, window.menu == menu else { return }
-            guard let text, ViewerInput.canPaste(text) else {
+            guard let text, ViewerInput.canPaste(text, tell: store?.commands) else {
                 send(.choose(menu: menu.id, choice: nil))
                 return
             }
             send(.paste(menu: menu.id, text: text))
-        } else if let text, ViewerInput.canPaste(text) {
+        } else if let text, ViewerInput.canPaste(text, tell: store?.commands) {
             send(.text(text))
         }
     }

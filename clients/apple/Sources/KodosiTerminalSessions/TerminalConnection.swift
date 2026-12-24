@@ -11,7 +11,7 @@ public enum TerminalInputFailure: Equatable, Sendable {
 
     var words: String {
         switch self {
-        case .tooLarge: String(localized: "That paste is too large, so Kodosi did not send it.", bundle: .module)
+        case .tooLarge: ProductInput.pasteTooLarge
         case .waiting: String(localized: "This terminal still waits for earlier typing. Kodosi did not send your paste.", bundle: .module)
         case .runtimeUnavailable: String(localized: "Kodosi stopped before it sent your typing.", bundle: .module)
         case let .rejected(code):

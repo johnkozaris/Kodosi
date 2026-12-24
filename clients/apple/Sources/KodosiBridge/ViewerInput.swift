@@ -1,6 +1,13 @@
 public enum ViewerInput: Equatable, Sendable {
-    static func canPaste(_ text: String) -> Bool {
-        !text.isEmpty && text.utf8.count <= 1024 * 1024 && !text.utf8.contains(0)
+    /// Whether a screen or a browser takes a text. The person hears of one that is too long, because the other side
+    /// would drop it without a word.
+    @MainActor
+    static func canPaste(_ text: String, tell commands: CommandSink?) -> Bool {
+        guard text.utf8.count <= 1024 * 1024 else {
+            commands?.onFailure(ProductInput.pasteTooLarge)
+            return false
+        }
+        return !text.isEmpty && !text.utf8.contains(0)
     }
 
     public enum MouseEvent: String, Sendable {
