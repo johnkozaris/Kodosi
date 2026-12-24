@@ -54,7 +54,7 @@ Item {
                 anchors.horizontalCenter: parent.horizontalCenter
                 glyph: "sidebar"
                 Accessible.name: qsTr("Show sidebar")
-                onClicked: Models.DesktopState.sidebarOpen = true
+                onClicked: Models.Workbench.sidebarOpen = true
             }
             KKey {
                 id: railNew
@@ -163,7 +163,7 @@ Item {
                                 anchors.centerIn: parent
                                 program: mark.session.program || ""
                                 size: 26
-                                asleep: !mark.connected || Models.DesktopState.stagedSessionIds.indexOf(mark.session.id) < 0
+                                asleep: !mark.connected || Models.Stage.staged.indexOf(mark.session.id) < 0
                                 session: mark.session
                                 opacity: railMarkSpot.hidden ? 0 : 1
 
@@ -173,7 +173,7 @@ Item {
                                     key: "terminal:" + (mark.session.id || "")
                                     place: "rail"
                                     session: mark.session
-                                    asleep: !mark.connected || Models.DesktopState.stagedSessionIds.indexOf(mark.session.id) < 0
+                                    asleep: !mark.connected || Models.Stage.staged.indexOf(mark.session.id) < 0
                                     view: railFlick
                                 }
                             }
@@ -185,7 +185,7 @@ Item {
                                 backing: KodosiTheme.ground
                             }
                         }
-                        onClicked: Models.SessionActions.activate(session.id)
+                        onClicked: Models.SessionOpener.activate(session.id)
                     }
                 }
             }

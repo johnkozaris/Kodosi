@@ -80,7 +80,7 @@ Item {
                 ink: root.look.ink
                 font.weight: Font.DemiBold
                 text: root.agentName
-                onClicked: Models.SessionActions.activate(root.relay.sessionId)
+                onClicked: Models.SessionOpener.activate(root.relay.sessionId)
 
                 AgentMark {
                     size: 13

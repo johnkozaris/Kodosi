@@ -14,12 +14,12 @@ Popup {
     property bool instant: false
     property bool covers: visible && modal
 
-    Component.onCompleted: Models.DesktopState.setModalVisible(root, covers)
-    onCoversChanged: Models.DesktopState.setModalVisible(root, covers)
-    Component.onDestruction: Models.DesktopState.setModalVisible(root, false)
+    Component.onCompleted: Models.Windows.setModalVisible(root, covers)
+    onCoversChanged: Models.Windows.setModalVisible(root, covers)
+    Component.onDestruction: Models.Windows.setModalVisible(root, false)
 
     readonly property Connections dismissal: Connections {
-        target: Models.DesktopState
+        target: Models.Windows
 
         function onDialogsDismissed() {
             if (root.visible && root.modal && (root.closePolicy & Popup.CloseOnEscape))

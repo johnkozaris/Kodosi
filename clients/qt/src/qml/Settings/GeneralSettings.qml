@@ -93,8 +93,8 @@ ColumnLayout {
         }
         SwitchRow {
             title: qsTr("Group unread sessions below Projects")
-            on: Models.DesktopState.groupUnreads
-            onSwitched: wanted => Models.DesktopState.groupUnreads = wanted
+            on: Models.Stage.groupsUnreads
+            onSwitched: wanted => Models.Stage.groupsUnreads = wanted
         }
         SwitchRow {
             title: qsTr("Open the canvas by itself")

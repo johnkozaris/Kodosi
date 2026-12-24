@@ -5706,17 +5706,6 @@
     </message>
 </context>
 <context>
-    <name>kodosi::DesktopStateModel</name>
-    <message>
-        <source>Six sessions are open. Minimize one to open another.</source>
-        <translation>Six sessions sont ouvertes. Réduisez-en une pour en ouvrir une autre.</translation>
-    </message>
-    <message>
-        <source>Kodosi could not save the window preferences.</source>
-        <translation>Kodosi n&apos;a pas pu enregistrer les préférences de la fenêtre.</translation>
-    </message>
-</context>
-<context>
     <name>kodosi::DesktopTray</name>
     <message>
         <source>Open Kodosi</source>
@@ -5842,10 +5831,6 @@
 <context>
     <name>kodosi::SessionActionsModel</name>
     <message>
-        <source>This session is no longer available.</source>
-        <translation>Cette session n&apos;est plus disponible.</translation>
-    </message>
-    <message>
         <source>Use a name of 1 to 128 UTF-8 bytes.</source>
         <translation>Utilisez un nom de 1 à 128 octets UTF-8.</translation>
     </message>
@@ -5911,6 +5896,13 @@
     <message>
         <source>%1 is offline</source>
         <translation>%1 est hors ligne</translation>
+    </message>
+</context>
+<context>
+    <name>kodosi::SessionOpener</name>
+    <message>
+        <source>This session is no longer available.</source>
+        <translation>Cette session n&apos;est plus disponible.</translation>
     </message>
 </context>
 <context>
@@ -6042,6 +6034,13 @@
     <message>
         <source>Full screen</source>
         <translation>Plein écran</translation>
+    </message>
+</context>
+<context>
+    <name>kodosi::StageModel</name>
+    <message>
+        <source>Six sessions are open. Minimize one to open another.</source>
+        <translation>Six sessions sont ouvertes. Réduisez-en une pour en ouvrir une autre.</translation>
     </message>
 </context>
 <context>

@@ -20,7 +20,7 @@ Item {
             sessionId: modelData
             session: root.canvasId === modelData ? root.canvas : ({})
             wide: true
-            onHide: Models.DesktopState.dosiCanvasShown = false
+            onHide: Models.Workbench.dosiCanvasShown = false
         }
     }
 }

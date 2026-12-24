@@ -18,7 +18,7 @@ KKey {
     required property bool instant
     required property Flickable view
     readonly property var session: Models.Sessions.of(sessionId).fields
-    readonly property bool staged: Models.DesktopState.stagedSessionIds.indexOf(sessionId) >= 0
+    readonly property bool staged: Models.Stage.staged.indexOf(sessionId) >= 0
     readonly property var viewers: Identity.viewers(session)
     readonly property bool connected: session.connectionState === "local" || session.connectionState === "connected"
     readonly property bool unreachable: Identity.unreachable(session) && (session.away === true || !connected)
@@ -150,7 +150,7 @@ KKey {
                     glyph: "minimize"
                     visible: root.staged
                     Accessible.name: qsTr("Minimize")
-                    onClicked: Models.DesktopState.minimize(root.sessionId)
+                    onClicked: Models.Stage.minimize(root.sessionId)
                 }
                 KIconButton {
                     size: 24

@@ -22,9 +22,6 @@ public:
     void attach(QWindow* window, const Start& start, std::optional<QSize> size = std::nullopt);
     void save();
 
-signals:
-    void notSaved();
-
 protected:
     bool eventFilter(QObject*, QEvent*) override;
 

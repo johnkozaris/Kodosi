@@ -89,7 +89,7 @@ Item {
                     anchors.fill: parent
                     onTerminalRequested: id => {
                         Models.Projects.setPresentation("section", 0);
-                        Models.SessionActions.activateInProject(id);
+                        Models.SessionOpener.activateInProject(id);
                         if (root.narrow)
                             Models.Projects.setPresentation("conversation", false);
                     }

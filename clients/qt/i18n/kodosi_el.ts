@@ -5706,17 +5706,6 @@
     </message>
 </context>
 <context>
-    <name>kodosi::DesktopStateModel</name>
-    <message>
-        <source>Six sessions are open. Minimize one to open another.</source>
-        <translation>Είναι ανοιχτές έξι συνεδρίες. Ελαχιστοποιήστε μία για να ανοίξετε άλλη.</translation>
-    </message>
-    <message>
-        <source>Kodosi could not save the window preferences.</source>
-        <translation>Το Kodosi δεν μπόρεσε να αποθηκεύσει τις προτιμήσεις παραθύρου.</translation>
-    </message>
-</context>
-<context>
     <name>kodosi::DesktopTray</name>
     <message>
         <source>Open Kodosi</source>
@@ -5842,10 +5831,6 @@
 <context>
     <name>kodosi::SessionActionsModel</name>
     <message>
-        <source>This session is no longer available.</source>
-        <translation>Αυτή η συνεδρία δεν είναι πλέον διαθέσιμη.</translation>
-    </message>
-    <message>
         <source>Use a name of 1 to 128 UTF-8 bytes.</source>
         <translation>Χρησιμοποιήστε όνομα από 1 έως 128 byte UTF-8.</translation>
     </message>
@@ -5911,6 +5896,13 @@
     <message>
         <source>%1 is offline</source>
         <translation>%1: εκτός σύνδεσης</translation>
+    </message>
+</context>
+<context>
+    <name>kodosi::SessionOpener</name>
+    <message>
+        <source>This session is no longer available.</source>
+        <translation>Αυτή η συνεδρία δεν είναι πλέον διαθέσιμη.</translation>
     </message>
 </context>
 <context>
@@ -6042,6 +6034,13 @@
     <message>
         <source>Full screen</source>
         <translation>Πλήρης οθόνη</translation>
+    </message>
+</context>
+<context>
+    <name>kodosi::StageModel</name>
+    <message>
+        <source>Six sessions are open. Minimize one to open another.</source>
+        <translation>Είναι ανοιχτές έξι συνεδρίες. Ελαχιστοποιήστε μία για να ανοίξετε άλλη.</translation>
     </message>
 </context>
 <context>

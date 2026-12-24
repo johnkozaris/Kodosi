@@ -16,12 +16,12 @@ Flickable {
     required property string selection
     required property bool accountReady
     required property var approvalSign
-    readonly property bool collapsed: !Models.DesktopState.sidebarOpen
+    readonly property bool collapsed: !Models.Workbench.sidebarOpen
     readonly property bool titled: groups.some(group => !!group.computer?.deviceId)
     readonly property int firstRegular: groups[0]?.unreads ? 1 : 0
     readonly property var invitations: Models.Projects.invitations
     readonly property bool projectsFoldable: projects.length > 0 || invitations.length > 0
-    readonly property bool projectsFolded: projectsFoldable && Models.DesktopState.projectsCollapsed
+    readonly property bool projectsFolded: projectsFoldable && Models.Workbench.projectsCollapsed
     readonly property bool projectsUnread: projectsFolded && (invitations.length > 0 || Models.Projects.unreadProjects.length > 0)
     readonly property var projectsWaitingSession: projectsFolded && !projectsUnread
         ? Identity.sessions([].concat(...Object.values(Models.Sessions.ofProject))).find(session => session.needsYou === true) || null
@@ -102,7 +102,7 @@ Flickable {
             projects: root.projects.map(entry => entry.id)
             unread: root.projectsUnread
             waitingSession: root.projectsWaitingSession
-            onClicked: Models.DesktopState.projectsCollapsed = !Models.DesktopState.projectsCollapsed
+            onClicked: Models.Workbench.projectsCollapsed = !Models.Workbench.projectsCollapsed
             onAddClicked: root.accountReady ? Ask.newProject() : Ask.signIn()
 
             Repeater {
@@ -201,7 +201,7 @@ Flickable {
                         sourceComponent: SidebarSection {
                             title: folder.unreads ? qsTr("Unreads") : qsTr("Sessions")
                             interactive: !folder.unreads
-                            onClicked: Models.DesktopState.activeView = Models.DesktopState.Sessions
+                            onClicked: Models.Workbench.page = Models.Workbench.Sessions
                         }
                     }
                     Loader {
@@ -376,7 +376,7 @@ Flickable {
                             if (ids.length > 0 && ids.join() !== rows.sessions.join()) {
                                 const focused = Array.from({ length: rowRepeater.count }, (_, at) => rowRepeater.itemAt(at)).find(row => row && row.activeFocus)?.sessionId
                                 if (folder.pinned)
-                                    Models.DesktopState.arrangePins(ids)
+                                    Models.Stage.arrangePins(ids)
                                 else
                                     Models.Sessions.arrange(folder.place.id, ids)
                                 if (focused)
@@ -415,7 +415,7 @@ Flickable {
                                     Component.onCompleted: root.claimPill(row, holdsPill)
                                     Component.onDestruction: root.claimPill(row, false)
 
-                                    onClicked: Models.SessionActions.activate(sessionId)
+                                    onClicked: Models.SessionOpener.activate(sessionId)
                                     onDoubleClicked: {
                                         if (session.isOwner === true)
                                             root.renamingId = sessionId

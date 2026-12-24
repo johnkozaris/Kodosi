@@ -8,6 +8,7 @@
 #include "presentation/AgentLauncherModel.hpp"
 #include "presentation/AgentsLook.hpp"
 #include "presentation/Agents.hpp"
+#include "presentation/AppWindows.hpp"
 #include "presentation/AppearanceModel.hpp"
 #include "presentation/BrowserSettingsModel.hpp"
 #include "presentation/CanvasDocuments.hpp"
@@ -16,7 +17,6 @@
 #include "presentation/chat/ChatProse.hpp"
 #include "presentation/ConversationHistoryModel.hpp"
 #include "presentation/DesktopSettings.hpp"
-#include "presentation/DesktopStateModel.hpp"
 #include "presentation/DevicesModel.hpp"
 #include "presentation/dosi/DosiModel.hpp"
 #include "presentation/KeyedListModel.hpp"
@@ -28,10 +28,13 @@
 #include "presentation/ScreenSharingModel.hpp"
 #include "presentation/SessionActionsModel.hpp"
 #include "presentation/SessionCatalogModel.hpp"
+#include "presentation/SessionOpener.hpp"
 #include "presentation/chat/SessionChats.hpp"
 #include "presentation/SessionTilingLayoutModel.hpp"
 #include "presentation/SharingModel.hpp"
 #include "presentation/ShortcutsModel.hpp"
+#include "presentation/StageModel.hpp"
+#include "presentation/WorkbenchModel.hpp"
 #include "presentation/Workspace.hpp"
 #include "platform/DesktopFileIntegration.hpp"
 #include "platform/DesktopTray.hpp"
@@ -60,6 +63,7 @@ KODOSI_PROVIDED(kodosi::PeopleModel, People)
 KODOSI_PROVIDED(kodosi::DevicesModel, Devices)
 KODOSI_PROVIDED(kodosi::ProjectsModel, Projects)
 KODOSI_PROVIDED(kodosi::DosiModel, Dosi)
+KODOSI_PROVIDED(kodosi::SessionOpener, SessionOpener)
 KODOSI_PROVIDED(kodosi::SessionActionsModel, SessionActions)
 KODOSI_PROVIDED(kodosi::SharingModel, Sharing)
 KODOSI_PROVIDED(kodosi::ConversationHistoryModel, ConversationHistory)
@@ -67,7 +71,9 @@ KODOSI_PROVIDED(kodosi::ProviderFilesModel, ProviderFiles)
 KODOSI_PROVIDED(kodosi::AgentLauncherModel, Launcher)
 KODOSI_PROVIDED(kodosi::AppearanceModel, Appearance)
 KODOSI_PROVIDED(kodosi::DesktopSettings, DesktopSettings)
-KODOSI_PROVIDED(kodosi::DesktopStateModel, DesktopState)
+KODOSI_PROVIDED(kodosi::AppWindows, Windows)
+KODOSI_PROVIDED(kodosi::StageModel, Stage)
+KODOSI_PROVIDED(kodosi::WorkbenchModel, Workbench)
 KODOSI_PROVIDED(kodosi::SessionCatalogModel, Sessions)
 KODOSI_PROVIDED(kodosi::ShortcutsModel, Shortcuts)
 KODOSI_PROVIDED(kodosi::SessionTilingLayoutModel, SessionTiling)

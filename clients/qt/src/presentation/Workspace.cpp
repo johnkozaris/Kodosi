@@ -1,8 +1,10 @@
 #include "presentation/Workspace.hpp"
+#include "presentation/AppWindows.hpp"
 #include "presentation/CanvasModel.hpp"
 #include "presentation/DesktopSettings.hpp"
-#include "presentation/DesktopStateModel.hpp"
 #include "presentation/SessionCatalogModel.hpp"
+#include "presentation/StageModel.hpp"
+#include "presentation/WorkbenchModel.hpp"
 
 #include <QJsonArray>
 
@@ -12,26 +14,32 @@ using namespace Qt::StringLiterals;
 
 namespace kodosi {
 
-Workspace::Workspace(CommandSink& commands, SessionCatalogModel& sessions, CanvasModel& canvas, DesktopStateModel& desktop,
-    DesktopSettings& settings)
+Workspace::Workspace(CommandSink& commands, SessionCatalogModel& sessions, CanvasModel& canvas, StageModel& stage,
+    WorkbenchModel& workbench, AppWindows& windows, DesktopSettings& settings)
     : m_commands(commands)
     , m_sessions(sessions)
     , m_canvas(canvas)
-    , m_desktop(desktop)
+    , m_stage(stage)
+    , m_workbench(workbench)
+    , m_windows(windows)
     , m_settings(settings)
     , m_account(commands)
     , m_people(commands)
     , m_devices(commands, m_account)
-    , m_projects(commands, sessions, desktop, m_account)
-    , m_sessionActions(commands, sessions, desktop, settings, m_account, m_devices, m_projects)
-    , m_dosi(commands, sessions, canvas, desktop, m_projects, m_sessionActions)
-    , m_sharing(commands, desktop)
+    , m_projects(commands, sessions, workbench, windows, m_account)
+    , m_opener(commands, sessions, stage, workbench, windows, m_projects)
+    , m_sessionActions(commands, sessions, stage, settings, m_account, m_devices, m_opener)
+    , m_dosi(commands, sessions, canvas, stage, workbench, m_projects, m_opener)
+    , m_sharing(commands, windows)
 {
     connect(&commands, &CommandSink::accountChanged, this, &Workspace::forgetAccount);
     connect(&commands, &CommandSink::failed, this, &Workspace::setError);
-    connect(&desktop, &DesktopStateModel::failed, this, &Workspace::setError);
+    connect(&stage, &StageModel::failed, this, &Workspace::setError);
     // The next thing that the person does takes the last problem away.
+    connect(&workbench, &WorkbenchModel::pageChanged, this, &Workspace::clearError);
+    connect(&stage, &StageModel::selectedChanged, this, &Workspace::clearError);
     connect(&m_projects, &ProjectsModel::asked, this, &Workspace::clearError);
+    connect(&m_opener, &SessionOpener::asked, this, &Workspace::clearError);
     connect(&m_sessionActions, &SessionActionsModel::asked, this, &Workspace::clearError);
     // Only a device that may use the account reads its projects.
     connect(&m_account, &AccountModel::changed, this, [this] {
@@ -45,26 +53,28 @@ Workspace::Workspace(CommandSink& commands, SessionCatalogModel& sessions, Canva
         [this](const QJsonObject&) { setError(tr("This version of Kodosi is too old for the server. Update Kodosi.")); });
     commands.hear("session.notice"_L1, this, [this](const QJsonObject& event) { setError(event["message"_L1].toString()); });
 
-    connect(&sessions, &SessionCatalogModel::visibleChanged, this, &Workspace::reportScreen);
-    connect(&desktop, &DesktopStateModel::watchingChanged, this, &Workspace::reportScreen);
-    connect(&m_projects, &ProjectsModel::readingChanged, this, &Workspace::reportScreen);
-
-    connect(&m_dosi, &DosiModel::canvasChanged, this, &Workspace::viewDosiCanvas);
-    for (const auto signal : { &DesktopStateModel::dosiOpenChanged, &DesktopStateModel::sidebarOpenChanged,
-             &DesktopStateModel::onScreenChanged }) {
-        connect(&desktop, signal, this, &Workspace::reportScreen);
-        connect(&desktop, signal, this, &Workspace::viewDosiCanvas);
-    }
+    // What the host knows of the window.
+    const auto reports = [this](const auto& sender, auto... changed) { (connect(&sender, changed, this, &Workspace::reportScreen), ...); };
+    reports(sessions, &SessionCatalogModel::visibleChanged);
+    reports(windows, &AppWindows::watchingChanged, &AppWindows::onScreenChanged);
+    reports(workbench, &WorkbenchModel::dosiOpenChanged, &WorkbenchModel::sidebarOpenChanged);
+    reports(m_projects, &ProjectsModel::readingChanged);
 
     // One act changes several of these. The canvas follows the place where it ends.
-    connect(&sessions, &SessionCatalogModel::received, this, &Workspace::followCanvas, Qt::QueuedConnection);
-    connect(&sessions, &SessionCatalogModel::visibleChanged, this, &Workspace::followCanvas, Qt::QueuedConnection);
-    connect(&desktop, &DesktopStateModel::activeViewChanged, this, &Workspace::followCanvas, Qt::QueuedConnection);
-    connect(&desktop, &DesktopStateModel::stageChanged, this, &Workspace::followCanvas, Qt::QueuedConnection);
-    connect(&m_projects, &ProjectsModel::selectionChanged, this, &Workspace::followCanvas, Qt::QueuedConnection);
-    connect(&m_projects, &ProjectsModel::presentationChanged, this, &Workspace::followCanvas, Qt::QueuedConnection);
+    const auto moves = [this](const auto& sender, auto... changed) {
+        (connect(&sender, changed, this, &Workspace::followCanvas, Qt::QueuedConnection), ...);
+    };
+    moves(sessions, &SessionCatalogModel::received, &SessionCatalogModel::visibleChanged);
+    moves(stage, &StageModel::changed);
+    moves(workbench, &WorkbenchModel::pageChanged);
+    moves(m_projects, &ProjectsModel::selectionChanged, &ProjectsModel::presentationChanged);
+
+    connect(&m_dosi, &DosiModel::canvasChanged, this, &Workspace::viewDosiCanvas);
+    connect(&windows, &AppWindows::onScreenChanged, this, &Workspace::viewDosiCanvas);
+    connect(&workbench, &WorkbenchModel::dosiOpenChanged, this, &Workspace::viewDosiCanvas);
+    connect(&workbench, &WorkbenchModel::sidebarOpenChanged, this, &Workspace::viewDosiCanvas);
     connect(&m_dosi, &DosiModel::canvasChanged, this, &Workspace::followDosiCanvas, Qt::QueuedConnection);
-    connect(&desktop, &DesktopStateModel::dosiTakesKeysChanged, this, &Workspace::followDosiCanvas, Qt::QueuedConnection);
+    connect(&workbench, &WorkbenchModel::dosiTakesKeysChanged, this, &Workspace::followDosiCanvas, Qt::QueuedConnection);
 }
 
 void Workspace::setError(const QString& error)
@@ -88,8 +98,10 @@ void Workspace::forgetAccount()
     m_projects.reset();
     m_dosi.reset();
     m_sharing.reset();
+    m_opener.reset();
     m_sessionActions.reset();
-    m_desktop.switchAccount(now.userId);
+    m_workbench.reset();
+    m_stage.switchAccount(now.userId);
     m_sessions.reset();
     if (m_told)
         m_sessionActions.draft()->open();
@@ -131,9 +143,9 @@ void Workspace::restoreSessions()
 
 void Workspace::reportScreen()
 {
-    const bool onScreen = m_desktop.onScreen();
-    const Visible visible { .sessionIds = m_sessions.visible(), .dosi = m_desktop.showsDosi() && onScreen, .project = m_projects.readingId(),
-        .watching = m_desktop.watching(), .onScreen = onScreen };
+    const bool onScreen = m_windows.onScreen();
+    const Visible visible { .sessionIds = m_sessions.visible(), .dosi = m_workbench.showsDosi() && onScreen, .project = m_projects.readingId(),
+        .watching = m_windows.watching(), .onScreen = onScreen };
     if (!m_told || m_told->visible == visible)
         return;
     QJsonObject shows { { u"sessionIds"_s, QJsonArray::fromStringList(visible.sessionIds) }, { u"dosi"_s, visible.dosi },
@@ -159,13 +171,13 @@ void Workspace::reportLook()
 
 QString Workspace::frontSessionId() const
 {
-    const auto staged = m_desktop.stagedSessionIds();
+    const auto staged = m_stage.staged();
     QString front;
-    if (m_desktop.activeView() == DesktopStateModel::Sessions) {
-        front = m_desktop.selectedSessionId();
-        if (!staged.contains(front) && m_desktop.stageLayoutMode() == DesktopStateModel::Grid && staged.size() == 1)
+    if (m_workbench.page() == WorkbenchModel::Sessions) {
+        front = m_stage.selected();
+        if (!staged.contains(front) && m_stage.mode() == StageModel::Grid && staged.size() == 1)
             front = staged.first();
-    } else if (m_desktop.activeView() == DesktopStateModel::Projects) {
+    } else if (m_workbench.page() == WorkbenchModel::Projects) {
         const auto view = m_projects.presentation();
         const auto shown = view.value(u"terminal"_s).toString();
         if (view.value(u"section"_s).toInt() == 0 && m_projects.sessionIds().contains(shown))
@@ -176,7 +188,7 @@ QString Workspace::frontSessionId() const
 
 bool Workspace::shownInProject(const QString& sessionId) const
 {
-    return m_desktop.activeView() == DesktopStateModel::Projects && m_projects.presentation().value(u"terminal"_s) == sessionId;
+    return m_workbench.page() == WorkbenchModel::Projects && m_projects.presentation().value(u"terminal"_s) == sessionId;
 }
 
 void Workspace::openCanvas(const QString& sessionId, const QString& section)
@@ -185,7 +197,7 @@ void Workspace::openCanvas(const QString& sessionId, const QString& section)
         m_canvas.open(sessionId, section);
         m_projects.setPresentation(u"showsCanvas"_s, true);
     } else {
-        m_desktop.openCanvas(sessionId, section);
+        m_stage.openCanvas(sessionId, section);
     }
 }
 
@@ -196,15 +208,15 @@ void Workspace::closeCanvas(const QString& sessionId)
         m_projects.setPresentation(u"showsCanvas"_s, false);
         m_projects.setPresentation(u"canvasWide"_s, false);
     } else {
-        m_desktop.closeCanvas();
+        m_stage.closeCanvas();
     }
 }
 
 bool Workspace::canvasOpen(const QString& sessionId) const
 {
-    if (m_desktop.activeView() == DesktopStateModel::Projects)
+    if (m_workbench.page() == WorkbenchModel::Projects)
         return shownInProject(sessionId) && m_projects.presentation().value(u"showsCanvas"_s).toBool();
-    return m_desktop.canvasSessionId() == sessionId;
+    return m_stage.canvas() == sessionId;
 }
 
 void Workspace::followCanvas()
@@ -217,27 +229,27 @@ void Workspace::followCanvas()
 void Workspace::viewDosiCanvas()
 {
     const auto canvas = m_dosi.canvas();
-    const bool shown = m_desktop.showsDosi() && m_desktop.onScreen();
+    const bool shown = m_workbench.showsDosi() && m_windows.onScreen();
     const auto id = shown && canvas.value(u"kind"_s) == u"remote"_s ? canvas.value(u"id"_s).toString() : QString {};
     if (id == m_viewedDosiCanvas)
         return;
     if (const auto old = std::exchange(m_viewedDosiCanvas, id); !old.isEmpty()) {
         m_sessions.setVisible(old, false);
-        m_sessionActions.release(old);
+        m_opener.release(old);
     }
     if (!id.isEmpty()) {
         m_sessions.setVisible(id, true);
-        m_sessionActions.openRemote(id);
+        m_opener.connectRemote(id);
     }
 }
 
 void Workspace::followDosiCanvas()
 {
     const auto id = m_dosi.canvas().value(u"id"_s).toString();
-    if (id.isEmpty() || !m_desktop.showsDosi() || !m_desktop.onScreen())
+    if (id.isEmpty() || !m_workbench.showsDosi() || !m_windows.onScreen())
         return;
-    if (m_canvas.follow(id, m_desktop.dosiCanvasShown(), m_settings.opensCanvas() && m_desktop.dosiTakesKeys()))
-        m_desktop.setDosiCanvasShown(true);
+    if (m_canvas.follow(id, m_workbench.dosiCanvasShown(), m_settings.opensCanvas() && m_workbench.dosiTakesKeys()))
+        m_workbench.setDosiCanvasShown(true);
 }
 
 void Workspace::addFiles(const QString& sessionId, const QList<QUrl>& files)

@@ -17,9 +17,10 @@
 namespace kodosi {
 class CanvasModel;
 class CommandSink;
-class DesktopStateModel;
 class ProjectsModel;
-class SessionActionsModel;
+class SessionOpener;
+class StageModel;
+class WorkbenchModel;
 class SessionCatalogModel;
 
 /// The conversation with Dosi, and what Dosi does with the sessions and the projects of the person.
@@ -46,8 +47,8 @@ class DosiModel final : public QObject {
     Q_PROPERTY(QVariantMap canvas READ canvas NOTIFY canvasChanged FINAL)
 
 public:
-    DosiModel(CommandSink& commands, SessionCatalogModel& sessions, CanvasModel& canvas, DesktopStateModel& desktop,
-        ProjectsModel& projects, SessionActionsModel& actions);
+    DosiModel(CommandSink& commands, SessionCatalogModel& sessions, CanvasModel& canvas, const StageModel& stage,
+        WorkbenchModel& workbench, ProjectsModel& projects, SessionOpener& opener);
 
     [[nodiscard]] bool on() const;
     [[nodiscard]] bool busy() const;
@@ -100,9 +101,10 @@ private:
     CommandSink& m_commands;
     SessionCatalogModel& m_sessions;
     CanvasModel& m_canvas;
-    DesktopStateModel& m_desktop;
+    const StageModel& m_stage;
+    WorkbenchModel& m_workbench;
     ProjectsModel& m_projects;
-    SessionActionsModel& m_actions;
+    SessionOpener& m_opener;
     QVariantMap m_status;
     QJsonObject m_snapshot;
     QList<QJsonObject> m_items;

@@ -216,7 +216,7 @@ ChatEntry {
                     visible: root.row.tone === "signIn" && !root.row.computer && root.index === Models.Dosi.thread.count - 1
                     compact: true
                     text: qsTr("Open Settings")
-                    onClicked: Models.DesktopState.showSettings(Models.DesktopState.Dosi)
+                    onClicked: Models.Workbench.showSettings(Models.Workbench.Dosi)
                 }
             }
         }

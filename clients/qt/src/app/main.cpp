@@ -9,6 +9,7 @@
 #include "platform/SessionNotifications.hpp"
 #include "runtime/RuntimeBridge.hpp"
 #include "presentation/AppearanceModel.hpp"
+#include "presentation/AppWindows.hpp"
 #include "presentation/CanvasDocuments.hpp"
 #include "presentation/chat/ChatImages.hpp"
 #include "presentation/chat/ChatProse.hpp"
@@ -17,13 +18,14 @@
 #include "presentation/CanvasModel.hpp"
 #include "presentation/ConversationHistoryModel.hpp"
 #include "presentation/DesktopSettings.hpp"
-#include "presentation/DesktopStateModel.hpp"
 #include "presentation/Link.hpp"
 #include "presentation/Notes.hpp"
 #include "presentation/ProviderFilesModel.hpp"
 #include "presentation/SessionCatalogModel.hpp"
 #include "presentation/ShortcutsModel.hpp"
 #include "presentation/SessionTilingLayoutModel.hpp"
+#include "presentation/StageModel.hpp"
+#include "presentation/WorkbenchModel.hpp"
 #include "presentation/Workspace.hpp"
 #include "platform/DesktopFileIntegration.hpp"
 #include "platform/DesktopTray.hpp"
@@ -164,8 +166,11 @@ int main(int argc, char* argv[])
     Links links;
     CanvasModel canvas(runtime, sessions, links);
     CanvasFiles canvasFiles(runtime, sessions);
-    DesktopStateModel desktop(settings(), sessions, canvas);
-    Workspace workspace(runtime, sessions, canvas, desktop, desktopSettings);
+    const auto windowSettings = settings();
+    AppWindows windows(*windowSettings);
+    StageModel stage(*windowSettings, sessions, canvas, windows);
+    WorkbenchModel workbench(*windowSettings, sessions);
+    Workspace workspace(runtime, sessions, canvas, stage, workbench, windows, desktopSettings);
     BrowserSettingsModel browserSettings(runtime);
     ScreenSharingModel screenSharing(runtime);
     CanvasDocuments documents(runtime, runtime, sessions);
@@ -182,8 +187,7 @@ int main(int argc, char* argv[])
     follow(shortcuts, &ShortcutsModel::keysChanged, app, [&] { TerminalView::setAppKeys(shortcuts.taken()); });
     DesktopFileIntegration files;
     SessionTilingLayoutModel tiling;
-    follow(desktop, &DesktopStateModel::stageChanged, tiling,
-        [&] { tiling.setStage(desktop.stagedSessionIds(), desktop.selectedSessionId(), desktop.stageLayoutMode()); });
+    follow(stage, &StageModel::changed, tiling, [&] { tiling.setStage(stage.staged(), stage.selected(), stage.mode()); });
     workspace.sessionActions().setStartSize([&] {
         const auto* window = QGuiApplication::focusWindow();
         return TerminalView::startSize(
@@ -241,7 +245,7 @@ int main(int argc, char* argv[])
     QObject::connect(&files, &DesktopFileIntegration::dosiFilesPicked, &workspace.dosi(), &DosiModel::addPicked);
     QObject::connect(&files, &DesktopFileIntegration::noteFilesPicked, &notes, &Notes::read);
     QObject::connect(&workspace.account(), &AccountModel::signInPageReady, &files, &DesktopFileIntegration::openWebUrl);
-    QObject::connect(&workspace.account(), &AccountModel::browserAnswered, &app, [&] { desktop.bringToFront(); });
+    QObject::connect(&workspace.account(), &AccountModel::browserAnswered, &app, [&] { windows.bringToFront(); });
     QObject::connect(&canvasFiles, &CanvasFiles::copyReady, &files, &DesktopFileIntegration::saveCopy);
     QObject::connect(&chats, &SessionChats::copyReady, &files, &DesktopFileIntegration::saveCopy);
     // Qt collects garbage in slices. An item that it creates between two slices can lose its properties, and stays empty.
@@ -251,10 +255,10 @@ int main(int argc, char* argv[])
     if (collectsWhole)
         qunsetenv("QV4_GC_TIMELIMIT");
     [&engine](auto&... models) { (qml::provide(engine, models), ...); }(workspace, workspace.account(),
-        workspace.people(), workspace.devices(), workspace.projects(), workspace.dosi(), workspace.sessionActions(),
-        workspace.sharing(), history, providerFiles, launcher, appearance, desktopSettings, desktop, sessions, tiling, files,
-        lifecycle, surfaces, tray, links, canvas, canvasFiles, documents, notes, canvasWeb, shortcuts, chats, prose, browserSettings,
-        screenSharing);
+        workspace.people(), workspace.devices(), workspace.projects(), workspace.dosi(), workspace.opener(),
+        workspace.sessionActions(), workspace.sharing(), history, providerFiles, launcher, appearance, desktopSettings, windows, stage,
+        workbench, sessions, tiling, files, lifecycle, surfaces, tray, links, canvas, canvasFiles, documents, notes, canvasWeb,
+        shortcuts, chats, prose, browserSettings, screenSharing);
     auto* chatImages = new ChatImages(chats);
     engine.addImageProvider(u"canvas"_s, new CanvasImages(canvasFiles));
     engine.addImageProvider(u"chat"_s, chatImages);
@@ -281,24 +285,23 @@ int main(int argc, char* argv[])
     };
     frame(window);
     auto* notesFrame = frame(notesWindow);
-    follow(desktop, &DesktopStateModel::notesOnTopChanged, *notesFrame, [&, notesFrame] { notesFrame->setOnTop(desktop.notesOnTop()); });
+    follow(windows, &AppWindows::notesOnTopChanged, *notesFrame, [&, notesFrame] { notesFrame->setOnTop(windows.notesOnTop()); });
 #endif
     files.setTransientParent(window);
-    desktop.attachWindow(window, windowSize);
-    desktop.attachNotesWindow(notesWindow);
+    windows.attachMain(window, windowSize);
+    windows.attachNotes(notesWindow);
     files.setNotesWindow(notesWindow);
     if (quietly)
         window->showMinimized();
     const auto open = [&](const AppActivation& activation) {
         if (!activation.sessionId.isEmpty())
-            return workspace.sessionActions().openNotified(activation.sessionId, activation.token);
-        desktop.bringToFront(activation.token);
+            return workspace.opener().openNotified(activation.sessionId, activation.token);
+        windows.bringToFront(activation.token);
         if (!activation.appVersion.isEmpty())
             lifecycle.offerRestart(activation.appVersion, QStringLiteral(KODOSI_VERSION));
     };
-    QObject::connect(&sessionNotifications, &SessionNotifications::sessionRequested, &workspace.sessionActions(),
-        &SessionActionsModel::openNotified);
-    QObject::connect(&tray, &DesktopTray::openRequested, &app, [&] { desktop.bringToFront(); });
+    QObject::connect(&sessionNotifications, &SessionNotifications::sessionRequested, &workspace.opener(), &SessionOpener::openNotified);
+    QObject::connect(&tray, &DesktopTray::openRequested, &app, [&] { windows.bringToFront(); });
     QObject::connect(&tray, &DesktopTray::stopControlRequested, &canvas, &CanvasModel::stopControl);
 #ifdef Q_OS_LINUX
     PackageUpdate update(executable);

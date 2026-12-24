@@ -1,9 +1,11 @@
 #include "SessionFixture.hpp"
 #include "presentation/AgentPictures.hpp"
+#include "presentation/AppWindows.hpp"
 #include "presentation/CanvasModel.hpp"
 #include "presentation/DesktopSettings.hpp"
-#include "presentation/DesktopStateModel.hpp"
 #include "presentation/Link.hpp"
+#include "presentation/StageModel.hpp"
+#include "presentation/WorkbenchModel.hpp"
 #include "presentation/Workspace.hpp"
 
 #include <QImage>
@@ -22,9 +24,12 @@ struct Fixture {
     kodosi::SessionCatalogModel sessions { commands };
     kodosi::Links links;
     kodosi::CanvasModel canvas { commands, sessions, links };
-    kodosi::DesktopStateModel desktop { std::make_unique<QSettings>(dir.filePath(u"ui.ini"_s), QSettings::IniFormat), sessions, canvas };
+    QSettings windowSettings { dir.filePath(u"ui.ini"_s), QSettings::IniFormat };
+    kodosi::AppWindows windows { windowSettings };
+    kodosi::StageModel stage { windowSettings, sessions, canvas, windows };
+    kodosi::WorkbenchModel workbench { windowSettings, sessions };
     kodosi::DesktopSettings settings { std::make_unique<QSettings>(dir.filePath(u"terminal.ini"_s), QSettings::IniFormat) };
-    kodosi::Workspace workspace { commands, sessions, canvas, desktop, settings };
+    kodosi::Workspace workspace { commands, sessions, canvas, stage, workbench, windows, settings };
 
     Fixture() { commands.signIn(ana); }
 
@@ -54,7 +59,7 @@ private slots:
         Fixture f;
         f.commands.list({ test::session(1) });
         auto& actions = f.workspace.sessionActions();
-        QVERIFY(actions.activate(test::id(1)));
+        QVERIFY(f.workspace.opener().activate(test::id(1)));
         QVERIFY(actions.rename(test::id(1), u"Plans"_s));
         const auto late = f.commands.values.last();
         actions.draft()->edit(false, u"fix the build"_s, u"studio"_s, u"/work/atlas"_s);
@@ -63,7 +68,7 @@ private slots:
         f.commands.signIn({});
         f.commands.refuse(late, u"Too late"_s);
         QVERIFY(!f.workspace.account().signedIn() && f.workspace.error().isEmpty() && !actions.busy());
-        QVERIFY(f.desktop.stagedSessionIds().isEmpty() && f.workspace.projects().selectedProjectId().isEmpty());
+        QVERIFY(f.stage.staged().isEmpty() && f.workspace.projects().selectedProjectId().isEmpty());
         QVERIFY(actions.draft()->words() == kodosi::LaunchDraft::Words {});
         QVERIFY(f.workspace.dosi().draft().isEmpty());
     }
@@ -72,11 +77,11 @@ private slots:
     {
         Fixture f;
         f.commands.list({ test::session(1), test::session(2) });
-        auto& actions = f.workspace.sessionActions();
-        QSignalSpy picked(&actions, &kodosi::SessionActionsModel::activated);
+        auto& opener = f.workspace.opener();
+        QSignalSpy picked(&opener, &kodosi::SessionOpener::activated);
         f.commands.say(u"session.show"_s, { { u"sessionId"_s, test::id(1) } });
-        QVERIFY(picked.isEmpty() && f.desktop.selectedSessionId() == test::id(1));
-        QVERIFY(actions.activate(test::id(2)) && picked.size() == 1);
+        QVERIFY(picked.isEmpty() && f.stage.selected() == test::id(1));
+        QVERIFY(opener.activate(test::id(2)) && picked.size() == 1);
     }
 
     void anAnswerAboutAFileOfDosiNeverTakesWhatThePersonTyped()

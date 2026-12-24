@@ -16,7 +16,7 @@ ColumnLayout {
     readonly property var sessionIds: Models.Projects.sessionIds
     readonly property string shownTerminal: presentation.terminal || ""
     readonly property bool terminalShown: open && shownTerminal.length > 0
-        && Models.DesktopState.stagedSessionIds.indexOf(shownTerminal) >= 0 && sessionIds.indexOf(shownTerminal) >= 0
+        && Models.Stage.staged.indexOf(shownTerminal) >= 0 && sessionIds.indexOf(shownTerminal) >= 0
     /// One's own sessions outside of this project.
     readonly property var mine: {
         const rest = [].concat(...Object.values(Models.Sessions.ofFriend), Models.Sessions.ofProject[Models.Projects.selectedProjectId] || [])
@@ -37,7 +37,7 @@ ColumnLayout {
             Qt.callLater(root.takeKeys);
         }
 
-        target: Models.SessionActions
+        target: Models.SessionOpener
     }
 
     component MySessions: MenuItems {
@@ -166,7 +166,7 @@ ColumnLayout {
                             color: tab.look.bandSelected
                             visible: tab.selected
                         }
-                        onClicked: Models.SessionActions.activateInProject(sessionId)
+                        onClicked: Models.SessionOpener.activateInProject(sessionId)
                         T.ContextMenu.onRequested: position => {
                             if (tab.session.isOwner === true)
                                 terminalMenu.openFor(tab.sessionId, tab, position)
@@ -248,7 +248,7 @@ ColumnLayout {
                     projectEmbedded: true
                     joined: true
                     canvasOpen: projectStage.open
-                    interactionEnabled: root.open && !Models.DesktopState.modalOpen && !projectStage.zoomed
+                    interactionEnabled: root.open && !Models.Windows.modalOpen && !projectStage.zoomed
                     Component.onCompleted: Qt.callLater(offerKeys)
                 }
             }
@@ -363,7 +363,7 @@ ColumnLayout {
                                 }
                                 AvatarStack { Layout.rightMargin: 12; visible: card.viewers.length > 0; userIds: card.viewers; size: 20; limit: 2; ring: KodosiTheme.raised }
                             }
-                            onClicked: Models.SessionActions.activateInProject(modelData)
+                            onClicked: Models.SessionOpener.activateInProject(modelData)
                             T.ContextMenu.onRequested: position => {
                                 if (card.session.isOwner === true)
                                     terminalMenu.openFor(card.modelData, card, position)

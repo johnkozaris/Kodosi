@@ -121,7 +121,7 @@ KKey {
                     variant: KButton.Ghost
                     iconName: "person-add"
                     text: qsTr("Add friends")
-                    onClicked: { people.close(); Models.DesktopState.activeView = Models.DesktopState.People; }
+                    onClicked: { people.close(); Models.Workbench.page = Models.Workbench.People; }
                 }
             }
         }

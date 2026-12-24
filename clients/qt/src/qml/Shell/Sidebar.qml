@@ -8,13 +8,13 @@ import Kodosi.Models 1.0 as Models
 Item {
     id: root
 
-    readonly property bool collapsed: !Models.DesktopState.sidebarOpen
-    readonly property bool dosi: Models.DesktopState.dosiOpen && !collapsed
-    readonly property var pins: Models.DesktopState.pinnedSessionIds
+    readonly property bool collapsed: !Models.Workbench.sidebarOpen
+    readonly property bool dosi: Models.Workbench.dosiOpen && !collapsed
+    readonly property var pins: Models.Stage.pins
     /// The parts of the list: what is unread, what is pinned, then each folder of each computer. A
     /// session stands in one of them only.
     readonly property var groups: {
-        const section = Models.DesktopState.unreadSection
+        const section = Models.Stage.unreads
         const listed = Models.Sessions.ids
         const unreads = listed.filter(id => section.includes(id))
         const pinned = pins.filter(id => listed.includes(id) && !section.includes(id))
@@ -37,10 +37,10 @@ Item {
     readonly property bool accountReady: Models.Account.ready
     readonly property var approvalSign: Models.Sessions.signNamed("hand")
     readonly property string selection: {
-        switch (Models.DesktopState.activeView) {
-        case Models.DesktopState.Sessions: return Models.DesktopState.selectedSessionId.length > 0 ? "terminal:" + Models.DesktopState.selectedSessionId : ""
-        case Models.DesktopState.Projects: return Models.Projects.selectedProjectId.length > 0 ? "project:" + Models.Projects.selectedProjectId : ""
-        case Models.DesktopState.People: return "people"
+        switch (Models.Workbench.page) {
+        case Models.Workbench.Sessions: return Models.Stage.selected.length > 0 ? "terminal:" + Models.Stage.selected : ""
+        case Models.Workbench.Projects: return Models.Projects.selectedProjectId.length > 0 ? "project:" + Models.Projects.selectedProjectId : ""
+        case Models.Workbench.People: return "people"
         default: return "settings"
         }
     }
@@ -49,12 +49,12 @@ Item {
 
     /// Opens the Account section, at its code field when a device waits for approval.
     function showAccount(): void {
-        Models.DesktopState.showSettings(Models.DesktopState.Account, Models.Devices.requests.length > 0)
+        Models.Workbench.showSettings(Models.Workbench.Account, Models.Devices.requests.length > 0)
     }
 
     Accessible.name: qsTr("Projects and sessions")
     Accessible.role: Accessible.Pane
-    implicitWidth: Models.DesktopState.sidebarWidth
+    implicitWidth: Models.Workbench.sidebarWidth
 
     Component.onCompleted: Fold.stage = root
 
@@ -98,7 +98,7 @@ Item {
                 tip: Accessible.name
                 underlined: true
                 Accessible.name: qsTr("Back to sessions and projects")
-                onClicked: Models.DesktopState.dosiOpen = false
+                onClicked: Models.Workbench.dosiOpen = false
 
                 background: Bezel {
                     radius: KodosiTheme.radiusSm
@@ -130,7 +130,7 @@ Item {
             KIconButton {
                 id: dosiCanvas
 
-                readonly property bool shown: Models.DesktopState.dosiCanvasShown
+                readonly property bool shown: Models.Workbench.dosiCanvasShown
                 readonly property bool news: !shown && ((Models.Canvas.views[Models.Dosi.canvas.id] || ({})).new || []).length > 0
 
                 visible: root.dosi && !!Models.Dosi.canvas.id
@@ -141,7 +141,7 @@ Item {
                 onClicked: {
                     if (!shown)
                         Models.Canvas.open(Models.Dosi.canvas.id)
-                    Models.DesktopState.dosiCanvasShown = !shown
+                    Models.Workbench.dosiCanvasShown = !shown
                 }
 
                 BreathingDot {
@@ -175,7 +175,7 @@ Item {
             KIconButton {
                 glyph: "sidebar"
                 Accessible.name: qsTr("Hide sidebar")
-                onClicked: Models.DesktopState.sidebarOpen = false
+                onClicked: Models.Workbench.sidebarOpen = false
             }
         }
         RowLayout {
@@ -235,14 +235,14 @@ Item {
             SegmentedPill {
                 symbolic: true
                 radius: KodosiTheme.radiusMd
-                currentValue: Models.DesktopState.stageLayoutMode === Models.DesktopState.Focus ? "single" : "grid"
+                currentValue: Models.Stage.mode === Models.Stage.Focus ? "single" : "grid"
                 options: [
                     { value: "single", icon: "single", label: qsTr("Single view") },
                     { value: "grid", icon: "grid", label: qsTr("Grid view") }
                 ]
                 onActivated: value => {
-                    Models.DesktopState.activeView = Models.DesktopState.Sessions
-                    Models.DesktopState.setStageLayoutMode(value === "single" ? Models.DesktopState.Focus : Models.DesktopState.Grid)
+                    Models.Workbench.page = Models.Workbench.Sessions
+                    Models.Stage.mode = value === "single" ? Models.Stage.Focus : Models.Stage.Grid
                 }
             }
         }
@@ -378,7 +378,7 @@ Item {
         Accessible.ignored: true
         onPositionChanged: mouse => {
             if (pressed)
-                Models.DesktopState.resizeSidebar(mapToItem(root, mouse.x, 0).x)
+                Models.Workbench.resizeSidebar(mapToItem(root, mouse.x, 0).x)
         }
     }
     DosiFold {

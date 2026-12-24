@@ -44,7 +44,7 @@ FocusScope {
         const terminal = Mentions.terminal(link)
         const shown = terminal.length > 0 ? "" : Models.Canvas.shownAt(root.sessionId, link)
         if (terminal.length > 0)
-            Models.SessionActions.activate(terminal)
+            Models.SessionOpener.activate(terminal)
         else if (shown.length > 0)
             root.reveal(shown)
         else

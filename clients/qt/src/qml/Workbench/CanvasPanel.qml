@@ -147,7 +147,7 @@ Item {
                         Accessible.name: qsTr("Computer")
                         values: root.dosi ? Models.Sessions.dosiCanvases.map(canvas => ({ value: canvas.computerId, label: canvas.hostLabel })) : []
                         current: root.session.computerId || ""
-                        onPicked: value => Models.DesktopState.dosiCanvasComputer = value
+                        onPicked: value => Models.Workbench.dosiCanvasComputer = value
                     }
                 }
             }

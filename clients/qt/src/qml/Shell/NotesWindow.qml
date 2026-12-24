@@ -81,11 +81,11 @@ Window {
 
             KIconButton {
                 glyph: "pin"
-                active: Models.DesktopState.notesOnTop
+                active: Models.Windows.notesOnTop
                 activeFocusOnTab: false
                 focusPolicy: Qt.NoFocus
                 Accessible.name: qsTr("Keep on top")
-                onClicked: Models.DesktopState.notesOnTop = !Models.DesktopState.notesOnTop
+                onClicked: Models.Windows.notesOnTop = !Models.Windows.notesOnTop
             }
             WindowControls {}
         }

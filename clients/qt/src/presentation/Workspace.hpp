@@ -6,6 +6,7 @@
 #include "presentation/PeopleModel.hpp"
 #include "presentation/ProjectsModel.hpp"
 #include "presentation/SessionActionsModel.hpp"
+#include "presentation/SessionOpener.hpp"
 #include "presentation/SharingModel.hpp"
 #include "runtime/CommandSink.hpp"
 
@@ -19,10 +20,12 @@
 #include <tuple>
 
 namespace kodosi {
+class AppWindows;
 class CanvasModel;
 class DesktopSettings;
-class DesktopStateModel;
 class SessionCatalogModel;
+class StageModel;
+class WorkbenchModel;
 
 /// The signed-in window: what belongs to the account, and what the person has in front of them.
 class Workspace final : public QObject {
@@ -30,14 +33,15 @@ class Workspace final : public QObject {
     Q_PROPERTY(QString error READ error NOTIFY errorChanged FINAL)
 
 public:
-    Workspace(CommandSink& commands, SessionCatalogModel& sessions, CanvasModel& canvas, DesktopStateModel& desktop,
-        DesktopSettings& settings);
+    Workspace(CommandSink& commands, SessionCatalogModel& sessions, CanvasModel& canvas, StageModel& stage,
+        WorkbenchModel& workbench, AppWindows& windows, DesktopSettings& settings);
 
     [[nodiscard]] QString error() const { return m_error; }
     [[nodiscard]] AccountModel& account() { return m_account; }
     [[nodiscard]] PeopleModel& people() { return m_people; }
     [[nodiscard]] DevicesModel& devices() { return m_devices; }
     [[nodiscard]] ProjectsModel& projects() { return m_projects; }
+    [[nodiscard]] SessionOpener& opener() { return m_opener; }
     [[nodiscard]] SessionActionsModel& sessionActions() { return m_sessionActions; }
     [[nodiscard]] DosiModel& dosi() { return m_dosi; }
     [[nodiscard]] SharingModel& sharing() { return m_sharing; }
@@ -62,12 +66,15 @@ private:
     CommandSink& m_commands;
     SessionCatalogModel& m_sessions;
     CanvasModel& m_canvas;
-    DesktopStateModel& m_desktop;
+    StageModel& m_stage;
+    WorkbenchModel& m_workbench;
+    AppWindows& m_windows;
     DesktopSettings& m_settings;
     AccountModel m_account;
     PeopleModel m_people;
     DevicesModel m_devices;
     ProjectsModel m_projects;
+    SessionOpener m_opener;
     SessionActionsModel m_sessionActions;
     DosiModel m_dosi;
     SharingModel m_sharing;

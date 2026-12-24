@@ -15,7 +15,7 @@ KKey {
     Accessible.name: "Dosi"
     Accessible.description: Models.Dosi.status.line
 
-    onClicked: Models.Dosi.status.state === "unavailable" ? Models.DesktopState.showSettings(Models.DesktopState.Dosi) : Models.DesktopState.openDosi()
+    onClicked: Models.Dosi.status.state === "unavailable" ? Models.Workbench.showSettings(Models.Workbench.Dosi) : Models.Workbench.openDosi()
 
     background: Rectangle {
         radius: KodosiTheme.radiusLg

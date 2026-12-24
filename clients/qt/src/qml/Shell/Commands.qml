@@ -11,30 +11,29 @@ Item {
 
     /// Dosi's canvas covers the page.
     required property bool dosiCanvas
-    readonly property bool covered: Models.DesktopState.modalOpen || Models.DesktopFiles.busy
-    readonly property var desktop: Models.DesktopState
+    readonly property bool covered: Models.Windows.modalOpen || Models.DesktopFiles.busy
 
     /// Dosi takes Find while the keyboard is in its panel or no session is in front. Otherwise the chat of that session does.
     function findsInDosi(): bool {
-        return desktop.dosiOpen && desktop.sidebarOpen && Models.Dosi.thread.count > 0
-            && (desktop.dosiTakesKeys || Models.AppState.frontSessionId().length === 0);
+        return Models.Workbench.dosiOpen && Models.Workbench.sidebarOpen && Models.Dosi.thread.count > 0
+            && (Models.Workbench.dosiTakesKeys || Models.AppState.frontSessionId().length === 0);
     }
     function openBeside(direction: string): void {
-        const id = Models.SessionTiling.neighbor(desktop.selectedSessionId, direction);
+        const id = Models.SessionTiling.neighbor(Models.Stage.selected, direction);
         if (id.length > 0)
-            Models.SessionActions.activate(id);
+            Models.SessionOpener.activate(id);
     }
     function openNumbered(number: int): void {
-        const staged = desktop.stagedSessionIds;
-        Models.SessionActions.activate(staged[number === 9 ? staged.length - 1 : Math.min(number, staged.length) - 1]);
+        const staged = Models.Stage.staged;
+        Models.SessionOpener.activate(staged[number === 9 ? staged.length - 1 : Math.min(number, staged.length) - 1]);
     }
     /// Whether a command can run now.
     function can(command: string): bool {
         const front = Models.AppState.frontSessionId();
         const session = Models.Sessions.of(front).fields;
-        const stage = desktop.activeView === Models.DesktopState.Sessions && !root.dosiCanvas;
-        const selected = stage && desktop.selectedSessionId.length > 0;
-        const staged = stage && desktop.stagedSessionIds.length > 0;
+        const stage = Models.Workbench.page === Models.Workbench.Sessions && !root.dosiCanvas;
+        const selected = stage && Models.Stage.selected.length > 0;
+        const staged = stage && Models.Stage.staged.length > 0;
         const possible = {
             close: selected || root.dosiCanvas,
             minimize: selected,
@@ -56,7 +55,7 @@ Item {
             findInChat: front.length > 0 || root.findsInDosi(),
             newProject: Models.Account.ready,
             dosi: Models.Dosi.on,
-            stopDosi: Models.Dosi.busy && desktop.dosiOpen && desktop.sidebarOpen,
+            stopDosi: Models.Dosi.busy && Models.Workbench.dosiOpen && Models.Workbench.sidebarOpen,
             notes: Models.Notes.offered
         };
         return possible[command] ?? true;
@@ -71,34 +70,33 @@ Item {
             sameAgent: () => Models.SessionActions.createSameAgent(),
             quickTerminal: () => Models.SessionActions.createQuick(),
             resume: () => Ask.history(),
-            close: () => root.dosiCanvas ? desktop.dosiCanvasShown = false : Ask.close([desktop.selectedSessionId]),
-            minimize: () => desktop.minimize(desktop.selectedSessionId),
-            zoom: () => desktop.toggleFocusForSelectedSession(),
-            details: () => Ask.details(desktop.selectedSessionId),
+            close: () => root.dosiCanvas ? Models.Workbench.dosiCanvasShown = false : Ask.close([Models.Stage.selected]),
+            minimize: () => Models.Stage.minimize(Models.Stage.selected),
+            zoom: () => Models.Stage.toggleFocus(),
+            details: () => Ask.details(Models.Stage.selected),
             share: () => session.isOwner === true ? Ask.share(front) : Ask.details(front),
             findInChat: () => root.findsInDosi() ? Ask.findInDosi() : Ask.find(front),
             face: () => Models.SessionActions.pickFace(front, session.shownFace === "chat" ? "terminal" : "chat"),
             canvas: () => Models.AppState.canvasOpen(front) ? Models.AppState.closeCanvas(front) : Models.AppState.openCanvas(front),
             canvasFiles: () => Models.AppState.openCanvas(front, "files"),
             canvasBrowser: () => Models.AppState.openCanvas(front, "browser"),
-            previousTerminal: () => Models.SessionActions.activateNext(-1),
-            nextTerminal: () => Models.SessionActions.activateNext(1),
+            previousTerminal: () => Models.SessionOpener.activateNext(-1),
+            nextTerminal: () => Models.SessionOpener.activateNext(1),
             leftTerminal: () => root.openBeside("left"),
             rightTerminal: () => root.openBeside("right"),
             upTerminal: () => root.openBeside("up"),
             downTerminal: () => root.openBeside("down"),
             numberedTerminal: () => root.openNumbered(number),
-            layout: () => desktop.setStageLayoutMode(desktop.stageLayoutMode === Models.DesktopState.Focus
-                ? Models.DesktopState.Grid : Models.DesktopState.Focus),
+            layout: () => Models.Stage.mode = Models.Stage.mode === Models.Stage.Focus ? Models.Stage.Grid : Models.Stage.Focus,
             goTo: () => Ask.palette(),
             newProject: () => Ask.newProject(),
-            sidebar: () => desktop.sidebarOpen = !desktop.sidebarOpen,
-            dosi: () => Models.Dosi.status.state === "unavailable" ? desktop.showSettings(Models.DesktopState.Dosi) : desktop.toggleDosi(),
+            sidebar: () => Models.Workbench.sidebarOpen = !Models.Workbench.sidebarOpen,
+            dosi: () => Models.Dosi.status.state === "unavailable" ? Models.Workbench.showSettings(Models.Workbench.Dosi) : Models.Workbench.toggleDosi(),
             stopDosi: () => Models.Dosi.stop(),
             notes: () => Ask.notes(),
             machines: () => Ask.machines(""),
-            friends: () => desktop.togglePage(Models.DesktopState.People),
-            settings: () => desktop.togglePage(Models.DesktopState.Settings),
+            friends: () => Models.Workbench.togglePage(Models.Workbench.People),
+            settings: () => Models.Workbench.togglePage(Models.Workbench.Settings),
             fullScreen: () => window.visibility = window.visibility === Window.FullScreen ? Window.Windowed : Window.FullScreen
         };
         commands[command]();
@@ -119,7 +117,7 @@ Item {
                 if (!root.can(modelData.action))
                     return;
                 if (modelData.everywhere && !root.Window.window.active)
-                    root.desktop.bringToFront();
+                    Models.Windows.bringToFront();
                 root.run(modelData.action, modelData.number);
             }
         }
@@ -127,8 +125,8 @@ Item {
     // Escape leaves Settings and Friends for the work that was in front.
     Shortcut {
         sequences: [StandardKey.Cancel]
-        enabled: !root.covered && (Models.DesktopState.activeView === Models.DesktopState.Settings
-            || Models.DesktopState.activeView === Models.DesktopState.People)
-        onActivated: Models.DesktopState.leavePage()
+        enabled: !root.covered && (Models.Workbench.page === Models.Workbench.Settings
+            || Models.Workbench.page === Models.Workbench.People)
+        onActivated: Models.Workbench.leavePage()
     }
 }

@@ -13,7 +13,7 @@ Item {
     property bool canvasOpen: false
     property bool accessibilitySuppressed: false
     property bool interactionEnabled: true
-    readonly property bool active: Models.DesktopState.selectedSessionId === sessionId
+    readonly property bool active: Models.Stage.selected === sessionId
     readonly property bool ringed: active && !projectEmbedded
     property bool componentReady: false
     readonly property bool shown: componentReady && visible && Window.visibility !== Window.Minimized
@@ -64,7 +64,7 @@ Item {
         if (!takesKeys)
             return;
         const id = sessionId;
-        Models.SessionActions.giveTypedKeys(id, terminal, () =>
+        Models.SessionOpener.giveTypedKeys(id, terminal, () =>
             root.Window.active && root.sessionId === id && root.takesKeys && terminal.visible && terminal.enabled);
     }
     /// For a session that comes by itself. Someone who writes elsewhere keeps the keyboard.
@@ -107,11 +107,11 @@ Item {
             Models.Sessions.setVisible(id, true);
     }
     function select(): void {
-        Models.DesktopState.selectSession(sessionId);
+        Models.Stage.select(sessionId);
     }
     function retry(): void {
         terminalError = "";
-        const activated = projectEmbedded ? Models.SessionActions.activateInProject(sessionId) : Models.SessionActions.activate(sessionId);
+        const activated = projectEmbedded ? Models.SessionOpener.activateInProject(sessionId) : Models.SessionOpener.activate(sessionId);
         if (activated && !Models.TerminalSurfaces.retry(terminal, sessionId))
             terminalError = qsTr("The session could not connect again.");
     }
@@ -403,9 +403,9 @@ Item {
         onSessionDropped: id => {
             if (id === root.sessionId)
                 return
-            if (Models.DesktopState.stagedSessionIds.indexOf(id) < 0)
-                Models.SessionActions.activate(id)
-            Models.DesktopState.moveStaged(id, root.sessionId)
+            if (Models.Stage.staged.indexOf(id) < 0)
+                Models.SessionOpener.activate(id)
+            Models.Stage.move(id, root.sessionId)
         }
     }
     Loader {

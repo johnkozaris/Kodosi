@@ -56,13 +56,13 @@ KSheet {
         close()
         switch (item.kind) {
         case "terminal":
-            Models.SessionActions.activate(item.key)
+            Models.SessionOpener.activate(item.key)
             break
         case "project":
             Models.Projects.show(item.key)
             break
         case "person":
-            Models.DesktopState.activeView = Models.DesktopState.People
+            Models.Workbench.page = Models.Workbench.People
             break
         default:
             root.commands.run(item.key, 0)

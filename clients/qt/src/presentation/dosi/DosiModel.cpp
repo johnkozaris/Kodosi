@@ -1,9 +1,10 @@
 #include "presentation/dosi/DosiModel.hpp"
 #include "presentation/CanvasModel.hpp"
-#include "presentation/DesktopStateModel.hpp"
 #include "presentation/ProjectsModel.hpp"
-#include "presentation/SessionActionsModel.hpp"
 #include "presentation/SessionCatalogModel.hpp"
+#include "presentation/SessionOpener.hpp"
+#include "presentation/StageModel.hpp"
+#include "presentation/WorkbenchModel.hpp"
 #include "presentation/dosi/DosiItem.hpp"
 #include "presentation/dosi/DosiWords.hpp"
 #include "runtime/CommandSink.hpp"
@@ -60,14 +61,15 @@ bool grows(QJsonObject known, QJsonObject next)
 }
 }
 
-DosiModel::DosiModel(CommandSink& commands, SessionCatalogModel& sessions, CanvasModel& canvas, DesktopStateModel& desktop,
-    ProjectsModel& projects, SessionActionsModel& actions)
+DosiModel::DosiModel(CommandSink& commands, SessionCatalogModel& sessions, CanvasModel& canvas, const StageModel& stage,
+    WorkbenchModel& workbench, ProjectsModel& projects, SessionOpener& opener)
     : m_commands(commands)
     , m_sessions(sessions)
     , m_canvas(canvas)
-    , m_desktop(desktop)
+    , m_stage(stage)
+    , m_workbench(workbench)
     , m_projects(projects)
-    , m_actions(actions)
+    , m_opener(opener)
     , m_status(unknownStatus())
     , m_instructions(commands, u"instructions"_s)
     , m_memory(commands, u"memory"_s)
@@ -78,7 +80,7 @@ DosiModel::DosiModel(CommandSink& commands, SessionCatalogModel& sessions, Canva
     commands.hear("dosi.snapshot"_L1, this, [this](const QJsonObject& event) { receive(event["dosi"_L1].toObject()); });
     commands.hear("dosi.item"_L1, this, [this](const QJsonObject& event) { upsert(event["item"_L1].toObject()); });
     connect(&sessions, &SessionCatalogModel::dosiCanvasesChanged, this, &DosiModel::canvasChanged);
-    connect(&desktop, &DesktopStateModel::dosiCanvasChanged, this, &DosiModel::canvasChanged);
+    connect(&workbench, &WorkbenchModel::dosiCanvasChanged, this, &DosiModel::canvasChanged);
     // The rows name sessions, projects and files on Dosi's canvas.
     const auto refresh = [this] {
         if (!m_items.isEmpty())
@@ -114,7 +116,7 @@ void DosiModel::setStatus(const QVariantMap& status)
     const auto turn = m_status.value(u"turn"_s);
     m_status = status;
     if (!on())
-        m_desktop.setDosiOpen(false);
+        m_workbench.setDosiOpen(false);
     emit statusChanged();
     if (m_status.value(u"turn"_s) != turn)
         rebuild();
@@ -169,7 +171,7 @@ QVariantMap DosiModel::details() const
 QVariantMap DosiModel::canvas() const
 {
     const auto canvases = m_sessions.dosiCanvases();
-    const auto picked = m_desktop.dosiCanvasComputer();
+    const auto picked = m_workbench.dosiCanvasComputer();
     const auto wanted = picked.isEmpty() ? m_snapshot["last"_L1]["device"_L1].toString() : picked;
     const auto found = std::ranges::find_if(
         canvases, [&](const QVariant& canvas) { return canvas.toMap().value(u"computerId"_s).toString() == wanted; });
@@ -211,7 +213,7 @@ void DosiModel::ask(const QString& words)
 {
     const auto written = draft().trimmed();
     setDraft(written.isEmpty() ? words : written + u'\n' + words);
-    m_desktop.openDosi();
+    m_workbench.openDosi();
     emit asked();
 }
 
@@ -219,10 +221,10 @@ QJsonObject DosiModel::context() const
 {
     QJsonObject shown;
     QString terminal;
-    if (m_desktop.activeView() == DesktopStateModel::Sessions) {
-        terminal = m_desktop.selectedSessionId();
+    if (m_workbench.page() == WorkbenchModel::Sessions) {
+        terminal = m_stage.selected();
     } else if (const auto project = m_projects.selectedProjectId();
-        m_desktop.activeView() == DesktopStateModel::Projects && !project.isEmpty()) {
+        m_workbench.page() == WorkbenchModel::Projects && !project.isEmpty()) {
         shown.insert("project"_L1, project);
         terminal = m_projects.presentation().value(u"terminal"_s).toString();
     }
@@ -338,12 +340,12 @@ void DosiModel::prepend(const QJsonObject& page)
 void DosiModel::open(const QString& place, const QString& value)
 {
     if (place == "terminals"_L1)
-        return m_desktop.setActiveView(DesktopStateModel::Sessions);
+        return m_workbench.setPage(WorkbenchModel::Sessions);
     const auto id = named(place, value).id;
     if (id.isEmpty())
         return;
     if (place == "terminal"_L1)
-        m_actions.activate(id);
+        m_opener.activate(id);
     else
         m_projects.show(id);
 }
@@ -356,10 +358,10 @@ void DosiModel::show(const QString& itemId, const QString& sessionId, const QStr
     const auto place = confirmedCanvas(*found);
     if (place.value(u"canvasId"_s) != sessionId || place.value(u"key"_s) != key)
         return;
-    m_desktop.setDosiCanvasComputer(place.value(u"computerId"_s).toString());
+    m_workbench.setDosiCanvasComputer(place.value(u"computerId"_s).toString());
     m_canvas.reveal(sessionId, key);
-    m_desktop.openDosi();
-    m_desktop.setDosiCanvasShown(true);
+    m_workbench.openDosi();
+    m_workbench.setDosiCanvasShown(true);
 }
 
 QString DosiModel::moodLabel(const QString& name)

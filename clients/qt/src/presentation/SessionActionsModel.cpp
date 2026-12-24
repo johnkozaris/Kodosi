@@ -1,57 +1,31 @@
 #include "presentation/SessionActionsModel.hpp"
 #include "presentation/AccountModel.hpp"
 #include "presentation/DesktopSettings.hpp"
-#include "presentation/DesktopStateModel.hpp"
 #include "presentation/DevicesModel.hpp"
 #include "presentation/ProjectsModel.hpp"
 #include "presentation/SessionCatalogModel.hpp"
+#include "presentation/SessionOpener.hpp"
+#include "presentation/StageModel.hpp"
 
 #include <QFileInfo>
-#include <QJSValue>
 #include <QJsonArray>
 
 #include <algorithm>
-#include <chrono>
 
 using namespace Qt::StringLiterals;
 
 namespace kodosi {
-namespace {
-CommandSink::Which opens(const QString& id)
-{
-    return [id](const QString& type, const QJsonObject& fields) {
-        return type == "session.openRemote"_L1 && fields["sessionId"_L1] == id;
-    };
-}
-}
-
-SessionActionsModel::SessionActionsModel(CommandSink& commands, SessionCatalogModel& sessions, DesktopStateModel& desktop,
-    DesktopSettings& settings, AccountModel& account, DevicesModel& devices, ProjectsModel& projects)
+SessionActionsModel::SessionActionsModel(CommandSink& commands, SessionCatalogModel& sessions, StageModel& stage,
+    DesktopSettings& settings, AccountModel& account, DevicesModel& devices, SessionOpener& opener)
     : m_commands(commands)
     , m_sessions(sessions)
-    , m_desktop(desktop)
+    , m_stage(stage)
     , m_settings(settings)
     , m_account(account)
     , m_devices(devices)
-    , m_projects(projects)
+    , m_opener(opener)
     , m_draft(commands)
 {
-    commands.hear("session.show"_L1, this, [this](const QJsonObject& event) {
-        m_desktop.answerShowRequest();
-        showWhenListed(event["sessionId"_L1].toString());
-    });
-    connect(&sessions, &SessionCatalogModel::received, this, &SessionActionsModel::showAwaited);
-    connect(&sessions, &SessionCatalogModel::received, this, &SessionActionsModel::showNotified);
-    connect(&desktop, &DesktopStateModel::leftStage, this, &SessionActionsModel::release);
-    connect(&desktop, &DesktopStateModel::restored, this, [this](const QStringList& ids) {
-        for (const auto& id : ids) {
-            const auto* session = m_sessions.session(id);
-            if (session && !session->restoredFrom.isEmpty())
-                m_projects.followTerminal(session->restoredFrom, id);
-            if (session && !session->local() && !opening(id))
-                openRemote(id);
-        }
-    });
 }
 
 bool SessionActionsModel::busy() const
@@ -72,127 +46,6 @@ QString SessionActionsModel::ask(QLatin1StringView type, QJsonObject fields, Com
     emit asked();
     emit busyChanged();
     return id;
-}
-
-bool SessionActionsModel::opening(const QString& id) const
-{
-    return m_commands.asks(this, opens(id));
-}
-
-// Its place in the list says why it does not connect.
-bool SessionActionsModel::openRemote(const QString& id)
-{
-    return !ask("session.openRemote"_L1, { { u"sessionId"_s, id } }, [](const CommandSink::Answer&) { }).isEmpty();
-}
-
-bool SessionActionsModel::activate(const QString& id)
-{
-    const bool shown = show(id, false);
-    if (shown)
-        giveKeyboard(id);
-    return shown;
-}
-
-void SessionActionsModel::activateNext(int offset)
-{
-    m_desktop.selectAdjacentSession(offset);
-    giveKeyboard(m_desktop.selectedSessionId());
-}
-
-void SessionActionsModel::giveKeyboard(const QString& id)
-{
-    m_typeAhead.hold(m_desktop.window(), id);
-    emit activated(id);
-}
-
-bool SessionActionsModel::show(const QString& id, bool inProject)
-{
-    m_notified.reset();
-    const auto* session = m_sessions.session(id);
-    if (!session || !session->canOpen()) {
-        m_commands.report(session && !session->message.isEmpty() ? session->message : tr("This session is no longer available."));
-        return false;
-    }
-    if (m_desktop.hasRoom(id) && !session->local() && !opening(id) && !openRemote(id))
-        return false;
-    return m_desktop.stageSession(id, !inProject);
-}
-
-void SessionActionsModel::showWhenListed(const QString& id, const QString& projectId)
-{
-    m_awaited.insert(id, projectId);
-    showAwaited();
-}
-
-void SessionActionsModel::showAwaited()
-{
-    for (const auto& id : m_awaited.keys()) {
-        if (!m_sessions.session(id))
-            continue;
-        // Someone who types ahead for it waits for it. Otherwise it leaves the keyboard where the person writes.
-        if (const auto projectId = m_awaited.take(id); !projectId.isEmpty())
-            activateInProject(id, projectId);
-        else if (m_typeAhead.holdsFor(id))
-            activate(id);
-        else
-            show(id, false);
-    }
-}
-
-void SessionActionsModel::openNotified(const QString& id, const QString& activationToken)
-{
-    m_desktop.bringToFront(activationToken);
-    m_desktop.dismissDialogs();
-    m_notified = NotifiedSession { .sessionId = id, .until = QDeadlineTimer(std::chrono::seconds(30)) };
-    showNotified();
-}
-
-void SessionActionsModel::showNotified()
-{
-    if (!m_notified || !m_sessions.complete())
-        return;
-    if (m_notified->until.hasExpired()) {
-        m_notified.reset();
-        return;
-    }
-    const auto id = m_notified->sessionId;
-    const bool listShown = std::exchange(m_notified->listShown, true);
-    for (const auto& candidate : { id, m_sessions.ownRestart(id) }) {
-        if (const auto* session = m_sessions.session(candidate); session && session->canOpen() && activate(candidate))
-            return;
-    }
-    if (listShown)
-        return;
-    m_desktop.setActiveView(DesktopStateModel::Sessions);
-    m_desktop.setSidebarOpen(true);
-}
-
-bool SessionActionsModel::activateInProject(const QString& id, const QString& projectId)
-{
-    if (!show(id, true))
-        return false;
-    if (!projectId.isEmpty() && projectId != m_projects.selectedProjectId())
-        m_projects.open(projectId);
-    m_projects.setPresentation(u"terminal"_s, id);
-    m_projects.setPresentation(u"section"_s, 0);
-    m_desktop.setActiveView(DesktopStateModel::Projects);
-    giveKeyboard(id);
-    return true;
-}
-
-void SessionActionsModel::release(const QString& id)
-{
-    m_awaited.remove(id);
-    m_commands.forget(this, opens(id));
-    emit busyChanged();
-    dropRemote(id);
-}
-
-void SessionActionsModel::dropRemote(const QString& id)
-{
-    const auto* session = m_sessions.session(id);
-    if (session && !session->local() && !m_desktop.stagedSessionIds().contains(id))
-        m_commands.perform("session.disconnect"_L1, { { u"sessionId"_s, id } });
 }
 
 QString SessionActionsModel::start(QJsonObject fields, CommandSink::Answered answered)
@@ -216,13 +69,13 @@ QString SessionActionsModel::start(QJsonObject fields, CommandSink::Answered ans
             fields.insert("size"_L1, size);
     }
     const auto request = ask("session.create"_L1, std::move(fields),
-        [this, projectId, answered = std::move(answered)](const CommandSink::Answer& answer) {
+        [this, projectId, askedFrom = m_opener.place(), answered = std::move(answered)](const CommandSink::Answer& answer) {
             if (answered)
                 answered(answer);
             if (!answer)
                 m_commands.report(answer.error());
             else if (const auto id = answer->value("sessionId"_L1).toString(); !id.isEmpty())
-                showWhenListed(id, projectId);
+                m_opener.showWhenListed(id, askedFrom, projectId);
         });
     if (!request.isEmpty() && here && !branches)
         m_settings.setWorkingDirectory(directory);
@@ -271,7 +124,7 @@ bool SessionActionsModel::createInFolder(const QString& id)
 
 bool SessionActionsModel::createSameAgent()
 {
-    const auto* selected = m_sessions.session(m_desktop.selectedSessionId());
+    const auto* selected = m_sessions.session(m_stage.selected());
     return openQuick(selected && selected->local() && !selected->program.isEmpty() ? selected->id : QString {});
 }
 
@@ -279,28 +132,20 @@ bool SessionActionsModel::createSameAgent()
 bool SessionActionsModel::openQuick(const QString& like)
 {
     const auto started = CommandSink::newId();
-    if (m_startsQuick || !m_desktop.roomFor(started))
+    if (m_startsQuick || !m_stage.roomFor(started))
         return false;
-    const auto* selected = m_sessions.session(m_desktop.selectedSessionId());
+    const auto* selected = m_sessions.session(m_stage.selected());
     const auto folder = selected && selected->local() ? selected->workingDirectory : QString();
-    m_typeAhead.hold(m_desktop.window(), started);
+    m_opener.holdKeys(started);
     m_startsQuick = !start({ { u"like"_s, like },
                                { u"workingDir"_s, QFileInfo(folder).isDir() ? folder : m_settings.workingDirectory() } },
         [this, started](const CommandSink::Answer& answer) {
             m_startsQuick = false;
-            m_typeAhead.follow(started, answer ? answer->value("sessionId"_L1).toString() : QString {});
+            m_opener.moveKeys(started, answer ? answer->value("sessionId"_L1).toString() : QString {});
         }).isEmpty();
     if (!m_startsQuick)
-        m_typeAhead.drop();
+        m_opener.moveKeys(started, {});
     return m_startsQuick;
-}
-
-void SessionActionsModel::giveTypedKeys(const QString& id, QObject* target, const QJSValue& accepts)
-{
-    m_typeAhead.deliver(id, target, [accepts] {
-        const auto result = accepts.call();
-        return result.isBool() && result.toBool();
-    });
 }
 
 bool SessionActionsModel::createOnBranch(const QString& directory, const QString& branch)
@@ -349,11 +194,11 @@ bool SessionActionsModel::close(const QString& id)
     const bool closing = act("session.close"_L1, id, {}, [this, id](const CommandSink::Answer& answer) {
         if (answer)
             return;
-        m_desktop.cancelClosing(id);
+        m_stage.cancelClosing(id);
         m_commands.report(answer.error());
     });
     if (closing)
-        m_desktop.noteClosing(id);
+        m_stage.noteClosing(id);
     return closing;
 }
 
@@ -438,7 +283,7 @@ bool SessionActionsModel::dropOnProject(const QString& id, const QString& projec
         return false;
     return attach(id, projectId, [this, id, projectId](const CommandSink::Answer& answer) {
         if (answer)
-            activateInProject(id, projectId);
+            m_opener.activateInProject(id, projectId);
         else
             m_commands.report(answer.error());
     });
@@ -446,8 +291,6 @@ bool SessionActionsModel::dropOnProject(const QString& id, const QString& projec
 
 void SessionActionsModel::reset()
 {
-    m_typeAhead.drop();
     m_draft.clear();
-    m_awaited.clear();
 }
 }

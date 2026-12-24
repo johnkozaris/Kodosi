@@ -114,7 +114,7 @@ KKey {
                 text: qsTr("Friends")
                 iconName: "friends"
                 badge: Models.People.incoming.length
-                onTriggered: Models.DesktopState.activeView = Models.DesktopState.People
+                onTriggered: Models.Workbench.page = Models.Workbench.People
             }
             KMenuItem {
                 text: qsTr("Resume a conversation")
@@ -126,7 +126,7 @@ KKey {
                 text: qsTr("Settings")
                 iconName: "settings"
                 hint: Models.Shortcuts.hints.settings
-                onTriggered: Models.DesktopState.activeView = Models.DesktopState.Settings
+                onTriggered: Models.Workbench.page = Models.Workbench.Settings
             }
             KMenuItem {
                 text: qsTr("About Kodosi")

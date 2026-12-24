@@ -1,6 +1,6 @@
 #include "presentation/ProjectsModel.hpp"
 #include "presentation/AccountModel.hpp"
-#include "presentation/DesktopStateModel.hpp"
+#include "presentation/WorkbenchModel.hpp"
 
 #include <QDateTime>
 #include <QJsonArray>
@@ -296,7 +296,7 @@ void ProjectsModel::applyContent(const QVariantMap& content, bool earlier)
 
 bool ProjectsModel::onScreen() const
 {
-    return m_desktop.activeView() == DesktopStateModel::Projects;
+    return m_workbench.page() == WorkbenchModel::Projects;
 }
 
 void ProjectsModel::followReading()

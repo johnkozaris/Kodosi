@@ -368,7 +368,7 @@ Item {
                                             }
                                         }
                                         fill: KodosiTheme.alpha(KodosiTheme.ink, shared.hovered ? 0.1 : 0.06)
-                                        onClicked: Models.SessionActions.activate(modelData.id)
+                                        onClicked: Models.SessionOpener.activate(modelData.id)
                                     }
                                 }
                             }

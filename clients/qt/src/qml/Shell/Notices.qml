@@ -11,8 +11,8 @@ Item {
     readonly property string problem: Models.AppState.error
     readonly property string device: {
         if (!Models.Account.signedIn
-            || (Models.DesktopState.activeView === Models.DesktopState.Settings
-                && Models.DesktopState.settingsSection === Models.DesktopState.Account))
+            || (Models.Workbench.page === Models.Workbench.Settings
+                && Models.Workbench.settingsSection === Models.Workbench.Account))
             return "";
         if (Models.Account.ready) {
             const reset = Models.Devices.waitingReset;
@@ -32,12 +32,6 @@ Item {
 
     onProblemChanged: if (reading.running) reading.restart()
 
-    // The next thing that the person does takes the last problem away.
-    Connections {
-        target: Models.DesktopState
-        function onActiveViewChanged(): void { Models.AppState.clearError(); }
-        function onSelectedSessionIdChanged(): void { Models.AppState.clearError(); }
-    }
     Timer {
         id: reading
         interval: 8000
@@ -67,7 +61,7 @@ Item {
         text: root.device
         actionText: Models.Account.ready ? (Models.Devices.waitingReset.resetId !== undefined ? qsTr("Review…") : qsTr("Approve…"))
             : Models.Account.step === "showingCode" ? qsTr("Show code") : qsTr("Open Settings")
-        onActionClicked: Models.DesktopState.showSettings(Models.DesktopState.Account, Models.Account.ready)
+        onActionClicked: Models.Workbench.showSettings(Models.Workbench.Account, Models.Account.ready)
         onDismissed: {
             if (Models.Account.ready)
                 Models.Devices.dismissRequests();

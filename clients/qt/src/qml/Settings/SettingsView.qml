@@ -7,22 +7,22 @@ import Kodosi.Models 1.0 as Models
 Item {
     id: root
 
-    /// The sections in the order of `DesktopState.SettingsSection`, each with the page it opens.
+    /// The sections in the order of `Workbench.SettingsSection`, each with the page it opens.
     readonly property var sections: [
-        { value: Models.DesktopState.General, label: qsTr("General"), icon: "settings", page: general },
-        { value: Models.DesktopState.Terminal, label: qsTr("Terminal"), icon: "terminal", page: terminal },
-        { value: Models.DesktopState.Agents, label: qsTr("Agents"), icon: "agents", page: agents },
-        { value: Models.DesktopState.Dosi, label: "Dosi", icon: "dosi", page: dosi },
-        { value: Models.DesktopState.Browser, label: qsTr("Browser"), icon: "browser-a", page: browser },
-        { value: Models.DesktopState.Documents, label: qsTr("Documents"), icon: "live-doc", page: documents },
-        { value: Models.DesktopState.Account, label: qsTr("Account"), icon: "person", page: account },
-        { value: Models.DesktopState.Shortcuts, label: qsTr("Shortcuts"), icon: "command", page: shortcuts }
+        { value: Models.Workbench.General, label: qsTr("General"), icon: "settings", page: general },
+        { value: Models.Workbench.Terminal, label: qsTr("Terminal"), icon: "terminal", page: terminal },
+        { value: Models.Workbench.Agents, label: qsTr("Agents"), icon: "agents", page: agents },
+        { value: Models.Workbench.Dosi, label: "Dosi", icon: "dosi", page: dosi },
+        { value: Models.Workbench.Browser, label: qsTr("Browser"), icon: "browser-a", page: browser },
+        { value: Models.Workbench.Documents, label: qsTr("Documents"), icon: "live-doc", page: documents },
+        { value: Models.Workbench.Account, label: qsTr("Account"), icon: "person", page: account },
+        { value: Models.Workbench.Shortcuts, label: qsTr("Shortcuts"), icon: "command", page: shortcuts }
     ]
 
     /// A computer that waits for approval opens Settings at the place that approves it.
     function showApproval(): void {
         if (visible && Models.Account.signedIn && !Models.Account.ready)
-            Models.DesktopState.settingsSection = Models.DesktopState.Account;
+            Models.Workbench.settingsSection = Models.Workbench.Account;
     }
 
     onVisibleChanged: showApproval()
@@ -59,8 +59,8 @@ Item {
                 Layout.fillWidth: true
                 Layout.topMargin: -6
                 sections: root.sections
-                current: Models.DesktopState.settingsSection
-                onPicked: value => Models.DesktopState.settingsSection = value
+                current: Models.Workbench.settingsSection
+                onPicked: value => Models.Workbench.settingsSection = value
             }
             PlainLabel {
                 color: KodosiTheme.danger
@@ -70,7 +70,7 @@ Item {
             }
             Loader {
                 Layout.fillWidth: true
-                sourceComponent: root.sections.find(section => section.value === Models.DesktopState.settingsSection).page
+                sourceComponent: root.sections.find(section => section.value === Models.Workbench.settingsSection).page
             }
             Item { Layout.preferredHeight: 30 }
         }

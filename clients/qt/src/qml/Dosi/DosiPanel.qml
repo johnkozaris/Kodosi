@@ -8,7 +8,7 @@ import Kodosi.Models 1.0 as Models
 FocusScope {
     Accessible.role: Accessible.Pane
     Accessible.name: "Dosi"
-    onActiveFocusChanged: Models.DesktopState.dosiTakesKeys = activeFocus
+    onActiveFocusChanged: Models.Workbench.dosiTakesKeys = activeFocus
     onVisibleChanged: {
         if (!visible)
             return

@@ -13,13 +13,13 @@ Dialog {
     property string action: ""
 
     onAboutToShow: if (action.length > 0) standardButton(Dialog.Ok).text = action
-    Component.onCompleted: Models.DesktopState.setModalVisible(root, visible && modal)
-    onVisibleChanged: Models.DesktopState.setModalVisible(root, visible && modal)
-    onModalChanged: Models.DesktopState.setModalVisible(root, visible && modal)
-    Component.onDestruction: Models.DesktopState.setModalVisible(root, false)
+    Component.onCompleted: Models.Windows.setModalVisible(root, visible && modal)
+    onVisibleChanged: Models.Windows.setModalVisible(root, visible && modal)
+    onModalChanged: Models.Windows.setModalVisible(root, visible && modal)
+    Component.onDestruction: Models.Windows.setModalVisible(root, false)
 
     readonly property Connections dismissal: Connections {
-        target: Models.DesktopState
+        target: Models.Windows
 
         function onDialogsDismissed() {
             if (root.visible && root.modal && (root.closePolicy & Popup.CloseOnEscape))

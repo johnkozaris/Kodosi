@@ -31,15 +31,15 @@ KMenu {
     KMenuItem {
         text: qsTr("Minimize")
         iconName: "minimize"
-        onTriggered: Models.DesktopState.minimize(root.sessionId)
+        onTriggered: Models.Stage.minimize(root.sessionId)
     }
     KMenuItem {
         text: root.zoomed ? qsTr("Show all") : qsTr("Zoom")
         iconName: root.zoomed ? "shrink" : "expand"
         visible: !root.projectEmbedded
         onTriggered: {
-            Models.DesktopState.selectSession(root.sessionId);
-            Models.DesktopState.toggleFocusForSelectedSession();
+            Models.Stage.select(root.sessionId);
+            Models.Stage.toggleFocus();
         }
     }
     KMenuItem {

@@ -1,5 +1,5 @@
 #include "presentation/SharingModel.hpp"
-#include "presentation/DesktopStateModel.hpp"
+#include "presentation/AppWindows.hpp"
 #include "runtime/CommandSink.hpp"
 
 #include <algorithm>
@@ -18,10 +18,10 @@ bool complete(const QJsonObject& question)
 }
 }
 
-SharingModel::SharingModel(CommandSink& commands, DesktopStateModel& desktop)
+SharingModel::SharingModel(CommandSink& commands, AppWindows& windows)
     : m_commands(commands)
 {
-    commands.hear("sharing.approval"_L1, this, [this, &desktop](const QJsonObject& event) {
+    commands.hear("sharing.approval"_L1, this, [this, &windows](const QJsonObject& event) {
         if (!complete(event)) {
             m_commands.unreadable(event["type"_L1].toString(), u"its question is incomplete"_s);
             return;
@@ -36,7 +36,7 @@ SharingModel::SharingModel(CommandSink& commands, DesktopStateModel& desktop)
             emit questionChanged();
         // The person did not ask for it here.
         if (!asker.isEmpty())
-            desktop.askForAttention();
+            windows.askForAttention();
     });
     commands.hear("sharing.approvalEnded"_L1, this, [this](const QJsonObject& event) { forget(event["approvalId"_L1].toString()); });
 }

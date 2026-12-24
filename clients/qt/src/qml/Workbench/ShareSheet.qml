@@ -231,7 +231,7 @@ KSheet {
                 visible: root.friends.length === 0
                 iconName: "share"
                 text: qsTr("Add a friend")
-                onClicked: { root.close(); Models.DesktopState.activeView = Models.DesktopState.People; }
+                onClicked: { root.close(); Models.Workbench.page = Models.Workbench.People; }
             }
             Choices {
                 id: friendChoices

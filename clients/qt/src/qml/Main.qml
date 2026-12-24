@@ -10,7 +10,7 @@ import Kodosi.Models 1.0 as Models
 ApplicationWindow {
     id: window
 
-    readonly property bool modalOpen: Models.DesktopState.modalOpen || Models.DesktopFiles.busy
+    readonly property bool modalOpen: Models.Windows.modalOpen || Models.DesktopFiles.busy
 
     color: KodosiTheme.ground
     flags: KodosiTheme.drawsTitleBar
@@ -107,9 +107,9 @@ ApplicationWindow {
                 Item {
                     id: views
 
-                    readonly property bool dosiCanvas: Models.DesktopState.dosiCanvasShown && Models.DesktopState.dosiOpen
-                        && Models.DesktopState.sidebarOpen && !!Models.Dosi.canvas.id
-                    readonly property int page: dosiCanvas ? -1 : Models.DesktopState.activeView
+                    readonly property bool dosiCanvas: Models.Workbench.dosiCanvasShown && Models.Workbench.dosiOpen
+                        && Models.Workbench.sidebarOpen && !!Models.Dosi.canvas.id
+                    readonly property int page: dosiCanvas ? -1 : Models.Workbench.page
 
                     anchors.fill: parent
                     anchors.margins: 1
@@ -117,7 +117,7 @@ ApplicationWindow {
                     Shown {
                         id: stagePage
                         anchors.fill: parent
-                        shown: views.page === Models.DesktopState.Sessions
+                        shown: views.page === Models.Workbench.Sessions
                         sourceComponent: SessionStage {
                             interactionEnabled: !window.modalOpen && stagePage.shown
                         }
@@ -125,17 +125,17 @@ ApplicationWindow {
                     Shown {
                         id: projectsPage
                         anchors.fill: parent
-                        shown: views.page === Models.DesktopState.Projects
+                        shown: views.page === Models.Workbench.Projects
                         sourceComponent: ProjectsView {}
                     }
                     Shown {
                         anchors.fill: parent
-                        shown: views.page === Models.DesktopState.People
+                        shown: views.page === Models.Workbench.People
                         sourceComponent: PeopleView {}
                     }
                     Shown {
                         anchors.fill: parent
-                        shown: views.page === Models.DesktopState.Settings
+                        shown: views.page === Models.Workbench.Settings
                         sourceComponent: SettingsView {}
                     }
                     Loader {
@@ -196,7 +196,7 @@ ApplicationWindow {
             sheets.stage?.takeKeys();
         }
 
-        target: Models.SessionActions
+        target: Models.SessionOpener
     }
     KeyboardRest {
         onRested: sheets.stage?.takeKeys()

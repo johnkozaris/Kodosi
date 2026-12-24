@@ -10,8 +10,8 @@ Item {
     id: root
 
     property bool interactionEnabled: true
-    readonly property int count: Models.DesktopState.stagedSessionIds.length
-    readonly property bool focusMode: Models.DesktopState.stageLayoutMode === Models.DesktopState.Focus
+    readonly property int count: Models.Stage.staged.length
+    readonly property bool focusMode: Models.Stage.mode === Models.Stage.Focus
     readonly property string countText: qsTr("%n sessions", "", count)
     /// The sessions are not here yet, and this computer is about to hear of them.
     readonly property bool pending: !Models.Sessions.listed && Models.Sessions.count === 0 && Models.Account.online
@@ -28,7 +28,7 @@ Item {
         Qt.callLater(giveFreeKeys);
     }
     function giveFreeKeys(): void {
-        if (!Models.DesktopState.dosiTakesKeys)
+        if (!Models.Workbench.dosiTakesKeys)
             keysGiven();
     }
     function focusLauncher(): bool {
@@ -43,11 +43,11 @@ Item {
     onInteractionEnabledChanged: offerKeys()
 
     Connections {
-        function onSelectedSessionIdChanged() {
+        function onSelectedChanged() {
             root.offerKeys();
         }
 
-        target: Models.DesktopState
+        target: Models.Stage
     }
     Binding {
         target: Models.SessionTiling
@@ -107,11 +107,11 @@ Item {
                         chatting: tile.chatting
                         always: root.focusMode || root.count === 1
                         zoomedSession: tile.zoomed
-                        canvasSession: root.visible && Models.DesktopState.canvasSessionId === tile.sessionId ? tile.session : null
-                        wide: Models.DesktopState.canvasWide
-                        chosenWidth: Models.DesktopState.canvasWidth
-                        onWideChosen: chosen => Models.DesktopState.canvasWide = chosen
-                        onWidthChosen: chosen => Models.DesktopState.canvasWidth = chosen
+                        canvasSession: root.visible && Models.Stage.canvas === tile.sessionId ? tile.session : null
+                        wide: Models.Stage.canvasWide
+                        chosenWidth: Models.Stage.canvasWidth
+                        onWideChosen: chosen => Models.Stage.canvasWide = chosen
+                        onWidthChosen: chosen => Models.Stage.canvasWidth = chosen
                         onAsked: tile.forceTerminalFocus()
 
                         SessionTile {

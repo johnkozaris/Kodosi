@@ -5,8 +5,8 @@
 #include <QVariantMap>
 
 namespace kodosi {
+class AppWindows;
 class CommandSink;
-class DesktopStateModel;
 
 /// The questions that Kodosi asks the owner before it gives anyone new access, in the order they came.
 class SharingModel final : public QObject {
@@ -14,7 +14,7 @@ class SharingModel final : public QObject {
     Q_PROPERTY(QVariantMap question READ question NOTIFY questionChanged FINAL)
 
 public:
-    SharingModel(CommandSink& commands, DesktopStateModel& desktop);
+    SharingModel(CommandSink& commands, AppWindows& windows);
 
     [[nodiscard]] QVariantMap question() const { return m_questions.value(0).toMap(); }
     Q_INVOKABLE void answer(const QString& approvalId, bool allow);

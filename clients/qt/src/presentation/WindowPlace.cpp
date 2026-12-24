@@ -1,4 +1,5 @@
 #include "presentation/WindowPlace.hpp"
+#include <QDebug>
 #include <QEvent>
 #include <QGuiApplication>
 #include <QScreen>
@@ -52,7 +53,7 @@ void WindowPlace::save()
         m_settings.setValue(m_group + u"/geometry"_s, m_geometry);
     m_settings.sync();
     if (m_settings.status() != QSettings::NoError)
-        emit notSaved();
+        qWarning() << "The place of a window was not saved:" << m_settings.status();
 }
 bool WindowPlace::eventFilter(QObject* object, QEvent* event)
 {

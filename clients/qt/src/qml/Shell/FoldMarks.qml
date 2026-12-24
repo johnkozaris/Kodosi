@@ -32,7 +32,7 @@ RowLayout {
                 required property int index
                 readonly property var session: Models.Sessions.of(root.sessions[index] ?? "").fields
                 readonly property bool connected: session.connectionState === "local" || session.connectionState === "connected"
-                readonly property bool awake: connected && Models.DesktopState.stagedSessionIds.indexOf(session.id || "") >= 0
+                readonly property bool awake: connected && Models.Stage.staged.indexOf(session.id || "") >= 0
                 readonly property color tint: Identity.accountTint(Models.Agents.kind(session.program || ""),
                     session.programAccount !== undefined ? session.programAccount : -1)
 

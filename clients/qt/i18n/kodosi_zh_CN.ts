@@ -5672,17 +5672,6 @@
     </message>
 </context>
 <context>
-    <name>kodosi::DesktopStateModel</name>
-    <message>
-        <source>Six sessions are open. Minimize one to open another.</source>
-        <translation>已打开六个会话。请先最小化一个，再打开新的。</translation>
-    </message>
-    <message>
-        <source>Kodosi could not save the window preferences.</source>
-        <translation>Kodosi 无法保存窗口偏好设置。</translation>
-    </message>
-</context>
-<context>
     <name>kodosi::DesktopTray</name>
     <message>
         <source>Open Kodosi</source>
@@ -5808,10 +5797,6 @@
 <context>
     <name>kodosi::SessionActionsModel</name>
     <message>
-        <source>This session is no longer available.</source>
-        <translation>此会话已不可用。</translation>
-    </message>
-    <message>
         <source>Use a name of 1 to 128 UTF-8 bytes.</source>
         <translation>请使用 1 到 128 个 UTF-8 字节的名称。</translation>
     </message>
@@ -5877,6 +5862,13 @@
     <message>
         <source>%1 is offline</source>
         <translation>%1 已离线</translation>
+    </message>
+</context>
+<context>
+    <name>kodosi::SessionOpener</name>
+    <message>
+        <source>This session is no longer available.</source>
+        <translation>此会话已不可用。</translation>
     </message>
 </context>
 <context>
@@ -6008,6 +6000,13 @@
     <message>
         <source>Full screen</source>
         <translation>全屏</translation>
+    </message>
+</context>
+<context>
+    <name>kodosi::StageModel</name>
+    <message>
+        <source>Six sessions are open. Minimize one to open another.</source>
+        <translation>已打开六个会话。请先最小化一个，再打开新的。</translation>
     </message>
 </context>
 <context>

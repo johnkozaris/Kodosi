@@ -118,8 +118,8 @@ EditorWebView {
         function newSession(): void {
             if (!root.up || !root.ready || root.notebook !== Models.Notes.notebook)
                 return;
-            Models.DesktopState.bringToFront();
-            if (!Models.DesktopState.modalOpen)
+            Models.Windows.bringToFront();
+            if (!Models.Windows.modalOpen)
                 Ask.launcher("");
         }
         function send(request: string, target: string, text: string, now: bool, ink: string): void {
@@ -134,7 +134,7 @@ EditorWebView {
                     Models.Dosi.send(words);
                 } else if (there) {
                     Models.Dosi.ask(words);
-                    Models.DesktopState.bringToFront();
+                    Models.Windows.bringToFront();
                 }
                 bridge.sendAnswered(request, there);
                 return;
@@ -153,14 +153,14 @@ EditorWebView {
                 bridge.sendAnswered(request, false);
                 return;
             }
-            const shown = session.projectId ? Models.SessionActions.activateInProject(session.id, session.projectId)
-                : Models.SessionActions.activate(session.id);
+            const shown = session.projectId ? Models.SessionOpener.activateInProject(session.id, session.projectId)
+                : Models.SessionOpener.activate(session.id);
             if (!shown || (ink.length && !chat.attachments.addInk(ink))) {
                 bridge.sendAnswered(request, false);
                 return;
             }
             chat.write(words);
-            Models.DesktopState.bringToFront();
+            Models.Windows.bringToFront();
             bridge.sendAnswered(request, true);
         }
         function pick(markdown: bool): void {

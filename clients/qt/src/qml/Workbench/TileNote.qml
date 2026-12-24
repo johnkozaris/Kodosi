@@ -13,11 +13,11 @@ Item {
     required property var session
     required property Look look
     readonly property bool outside: root.session.programOutside === true
-        && Models.DesktopState.notedOutside.indexOf(root.sessionId) < 0
+        && Models.Workbench.notedOutside.indexOf(root.sessionId) < 0
     readonly property string noteText: root.session.programNote || ""
     readonly property bool hasProgramNote: !outside
         && noteText.length > 0
-        && Models.DesktopState.dismissedNotes[root.sessionId] !== noteText
+        && Models.Workbench.dismissedNotes[root.sessionId] !== noteText
     readonly property bool shown: outside || hasProgramNote
 
     implicitHeight: Math.max(34, row.implicitHeight + 12)
@@ -53,8 +53,8 @@ Item {
             size: 22
             terminalLook: root.look
             onClicked: root.outside
-                ? Models.DesktopState.noteOutside(root.sessionId)
-                : Models.DesktopState.dismissNote(root.sessionId, root.noteText)
+                ? Models.Workbench.noteOutside(root.sessionId)
+                : Models.Workbench.dismissNote(root.sessionId, root.noteText)
         }
     }
 }

@@ -298,7 +298,7 @@ Item {
                         Keys.onDownPressed: event => event.accepted = names.move(1)
                         Keys.onEscapePressed: {
                             if (!names.dismiss())
-                                Models.DesktopState.dosiOpen = false
+                                Models.Workbench.dosiOpen = false
                         }
                     }
                 }

@@ -1,11 +1,8 @@
 #pragma once
 
 #include "presentation/LaunchDraft.hpp"
-#include "presentation/TypeAhead.hpp"
 #include "runtime/CommandSink.hpp"
 
-#include <QDeadlineTimer>
-#include <QHash>
 #include <QJsonObject>
 #include <QList>
 #include <QObject>
@@ -13,44 +10,29 @@
 #include <QVariantMap>
 
 #include <functional>
-#include <optional>
 #include <utility>
-
-class QJSValue;
-Q_MOC_INCLUDE("QJSValue")
 
 namespace kodosi {
 class AccountModel;
 class DesktopSettings;
-class DesktopStateModel;
 class DevicesModel;
-class ProjectsModel;
 class SessionCatalogModel;
+class SessionOpener;
+class StageModel;
 
-/// What a person does with sessions: open one, start one, and change one.
+/// What a person does with sessions: start one, and change one.
 class SessionActionsModel final : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged FINAL)
     Q_PROPERTY(kodosi::LaunchDraft* draft READ draft CONSTANT FINAL)
 
 public:
-    SessionActionsModel(CommandSink& commands, SessionCatalogModel& sessions, DesktopStateModel& desktop, DesktopSettings& settings,
-        AccountModel& account, DevicesModel& devices, ProjectsModel& projects);
+    SessionActionsModel(CommandSink& commands, SessionCatalogModel& sessions, StageModel& stage, DesktopSettings& settings,
+        AccountModel& account, DevicesModel& devices, SessionOpener& opener);
 
     [[nodiscard]] bool busy() const;
     [[nodiscard]] LaunchDraft* draft() { return &m_draft; }
     void setStartSize(std::function<QJsonObject()> startSize) { m_startSize = std::move(startSize); }
-
-    Q_INVOKABLE bool activate(const QString& sessionId);
-    /// Without a project, the open one shows it.
-    Q_INVOKABLE bool activateInProject(const QString& sessionId, const QString& projectId = {});
-    /// Opens the next session on the stage, or the one before.
-    Q_INVOKABLE void activateNext(int offset);
-    /// Opens the session of a notification, also when the list that names it is still on its way.
-    void openNotified(const QString& sessionId, const QString& activationToken);
-    /// Connects a session of another computer. It needs no tile, as Dosi's canvas has none.
-    bool openRemote(const QString& sessionId);
-    void release(const QString& sessionId);
     void reset();
 
     Q_INVOKABLE bool create(const QString& directory, const QString& command, const QString& computer = {}, const QString& name = {});
@@ -63,7 +45,6 @@ public:
     Q_INVOKABLE bool createOnBranch(const QString& directory, const QString& branch);
     Q_INVOKABLE void suggestBranch();
     Q_INVOKABLE bool resume(const QString& provider, const QString& nativeConversationId, const QString& workingDirectory);
-    Q_INVOKABLE void giveTypedKeys(const QString& sessionId, QObject* target, const QJSValue& accepts);
 
     Q_INVOKABLE bool close(const QString& sessionId);
     Q_INVOKABLE bool hide(const QString& sessionId) { return act(QLatin1StringView("session.hide"), sessionId); }
@@ -86,27 +67,16 @@ signals:
     void asked();
     void launched(const QString& id);
     void branchSuggested(QString branch);
-    /// The person picked the session, so it takes the keyboard.
-    void activated(const QString& sessionId);
 
 private:
     CommandSink& m_commands;
     SessionCatalogModel& m_sessions;
-    DesktopStateModel& m_desktop;
+    StageModel& m_stage;
     DesktopSettings& m_settings;
     AccountModel& m_account;
     DevicesModel& m_devices;
-    ProjectsModel& m_projects;
-    struct NotifiedSession {
-        QString sessionId;
-        QDeadlineTimer until;
-        bool listShown = false;
-    };
-    std::optional<NotifiedSession> m_notified;
-    /// The sessions that the window shows as soon as the list names them, and the project of each.
-    QHash<QString, QString> m_awaited;
+    SessionOpener& m_opener;
     LaunchDraft m_draft;
-    TypeAhead m_typeAhead;
     bool m_startsQuick = false;
     std::function<QJsonObject()> m_startSize;
 
@@ -120,14 +90,5 @@ private:
     bool openQuick(const QString& like);
     /// Starts a session. An empty field says nothing.
     QString start(QJsonObject fields, CommandSink::Answered answered = {});
-    void showWhenListed(const QString& sessionId, const QString& projectId = {});
-    void showAwaited();
-
-    [[nodiscard]] bool opening(const QString& sessionId) const;
-    bool show(const QString& sessionId, bool inProject);
-    /// Gives the session the keyboard, and what the person types until it has it.
-    void giveKeyboard(const QString& sessionId);
-    void dropRemote(const QString& sessionId);
-    void showNotified();
 };
 }

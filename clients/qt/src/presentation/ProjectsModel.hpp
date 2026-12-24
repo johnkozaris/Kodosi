@@ -15,8 +15,9 @@
 
 namespace kodosi {
 class AccountModel;
-class DesktopStateModel;
+class AppWindows;
 class SessionCatalogModel;
+class WorkbenchModel;
 
 /// The projects of the account, and the one that the window shows with its conversation, tasks and repositories.
 class ProjectsModel final : public QObject {
@@ -40,7 +41,8 @@ class ProjectsModel final : public QObject {
     Q_PROPERTY(QVariantMap repositoryChoices READ repositoryChoices NOTIFY repositoryChoicesChanged FINAL)
 
 public:
-    ProjectsModel(CommandSink& commands, SessionCatalogModel& sessions, DesktopStateModel& desktop, AccountModel& account);
+    ProjectsModel(CommandSink& commands, SessionCatalogModel& sessions, WorkbenchModel& workbench, AppWindows& windows,
+        AccountModel& account);
 
     [[nodiscard]] static bool validName(const QString& name);
     [[nodiscard]] bool busy() const;
@@ -108,7 +110,8 @@ private:
 
     CommandSink& m_commands;
     SessionCatalogModel& m_sessions;
-    DesktopStateModel& m_desktop;
+    WorkbenchModel& m_workbench;
+    AppWindows& m_windows;
     AccountModel& m_account;
     QVariantList m_projects;
     QVariantList m_invitations;

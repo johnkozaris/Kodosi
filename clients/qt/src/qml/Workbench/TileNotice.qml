@@ -47,7 +47,7 @@ ColumnLayout {
 
         onClicked: {
             if (root.absence === "noAccess")
-                Models.DesktopState.showSettings(Models.DesktopState.Account)
+                Models.Workbench.showSettings(Models.Workbench.Account)
             else if (root.asleep)
                 Models.Devices.wake(root.session.hostDeviceId)
             else if (root.absence === "unreachable")

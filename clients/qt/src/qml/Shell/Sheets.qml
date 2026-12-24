@@ -134,7 +134,7 @@ Item {
     Later {
         id: quitQuestion
         sourceComponent: QuitDialog {
-            onAboutToShow: Models.DesktopState.bringToFront()
+            onAboutToShow: Models.Windows.bringToFront()
         }
     }
     Later {

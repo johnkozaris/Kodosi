@@ -7,7 +7,7 @@ import Kodosi.Models 1.0 as Models
 Item {
     id: root
 
-    readonly property string place: !Models.DesktopState.sidebarOpen ? "rail" : Models.DesktopState.dosiOpen ? "slot" : "row"
+    readonly property string place: !Models.Workbench.sidebarOpen ? "rail" : Models.Workbench.dosiOpen ? "slot" : "row"
     property string previous: place
     property var planes: ({})
 

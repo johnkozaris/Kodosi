@@ -14,9 +14,9 @@ ColumnLayout {
 
     /// Someone came here to approve a device: the keyboard goes to the code field, once.
     function takeCodeFocus(): void {
-        if (!Models.DesktopState.focusesDeviceCode)
+        if (!Models.Workbench.focusesDeviceCode)
             return;
-        Models.DesktopState.focusesDeviceCode = false;
+        Models.Workbench.focusesDeviceCode = false;
         code.forceActiveFocus();
     }
 
@@ -31,7 +31,7 @@ ColumnLayout {
             root.takeCodeFocus();
         }
 
-        target: Models.DesktopState
+        target: Models.Workbench
     }
     ColumnLayout {
         Layout.fillWidth: true

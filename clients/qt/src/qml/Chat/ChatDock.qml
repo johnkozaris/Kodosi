@@ -68,7 +68,7 @@ Item {
             return
         const chat = root.chat
         const draft = chat.attachments.version
-        Models.SessionActions.giveTypedKeys(root.sessionId, field, () =>
+        Models.SessionOpener.giveTypedKeys(root.sessionId, field, () =>
             field.Window.active && field.enabled && field.visible && chat === root.chat
             && chat.sessionId === root.sessionId && chat.canWrite && !chat.asking && chat.attachments.version === draft)
     }

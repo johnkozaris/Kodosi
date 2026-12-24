@@ -61,7 +61,7 @@ ColumnLayout {
 
     /// Gives the prompt the keyboard while this launcher is what the person is at: shown, and not under a sheet.
     function focusPrompt(): void {
-        if (visible && (inSheet || !Models.DesktopState.modalOpen))
+        if (visible && (inSheet || !Models.Windows.modalOpen))
             promptInput.forceActiveFocus()
     }
     /// The prompt gets the keys back, unless another menu opened instead.

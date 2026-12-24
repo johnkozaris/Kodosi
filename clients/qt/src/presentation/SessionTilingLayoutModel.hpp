@@ -1,6 +1,6 @@
 #pragma once
 
-#include "presentation/DesktopStateModel.hpp"
+#include "presentation/StageModel.hpp"
 #include "presentation/KeyedListModel.hpp"
 
 #include <QHash>
@@ -19,7 +19,7 @@ class SessionTilingLayoutModel final : public KeyedListModel {
 public:
     SessionTilingLayoutModel();
 
-    void setStage(const QStringList& sessionIds, const QString& selected, DesktopStateModel::StageLayoutMode mode);
+    void setStage(const QStringList& sessionIds, const QString& selected, StageModel::Mode mode);
     /// The size that the terminal of one more session gets.
     [[nodiscard]] QSizeF nextTerminalSize() const;
 
@@ -48,7 +48,7 @@ private:
     qreal m_contentHeight = 0;
     QStringList m_sessions;
     QString m_selected;
-    DesktopStateModel::StageLayoutMode m_mode = DesktopStateModel::Focus;
+    StageModel::Mode m_mode = StageModel::Focus;
     Grid m_grid;
     /// How the space is shared out. The parts add up to 1.
     QList<qreal> m_rows;

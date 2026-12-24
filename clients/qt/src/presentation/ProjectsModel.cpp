@@ -1,6 +1,7 @@
 #include "presentation/ProjectsModel.hpp"
 #include "presentation/AccountModel.hpp"
-#include "presentation/DesktopStateModel.hpp"
+#include "presentation/AppWindows.hpp"
+#include "presentation/WorkbenchModel.hpp"
 #include "presentation/SessionCatalogModel.hpp"
 
 #include <QClipboard>
@@ -26,10 +27,11 @@ QString ProjectsModel::kindOf(const QJsonObject& fields)
 }
 
 ProjectsModel::ProjectsModel(
-    CommandSink& commands, SessionCatalogModel& sessions, DesktopStateModel& desktop, AccountModel& account)
+    CommandSink& commands, SessionCatalogModel& sessions, WorkbenchModel& workbench, AppWindows& windows, AccountModel& account)
     : m_commands(commands)
     , m_sessions(sessions)
-    , m_desktop(desktop)
+    , m_workbench(workbench)
+    , m_windows(windows)
     , m_account(account)
 {
     commands.hear("projects.snapshot"_L1, this, [this](const QJsonObject& event) { applyCatalog(event); });
@@ -38,13 +40,13 @@ ProjectsModel::ProjectsModel(
         [this](const QJsonObject& event) { applyContent(event["content"_L1].toObject().toVariantMap(), false); });
     commands.hear("project.show"_L1, this, [this](const QJsonObject& event) {
         if (const auto id = event["projectId"_L1].toString(); !id.isEmpty()) {
-            m_desktop.answerShowRequest();
+            m_windows.answerShowRequest();
             show(id);
         }
     });
     connect(&sessions, &SessionCatalogModel::forgotten, this, &ProjectsModel::refreshSessions);
     connect(&sessions, &SessionCatalogModel::received, this, &ProjectsModel::refreshSessions);
-    connect(&desktop, &DesktopStateModel::activeViewChanged, this, &ProjectsModel::followReading, Qt::QueuedConnection);
+    connect(&workbench, &WorkbenchModel::pageChanged, this, &ProjectsModel::followReading, Qt::QueuedConnection);
 }
 
 bool ProjectsModel::validName(const QString& name)
@@ -133,7 +135,7 @@ void ProjectsModel::clearSelection()
 
 void ProjectsModel::show(const QString& id)
 {
-    m_desktop.setActiveView(DesktopStateModel::Projects);
+    m_workbench.setPage(WorkbenchModel::Projects);
     open(id);
 }
 
@@ -162,8 +164,8 @@ void ProjectsModel::open(const QString& id)
     });
     emit busyChanged();
     if (id.isEmpty()) {
-        if (m_desktop.activeView() == DesktopStateModel::Projects)
-            m_desktop.setActiveView(DesktopStateModel::Sessions);
+        if (m_workbench.page() == WorkbenchModel::Projects)
+            m_workbench.setPage(WorkbenchModel::Sessions);
         return;
     }
     message()->open({ { u"in"_s, u"project"_s }, { u"projectId"_s, id } });
@@ -329,7 +331,7 @@ void ProjectsModel::reset()
     clearSelection();
     refreshMessages();
     if (onScreen())
-        m_desktop.setActiveView(DesktopStateModel::Sessions);
+        m_workbench.setPage(WorkbenchModel::Sessions);
     emit contentChanged();
     emit presentationChanged();
     emit catalogChanged();

@@ -11,11 +11,11 @@ KMenu {
 
     signal renameChosen(string sessionId)
 
-    KMenuItem { text: qsTr("Open"); iconName: "terminal"; onTriggered: Models.SessionActions.activate(root.sessionId) }
+    KMenuItem { text: qsTr("Open"); iconName: "terminal"; onTriggered: Models.SessionOpener.activate(root.sessionId) }
     KMenuItem {
-        text: Models.DesktopState.pinnedSessionIds.indexOf(root.sessionId) >= 0 ? qsTr("Unpin") : qsTr("Pin")
+        text: Models.Stage.pins.indexOf(root.sessionId) >= 0 ? qsTr("Unpin") : qsTr("Pin")
         iconName: "pin"
-        onTriggered: Models.DesktopState.togglePin(root.sessionId)
+        onTriggered: Models.Stage.togglePin(root.sessionId)
     }
     MarkUnreadItem {
         unread: Models.Sessions.unseen.indexOf(root.sessionId) >= 0
@@ -25,6 +25,6 @@ KMenu {
     KMenuItem { text: qsTr("Share…"); iconName: "share"; enabled: root.session.isOwner === true; onTriggered: Ask.share(root.sessionId) }
     KMenuItem { text: qsTr("Details"); iconName: "info"; onTriggered: Ask.details(root.sessionId) }
     KMenuSeparator {}
-    KMenuItem { text: qsTr("Minimize"); iconName: "minimize"; enabled: Models.DesktopState.stagedSessionIds.indexOf(root.sessionId) >= 0; onTriggered: Models.DesktopState.minimize(root.sessionId) }
+    KMenuItem { text: qsTr("Minimize"); iconName: "minimize"; enabled: Models.Stage.staged.indexOf(root.sessionId) >= 0; onTriggered: Models.Stage.minimize(root.sessionId) }
     KMenuItem { text: qsTr("Close…"); iconName: "close"; destructive: true; enabled: root.session.canClose === true; onTriggered: Ask.close([root.sessionId]) }
 }

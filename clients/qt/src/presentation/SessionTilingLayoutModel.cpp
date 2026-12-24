@@ -107,7 +107,7 @@ SessionTilingLayoutModel::SessionTilingLayoutModel()
     connect(this, &SessionTilingLayoutModel::viewportChanged, this, [this] { rebuild(false); });
 }
 
-void SessionTilingLayoutModel::setStage(const QStringList& sessionIds, const QString& selected, DesktopStateModel::StageLayoutMode mode)
+void SessionTilingLayoutModel::setStage(const QStringList& sessionIds, const QString& selected, StageModel::Mode mode)
 {
     const bool others = std::exchange(m_sessions, sessionIds) != sessionIds;
     m_selected = selected;
@@ -119,7 +119,7 @@ void SessionTilingLayoutModel::setStage(const QStringList& sessionIds, const QSt
 QSizeF SessionTilingLayoutModel::nextTerminalSize() const
 {
     // A new grid starts with even parts, including any shorter last row.
-    if (m_mode == DesktopStateModel::Focus)
+    if (m_mode == StageModel::Focus)
         return { m_grid.width - tileSides, m_grid.height - tileHeaderAndEdges };
     const auto next = gridFor(m_grid.count + 1);
     const auto row = next.rows - 1;
@@ -131,7 +131,7 @@ QString SessionTilingLayoutModel::neighbor(const QString& sessionId, const QStri
     const auto from = m_tiles.value(sessionId);
     QString nearest;
     auto best = std::pair(std::numeric_limits<qreal>::max(), std::numeric_limits<qreal>::max());
-    if (m_mode == DesktopStateModel::Focus || from.isNull())
+    if (m_mode == StageModel::Focus || from.isNull())
         return {};
     for (const auto& [id, tile] : m_tiles.asKeyValueRange()) {
         const bool level = direction == "left"_L1 || direction == "right"_L1;
@@ -178,7 +178,7 @@ qreal SessionTilingLayoutModel::moveDivider(int row, int column, qreal pixels)
 
 void SessionTilingLayoutModel::rebuild(bool even)
 {
-    const bool focus = m_mode == DesktopStateModel::Focus;
+    const bool focus = m_mode == StageModel::Focus;
     const auto columns = m_grid.columns;
     m_grid = gridFor(int(m_sessions.size()));
     even = even || columns != m_grid.columns;
