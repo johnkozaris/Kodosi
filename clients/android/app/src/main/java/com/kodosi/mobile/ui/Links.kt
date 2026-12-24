@@ -18,7 +18,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.core.net.toUri
 import com.kodosi.mobile.R
 import com.kodosi.mobile.runtime.NativeRuntime
-import com.kodosi.mobile.ui.KodosiTextButton
 import org.json.JSONObject
 
 sealed interface LinkReview {

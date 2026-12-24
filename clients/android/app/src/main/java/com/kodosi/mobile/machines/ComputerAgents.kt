@@ -14,10 +14,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
-import com.kodosi.mobile.sessions.AgentInfo
-import com.kodosi.mobile.sessions.AgentTask
-import com.kodosi.mobile.sessions.Launcher
-import com.kodosi.mobile.sessions.LauncherState
+import com.kodosi.mobile.launcher.AgentInfo
+import com.kodosi.mobile.launcher.AgentTask
+import com.kodosi.mobile.launcher.Launcher
+import com.kodosi.mobile.launcher.LauncherState
 import com.kodosi.mobile.sessions.SessionSign
 import com.kodosi.mobile.sessions.agentLabel
 import com.kodosi.mobile.ui.AgentMark

@@ -4,11 +4,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
+import com.kodosi.mobile.launcher.Launcher
+import com.kodosi.mobile.launcher.LauncherState
+import com.kodosi.mobile.launcher.openingDetail
 import com.kodosi.mobile.sessions.AgentKind
-import com.kodosi.mobile.sessions.Launcher
-import com.kodosi.mobile.sessions.LauncherState
 import com.kodosi.mobile.sessions.agentLabel
-import com.kodosi.mobile.sessions.openingDetail
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.IconTile
 import com.kodosi.mobile.ui.ListGroup

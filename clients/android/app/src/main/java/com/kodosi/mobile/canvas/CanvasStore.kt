@@ -1,5 +1,7 @@
 package com.kodosi.mobile.canvas
 
+import com.kodosi.mobile.canvas.screen.DesktopControl
+import com.kodosi.mobile.canvas.screen.hasDesktopRun
 import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.NativeRuntime
 import com.kodosi.mobile.runtime.RuntimeFailure

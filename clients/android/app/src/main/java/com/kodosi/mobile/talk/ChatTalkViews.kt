@@ -1,0 +1,197 @@
+package com.kodosi.mobile.talk
+
+import androidx.annotation.StringRes
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.unit.dp
+import com.kodosi.mobile.R
+import com.kodosi.mobile.chat.MineShape
+import com.kodosi.mobile.ui.ActionIcon
+import com.kodosi.mobile.ui.AppSymbol
+import com.kodosi.mobile.ui.Elevation
+import com.kodosi.mobile.ui.KodosiTextButton
+import com.kodosi.mobile.ui.KodosiTheme
+import com.kodosi.mobile.ui.KodosiType
+import com.kodosi.mobile.ui.OneLine
+import com.kodosi.mobile.ui.Unfolding
+import com.kodosi.mobile.ui.raised
+import com.kodosi.mobile.ui.snappy
+
+@Composable
+internal fun TalkBar(talk: ChatTalk) {
+    val colors = KodosiTheme.colors
+    Row(
+        Modifier.fillMaxWidth().padding(10.dp)
+            .raised(colors, RoundedCornerShape(20.dp), fill = colors.lifted, elevation = Elevation.LIFTED)
+            .padding(5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            Modifier.weight(1f).padding(start = 12.dp)
+                .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            VoiceLevel(talk.listening, { talk.level })
+            OneLine(
+                stringResource(if (talk.listening) R.string.talk_listening else R.string.talk_getting_ready),
+                KodosiType.body,
+                colors.inkMuted,
+                Modifier.padding(start = 8.dp)
+            )
+        }
+        if (talk.usingSoniox) {
+            Text("Soniox", Modifier.padding(horizontal = 6.dp), style = KodosiType.footnote, color = colors.inkMuted)
+        }
+        ActionIcon(AppSymbol.CLOSE, R.string.cancel, talk::cancel, face = 30.dp)
+        ActionIcon(AppSymbol.CHECK, R.string.sign_done, talk::done, face = 30.dp)
+    }
+}
+
+private val VoiceBars = floatArrayOf(0.55f, 0.85f, 1f, 0.75f, 0.5f)
+
+@Composable
+internal fun VoiceLevel(live: Boolean, level: () -> Float, modifier: Modifier = Modifier) {
+    val colors = KodosiTheme.colors
+    val level by animateFloatAsState(
+        when {
+            !live -> 0f
+            KodosiTheme.colors.paper -> 0.5f
+            else -> level()
+        },
+        snappy(),
+        label = "voice level"
+    )
+    Canvas(modifier.size(width = 22.dp, height = 18.dp)) {
+        val bar = 2.5.dp.toPx()
+        val gap = (size.width - VoiceBars.size * bar) / (VoiceBars.size - 1)
+        VoiceBars.forEachIndexed { index, reach ->
+            val height = 3.dp.toPx() + 13.dp.toPx() * level * reach
+            drawRoundRect(
+                if (live) colors.ink else colors.inkFaint,
+                topLeft = Offset(index * (bar + gap), (size.height - height) / 2),
+                size = Size(bar, height),
+                cornerRadius = CornerRadius(bar / 2)
+            )
+        }
+    }
+}
+
+@Composable
+internal fun TalkBubble(talk: ChatTalk, typed: String, type: () -> Unit) {
+    val before = typed.trim()
+    val shown = (before to talk.words).takeIf { talk.on && (before.isNotEmpty() || !talk.words.isEmpty) }
+    Unfolding(shown) { (before, words) -> HeardBubble(before, words, type) }
+}
+
+@Composable
+private fun HeardBubble(typed: String, words: HeardWords, type: () -> Unit) {
+    val colors = KodosiTheme.colors
+    val label = stringResource(R.string.talk_unsent)
+    val message = joinedWords(typed, words.message)
+    val settled = message.length - (words.message.length - words.settled.length)
+    val text = buildAnnotatedString {
+        append(message)
+        addStyle(SpanStyle(color = colors.ink), 0, settled)
+        addStyle(SpanStyle(color = colors.inkFaint), settled, message.length)
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(start = 48.dp, end = 10.dp, top = 2.dp, bottom = 2.dp),
+        horizontalArrangement = Arrangement.End
+    ) {
+        Text(
+            text,
+            style = KodosiType.body,
+            color = colors.ink,
+            modifier = Modifier
+                .raised(colors, MineShape, fill = colors.lifted)
+                .clip(MineShape)
+                .clickable(
+                    onClickLabel = stringResource(R.string.talk_type_instead),
+                    role = Role.Button,
+                    onClick = type
+                )
+                .semantics {
+                    contentDescription = label
+                    stateDescription = message
+                }
+                .heightIn(max = 168.dp)
+                .verticalScroll(rememberScrollState(), reverseScrolling = true)
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+        )
+    }
+}
+
+@Composable
+internal fun TalkNoteLine(note: TalkNote?, startTalk: TalkStart, dismiss: () -> Unit) {
+    LaunchedEffect(note, startTalk.microphone.granted) {
+        if (note == TalkNote.MICROPHONE && startTalk.microphone.granted) dismiss()
+    }
+    Unfolding(note) { NoteLine(it, startTalk, dismiss) }
+}
+
+@Composable
+private fun NoteLine(note: TalkNote, startTalk: TalkStart, dismiss: () -> Unit) {
+    val explain = note == TalkNote.MICROPHONE && startTalk.microphone.shouldExplain
+    val words = when (note) {
+        TalkNote.MICROPHONE -> if (explain) R.string.talk_microphone_rationale else R.string.talk_allow_microphone
+        TalkNote.UNAVAILABLE -> R.string.talk_unavailable
+        TalkNote.FAILED -> R.string.talk_failed
+    }
+    if (note != TalkNote.MICROPHONE) return PermissionNote(words, null, dismiss) {}
+    PermissionNote(words, asks = explain, dismiss) {
+        dismiss()
+        if (explain) startTalk() else startTalk.microphone.openSettings()
+    }
+}
+
+/** Says what the system does not allow. [asks] tells whether it can still ask, or only its settings help. */
+@Composable
+internal fun PermissionNote(@StringRes words: Int, asks: Boolean?, dismiss: () -> Unit, allow: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            stringResource(words),
+            Modifier.weight(1f),
+            style = KodosiType.footnote,
+            color = KodosiTheme.colors.inkMuted
+        )
+        if (asks != null) {
+            val label = if (asks) R.string.permission_allow else R.string.open_settings
+            KodosiTextButton(stringResource(label), onClick = allow)
+        }
+        ActionIcon(AppSymbol.CLOSE, R.string.close, dismiss, face = 24.dp)
+    }
+}

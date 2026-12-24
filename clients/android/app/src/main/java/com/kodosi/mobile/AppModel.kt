@@ -9,14 +9,12 @@ import com.kodosi.mobile.account.AccountStore
 import com.kodosi.mobile.account.AppLock
 import com.kodosi.mobile.account.SignIn
 import com.kodosi.mobile.canvas.CanvasStore
-import com.kodosi.mobile.canvas.DocumentLinks
-import com.kodosi.mobile.canvas.DocumentPages
-import com.kodosi.mobile.canvas.StreamingWifi
-import com.kodosi.mobile.canvas.VideoPipes
+import com.kodosi.mobile.canvas.files.DocumentLinks
+import com.kodosi.mobile.canvas.files.DocumentPages
+import com.kodosi.mobile.canvas.video.StreamingWifi
+import com.kodosi.mobile.canvas.video.VideoPipes
 import com.kodosi.mobile.chat.ChatStore
 import com.kodosi.mobile.chat.DraftPlace
-import com.kodosi.mobile.chat.MessageReader
-import com.kodosi.mobile.chat.SpeechAccount
 import com.kodosi.mobile.chat.UnsentWords
 import com.kodosi.mobile.dosi.DosiStore
 import com.kodosi.mobile.dosi.DosiTalk
@@ -25,6 +23,7 @@ import com.kodosi.mobile.dosi.DosiTalkStartActivity
 import com.kodosi.mobile.dosi.computer
 import com.kodosi.mobile.dosi.mayContinueTalk
 import com.kodosi.mobile.dosi.talkComputer
+import com.kodosi.mobile.launcher.Launcher
 import com.kodosi.mobile.notes.NotesPages
 import com.kodosi.mobile.notifications.FirebaseConfiguration
 import com.kodosi.mobile.notifications.MessagingService
@@ -43,7 +42,6 @@ import com.kodosi.mobile.runtime.ScreenReport
 import com.kodosi.mobile.runtime.Words
 import com.kodosi.mobile.runtime.failureOf
 import com.kodosi.mobile.runtime.string
-import com.kodosi.mobile.sessions.Launcher
 import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.sessions.SessionNotifications
 import com.kodosi.mobile.sessions.SessionStore
@@ -51,6 +49,8 @@ import com.kodosi.mobile.sessions.SessionVisits
 import com.kodosi.mobile.share.IncomingShares
 import com.kodosi.mobile.share.ShareShortcuts
 import com.kodosi.mobile.sharing.SharingApprovals
+import com.kodosi.mobile.talk.MessageReader
+import com.kodosi.mobile.talk.SpeechAccount
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job

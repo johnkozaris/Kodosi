@@ -12,9 +12,9 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.kodosi.mobile.R
-import com.kodosi.mobile.sessions.AgentModel
-import com.kodosi.mobile.sessions.AgentPermissions
-import com.kodosi.mobile.sessions.label
+import com.kodosi.mobile.launcher.AgentModel
+import com.kodosi.mobile.launcher.AgentPermissions
+import com.kodosi.mobile.launcher.label
 import com.kodosi.mobile.ui.AppSymbol
 import java.time.Instant
 import java.time.LocalDate

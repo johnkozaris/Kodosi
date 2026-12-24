@@ -40,6 +40,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
 import com.kodosi.mobile.SentFiles
+import com.kodosi.mobile.canvas.browser.BrowserScreen
+import com.kodosi.mobile.canvas.files.DocumentView
+import com.kodosi.mobile.canvas.files.NativeFile
+import com.kodosi.mobile.canvas.files.PreviewPage
+import com.kodosi.mobile.canvas.screen.ScreenView
 import com.kodosi.mobile.runtime.NativeRuntime
 import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.runtime.fields

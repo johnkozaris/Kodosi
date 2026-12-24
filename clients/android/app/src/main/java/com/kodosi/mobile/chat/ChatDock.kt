@@ -58,10 +58,16 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.kodosi.mobile.R
+import com.kodosi.mobile.launcher.AgentModels
 import com.kodosi.mobile.sessions.AgentKind
-import com.kodosi.mobile.sessions.AgentModels
 import com.kodosi.mobile.sessions.SessionSign
 import com.kodosi.mobile.sessions.agentLabel
+import com.kodosi.mobile.talk.ChatTalk
+import com.kodosi.mobile.talk.TalkBar
+import com.kodosi.mobile.talk.TalkBubble
+import com.kodosi.mobile.talk.TalkNote
+import com.kodosi.mobile.talk.TalkNoteLine
+import com.kodosi.mobile.talk.rememberTalkStart
 import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol

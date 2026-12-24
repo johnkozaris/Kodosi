@@ -37,6 +37,8 @@ import com.kodosi.mobile.dosi.DosiTarget
 import com.kodosi.mobile.dosi.canvas
 import com.kodosi.mobile.dosi.matchProject
 import com.kodosi.mobile.dosi.matchSession
+import com.kodosi.mobile.launcher.NewSessionRequest
+import com.kodosi.mobile.launcher.NewSessionSheet
 import com.kodosi.mobile.machines.ComputerScreen
 import com.kodosi.mobile.machines.MachinesScreen
 import com.kodosi.mobile.notes.NotesScreen
@@ -47,8 +49,6 @@ import com.kodosi.mobile.people.rememberViewers
 import com.kodosi.mobile.projects.Project
 import com.kodosi.mobile.projects.ProjectScreen
 import com.kodosi.mobile.projects.ProjectsScreen
-import com.kodosi.mobile.sessions.NewSessionRequest
-import com.kodosi.mobile.sessions.NewSessionSheet
 import com.kodosi.mobile.sessions.SessionScreen
 import com.kodosi.mobile.sessions.SessionsScreen
 import com.kodosi.mobile.settings.LicensesScreen

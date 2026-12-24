@@ -35,7 +35,7 @@ import com.kodosi.mobile.R
 import com.kodosi.mobile.RestPlaces
 import com.kodosi.mobile.account.AppLock
 import com.kodosi.mobile.notifications.FirebaseConfiguration
-import com.kodosi.mobile.sessions.TerminalPreview
+import com.kodosi.mobile.terminal.TerminalPreview
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.ButtonKind

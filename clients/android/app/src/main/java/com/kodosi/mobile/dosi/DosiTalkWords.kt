@@ -8,10 +8,10 @@ import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import android.util.Log
-import com.kodosi.mobile.chat.SpeechHearing
-import com.kodosi.mobile.chat.TalkNote
-import com.kodosi.mobile.chat.spokenLanguages
 import com.kodosi.mobile.runtime.Ffi
+import com.kodosi.mobile.talk.SpeechHearing
+import com.kodosi.mobile.talk.TalkNote
+import com.kodosi.mobile.talk.spokenLanguages
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder

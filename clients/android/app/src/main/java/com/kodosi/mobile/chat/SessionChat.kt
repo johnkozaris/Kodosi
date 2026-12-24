@@ -6,12 +6,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
-import com.kodosi.mobile.canvas.DocumentLink
+import com.kodosi.mobile.canvas.files.DocumentLink
 import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.NotSent
 import com.kodosi.mobile.runtime.RuntimeEventFaults
 import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.runtime.RuntimeJson
+import com.kodosi.mobile.talk.joinedWords
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException

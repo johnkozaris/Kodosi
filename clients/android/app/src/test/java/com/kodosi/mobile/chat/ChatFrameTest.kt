@@ -11,6 +11,7 @@ import com.kodosi.mobile.runtime.flag
 import com.kodosi.mobile.runtime.refusal
 import com.kodosi.mobile.runtime.string
 import com.kodosi.mobile.runtime.testChatStore
+import com.kodosi.mobile.talk.HeardWords
 import java.util.Base64
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch

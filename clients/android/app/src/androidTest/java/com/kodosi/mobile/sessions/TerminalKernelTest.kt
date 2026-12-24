@@ -2,6 +2,7 @@ package com.kodosi.mobile.sessions
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.kodosi.mobile.terminal.TerminalKernel
 import java.nio.ByteBuffer
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals

@@ -3,7 +3,7 @@ package com.kodosi.mobile.chat
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.kodosi.mobile.canvas.DocumentLinks
+import com.kodosi.mobile.canvas.files.DocumentLinks
 import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.runtime.Words

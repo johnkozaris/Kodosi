@@ -14,7 +14,7 @@
 
 // A function of TerminalKernel.
 #define NATIVE(result, name, ...) \
-    JNIEXPORT result JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_native##name( \
+    JNIEXPORT result JNICALL Java_com_kodosi_mobile_terminal_TerminalKernel_native##name( \
         __attribute__((unused)) JNIEnv *env, __attribute__((unused)) jclass type, ##__VA_ARGS__)
 
 enum {

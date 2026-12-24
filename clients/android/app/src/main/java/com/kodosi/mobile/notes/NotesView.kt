@@ -56,6 +56,8 @@ import com.kodosi.mobile.chat.DraftPicture
 import com.kodosi.mobile.chat.DraftThumbnailSide
 import com.kodosi.mobile.dosi.DosiState
 import com.kodosi.mobile.dosi.computer
+import com.kodosi.mobile.launcher.NewSessionRequest
+import com.kodosi.mobile.launcher.NewSessionSheet
 import com.kodosi.mobile.reachOnyx
 import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.RuntimeEvent
@@ -64,8 +66,6 @@ import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.runtime.flag
 import com.kodosi.mobile.runtime.number
 import com.kodosi.mobile.runtime.string
-import com.kodosi.mobile.sessions.NewSessionRequest
-import com.kodosi.mobile.sessions.NewSessionSheet
 import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.sessions.SessionFace
 import com.kodosi.mobile.sessions.labelResource

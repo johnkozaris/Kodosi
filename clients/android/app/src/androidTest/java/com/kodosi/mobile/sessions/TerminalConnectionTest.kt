@@ -11,6 +11,8 @@ import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.runtime.TerminalLink
 import com.kodosi.mobile.runtime.TerminalRuntime
 import com.kodosi.mobile.runtime.Words
+import com.kodosi.mobile.terminal.TerminalConnection
+import com.kodosi.mobile.terminal.TerminalView
 import java.nio.ByteBuffer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

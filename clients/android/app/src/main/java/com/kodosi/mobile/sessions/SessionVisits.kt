@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.TerminalRuntime
 import com.kodosi.mobile.runtime.Words
+import com.kodosi.mobile.terminal.TerminalConnection
 import kotlinx.coroutines.CoroutineScope
 
 /** The terminals that a person has opened. The last ones they left stay ready, so coming back shows them at once. */

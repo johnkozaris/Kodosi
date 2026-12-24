@@ -50,6 +50,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.R
 import com.kodosi.mobile.account.ComputerPower
+import com.kodosi.mobile.launcher.NewSessionRequest
+import com.kodosi.mobile.launcher.detail
 import com.kodosi.mobile.machines.computerSymbol
 import com.kodosi.mobile.people.Person
 import com.kodosi.mobile.ui.ActionIcon

@@ -11,9 +11,6 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.kodosi.mobile.chat.SpeechAccount
-import com.kodosi.mobile.chat.TalkNote
-import com.kodosi.mobile.chat.speechAccount
 import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.Ffi
 import com.kodosi.mobile.runtime.RuntimeEvent
@@ -21,6 +18,10 @@ import com.kodosi.mobile.runtime.RuntimeHandle
 import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.runtime.string
+import com.kodosi.mobile.talk.MessageReader
+import com.kodosi.mobile.talk.SpeechAccount
+import com.kodosi.mobile.talk.TalkNote
+import com.kodosi.mobile.talk.speechAccount
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -114,7 +115,7 @@ internal class DosiTalk(
         if (phase != Phase.OFF) return
         val speech = context.speechAccount.active
         usingSoniox = speech != null
-        com.kodosi.mobile.chat.MessageReader.stop()
+        MessageReader.stop()
         this.computer = computer
         phase = Phase.STARTING
         note = null

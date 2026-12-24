@@ -1,6 +1,8 @@
 package com.kodosi.mobile.sessions
 
 import com.kodosi.mobile.canvas.Canvas
+import com.kodosi.mobile.launcher.AgentLive
+import com.kodosi.mobile.launcher.AgentSettings
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 

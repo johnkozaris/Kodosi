@@ -1,7 +1,7 @@
 package com.kodosi.mobile.runtime
 
 import com.kodosi.mobile.canvas.CanvasStore
-import com.kodosi.mobile.canvas.DocumentLinks
+import com.kodosi.mobile.canvas.files.DocumentLinks
 import com.kodosi.mobile.chat.ChatStore
 import com.kodosi.mobile.chat.UnsentWords
 import kotlinx.coroutines.CoroutineScope

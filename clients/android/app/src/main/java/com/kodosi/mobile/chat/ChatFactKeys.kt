@@ -52,8 +52,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import com.kodosi.mobile.R
-import com.kodosi.mobile.sessions.AgentModels
-import com.kodosi.mobile.sessions.effortLabel
+import com.kodosi.mobile.launcher.AgentModels
+import com.kodosi.mobile.launcher.effortLabel
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.Elevation
