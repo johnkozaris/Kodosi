@@ -34,7 +34,6 @@ use crate::{
         CONTROL_TIMEOUT, CheckpointCut, FileUse, RECONNECT_WAIT, RemoteConnection, RemoteControl,
         RemoteUpdate, TerminalControl, TerminalEnd, TypingLine, unconfirmed,
     },
-    protocol::FileState,
     text::Text,
 };
 
@@ -394,6 +393,54 @@ impl RemoteActor {
         Ok(())
     }
 
+    fn queue_file(&mut self, file: Outgoing) {
+        let lost = matches!(self.link, Link::Lost(_));
+        if self.link.lost_too_long() || lost && file.to == FileUse::Paste {
+            file.refuse(reconnecting());
+        } else {
+            self.files.queue(file);
+        }
+    }
+
+    async fn send_next_file(&mut self) {
+        let carries =
+            self.link == Link::Open && (self.connection.session.dosi || self.screen.is_there());
+        let lost_since = match self.link {
+            Link::Lost(since) => Some(since),
+            _ => None,
+        };
+        let next = self.files.next(carries, lost_since, &reconnecting());
+        let Some(file) = next else {
+            return;
+        };
+        let result = Box::pin(self.host.send_file(file.file.clone(), file.to));
+        let told = self.files.send(file, result);
+        self.tell(told).await;
+    }
+
+    async fn file_progress(&mut self, sent: u64, total: u64) {
+        if let Some(progress) = self.files.progress(sent, total) {
+            self.tell(progress).await;
+        }
+    }
+
+    async fn file_sent(
+        &mut self,
+        file: Outgoing,
+        result: std::result::Result<Option<String>, Text>,
+    ) {
+        let result = result.and_then(|key| key.ok_or_else(crate::protocol::other_version));
+        self.tell(file.ended(&result)).await;
+        file.answer(result);
+    }
+
+    /// The connection is gone, and with it the file on its way.
+    async fn stop_file(&mut self, reason: Text) {
+        if let Some(file) = self.files.stop() {
+            self.file_sent(file, Err(reason)).await;
+        }
+    }
+
     /// Asks for a paused connection again.
     async fn wake(&mut self) {
         if self.link == Link::Paused {
@@ -564,7 +611,7 @@ impl RemoteActor {
         given_up
             .into_iter()
             .chain(screen)
-            .chain(self.files.due)
+            .chain(self.files.due())
             .min()
     }
 

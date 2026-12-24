@@ -1,9 +1,21 @@
 //! The files that this device brings to a session on another computer, one after the other.
 
-use super::*;
+use std::collections::VecDeque;
+
+use futures_util::future::BoxFuture;
+use tokio::time::Instant;
+
+use crate::{
+    Error,
+    network::{FileUse, RECONNECT_WAIT},
+    protocol::FileState,
+    terminal::{SentFile, Told, mailbox::Reply},
+    text::Text,
+};
 
 const MOST_WAITING: usize = 8;
 
+/// A file on its way to the session, and who waits to hear its name there.
 pub(super) struct Outgoing {
     pub(super) file: SentFile,
     pub(super) to: FileUse,
@@ -24,6 +36,24 @@ impl Outgoing {
             message,
         }
     }
+
+    /// What there is to tell of how the file ended.
+    pub(super) fn ended(&self, result: &std::result::Result<String, Text>) -> Told {
+        match result {
+            Ok(_) => self.is(FileState::Sent, self.size(), None),
+            Err(reason) => self.is(FileState::Failed, 0, Some(reason.clone())),
+        }
+    }
+
+    /// Its sender hears what became of it.
+    pub(super) fn answer(self, result: std::result::Result<String, Text>) {
+        drop(self.done.send(result.map_err(Error::Text)));
+    }
+
+    /// Its sender hears why it does not go.
+    pub(super) fn refuse(self, reason: Text) {
+        drop(self.done.send(Err(Error::Refused(reason))));
+    }
 }
 
 struct Sending {
@@ -35,13 +65,72 @@ struct Sending {
 pub(super) struct Files {
     waiting: VecDeque<Outgoing>,
     /// When the waiting files give up on a connection that does not come.
-    pub(super) due: Option<Instant>,
+    due: Option<Instant>,
     sending: Option<Sending>,
 }
 
 impl Files {
     pub(super) fn is_idle(&self) -> bool {
         self.waiting.is_empty() && self.sending.is_none()
+    }
+
+    pub(super) const fn due(&self) -> Option<Instant> {
+        self.due
+    }
+
+    /// Takes one more file to wait for its turn, unless too many wait already.
+    pub(super) fn queue(&mut self, file: Outgoing) {
+        if self.waiting.len() >= MOST_WAITING {
+            file.refuse(text!(
+                "Kodosi still sends earlier files to this session. Send this in a moment."
+            ));
+        } else if !file.done.is_closed() {
+            self.waiting.push_back(file);
+        }
+    }
+
+    /// The file whose turn it is. `carries` says whether the connection and the screen are there
+    /// for it. While they are not, the files wait for a while, counted from `lost_since` if the
+    /// connection is lost, and then all are refused with this reason.
+    pub(super) fn next(
+        &mut self,
+        carries: bool,
+        lost_since: Option<Instant>,
+        reason: &Text,
+    ) -> Option<Outgoing> {
+        let due = self.due.take();
+        if self.sending.is_some() || self.waiting.is_empty() {
+            return None;
+        }
+        let now = Instant::now();
+        if due.is_some_and(|due| now >= due) {
+            self.refuse(None, reason);
+            return None;
+        }
+        if !carries {
+            // Only a missing connection or screen counts, never a healthy file ahead of this one.
+            self.due = due.or(Some(lost_since.unwrap_or(now) + RECONNECT_WAIT));
+            return None;
+        }
+        self.waiting.pop_front()
+    }
+
+    /// The file is on its way now. Gives what there is to tell of it.
+    pub(super) fn send(
+        &mut self,
+        file: Outgoing,
+        result: BoxFuture<'static, crate::network::Result<Option<String>>>,
+    ) -> Told {
+        let told = file.is(FileState::Sending, 0, None);
+        self.sending = Some(Sending { file, result });
+        told
+    }
+
+    /// How far the file on its way is, if it is the one of this size.
+    pub(super) fn progress(&self, sent: u64, total: u64) -> Option<Told> {
+        let file = self.sending.as_ref().map(|sending| &sending.file);
+        let file = file.filter(|file| file.size() == total)?;
+        Some(file.is(FileState::Sending, sent, None))
     }
 
     /// Waits for the file that is on its way, and gives it back with what came of it.
@@ -56,6 +145,11 @@ impl Files {
         }
     }
 
+    /// The connection is gone, and with it the file on its way.
+    pub(super) fn stop(&mut self) -> Option<Outgoing> {
+        self.sending.take().map(|sending| sending.file)
+    }
+
     pub(super) fn refuse(&mut self, only: Option<FileUse>, reason: &Text) {
         for waiting in std::mem::take(&mut self.waiting) {
             if only.is_none_or(|to| waiting.to == to) {
@@ -63,76 +157,6 @@ impl Files {
             } else {
                 self.waiting.push_back(waiting);
             }
-        }
-    }
-}
-
-impl RemoteActor {
-    pub(super) fn queue_file(&mut self, file: Outgoing) {
-        let lost = matches!(self.link, Link::Lost(_));
-        if self.link.lost_too_long() || lost && file.to == FileUse::Paste {
-            drop(file.done.send(Err(Error::Refused(reconnecting()))));
-        } else if self.files.waiting.len() >= MOST_WAITING {
-            drop(file.done.send(Err(Error::Refused(text!(
-                "Kodosi still sends earlier files to this session. Send this in a moment."
-            )))));
-        } else if !file.done.is_closed() {
-            self.files.waiting.push_back(file);
-        }
-    }
-
-    pub(super) async fn send_next_file(&mut self) {
-        let due = self.files.due.take();
-        if self.files.sending.is_some() || self.files.waiting.is_empty() {
-            return;
-        }
-        let now = Instant::now();
-        if due.is_some_and(|due| now >= due) {
-            return self.files.refuse(None, &reconnecting());
-        }
-        if self.link != Link::Open || !self.connection.session.dosi && !self.screen.is_there() {
-            // Only a missing connection or screen counts, never a healthy file ahead of this one.
-            let since = match self.link {
-                Link::Lost(since) => since,
-                _ => now,
-            };
-            self.files.due = due.or(Some(since + RECONNECT_WAIT));
-            return;
-        }
-        let Some(file) = self.files.waiting.pop_front() else {
-            return;
-        };
-        let result = Box::pin(self.host.send_file(file.file.clone(), file.to));
-        self.tell(file.is(FileState::Sending, 0, None)).await;
-        self.files.sending = Some(Sending { file, result });
-    }
-
-    pub(super) async fn file_progress(&mut self, sent: u64, total: u64) {
-        let sending = self.files.sending.as_ref().map(|sending| &sending.file);
-        if let Some(file) = sending.filter(|file| file.size() == total) {
-            let progress = file.is(FileState::Sending, sent, None);
-            self.tell(progress).await;
-        }
-    }
-
-    pub(super) async fn file_sent(
-        &mut self,
-        file: Outgoing,
-        result: std::result::Result<Option<String>, Text>,
-    ) {
-        let result = result.and_then(|key| key.ok_or_else(crate::protocol::other_version));
-        self.tell(match &result {
-            Ok(_) => file.is(FileState::Sent, file.size(), None),
-            Err(reason) => file.is(FileState::Failed, 0, Some(reason.clone())),
-        })
-        .await;
-        drop(file.done.send(result.map_err(Error::Text)));
-    }
-
-    /// The connection is gone, and with it the file on its way.
-    pub(super) async fn stop_file(&mut self, reason: Text) {
-        if let Some(sending) = self.files.sending.take() {
-            self.file_sent(sending.file, Err(reason)).await;
         }
     }
 }
