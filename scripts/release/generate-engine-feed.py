@@ -14,7 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "libs/browser/packaging"))
-from browser_package import link_version
+from browser_package import file_sha256, link_version
 
 REPOSITORY = "johnkozaris/Kodosi"
 REQUIRED_PLATFORMS = ("mac-arm64", "linux-x64", "windows-x64")
@@ -32,6 +32,10 @@ def feed(folder: Path) -> dict:
     [(version, link)] = made
     if link != link_version():
         fail(f"the packages are for link {link}, but libs/browser expects link {link_version()}")
+    for entry in entries:
+        archive = folder / entry["file"]
+        if not archive.is_file() or file_sha256(archive) != entry["sha256"]:
+            fail(f"{archive.name} is missing, or was made again after its entry")
     engines = {
         entry["platform"]: {
             "url": f"https://github.com/{REPOSITORY}/releases/download/browser-{version}/{entry['file']}",
