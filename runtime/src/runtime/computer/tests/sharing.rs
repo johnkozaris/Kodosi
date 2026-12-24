@@ -1,6 +1,39 @@
 use super::*;
 use crate::runtime::{sharing::Facts, tests::approvals::*};
 
+/// A session that this computer started itself, as a command of the app starts it.
+#[cfg(unix)]
+async fn running_here(runtime: &mut Runtime) -> Uuid {
+    runtime.here.config.initial_shell = Some(SHELL.to_owned());
+    let start = Command::CreateSession {
+        request_id: Uuid::now_v7().to_string(),
+        name: "Here".to_owned(),
+        working_dir: None,
+        project_id: None,
+        resume: None,
+        branch: None,
+        worktrees: None,
+        command: None,
+        agent: None,
+        prompt: None,
+        like: None,
+        size: None,
+    };
+    runtime
+        .clients
+        .expect_answer(start.request_id(), &Client::new(Origin::App))
+        .unwrap();
+    runtime.apply(&start).unwrap();
+    timeout(Duration::from_secs(20), async {
+        while runtime.here.local.is_empty() {
+            complete_next_job(runtime).await;
+        }
+    })
+    .await
+    .unwrap();
+    *runtime.here.local.keys().next().unwrap()
+}
+
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn browser_scope_follows_the_last_share_even_when_the_project_update_arrives_first() {

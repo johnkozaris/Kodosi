@@ -44,31 +44,32 @@ mod wake;
 
 pub(super) type Dosi = crate::dosi::Engine;
 
-/// The state of a computer's part.
+/// The state of a computer's part. Only this file and the ones below it can name its values. The
+/// rest of the runtime asks through the functions.
 pub(super) struct Here {
-    pub(super) config: Config,
-    pub(super) launcher: Arc<crate::agents::Launcher>,
+    config: Config,
+    launcher: Arc<crate::agents::Launcher>,
     agents_news: watch::Receiver<u64>,
-    pub(super) services: crate::canvas::CanvasServices,
-    pub(super) links: crate::chat::Links,
-    pub(super) local: HashMap<Uuid, Local>,
-    pub(super) creating: HashMap<Uuid, Command>,
-    pub(super) restore: restore::Restore,
-    pub(super) restart: restart::Restart,
-    pub(super) recent: crate::folders::Recent,
-    pub(super) look: look::HostLook,
-    pub(super) power: power::Power,
-    pub(super) mentions: messages::Mentions,
-    pub(super) agent_changes: changes::AgentChanges,
-    pub(super) meeting: Option<meeting::Active>,
-    pub(super) dosi_canvas: Option<Box<dosi_canvas::DosiCanvas>>,
-    pub(super) dosi_shown: dosi_canvas::Kept,
-    pub(super) terminals_owner: Option<String>,
-    pub(super) sign_in_origin: Option<Origin>,
-    pub(super) cleanup: tokio_util::task::TaskTracker,
+    services: crate::canvas::CanvasServices,
+    links: crate::chat::Links,
+    local: HashMap<Uuid, Local>,
+    creating: HashMap<Uuid, Command>,
+    restore: restore::Restore,
+    restart: restart::Restart,
+    recent: crate::folders::Recent,
+    look: look::HostLook,
+    power: power::Power,
+    mentions: messages::Mentions,
+    agent_changes: changes::AgentChanges,
+    meeting: Option<meeting::Active>,
+    dosi_canvas: Option<Box<dosi_canvas::DosiCanvas>>,
+    dosi_shown: dosi_canvas::Kept,
+    terminals_owner: Option<String>,
+    sign_in_origin: Option<Origin>,
+    cleanup: tokio_util::task::TaskTracker,
     /// Count up with each change of the sessions and of what Dosi writes, for devices that ask.
-    pub(super) details: watch::Sender<u64>,
-    pub(super) dosi_live: watch::Sender<u64>,
+    details: watch::Sender<u64>,
+    dosi_live: watch::Sender<u64>,
 }
 
 impl Here {
