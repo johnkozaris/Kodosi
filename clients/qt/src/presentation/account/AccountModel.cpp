@@ -16,9 +16,7 @@ AccountModel::AccountModel(CommandSink& commands)
 void AccountModel::receive(const QJsonObject& event)
 {
     const auto pages = [](const QVariantMap& state) {
-        // A page that asks for a code belongs to the kodosi command.
-        const auto page = state.contains(u"code"_s) ? QString {} : state.value(u"page"_s).toString();
-        return std::pair { page, state.value(u"deletion"_s).toMap().value(u"page"_s).toString() };
+        return std::pair { state.value(u"page"_s).toString(), state.value(u"deletion"_s).toMap().value(u"page"_s).toString() };
     };
     const auto before = std::exchange(m_state, event.toVariantMap());
     const auto [page, deletionPage] = pages(m_state);

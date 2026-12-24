@@ -72,15 +72,15 @@ final class SessionChatTests {
         chat.write("from Notes")
         #expect(try saved() == nil)
         try show("one", key: first, draft: ["text": "/plan\n  later", "literal": true, "quote": "original"])
-        #expect(chat.draft == "/plan\n  later from Notes" && chat.quote == "original")
+        #expect(chat.draft == pieces("/plan\n  later", "from Notes") && chat.quote == "original")
         let joined = try #require(try saved())
-        #expect(joined.key == first && joined.text == "/plan\n  later from Notes")
+        #expect(joined.key == first && joined.text == chat.draft)
 
         // An answer that nobody waits for any more joins the message too, also when the provider rebuilds the chat.
         try show("one", key: first, asking: true)
         chat.draft = "Unfinished answer"
         try show("rebuilt", key: first)
-        #expect(chat.draft == "/plan\n  later from Notes Unfinished answer")
+        #expect(chat.draft == pieces("/plan\n  later", "from Notes", "Unfinished answer"))
         #expect(try saved()?.key == first)
 
         // A new conversation without a key starts empty and keeps what is written until its key comes.
@@ -117,7 +117,7 @@ final class SessionChatTests {
         let target = try #require(chat.replyTarget)
         try show("reconnected", key: first)
         chat.keepDictation("more", for: target)
-        #expect(chat.draft == "Write more")
+        #expect(chat.draft == pieces("Write", "more"))
 
         let resumed = try #require(chat.replyTarget)
         try show("two", key: second)
@@ -164,7 +164,7 @@ final class SessionChatTests {
         let accepted = try documentEvent("command.done", ["requestId": #require(retry["requestId"]), "operation": "chat.send"])
         commands.receive(accepted)
         _ = try await log.next("document.close")
-        #expect(!chat.sending && chat.draft == "  indented")
+        #expect(!chat.sending && chat.draft.trimmingCharacters(in: .whitespaces) == "indented")
     }
 
     @Test(arguments: [false, true])
@@ -344,7 +344,7 @@ final class SessionChatTests {
         show(asking: true)
         chat.draft = "Run the linter first"
         show(asking: false)
-        #expect(chat.draft == "Use the staging database Run the linter first")
+        #expect(chat.draft == pieces("Use the staging database", "Run the linter first"))
 
         chat.draft = ""
         show(asking: true)

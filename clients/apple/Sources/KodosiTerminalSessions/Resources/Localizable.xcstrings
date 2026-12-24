@@ -261,58 +261,6 @@
         }
       }
     },
-    "That paste is too large, so Kodosi did not send it." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Das Eingefügte ist zu groß, darum hat Kodosi es nicht gesendet."
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Η επικόλληση είναι πολύ μεγάλη, οπότε το Kodosi δεν την έστειλε."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lo que has pegado es demasiado grande, así que Kodosi no lo ha enviado."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le contenu collé est trop volumineux, Kodosi ne l'a donc pas envoyé."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Quello che hai incollato è troppo grande, quindi Kodosi non l'ha inviato."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "貼り付けた内容が大きすぎるため、Kodosi は送信しませんでした。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "붙여넣은 내용이 너무 커서 Kodosi가 보내지 않았어요."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "粘贴的内容太大，Kodosi 没有发送。"
-          }
-        }
-      }
-    },
     "This session fell behind. Try again." : {
       "localizations" : {
         "de" : {

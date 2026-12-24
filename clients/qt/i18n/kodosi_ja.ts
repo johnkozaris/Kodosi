@@ -5691,13 +5691,6 @@
     </message>
 </context>
 <context>
-    <name>kodosi::DosiFile</name>
-    <message>
-        <source>Dosi returned an incomplete file. Try again.</source>
-        <translation>Dosi から返されたファイルが不完全です。もう一度お試しください。</translation>
-    </message>
-</context>
-<context>
     <name>kodosi::DosiModel</name>
     <message>
         <source>on all your computers</source>
@@ -5735,13 +5728,6 @@
     <message>
         <source>Kodosi could not open the link.</source>
         <translation>Kodosi はリンクを開けませんでした。</translation>
-    </message>
-</context>
-<context>
-    <name>kodosi::ProjectsModel</name>
-    <message>
-        <source>Use a name of 1 to 128 UTF-8 bytes.</source>
-        <translation>名前は 1〜128 バイト（UTF-8）にしてください。</translation>
     </message>
 </context>
 <context>
@@ -5808,10 +5794,6 @@
 </context>
 <context>
     <name>kodosi::SessionActionsModel</name>
-    <message>
-        <source>Use a name of 1 to 128 UTF-8 bytes.</source>
-        <translation>名前は 1〜128 バイト（UTF-8）にしてください。</translation>
-    </message>
     <message>
         <source>You cannot do this in the selected session.</source>
         <translation>選択したセッションではこの操作はできません。</translation>

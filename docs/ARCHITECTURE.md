@@ -109,7 +109,9 @@ a sign-out they are shared with nobody.
 Where a sign-in is, step by step, is one value that the runtime works out and tells whole
 ([sign_in.rs](../runtime/src/runtime/sign_in.rs)): the page to open, the code to show, what this device
 waits for, or why it did not work, in words for the person. An app shows it and keeps none of it. It asks
-for the next step with a command and does not look at how that ends, because the state says so.
+for the next step with a command and does not look at how that ends, because the state says so. A page where
+a code is typed belongs to the `kodosi` command that started the sign-in: it stands in a place of its own, no
+app opens it, and only that command prints it.
 
 ## Sessions
 
@@ -577,4 +579,5 @@ app asks to be updated and a newer one says that the server needs an upgrade.
 
 A field of a command or of a message from another computer says its limits where it is declared, with
 [these rules](../runtime/src/protocol/check.rs). What several fields owe each other stands in
-[validate.rs](../runtime/src/protocol/validate.rs).
+[validate.rs](../runtime/src/protocol/validate.rs). A rule for something that a person types, such as a name,
+refuses in words for that person, and an app shows them as they are instead of checking by itself.

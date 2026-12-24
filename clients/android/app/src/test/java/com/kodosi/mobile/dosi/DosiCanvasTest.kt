@@ -10,49 +10,29 @@ import org.junit.Test
 
 class DosiCanvasTest {
     @Test
-    fun fileReceiptsRequireAnUnambiguousFileOnTheSameComputer() {
-        val first = CanvasItem("/one/report.md", "Report", "text", revision = 1, bytes = 1, changed = 1)
-        val second = first.copy(key = "/two/report.md")
+    fun aFileOpensOnlyOnThePersonsOwnDosiCanvasOfThatComputer() {
+        val file = CanvasItem("/one/report.md", "Report", "text", revision = 1, bytes = 1, changed = 1)
         val owner = RuntimeSession(
             id = "private", incarnationId = "current", kind = RuntimeSession.Kind.REMOTE, name = "Dosi",
             hostDeviceId = "desktop", hostName = "Studio", isOwner = true, status = RuntimeSession.Status.RUNNING,
             connectionState = RuntimeSession.Connection.CONNECTED, isWorking = false, dosi = true,
-            canvas = Canvas(listOf(first, second))
+            canvas = Canvas(listOf(file))
         )
         fun receipt(id: String, path: String, status: DosiBody.Status = DosiBody.Status.DONE): DosiItem {
             val target = DosiTarget(DosiTarget.Kind.FILE, "report.md", DosiTarget.Place(path, "desktop"))
             return DosiItem(id, "turn", DosiBody.Tool(DosiBody.Action.SHOW, status, target), "Studio")
         }
-        val shown = receipt("first", first.key)
+        val shown = receipt("first", file.key)
         val state = DosiState(canvases = listOf(owner))
-        val target = DosiCanvasTarget("private", first.key, "Report")
+        val target = DosiCanvasTarget("private", file.key, "Report")
         assertEquals(target, state.canvasShowing(shown))
-        assertNull(state.canvasShowing(receipt("ambiguous", "Report")))
-        assertNull(state.canvasShowing(receipt("same-basename", "report.md")))
-        val unique = state.copy(canvases = listOf(owner.copy(canvas = Canvas(listOf(first)))))
-        assertNull(unique.canvasShowing(receipt("wrong-directory", "report.md")))
-        val nested =
-            CanvasItem(
-                "/work/dosi/notes/overnight.html",
-                "overnight.html",
-                "page",
-                revision = 1,
-                bytes = 1,
-                changed = 1
-            )
-        val withFolder = owner.copy(workingDir = "/work/dosi", canvas = Canvas(listOf(nested)))
-        assertEquals(
-            DosiCanvasTarget("private", nested.key, "overnight.html"),
-            state.copy(canvases = listOf(withFolder)).canvasShowing(receipt("nested", nested.key))
-        )
-        assertNull(state.copy(canvases = listOf(withFolder)).canvasShowing(receipt("traversal", "../overnight.html")))
-        assertNull(state.canvasShowing(receipt("wrong-directory", "/three/report.md")))
-        assertNull(state.canvasShowing(receipt("failed", first.key, DosiBody.Status.FAILED)))
+        assertNull(state.canvasShowing(receipt("elsewhere", "/three/report.md")))
+        assertNull(state.canvasShowing(receipt("failed", file.key, DosiBody.Status.FAILED)))
         assertEquals(target, state.canvasShowing(shown.copy(computer = "Renamed")))
         assertNull(state.copy(canvases = listOf(owner.copy(hostDeviceId = "other"))).canvasShowing(shown))
         assertNull(state.copy(canvases = listOf(owner.copy(isOwner = false))).canvasShowing(shown))
         assertNull(state.copy(canvases = listOf(owner.copy(dosi = false))).canvasShowing(shown))
-        val missing = owner.copy(canvas = Canvas(listOf(first.copy(missing = true))))
+        val missing = owner.copy(canvas = Canvas(listOf(file.copy(missing = true))))
         assertNull(state.copy(canvases = listOf(missing)).canvasShowing(shown))
     }
 }

@@ -349,7 +349,6 @@ pub enum Command {
         dosi: bool,
         /// The project whose conversation shows down to its end.
         #[serde(default)]
-        #[check(id)]
         project_id: Option<String>,
         watching: bool,
         on_screen: bool,
@@ -1068,6 +1067,18 @@ fn validated_command<'de, D: Deserializer<'de>>(
     let command = Command::deserialize(deserializer)?;
     command.validate().map_err(serde::de::Error::custom)?;
     Ok(command)
+}
+
+impl CommandEnvelope {
+    /// Why a command that reads well was not taken: the words of the check that it did not pass.
+    pub fn refusal(command: &serde_json::Value) -> Option<crate::text::Text> {
+        let mut fields = command.as_object()?.clone();
+        fields.retain(|name, _| {
+            !matches!(name.as_str(), "accountUserId" | "accountEpoch" | "computer")
+        });
+        let command = Command::deserialize(serde_json::Value::Object(fields)).ok()?;
+        Some(command.validate().err()?.text())
+    }
 }
 
 impl Command {

@@ -1,4 +1,5 @@
 use super::{ConversationListPage, ConversationRef, Provider, storage};
+use crate::protocol::check;
 
 const MOST_CURSOR_BYTES: usize = 128;
 
@@ -21,7 +22,9 @@ impl Page {
         self.items.len()
     }
 
-    pub(super) fn add(&mut self, item: ConversationRef) -> Result<bool, String> {
+    pub(super) fn add(&mut self, mut item: ConversationRef) -> Result<bool, String> {
+        let names = |title: &String| check::name(title.trim(), "title").is_ok();
+        item.title_names = item.title.as_ref().is_some_and(names);
         let size = serde_json::to_vec(&item)
             .map_err(|error| error.to_string())?
             .len();

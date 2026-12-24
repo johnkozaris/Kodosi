@@ -142,7 +142,7 @@ public final class CommandSink {
     public func mutate(
         _ operation: String, session target: RuntimeSession, current: RuntimeSession?, fields: JSONValue = [:],
     ) async throws {
-        guard let current, current.id == target.id, current.incarnationId == target.incarnationId else {
+        guard let current, current.incarnationId == target.incarnationId else {
             throw RuntimeError.sessionChanged
         }
         try await mutate(operation, validated: current, fields: fields)

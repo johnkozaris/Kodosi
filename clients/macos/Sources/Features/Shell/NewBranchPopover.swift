@@ -16,7 +16,7 @@ struct NewBranchPopover: View {
     }
 
     private var ready: Bool {
-        !starting.running && ProductInput.validName(name)
+        !starting.running && !name.isEmpty
     }
 
     var body: some View {

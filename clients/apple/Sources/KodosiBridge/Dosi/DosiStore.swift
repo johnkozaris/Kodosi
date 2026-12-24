@@ -125,8 +125,7 @@ public final class DosiStore {
     }
 
     public func ask(about words: String) {
-        let written = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        draft = written.isEmpty ? words : written + "\n" + words
+        unsent.line(words)
     }
 
     public func question(forTerminal session: RuntimeSession) -> (DosiItem, DosiQuestion)? {

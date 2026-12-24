@@ -353,6 +353,7 @@
     "by type": {
       "account.state": {
         "code?": "string | null",
+        "codePage?": "string | null",
         "credentialFolder?": "string | null",
         "credentialStore?": "CredentialStore | null",
         "deletion?": "AccountDeletion | null",
@@ -513,6 +514,7 @@
     },
     "AccountState": {
       "code?": "string | null",
+      "codePage?": "string | null",
       "credentialFolder?": "string | null",
       "credentialStore?": "CredentialStore | null",
       "deletion?": "AccountDeletion | null",
@@ -976,6 +978,7 @@
       "nativeConversationId": "string",
       "provider": "Provider",
       "title": "string | null",
+      "titleNames": "boolean",
       "updatedAt": "string | null",
       "workingDirectory": "string"
     },

@@ -23,8 +23,9 @@ pub(super) fn page(
         .map_err(|error| format!("Could not inspect transcript: {error}"))?
         .len();
     let before_byte = before_byte.unwrap_or(source_file_bytes);
+    let changed = || "Transcript changed while paging; refresh from the newest page".to_owned();
     if before_byte > source_file_bytes {
-        return Err("Transcript changed while paging; refresh from the newest page".to_owned());
+        return Err(changed());
     }
     let page = |entries, start: u64, degraded: Option<&str>| ConversationPage {
         entries,
@@ -46,7 +47,7 @@ pub(super) fn page(
     if read.map_err(|error| format!("Could not read transcript page: {error}"))? as u64
         != before_byte - from
     {
-        return Err("Could not read transcript page: failed to fill whole buffer".to_owned());
+        return Err(changed());
     }
     let newline = |byte: &u8| *byte == b'\n';
     let first = match window.iter().position(newline) {

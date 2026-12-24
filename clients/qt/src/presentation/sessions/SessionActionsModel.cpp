@@ -2,7 +2,6 @@
 #include "presentation/account/AccountModel.hpp"
 #include "presentation/settings/DesktopSettings.hpp"
 #include "presentation/account/DevicesModel.hpp"
-#include "presentation/projects/ProjectsModel.hpp"
 #include "presentation/sessions/SessionCatalogModel.hpp"
 #include "presentation/sessions/SessionOpener.hpp"
 #include "presentation/sessions/StageModel.hpp"
@@ -53,10 +52,6 @@ QString SessionActionsModel::start(QJsonObject fields, CommandSink::Answered ans
     for (const auto& key : fields.keys()) {
         if (fields[key].isString() && fields[key].toString().isEmpty())
             fields.remove(key);
-    }
-    if (fields.contains("name"_L1) && !ProjectsModel::validName(fields.value("name"_L1).toString())) {
-        m_commands.report(tr("Use a name of 1 to 128 UTF-8 bytes."));
-        return {};
     }
     const auto projectId = fields.value("projectId"_L1).toString();
     const auto directory = fields.value("workingDir"_L1).toString();
@@ -205,7 +200,7 @@ bool SessionActionsModel::close(const QString& id)
 bool SessionActionsModel::rename(const QString& id, const QString& name)
 {
     const auto* session = m_sessions.session(id);
-    if (!ProjectsModel::validName(name) || (session && session->name == name.trimmed()))
+    if (name.trimmed().isEmpty() || (session && session->name == name.trimmed()))
         return false;
     return act("session.rename"_L1, id, { { u"name"_s, name.trimmed() } });
 }

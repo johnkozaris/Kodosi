@@ -1,5 +1,8 @@
 import Foundation
 
+/// The engine checks the address of a sign-in page before it tells it. This is the app's own door to the system, which
+/// opens files and other programs for other kinds of address: only https, or http on this computer, without a name and
+/// password.
 enum ExternalAuthURL {
     static func parse(_ raw: String) -> URL? {
         guard let components = URLComponents(string: raw),

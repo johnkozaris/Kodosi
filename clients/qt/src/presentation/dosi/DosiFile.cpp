@@ -78,14 +78,8 @@ void DosiFile::write(const QJsonValue& text)
 
 void DosiFile::receive(const QJsonObject& file, const QString& asked)
 {
-    const auto text = file["text"_L1];
-    const auto revision = file["revision"_L1].toString();
-    const auto edited = file["edited"_L1];
-    if (revision.isEmpty() || !text.isString() || !edited.isBool()) {
-        m_message = tr("Dosi returned an incomplete file. Try again.");
-        return;
-    }
-    m_stored = Stored { .text = text.toString(), .revision = revision, .edited = edited.toBool() };
+    m_stored = Stored { .text = file["text"_L1].toString(), .revision = file["revision"_L1].toString(),
+        .edited = file["edited"_L1].toBool() };
     if (m_text == asked)
         m_text = m_stored->text;
 }

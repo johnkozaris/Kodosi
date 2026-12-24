@@ -65,9 +65,9 @@ public final class AccountStore {
         state.deviceId
     }
 
-    /// The page that signs the person in. One that asks for a code belongs to the kodosi command.
+    /// The page that signs the person in.
     public var signInPage: URL? {
-        state.code == nil ? state.page.flatMap(ExternalAuthURL.parse) : nil
+        state.page.flatMap(ExternalAuthURL.parse)
     }
 
     /// The page where the person confirms that the account goes.

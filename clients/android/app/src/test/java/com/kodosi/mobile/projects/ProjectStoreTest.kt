@@ -4,6 +4,7 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import com.kodosi.mobile.chat.UnsentWords
 import com.kodosi.mobile.runtime.SentCommands
 import com.kodosi.mobile.runtime.event
+import com.kodosi.mobile.runtime.pieces
 import com.kodosi.mobile.runtime.refusal
 import com.kodosi.mobile.runtime.string
 import com.kodosi.mobile.runtime.testDraftRule
@@ -85,8 +86,8 @@ class ProjectStoreTest {
         draft.words.edit { append("Next") }
         sent.sink.abandonPending()
         testScheduler.runCurrent()
-        assertEquals("First\nNext", draft.words.text.toString())
-        assertEquals("First\nNext", kept())
+        assertEquals(pieces("First", "Next"), draft.words.text.toString())
+        assertEquals(pieces("First", "Next"), kept())
         projects.reset("another")
         assertTrue(projects.draft("team").words.text.isEmpty())
     }

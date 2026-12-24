@@ -5691,13 +5691,6 @@
     </message>
 </context>
 <context>
-    <name>kodosi::DosiFile</name>
-    <message>
-        <source>Dosi returned an incomplete file. Try again.</source>
-        <translation>Dosi 返回的文件不完整。请重试。</translation>
-    </message>
-</context>
-<context>
     <name>kodosi::DosiModel</name>
     <message>
         <source>on all your computers</source>
@@ -5735,13 +5728,6 @@
     <message>
         <source>Kodosi could not open the link.</source>
         <translation>Kodosi 无法打开链接。</translation>
-    </message>
-</context>
-<context>
-    <name>kodosi::ProjectsModel</name>
-    <message>
-        <source>Use a name of 1 to 128 UTF-8 bytes.</source>
-        <translation>请使用 1 到 128 个 UTF-8 字节的名称。</translation>
     </message>
 </context>
 <context>
@@ -5808,10 +5794,6 @@
 </context>
 <context>
     <name>kodosi::SessionActionsModel</name>
-    <message>
-        <source>Use a name of 1 to 128 UTF-8 bytes.</source>
-        <translation>请使用 1 到 128 个 UTF-8 字节的名称。</translation>
-    </message>
     <message>
         <source>You cannot do this in the selected session.</source>
         <translation>无法在所选会话中执行此操作。</translation>

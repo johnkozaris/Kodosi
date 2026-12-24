@@ -49,12 +49,6 @@ ProjectsModel::ProjectsModel(
     connect(&workbench, &WorkbenchModel::pageChanged, this, &ProjectsModel::followReading, Qt::QueuedConnection);
 }
 
-bool ProjectsModel::validName(const QString& name)
-{
-    const auto shown = name.trimmed();
-    return !shown.isEmpty() && shown.toUtf8().size() <= 128 && !shown.contains(QChar::Null);
-}
-
 bool ProjectsModel::busy() const
 {
     return m_commands.asks(this, [](const QString&, const QJsonObject& fields) { return kindOf(fields) != "issues"_L1; });
@@ -199,8 +193,6 @@ void ProjectsModel::refreshSessions()
 
 void ProjectsModel::create(const QString& name)
 {
-    if (!validName(name))
-        return m_commands.report(tr("Use a name of 1 to 128 UTF-8 bytes."));
     ask("project.create"_L1, { { u"name"_s, name.trimmed() } }, [this](const CommandSink::Answer& answer) {
         if (!answer)
             return m_commands.report(answer.error());
@@ -226,8 +218,6 @@ void ProjectsModel::change(QLatin1StringView type, QJsonObject fields, std::func
 
 void ProjectsModel::rename(const QString& name)
 {
-    if (!validName(name))
-        return m_commands.report(tr("Use a name of 1 to 128 UTF-8 bytes."));
     change("project.rename"_L1, { { u"name"_s, name.trimmed() } });
 }
 

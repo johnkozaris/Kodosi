@@ -124,8 +124,20 @@ pub(crate) fn words(value: &(impl Texts + ?Sized), name: &str, most: usize) -> R
         .try_for_each(|line| text(line.trim(), name, most))
 }
 
-pub(crate) fn name(value: &(impl Texts + ?Sized), name: &str) -> Result<()> {
-    words(value, name, MOST_NAME)
+/// What a person calls a session or a project: one line, and more than blanks. A person types it, so
+/// it is refused in words for a person.
+pub(crate) fn name(value: &(impl Texts + ?Sized), _name: &str) -> Result<()> {
+    value.texts().try_for_each(|name| {
+        Err(Error::Refused(if name.trim().is_empty() {
+            text!("Give it a name.")
+        } else if name.len() > MOST_NAME {
+            text!("This name is too long. Use a shorter one.")
+        } else if name.chars().any(char::is_control) {
+            text!("Use a name without line breaks or hidden characters.")
+        } else {
+            return Ok(());
+        }))
+    })
 }
 
 /// What an agent offers for choice, such as a model.

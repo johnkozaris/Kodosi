@@ -71,6 +71,11 @@ public final class UnsentWords {
         take(["type": "append", "text": .string(text)])
     }
 
+    /// Adds words that stand on a line of their own, such as a question about something on the canvas.
+    func line(_ text: String) {
+        take(["type": "line", "text": .string(text)])
+    }
+
     /// Adds them where they belong, also when these are the words of another place.
     func append(_ text: String, at place: DraftPlace) {
         if place == self.place {

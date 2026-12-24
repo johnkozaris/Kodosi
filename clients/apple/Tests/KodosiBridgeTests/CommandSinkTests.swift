@@ -67,7 +67,7 @@ import Testing
     #expect(!state.sending && state.message == "Second message" && state.failure == "Offline")
     let third = try post("  Third\nmessage\n", next: "New words")
     try answer("command.error", third)
-    #expect(state.message == "  Third\nmessage\n\nNew words" && state.failure == "Offline")
+    #expect(state.message == pieces("  Third\nmessage\n", "New words") && state.failure == "Offline")
     #expect(kept() == state.message)
 }
 

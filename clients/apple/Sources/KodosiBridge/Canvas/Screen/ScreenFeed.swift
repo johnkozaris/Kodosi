@@ -173,7 +173,7 @@ public final class ScreenFeed: VideoFeed {
     }
 
     public func paste(_ text: String) {
-        guard !window, canControl, ViewerInput.canPaste(text) else { return }
+        guard !window, canControl, ViewerInput.canPaste(text, tell: store?.commands) else { return }
         channel.post(["type": "paste", "text": .string(text)])
         sendSize()
     }
@@ -333,7 +333,7 @@ public final class ScreenFeed: VideoFeed {
             }
         case let .message(.state(state)):
             take(state)
-            if !window, let text = state.copied {
+            if let text = state.copied {
                 copied(text)
             }
         case let .shown(number, region):

@@ -115,7 +115,7 @@ class ProjectStore(private val commands: CommandSink, private val scope: Corouti
         val reply = commands.request("project.open", fields("projectId" to id))
         if (memberships[id] !== membership) return
         val detail = ProjectDetail(reply.value("project"), reply.value("members"))
-        if (detail.project.id == id) state.update { it.copy(details = it.details + (id to detail)) }
+        state.update { it.copy(details = it.details + (id to detail)) }
     }
 
     suspend fun read(id: String, before: Long? = null) {
@@ -132,9 +132,8 @@ class ProjectStore(private val commands: CommandSink, private val scope: Corouti
         } finally {
             membership.pendingDeletes = null
         }
-        if (memberships[id] !== membership || reply["content"] !is JsonObject) return
+        if (memberships[id] !== membership) return
         val page = reply.value<ProjectSnapshot>("content")
-        if (page.projectId != id) return
         state.update { it.withContent(page.copy(replacements = page.replacements + deletes.values)) }
     }
 

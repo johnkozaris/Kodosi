@@ -1,5 +1,5 @@
 use crate::KODOSI_FFI_DESER_FAILED;
-use crate::instance::{answered, payload};
+use crate::instance::{answered, caught, payload};
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kodosi_link_decision(
@@ -46,6 +46,14 @@ pub unsafe extern "C" fn kodosi_canvas_link(
             Ok(key.unwrap_or_default().into_bytes())
         })
     }
+}
+
+/// Whether a text, as a camera reads it or a link carries it, is the invite of a friend.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kodosi_is_invite(text: *const u8, length: usize) -> bool {
+    caught(false, || {
+        unsafe { words(text, length) }.is_ok_and(kodosi_runtime::links::is_invite)
+    })
 }
 
 pub(crate) unsafe fn words<'a>(bytes: *const u8, length: usize) -> Result<&'a str, i32> {

@@ -76,7 +76,7 @@ KSheet {
             }
             KButton {
                 Layout.alignment: Qt.AlignHCenter
-                visible: root.step === "browser"
+                visible: root.step === "browser" && !!Models.Account.state.page
                 compact: true
                 variant: KButton.Ghost
                 iconName: "open"

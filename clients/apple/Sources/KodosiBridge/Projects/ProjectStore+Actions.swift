@@ -78,9 +78,6 @@ public extension ProjectStore {
 
     func create(name: String, inviting friends: [String]) async throws -> String {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard ProductInput.validName(name) else {
-            throw RuntimeError.operation(String(localized: "Use a shorter name.", bundle: .module))
-        }
         let projectId = UUIDv7.generate()
         _ = try await commands.request("project.create", ["requestId": .string(projectId), "name": .string(name)])
         var missed = 0
@@ -111,9 +108,6 @@ public extension ProjectStore {
     func rename(_ projectId: String, to name: String) async throws {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, name != project(projectId)?.name else { return }
-        guard ProductInput.validName(name) else {
-            throw RuntimeError.operation(String(localized: "Use a shorter name.", bundle: .module))
-        }
         _ = try await commands.request("project.rename", ["projectId": .string(projectId), "name": .string(name)])
     }
 

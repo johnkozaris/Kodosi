@@ -108,10 +108,7 @@ fun DosiScreen(
     val composing by typing.collectIsFocusedAsState()
     LaunchedEffect(state.asked) {
         val asked = state.asked ?: return@LaunchedEffect
-        draft.words.edit {
-            if (length > 0) append("\n")
-            append(asked)
-        }
+        draft.unsent.line(asked)
         model.dosi.asked()
         composer.requestFocus()
     }

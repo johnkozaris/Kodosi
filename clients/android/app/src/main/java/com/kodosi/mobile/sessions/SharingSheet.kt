@@ -136,11 +136,8 @@ private fun OwnerChoices(model: AppModel, live: RuntimeSession, work: Work, clos
     }
     val projectChanged = projectId != session.projectId
     val changed = projectChanged || chosen != had
-    val eligible = if (projectChanged) {
-        projectId == null || projects.projects.any { it.id == projectId }
-    } else {
-        (chosen - had).all { id -> people.friends.any { it.userId == id && it.identityState != "changed" } }
-    }
+    // The project that the person picked is still there.
+    val eligible = projectId == null || projects.projects.any { it.id == projectId }
     Unfolding(projects.projects.isNotEmpty()) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SectionLabel(stringResource(R.string.a_project))

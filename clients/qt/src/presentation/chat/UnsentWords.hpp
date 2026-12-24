@@ -36,6 +36,8 @@ public:
     void setText(const QString& text);
     /// Adds words from elsewhere, such as a question about a picture.
     void append(const QString& text);
+    /// Adds words that stand on a line of their own, such as a question about something on the canvas.
+    void line(const QString& text);
     /// This arrived. What was written since then stays.
     void sent(const MessageWords& message);
     /// Empties the box for the next message. The engine keeps these words until settle() says how they went.

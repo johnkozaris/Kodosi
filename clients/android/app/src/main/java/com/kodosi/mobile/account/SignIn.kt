@@ -76,6 +76,10 @@ data class SignIn(
     val underWay: Boolean get() = step != Step.RESTORING && step != Step.SIGNED_OUT && step != Step.READY
 }
 
+/**
+ * The engine checks the address of a sign-in page before it tells it. This is the app's own door to the system, which
+ * opens other apps for other kinds of address: only https, or http on this phone, without a name and password.
+ */
 object ExternalAuthUrl {
     private val loopback = setOf("127.0.0.1", "localhost", "::1", "[::1]")
 

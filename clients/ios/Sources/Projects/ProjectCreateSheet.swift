@@ -12,8 +12,9 @@ struct ProjectCreateSheet: View {
     @State private var making = Attempt()
     @FocusState private var focused: Bool
 
+    /// Something is typed. Whether it can be a name, the engine says.
     private var valid: Bool {
-        ProductInput.validName(name)
+        !name.allSatisfy(\.isWhitespace)
     }
 
     var body: some View {

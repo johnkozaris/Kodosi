@@ -19,13 +19,15 @@ nonisolated struct ProviderConversation: Decodable, Equatable, Identifiable, Sen
     let nativeConversationId: String
     let workingDirectory: String
     let title: String?
+    /// A session that continues the conversation can be called by its title.
+    let titleNames: Bool
     let updatedAt: String?
     var id: String {
         "\(provider.rawValue):\(nativeConversationId)"
     }
 
     var sessionName: String {
-        guard let title, ProductInput.validName(title) else { return provider.name }
+        guard let title, titleNames else { return provider.name }
         return title.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 

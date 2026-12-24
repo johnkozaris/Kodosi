@@ -39,10 +39,9 @@ public struct SessionSharingEditor: View {
         _selection = State(initialValue: Selection(session.audience))
     }
 
+    /// The project that the person picked is still there.
     private var available: Bool {
-        if let id = selection.projectId { return projects.project(id) != nil }
-        let added = selection.people.subtracting(selection.original.people)
-        return added.isEmpty || added.isSubset(of: people.eligibleFriendIds)
+        selection.projectId.map { projects.project($0) != nil } ?? true
     }
 
     private var actionTitle: String {

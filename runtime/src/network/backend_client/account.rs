@@ -241,7 +241,6 @@ impl BackendClient {
             }
             return self.restore_saved(&account).await;
         }
-        self.renew_in_time().await?;
         let credentials = self.credentials()?;
         let now = identity::now_ms();
         if now.saturating_sub(account.state().enrollment_checked) >= ENROLLMENT_CHECK_MS {

@@ -211,8 +211,7 @@ void DosiModel::addPicked(const QList<QUrl>& files, quint64 version)
 
 void DosiModel::ask(const QString& words)
 {
-    const auto written = draft().trimmed();
-    setDraft(written.isEmpty() ? words : written + u'\n' + words);
+    m_unsent.line(words);
     m_workbench.openDosi();
     emit asked();
 }

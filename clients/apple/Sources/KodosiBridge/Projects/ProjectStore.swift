@@ -159,7 +159,6 @@ public final class ProjectStore {
             let reply = try await commands.request("project.open", ["projectId": .string(projectId)])
             guard memberships[projectId] === member, member.detailLoad == load else { return }
             let project: ProjectEntry = try reply.value("project")
-            guard project.id == projectId else { throw RuntimeError.unavailable }
             let listed = entries.first { $0.id == projectId }
             details[projectId] = try ProjectDetail(project: listed ?? project, members: reply.value("members"))
         } catch {
@@ -198,7 +197,6 @@ public final class ProjectStore {
             guard memberships[projectId] === member else { return }
             if before != nil {
                 let page: ProjectSnapshot = try reply.value("content")
-                guard page.projectId == projectId else { throw RuntimeError.unavailable }
                 // A history page adds earlier messages. Keep the current repositories and live replacements.
                 if var current = snapshots[projectId] {
                     current.merge(page, pending: member.pagingDeletions)
