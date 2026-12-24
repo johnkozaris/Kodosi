@@ -295,6 +295,8 @@ struct SessionNameField: View {
     @Environment(SessionStore.self) private var sessions
     let session: RuntimeSession
     @Binding var renaming: Bool
+    /// Runs after Return and Escape.
+    var done: () -> Void = {}
     @State private var draft = ""
     @FocusState private var focused: Bool
 
@@ -307,8 +309,12 @@ struct SessionNameField: View {
             .onSubmit {
                 sessions.rename(session, to: draft)
                 renaming = false
+                done()
             }
-            .onExitCommand { renaming = false }
+            .onExitCommand {
+                renaming = false
+                done()
+            }
             .onChange(of: focused) { _, focused in
                 if !focused { renaming = false }
             }

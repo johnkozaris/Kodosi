@@ -151,6 +151,11 @@ final class StageState {
     func takeKeys(from box: Keyboard.Box) {
         guard keyboard.writing == box else { return }
         keyboard.stopWriting()
+        returnKeys()
+    }
+
+    /// The selected session gets the keyboard back from a small field that the person is done with.
+    func returnKeys() {
         keysReturned += 1
     }
 

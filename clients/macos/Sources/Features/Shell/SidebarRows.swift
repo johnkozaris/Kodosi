@@ -375,7 +375,7 @@ struct SidebarSessionRow: View {
                 .fold(.session(session.id), at: .row)
             VStack(alignment: .leading, spacing: 1) {
                 if renaming {
-                    SessionNameField(session: session, renaming: $renaming).appTextStyle(.body)
+                    SessionNameField(session: session, renaming: $renaming, done: deps.stage.returnKeys).appTextStyle(.body)
                         .accessibilityIdentifier("\(AccessibilityIdentifier.sidebarSession(session.id)).name")
                 } else {
                     Text(session.leadingSummary(summaryFirst) ?? session.name).appTextStyle(.body).fontWeight(selected ? .medium : .regular)
