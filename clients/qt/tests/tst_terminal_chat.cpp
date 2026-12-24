@@ -1,6 +1,6 @@
 #include "SessionFixture.hpp"
-#include "presentation/AgentPictures.hpp"
-#include "presentation/CanvasDocuments.hpp"
+#include "presentation/agents/AgentPictures.hpp"
+#include "presentation/canvas/CanvasDocuments.hpp"
 #include "presentation/chat/SessionChats.hpp"
 
 #include <kodosi_runtime.h>

@@ -1,6 +1,6 @@
 #include "presentation/chat/SessionChat.hpp"
 #include "presentation/chat/ChatDock.hpp"
-#include "presentation/CanvasDocuments.hpp"
+#include "presentation/canvas/CanvasDocuments.hpp"
 #include "runtime/CommandSink.hpp"
 
 #include <algorithm>

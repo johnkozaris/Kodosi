@@ -2,7 +2,7 @@
 #include "presentation/chat/ChatProse.hpp"
 #include "presentation/chat/ChatSnapshot.hpp"
 #include "presentation/chat/ChatWords.hpp"
-#include "presentation/Session.hpp"
+#include "presentation/sessions/Session.hpp"
 
 #include <algorithm>
 #include <utility>

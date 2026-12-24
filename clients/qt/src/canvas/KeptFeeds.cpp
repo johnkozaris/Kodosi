@@ -1,5 +1,5 @@
 #include "canvas/KeptFeeds.hpp"
-#include "presentation/CanvasModel.hpp"
+#include "presentation/canvas/CanvasModel.hpp"
 
 namespace kodosi {
 namespace {

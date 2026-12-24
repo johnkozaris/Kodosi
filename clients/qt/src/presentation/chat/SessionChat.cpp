@@ -1,5 +1,5 @@
 #include "presentation/chat/SessionChat.hpp"
-#include "presentation/CanvasDocuments.hpp"
+#include "presentation/canvas/CanvasDocuments.hpp"
 #include "presentation/chat/ChatDock.hpp"
 
 #include <QDebug>

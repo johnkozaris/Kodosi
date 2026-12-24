@@ -1,10 +1,10 @@
 #pragma once
 
-#include "presentation/DraftAttachments.hpp"
-#include "presentation/UnsentWords.hpp"
 #include "presentation/chat/ChatPage.hpp"
 #include "presentation/chat/ChatProse.hpp"
 #include "presentation/chat/ChatSnapshot.hpp"
+#include "presentation/chat/DraftAttachments.hpp"
+#include "presentation/chat/UnsentWords.hpp"
 #include "runtime/CommandSink.hpp"
 
 #include <QByteArray>

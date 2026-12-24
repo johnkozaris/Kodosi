@@ -1,13 +1,13 @@
 #pragma once
 
-#include "presentation/AccountModel.hpp"
-#include "presentation/DevicesModel.hpp"
+#include "presentation/account/AccountModel.hpp"
+#include "presentation/account/DevicesModel.hpp"
 #include "presentation/dosi/DosiModel.hpp"
-#include "presentation/PeopleModel.hpp"
-#include "presentation/ProjectsModel.hpp"
-#include "presentation/SessionActionsModel.hpp"
-#include "presentation/SessionOpener.hpp"
-#include "presentation/SharingModel.hpp"
+#include "presentation/people/PeopleModel.hpp"
+#include "presentation/projects/ProjectsModel.hpp"
+#include "presentation/sessions/SessionActionsModel.hpp"
+#include "presentation/sessions/SessionOpener.hpp"
+#include "presentation/people/SharingModel.hpp"
 #include "runtime/CommandSink.hpp"
 
 #include <QList>

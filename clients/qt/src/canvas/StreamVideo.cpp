@@ -4,8 +4,8 @@
 #include "canvas/KeptFeeds.hpp"
 #include "canvas/VideoNode.hpp"
 #include "canvas/VideoStream.hpp"
-#include "presentation/CanvasDocuments.hpp"
-#include "presentation/CanvasModel.hpp"
+#include "presentation/canvas/CanvasDocuments.hpp"
+#include "presentation/canvas/CanvasModel.hpp"
 
 #include <QJsonArray>
 #include <QJsonDocument>

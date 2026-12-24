@@ -1,5 +1,5 @@
 #include "presentation/chat/ChatDock.hpp"
-#include "presentation/AgentLauncherModel.hpp"
+#include "presentation/launcher/AgentLauncherModel.hpp"
 #include "presentation/chat/ChatPage.hpp"
 #include "presentation/chat/ChatProse.hpp"
 #include "presentation/chat/ChatSnapshot.hpp"

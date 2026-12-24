@@ -1,7 +1,7 @@
 #pragma once
 
 #include "runtime/RuntimeBridge.hpp"
-#include "presentation/SessionCatalogModel.hpp"
+#include "presentation/sessions/SessionCatalogModel.hpp"
 #include "terminal/TerminalSessionRegistry.hpp"
 
 #include <QObject>

@@ -1,5 +1,5 @@
 #include "canvas/CanvasWeb.hpp"
-#include "presentation/CanvasFiles.hpp"
+#include "presentation/canvas/CanvasFiles.hpp"
 
 #include <QBuffer>
 #include <QCoreApplication>

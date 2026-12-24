@@ -1,5 +1,5 @@
 #include "presentation/WorkbenchModel.hpp"
-#include "presentation/SessionCatalogModel.hpp"
+#include "presentation/sessions/SessionCatalogModel.hpp"
 
 #include <QSettings>
 

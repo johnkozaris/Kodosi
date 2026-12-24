@@ -1,5 +1,5 @@
 #include "presentation/dosi/DosiModel.hpp"
-#include "presentation/SessionCatalogModel.hpp"
+#include "presentation/sessions/SessionCatalogModel.hpp"
 #include "presentation/chat/ChatWords.hpp"
 #include "presentation/dosi/DosiItem.hpp"
 #include "presentation/dosi/DosiWords.hpp"

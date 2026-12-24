@@ -47,8 +47,8 @@ differently. The folders say which files belong to a part of the build.
 
 What a person types at a session that they picked, before it has the keyboard, waits for it. It goes in as a
 whole or not at all, and the end of a line whose start came too early does not go in either, because half a
-command could still run ([TypeAhead.swift](../clients/apple/Sources/KodosiApp/TypeAhead.swift),
-[TypeAhead.cpp](../clients/qt/src/presentation/TypeAhead.cpp)). On Android such a line waits until the person
+command could still run ([TypeAhead.swift](../clients/apple/Sources/KodosiApp/Sessions/TypeAhead.swift),
+[TypeAhead.cpp](../clients/qt/src/presentation/sessions/TypeAhead.cpp)). On Android such a line waits until the person
 has read it again.
 
 Clients draw what the runtime decides. Rules that must behave the same in every app, such as the

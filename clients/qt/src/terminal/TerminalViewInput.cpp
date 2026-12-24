@@ -1,6 +1,6 @@
 #include "terminal/TerminalView.hpp"
 
-#include "presentation/AgentPictures.hpp"
+#include "presentation/agents/AgentPictures.hpp"
 
 #include <kodosi_runtime.h>
 

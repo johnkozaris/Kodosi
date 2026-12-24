@@ -1,6 +1,6 @@
 #include "platform/SessionNotifications.hpp"
 
-#include "presentation/SessionCatalogModel.hpp"
+#include "presentation/sessions/SessionCatalogModel.hpp"
 #include "runtime/CommandSink.hpp"
 
 using namespace Qt::StringLiterals;

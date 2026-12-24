@@ -1,4 +1,4 @@
-#include "presentation/TypeAhead.hpp"
+#include "presentation/sessions/TypeAhead.hpp"
 
 #include <QInputMethodEvent>
 #include <QKeyEvent>

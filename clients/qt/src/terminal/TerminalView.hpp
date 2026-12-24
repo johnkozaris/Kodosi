@@ -1,6 +1,6 @@
 #pragma once
 
-#include "presentation/TerminalSettings.hpp"
+#include "presentation/settings/TerminalSettings.hpp"
 #include "terminal/TerminalRasterizer.hpp"
 #include "terminal/TerminalSessionRegistry.hpp"
 

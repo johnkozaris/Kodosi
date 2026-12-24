@@ -1,6 +1,6 @@
 #include "canvas/StreamVideo.hpp"
 #include "canvas/ViewerKeys.hpp"
-#include "presentation/CanvasDocuments.hpp"
+#include "presentation/canvas/CanvasDocuments.hpp"
 
 #include <QClipboard>
 #include <QGuiApplication>

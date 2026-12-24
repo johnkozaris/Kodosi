@@ -2,8 +2,8 @@
 
 #include "presentation/chat/ChatProse.hpp"
 #include "presentation/dosi/DosiFile.hpp"
-#include "presentation/DraftAttachments.hpp"
-#include "presentation/UnsentWords.hpp"
+#include "presentation/chat/DraftAttachments.hpp"
+#include "presentation/chat/UnsentWords.hpp"
 
 #include <QJsonObject>
 #include <QList>

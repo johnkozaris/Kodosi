@@ -1,6 +1,6 @@
 #include "canvas/BrowserVideo.hpp"
 #include "canvas/BrowserSound.hpp"
-#include "presentation/CanvasModel.hpp"
+#include "presentation/canvas/CanvasModel.hpp"
 
 #include <QAudioSink>
 #include <QClipboard>

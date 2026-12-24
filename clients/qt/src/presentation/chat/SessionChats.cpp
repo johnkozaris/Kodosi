@@ -1,6 +1,6 @@
 #include "presentation/chat/SessionChats.hpp"
-#include "presentation/CanvasDocuments.hpp"
-#include "presentation/SessionCatalogModel.hpp"
+#include "presentation/canvas/CanvasDocuments.hpp"
+#include "presentation/sessions/SessionCatalogModel.hpp"
 #include "presentation/chat/ChatWords.hpp"
 
 #include <QClipboard>

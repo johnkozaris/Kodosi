@@ -1,12 +1,12 @@
 #include "SessionFixture.hpp"
-#include "presentation/AgentPictures.hpp"
 #include "presentation/AppWindows.hpp"
-#include "presentation/CanvasModel.hpp"
-#include "presentation/DesktopSettings.hpp"
 #include "presentation/Link.hpp"
-#include "presentation/StageModel.hpp"
 #include "presentation/WorkbenchModel.hpp"
 #include "presentation/Workspace.hpp"
+#include "presentation/agents/AgentPictures.hpp"
+#include "presentation/canvas/CanvasModel.hpp"
+#include "presentation/sessions/StageModel.hpp"
+#include "presentation/settings/DesktopSettings.hpp"
 
 #include <QImage>
 #include <QSignalSpy>

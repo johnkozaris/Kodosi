@@ -1,6 +1,6 @@
 #include "controls/KeyRecorder.hpp"
 
-#include "presentation/ShortcutsModel.hpp"
+#include "presentation/settings/ShortcutsModel.hpp"
 
 #include <QKeyEvent>
 

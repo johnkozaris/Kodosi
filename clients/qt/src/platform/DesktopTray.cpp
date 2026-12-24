@@ -1,6 +1,6 @@
 #include "platform/DesktopTray.hpp"
 
-#include "presentation/DesktopSettings.hpp"
+#include "presentation/settings/DesktopSettings.hpp"
 
 #include <QAction>
 #include <QIcon>

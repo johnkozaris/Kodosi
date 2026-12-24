@@ -14,9 +14,9 @@ set_source_files_properties(
     qml/Controls/Tip.qml
     qml/Controls/Prose.qml
     qml/Controls/KIconPaths.qml
-    qml/Workbench/AgentOptions.qml
-    qml/Workbench/DocumentViews.qml
-    qml/Workbench/FileKinds.qml
+    qml/Launcher/AgentOptions.qml
+    qml/Canvas/DocumentViews.qml
+    qml/Canvas/FileKinds.qml
     PROPERTIES QT_QML_SINGLETON_TYPE TRUE
 )
 kodosi_files(pages qml/Settings/*Settings.qml qml/Settings/AgentDefaults.qml qml/Settings/SectionBar.qml)

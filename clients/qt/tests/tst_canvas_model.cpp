@@ -1,11 +1,11 @@
 #include "SessionFixture.hpp"
 #include "canvas/BrowserSurface.hpp"
 #include "canvas/ScreenVideo.hpp"
-#include "presentation/BrowserSettingsModel.hpp"
-#include "presentation/CanvasDocuments.hpp"
-#include "presentation/CanvasFiles.hpp"
-#include "presentation/CanvasModel.hpp"
 #include "presentation/Link.hpp"
+#include "presentation/canvas/CanvasDocuments.hpp"
+#include "presentation/canvas/CanvasFiles.hpp"
+#include "presentation/canvas/CanvasModel.hpp"
+#include "presentation/settings/BrowserSettingsModel.hpp"
 
 #include <kodosi_runtime.h>
 

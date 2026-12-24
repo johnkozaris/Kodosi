@@ -1,9 +1,9 @@
 #include "presentation/Workspace.hpp"
 #include "presentation/AppWindows.hpp"
-#include "presentation/CanvasModel.hpp"
-#include "presentation/DesktopSettings.hpp"
-#include "presentation/SessionCatalogModel.hpp"
-#include "presentation/StageModel.hpp"
+#include "presentation/canvas/CanvasModel.hpp"
+#include "presentation/settings/DesktopSettings.hpp"
+#include "presentation/sessions/SessionCatalogModel.hpp"
+#include "presentation/sessions/StageModel.hpp"
 #include "presentation/WorkbenchModel.hpp"
 
 #include <QJsonArray>

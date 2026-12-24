@@ -1,5 +1,5 @@
 #pragma once
-#include "presentation/SessionCatalogModel.hpp"
+#include "presentation/sessions/SessionCatalogModel.hpp"
 #include "runtime/RuntimeBridge.hpp"
 
 #include <QJsonArray>
