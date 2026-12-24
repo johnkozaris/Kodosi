@@ -3,7 +3,7 @@
 use bytes::Bytes;
 use uuid::Uuid;
 
-use super::{Chat, Command, Error, Result, Runtime};
+use super::{Chat, Command, Error, Here, Result, Runtime};
 use crate::{
     EventBody,
     agents::AgentChoiceChange,
@@ -11,6 +11,14 @@ use crate::{
     protocol::{Reply, SessionEntry},
     runtime::dosi::Keep,
 };
+
+impl Here {
+    /// Counts up for the devices that follow what Dosi writes here.
+    fn note_dosi(&self, version: u64) {
+        self.dosi_live
+            .send_if_modified(|told| std::mem::replace(told, version) != version);
+    }
+}
 
 impl Runtime {
     pub(in crate::runtime) const fn dosi_chat(&self) -> &Chat {
@@ -136,13 +144,10 @@ impl Runtime {
                     .desktop
                     .decide_with(&self.here.launcher, self.dosi.desktop_decisions());
             }
-            let version = self.dosi.live_version();
-            self.here
-                .dosi_live
-                .send_if_modified(|told| std::mem::replace(told, version) != version);
+            self.here.note_dosi(self.dosi.live_version());
         }
         self.check_meeting_target();
-        let working = self.dosi.works() || self.here.meeting.is_some();
+        let working = self.dosi.works() || self.here.records();
         if working {
             self.postpone_restart();
         }

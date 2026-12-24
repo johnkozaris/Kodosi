@@ -43,6 +43,11 @@ impl Here {
             .ok_or(Error::Stale)
     }
 
+    /// Whether a meeting is being recorded.
+    pub(super) const fn records(&self) -> bool {
+        self.meeting.is_some()
+    }
+
     pub(in crate::runtime) fn is_meeting_app(&self, app: Uuid, call: &str) -> bool {
         self.meeting
             .as_ref()
@@ -111,7 +116,7 @@ impl Runtime {
                 room,
                 ..
             } => {
-                if self.here.meeting.is_some() {
+                if self.here.records() {
                     return Err(Error::Busy);
                 }
                 let (folder, canvas, session) = if let Some(target) = target {

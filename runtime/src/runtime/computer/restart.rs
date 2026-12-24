@@ -246,7 +246,7 @@ impl Runtime {
             || self.here.services.screen.keeps_a_desktop()
             || self.here.services.desktop.busy()
             || self.dosi.works()
-            || self.here.meeting.is_some()
+            || self.here.records()
             || self.here.power.installing()
     }
 
