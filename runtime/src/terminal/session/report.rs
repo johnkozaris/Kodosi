@@ -1,162 +1,123 @@
-//! What a terminal tells its host and its viewers.
+//! What the task of a session learns about the program in front, and what it tells its host and
+//! its viewers. Both keep the one record of the session right.
 
-use super::*;
+use std::path::PathBuf;
 
-pub(super) fn folder_of(repository: Option<PathBuf>) -> Option<String> {
-    repository
-        .map(|path| path.to_string_lossy().into_owned())
-        .filter(|folder| crate::terminal::is_valid_folder(folder))
-}
+use ghostty_vt::ContextSignal;
 
-/// The one record of a session, and who has heard of its changes.
-pub(super) struct Record {
-    id: Uuid,
-    now: watch::Sender<TerminalMetadata>,
-    /// Sees what the viewers do not have yet.
-    published: watch::Receiver<TerminalMetadata>,
-    prompt: watch::Sender<bool>,
-    host: mpsc::Sender<SessionChange>,
-    /// The host has not heard of the last change.
-    unheard: bool,
-}
-
-impl Record {
-    pub(super) fn new(
-        id: Uuid,
-        now: watch::Sender<TerminalMetadata>,
-        prompt: watch::Sender<bool>,
-        host: mpsc::Sender<SessionChange>,
-    ) -> Self {
-        Self {
-            id,
-            published: now.subscribe(),
-            now,
-            prompt,
-            host,
-            unheard: false,
-        }
-    }
-
-    pub(super) fn read(&self) -> watch::Ref<'_, TerminalMetadata> {
-        self.now.borrow()
-    }
-
-    pub(super) fn is_at_prompt(&self) -> bool {
-        *self.prompt.borrow()
-    }
-
-    /// Changes the record. The host hears of it after this turn, the viewers at the next upkeep.
-    fn change(&mut self, change: impl FnOnce(&mut TerminalMetadata) -> bool) {
-        self.unheard |= self.now.send_if_modified(change);
-    }
-
-    pub(super) fn tell<T: PartialEq>(
-        &mut self,
-        fact: impl FnOnce(&mut TerminalMetadata) -> &mut T,
-        now: T,
-    ) {
-        self.change(|record| {
-            let fact = fact(record);
-            let new = *fact != now;
-            if new {
-                *fact = now;
-            }
-            new
-        });
-    }
-
-    /// Another program is in front. Returns the one before it.
-    pub(super) fn runs(&mut self, program: Option<String>) -> Option<String> {
-        let mut before = None;
-        self.change(|record| {
-            let new = record.program != program;
-            if new {
-                before = std::mem::replace(&mut record.program, program);
-                record.account = None;
-                record.settings = None;
-                record.pending = None;
-            }
-            new
-        });
-        before
-    }
-
-    /// Whether the session offers to let its stopped agent go on.
-    pub(super) fn set_stopped(&mut self, stopped: bool) {
-        self.tell(|record| &mut record.stopped, stopped);
-    }
-
-    pub(super) fn set_prompt(&mut self, prompt: bool) {
-        self.unheard |= self
-            .prompt
-            .send_if_modified(|held| std::mem::replace(held, prompt) != prompt);
-    }
-
-    pub(super) fn moved_to(&mut self, path: &Path) -> bool {
-        let directory = path.to_string_lossy().into_owned();
-        if self.read().directory.as_deref() == Some(&directory) {
-            return false;
-        }
-        let repository = folder_of(crate::worktree::main_repository(path));
-        self.change(|record| {
-            record.directory = Some(directory);
-            record.repository_dir = repository;
-            true
-        });
-        true
-    }
-
-    /// Waits for a change that waits to be published. The host adds to the record too.
-    pub(super) async fn changed(&mut self) {
-        if !self.has_news() && self.published.changed().await.is_ok() {
-            self.published.mark_changed();
-        } else {
-            std::future::pending().await
-        }
-    }
-
-    fn has_news(&self) -> bool {
-        self.published.has_changed().unwrap_or(false)
-    }
-
-    pub(super) const fn is_unheard(&self) -> bool {
-        self.unheard
-    }
-
-    /// Tells the host that the record has news. A full queue hears it after a later turn.
-    pub(super) fn ring(&mut self) {
-        if self.unheard {
-            self.unheard = self.host.try_send(self.words(Said::News)).is_err();
-        }
-    }
-
-    const fn words(&self, said: Said) -> SessionChange {
-        SessionChange::Here { id: self.id, said }
-    }
-
-    /// Tells the host something after the news that came before it.
-    pub(super) fn send(&mut self, said: Said) -> Result<()> {
-        self.ring();
-        if self.unheard {
-            return Err(Error::Busy);
-        }
-        self.host
-            .try_send(self.words(said))
-            .map_err(|_| Error::Busy)
-    }
-
-    /// Tells the host something that nobody misses when it has no room.
-    pub(super) fn say(&mut self, said: Said) {
-        drop(self.send(said));
-    }
-
-    /// Tells the host the last word of the session.
-    pub(super) async fn end(self, reason: Text) {
-        drop(self.host.send(self.words(Said::Ended(reason))).await);
-    }
-}
+use super::LocalActor;
+use crate::{
+    agents::QuietHold,
+    network::PublishedFrame,
+    terminal::{SessionView, TerminalFace, status::ProgramStatusRecords, title::titles_look_same},
+};
 
 impl LocalActor {
+    pub(super) fn at_prompt(&self, program: Option<&str>) -> bool {
+        program.is_none() && self.pty.foreground_is_child()
+    }
+
+    pub(super) fn live_program(&self) -> Option<String> {
+        self.program
+            .named(&self.pty, self.pty.foreground_process_group())
+    }
+
+    pub(super) fn tell_status(&mut self) {
+        let status = self.program.status();
+        self.record.tell(|record| &mut record.status, status);
+    }
+
+    pub(super) fn tell_context(&mut self) {
+        let context = self.program.context();
+        self.record.tell(|record| &mut record.context, context);
+    }
+
+    /// Takes over what the program of this process group says about itself.
+    pub(super) fn hear_status(
+        &mut self,
+        group: Option<u32>,
+        hear: impl FnOnce(&mut ProgramStatusRecords),
+    ) {
+        self.check_reporter(group);
+        self.program.hear(group, hear);
+        self.tell_status();
+        if self.program.works_again() {
+            self.record.set_stopped(false);
+        }
+    }
+
+    pub(super) fn hear_context(&mut self, group: Option<u32>, signal: ContextSignal) {
+        self.program.hear_context(group, signal);
+        self.tell_context();
+    }
+
+    /// The program cleared its screen, and starts to tell about itself from the beginning.
+    pub(super) fn hear_reset(&mut self) {
+        self.typing.forget_message();
+        self.program.starts_over();
+        self.tell_status();
+    }
+
+    /// Lets go of what a program said that is not in front any more.
+    fn check_reporter(&mut self, group: Option<u32>) {
+        if self.program.loses_reporter(group) {
+            self.typing.change_hands();
+            self.record.set_stopped(false);
+        }
+    }
+
+    /// Offers to let a stopped agent go on, until it works again or somebody uses the session.
+    pub(super) fn offer_continue(&mut self) {
+        self.program.stopped();
+        self.record.set_stopped(true);
+    }
+
+    /// The line that is typed now starts an agent. Its settings stay quiet, if it holds some.
+    pub(super) fn expect_agent(&mut self, quiet: Option<QuietHold>) {
+        // An agent that ended since the last check lets go of its own settings, not of these.
+        self.see_program(self.pty.foreground_process_group());
+        if let Some(hold) = quiet {
+            self.program.keep_quiet(hold);
+        }
+    }
+
+    /// Asks the system for what no event tells: the folder and the program in front.
+    pub(super) fn observe_foreground(&mut self) {
+        if let Some(path) = self.pty.working_directory()
+            && self.program.moved_to(&path)
+        {
+            self.set_working_directory(path);
+        }
+        let group = self.pty.foreground_process_group();
+        self.check_reporter(group);
+        self.see_program(group);
+        let waits =
+            self.record.is_at_prompt() && (self.pty.reads_keys() || kodosi_pty::CONSOLE_HOST);
+        self.program.end_quiet(waits);
+        if self.pty.foreground_is_child()
+            && let Some(shell) = group
+        {
+            self.program.shell_in_front(shell);
+        }
+    }
+
+    pub(super) fn see_program(&mut self, group: Option<u32>) {
+        let program = self.program.named(&self.pty, group);
+        let prompt = self.at_prompt(program.as_deref());
+        let before = self.record.runs(program);
+        if before.as_deref().is_some_and(crate::agents::is_agent_name) {
+            self.typing.change_hands();
+            self.program.agent_ended();
+        }
+        self.record.set_prompt(prompt);
+    }
+
+    pub(super) fn set_working_directory(&mut self, path: PathBuf) {
+        if self.record.moved_to(&path) {
+            self.beside.canvas.moved_to(path);
+        }
+    }
+
     fn connected_users(&self) -> Vec<String> {
         self.viewers
             .users()
@@ -220,14 +181,7 @@ impl LocalActor {
         self.record.tell(|record| &mut record.helpers, helpers);
         if self.linked.runs != runs {
             if let Some(runs) = &runs {
-                self.record.change(|record| {
-                    let same = record.program.as_deref() == Some(runs.agent.name());
-                    if same {
-                        let settings = record.settings.get_or_insert_default();
-                        **settings = settings.ran(&runs.settings);
-                    }
-                    same
-                });
+                self.record.ran(runs);
             }
             self.linked.runs = runs;
         }
@@ -264,7 +218,7 @@ impl LocalActor {
     fn publish(&mut self) {
         if self.record.has_news() {
             self.see_program(self.pty.foreground_process_group());
-            let record = self.record.published.borrow_and_update().clone();
+            let record = self.record.take_news();
             self.screen.publish(PublishedFrame::Metadata(record));
         }
     }

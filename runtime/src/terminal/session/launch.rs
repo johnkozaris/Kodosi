@@ -120,7 +120,7 @@ impl LocalActor {
         let (completed, completion) = watch::channel(None);
         let record = watch::Sender::new(TerminalMetadata {
             directory: Some(launch_directory.to_string_lossy().into_owned()),
-            repository_dir: report::folder_of(crate::worktree::main_repository(&launch_directory)),
+            repository_dir: record::folder_of(crate::worktree::main_repository(&launch_directory)),
             look,
             ..TerminalMetadata::default()
         });
