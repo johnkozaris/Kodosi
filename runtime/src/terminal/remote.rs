@@ -1,18 +1,12 @@
 //! A session on another computer, as this device follows it.
 
-use std::{
-    collections::{HashSet, VecDeque},
-    path::PathBuf,
-    pin::Pin,
-    sync::Arc,
-    time::Duration,
-};
+use std::{collections::VecDeque, path::PathBuf, pin::Pin, sync::Arc};
 
 use bytes::Bytes;
-use futures_util::{FutureExt as _, StreamExt as _, future::BoxFuture, stream::FuturesUnordered};
+use futures_util::{StreamExt as _, future::BoxFuture, stream::FuturesUnordered};
 use serde_json::Value;
 use tokio::{
-    sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot, watch},
+    sync::{Semaphore, mpsc, oneshot, watch},
     task::JoinHandle,
     time::Instant,
 };
@@ -20,19 +14,13 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::mailbox::{Answer, MOST_WAITING_INPUT, Mailbox, Reply, refused, reserve};
-use super::subscribers::{DATA_BYTES, DATA_CAPACITY, MAX_RAW_BYTES, Subscribers};
-use super::validation::validate_terminal_checkpoint;
-use super::views::Views;
-use super::{
-    Board, CellPixels, Checkpoint, ControlFrame, DataFrame, Resize, SentFile, SessionChange,
-    Subscription, TYPING, Terminal, TerminalSize, Told, ViewSize, someone_typing,
-};
+use super::{Board, SentFile, SessionChange, Subscription, Terminal, Told, ViewSize};
 use crate::protocol::check::Checked as _;
 use crate::{
     Error, Result,
     network::{
-        CONTROL_TIMEOUT, CheckpointCut, FileUse, RECONNECT_WAIT, RemoteConnection, RemoteControl,
-        RemoteUpdate, TerminalControl, TerminalEnd, TypingLine, unconfirmed,
+        CONTROL_TIMEOUT, FileUse, RECONNECT_WAIT, RemoteConnection, RemoteControl, RemoteUpdate,
+        TerminalControl, TerminalEnd,
     },
     text::Text,
 };

@@ -1,6 +1,22 @@
 //! What this device asks of a session on another computer, one control after the other.
 
-use super::*;
+use std::collections::{HashSet, VecDeque};
+
+use futures_util::{FutureExt as _, future::BoxFuture};
+use serde_json::Value;
+use tokio::{
+    sync::{OwnedSemaphorePermit, oneshot},
+    time::Instant,
+};
+use uuid::Uuid;
+
+use super::{reconnecting, screen::Screen};
+use crate::{
+    Error, Result,
+    network::{CONTROL_TIMEOUT, RemoteControl, TerminalControl, TypingLine, unconfirmed},
+    terminal::{TYPING, mailbox::Reply, someone_typing, views::Views},
+    text::Text,
+};
 
 const MOST_QUEUED: usize = 64;
 

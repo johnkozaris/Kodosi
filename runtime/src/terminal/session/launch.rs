@@ -1,8 +1,37 @@
 //! How a shell starts: its folder, its environment and the actor that runs it.
 
-use kodosi_pty::Start;
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
 
-use super::*;
+use kodosi_pty::{KodosiPty, Start};
+use tokio::{
+    sync::{Semaphore, broadcast, mpsc, watch},
+    task::JoinSet,
+};
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+use super::{
+    Beside, Ending, Kept, Linked, LocalActor, TerminalSession, program::Program, record,
+    record::Record, screen::Screen, typing::Typing,
+};
+use crate::{
+    Error, Result,
+    canvas::CanvasHandle,
+    chat::SessionChat,
+    terminal::{
+        CellPixels, SessionChange, TerminalLook, TerminalMetadata, TerminalSize,
+        emulator::SessionTerminalHandle,
+        mailbox::{MOST_WAITING_INPUT, Mailbox},
+        views::Views,
+    },
+};
+
+const HOST_REQUESTS: usize = 64;
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// All that a new session starts with.
 pub(crate) struct NewSession {

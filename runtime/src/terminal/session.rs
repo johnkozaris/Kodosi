@@ -1,6 +1,6 @@
 use std::{
     future::{Future, ready},
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::Arc,
     time::Duration,
 };
@@ -8,27 +8,26 @@ use std::{
 use bytes::Bytes;
 use futures_util::future::BoxFuture;
 use kodosi_pty::{Foreground, KodosiPty, PtyReader, ShutdownStage, Transfer, WaitOutcome};
-use tokio::sync::{Semaphore, broadcast, mpsc, oneshot, watch};
+use tokio::sync::{Semaphore, broadcast, mpsc, watch};
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::SentFile;
-use super::emulator::{SessionTerminal, SessionTerminalHandle, TerminalEffect};
-use super::mailbox::{Answer, MOST_WAITING_INPUT, Mailbox, refused};
-use super::subscribers::{MAX_RAW_BYTES, Subscribers};
+use super::emulator::{SessionTerminal, TerminalEffect};
+use super::mailbox::{Answer, Mailbox, refused};
+use super::subscribers::MAX_RAW_BYTES;
 use super::views::Views;
 use super::{
-    AgentRuns, CellPixels, ChatAgent, Checkpoint, ControlFrame, DataFrame, Resize, Said,
-    SessionChange, Subscription, Terminal, TerminalLook, TerminalMetadata, TerminalSize, ViewSize,
+    AgentRuns, ChatAgent, Said, Subscription, Terminal, TerminalLook, TerminalMetadata, ViewSize,
 };
 use crate::{
     Error, Result,
     agents::{Agent, QuietHold},
     canvas::{Canvas, CanvasHandle, screen::ScreenState},
-    chat::{ChatHandle, SessionChat},
-    network::{FileUse, HostFile, HostRequest, PublishedFrame, TerminalControl},
+    chat::ChatHandle,
+    network::{HostRequest, PublishedFrame},
     text::Text,
 };
 
@@ -50,11 +49,8 @@ use screen::Screen;
 use size::Controller;
 use typing::{Done, PendingWrite, Typing};
 
-const HOST_REQUESTS: usize = 64;
 const READ_BYTES: usize = MAX_RAW_BYTES;
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 const STOP_TIMEOUT: Duration = Duration::from_secs(10);
-const PROMPT_QUIET: Duration = Duration::from_millis(300);
 const BUSY_UPKEEP: Duration = Duration::from_millis(20);
 
 type Completion = Option<std::result::Result<(), Text>>;
