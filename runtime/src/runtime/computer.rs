@@ -233,6 +233,11 @@ impl Here {
         Some(local.terminal.incarnation_id)
     }
 
+    /// Whether one more session can start here.
+    pub(super) fn has_room(&self) -> bool {
+        self.local.len() + self.creating.len() < MAX_SESSIONS
+    }
+
     /// The names of the sessions that run or start here.
     pub(super) fn names(&self) -> impl Iterator<Item = &str> {
         let start = self.creating.values();

@@ -13,7 +13,7 @@ use tokio::task::JoinSet;
 use uuid::Uuid;
 
 use super::{
-    Here, MAX_JOBS, MAX_SESSIONS, Runtime,
+    Here, MAX_JOBS, Runtime,
     local::Local,
     restart,
     saver::{SaveState, Saver, read_json},
@@ -532,7 +532,7 @@ impl Runtime {
 
     pub(in crate::runtime) fn start_waiting_restores(&mut self) {
         while self.jobs.len() < MAX_JOBS
-            && self.here.local.len() + self.here.creating.len() < MAX_SESSIONS
+            && self.here.has_room()
             && let Some(saved) = self.here.restore.next()
         {
             let command = Command::CreateSession {

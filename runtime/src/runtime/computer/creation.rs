@@ -9,7 +9,7 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use super::{
-    Here, MAX_SESSIONS, Runtime,
+    Here, Runtime,
     local::{Access, Local, Program, StartedSession},
     restore::Unfinished,
 };
@@ -313,7 +313,7 @@ impl Runtime {
     }
 
     fn room_for_terminal(&self) -> Result<()> {
-        if self.here.local.len() + self.here.creating.len() >= MAX_SESSIONS {
+        if !self.here.has_room() {
             return Err(Error::Busy);
         }
         self.job_capacity()
