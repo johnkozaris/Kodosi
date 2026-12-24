@@ -654,5 +654,7 @@
 "Running": "実行中",
 "Reconnecting": "再接続中",
 "Closing": "終了中",
-"Default": "デフォルト"
+"Default": "デフォルト",
+"{system} · Asleep": "{system} · スリープ中",
+"{system} · Offline": "{system} · オフライン"
 }

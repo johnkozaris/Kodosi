@@ -23,7 +23,7 @@ Row {
         const row = (id, title) => ({ id: id || "menu.here", kind: "choice", icon: "device", glyph: Models.Devices.computerIcons[id],
             title: title, current: id === computer })
         return [row("", qsTr("This computer"))].concat(computers.map(entry => row(entry.deviceId, entry.label)), asleep.map(entry => {
-            const waking = Models.Devices.power[entry.deviceId]?.busy === "waking"
+            const waking = entry.busy === "waking"
             return { id: "menu.wake." + entry.deviceId, kind: waking ? "note" : "action", icon: "device",
                 glyph: Models.Devices.computerIcons[entry.deviceId], working: waking,
                 title: waking ? qsTr("Waking %1…").arg(entry.label) : qsTr("Wake %1").arg(entry.label) }

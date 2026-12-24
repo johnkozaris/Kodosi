@@ -13,13 +13,10 @@ KSheet {
     readonly property bool listed: machines.length > 1
     readonly property int index: Math.max(0, machines.findIndex(entry => entry.deviceId === shown))
     readonly property var machine: machines[index] || ({})
-    readonly property var power: machine.power || ({})
-    readonly property bool own: machine.own === true
-    readonly property bool settles: machine.online === true && !power.busy
-    readonly property bool canSleep: !own && settles && power.deviceId === machine.deviceId && !!power.deviceId
-        && !power.away && !power.canWake && Models.Account.ready
-    readonly property string keepAwake: own ? Models.Devices.keepAwake : power.keepAwake || ""
-    readonly property string wake: power.wakes || ""
+    readonly property bool own: machine.here === true
+    readonly property bool canSleep: machine.canSleep === true
+    readonly property string keepAwake: machine.keepAwake || ""
+    readonly property string wake: machine.wakes || ""
     readonly property var launcher: own ? Models.Launcher : Models.Launcher.of(machine.deviceId || "")
     readonly property var shownAgents: {
         const all = machine.online === true ? launcher.agents : []
@@ -103,7 +100,6 @@ KSheet {
                             required property var modelData
                             required property int index
                             readonly property bool selected: index === root.index
-                            readonly property var power: modelData.power || ({})
 
                             function go(step: int): void {
                                 const next = root.machines[row.index + step];
@@ -115,7 +111,7 @@ KSheet {
 
                             Accessible.role: Accessible.ListItem
                             Accessible.name: modelData.label
-                            Accessible.description: modelData.own === true ? "" : modelData.kind || ""
+                            Accessible.description: modelData.here === true ? "" : modelData.kind || ""
                             Accessible.selected: selected
                             Accessible.onPressAction: row.clicked()
                             width: rows.width
@@ -131,7 +127,7 @@ KSheet {
                                 IconTile {
                                     Layout.leftMargin: 10
                                     iconName: Models.Devices.computerIcons[row.modelData.deviceId] || "machines"
-                                    tint: row.modelData.own === true ? KodosiTheme.accent : KodosiTheme.tileTeal
+                                    tint: row.modelData.here === true ? KodosiTheme.accent : KodosiTheme.tileTeal
                                     size: 26
                                 }
                                 PlainLabel {
@@ -142,14 +138,14 @@ KSheet {
                                 }
                                 BreathingDot {
                                     Layout.rightMargin: 12
-                                    visible: row.power.busy === "waking"
+                                    visible: row.modelData.busy === "waking"
                                     color: KodosiTheme.glowOrange
                                 }
                                 KIcon {
                                     Layout.rightMargin: 12
                                     size: KodosiTheme.scaled(12)
-                                    visible: row.modelData.online !== true && row.power.busy !== "waking"
-                                    name: row.power.away === "asleep" ? "asleep" : "offline"
+                                    visible: row.modelData.online !== true && row.modelData.busy !== "waking"
+                                    name: row.modelData.away === "asleep" ? "asleep" : "offline"
                                     color: KodosiTheme.inkFaint
                                 }
                             }
@@ -205,17 +201,17 @@ KSheet {
                             }
                         }
                         BreathingDot {
-                            visible: !!root.power.busy
+                            visible: !!root.machine.busy
                             color: KodosiTheme.glowOrange
                         }
                         Footnote {
-                            visible: !!root.power.busy
-                            text: root.power.busy === "testing" ? qsTr("Checking…") : qsTr("Waking…")
+                            visible: !!root.machine.busy
+                            text: root.machine.busy === "testing" ? qsTr("Checking…") : qsTr("Waking…")
                         }
                         KButton {
                             text: qsTr("Wake")
                             variant: KButton.Primary
-                            visible: !root.power.busy && root.power.canWake === true && Models.Account.ready
+                            visible: !root.machine.busy && root.machine.canWake === true && Models.Account.ready
 
                             onClicked: Models.Devices.wake(root.machine.deviceId)
                         }
@@ -230,7 +226,7 @@ KSheet {
                         Layout.fillWidth: true
                         Layout.leftMargin: 22
                         Layout.rightMargin: 22
-                        text: root.power.problem || ""
+                        text: root.machine.problem || ""
                     }
                     ListGroup {
                         Layout.fillWidth: true
@@ -268,7 +264,7 @@ KSheet {
                             iconName: "alarm"
                             tint: KodosiTheme.tileTeal
                             title: qsTr("Wake from sleep")
-                            subtitle: root.wake === "blocked" ? root.power.note || "" : ""
+                            subtitle: root.wake === "blocked" ? root.machine.note || "" : ""
                             wholeSubtitle: true
 
                             StatusSign {
@@ -278,7 +274,7 @@ KSheet {
                             KButton {
                                 compact: true
                                 text: qsTr("Check…")
-                                visible: root.canSleep && root.power.canTest === true
+                                visible: root.canSleep && root.machine.canTest === true
 
                                 onClicked: testWake.ask()
                             }
@@ -439,12 +435,12 @@ KSheet {
         property string warning: ""
         property bool checking: false
         readonly property bool valid: root.opened && root.canSleep && root.machine.deviceId === deviceId
-            && (root.power.sleepWarning || "") === warning && (!checking || root.power.canTest === true)
+            && (root.machine.sleepWarning || "") === warning && (!checking || root.machine.canTest === true)
 
         function ask(): void {
             deviceId = root.machine.deviceId;
             label = root.machine.label || "";
-            warning = root.power.sleepWarning || "";
+            warning = root.machine.sleepWarning || "";
             if (valid)
                 open();
         }

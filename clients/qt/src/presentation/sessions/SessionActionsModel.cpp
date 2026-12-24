@@ -87,9 +87,9 @@ QString SessionActionsModel::launch(const QString& computer, const QString& dire
     const QVariantMap& agent, const QString& install)
 {
     const auto chosen = m_draft.computer();
-    const bool reachable = computer.isEmpty() || (m_account.online() && std::ranges::any_of(m_devices.computers(), [&](const QVariant& entry) {
+    const bool reachable = computer.isEmpty() || std::ranges::any_of(m_devices.computers(), [&](const QVariant& entry) {
         return entry.toMap().value(u"deviceId"_s).toString() == computer;
-    }));
+    });
     if (busy() || !reachable || (chosen.isValid() && chosen.toString() != computer))
         return {};
     using Input = LaunchDraft::Input;

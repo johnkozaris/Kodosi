@@ -161,14 +161,19 @@ pub(super) fn shown(entry: &SessionEntry, online: bool) -> SessionShown {
     }
 }
 
+/// This computer, as a person calls it.
+pub(super) fn this_computer() -> Text {
+    if cfg!(target_os = "macos") {
+        text!("This Mac")
+    } else {
+        text!("This computer")
+    }
+}
+
 /// The computer that the session runs on, as a person calls it.
 fn host_label(entry: &SessionEntry) -> Text {
     if entry.kind == SessionKind::Local {
-        return if cfg!(target_os = "macos") {
-            text!("This Mac")
-        } else {
-            text!("This computer")
-        };
+        return this_computer();
     }
     let name = entry.host_name.as_deref().or(entry.owner_name.as_deref());
     name.map_or_else(

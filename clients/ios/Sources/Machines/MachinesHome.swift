@@ -7,7 +7,7 @@ struct MachinesHome: View {
     @Environment(\.theme) private var theme
 
     var body: some View {
-        let computers = model.power.computers(of: model.account)
+        let computers = model.power.list
         Group {
             if computers.count == 1, let only = computers.first {
                 ComputerDetailView(deviceId: only.deviceId).id(only.deviceId)
@@ -20,10 +20,10 @@ struct MachinesHome: View {
         .accessibilityIdentifier("machines.home")
     }
 
-    private func list(_ computers: [MyDeviceEntry]) -> some View {
+    private func list(_ computers: [ComputerPower]) -> some View {
         ScrollView {
             ListGroup {
-                ForEach(computers) { computer in
+                ForEach(computers, id: \.deviceId) { computer in
                     MachineRow(computer: computer)
                 }
             }
@@ -48,18 +48,17 @@ struct MachinesHome: View {
 private struct MachineRow: View {
     @Environment(AppModel.self) private var model
     @Environment(\.theme) private var theme
-    let computer: MyDeviceEntry
+    let computer: ComputerPower
 
     var body: some View {
-        let power = model.power.computers[computer.deviceId]
         NavigationLink(value: ComputerRoute(deviceId: computer.deviceId)) {
-            ListRow(computer.title, subtitle: power?.kind, symbol: .computer(power?.system), tint: TileTint.graphite) {
-                if let busy = power?.busy {
+            ListRow(computer.label, subtitle: computer.kind, symbol: .computer(computer.system), tint: TileTint.graphite) {
+                if let busy = computer.busy {
                     Text(verbatim: busy.label).appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
-                } else if power?.canWake == true {
+                } else if computer.canWake {
                     Button("Wake") { model.power.wake(computer.deviceId) }
                         .buttonStyle(.kodosi(.secondary, size: .small))
-                        .accessibilityLabel(Text("Wake \(computer.title)"))
+                        .accessibilityLabel(Text("Wake \(computer.label)"))
                         .accessibilityIdentifier("machines.wake.\(computer.deviceId)")
                 }
                 Disclosure()

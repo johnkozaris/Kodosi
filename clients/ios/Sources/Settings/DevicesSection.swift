@@ -65,7 +65,7 @@ struct DeviceRow: View {
     }
 
     private var power: ComputerPower? {
-        model.power.computers[device.deviceId]
+        model.power[device.deviceId]
     }
 
     private var addedAt: Date {

@@ -45,14 +45,15 @@ data class DosiState(
 fun DosiState.computers(account: AccountState): List<DosiComputer> {
     val selected = account.otherDevice(device)
     val last = account.otherDevice(snapshot?.last?.device)
-    return (account.computers + listOfNotNull(selected, last))
+    // Dosi hears a person's voice, so a computer counts only while the list of devices trusts it.
+    return (account.computers.mapNotNull { account.otherDevice(it.deviceId) } + listOfNotNull(selected, last))
         .distinctBy(Device::deviceId)
         .map { DosiComputer(it.deviceId, it.label) }
 }
 
 internal fun DosiState.talkComputer(account: AccountState): DosiComputer? {
     if (!account.isReady || !account.online || !status.takesMessages) return null
-    return computer(account)?.takeIf { it.device in account.onlineHosts }
+    return computer(account)?.takeIf { account.isOnline(it.device) }
 }
 
 internal fun DosiState.mayContinueTalk(account: AccountState, computer: DosiComputer): Boolean =
@@ -174,7 +175,7 @@ class DosiStore(private val commands: CommandSink, private val scope: CoroutineS
         if (!current.status.takesMessages || current.computer(account) == null) return false
         if (!hasFiles) return true
         val canvas = current.canvas(account) ?: return false
-        return canvas.isConnected && canvas.hostDeviceId in account.onlineHosts
+        return canvas.isConnected && account.isOnline(canvas.hostDeviceId)
     }
 
     internal fun submit(account: AccountState) {

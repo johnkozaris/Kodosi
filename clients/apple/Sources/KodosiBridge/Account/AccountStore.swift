@@ -34,7 +34,6 @@ public final class AccountStore {
     /// The runtime said how it is.
     public private(set) var heard = false
     public private(set) var devices: [MyDeviceEntry] = []
-    public private(set) var onlineHosts: Set<String> = []
     public private(set) var deviceRequests: [DeviceLinkRequest] = []
     /// Another device that wants to start fresh.
     public private(set) var otherDeviceReset: DeviceReset?
@@ -84,10 +83,6 @@ public final class AccountStore {
         devices.contains(where: \.recoveryKey)
     }
 
-    public var computers: [MyDeviceEntry] {
-        devices.filter { onlineHosts.contains($0.deviceId) && $0.deviceId != selfDeviceId && !$0.recoveryKey }
-    }
-
     /// The device that waits for the person to say yes.
     public var deviceToConfirm: String? {
         if case let .confirming(device, _) = approval { device } else { nil }
@@ -132,7 +127,6 @@ public final class AccountStore {
     public func reset(userId: String?) {
         self.userId = userId
         devices = []
-        onlineHosts = []
         deviceRequests = []
         otherDeviceReset = nil
         approval = nil
@@ -156,8 +150,6 @@ public final class AccountStore {
             otherDeviceReset = try event.payload["reset"].map { try $0.decode(as: DeviceReset?.self) } ?? nil
         case "devices.link.snapshot":
             deviceRequests = try event.value("requests")
-        case "devices.hosts":
-            onlineHosts = try Set(event.value("deviceIds", as: [String].self))
         case "devices.link.offerResolved":
             guard case .shown = offer else { break }
             if event.string("outcome") == "approved" {

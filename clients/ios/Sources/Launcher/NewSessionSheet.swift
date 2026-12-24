@@ -47,7 +47,7 @@ struct NewSessionSheet: View {
     let started: (String) -> Void
 
     private var computers: [String] {
-        model.account.computers.map(\.deviceId)
+        model.power.startable.map(\.deviceId)
     }
 
     var body: some View {
@@ -94,7 +94,7 @@ struct NewSessionSheet: View {
 
     private func name(of computer: String) -> String {
         guard let device = model.account.devices.first(where: { $0.deviceId == computer }) else { return String(localized: "Offline") }
-        return model.account.onlineHosts.contains(computer) ? device.label : String(localized: "\(device.label) is offline")
+        return model.power[computer]?.online == true ? device.label : String(localized: "\(device.label) is offline")
     }
 
     private func folderPage(_ route: FolderRoute) -> some View {
@@ -180,13 +180,13 @@ struct NewSessionSheet: View {
         return ChoiceRow(
             title: String(localized: "Computer"), value: name(of: computer), values: choices, selection: computer,
             label: { name(of: $0) }, choose: { draft.choose(.computer($0)) },
-            actions: model.power.asleep(among: model.account.devices).map { device in
-                let waking = model.power.computers[device.deviceId]?.busy == .waking
+            actions: model.power.asleep.map { asleep in
+                let waking = asleep.busy == .waking
                 return ChoiceAction(
-                    id: "terminals.new.wake.\(device.deviceId)",
-                    title: waking ? String(localized: "Waking \(device.label)…") : String(localized: "Wake \(device.label)"),
+                    id: "terminals.new.wake.\(asleep.deviceId)",
+                    title: waking ? String(localized: "Waking \(asleep.label)…") : String(localized: "Wake \(asleep.label)"),
                     disabled: waking,
-                ) { model.power.wake(device.deviceId) }
+                ) { model.power.wake(asleep.deviceId) }
             },
             leading: { IconTile(symbol: .computer(model.power.system(of: computer)), tint: TileTint.graphite, size: 28) },
         )

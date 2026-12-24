@@ -237,7 +237,6 @@
     <string name="keep_awake_never">なし</string>
     <string name="stay_awake_battery">バッテリー駆動中は、エージェントの作業中のみです。</string>
     <string name="wake_from_sleep">スリープからの復帰</string>
-    <string name="computer_asleep">スリープ中</string>
     <string name="computer_agents">エージェント</string>
     <string name="check_for_updates">アップデートを確認</string>
     <string name="update_all">すべてアップデート</string>

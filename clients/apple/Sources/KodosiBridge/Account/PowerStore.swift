@@ -17,14 +17,6 @@ public struct ComputerPower: Decodable, Equatable, Sendable {
         case mac
         case windows
         case linux
-
-        public var name: String {
-            switch self {
-            case .mac: "Mac"
-            case .windows: "Windows"
-            case .linux: "Linux"
-            }
-        }
     }
 
     public enum Wakes: String, Decodable, Sendable {
@@ -36,17 +28,20 @@ public struct ComputerPower: Decodable, Equatable, Sendable {
     public enum Away: String, Decodable, Sendable {
         case asleep
         case offline
-
-        public var label: String {
-            switch self {
-            case .asleep: String(localized: "Asleep", bundle: .module)
-            case .offline: String(localized: "Offline", bundle: .module)
-            }
-        }
     }
 
+    /// Empty for this computer while nobody is signed in.
     public let deviceId: String
-    public let system: System
+    public let label: String
+    /// This device.
+    public let here: Bool
+    public let online: Bool
+    /// A session can start on it from this device now.
+    public let canStart: Bool
+    public let canSleep: Bool
+    /// What it is and whether it is away, in a few words.
+    public let kind: String?
+    public let system: System?
     public let away: Away?
     public let wakes: Wakes?
     public let note: String?
@@ -55,19 +50,16 @@ public struct ComputerPower: Decodable, Equatable, Sendable {
     public let canWake: Bool
     public let canTest: Bool
     public let busy: Busy?
-    public let keepAwake: KeepAwake
+    public let keepAwake: KeepAwake?
     public let checkLocalNetwork: Bool?
-
-    public var kind: String {
-        [system.name, away?.label].compactMap(\.self).joined(separator: " · ")
-    }
 }
 
+/// The person's computers, as the runtime lists them. No app works out which device is one, or what it can do now.
 @MainActor
 @Observable
 public final class PowerStore {
-    public private(set) var keepsAwake: KeepAwake?
-    public private(set) var computers: [String: ComputerPower] = [:]
+    /// This computer first, if this device is one.
+    public private(set) var list: [ComputerPower] = []
     @ObservationIgnored private let commands: CommandSink
 
     public init(commands: CommandSink) {
@@ -75,30 +67,35 @@ public final class PowerStore {
     }
 
     public func forgetComputers() {
-        computers = [:]
+        list = []
     }
 
     public func receive(_ event: RuntimeEvent) throws {
         if event.type == "power.state" {
-            keepsAwake = try event.payload["keepAwake"].map { try $0.decode(as: KeepAwake.self) }
-            let listed = try event.value("computers", as: [ComputerPower].self)
-            computers = Dictionary(listed.map { ($0.deviceId, $0) }) { _, later in later }
+            list = try event.value("computers", as: [ComputerPower].self)
         }
+    }
+
+    public subscript(deviceId: String?) -> ComputerPower? {
+        deviceId.flatMap { id in list.first { $0.deviceId == id } }
     }
 
     public func system(of deviceId: String?) -> ComputerPower.System? {
-        deviceId.flatMap { computers[$0]?.system }
+        self[deviceId]?.system
     }
 
-    public func asleep(among devices: [MyDeviceEntry]) -> [MyDeviceEntry] {
-        devices.filter { computers[$0.deviceId]?.away == .asleep }
+    /// The computers where a session can start from this device now.
+    public var startable: [ComputerPower] {
+        list.filter(\.canStart)
     }
 
-    public func computers(of account: AccountStore) -> [MyDeviceEntry] {
-        account.devices.filter { device in
-            if device.deviceId == account.selfDeviceId { return keepsAwake != nil }
-            return !device.recoveryKey && (account.onlineHosts.contains(device.deviceId) || computers[device.deviceId] != nil)
-        }
+    public var asleep: [ComputerPower] {
+        list.filter { $0.away == .asleep }
+    }
+
+    /// The computer that a session runs on: this one when the session names none.
+    public func computer(of deviceId: String?) -> ComputerPower? {
+        deviceId.map { self[$0] } ?? list.first(where: \.here)
     }
 
     public func keepAwake(_ choice: KeepAwake) {
@@ -109,14 +106,8 @@ public final class PowerStore {
         commands.perform("power.keepAwake", ["keepAwake": .string(choice.rawValue), "computer": .string(computer)])
     }
 
-    public func readyForSleep(_ id: String, account: AccountStore) -> ComputerPower? {
-        guard account.online, account.isReady, account.selfDeviceId != id, account.onlineHosts.contains(id),
-              let power = computers[id], power.away == nil, power.busy == nil, !power.canWake else { return nil }
-        return power
-    }
-
     public func sleep(_ confirmed: ComputerPower) {
-        guard computers[confirmed.deviceId] == confirmed, confirmed.away == nil, confirmed.busy == nil else { return }
+        guard self[confirmed.deviceId] == confirmed, confirmed.canSleep else { return }
         commands.perform("power.sleep", ["computer": .string(confirmed.deviceId)])
     }
 
@@ -125,7 +116,7 @@ public final class PowerStore {
     }
 
     public func testWake(_ confirmed: ComputerPower) {
-        guard computers[confirmed.deviceId] == confirmed, confirmed.canTest else { return }
+        guard self[confirmed.deviceId] == confirmed, confirmed.canTest else { return }
         commands.perform("power.test", ["deviceId": .string(confirmed.deviceId)])
     }
 }

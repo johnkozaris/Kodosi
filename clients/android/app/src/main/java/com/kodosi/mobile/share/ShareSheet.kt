@@ -138,7 +138,7 @@ internal fun ShareSheet(model: AppModel, share: IncomingShare, visible: String?,
             val target = chosen
             if (target == null) {
                 items(computers, key = { "dosi:${it.device}" }) { computer ->
-                    val away = computer.device !in account.onlineHosts
+                    val away = !account.isOnline(computer.device)
                     TargetRow(
                         stringResource(R.string.dosi),
                         if (away) stringResource(R.string.host_offline, computer.name) else computer.name,
@@ -166,7 +166,7 @@ internal fun ShareSheet(model: AppModel, share: IncomingShare, visible: String?,
                 }
                 item {
                     when {
-                        hasFiles && (!account.online || target.device !in account.onlineHosts) -> Note(R.string.offline)
+                        hasFiles && !account.isOnline(target.device) -> Note(R.string.offline)
 
                         dosi.questions.isNotEmpty() -> Note(R.string.share_answer_first)
 

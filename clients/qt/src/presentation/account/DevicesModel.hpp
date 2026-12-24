@@ -23,12 +23,15 @@ class DevicesModel final : public QObject {
     Q_PROPERTY(QString newRecoveryKey MEMBER m_newRecoveryKey NOTIFY changed FINAL)
     Q_PROPERTY(bool hasRecoveryKey READ hasRecoveryKey NOTIFY changed FINAL)
     Q_PROPERTY(bool hasOtherDevices READ hasOtherDevices NOTIFY changed FINAL)
-    Q_PROPERTY(QVariantList computers READ computers NOTIFY changed FINAL)
-    Q_PROPERTY(QString keepAwake MEMBER m_keepAwake NOTIFY changed FINAL)
+    /// The person's computers as the runtime lists them, this one first: which each is and what it can do now.
+    Q_PROPERTY(QVariantList machines MEMBER m_machines NOTIFY changed FINAL)
+    /// The same computers by their id.
     Q_PROPERTY(QVariantMap power MEMBER m_power NOTIFY changed FINAL)
-    Q_PROPERTY(QVariantMap computerIcons READ computerIcons NOTIFY changed FINAL)
+    /// Those where a session can start from here now, and those that sleep.
+    Q_PROPERTY(QVariantList computers READ computers NOTIFY changed FINAL)
     Q_PROPERTY(QVariantList asleep READ asleep NOTIFY changed FINAL)
-    Q_PROPERTY(QVariantList machines READ machines NOTIFY changed FINAL)
+    Q_PROPERTY(QString keepAwake MEMBER m_keepAwake NOTIFY changed FINAL)
+    Q_PROPERTY(QVariantMap computerIcons READ computerIcons NOTIFY changed FINAL)
     Q_PROPERTY(bool checking READ checking NOTIFY changed FINAL)
     Q_PROPERTY(QString checkedLabel MEMBER m_checkedLabel NOTIFY changed FINAL)
     Q_PROPERTY(QVariantMap pendingReset MEMBER m_pendingReset NOTIFY changed FINAL)
@@ -43,7 +46,6 @@ public:
     [[nodiscard]] QVariantList computers() const;
     [[nodiscard]] QVariantMap computerIcons() const;
     [[nodiscard]] QVariantList asleep() const;
-    [[nodiscard]] QVariantList machines() const;
     [[nodiscard]] bool checking() const;
     [[nodiscard]] QVariantMap waitingReset() const;
     /// The day and time after which a device may start fresh.
@@ -74,7 +76,7 @@ private:
     CommandSink& m_commands;
     const AccountModel& m_account;
     QVariantList m_devices;
-    QStringList m_hosts;
+    QVariantList m_machines;
     QVariantMap m_power;
     QString m_keepAwake = QStringLiteral("agents");
     /// The devices that ask to use the account, and those questions that the person put away.

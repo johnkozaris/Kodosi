@@ -18,7 +18,7 @@ KKey {
         if (root.computer.owner)
             return null
         const device = root.computer.deviceId || ""
-        return Models.Devices.machines.find(entry => device ? !entry.own && entry.deviceId === device : entry.own) || null
+        return Models.Devices.machines.find(entry => device ? !entry.here && entry.deviceId === device : entry.here) || null
     }
     readonly property bool showActions: machine !== null
         && (hover.hovered || visualFocus || machineSettings.visualFocus || wakeMachine.visualFocus)
@@ -79,10 +79,9 @@ KKey {
             KIconButton {
                 id: wakeMachine
 
-                readonly property var power: root.machine && root.machine.power || ({})
                 size: 22
                 glyph: "alarm"
-                visible: power.away === "asleep" && power.canWake === true && Models.Account.ready
+                visible: root.machine !== null && root.machine.away === "asleep" && root.machine.canWake === true
                 Accessible.name: qsTranslate("MachinesSheet", "Wake")
                 onClicked: Models.Devices.wake(root.machine.deviceId)
             }

@@ -165,7 +165,7 @@ struct SessionTileHeader: View {
                 .accessibilityIdentifier("\(stageId).unreachable.retry")
         } else {
             if session.kind == .remote, session.isConnected, session.status == .offline {
-                let power = session.hostDeviceId.flatMap { deps.power.computers[$0] }
+                let power = deps.power[session.hostDeviceId]
                 Text(power?.problem ?? session.statusLabel).appTextStyle(.caption).foregroundStyle(theme.colors.caution).lineLimit(1)
                     .help(power?.problem ?? "")
                     .accessibilityIdentifier("\(stageId).offline")

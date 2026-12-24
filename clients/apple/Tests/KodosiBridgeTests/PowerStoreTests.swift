@@ -11,11 +11,12 @@ import Testing
     })
     func receive(_ warning: String?) throws -> ComputerPower {
         var record: [String: Any] = [
-            "deviceId": "desk", "system": "mac", "canWake": false, "canTest": true, "keepAwake": "agents",
+            "deviceId": "desk", "label": "Desk", "here": false, "online": true, "canStart": true, "canSleep": true,
+            "system": "mac", "canWake": false, "canTest": true, "keepAwake": "agents",
         ]
         record["sleepWarning"] = warning
         try power.receive(documentEvent("power.state", ["computers": [record]]))
-        return try #require(power.computers["desk"])
+        return try #require(power["desk"])
     }
     let old = try receive(nil)
     let current = try receive("No helper")

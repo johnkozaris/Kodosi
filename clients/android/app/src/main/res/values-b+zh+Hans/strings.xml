@@ -237,7 +237,6 @@
     <string name="keep_awake_never">永不</string>
     <string name="stay_awake_battery">使用电池时，仅在 Agent 工作时保持唤醒。</string>
     <string name="wake_from_sleep">从睡眠中唤醒</string>
-    <string name="computer_asleep">睡眠中</string>
     <string name="computer_agents">Agent</string>
     <string name="check_for_updates">检查更新</string>
     <string name="update_all">全部更新</string>

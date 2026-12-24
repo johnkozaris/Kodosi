@@ -22,7 +22,7 @@ struct SessionsHome: View {
         let placeholder = Placeholder(isEmpty: computers.isEmpty, listed: listed, searching: !words.isEmpty)
         List {
             ForEach(computers) { computer in
-                let power = computer.owner == nil ? model.power.computers[computer.id] : nil
+                let power = computer.owner == nil ? model.power[computer.id] : nil
                 ComputerHeader(computer: computer, newSession: starting(on: computer), power: power,
                                open: power.map { power in { openRoute(ComputerRoute(deviceId: power.deviceId)) } })
                 {

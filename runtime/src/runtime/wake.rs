@@ -13,8 +13,8 @@ use super::{MAX_JOBS, Runtime, asking::Question, saver::Saver};
 use crate::{
     Command, Error, EventBody, Result,
     protocol::{
-        Away, ComputerPower, ComputerSystem, KeepAwake, PowerBusy, Reply, WakeDetails, WakeProof,
-        WakeTest, check::Checked as _,
+        Away, ComputerPower, ComputerSystem, DeviceEntry, KeepAwake, PowerBusy, Reply, WakeDetails,
+        WakeProof, WakeTest, check::Checked as _,
     },
     text::Text,
     wake::{self, Hosts, OwnNetwork, Rouse, Roused, Tested, WakeAbility},
@@ -91,13 +91,6 @@ impl Wakes {
         }
     }
 
-    /// The computers of this account that are online, for the apps.
-    pub(super) fn hosts_event(&self) -> EventBody {
-        EventBody::DevicesHosts {
-            device_ids: self.hosts.borrow().online.iter().cloned().collect(),
-        }
-    }
-
     fn save(&self) {
         self.saver.save_json(&self.accounts);
     }
@@ -160,6 +153,20 @@ const fn away(online: bool, can_wake: bool, busy: Option<PowerBusy>) -> Option<A
         Some(Away::Asleep)
     } else {
         Some(Away::Offline)
+    }
+}
+
+/// What a computer is and whether it is away, in a few words.
+fn kind(system: ComputerSystem, away: Option<Away>) -> Text {
+    let system = match system {
+        ComputerSystem::Mac => "Mac",
+        ComputerSystem::Windows => "Windows",
+        ComputerSystem::Linux => "Linux",
+    };
+    match away {
+        None => Text::plain(system.to_owned()),
+        Some(Away::Asleep) => text!("{system} · Asleep", system = system),
+        Some(Away::Offline) => text!("{system} · Offline", system = system),
     }
 }
 
@@ -262,50 +269,100 @@ impl Runtime {
             && self.wakes.own_read == Some(link.connects())
     }
 
+    /// The person's computers as the apps list them: this one first, if it is a computer, then every other
+    /// device that is online as a computer or that has said how it wakes, in the order of the list of devices.
     fn computers(&self) -> Vec<ComputerPower> {
-        let Some(identity) = self.network.identity().filter(|identity| identity.enrolled) else {
-            return Vec::new();
+        let identity = self.network.identity();
+        let own = identity.filter(|identity| identity.enrolled);
+        let own = own.as_ref().map(|identity| identity.device_id.as_str());
+        let mut computers = Vec::from_iter(self.own_computer(own));
+        let Some(own) = own else {
+            return computers;
         };
-        let labels = self.lists.device_names();
         let connected = self.wake_connected();
-        let mut computers = Vec::from_iter(self.own_power(&identity.device_id));
-        for (device, known) in self.known_computers().into_iter().flatten() {
-            if !labels.contains_key(device) || *device == identity.device_id {
+        for device in self.lists.devices() {
+            if device.recovery_key || device.device_id == own {
                 continue;
             }
-            let online = self.online && self.wakes.is_online(device);
-            let ability = wake::ability(&known.details, known.unreported.as_ref());
-            let busy = self.wakes.busy.get(device).map(|attempt| attempt.kind);
-            let usable = ability.can_signal();
-            let sender = usable && connected && self.sender_for(device, &known.details);
-            let failed = self.wakes.failed.get(device);
-            let problem = failed
-                .map(|failed| failed.message.clone())
-                .or_else(|| (usable && connected && !online && !sender).then(nobody_there));
-            let check_local_network = failed.is_some_and(|failed| failed.check_local_network);
-            let sleep_warning = if online {
-                sleep_warning(ability, !sender)
-            } else {
-                None
-            };
-            let can_wake = sender && !online && busy.is_none();
-            let can_test = sender && online && busy.is_none() && !known.details.standby;
-            computers.push(ComputerPower {
-                device_id: device.clone(),
-                system: known.details.system,
-                away: away(online, can_wake, busy),
-                wakes: sign(ability, can_test),
-                note: expectation(ability),
-                problem,
-                check_local_network,
-                sleep_warning,
-                can_wake,
-                can_test,
-                busy,
-                keep_awake: known.details.keep_awake,
-            });
+            let online = self.online && self.wakes.is_online(&device.device_id);
+            let label = Text::plain(device.label.clone());
+            match self.known(&device.device_id) {
+                Some(known) => {
+                    computers.push(self.known_computer(device, label, known, online, connected));
+                }
+                // It is online and has not said how it wakes yet.
+                None if online => computers.push(ComputerPower {
+                    device_id: device.device_id.clone(),
+                    label,
+                    here: false,
+                    online,
+                    can_start: true,
+                    can_sleep: false,
+                    kind: None,
+                    system: None,
+                    away: None,
+                    wakes: None,
+                    note: None,
+                    problem: None,
+                    check_local_network: false,
+                    sleep_warning: None,
+                    can_wake: false,
+                    can_test: false,
+                    busy: None,
+                    keep_awake: None,
+                }),
+                None => {}
+            }
         }
         computers
+    }
+
+    fn known_computer(
+        &self,
+        device: &DeviceEntry,
+        label: Text,
+        known: &Known,
+        online: bool,
+        connected: bool,
+    ) -> ComputerPower {
+        let id = &device.device_id;
+        let ability = wake::ability(&known.details, known.unreported.as_ref());
+        let busy = self.wakes.busy.get(id).map(|attempt| attempt.kind);
+        let usable = ability.can_signal();
+        let sender = usable && connected && self.sender_for(id, &known.details);
+        let failed = self.wakes.failed.get(id);
+        let problem = failed
+            .map(|failed| failed.message.clone())
+            .or_else(|| (usable && connected && !online && !sender).then(nobody_there));
+        let check_local_network = failed.is_some_and(|failed| failed.check_local_network);
+        let sleep_warning = if online {
+            sleep_warning(ability, !sender)
+        } else {
+            None
+        };
+        let can_wake = sender && !online && busy.is_none();
+        let can_test = sender && online && busy.is_none() && !known.details.standby;
+        let away = away(online, can_wake, busy);
+        ComputerPower {
+            device_id: id.clone(),
+            label,
+            here: false,
+            online,
+            can_start: online,
+            can_sleep: online && busy.is_none(),
+            kind: Some(kind(known.details.system, away)),
+            system: Some(known.details.system),
+            away,
+            wakes: sign(ability, can_test),
+            note: expectation(ability),
+            problem,
+            check_local_network,
+            sleep_warning,
+            can_wake,
+            can_test,
+            busy,
+            keep_awake: Some(known.details.keep_awake),
+        }
     }
 
     pub(super) fn hosts_heard(&mut self, online: Option<Vec<String>>) {
@@ -324,7 +381,6 @@ impl Runtime {
         }
         self.ask_wakes();
         self.publish_power();
-        self.emit(self.wakes.hosts_event());
     }
 
     pub(super) fn devices_listed(&mut self) {

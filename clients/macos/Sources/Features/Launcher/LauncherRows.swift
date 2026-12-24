@@ -32,14 +32,13 @@ extension PickerRow {
             PickerRow(id: place.computer ?? "menu.here", title: title, icon: .device(system), current: current == place) { pick(place) }
         }
         return [row(.here, String(localized: "This Mac"), .mac)]
-            + deps.account.computers.map { row(.computer($0.deviceId), $0.label, deps.power.computers[$0.deviceId]?.system) }
-            + deps.power.asleep(among: deps.account.devices).map { device in
-                let power = deps.power.computers[device.deviceId]
-                let waking = power?.busy == .waking
-                let name = device.label
+            + deps.power.startable.map { row(.computer($0.deviceId), $0.label, $0.system) }
+            + deps.power.asleep.map { computer in
+                let waking = computer.busy == .waking
+                let name = computer.label
                 return PickerRow(
-                    id: "menu.wake.\(device.deviceId)", title: waking ? String(localized: "Waking \(name)…") : String(localized: "Wake \(name)"),
-                    icon: .device(power?.system), adds: true, pick: waking ? nil : { deps.power.wake(device.deviceId) },
+                    id: "menu.wake.\(computer.deviceId)", title: waking ? String(localized: "Waking \(name)…") : String(localized: "Wake \(name)"),
+                    icon: .device(computer.system), adds: true, pick: waking ? nil : { deps.power.wake(computer.deviceId) },
                 )
             }
     }

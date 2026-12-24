@@ -4,7 +4,10 @@ use super::{Here, Runtime};
 use crate::{
     Command, Error, Result,
     protocol::{ComputerPower, ComputerSystem, KeepAwake, Reply, WakeDetails, WakeTest},
-    runtime::wake::{did_not_stay_asleep, expectation, sign},
+    runtime::{
+        entry::this_computer,
+        wake::{did_not_stay_asleep, expectation, sign},
+    },
     text::Text,
     wake::{self, OwnNetwork},
 };
@@ -58,28 +61,36 @@ impl Runtime {
         Ok(())
     }
 
-    /// This computer in the list of the person's computers, once it knows its own network.
-    pub(in crate::runtime) fn own_power(&self, device: &str) -> Option<ComputerPower> {
-        self.wakes.own_read?;
+    /// This computer in the list of the person's computers. It has an id once somebody is signed in, and it
+    /// says how it wakes once it knows its own network.
+    pub(in crate::runtime) fn own_computer(&self, device: Option<&str>) -> Option<ComputerPower> {
         let power = &self.here.power;
-        let details = self
-            .wakes
-            .own
-            .details(power.keeps_awake(), power.tested().cloned());
-        let ability = wake::ability(&details, None);
+        let keep_awake = power.keeps_awake();
+        let ability = self.wakes.own_read.map(|_| {
+            let details = self.wakes.own.details(keep_awake, power.tested().cloned());
+            wake::ability(&details, None)
+        });
+        let name = device.and_then(|device| self.lists.device_names().remove(device));
+        let here = this_computer();
         Some(ComputerPower {
-            device_id: device.to_owned(),
-            system: ComputerSystem::this(),
+            device_id: device.unwrap_or_default().to_owned(),
+            kind: name.is_some().then(|| here.clone()),
+            label: name.map_or(here, Text::plain),
+            here: true,
+            online: true,
+            can_start: false,
+            can_sleep: false,
+            system: Some(ComputerSystem::this()),
             away: None,
-            wakes: sign(ability, false),
-            note: expectation(ability),
+            wakes: ability.and_then(|ability| sign(ability, false)),
+            note: ability.and_then(expectation),
             problem: None,
             check_local_network: false,
             sleep_warning: None,
             can_wake: false,
             can_test: false,
             busy: None,
-            keep_awake: details.keep_awake,
+            keep_awake: Some(keep_awake),
         })
     }
 

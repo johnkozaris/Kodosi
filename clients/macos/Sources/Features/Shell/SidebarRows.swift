@@ -222,9 +222,9 @@ struct SidebarComputerHeader: View {
     var first = false
     let toggle: () -> Void
 
-    private var machine: Machine? {
+    private var machine: ComputerPower? {
         guard computer.owner == nil else { return nil }
-        return deps.machines.first { machine in computer.deviceId.map { $0 == machine.id } ?? machine.own }
+        return deps.power.computer(of: computer.deviceId)
     }
 
     private var title: String {
@@ -257,19 +257,19 @@ struct SidebarComputerHeader: View {
         .accessibilityIdentifier(identifier)
         .contextMenu {
             if let machine {
-                Button("Machine settings") { deps.workbench.showMachines(machine.id) }
+                Button("Machine settings") { deps.workbench.showMachines(machine.deviceId) }
             }
         }
         .overlay(alignment: .trailing) {
             if let target {
                 SidebarHeaderActions {
-                    if target.asleep, target.power?.canWake == true {
+                    if target.away == .asleep, target.canWake {
                         IconButton(title: "Wake", symbol: .alarm, identifier: "\(identifier).wake", size: 20) {
-                            deps.power.wake(target.id)
+                            deps.power.wake(target.deviceId)
                         }
                     }
                     IconButton(title: "Machine settings", symbol: .settings, identifier: "\(identifier).settings", size: 20) {
-                        deps.workbench.showMachines(target.id)
+                        deps.workbench.showMachines(target.deviceId)
                     }
                 }
             }

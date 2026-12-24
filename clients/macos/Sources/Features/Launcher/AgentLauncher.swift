@@ -38,7 +38,7 @@ struct AgentLauncher: View {
     }
 
     private var hasOtherComputers: Bool {
-        computer != nil || !deps.account.computers.isEmpty || !deps.power.asleep(among: deps.account.devices).isEmpty
+        computer != nil || !deps.power.startable.isEmpty || !deps.power.asleep.isEmpty
     }
 
     private var computerName: String {

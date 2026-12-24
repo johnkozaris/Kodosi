@@ -224,7 +224,7 @@ final class AppDependencies: AppCore {
     }
 
     override var preferredPlace: NewSession.Place? {
-        account.computers.contains { $0.deviceId == lastComputer } ? NewSession.Place(lastComputer) : .here
+        power[lastComputer]?.canStart == true ? NewSession.Place(lastComputer) : .here
     }
 
     override var localFolder: String? {

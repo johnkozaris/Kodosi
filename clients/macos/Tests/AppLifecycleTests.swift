@@ -63,7 +63,10 @@ private func testApp(prefix: String) throws -> AppDependencies {
     try app.receive(runtimeEvent("devices.list", fields: [
         "devices": [["deviceId": "studio", "label": "Studio", "certIssuedAtMs": .uint(1), "recoveryKey": false]],
     ]))
-    try app.receive(runtimeEvent("devices.hosts", fields: ["deviceIds": ["studio"]]))
+    try app.receive(runtimeEvent("power.state", fields: ["computers": [[
+        "deviceId": "studio", "label": "Studio", "here": false, "online": true, "canStart": true, "canSleep": false,
+        "canWake": false, "canTest": false,
+    ]]]))
     let late = Task { await new.start() }
     var command = try #require(await sent.next())
     #expect(command["computer"] == "studio" && command["workingDir"] == "/work" && command["command"] == "make" && command["prompt"] == nil)

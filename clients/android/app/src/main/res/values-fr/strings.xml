@@ -237,7 +237,6 @@
     <string name="keep_awake_never">Jamais</string>
     <string name="stay_awake_battery">Sur batterie, seulement pendant le travail des agents.</string>
     <string name="wake_from_sleep">Réveil depuis la veille</string>
-    <string name="computer_asleep">En veille</string>
     <string name="computer_agents">Agents</string>
     <string name="check_for_updates">Rechercher des mises à jour</string>
     <string name="update_all">Tout mettre à jour</string>

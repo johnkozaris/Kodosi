@@ -2,40 +2,14 @@ import KodosiBridge
 import KodosiDesign
 import SwiftUI
 
-struct Machine: Identifiable, Equatable {
-    static let here = "here"
-
-    let id: String
-    let name: String
-    let own: Bool
-    let online: Bool
-    let power: ComputerPower?
-
-    var asleep: Bool {
-        power?.away == .asleep
-    }
-
+/// How the Mac draws one of the person's computers. Which they are and what each can do now comes from the runtime.
+extension ComputerPower {
     var symbol: KodosiIcon {
-        own ? .computerMac : .computer(power?.system)
+        here ? .computerMac : .computer(system)
     }
 
     var tint: Color {
-        own ? TileTint.orange : TileTint.graphite
-    }
-}
-
-extension AppDependencies {
-    var machines: [Machine] {
-        let listed = power.computers(of: account).map { device in
-            let own = device.deviceId == account.selfDeviceId
-            let online = own || (account.online && account.onlineHosts.contains(device.deviceId))
-            return Machine(id: device.deviceId, name: device.label, own: own, online: online,
-                           power: power.computers[device.deviceId])
-        }
-        if listed.contains(where: \.own) || power.keepsAwake == nil {
-            return listed
-        }
-        return [Machine(id: Machine.here, name: String(localized: "This Mac"), own: true, online: true, power: nil)] + listed
+        here ? TileTint.orange : TileTint.graphite
     }
 }
 
@@ -45,8 +19,8 @@ struct MachinesSheet: View {
     @Environment(\.theme) private var theme
 
     var body: some View {
-        let machines = deps.machines
-        let shown = machines.first { $0.id == deps.workbench.shownMachine } ?? machines.first
+        let machines = deps.power.list
+        let shown = machines.first { $0.deviceId == deps.workbench.shownMachine } ?? machines.first
         let listed = machines.count > 1
         VStack(spacing: 0) {
             HStack(spacing: 12) {
@@ -58,11 +32,11 @@ struct MachinesSheet: View {
             .padding(.leading, 22).padding(.trailing, 14).frame(height: 60)
             HStack(alignment: .top, spacing: 0) {
                 if listed {
-                    MachineList(machines: machines, shown: shown?.id)
+                    MachineList(machines: machines, shown: shown?.deviceId)
                 }
                 if let shown {
                     SteadyScrollView {
-                        MachinePage(machine: shown).id(shown.id).padding(.horizontal, 22).padding(.bottom, 22)
+                        MachinePage(machine: shown).id(shown.deviceId).padding(.horizontal, 22).padding(.bottom, 22)
                     }
                     .scrollBounceBehavior(.basedOnSize)
                     .frame(height: listed ? 600 : 540)
@@ -78,19 +52,19 @@ private struct MachineList: View {
     @Environment(AppDependencies.self) private var deps
     @Environment(\.theme) private var theme
     @Namespace private var pill
-    let machines: [Machine]
+    let machines: [ComputerPower]
     let shown: String?
 
     var body: some View {
         VStack(spacing: 2) {
-            ForEach(machines) { machine in
-                let selected = machine.id == shown
+            ForEach(machines, id: \.deviceId) { machine in
+                let selected = machine.deviceId == shown
                 Button {
-                    deps.workbench.shownMachine = machine.id
+                    deps.workbench.shownMachine = machine.deviceId
                 } label: {
                     HStack(spacing: 10) {
                         IconTile(symbol: machine.symbol, tint: machine.tint, size: 26)
-                        Text(machine.name).appTextStyle(.body).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+                        Text(machine.label).appTextStyle(.body).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
                             .foregroundStyle(machine.online ? theme.colors.ink : theme.colors.inkMuted)
                         Spacer(minLength: 6)
                         MachineSign(machine: machine)
@@ -104,9 +78,9 @@ private struct MachineList: View {
                     .hoverRow(radius: Radius.tile, selected: selected)
                 }
                 .buttonStyle(.plain)
-                .accessibilityValue(Text(verbatim: machine.power?.busy?.label ?? machine.power?.kind ?? ""))
+                .accessibilityValue(Text(verbatim: machine.busy?.label ?? machine.kind ?? ""))
                 .accessibilityAddTraits(selected ? .isSelected : [])
-                .accessibilityIdentifier("panel.machines.machine.\(machine.id)")
+                .accessibilityIdentifier("panel.machines.machine.\(machine.deviceId)")
             }
         }
         .padding(6)
@@ -119,11 +93,11 @@ private struct MachineList: View {
 
 private struct MachineSign: View {
     @Environment(\.theme) private var theme
-    let machine: Machine
+    let machine: ComputerPower
 
     var body: some View {
         if !machine.online {
-            Image(icon: machine.asleep ? .asleep : .offline).font(scaled: 11, weight: .semibold)
+            Image(icon: machine.away == .asleep ? .asleep : .offline).font(scaled: 11, weight: .semibold)
                 .foregroundStyle(theme.colors.inkFaint)
         }
     }
@@ -135,27 +109,28 @@ private struct MachinePage: View {
     @Environment(\.theme) private var theme
     @State private var confirmingSleep = false
     @State private var confirmingTest = false
-    let machine: Machine
+    let machine: ComputerPower
 
     private var launcher: LauncherState {
-        deps.launcher(for: machine.own ? nil : machine.id)
+        deps.launcher(for: machine.here ? nil : machine.deviceId)
     }
 
     private var keepAwake: KeepAwake? {
-        machine.own ? deps.power.keepsAwake : machine.power?.keepAwake
+        machine.keepAwake
     }
 
+    /// The computer as it was when the person was asked, while it can still go to sleep.
     private var ready: ComputerPower? {
-        deps.power.readyForSleep(machine.id, account: deps.account)
+        machine.canSleep ? machine : nil
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             hero
-            if let problem = machine.power?.problem {
+            if let problem = machine.problem {
                 VStack(alignment: .leading, spacing: 8) {
                     ErrorNote(message: problem)
-                    if machine.power?.checkLocalNetwork == true {
+                    if machine.checkLocalNetwork == true {
                         Button("Open System Settings") { Privacy.open(.localNetwork) }
                             .buttonStyle(.kodosi(.secondary, size: .small))
                             .accessibilityIdentifier("panel.machines.localNetwork")
@@ -163,7 +138,7 @@ private struct MachinePage: View {
                 }
                 .transition(AnyTransition.rise)
             }
-            let wakes = machine.power?.wakes
+            let wakes = machine.wakes
             if keepAwake != nil || wakes != nil {
                 ListGroup {
                     if let keepAwake {
@@ -177,12 +152,12 @@ private struct MachinePage: View {
                                 SegmentOption(value: KeepAwake.never, title: String(localized: "Never")),
                             ], compact: true, identifier: "panel.machines.keepAwake")
                                 .fixedSize()
-                                .disabled(!machine.own && ready == nil)
+                                .disabled(!machine.here && ready == nil)
                         }
                         .wholeSubtitle()
                     }
                     if let wakes {
-                        WakeRow(wakes: wakes, note: machine.power?.note, check: ready?.canTest == true ? { confirmingTest = true } : nil)
+                        WakeRow(wakes: wakes, note: machine.note, check: ready?.canTest == true ? { confirmingTest = true } : nil)
                             .accessibilityIdentifier("panel.machines.wakes")
                     }
                 }
@@ -193,16 +168,16 @@ private struct MachinePage: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .buttonStyle(.kodosi(.secondary))
-        .animation(theme.motion.fade, value: machine.power?.problem != nil)
+        .animation(theme.motion.fade, value: machine.problem != nil)
         .animation(theme.motion.fade, value: launcher.agents)
-        .task(id: "\(machine.id) \(machine.online)") {
+        .task(id: "\(machine.deviceId) \(machine.online)") {
             if machine.online { await launcher.look(updates: true) }
         }
         .onChange(of: ready) {
             confirmingSleep = false
             confirmingTest = false
         }
-        .confirmationDialog("Put \(machine.name) to sleep?", isPresented: $confirmingSleep, titleVisibility: .visible) {
+        .confirmationDialog("Put \(machine.label) to sleep?", isPresented: $confirmingSleep, titleVisibility: .visible) {
             Button("Sleep") {
                 if let ready {
                     deps.power.sleep(ready)
@@ -210,10 +185,10 @@ private struct MachinePage: View {
             }
             .accessibilityIdentifier("panel.machines.confirmSleep")
         } message: {
-            Text(verbatim: [String(localized: "Its sessions pause until it wakes."), machine.power?.sleepWarning].compactMap(\.self)
+            Text(verbatim: [String(localized: "Its sessions pause until it wakes."), machine.sleepWarning].compactMap(\.self)
                 .joined(separator: "\n\n"))
         }
-        .confirmationDialog("Check that \(machine.name) wakes from sleep?", isPresented: $confirmingTest, titleVisibility: .visible) {
+        .confirmationDialog("Check that \(machine.label) wakes from sleep?", isPresented: $confirmingTest, titleVisibility: .visible) {
             Button("Check") {
                 if let ready {
                     deps.power.testWake(ready)
@@ -228,7 +203,7 @@ private struct MachinePage: View {
     private func run(_ command: String) {
         dismiss()
         deps.openSession(SessionStart(
-            directory: machine.own ? deps.settings.lastWorkingDir : nil, computer: machine.own ? nil : machine.id, command: command,
+            directory: machine.here ? deps.settings.lastWorkingDir : nil, computer: machine.here ? nil : machine.deviceId, command: command,
         ))
     }
 
@@ -236,8 +211,8 @@ private struct MachinePage: View {
         HStack(spacing: 14) {
             IconTile(symbol: machine.symbol, tint: machine.tint, size: 44)
             VStack(alignment: .leading, spacing: 2) {
-                Text(machine.name).appTextStyle(.title).foregroundStyle(theme.colors.ink).lineLimit(1).truncationMode(.middle)
-                if !kind.isEmpty {
+                Text(machine.label).appTextStyle(.title).foregroundStyle(theme.colors.ink).lineLimit(1).truncationMode(.middle)
+                if let kind = machine.kind {
                     Text(verbatim: kind).appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
                 }
             }
@@ -246,37 +221,29 @@ private struct MachinePage: View {
         }
     }
 
-    private var kind: String {
-        if machine.own {
-            let here = String(localized: "This Mac")
-            return machine.name == here ? "" : here
-        }
-        return machine.power?.kind ?? ""
-    }
-
     @ContentBuilder
     private var powerKey: some View {
-        if let busy = machine.power?.busy {
+        if let busy = machine.busy {
             HStack(spacing: 8) {
                 BreathingDot(color: theme.colors.glowOrange)
                 Text(verbatim: busy.label).appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
             }
             .accessibilityIdentifier("panel.machines.busy")
-        } else if machine.power?.canWake == true {
-            Button("Wake") { deps.power.wake(machine.id) }
+        } else if machine.canWake {
+            Button("Wake") { deps.power.wake(machine.deviceId) }
                 .buttonStyle(.kodosi(.primary))
                 .accessibilityIdentifier("panel.machines.wake")
-        } else if !machine.own, ready != nil {
+        } else if ready != nil {
             Button("Sleep…") { confirmingSleep = true }
                 .accessibilityIdentifier("panel.machines.sleep")
         }
     }
 
     private func keep(_ choice: KeepAwake) {
-        if machine.own {
+        if machine.here {
             deps.power.keepAwake(choice)
         } else {
-            deps.power.keepAwake(choice, on: machine.id)
+            deps.power.keepAwake(choice, on: machine.deviceId)
         }
     }
 }

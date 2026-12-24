@@ -196,7 +196,7 @@ impl Runtime {
         None
     }
 
-    pub(super) fn own_power(&self, _device: &str) -> Option<ComputerPower> {
+    pub(super) fn own_computer(&self, _device: Option<&str>) -> Option<ComputerPower> {
         None
     }
 

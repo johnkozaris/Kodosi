@@ -195,9 +195,6 @@ impl Runtime {
             {
                 self.apply_metadata(command);
                 let answer = self.network_reply(reply);
-                if matches!(command, Command::RefreshDevices { .. }) {
-                    self.emit(self.wakes.hosts_event());
-                }
                 let reply = match answer {
                     Answered::Later => return,
                     Answered::Done => None,

@@ -654,5 +654,7 @@
 "Running": "Σε λειτουργία",
 "Reconnecting": "Γίνεται επανασύνδεση",
 "Closing": "Κλείσιμο",
-"Default": "Προεπιλογή"
+"Default": "Προεπιλογή",
+"{system} · Asleep": "{system} · Σε ύπνο",
+"{system} · Offline": "{system} · Εκτός σύνδεσης"
 }

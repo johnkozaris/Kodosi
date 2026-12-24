@@ -51,7 +51,10 @@ struct AppModelTests {
         try deliver("system.ready", userId: nil, epoch: 0, ["protocolVersion": RuntimeHandle.expectedProtocolVersion])
         try deliver("account.state", ["step": "ready", "done": 3, "deviceId": "iphone"])
         try deliver("devices.list", trusted)
-        try deliver("devices.hosts", ["deviceIds": ["mac"]])
+        try deliver("power.state", ["computers": [[
+            "deviceId": "mac", "label": "Mac", "here": false, "online": true, "canStart": true, "canSleep": false,
+            "canWake": false, "canTest": false,
+        ]]])
         try deliver("dosi.snapshot", ["dosi": [
             "shared": true, "last": ["device": "mac", "name": "Mac"], "setup": ["picks": []], "agents": [],
             "instructionsEdited": false, "memoryEdited": false, "folder": "", "items": [], "earlier": false, "queued": [], "asks": [],
@@ -72,7 +75,7 @@ struct AppModelTests {
 
         try model.dosiTalk.begin(with: #require(model.dosiTalkComputer), names: [])
         try deliver("talk.state", ["talk": NSNull()])
-        try deliver("devices.hosts", ["deviceIds": []])
+        try deliver("power.state", ["computers": [[String: Any]]()])
         #expect(model.dosiTalk.phase == .starting && model.dosiComputer?.device == "mac")
         try deliver("devices.list", ["devices": []])
         #expect(model.dosiTalk.phase == .off && model.dosiTalk.computer == nil)

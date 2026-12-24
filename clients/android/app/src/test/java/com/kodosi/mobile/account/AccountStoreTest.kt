@@ -22,25 +22,18 @@ class AccountStoreTest {
     )
 
     @Test
-    fun sleepAndTestNeedTheCurrentWarningAndAnOnlineComputer() {
+    fun sleepAndTestNeedTheComputerAsThePersonSawIt() {
         step("ready")
-        store.receiveDevices(event("devices.list", """"devices":[{"deviceId":"desk","label":"Desk"}]"""))
-        store.receiveDevices(event("devices.hosts", """"deviceIds":["desk"]"""))
+        val desk = """"deviceId":"desk","label":"Desk","online":true,"canStart":true,"canSleep":true,"canTest":true"""
         assertNull(store.state.value.readyForSleep("desk"))
-        store.receivePower(event("power.state", """"computers":[{"deviceId":"desk","canTest":true}]"""))
+        store.receivePower(event("power.state", """"computers":[{$desk}]"""))
         val ready = checkNotNull(store.state.value.readyForSleep("desk"))
-        store.receiveConnection(event("connection.state", """"online":false"""))
-        assertNull(store.state.value.readyForSleep("desk"))
-        store.testWake(ready)
-        store.receiveConnection(event("connection.state", """"online":true"""))
-        store.receivePower(
-            event("power.state", """"computers":[{"deviceId":"desk","canTest":true,"sleepWarning":"No helper"}]""")
-        )
+        store.receivePower(event("power.state", """"computers":[{$desk,"sleepWarning":"No helper"}]"""))
         store.testWake(ready)
         assertFalse("power.test" in sent.types)
         store.testWake(checkNotNull(store.state.value.readyForSleep("desk")))
         assertEquals("desk", sent.last("power.test").string("deviceId"))
-        store.receiveDevices(event("devices.hosts", """"deviceIds":[]"""))
+        store.receivePower(event("power.state", """"computers":[{"deviceId":"desk","label":"Desk"}]"""))
         assertNull(store.state.value.readyForSleep("desk"))
     }
 

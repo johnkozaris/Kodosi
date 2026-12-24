@@ -79,8 +79,6 @@ pub enum EventBody {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         reset: Option<DeviceReset>,
     },
-    #[serde(rename = "devices.hosts")]
-    DevicesHosts { device_ids: Vec<String> },
     #[serde(rename = "devices.link.snapshot")]
     DeviceLinksSnapshot { requests: Vec<DeviceLinkRequest> },
     #[serde(rename = "devices.link.offerResolved")]

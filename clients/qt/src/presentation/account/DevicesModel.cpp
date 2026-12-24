@@ -62,15 +62,12 @@ DevicesModel::DevicesModel(CommandSink& commands, const AccountModel& account)
         m_pendingReset = event["reset"_L1].toObject().toVariantMap();
         emit changed();
     });
-    commands.hear("devices.hosts"_L1, this, [this](const QJsonObject& event) {
-        m_hosts = textsOf(event["deviceIds"_L1]);
-        emit changed();
-    });
     commands.hear("power.state"_L1, this, [this](const QJsonObject& event) {
         m_keepAwake = event["keepAwake"_L1].toString();
+        m_machines = event["computers"_L1].toArray().toVariantList();
         m_power.clear();
-        for (const auto& computer : event["computers"_L1].toArray())
-            m_power.insert(computer["deviceId"_L1].toString(), computer.toObject().toVariantMap());
+        for (const auto& computer : std::as_const(m_machines))
+            m_power.insert(idOf(computer), computer);
         emit changed();
     });
     commands.hear("devices.link.snapshot"_L1, this, [this](const QJsonObject& event) {
@@ -202,10 +199,8 @@ bool DevicesModel::hasOtherDevices() const
 
 QVariantList DevicesModel::computers() const
 {
-    auto computers = m_devices;
-    computers.removeIf([this](const QVariant& device) {
-        return !m_hosts.contains(idOf(device)) || idOf(device) == m_account.deviceId() || isRecoveryKey(device);
-    });
+    auto computers = m_machines;
+    computers.removeIf([](const QVariant& computer) { return !computer.toMap().value(u"canStart"_s).toBool(); });
     return computers;
 }
 
@@ -221,42 +216,14 @@ QVariantMap DevicesModel::computerIcons() const
         if (const auto system = power.toMap().value(u"system"_s).toString(); !system.isEmpty())
             icons.insert(id, QString(u"computer-"_s + system));
     }
-    if (!m_account.deviceId().isEmpty())
-        icons.insert(m_account.deviceId(), own);
     return icons;
 }
 
 QVariantList DevicesModel::asleep() const
 {
-    auto asleep = m_devices;
-    asleep.removeIf([this](const QVariant& device) {
-        return m_power.value(idOf(device)).toMap().value(u"away"_s).toString() != "asleep"_L1;
-    });
+    auto asleep = m_machines;
+    asleep.removeIf([](const QVariant& computer) { return computer.toMap().value(u"away"_s).toString() != "asleep"_L1; });
     return asleep;
-}
-
-QVariantList DevicesModel::machines() const
-{
-    static const QVariantMap systems { { u"mac"_s, u"Mac"_s }, { u"windows"_s, u"Windows"_s }, { u"linux"_s, u"Linux"_s } };
-    QVariantList own;
-    QVariantList others;
-    for (const auto& device : m_devices) {
-        const auto power = m_power.value(idOf(device)).toMap();
-        const bool self = idOf(device) == m_account.deviceId();
-        const bool online = self || m_hosts.contains(idOf(device));
-        if (isRecoveryKey(device) || (!online && power.isEmpty()))
-            continue;
-        const auto away = power.value(u"away"_s).toString();
-        QStringList kind { self ? tr("This computer") : systems.value(power.value(u"system"_s).toString()).toString(),
-            self ? QString {} : away == "asleep"_L1 ? tr("Asleep") : away == "offline"_L1 ? tr("Offline") : QString {} };
-        kind.removeAll(QString {});
-        auto entry = device.toMap();
-        entry.insert({ { u"own"_s, self }, { u"online"_s, online }, { u"kind"_s, kind.join(u" · "_s) }, { u"power"_s, power } });
-        (self ? own : others).append(entry);
-    }
-    if (own.isEmpty())
-        own.append(QVariantMap { { u"deviceId"_s, QString {} }, { u"label"_s, tr("This computer") }, { u"own"_s, true }, { u"online"_s, true } });
-    return own + others;
 }
 
 void DevicesModel::makeRecoveryKey()
@@ -316,7 +283,7 @@ void DevicesModel::reset()
     m_dismissedRequests.clear();
     m_pendingReset.clear();
     m_dismissedReset.clear();
-    m_hosts.clear();
+    m_machines.clear();
     m_power.clear();
     m_newRecoveryKey.clear();
     m_approvalNoticeDismissed = false;

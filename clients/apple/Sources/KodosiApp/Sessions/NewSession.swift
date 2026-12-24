@@ -53,7 +53,7 @@ public final class NewSession: Identifiable {
     /// False while the chosen computer is away. The draft waits for it.
     public var available: Bool {
         guard let place else { return false }
-        return place == .here || app.account.computers.contains { $0.deviceId == place.computer }
+        return place == .here || app.power[place.computer]?.canStart == true
     }
 
     /// The programs of the chosen computer.

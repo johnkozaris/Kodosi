@@ -23,9 +23,17 @@ data class Device(val deviceId: String, val label: String, val recoveryKey: Bool
 @Serializable
 data class DeviceRequest(val deviceLabel: String)
 
+/** One computer of the person, as the engine lists it: which it is, and what it can do now. */
 @Serializable
 data class ComputerPower(
     val deviceId: String,
+    val label: String = "",
+    val online: Boolean = false,
+    /** A session can start on it from this phone now. */
+    val canStart: Boolean = false,
+    val canSleep: Boolean = false,
+    /** What it is and whether it is away, in a few words. */
+    val kind: String? = null,
     val system: String? = null,
     val away: String? = null,
     val wakes: String? = null,
@@ -36,7 +44,7 @@ data class ComputerPower(
     val canWake: Boolean = false,
     val canTest: Boolean = false,
     val busy: String? = null,
-    val keepAwake: String = "agents"
+    val keepAwake: String? = null
 ) {
     val waking: Boolean get() = busy == "waking"
 }
@@ -52,7 +60,7 @@ data class AccountState(
     val heard: Boolean = false,
     /** This phone first, then the others by name, and the recovery key at the end. */
     val devices: List<Device> = emptyList(),
-    val onlineHosts: Set<String> = emptySet(),
+    /** The person's computers by their id, in the engine's order. */
     val power: Map<String, ComputerPower> = emptyMap(),
     val online: Boolean = true,
     val requests: List<DeviceRequest> = emptyList(),
@@ -70,17 +78,15 @@ data class AccountState(
 
     fun otherDevice(id: String?): Device? = devices.firstOrNull { it.deviceId == id && it.isOtherDevice() }
 
-    fun readyForSleep(id: String): ComputerPower? {
-        if (!online || !isReady || id !in onlineHosts || otherDevice(id) == null) return null
-        return power[id]?.takeIf { it.away == null && it.busy == null && !it.canWake }
-    }
+    fun readyForSleep(id: String): ComputerPower? = power[id]?.takeIf { it.canSleep }
 
-    val computers: List<Device> get() = devices.filter { it.isOtherDevice() && it.deviceId in onlineHosts }
+    /** The computers where a session can start from this phone now. */
+    val computers: List<ComputerPower> get() = power.values.filter { it.canStart }
 
-    val machines: List<Device> get() = devices.filter {
-        it.isOtherDevice() && (it.deviceId in onlineHosts || it.deviceId in power)
-    }
-    val asleep: List<Device> get() = devices.filter { power[it.deviceId]?.away == "asleep" }
+    val machines: List<ComputerPower> get() = power.values.toList()
+    val asleep: List<ComputerPower> get() = power.values.filter { it.away == "asleep" }
+
+    fun isOnline(id: String?): Boolean = id != null && power[id]?.online == true
 }
 
 class AccountStore(
@@ -113,8 +119,6 @@ class AccountStore(
             }
 
             "devices.link.snapshot" -> state.update { it.copy(requests = event.value("requests")) }
-
-            "devices.hosts" -> state.update { it.copy(onlineHosts = event.value<List<String>>("deviceIds").toSet()) }
         }
     }
 

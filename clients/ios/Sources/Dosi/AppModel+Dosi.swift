@@ -17,7 +17,8 @@ extension AppModel {
     }
 
     var dosiComputers: [DosiComputer] {
-        var computers = account.computers.map { DosiComputer(device: $0.deviceId, name: $0.label) }
+        // Dosi hears a person's voice, so a computer counts only while the list of devices trusts it.
+        var computers = power.startable.compactMap { trustedDosiComputer($0.deviceId) }
         for case let id? in [dosiDevice, dosi.snapshot?.last?.device] where !computers.contains(where: { $0.device == id }) {
             if let computer = trustedDosiComputer(id) {
                 computers.append(computer)
@@ -31,7 +32,7 @@ extension AppModel {
     }
 
     func dosiAway(_ computer: DosiComputer) -> Bool {
-        !account.onlineHosts.contains(computer.device)
+        power[computer.device]?.online != true
     }
 
     var dosiTalkComputer: DosiComputer? {

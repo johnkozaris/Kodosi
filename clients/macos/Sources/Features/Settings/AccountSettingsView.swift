@@ -71,7 +71,7 @@ struct AccountSettingsView: View {
                 ListRow(name, subtitle: device.recoveryKey ? String(localized: "Approves a new device when you have no other device")
                     : here ? ThisDevice.title : nil,
                     symbol: device.recoveryKey ? .key : here ? .computerMac
-                        : deps.power.computers[device.deviceId].map { .computer($0.system) } ?? .pair,
+                        : deps.power[device.deviceId].map { .computer($0.system) } ?? .pair,
                     tint: here ? TileTint.orange : TileTint.graphite)
                 {
                     if account.canRemove(device) {

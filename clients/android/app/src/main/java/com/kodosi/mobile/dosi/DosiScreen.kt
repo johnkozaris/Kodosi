@@ -210,7 +210,7 @@ fun DosiScreen(
             }
         }
         if (shown != null) WindowControls(model, shown, microphoneBusy = talking)
-        val reachable = computer != null && account.online && computer.device in account.onlineHosts &&
+        val reachable = computer != null && account.isOnline(computer.device) &&
             (attachments.attached.isEmpty() || shown?.isConnected == true)
         Unfolding(computers.isNotEmpty() && (computers.size > 1 || !reachable)) {
             DosiComputers(computers, computer, reachable, enabled = !talking && !draft.sending, model.dosi::pick)

@@ -3,6 +3,7 @@ package com.kodosi.mobile.dosi
 import android.app.Application
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.account.AccountState
+import com.kodosi.mobile.account.ComputerPower
 import com.kodosi.mobile.account.Device
 import com.kodosi.mobile.account.SignIn
 import com.kodosi.mobile.runtime.SentCommands
@@ -55,7 +56,7 @@ class DosiLifecycleTest {
             "devices.list",
             """"devices":[{"deviceId":"mac","label":"Studio"}]"""
         )
-        deliver("devices.hosts", """"deviceIds":["mac"]""")
+        deliver("power.state", """"computers":[{"deviceId":"mac","label":"Studio","online":true,"canStart":true}]""")
         val problem = "Can't load this chat. Trying again…"
         deliver("dosi.snapshot", """"dosi":{"shared":true,"syncProblem":"$problem"}""")
         assertTrue(app.dosiTalk.wanted)
@@ -96,7 +97,9 @@ class DosiLifecycleTest {
         val account = AccountState(
             userId = "owner",
             signIn = SignIn(SignIn.Step.READY, deviceId = "phone"),
-            onlineHosts = setOf("mac", "other", "phone", "recovery"),
+            power = listOf("mac" to "Studio", "other" to "Office").associate { (id, name) ->
+                id to ComputerPower(id, name, online = true, canStart = true)
+            },
             devices = listOf(
                 Device("mac", "Studio"),
                 Device("other", "Office"),
@@ -109,7 +112,7 @@ class DosiLifecycleTest {
         for (selected in listOf(null, "mac")) {
             val state = DosiState(ready, said, device = selected)
             assertEquals(mac, state.talkComputer(account))
-            for (offline in listOf(account.copy(online = false), account.copy(onlineHosts = setOf("other")))) {
+            for (offline in listOf(account.copy(online = false), account.copy(power = account.power - "mac"))) {
                 assertNull(state.talkComputer(offline))
                 assertEquals(mac, state.computer(offline))
                 assertTrue(state.mayContinueTalk(offline, mac))

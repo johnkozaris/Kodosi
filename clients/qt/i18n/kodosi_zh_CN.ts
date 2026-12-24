@@ -5676,21 +5676,6 @@
     </message>
 </context>
 <context>
-    <name>kodosi::DevicesModel</name>
-    <message>
-        <source>This computer</source>
-        <translation>这台电脑</translation>
-    </message>
-    <message>
-        <source>Asleep</source>
-        <translation>睡眠中</translation>
-    </message>
-    <message>
-        <source>Offline</source>
-        <translation>离线</translation>
-    </message>
-</context>
-<context>
     <name>kodosi::DosiModel</name>
     <message>
         <source>on all your computers</source>

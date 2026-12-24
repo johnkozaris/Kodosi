@@ -167,7 +167,6 @@ impl Runtime {
             canvases: self.dosi_canvases(),
         }));
         events.extend(state.map(|event| self.event(event)));
-        events.push(self.event(self.wakes.hosts_event()));
         events.extend(self.lists.all().map(|list| self.event(list.clone())));
         events
     }

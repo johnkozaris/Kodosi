@@ -18,7 +18,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
-import com.kodosi.mobile.account.ComputerPower
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.ButtonKind
 import com.kodosi.mobile.ui.ButtonSize
@@ -62,21 +61,19 @@ fun MachinesScreen(model: AppModel, back: (() -> Unit)?, terminal: (String) -> U
             item {
                 ListGroup {
                     machines.forEach { machine ->
-                        val power = account.power[machine.deviceId]
-                        val online = machine.deviceId in account.onlineHosts
                         ListButton({ open(machine.deviceId) }) {
                             ListLine(
                                 machine.label,
-                                subtitle = computerKind(power, online).ifEmpty { null },
-                                leading = { IconTile(computerSymbol(power?.system), TileTint.graphite) }
+                                subtitle = machine.kind,
+                                leading = { IconTile(computerSymbol(machine.system), TileTint.graphite) }
                             ) {
-                                if (power?.busy != null) {
+                                if (machine.busy != null) {
                                     Text(
-                                        stringResource(if (power.waking) R.string.waking else R.string.checking_wake),
+                                        stringResource(if (machine.waking) R.string.waking else R.string.checking_wake),
                                         style = KodosiType.footnote,
                                         color = colors.inkMuted
                                     )
-                                } else if (power?.canWake == true) {
+                                } else if (machine.canWake) {
                                     val wake = stringResource(R.string.wake_named, machine.label)
                                     KodosiButton(
                                         stringResource(R.string.wake_computer),
@@ -101,22 +98,4 @@ fun computerSymbol(system: String?): AppSymbol = when (system) {
     "windows" -> AppSymbol.COMPUTER_WINDOWS
     "linux" -> AppSymbol.COMPUTER_LINUX
     else -> AppSymbol.COMPUTER
-}
-
-@Composable
-fun computerKind(power: ComputerPower?, online: Boolean): String {
-    if (power == null) return if (online) "" else stringResource(R.string.offline)
-    return listOfNotNull(
-        when (power.system) {
-            "mac" -> "Mac"
-            "windows" -> "Windows"
-            "linux" -> "Linux"
-            else -> null
-        },
-        when (power.away) {
-            "asleep" -> stringResource(R.string.computer_asleep)
-            "offline" -> stringResource(R.string.offline)
-            else -> null
-        }
-    ).joinToString(" · ")
 }

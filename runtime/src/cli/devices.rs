@@ -122,7 +122,7 @@ pub(super) async fn computer(cli: &mut Cli, reference: &str) -> Result<Option<St
 }
 
 fn online(context: &Context, id: &str) -> bool {
-    rows(context.latest("devices.hosts"), "deviceIds").any(|host| host == id)
+    power(context, id).is_some_and(|computer| computer["online"] == true)
 }
 
 fn power<'a>(context: &'a Context, id: &str) -> Option<&'a Value> {

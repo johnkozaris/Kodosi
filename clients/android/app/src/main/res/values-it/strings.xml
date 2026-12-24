@@ -237,7 +237,6 @@
     <string name="keep_awake_never">Mai</string>
     <string name="stay_awake_battery">A batteria, solo mentre gli agenti lavorano.</string>
     <string name="wake_from_sleep">Riattivazione dalla sospensione</string>
-    <string name="computer_asleep">In sospensione</string>
     <string name="computer_agents">Agenti</string>
     <string name="check_for_updates">Controlla aggiornamenti</string>
     <string name="update_all">Aggiorna tutto</string>

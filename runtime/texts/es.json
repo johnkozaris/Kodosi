@@ -654,5 +654,7 @@
 "Running": "En ejecución",
 "Reconnecting": "Reconectando",
 "Closing": "Cerrando",
-"Default": "Predeterminado"
+"Default": "Predeterminado",
+"{system} · Asleep": "{system} · Suspendido",
+"{system} · Offline": "{system} · Sin conexión"
 }

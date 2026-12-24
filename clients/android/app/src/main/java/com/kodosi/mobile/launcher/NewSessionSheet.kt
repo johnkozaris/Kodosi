@@ -42,7 +42,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
 import com.kodosi.mobile.account.AccountState
-import com.kodosi.mobile.account.Device
+import com.kodosi.mobile.account.ComputerPower
 import com.kodosi.mobile.chat.UsageRing
 import com.kodosi.mobile.chat.tint
 import com.kodosi.mobile.chat.usageWindow
@@ -196,12 +196,12 @@ fun NewSessionSheet(model: AppModel, request: NewSessionRequest, dismiss: () -> 
                         stringResource(R.string.no_computer_message),
                         AppSymbol.COMPUTER
                     ) {
-                        account.asleep.forEach { device ->
+                        account.asleep.forEach { asleep ->
                             KodosiButton(
-                                wakeName(account, device),
-                                onClick = { wake(device.deviceId) },
+                                wakeName(asleep),
+                                onClick = { wake(asleep.deviceId) },
                                 kind = ButtonKind.SECONDARY,
-                                enabled = account.power[device.deviceId]?.waking != true
+                                enabled = !asleep.waking
                             )
                         }
                     }
@@ -258,10 +258,8 @@ private fun launchFolder(draft: NewSession, launcher: Launcher): String? {
 }
 
 @Composable
-private fun wakeName(account: AccountState, device: Device): String {
-    val waking = account.power[device.deviceId]?.waking == true
-    return stringResource(if (waking) R.string.waking_named else R.string.wake_named, device.label)
-}
+private fun wakeName(asleep: ComputerPower): String =
+    stringResource(if (asleep.waking) R.string.waking_named else R.string.wake_named, asleep.label)
 
 /** The computers that can start a session, and the ones that can be woken for it. */
 @Composable
@@ -279,7 +277,7 @@ private fun ComputerPicker(
     val options = buildList {
         if (online == null) add(chosen to label)
         account.computers.forEach { add(it.deviceId to it.label) }
-        account.asleep.forEach { add(WAKE + it.deviceId to wakeName(account, it)) }
+        account.asleep.forEach { add(WAKE + it.deviceId to wakeName(it)) }
     }
     MenuPicker(
         stringResource(R.string.computer),

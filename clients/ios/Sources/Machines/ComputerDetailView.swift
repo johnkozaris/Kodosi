@@ -26,11 +26,12 @@ struct ComputerDetailView: View {
     }
 
     private var power: ComputerPower? {
-        model.power.computers[deviceId]
+        model.power[deviceId]
     }
 
+    /// The computer as it was when the person was asked, while it can still go to sleep.
     private var ready: ComputerPower? {
-        model.power.readyForSleep(deviceId, account: account)
+        power.flatMap { $0.canSleep ? $0 : nil }
     }
 
     var body: some View {
@@ -62,7 +63,7 @@ struct ComputerDetailView: View {
     }
 
     private func page(_ device: MyDeviceEntry) -> some View {
-        let online = account.online && account.onlineHosts.contains(deviceId)
+        let online = power?.online == true
         let launcher = model.launcher(for: deviceId)
         return ScrollView {
             VStack(alignment: .leading, spacing: 22) {
@@ -70,7 +71,7 @@ struct ComputerDetailView: View {
                 if let problem = power?.problem {
                     ErrorNote(message: problem).transition(AnyTransition.rise)
                 }
-                if let power {
+                if let power, power.keepAwake != nil {
                     ListGroup(title: "Stay awake", footer: power.keepAwake == .always ? "On battery, only while agents work." : nil) {
                         ForEach(KeepAwake.allCases, id: \.self) { choice in
                             Button {

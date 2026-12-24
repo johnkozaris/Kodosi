@@ -654,5 +654,7 @@
 "Running": "En cours d'exécution",
 "Reconnecting": "Reconnexion",
 "Closing": "Fermeture",
-"Default": "Par défaut"
+"Default": "Par défaut",
+"{system} · Asleep": "{system} · En veille",
+"{system} · Offline": "{system} · Hors ligne"
 }

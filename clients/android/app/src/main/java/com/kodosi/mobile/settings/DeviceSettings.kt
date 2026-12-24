@@ -22,7 +22,6 @@ import com.kodosi.mobile.R
 import com.kodosi.mobile.account.AccountState
 import com.kodosi.mobile.account.Device
 import com.kodosi.mobile.account.DeviceCode
-import com.kodosi.mobile.machines.computerKind
 import com.kodosi.mobile.machines.computerSymbol
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
@@ -82,7 +81,7 @@ internal fun DeviceList(model: AppModel, account: AccountState, asks: DeviceAsks
                 ListButton({ computer(device.deviceId) }) {
                     ListLine(
                         device.label,
-                        subtitle = computerKind(power, device.deviceId in account.onlineHosts),
+                        subtitle = power.kind,
                         leading = { IconTile(computerSymbol(power.system), TileTint.graphite) }
                     ) {
                         if (power.busy != null) {

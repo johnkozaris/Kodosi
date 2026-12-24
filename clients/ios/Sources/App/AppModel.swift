@@ -182,7 +182,7 @@ final class AppModel: AppCore {
     override func dispatch(_ event: RuntimeEvent) throws {
         try super.dispatch(event)
         switch event.type {
-        case "devices.list", "devices.hosts":
+        case "devices.list", "power.state":
             checkDosiTalkAccess()
         case "dosi.status" where !dosi.status.takesMessages:
             dosiTalk.end()
@@ -201,7 +201,7 @@ final class AppModel: AppCore {
     }
 
     override var preferredPlace: NewSession.Place? {
-        let online = account.computers.map(\.deviceId)
+        let online = power.startable.map(\.deviceId)
         return (online.first { $0 == lastComputer } ?? online.first).map(NewSession.Place.computer)
     }
 

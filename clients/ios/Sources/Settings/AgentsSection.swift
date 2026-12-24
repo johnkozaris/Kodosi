@@ -6,7 +6,7 @@ struct AgentsSection: View {
     @Environment(AppModel.self) private var model
 
     private var launchers: [LauncherState] {
-        model.account.computers.map { model.launcher(for: $0.deviceId) }
+        model.power.startable.map { model.launcher(for: $0.deviceId) }
     }
 
     var body: some View {

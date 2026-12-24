@@ -70,7 +70,7 @@ private fun ComputerDetail(model: AppModel, id: String, back: (() -> Unit)?, ter
     val colors = KodosiTheme.colors
     val device = account.otherDevice(id)
     val power = account.power[id]
-    val online = account.online && device != null && id in account.onlineHosts
+    val online = device != null && account.isOnline(id)
     val ready = account.readyForSleep(id)
     var sleeping by remember(ready) { mutableStateOf(false) }
     var testing by remember(ready) { mutableStateOf(false) }
@@ -99,7 +99,7 @@ private fun ComputerDetail(model: AppModel, id: String, back: (() -> Unit)?, ter
                 ) {
                     IconTile(computerSymbol(power?.system), TileTint.graphite, 56.dp)
                     Text(device.label, style = KodosiType.title, color = colors.ink, textAlign = TextAlign.Center)
-                    val kind = computerKind(power, online)
+                    val kind = power?.kind ?: if (online) "" else stringResource(R.string.offline)
                     if (kind.isNotEmpty()) {
                         Text(kind, style = KodosiType.footnote, color = colors.inkMuted, textAlign = TextAlign.Center)
                     }
@@ -143,7 +143,7 @@ private fun ComputerDetail(model: AppModel, id: String, back: (() -> Unit)?, ter
                     ErrorNote(problem, Modifier.fillMaxWidth(), action)
                 }
             }
-            if (power != null) {
+            if (power?.keepAwake != null) {
                 item {
                     ListGroup(
                         title = stringResource(R.string.stay_awake),

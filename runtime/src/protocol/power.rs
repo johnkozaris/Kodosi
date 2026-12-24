@@ -127,11 +127,29 @@ pub enum Away {
     Offline,
 }
 
+/// One computer of the person, as the apps list it: this one first, if it is a computer, then every other
+/// device that is online as a computer or that has said how it wakes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ComputerPower {
+    /// Empty for this computer while nobody is signed in.
     pub device_id: String,
-    pub system: ComputerSystem,
+    /// Its name.
+    pub label: Text,
+    /// This device.
+    pub here: bool,
+    /// It can be reached now.
+    pub online: bool,
+    /// A session can start on it from this device now.
+    pub can_start: bool,
+    /// It can be put to sleep from this device now.
+    pub can_sleep: bool,
+    /// What it is and whether it is away, in a few words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<Text>,
+    /// Not known until the computer has said what it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub system: Option<ComputerSystem>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub away: Option<Away>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -148,5 +166,7 @@ pub struct ComputerPower {
     pub can_test: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub busy: Option<PowerBusy>,
-    pub keep_awake: KeepAwake,
+    /// Not known until the computer has said how it sleeps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep_awake: Option<KeepAwake>,
 }

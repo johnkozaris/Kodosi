@@ -185,14 +185,17 @@ private slots:
         auto& draft = *actions.draft();
         const auto host = test::id(4);
         const auto command = u"make publish"_s;
-        const auto hosts = [&](const QJsonArray& ids) { f.commands.say(u"devices.hosts"_s, { { u"deviceIds"_s, ids } }); };
+        const auto online = [&](const QString& id) {
+            const QJsonObject computer { { u"deviceId"_s, id }, { u"online"_s, true }, { u"canStart"_s, true } };
+            f.commands.say(u"power.state"_s, { { u"computers"_s, QJsonArray { computer } } });
+        };
         f.commands.say(u"devices.list"_s,
             { { u"devices"_s, QJsonArray { QJsonObject { { u"deviceId"_s, host } } } } });
         f.workspace.projects().open(test::id(10));
         draft.edit(true, command, host, u"/remote/work"_s);
         QVERIFY(actions.launch({}, {}, {}, {}, {}).isEmpty());
         QVERIFY(actions.launch(host, {}, {}, {}, {}).isEmpty());
-        hosts({ host });
+        online(host);
         const auto start = [&] { return actions.launch(host, u"/other"_s, test::id(11), {}, {}); };
         QVERIFY(!start().isEmpty());
         const auto first = f.commands.values.last();

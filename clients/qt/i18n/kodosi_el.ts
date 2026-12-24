@@ -5710,21 +5710,6 @@
     </message>
 </context>
 <context>
-    <name>kodosi::DevicesModel</name>
-    <message>
-        <source>This computer</source>
-        <translation>Αυτός ο υπολογιστής</translation>
-    </message>
-    <message>
-        <source>Asleep</source>
-        <translation>Σε ύπνο</translation>
-    </message>
-    <message>
-        <source>Offline</source>
-        <translation>Εκτός σύνδεσης</translation>
-    </message>
-</context>
-<context>
     <name>kodosi::DosiModel</name>
     <message>
         <source>on all your computers</source>

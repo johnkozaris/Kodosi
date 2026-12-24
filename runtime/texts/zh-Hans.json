@@ -654,5 +654,7 @@
 "Running": "运行中",
 "Reconnecting": "正在重新连接",
 "Closing": "正在关闭",
-"Default": "默认"
+"Default": "默认",
+"{system} · Asleep": "{system} · 睡眠中",
+"{system} · Offline": "{system} · 离线"
 }

@@ -654,5 +654,7 @@
 "Running": "Läuft",
 "Reconnecting": "Verbindung wird wiederhergestellt",
 "Closing": "Wird geschlossen",
-"Default": "Standard"
+"Default": "Standard",
+"{system} · Asleep": "{system} · Im Ruhezustand",
+"{system} · Offline": "{system} · Offline"
 }

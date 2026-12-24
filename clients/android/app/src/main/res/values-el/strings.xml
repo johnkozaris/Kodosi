@@ -237,7 +237,6 @@
     <string name="keep_awake_never">Ποτέ</string>
     <string name="stay_awake_battery">Με μπαταρία, μόνο όσο δουλεύουν οι agents.</string>
     <string name="wake_from_sleep">Αφύπνιση από ύπνο</string>
-    <string name="computer_asleep">Σε ύπνο</string>
     <string name="computer_agents">Agents</string>
     <string name="check_for_updates">Έλεγχος για ενημερώσεις</string>
     <string name="update_all">Ενημέρωση όλων</string>
