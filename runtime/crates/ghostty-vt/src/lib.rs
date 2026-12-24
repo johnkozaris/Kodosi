@@ -1,5 +1,12 @@
 //! Ghostty's terminal, safe to use.
-#![allow(unsafe_code, non_upper_case_globals)]
+#![expect(
+    unsafe_code,
+    reason = "Ghostty's terminal is a C library, and this crate is the one place that calls it"
+)]
+#![allow(
+    non_upper_case_globals,
+    reason = "the constants of Ghostty's C interface keep the names that it gives them"
+)]
 #![cfg_attr(
     test,
     allow(
