@@ -259,13 +259,18 @@ open class AppCore {
     }
 
     /// The computer that the person chose last for a new session.
-    open var lastComputer: String? {
-        get { nil }
-        set {}
+    public var lastComputer: String? {
+        get { UserDefaults.standard.string(forKey: "session.lastComputer") }
+        set { UserDefaults.standard.set(newValue, forKey: "session.lastComputer") }
     }
 
     /// Where a new session starts when the person does not choose. Nil while there is no computer to start it on.
-    open var preferredPlace: NewSession.Place? { nil }
+    public var preferredPlace: NewSession.Place? {
+        power[lastComputer]?.canStart == true ? NewSession.Place(lastComputer) : usualPlace
+    }
+
+    /// The same when they never chose, or that computer is away.
+    open var usualPlace: NewSession.Place? { power.startable.first.map { .computer($0.deviceId) } }
 
     /// The folder on this computer that a new session starts in when the person does not choose one.
     open var localFolder: String? { nil }

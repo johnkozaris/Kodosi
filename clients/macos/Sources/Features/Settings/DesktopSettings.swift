@@ -51,7 +51,6 @@ final class DesktopSettings {
         static let terminalCell = "terminal.cell"
         static let keepsTerminalsDark = "terminal.keepsDark"
         static let lastWorkingDir = "session.lastWorkingDir"
-        static let lastComputer = "session.lastComputer"
         static let branchFolder = "session.branchFolder"
         static let keepRunning = "app.keepRunning"
         static let keepRunningChosen = "app.keepRunningChosen"
@@ -75,10 +74,6 @@ final class DesktopSettings {
 
     var lastWorkingDir: String? {
         didSet { defaults.set(lastWorkingDir, forKey: Key.lastWorkingDir) }
-    }
-
-    var lastComputer: String? {
-        didSet { defaults.set(lastComputer, forKey: Key.lastComputer) }
     }
 
     var branchFolder: String? {
@@ -122,7 +117,6 @@ final class DesktopSettings {
         terminalCell = kept(Key.terminalCell)
         keepsTerminalsDark = defaults.bool(forKey: Key.keepsTerminalsDark)
         lastWorkingDir = defaults.string(forKey: Key.lastWorkingDir)
-        lastComputer = defaults.string(forKey: Key.lastComputer)
         branchFolder = defaults.string(forKey: Key.branchFolder)
         keepRunning = defaults.object(forKey: Key.keepRunning) == nil || defaults.bool(forKey: Key.keepRunning)
         keepRunningChosen = defaults.bool(forKey: Key.keepRunningChosen)

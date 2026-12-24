@@ -218,14 +218,7 @@ final class AppDependencies: AppCore {
 
     // MARK: New sessions
 
-    override var lastComputer: String? {
-        get { settings.lastComputer }
-        set { settings.lastComputer = newValue }
-    }
-
-    override var preferredPlace: NewSession.Place? {
-        power[lastComputer]?.canStart == true ? NewSession.Place(lastComputer) : .here
-    }
+    override var usualPlace: NewSession.Place? { .here }
 
     override var localFolder: String? {
         selectedLocalDirectory ?? settings.lastWorkingDir ?? storageBootstrap.defaultWorkingDirectory?.path
