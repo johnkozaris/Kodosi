@@ -2,6 +2,7 @@
 //! build on, how much the network carries, and what the encoder has to do for that.
 
 mod seat;
+mod speed;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -18,6 +19,7 @@ use crate::{
     viewer::{Frame, Receipt},
 };
 use seat::{Broken, Holds, Seat};
+use speed::Speed;
 
 /// A key frame is large, and everyone pays for it.
 const KEY_EVERY: Duration = Duration::from_secs(1);
@@ -31,7 +33,6 @@ const STOOD_STILL: Duration = Duration::from_millis(500);
 const ACTING: Duration = Duration::from_secs(2);
 /// Who takes nothing for this long is gone.
 pub const HOPELESS: Duration = Duration::from_secs(15);
-const FIRST_BITRATE: u32 = 8_000_000;
 const LOWEST_BITRATE: u32 = 250_000;
 const HIGHEST_BITRATE: u32 = 40_000_000;
 
@@ -170,7 +171,10 @@ impl Flow {
             return;
         };
         if let Receipt::Rate { bitrate } = receipt {
-            seat.rate = (bitrate > 0).then(|| Self::encoder_bitrate(bitrate));
+            seat.named = (bitrate > 0).then(|| Self::encoder_bitrate(bitrate));
+            if seat.named.is_none() {
+                seat.speed = Speed::new(now);
+            }
         }
         let Some(run) = &mut self.run else {
             return;
@@ -195,7 +199,7 @@ impl Flow {
             Receipt::Detail { tile } => {
                 // While pictures are on their way, one part of the exact picture at a time is enough.
                 let still = seat.holds == Holds::Stream && seat.drained();
-                let rate = seat.rate.unwrap_or(run.settings.bitrate);
+                let rate = seat.rate().unwrap_or(run.settings.bitrate);
                 let rate = if still {
                     rate.min(run.settings.bitrate)
                 } else {
@@ -225,11 +229,10 @@ impl Flow {
     /// What the encoder should work with. The network of the one who controls decides, or else
     /// the slowest.
     pub fn settings(&self, control: Option<&str>, now: Instant) -> Settings {
-        let rate = |seat: &Seat| (!seat.local).then(|| seat.rate.unwrap_or(FIRST_BITRATE));
         let control = control.and_then(|viewer| self.seats.get(viewer));
         let bitrate = control
-            .and_then(rate)
-            .or_else(|| self.seats.values().filter_map(rate).min());
+            .and_then(Seat::rate)
+            .or_else(|| self.seats.values().filter_map(Seat::rate).min());
         let acting = self
             .acted_at
             .is_some_and(|at| now.saturating_duration_since(at) < ACTING);
@@ -448,7 +451,7 @@ impl Flow {
             .values()
             .partition(|seat| seat.holds == Holds::LostKey);
         elapsed >= LOST_KEY_RETRY
-            && matches!(lost[..], [seat] if seat.rate.is_some() && !seat.falls_often())
+            && matches!(lost[..], [seat] if seat.named.is_some() && !seat.falls_often())
             && others
                 .iter()
                 .all(|seat| seat.holds == Holds::Stream && seat.can_repair() && seat.keeps_up(now))

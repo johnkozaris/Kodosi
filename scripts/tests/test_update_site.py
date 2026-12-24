@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import base64
 import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -14,19 +16,57 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts/release"))
+from ed25519 import BASE, ORDER, hashed, pack, times, verify
+
 SCRIPT = ROOT / "scripts/release/generate-update-site.py"
 KEYRING = "clients/qt/packaging/linux/kodosi-archive-keyring.pgp"
 LINK = "libs/browser/crate/src/link.rs"
+SHIPPED_KEYS = ("clients/macos/Config/Release.xcconfig", "runtime/src/canvas/host/engine/install.rs")
 COPIED = (
-    "scripts/release/generate-update-site.py", "scripts/release/appinstaller-worker.js",
-    "libs/browser/packaging/browser_package.py", LINK, "clients/qt/packaging/windows/Kodosi.cer", KEYRING,
+    "scripts/release/generate-update-site.py", "scripts/release/ed25519.py", "scripts/release/appinstaller-worker.js",
+    "libs/browser/packaging/browser_package.py", LINK, "clients/qt/packaging/windows/Kodosi.cer", KEYRING, *SHIPPED_KEYS,
 )
 VERSION = "1.2.3"
 DOWNLOAD = f"https://github.com/johnkozaris/Kodosi/releases/download/v{VERSION}"
 
 
-def debian_package() -> bytes:
-    control = f"Package: kodosi\nVersion: {VERSION}\nArchitecture: amd64\nDescription: Kodosi\n".encode()
+class Signer:
+    """A private key that only the tests know."""
+
+    def __init__(self, seed: bytes) -> None:
+        digest = hashlib.sha512(seed).digest()
+        self.secret = int.from_bytes(digest[:32], "little") & (2**254 - 8) | 2**254
+        self.prefix = digest[32:]
+        self.key = pack(times(self.secret, BASE))
+
+    def sign(self, message: bytes) -> str:
+        nonce = hashed(self.prefix, message)
+        start = pack(times(nonce, BASE))
+        end = (nonce + hashed(start, self.key, message) * self.secret) % ORDER
+        return base64.b64encode(start + end.to_bytes(32, "little")).decode()
+
+
+OURS, OTHER = Signer(b"ours"), Signer(b"other")
+
+
+def appcast(version: str = VERSION, app: str = "com.kodosi.desktop", signer: Signer = OURS) -> bytes:
+    feed = (
+        '<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"><channel>'
+        f"<sparkle:bundleIdentifier>{app}</sparkle:bundleIdentifier>"
+        f'<item><enclosure url="{DOWNLOAD}/Kodosi-{version}.dmg" sparkle:edSignature="{signer.sign(b"disk image")}"/></item>'
+        "</channel></rss>"
+    ).encode()
+    return feed + f"<!-- sparkle-signatures:\nedSignature: {signer.sign(feed)}\nlength: {len(feed)}\n-->\n".encode()
+
+
+def app_installer(version: str) -> str:
+    template = (ROOT / "clients/qt/packaging/windows/Kodosi.appinstaller.in").read_text("utf-8")
+    return template.replace("@KODOSI_MSIX_VERSION@", f"{version}.0").replace("@PROJECT_VERSION@", version)
+
+
+def debian_package(version: str = VERSION, processor: str = "amd64") -> bytes:
+    control = f"Package: kodosi\nVersion: {version}\nArchitecture: {processor}\nDescription: Kodosi\n".encode()
     packed = io.BytesIO()
     with tarfile.open(fileobj=packed, mode="w:gz") as archive:
         info = tarfile.TarInfo("./control")
@@ -38,17 +78,19 @@ def debian_package() -> bytes:
     return result
 
 
-def windows_bundle() -> bytes:
-    bundle, package = io.BytesIO(), io.BytesIO()
-    with zipfile.ZipFile(package, "w") as inner:
-        inner.writestr("Kodosi.appinstaller", "<AppInstaller/>")
+def windows_bundle(x64: str = VERSION, arm64: str = VERSION) -> bytes:
+    bundle = io.BytesIO()
     with zipfile.ZipFile(bundle, "w") as outer:
-        outer.writestr("kodosi-x64.msix", package.getvalue())
+        for processor, version in (("x64", x64), ("arm64", arm64)):
+            package = io.BytesIO()
+            with zipfile.ZipFile(package, "w") as inner:
+                inner.writestr("Kodosi.appinstaller", app_installer(version))
+            outer.writestr(f"kodosi-{processor}.msix", package.getvalue())
     return bundle.getvalue()
 
 
 class UpdateSiteTest(unittest.TestCase):
-    """The site is what apt, Windows and the apps read, and only the published key may sign it."""
+    """The site is what apt, Windows and the installed apps read, and only the keys that they have may sign it."""
 
     def setUp(self) -> None:
         # The socket of gpg-agent needs a short path.
@@ -65,6 +107,10 @@ class UpdateSiteTest(unittest.TestCase):
             shutil.copyfile(ROOT / name, self.checkout / name)
         exported = subprocess.check_output(["gpg", "--export", self.keys[0]], env=self.env)
         (self.checkout / KEYRING).write_bytes(exported)
+        for name in SHIPPED_KEYS:
+            source = (self.checkout / name).read_text("utf-8")
+            [shipped] = set(re.findall(r"\b[A-Za-z0-9+/]{43}=", source))
+            (self.checkout / name).write_text(source.replace(shipped, base64.b64encode(OURS.key).decode()), "utf-8")
         self.release = self.root / "release"
         self.files = {
             f"Kodosi-{VERSION}.dmg": b"disk image",
@@ -74,13 +120,18 @@ class UpdateSiteTest(unittest.TestCase):
             f"kodosi-{VERSION}-android-arm64.apk": b"android package",
             f"Kodosi-{VERSION}.msixbundle": windows_bundle(),
         }
-        self.release.mkdir()
-        for name, data in self.files.items():
-            (self.release / name).write_bytes(data)
         self.link = (ROOT / LINK).read_text("utf-8").partition("VERSION: u32 = ")[2].partition(";")[0]
-        self.feed = {"engine.json": f'{{"link": {self.link}}}', "engine.json.sig": "signature", "appcast.xml": "<rss/>"}
-        for name, text in self.feed.items():
-            (self.root / name).write_text(text, encoding="utf-8")
+        engines = f'{{"link": {self.link}}}'.encode()
+        self.feeds = {"engine.json": engines, "engine.json.sig": OURS.sign(engines).encode(), "appcast.xml": appcast()}
+        self.prepare({})
+
+    def prepare(self, changed: dict[str, bytes]) -> None:
+        """Puts a good release there, with these files in place of its own."""
+        shutil.rmtree(self.release, ignore_errors=True)
+        self.release.mkdir()
+        for folder, files in ((self.release, self.files), (self.root, self.feeds)):
+            for name, data in files.items():
+                (folder / name).write_bytes(changed.get(name, data))
 
     def key(self, name: str) -> str:
         subprocess.run(
@@ -114,9 +165,10 @@ class UpdateSiteTest(unittest.TestCase):
             self.assertIn(f"/download/{platform} {DOWNLOAD}/{name} 302\n", redirects)
         listing = json.loads((site / "release.json").read_text(encoding="utf-8"))
         self.assertEqual(listing["files"]["linux"]["url"], f"{DOWNLOAD}/kodosi_{VERSION}_amd64.deb")
-        self.assertEqual((site / "windows/Kodosi.appinstaller").read_text(encoding="utf-8"), "<AppInstaller/>")
-        self.assertEqual((site / "macos/appcast.xml").read_text(encoding="utf-8"), self.feed["appcast.xml"])
-        self.assertEqual((site / f"browser/{self.link}/engine.json").read_text(encoding="utf-8"), self.feed["engine.json"])
+        self.assertEqual((site / "windows/Kodosi.appinstaller").read_text(encoding="utf-8"), app_installer(VERSION))
+        self.assertEqual((site / "macos/appcast.xml").read_bytes(), self.feeds["appcast.xml"])
+        for name in ("engine.json", "engine.json.sig"):
+            self.assertEqual((site / f"browser/{self.link}" / name).read_bytes(), self.feeds[name])
 
         sums, signature = self.release / "SHA256SUMS", self.release / "SHA256SUMS.asc"
         listed = dict(reversed(line.split("  ")) for line in sums.read_text(encoding="utf-8").splitlines())
@@ -128,6 +180,47 @@ class UpdateSiteTest(unittest.TestCase):
         self.assertNotEqual(self.generate(self.root / "rejected", self.keys[1]).returncode, 0)
         self.assertFalse((self.root / "rejected").exists())
         self.assertEqual((sums.read_bytes(), signature.read_bytes()), published)
+
+    def test_a_release_that_the_installed_apps_would_refuse_is_not_written(self) -> None:
+        image, debian, bundle = f"Kodosi-{VERSION}.dmg", f"kodosi_{VERSION}_amd64.deb", f"Kodosi-{VERSION}.msixbundle"
+        engines = self.feeds["engine.json"]
+        older = b'{"link": 1}'
+        for why, changed, words in (
+            ("the Mac feed is not signed", {"appcast.xml": b"<rss/>"}, "key inside the Mac app"),
+            ("another key signed the Mac feed", {"appcast.xml": appcast(signer=OTHER)}, "key inside the Mac app"),
+            ("the Mac feed changed", {"appcast.xml": appcast().replace(b"item", b"idem")}, "key inside the Mac app"),
+            ("the Mac feed is for another app", {"appcast.xml": appcast(app="com.example")}, "does not name the Mac app"),
+            ("the Mac feed is for an older version", {"appcast.xml": appcast("1.2.2")}, f"not for {image}"),
+            ("the disk image is not the one in the feed", {image: b"made again"}, f"not for {image}"),
+            ("another key signed the browser feed", {"engine.json.sig": OTHER.sign(engines).encode()}, "key inside Kodosi"),
+            ("the browser feed is for another link",
+             {"engine.json": older, "engine.json.sig": OURS.sign(older).encode()}, "expects link"),
+            ("the Debian package is older", {debian: debian_package("1.2.2")}, f"not version {VERSION}"),
+            ("the Debian package is for ARM", {debian: debian_package(processor="arm64")}, "for amd64"),
+            ("the Windows packages are older", {bundle: windows_bundle("1.2.2", "1.2.2")}, f"not for version {VERSION}"),
+            ("one Windows package is older", {bundle: windows_bundle(arm64="1.2.2")}, "the same App Installer file"),
+        ):
+            with self.subTest(why):
+                self.prepare(changed)
+                site = self.root / why
+                result = self.generate(site, self.keys[0])
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(words, result.stderr.decode())
+                self.assertFalse(site.exists())
+                self.assertFalse((self.release / "SHA256SUMS").exists())
+
+
+class SignatureTest(unittest.TestCase):
+    def test_signatures_are_verified_as_the_standard_says(self) -> None:
+        # RFC 8032, section 7.1, test 3.
+        key = bytes.fromhex("fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025")
+        signature = bytes.fromhex(
+            "6291d657deec24024827e69c3abe01a30ce548a284743a445e3680d7db5ac3ac"
+            "18ff9b538d16f290ae67f760984dc6594a7c15e9716ed28dc027beceea1ec40a"
+        )
+        self.assertTrue(verify(key, bytes.fromhex("af82"), signature))
+        self.assertFalse(verify(key, bytes.fromhex("af83"), signature))
+        self.assertFalse(verify(OURS.key, bytes.fromhex("af82"), signature))
 
 
 if __name__ == "__main__":
