@@ -3,7 +3,7 @@ import KodosiDesign
 import SwiftUI
 
 struct ProjectContentView: View {
-    @Environment(AppDependencies.self) private var deps
+    @Environment(ProjectStore.self) private var projects
     @Environment(\.theme) private var theme
     let projectId: String
     let state: ProjectViewState
@@ -13,10 +13,10 @@ struct ProjectContentView: View {
         Group {
             if workspace.shownSection == 0 {
                 ProjectSessions(projectId: projectId, workspace: workspace)
-            } else if deps.projects.snapshots[projectId] == nil {
+            } else if projects.snapshots[projectId] == nil {
                 if let failure = state.readFailure {
                     if !workspace.conversationVisible {
-                        ProjectRecovery(message: failure) { Task { await deps.projects.read(projectId) } }
+                        ProjectRecovery(message: failure) { Task { await projects.read(projectId) } }
                     }
                 } else {
                     ProjectSkeleton()

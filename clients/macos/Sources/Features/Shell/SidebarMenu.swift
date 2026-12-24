@@ -4,7 +4,7 @@ import KodosiDesign
 import SwiftUI
 
 struct SidebarMenu: View {
-    @Environment(AppDependencies.self) private var deps
+    @Environment(PeopleStore.self) private var people
     @Environment(\.theme) private var theme
     @State private var open = false
     @State private var hovered = false
@@ -29,15 +29,15 @@ struct SidebarMenu: View {
         }
         .buttonStyle(PressScaleStyle(scale: form == .icon ? 0.95 : 0.97))
         .overlay(alignment: .topTrailing) {
-            if form == .icon, !deps.people.incoming.isEmpty {
-                CountBadge(count: deps.people.incoming.count).offset(x: 5, y: -5)
+            if form == .icon, !people.incoming.isEmpty {
+                CountBadge(count: people.incoming.count).offset(x: 5, y: -5)
                     .allowsHitTesting(false)
                     .transition(AnyTransition.pop)
             }
         }
         .onHover { hovered = $0 }
         .animation(theme.motion.hover, value: lit)
-        .animation(theme.motion.snappy, value: deps.people.incoming.count)
+        .animation(theme.motion.snappy, value: people.incoming.count)
         .sidebarMenuTip(shown: form == .icon)
         .accessibilityLabel(Text("Menu"))
         .accessibilityIdentifier("sidebar.menu")
@@ -59,8 +59,8 @@ struct SidebarMenu: View {
                 if form == .filling {
                     Spacer(minLength: 0)
                 }
-                if !deps.people.incoming.isEmpty {
-                    CountBadge(count: deps.people.incoming.count)
+                if !people.incoming.isEmpty {
+                    CountBadge(count: people.incoming.count)
                         .transition(AnyTransition.pop)
                 }
             }

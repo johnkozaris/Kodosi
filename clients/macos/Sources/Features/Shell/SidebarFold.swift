@@ -295,13 +295,13 @@ struct FoldMarks<Item: Identifiable, Mark: View>: View {
 }
 
 struct ProjectFoldMarks: View {
-    @Environment(AppDependencies.self) private var deps
+    @Environment(ProjectStore.self) private var projects
+    @Environment(SessionStore.self) private var sessions
     @Environment(\.theme) private var theme
 
     var body: some View {
-        let projects = deps.projects
         let unread = !projects.invitations.isEmpty || projects.entries.contains(where: \.unread)
-        let sign = unread ? nil : projects.entries.lazy.flatMap { deps.sessions.inProject($0.id) }.first(where: \.needsYou)?.sign
+        let sign = unread ? nil : projects.entries.lazy.flatMap { sessions.inProject($0.id) }.first(where: \.needsYou)?.sign
         FoldMarks(items: projects.entries, unread: unread, sign: sign) { ProjectSigil(key: $0.id, size: 13) }
             .animation(theme.motion.snappy, value: unread)
             .animation(theme.motion.snappy, value: sign)

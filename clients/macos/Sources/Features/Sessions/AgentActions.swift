@@ -7,7 +7,7 @@ struct AgentActions: View {
         case model, permissions, output
     }
 
-    @Environment(AppDependencies.self) private var deps
+    @Environment(SessionStore.self) private var sessions
     @Environment(\.theme) private var theme
     @Environment(\.closePanel) private var close
     let controls: AgentControls
@@ -42,7 +42,7 @@ struct AgentActions: View {
                     .kodosiFlyout(isPresented: flyout == .model) { modelFlyout.chromeScope() }
             }
             if live.fast {
-                Toggle(isOn: Binding(get: { current.fast ?? false }, set: { deps.sessions.changeAgent(AgentSettings(fast: $0), in: controls.session) })) {
+                Toggle(isOn: Binding(get: { current.fast ?? false }, set: { sessions.changeAgent(AgentSettings(fast: $0), in: controls.session) })) {
                     HStack(spacing: 9) {
                         Image(icon: .bolt).font(scaled: 12.5, weight: .semibold).foregroundStyle(theme.colors.inkMuted)
                             .frame(width: 18)
@@ -105,7 +105,7 @@ struct AgentActions: View {
     }
 
     private func change(_ change: AgentSettings) {
-        deps.sessions.changeAgent(change, in: controls.session)
+        sessions.changeAgent(change, in: controls.session)
         flyout = nil
         close()
     }

@@ -183,7 +183,7 @@ struct DosiCanvasKey: View {
 }
 
 struct DosiNewChatButton: View {
-    @Environment(AppDependencies.self) private var deps
+    @Environment(DosiStore.self) private var dosi
     @Environment(\.theme) private var theme
     @State private var asking = false
 
@@ -201,7 +201,7 @@ struct DosiNewChatButton: View {
                             .keyboardShortcut(.defaultAction)
                         Button("Start new chat") {
                             asking = false
-                            deps.dosi.renew()
+                            dosi.renew()
                         }
                         .buttonStyle(.kodosi(.danger, size: .small))
                         .accessibilityIdentifier("dosi.new.start")
