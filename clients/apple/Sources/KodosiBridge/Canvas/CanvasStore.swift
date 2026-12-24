@@ -103,11 +103,11 @@ public final class CanvasStore {
         self.links = links ?? DocumentLinks(commands: commands)
         self.started = started
         #if os(iOS)
-            hot = Self.heated
+            followHeat()
             heat = NotificationCenter.default.addObserver(
                 forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main,
             ) { [weak self] _ in
-                MainActor.assumeIsolated { self?.hot = Self.heated }
+                MainActor.assumeIsolated { self?.followHeat() }
             }
         #endif
         pressure.setEventHandler { [weak self] in
@@ -126,8 +126,10 @@ public final class CanvasStore {
     }
 
     #if os(iOS)
-        private static var heated: Bool {
-            [.serious, .critical].contains(ProcessInfo.processInfo.thermalState)
+        /// A hot phone gets smaller pictures until it is cool again, so that they do not change back and forth.
+        private func followHeat() {
+            let state = ProcessInfo.processInfo.thermalState
+            hot = [.serious, .critical].contains(state) || (hot && state == .fair)
         }
     #endif
 
