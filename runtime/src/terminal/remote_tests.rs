@@ -1,5 +1,10 @@
+use std::time::Duration;
+
 use super::*;
-use crate::network::{RemoteSession, TestRemoteRequest, test_remote_connection};
+use crate::{
+    network::{RemoteSession, TestRemoteRequest, TypingLine, test_remote_connection},
+    terminal::{CellPixels, Checkpoint, ControlFrame, Resize},
+};
 
 fn session() -> RemoteSession {
     RemoteSession {

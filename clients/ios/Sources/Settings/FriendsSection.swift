@@ -3,12 +3,8 @@ import KodosiDesign
 import SwiftUI
 
 struct FriendsSection: View {
-    @Environment(AppModel.self) private var model
+    @Environment(PeopleStore.self) private var people
     @Environment(\.theme) private var theme
-
-    private var people: PeopleStore {
-        model.people
-    }
 
     var body: some View {
         ListGroup {

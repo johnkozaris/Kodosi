@@ -1,10 +1,25 @@
 //! The screen of a session here. Its views here and on other devices get output and sizes in one
 //! order, and every snapshot says where in that order it stands.
 
-use super::*;
-use crate::network::CheckpointCut;
+use std::time::Duration;
+
+use bytes::Bytes;
+use tokio::{sync::broadcast, time::Instant};
+use uuid::Uuid;
+
+use crate::{
+    Error, Result,
+    network::{CheckpointCut, PublishedFrame},
+    terminal::{
+        CellPixels, Checkpoint, ControlFrame, DataFrame, Resize, Subscription, TerminalSize,
+        emulator::{SessionTerminal, SessionTerminalHandle, TerminalEffect},
+        subscribers::Subscribers,
+    },
+    text::Text,
+};
 
 const REFRESH_AGAIN: Duration = Duration::from_secs(1);
+const PROMPT_QUIET: Duration = Duration::from_millis(300);
 
 pub(super) struct Screen {
     incarnation: Uuid,

@@ -1,6 +1,6 @@
 use std::{
     future::{Future, ready},
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::Arc,
     time::Duration,
 };
@@ -8,32 +8,26 @@ use std::{
 use bytes::Bytes;
 use futures_util::future::BoxFuture;
 use kodosi_pty::{Foreground, KodosiPty, PtyReader, ShutdownStage, Transfer, WaitOutcome};
-use tokio::sync::{Semaphore, broadcast, mpsc, oneshot, watch};
+use tokio::sync::{Semaphore, broadcast, mpsc, watch};
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::SentFile;
-use super::context::{Contexts, LocalMachine};
-use super::emulator::{SessionTerminal, SessionTerminalHandle, TerminalEffect};
-use super::mailbox::{Answer, MOST_WAITING_INPUT, Mailbox, refused};
-use super::status::ProgramStatusRecords;
-use super::subscribers::{MAX_RAW_BYTES, Subscribers};
-use super::title::titles_look_same;
+use super::emulator::{SessionTerminal, TerminalEffect};
+use super::mailbox::{Answer, Mailbox, refused};
+use super::subscribers::MAX_RAW_BYTES;
 use super::views::Views;
 use super::{
-    AgentRuns, BlockedKind, CellPixels, ChatAgent, Checkpoint, ControlFrame, DataFrame, NO_AGENT,
-    ProgramState, ProgramStatus, Resize, Said, SessionChange, SessionView, Subscription,
-    TERMINAL_TITLE_MAX_BYTES, Terminal, TerminalFace, TerminalLook, TerminalMetadata, TerminalSize,
-    ViewSize, agent_asks,
+    AgentRuns, ChatAgent, Said, Subscription, Terminal, TerminalLook, TerminalMetadata, ViewSize,
 };
 use crate::{
     Error, Result,
     agents::{Agent, QuietHold},
     canvas::{Canvas, CanvasHandle, screen::ScreenState},
-    chat::{ChatHandle, SessionChat},
-    network::{FileUse, HostFile, HostRequest, PublishedFrame, TerminalControl},
+    chat::ChatHandle,
+    network::{HostRequest, PublishedFrame},
     text::Text,
 };
 
@@ -41,6 +35,7 @@ mod host_requests;
 mod input;
 mod launch;
 mod program;
+mod record;
 mod report;
 mod screen;
 mod size;
@@ -49,23 +44,13 @@ mod typing;
 pub(crate) use launch::NewSession;
 
 use program::Program;
-use report::Record;
+use record::Record;
 use screen::Screen;
 use size::Controller;
 use typing::{Done, PendingWrite, Typing};
 
-const HOST_REQUESTS: usize = 64;
 const READ_BYTES: usize = MAX_RAW_BYTES;
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 const STOP_TIMEOUT: Duration = Duration::from_secs(10);
-const LINE_STARTS_WITHIN: Duration = if kodosi_pty::CONSOLE_HOST {
-    Duration::from_secs(15)
-} else {
-    Duration::from_secs(2)
-};
-const PROMPT_QUIET: Duration = Duration::from_millis(300);
-const PROGRAM_STARTS: Duration = Duration::from_millis(200);
-const PROGRAM_CHECK: Duration = Duration::from_secs(1);
 const BUSY_UPKEEP: Duration = Duration::from_millis(20);
 
 type Completion = Option<std::result::Result<(), Text>>;

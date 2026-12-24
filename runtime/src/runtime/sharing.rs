@@ -169,7 +169,7 @@ impl Runtime {
     }
 
     fn computer_online(&self, computer: &str) -> Result<()> {
-        if self.wakes.hosts.borrow().asleep(computer) {
+        if self.wakes.hosts().asleep(computer) {
             return Err(Error::Text(text!("That computer is not online.")));
         }
         Ok(())

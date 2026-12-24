@@ -312,11 +312,8 @@ impl Runtime {
     fn catch_up(&mut self) {
         self.tell_account();
         self.tend_requests();
-        if self
-            .drafts
-            .due
-            .is_some_and(|due| due <= tokio::time::Instant::now())
-        {
+        let now = tokio::time::Instant::now();
+        if self.drafts.due().is_some_and(|due| due <= now) {
             self.drafts.flush();
         }
         if self.faces.expire(tokio::time::Instant::now()) {
@@ -363,7 +360,7 @@ impl Runtime {
             self.pipes.due(),
             self.catalog.due(),
             self.faces.due(),
-            self.drafts.due,
+            self.drafts.due(),
             self.sharing.due(),
             self.sign_in.due(),
             self.details_due(),

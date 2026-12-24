@@ -16,8 +16,15 @@ const LAST_RETRY: Duration = Duration::from_mins(5);
 /// What the person's other computers tell about their sessions.
 #[derive(Default)]
 pub(super) struct Details {
-    pub(super) watches: HashMap<String, Watch>,
+    watches: HashMap<String, Watch>,
     shown: bool,
+}
+
+impl Details {
+    /// Another account is signed in, and its computers are others.
+    pub(super) fn forget_account(&mut self) {
+        self.watches.clear();
+    }
 }
 
 #[derive(Default)]

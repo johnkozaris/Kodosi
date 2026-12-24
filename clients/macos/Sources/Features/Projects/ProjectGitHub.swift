@@ -157,7 +157,7 @@ struct RepositoryPicker: View {
 }
 
 struct IssuePicker: View {
-    @Environment(AppDependencies.self) private var deps
+    @Environment(ProjectStore.self) private var projects
     @Environment(\.theme) private var theme
     let projectId: String
     @State private var query = ""
@@ -166,7 +166,7 @@ struct IssuePicker: View {
     @State private var source: String?
 
     private var repositories: [ProjectRepository] {
-        deps.projects.snapshots[projectId]?.repositories ?? []
+        projects.snapshots[projectId]?.repositories ?? []
     }
 
     var body: some View {
@@ -193,7 +193,7 @@ struct IssuePicker: View {
             .task(id: repositories.map(\.id)) {
                 for repository in repositories {
                     guard !Task.isCancelled else { return }
-                    await deps.projects.loadIssues(repository.id, in: projectId)
+                    await projects.loadIssues(repository.id, in: projectId)
                 }
             }
         }
@@ -202,7 +202,7 @@ struct IssuePicker: View {
     @ContentBuilder
     private func section(_ repository: ProjectRepository) -> some View {
         let words = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let list = deps.projects.view(projectId).issues[repository.id]
+        let list = projects.view(projectId).issues[repository.id]
         let issues = (list?.entries ?? []).filter {
             !$0.closed && (words.isEmpty || $0.title.localizedCaseInsensitiveContains(words) || "#\($0.number)".contains(words))
         }
@@ -251,7 +251,7 @@ struct IssuePicker: View {
     }
 
     private func row(_ issue: ProjectIssue, in repository: ProjectRepository) -> some View {
-        let imported = deps.projects.snapshots[projectId]?.tasks.contains { $0.issue?.url == issue.url } == true
+        let imported = projects.snapshots[projectId]?.tasks.contains { $0.issue?.url == issue.url } == true
         return Button { add(issue.number, from: repository) } label: {
             HStack(spacing: 10) {
                 Image(icon: .issue).font(scaled: 13).foregroundStyle(theme.colors.ready)
@@ -278,7 +278,7 @@ struct IssuePicker: View {
 
     private func add(_ number: UInt64, from repository: ProjectRepository) {
         source = repository.id
-        adding.run(key(number, in: repository)) { [projects = deps.projects] in
+        adding.run(key(number, in: repository)) { [projects] in
             try await projects.importIssue(number, from: repository.id, in: projectId)
             query = ""
         }

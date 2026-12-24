@@ -286,11 +286,7 @@ impl Runtime {
     }
 
     pub(super) fn stop_meeting_speech(&mut self, call: &str) -> bool {
-        let stopped: Vec<_> = self
-            .speech
-            .streams
-            .extract_if(|_, s| s.meeting.as_ref().is_some_and(|(id, _)| id == call))
-            .collect();
+        let stopped = self.speech.take_meeting(call);
         let interrupted = !stopped.is_empty();
         for (stream, owner) in stopped {
             self.speech_closed(&owner, stream, None);

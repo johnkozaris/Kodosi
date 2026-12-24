@@ -174,8 +174,7 @@ impl Runtime {
     /// has now, or nobody is signed in who could have others.
     fn lists_all(&self) -> bool {
         if self.is_trusted() {
-            let connection = self.network.link().connection();
-            connection.is_some() && self.remotes.listed_on == connection
+            self.remotes.is_listed_on(self.network.link().connection())
         } else {
             self.network.saved_sign_in() == SavedSignIn::Settled
         }

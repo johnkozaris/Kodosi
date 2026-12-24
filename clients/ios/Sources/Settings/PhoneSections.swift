@@ -3,7 +3,7 @@ import KodosiTerminalSessions
 import SwiftUI
 
 struct TerminalSection: View {
-    @Environment(AppModel.self) private var model
+    @Environment(SessionStore.self) private var sessions
     @AppStorage(ThemePreference.storageKey) private var themePreference = ThemePreference.defaultValue
     @AppStorage(AppFont.storageKey) private var appFont = AppFont.system.rawValue
     @AppStorage(TerminalAppearance.TextSize.storageKey) private var textSize = TerminalAppearance.TextSize.standard.rawValue
@@ -39,7 +39,7 @@ struct TerminalSection: View {
                     .accessibilityIdentifier("settings.terminal.keepScreenOn")
             }
         }
-        .onChange(of: textSize) { _, _ in model.sessions.live.restyle() }
+        .onChange(of: textSize) { _, _ in sessions.live.restyle() }
         .onChange(of: keepScreenOn) { _, _ in ScreenAwake.update() }
     }
 }

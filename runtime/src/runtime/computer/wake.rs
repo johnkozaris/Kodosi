@@ -66,10 +66,10 @@ impl Runtime {
     pub(in crate::runtime) fn own_computer(&self, device: Option<&str>) -> Option<ComputerPower> {
         let power = &self.here.power;
         let keep_awake = power.keeps_awake();
-        let ability = self.wakes.own_read.map(|_| {
-            let details = self.wakes.own.details(keep_awake, power.tested().cloned());
-            wake::ability(&details, None)
-        });
+        let ability = self
+            .wakes
+            .own_details(keep_awake, power.tested().cloned())
+            .map(|details| wake::ability(&details, None));
         let name = device.and_then(|device| self.lists.device_names().remove(device));
         let here = this_computer();
         Some(ComputerPower {
@@ -95,7 +95,7 @@ impl Runtime {
     }
 
     pub(in crate::runtime) fn desktop_computers(&self) {
-        let online = self.wakes.hosts.borrow();
+        let online = self.wakes.hosts();
         let labels = self.lists.device_names();
         self.here
             .services

@@ -5,7 +5,7 @@ import SwiftUI
 /// The tasks of a project in their lanes. `header` is where the app adds a task. A task opens in its place on the Mac
 /// and in a sheet on the phone.
 public struct ProjectTasks<Header: View>: View {
-    @Environment(AppCore.self) private var app
+    @Environment(ProjectStore.self) private var projects
     @Environment(\.theme) private var theme
     let projectId: String
     let snapshot: ProjectSnapshot
@@ -23,7 +23,7 @@ public struct ProjectTasks<Header: View>: View {
     }
 
     private var state: ProjectViewState {
-        app.projects.view(projectId)
+        projects.view(projectId)
     }
 
     public var body: some View {
@@ -41,7 +41,7 @@ public struct ProjectTasks<Header: View>: View {
                     .listStyle(.plain)
                     .scrollContentBackground(.hidden)
                     .frame(maxWidth: 760).frame(maxWidth: .infinity)
-                    .refreshable { await app.projects.read(projectId) }
+                    .refreshable { await projects.read(projectId) }
                     .sheet(item: $opened) { ProjectTaskSheet(projectId: projectId, taskId: $0.id) }
                     .sensoryFeedback(.success, trigger: state.finishedTasks)
             #endif
@@ -299,13 +299,14 @@ private extension ProjectTask {
 }
 
 private struct ProjectTaskChips: View {
-    @Environment(AppCore.self) private var app
+    @Environment(ProjectStore.self) private var projects
+    @Environment(SessionStore.self) private var sessions
     let projectId: String
     let task: ProjectTask
 
     var body: some View {
-        let repositories = (app.projects.snapshots[projectId]?.repositories ?? []).filter { task.repositoryIds.contains($0.id) }
-        let terminal = task.terminalId.flatMap(app.sessions.session)
+        let repositories = (projects.snapshots[projectId]?.repositories ?? []).filter { task.repositoryIds.contains($0.id) }
+        let terminal = task.terminalId.flatMap(sessions.session)
         let note = task.closed ? task.note.flatMap { $0.isEmpty ? nil : $0 } : nil
         if !repositories.isEmpty || task.issue != nil || terminal != nil || note != nil {
             FlowLayout(spacing: 5) {
@@ -326,7 +327,7 @@ private struct ProjectTaskChips: View {
 
 /// What a task is about, its result, and what can happen to it next.
 private struct ProjectTaskDetail: View {
-    @Environment(AppCore.self) private var app
+    @Environment(ProjectStore.self) private var projects
     @Environment(\.theme) private var theme
     let projectId: String
     let task: ProjectTask
@@ -334,7 +335,7 @@ private struct ProjectTaskDetail: View {
     @State private var changing = Attempt()
 
     private var state: ProjectViewState {
-        app.projects.view(projectId)
+        projects.view(projectId)
     }
 
     var body: some View {
@@ -400,7 +401,7 @@ private struct ProjectTaskDetail: View {
     }
 
     private func perform(_ change: ProjectTaskChange, note: String?) {
-        changing.run(change.rawValue) { [projects = app.projects] in
+        changing.run(change.rawValue) { [projects] in
             try await projects.update(task, in: projectId, change: change, note: note)
             if change == .close, !task.closed, projects.view(projectId).notes[task.id] == nil { finished() }
         }
@@ -475,7 +476,7 @@ public struct ProjectTaskFilter: View {
 
 #if os(iOS)
     private struct ProjectTaskSheet: View {
-        @Environment(AppCore.self) private var app
+        @Environment(ProjectStore.self) private var projects
         @Environment(\.theme) private var theme
         @Environment(\.dismiss) private var dismiss
         let projectId: String
@@ -483,7 +484,7 @@ public struct ProjectTaskFilter: View {
 
         var body: some View {
             Group {
-                if let task = app.projects.snapshots[projectId]?.tasks.first(where: { $0.id == taskId }) {
+                if let task = projects.snapshots[projectId]?.tasks.first(where: { $0.id == taskId }) {
                     VStack(alignment: .leading, spacing: 18) {
                         status(task)
                         Text(task.title)
@@ -514,7 +515,7 @@ public struct ProjectTaskFilter: View {
                     Tag(text: String(localized: "In progress"), symbol: .hand)
                 }
                 if let person = task.assignedName {
-                    PersonAvatar(name: person, key: task.assignedTo, size: 22, isSelf: task.assignedTo == app.projects.userId)
+                    PersonAvatar(name: person, key: task.assignedTo, size: 22, isSelf: task.assignedTo == projects.userId)
                     Text(person).appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted).lineLimit(1)
                 }
             }

@@ -1,18 +1,12 @@
 //! A session on another computer, as this device follows it.
 
-use std::{
-    collections::{HashSet, VecDeque},
-    path::PathBuf,
-    pin::Pin,
-    sync::Arc,
-    time::Duration,
-};
+use std::{collections::VecDeque, path::PathBuf, pin::Pin, sync::Arc};
 
 use bytes::Bytes;
-use futures_util::{FutureExt as _, StreamExt as _, future::BoxFuture, stream::FuturesUnordered};
+use futures_util::{StreamExt as _, future::BoxFuture, stream::FuturesUnordered};
 use serde_json::Value;
 use tokio::{
-    sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot, watch},
+    sync::{Semaphore, mpsc, oneshot, watch},
     task::JoinHandle,
     time::Instant,
 };
@@ -20,21 +14,14 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::mailbox::{Answer, MOST_WAITING_INPUT, Mailbox, Reply, refused, reserve};
-use super::subscribers::{DATA_BYTES, DATA_CAPACITY, MAX_RAW_BYTES, Subscribers};
-use super::validation::validate_terminal_checkpoint;
-use super::views::Views;
-use super::{
-    Board, CellPixels, Checkpoint, ControlFrame, DataFrame, Resize, SentFile, SessionChange,
-    Subscription, TYPING, Terminal, TerminalSize, Told, ViewSize, someone_typing,
-};
+use super::{Board, SentFile, SessionChange, Subscription, Terminal, Told, ViewSize};
 use crate::protocol::check::Checked as _;
 use crate::{
     Error, Result,
     network::{
-        CONTROL_TIMEOUT, CheckpointCut, FileUse, RECONNECT_WAIT, RemoteConnection, RemoteControl,
-        RemoteUpdate, TerminalControl, TerminalEnd, TypingLine, unconfirmed,
+        CONTROL_TIMEOUT, FileUse, RECONNECT_WAIT, RemoteConnection, RemoteControl, RemoteUpdate,
+        TerminalControl, TerminalEnd,
     },
-    protocol::FileState,
     text::Text,
 };
 
@@ -394,6 +381,53 @@ impl RemoteActor {
         Ok(())
     }
 
+    fn queue_file(&mut self, file: Outgoing) {
+        let lost = matches!(self.link, Link::Lost(_));
+        if self.link.lost_too_long() || lost && file.to == FileUse::Paste {
+            file.refuse(reconnecting());
+        } else {
+            self.files.queue(file);
+        }
+    }
+
+    async fn send_next_file(&mut self) {
+        let carries =
+            self.link == Link::Open && (self.connection.session.dosi || self.screen.is_there());
+        let lost_since = match self.link {
+            Link::Lost(since) => Some(since),
+            _ => None,
+        };
+        let Some(file) = self.files.next(carries, lost_since) else {
+            return;
+        };
+        let result = Box::pin(self.host.send_file(file.file.clone(), file.to));
+        let told = self.files.send(file, result);
+        self.tell(told).await;
+    }
+
+    async fn file_progress(&mut self, sent: u64, total: u64) {
+        if let Some(progress) = self.files.progress(sent, total) {
+            self.tell(progress).await;
+        }
+    }
+
+    async fn file_sent(
+        &mut self,
+        file: Outgoing,
+        result: std::result::Result<Option<String>, Text>,
+    ) {
+        let result = result.and_then(|key| key.ok_or_else(crate::protocol::other_version));
+        self.tell(file.ended(&result)).await;
+        file.answer(result);
+    }
+
+    /// The connection is gone, and with it the file on its way.
+    async fn stop_file(&mut self, reason: Text) {
+        if let Some(file) = self.files.stop() {
+            self.file_sent(file, Err(reason)).await;
+        }
+    }
+
     /// Asks for a paused connection again.
     async fn wake(&mut self) {
         if self.link == Link::Paused {
@@ -564,7 +598,7 @@ impl RemoteActor {
         given_up
             .into_iter()
             .chain(screen)
-            .chain(self.files.due)
+            .chain(self.files.due())
             .min()
     }
 

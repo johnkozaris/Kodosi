@@ -4,7 +4,7 @@ import SwiftUI
 import VisionKit
 
 struct AddFriendSheet: View {
-    @Environment(AppModel.self) private var model
+    @Environment(PeopleStore.self) private var people
     @Environment(\.theme) private var theme
     @Environment(\.dismiss) private var dismiss
     @State private var text: String
@@ -93,7 +93,7 @@ struct AddFriendSheet: View {
                 opened = nil
                 send(invite)
             }
-            model.people.loadInvite()
+            people.loadInvite()
         }
     }
 
@@ -155,7 +155,7 @@ struct AddFriendSheet: View {
 
     private func send(_ invite: String) {
         guard !invite.isEmpty else { return }
-        adding.run { [people = model.people] in
+        adding.run { [people] in
             try await people.befriend(invite)
             dismiss()
         }

@@ -19,7 +19,7 @@ pub(super) struct Stream {
     input: mpsc::Sender<Input>,
     frames: mpsc::Receiver<Frame>,
     _cancel: DropGuard,
-    pub(super) meeting: Option<(String, ListenSide)>,
+    meeting: Option<(String, ListenSide)>,
 }
 
 #[derive(Default)]
@@ -29,10 +29,17 @@ pub(super) struct Speech {
     reading: bool,
     saving: bool,
     refresh: bool,
-    pub(super) streams: HashMap<String, Stream>,
+    streams: HashMap<String, Stream>,
 }
 
 impl Speech {
+    /// Takes the streams that hear this meeting out, to close them.
+    #[cfg(feature = "host")]
+    pub(super) fn take_meeting(&mut self, call: &str) -> Vec<(String, Stream)> {
+        let hears = |stream: &Stream| stream.meeting.as_ref().is_some_and(|(id, _)| id == call);
+        self.streams.extract_if(|_, stream| hears(stream)).collect()
+    }
+
     pub(super) fn state(&self) -> EventBody {
         let settings = &self.settings;
         EventBody::SpeechState {

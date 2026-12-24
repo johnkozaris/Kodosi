@@ -1,6 +1,11 @@
 //! The size of a terminal and the focus of its views.
 
-use super::*;
+use bytes::Bytes;
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+use super::LocalActor;
+use crate::{Error, Result, terminal::ViewSize};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Controller {

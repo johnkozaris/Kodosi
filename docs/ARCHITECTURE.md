@@ -35,7 +35,8 @@ each of which hears its own events. `KodosiDesign` holds the controls, the chat,
 thread. `KodosiTerminalSessions` keeps a terminal's screen, typing and focus in one place, and a new run
 of a session gets a new terminal. `KodosiApp` holds `AppCore` and what both apps know and do alike:
 starting a session, projects, account and devices, people, notices, and what stands in place of a session.
-The apps add their windows and pages. An answer is handled where the question was asked, and a page shows
+Each window puts the core and its shared stores into the environment in one place, and a view takes the
+store that it shows, or the app when it needs more. The apps add their windows and pages. An answer is handled where the question was asked, and a page shows
 beside it what runs and what failed.
 
 The Linux and Windows app has one line to the runtime, its `CommandSink`. An answer goes to the code

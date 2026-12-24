@@ -60,11 +60,11 @@ pub(super) struct Wakes {
     accounts: BTreeMap<String, BTreeMap<String, Known>>,
     saver: Saver,
     asks: HashMap<String, Question>,
-    pub(super) hosts: watch::Sender<Hosts>,
+    hosts: watch::Sender<Hosts>,
     busy: HashMap<String, Attempt>,
     failed: HashMap<String, FailedWake>,
-    pub(super) own: OwnNetwork,
-    pub(super) own_read: Option<u64>,
+    own: OwnNetwork,
+    own_read: Option<u64>,
     reading_own: Option<Uuid>,
     refresh_own: Option<Instant>,
     told: Option<(Option<KeepAwake>, Vec<ComputerPower>)>,
@@ -116,6 +116,22 @@ impl Wakes {
 
     fn is_online(&self, device: &str) -> bool {
         self.hosts.borrow().online.contains(device)
+    }
+
+    /// The computers of this account that are online, as the server said last.
+    pub(super) fn hosts(&self) -> watch::Ref<'_, Hosts> {
+        self.hosts.borrow()
+    }
+
+    /// How this computer wakes, once it has read its own network.
+    #[cfg(feature = "host")]
+    pub(super) fn own_details(
+        &self,
+        keep_awake: KeepAwake,
+        tested: Option<WakeTest>,
+    ) -> Option<WakeDetails> {
+        self.own_read?;
+        Some(self.own.details(keep_awake, tested))
     }
 }
 

@@ -10,15 +10,11 @@ struct FriendRoute: Hashable {
 }
 
 struct IncomingRequestRow: View {
-    @Environment(AppModel.self) private var model
+    @Environment(PeopleStore.self) private var people
     @Environment(\.theme) private var theme
     @Environment(\.personActions) private var personActions
     let request: PersonEntry
     let accept: () -> Void
-
-    private var people: PeopleStore {
-        model.people
-    }
 
     var body: some View {
         FriendRequestCard(request: request, busy: people.isBusy(request.handle), identifier: "people.request.\(request.handle)") {
@@ -64,12 +60,8 @@ struct IncomingRequestRow: View {
 }
 
 struct OutgoingRequestRow: View {
-    @Environment(AppModel.self) private var model
+    @Environment(PeopleStore.self) private var people
     let request: PersonEntry
-
-    private var people: PeopleStore {
-        model.people
-    }
 
     var body: some View {
         OutgoingRequestCard(request: request, busy: people.isBusy(request.handle), identifier: "people.request.cancel.\(request.handle)") {

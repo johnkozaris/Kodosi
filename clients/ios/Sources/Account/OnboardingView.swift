@@ -132,7 +132,7 @@ struct StageColumns<Lead: View, Trail: View>: View {
 }
 
 private struct WelcomeCard: View {
-    @Environment(AppModel.self) private var model
+    @Environment(AccountStore.self) private var account
     @Environment(\.theme) private var theme
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     let failure: String?
@@ -181,7 +181,7 @@ private struct WelcomeCard: View {
                     .transition(AnyTransition.rise)
             }
             Button {
-                model.account.signIn()
+                account.signIn()
             } label: {
                 Text(starting ? "Opening sign-in" : "Sign in")
                     .shimmer(starting)
@@ -251,12 +251,12 @@ private struct FeatureRow<Mark: View>: View {
 }
 
 private struct BrowserCard: View {
-    @Environment(AppModel.self) private var model
+    @Environment(AccountStore.self) private var account
 
     var body: some View {
         VStack(spacing: 22) {
             ProgressCaption(text: String(localized: "Waiting for the sign-in page"))
-            Button("Cancel") { model.account.cancelSignIn() }
+            Button("Cancel") { account.cancelSignIn() }
                 .buttonStyle(.kodosi(.ghost))
                 .accessibilityIdentifier("signIn.cancel")
         }

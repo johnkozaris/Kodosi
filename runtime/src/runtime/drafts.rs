@@ -158,7 +158,7 @@ fn size(draft: &ChatDraft) -> usize {
 pub(super) struct Drafts {
     entries: Vec<Saved>,
     saver: Saver,
-    pub(super) due: Option<Instant>,
+    due: Option<Instant>,
 }
 
 impl Drafts {
@@ -300,6 +300,11 @@ impl Drafts {
     fn save(&mut self) {
         self.due = None;
         self.saver.save_json(&self.entries);
+    }
+
+    /// When the words that changed are saved.
+    pub(super) const fn due(&self) -> Option<Instant> {
+        self.due
     }
 
     pub(super) fn flush(&mut self) {

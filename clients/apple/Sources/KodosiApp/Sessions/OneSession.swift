@@ -4,7 +4,7 @@ import SwiftUI
 
 /// Shows one session of the list. It draws again when that session changes, so the list around it does not have to.
 public struct OneSession<Content: View>: View {
-    @Environment(AppCore.self) private var app
+    @Environment(SessionStore.self) private var sessions
     private let id: String
     private let content: (RuntimeSession) -> Content
 
@@ -14,7 +14,7 @@ public struct OneSession<Content: View>: View {
     }
 
     public var body: some View {
-        if let session = app.sessions.session(id) {
+        if let session = sessions.session(id) {
             content(session)
         }
     }

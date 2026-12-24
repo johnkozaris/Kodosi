@@ -292,7 +292,7 @@ private struct HeaderActivity: View {
 
 /// Takes a new name for a session in place of the old one. Leaving the field gives it up.
 struct SessionNameField: View {
-    @Environment(AppDependencies.self) private var deps
+    @Environment(SessionStore.self) private var sessions
     let session: RuntimeSession
     @Binding var renaming: Bool
     @State private var draft = ""
@@ -305,7 +305,7 @@ struct SessionNameField: View {
             .onAppear { draft = session.name }
             .task { focused = true }
             .onSubmit {
-                deps.sessions.rename(session, to: draft)
+                sessions.rename(session, to: draft)
                 renaming = false
             }
             .onExitCommand { renaming = false }

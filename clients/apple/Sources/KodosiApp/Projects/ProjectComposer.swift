@@ -9,7 +9,7 @@ struct ProjectComposer: View {
         private static let key: CGFloat = 30
     #endif
 
-    @Environment(AppCore.self) private var app
+    @Environment(ProjectStore.self) private var projects
     @Environment(\.theme) private var theme
     @Environment(\.verticalSizeClass) private var height
     let projectId: String
@@ -18,7 +18,7 @@ struct ProjectComposer: View {
     @BoxFocus private var focus
 
     var body: some View {
-        @Bindable var state = app.projects.view(projectId)
+        @Bindable var state = projects.view(projectId)
         let found = mentions.found(in: state.message, focused: focus.isFocused, targets: targets)
         let problem = state.failure ?? state.readFailure
         let compact = height == .compact && focus.isFocused
@@ -79,8 +79,8 @@ struct ProjectComposer: View {
     }
 
     private func send() {
-        guard app.projects.view(projectId).canPost else { return }
+        guard projects.view(projectId).canPost else { return }
         mentions.reset()
-        app.projects.post(in: projectId)
+        projects.post(in: projectId)
     }
 }

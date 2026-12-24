@@ -3,7 +3,8 @@ import KodosiDesign
 import SwiftUI
 
 struct ProjectInfoSheet: View {
-    @Environment(AppModel.self) private var model
+    @Environment(PeopleStore.self) private var people
+    @Environment(ProjectStore.self) private var projects
     @Environment(\.theme) private var theme
     let projectId: String
     let left: () -> Void
@@ -14,10 +15,6 @@ struct ProjectInfoSheet: View {
     @State private var removing: ProjectMemberEntry?
     @State private var changing = Attempt()
     @State private var inviting = Attempt()
-
-    private var projects: ProjectStore {
-        model.projects
-    }
 
     private var owner: Bool {
         projects.isOwner(of: projectId)
@@ -111,10 +108,10 @@ struct ProjectInfoSheet: View {
 
     @ContentBuilder
     private var inviteSection: some View {
-        let candidates = projects.invitable(model.people.friends, to: projectId)
+        let candidates = projects.invitable(people.friends, to: projectId)
         ListGroup(title: "Invite friends") {
             if candidates.isEmpty {
-                Text(model.people.friends.isEmpty ? "Add friends in Settings to invite them." : "All your friends are here.")
+                Text(people.friends.isEmpty ? "Add friends in Settings to invite them." : "All your friends are here.")
                     .appTextStyle(.footnote)
                     .foregroundStyle(theme.colors.inkMuted)
                     .padding(14)

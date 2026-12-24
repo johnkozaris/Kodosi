@@ -36,7 +36,7 @@ struct KodosiMobileApp: App {
         WindowGroup {
             RootView()
                 .environment(model)
-                .environment(model as AppCore)
+                .appCore(model)
                 .environment(model.notes)
                 .buttonStyle(.kodosi(.secondary))
                 .textFieldStyle(WellTextFieldStyle())

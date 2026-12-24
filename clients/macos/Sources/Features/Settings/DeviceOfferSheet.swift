@@ -3,20 +3,20 @@ import KodosiDesign
 import SwiftUI
 
 struct DeviceOfferSheet: View {
-    @Environment(AppDependencies.self) private var deps
+    @Environment(AccountStore.self) private var account
     @Environment(\.theme) private var theme
 
     var body: some View {
         Group {
-            switch deps.account.offer {
-            case let .approved(label): DeviceApproved(label, identifier: "deviceOffer", done: deps.account.endOffer)
+            switch account.offer {
+            case let .approved(label): DeviceApproved(label, identifier: "deviceOffer", done: account.endOffer)
             case .ended: ended(nil)
             case let .failed(message): ended(message)
             case .requesting, .shown, nil: code
             }
         }
         .padding(28).frame(width: 400)
-        .animation(theme.motion.spring, value: deps.account.offer)
+        .animation(theme.motion.spring, value: account.offer)
     }
 
     private var code: some View {
@@ -28,7 +28,7 @@ struct DeviceOfferSheet: View {
                     .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             }
             ScanCodeCard {
-                if case let .shown(rows) = deps.account.offer {
+                if case let .shown(rows) = account.offer {
                     ScanCode(rows: rows)
                         .accessibilityElement()
                         .accessibilityLabel(Text("QR code for the new phone"))
@@ -41,7 +41,7 @@ struct DeviceOfferSheet: View {
             }
             .frame(width: 240)
             ProgressCaption(text: String(localized: "Waiting for the phone"))
-            Button("Cancel") { deps.account.endOffer() }
+            Button("Cancel") { account.endOffer() }
                 .buttonStyle(.kodosi(.ghost)).keyboardShortcut(.cancelAction)
                 .accessibilityIdentifier("deviceOffer.cancel")
         }
@@ -56,10 +56,10 @@ struct DeviceOfferSheet: View {
                     .multilineTextAlignment(.center).accessibilityIdentifier("deviceOffer.ended")
             }
             HStack(spacing: 8) {
-                Button("Close") { deps.account.endOffer() }
+                Button("Close") { account.endOffer() }
                     .buttonStyle(.kodosi(.ghost)).keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("deviceOffer.close")
-                Button("Show a new code") { deps.account.offerDevice() }
+                Button("Show a new code") { account.offerDevice() }
                     .buttonStyle(.kodosi(.primary)).keyboardShortcut(.defaultAction)
                     .accessibilityIdentifier("deviceOffer.again")
             }

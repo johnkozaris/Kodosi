@@ -38,12 +38,12 @@ public extension PeopleStore {
 }
 
 private struct FriendRemovalQuestion: ViewModifier {
-    @Environment(AppCore.self) private var app
+    @Environment(PeopleStore.self) private var people
     @Binding var friend: FriendEntry?
 
     func body(content: Content) -> some View {
         content.confirmationDialog("Remove \(friend?.personName ?? "")?", item: $friend, titleVisibility: .visible) { friend in
-            Button("Remove", role: .destructive) { app.people.remove(friend) }
+            Button("Remove", role: .destructive) { people.remove(friend) }
                 .accessibilityIdentifier("people.confirmRemove")
         } message: { _ in
             Text("You stop sharing sessions with each other, and each of you leaves the projects that the other owns. Kodosi does not undo the commands that they already ran.")
@@ -52,12 +52,12 @@ private struct FriendRemovalQuestion: ViewModifier {
 }
 
 private struct BlockQuestion: ViewModifier {
-    @Environment(AppCore.self) private var app
+    @Environment(PeopleStore.self) private var people
     @Binding var person: PersonEntry?
 
     func body(content: Content) -> some View {
         content.confirmationDialog("Block \(person?.personName ?? "")?", item: $person, titleVisibility: .visible) { person in
-            Button("Block", role: .destructive) { app.people.block(handle: person.handle) }
+            Button("Block", role: .destructive) { people.block(handle: person.handle) }
         } message: { _ in
             Text("""
             They cannot send you friend requests. If you are friends, you stop sharing sessions with each other, \

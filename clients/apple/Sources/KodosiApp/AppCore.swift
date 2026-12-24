@@ -159,7 +159,7 @@ open class AppCore {
         }
     }
 
-    open func retry() {
+    public func retry() {
         phase = .launching
         dismissProblem()
         shutdown { [weak self] in
