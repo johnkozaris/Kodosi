@@ -89,7 +89,7 @@ them has stands in [computer](../runtime/src/runtime/computer) or
 value, `Here`. Only the files of its own folder can name what is in it: its tools, the table of its
 sessions and its parts. The rest of the runtime asks through functions that both builds have. A
 session has one interface
-([terminal/mod.rs](../runtime/src/terminal/mod.rs)), wherever it runs. What this device knows of a
+([terminal.rs](../runtime/src/terminal.rs)), wherever it runs. What this device knows of a
 session on another computer comes from three sources: the server's list, what the session said last,
 and the view that follows it. For a session here there are two: what it said last, and what this computer
 decided about it, such as its name and who else has it. Its entry in the list is stored nowhere. It is put
@@ -257,7 +257,7 @@ runs that clients draw, finds links, paths, and mentions in them, and bounds wha
 ## Dosi
 
 Dosi's chat ([chat.rs](../runtime/src/dosi/chat.rs)) and a talk
-([talk/mod.rs](../runtime/src/talk/mod.rs)) have no task of their own. What happens changes them,
+([talk.rs](../runtime/src/talk.rs)) have no task of their own. What happens changes them,
 and they say what they want done: tell the apps, write to the log, read it, speak. The runtime does
 that in one place after each of its steps. A request to another computer is an item of the chat that
 knows how far it got. On a computer the engine ([engine.rs](../runtime/src/dosi/engine.rs)) owns the

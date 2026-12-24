@@ -357,5 +357,4 @@ impl Serialize for Members {
 }
 
 #[cfg(test)]
-#[path = "quiet_tests.rs"]
 mod tests;

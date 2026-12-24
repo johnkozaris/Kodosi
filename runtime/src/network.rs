@@ -1,17 +1,9 @@
 use std::{collections::BTreeSet, path::PathBuf};
 
-#[cfg(feature = "host")]
-use bytes::Bytes;
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
-#[cfg(feature = "host")]
-use serde_json::Value;
-#[cfg(feature = "host")]
-use tokio::sync::oneshot;
 use uuid::Uuid;
 
-#[cfg(feature = "host")]
-use crate::terminal::Resize;
 use crate::{
     EventBody,
     protocol::{DeviceReset, Reply},
@@ -33,6 +25,8 @@ mod wire;
 mod tests;
 
 pub(crate) use backend_client::BackendClient;
+#[cfg(test)]
+pub(crate) use backend_client::NotesServer;
 #[cfg(any(target_os = "ios", target_os = "android"))]
 pub(crate) use backend_client::device_label;
 pub(crate) use backend_client::host_label;
@@ -46,8 +40,17 @@ pub(crate) use pace::{Backoff, Moment, stagger};
 #[cfg(test)]
 pub(crate) use remote::test_remote_connection;
 pub(crate) use remote::{RemoteConnection, RemoteControl, RemoteUpdate};
+#[cfg(test)]
+pub(crate) use terminal_connections::RemoteRequest as TestRemoteRequest;
 #[cfg(feature = "host")]
-pub(crate) use terminal_connections::Answering;
+pub(crate) use terminal_connections::{
+    Answering, HostFile, HostRequest, PublicationOutput, PublishedFrame, PublishedStatus,
+};
+pub(crate) use terminal_connections::{
+    CONTROL_TIMEOUT, Carried, CheckpointCut, LATE, RECONNECT_WAIT, STABLE_CONNECTION,
+    TerminalControl, TypingLine, Words, is_too_old,
+};
+pub(crate) use wire::{Elsewhere, End as TerminalEnd, FileUse, TerminalNotice};
 
 #[derive(Clone)]
 pub(crate) struct BackendConfig {
@@ -265,128 +268,3 @@ impl TerminalStatus {
         })
     }
 }
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(
-    tag = "type",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase"
-)]
-pub(crate) enum TerminalControl {
-    /// Raw input travels in a frame of its own.
-    #[serde(skip)]
-    Input {
-        bytes: Vec<u8>,
-    },
-    Message {
-        delivery: Uuid,
-        text: String,
-    },
-    Paste {
-        names: Vec<String>,
-        text: String,
-    },
-    Resize {
-        #[serde(flatten)]
-        size: crate::terminal::ViewSize,
-        claim: bool,
-    },
-    Focus {
-        focused: bool,
-    },
-    Interrupt,
-    Close,
-    Canvas {
-        request: crate::canvas::CanvasRequest,
-    },
-    Agent {
-        change: Box<crate::agents::AgentSettings>,
-    },
-    Seen,
-    Changes,
-}
-
-#[derive(Debug)]
-pub struct CheckpointCut {
-    pub checkpoint: crate::terminal::Checkpoint,
-    pub next_sequence: u64,
-}
-
-/// What the server and the people who view a session ask of it. It is a list and not steps, because
-/// a terminal and Dosi's canvas both take it, and each refuses some kinds.
-#[cfg(feature = "host")]
-pub(crate) enum HostRequest {
-    ResetPresence {
-        owner: Option<String>,
-    },
-    Connected {
-        connection_id: Uuid,
-        user_id: String,
-        device_id: String,
-        lifetime: tokio_util::sync::CancellationToken,
-    },
-    Bootstrap {
-        request_id: Uuid,
-        history: bool,
-        image_data_bytes: u64,
-        reply: oneshot::Sender<std::result::Result<CheckpointCut, Text>>,
-    },
-    Control {
-        connection_id: Uuid,
-        control: TerminalControl,
-        authorization: tokio_util::sync::CancellationToken,
-        reply: oneshot::Sender<std::result::Result<Value, Text>>,
-    },
-    Disconnected {
-        connection_id: Uuid,
-    },
-    Document {
-        connection_id: Uuid,
-        key: String,
-        name: String,
-        reply: oneshot::Sender<std::result::Result<crate::canvas::PipeEnds, Text>>,
-    },
-    File {
-        connection_id: Uuid,
-        authorization: tokio_util::sync::CancellationToken,
-        file: HostFile,
-        to: FileUse,
-        reply: oneshot::Sender<std::result::Result<Value, Text>>,
-    },
-}
-
-#[cfg(feature = "host")]
-pub(crate) enum HostFile {
-    Known {
-        name: String,
-        size: u64,
-        digest: [u8; 32],
-    },
-    Whole(crate::terminal::SentFile),
-}
-
-#[cfg(feature = "host")]
-#[derive(Clone)]
-pub(crate) enum PublishedFrame {
-    Metadata(crate::terminal::TerminalMetadata),
-    BootstrapBarrier { request_id: Uuid },
-    Raw { sequence: u64, bytes: Bytes },
-    Resize(Resize),
-    Closed { reason: Text, final_sequence: u64 },
-}
-
-#[cfg(feature = "host")]
-pub(crate) type PublicationOutput = tokio::sync::broadcast::Receiver<PublishedFrame>;
-#[cfg(feature = "host")]
-pub(crate) type PublishedStatus = tokio::sync::watch::Receiver<TerminalStatus>;
-
-#[cfg(test)]
-pub(crate) use backend_client::NotesServer;
-#[cfg(test)]
-pub(crate) use terminal_connections::RemoteRequest as TestRemoteRequest;
-pub(crate) use terminal_connections::{
-    CONTROL_TIMEOUT, Carried, LATE, RECONNECT_WAIT, STABLE_CONNECTION, TypingLine, Words,
-    is_too_old,
-};
-pub(crate) use wire::FileUse;
-pub(crate) use wire::{Elsewhere, End as TerminalEnd, TerminalNotice};

@@ -43,5 +43,4 @@ fn is_mark(mark: char) -> bool {
 }
 
 #[cfg(test)]
-#[path = "title_tests.rs"]
 mod tests;

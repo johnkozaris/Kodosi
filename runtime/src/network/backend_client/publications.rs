@@ -383,5 +383,4 @@ pub(crate) fn publication_body(
 }
 
 #[cfg(test)]
-#[path = "publications_tests.rs"]
 mod tests;

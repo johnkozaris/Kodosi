@@ -725,5 +725,4 @@ impl Trade {
 }
 
 #[cfg(test)]
-#[path = "notes_tests.rs"]
 mod tests;

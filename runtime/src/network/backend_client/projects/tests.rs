@@ -16,7 +16,7 @@ use crate::{
         Answered,
         fake_backend::{Script, admits, client, serve},
     },
-    projects::crypto_tests::{after, first_state, judged, person, wrapped},
+    projects::crypto::tests::{after, first_state, judged, person, wrapped},
     protocol::PROJECT_ITEM_BYTES,
 };
 use base64::Engine as _;

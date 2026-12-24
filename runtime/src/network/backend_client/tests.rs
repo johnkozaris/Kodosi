@@ -292,7 +292,7 @@ async fn approved_at(
     Credentials,
     IdentityBundle,
 ) {
-    let (keys, bundle) = crate::projects::crypto_tests::person();
+    let (keys, bundle) = crate::projects::crypto::tests::person();
     let (root, network) = client(address);
     network
         .verify_bundle(&bundle, Some(bundle.root().unwrap()))
@@ -517,7 +517,7 @@ async fn a_device_refuses_a_friend_list_that_does_not_continue_its_own_or_that_a
     let server = Script::start().await;
     let (_root, network, credentials, bundle, [first, kept]) =
         friends_kept_at(&server.address).await;
-    let (friend_keys, friend) = crate::projects::crypto_tests::person();
+    let (friend_keys, friend) = crate::projects::crypto::tests::person();
     network
         .verify_bundle(&friend, Some(friend.root().unwrap()))
         .await

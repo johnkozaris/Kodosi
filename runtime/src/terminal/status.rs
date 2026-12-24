@@ -293,5 +293,4 @@ pub(crate) fn display_text(text: &str, max_chars: usize) -> Option<String> {
 }
 
 #[cfg(all(test, feature = "host"))]
-#[path = "status_tests.rs"]
 mod tests;

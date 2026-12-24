@@ -511,3 +511,6 @@ fn open(
     )
     .ok_or_else(|| invalid("Project content could not be authenticated."))
 }
+
+#[cfg(test)]
+pub(crate) mod tests;

@@ -13,14 +13,14 @@ use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+#[cfg(feature = "host")]
+use super::LocalPublication;
 use super::{
-    BackendClient, Error, RemoteConnection, RemoteUpdate, Result, TerminalControl,
+    BackendClient, Error, RemoteConnection, RemoteUpdate, Result,
     http::Credentials,
     invalid,
     wire::{self, SessionDto},
 };
-#[cfg(feature = "host")]
-use super::{HostRequest, LocalPublication, PublicationOutput, PublishedFrame, PublishedStatus};
 
 mod calls;
 mod channel;
@@ -36,6 +36,7 @@ mod pipe;
 mod route;
 mod scream;
 mod socket;
+mod traffic;
 mod typing;
 
 #[cfg(feature = "host")]
@@ -45,6 +46,11 @@ pub(crate) use channel::ChannelKeys;
 pub(crate) use link::{Link, Wait, run as run_link};
 pub(crate) use participant::connect as connect_remote;
 pub(crate) use peers::Peers;
+pub(crate) use traffic::{CheckpointCut, RemoteRequest, TerminalControl};
+#[cfg(feature = "host")]
+pub(crate) use traffic::{
+    HostFile, HostRequest, PublicationOutput, PublishedFrame, PublishedStatus,
+};
 pub(crate) use typing::{Carried, TypingLine, Words, is_too_old};
 
 pub(crate) const STABLE_CONNECTION: Duration = Duration::from_mins(1);
@@ -125,35 +131,6 @@ impl Publication {
 
 #[cfg(feature = "host")]
 const MOST_PIPES: usize = 16;
-
-/// What a view asks of a session on another computer, besides what is typed.
-pub(crate) enum RemoteRequest {
-    Control {
-        control: TerminalControl,
-        reply: oneshot::Sender<Result<Value>>,
-    },
-    Checkpoint,
-    PipeOpen {
-        pipe: Uuid,
-        key: String,
-        name: String,
-        frames: mpsc::Sender<Vec<u8>>,
-        lifetime: CancellationToken,
-    },
-    PipeData {
-        pipe: Uuid,
-        more: bool,
-        part: Bytes,
-    },
-    PipeClose {
-        pipe: Uuid,
-    },
-    File {
-        file: crate::terminal::SentFile,
-        to: wire::FileUse,
-        reply: oneshot::Sender<Result<Option<String>>>,
-    },
-}
 
 pub(super) fn open_pipe(
     commands: mpsc::Sender<RemoteRequest>,

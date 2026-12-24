@@ -405,5 +405,4 @@ impl Subscribers {
 }
 
 #[cfg(test)]
-#[path = "subscribers_tests.rs"]
 mod tests;

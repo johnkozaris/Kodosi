@@ -534,7 +534,7 @@ fn owner_on_a_laptop(
     String,
 ) {
     let (root, network) = client(address);
-    let (laptop, bundle) = crate::projects::crypto_tests::person();
+    let (laptop, bundle) = crate::projects::crypto::tests::person();
     let owner = bundle.user_id.clone();
     network.assume_identity(crate::network::Identity {
         user_id: owner.clone(),
@@ -701,7 +701,7 @@ async fn the_host_serves_a_terminal_only_while_the_server_names_this_computer_th
 #[tokio::test]
 async fn the_review_cuts_each_view_that_lost_its_access_and_keeps_the_views_while_no_answer_comes()
 {
-    let (_, another_account) = crate::projects::crypto_tests::person();
+    let (_, another_account) = crate::projects::crypto::tests::person();
     let answers = Arc::new(std::sync::Mutex::new([
         (200, Value::Null),
         (304, Value::Null),
@@ -793,7 +793,7 @@ async fn the_review_cuts_each_view_that_lost_its_access_and_keeps_the_views_whil
 
 #[tokio::test]
 async fn a_terminal_closes_only_on_a_request_that_a_device_of_a_person_with_access_signed() {
-    let (phone, outsider) = crate::projects::crypto_tests::person();
+    let (phone, outsider) = crate::projects::crypto::tests::person();
     let friend_identity = Arc::new(std::sync::Mutex::new(503));
     let removed = Arc::new(AtomicU64::new(0));
     let (status, deleted) = (Arc::clone(&friend_identity), Arc::clone(&removed));

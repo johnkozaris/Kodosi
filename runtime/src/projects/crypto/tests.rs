@@ -1,4 +1,4 @@
-use super::crypto::*;
+use super::*;
 use crate::{
     identity::{
         keys::DeviceKeys,
@@ -6,7 +6,6 @@ use crate::{
     },
     network::Result,
 };
-use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use uuid::Uuid;
 
 pub(crate) fn person() -> (DeviceKeys, IdentityBundle) {

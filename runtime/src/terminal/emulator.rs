@@ -399,5 +399,4 @@ fn terminal_error(error: ghostty_vt::Error) -> Error {
 }
 
 #[cfg(test)]
-#[path = "emulator_tests.rs"]
 mod tests;

@@ -156,7 +156,6 @@ mod membership;
 mod notes;
 mod speech;
 #[cfg(test)]
-#[path = "projects_tests.rs"]
 mod tests;
 
 use hidden::Hidden;

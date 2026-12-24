@@ -160,5 +160,4 @@ impl BackendClient {
 }
 
 #[cfg(test)]
-#[path = "notes_tests.rs"]
 pub(crate) mod tests;

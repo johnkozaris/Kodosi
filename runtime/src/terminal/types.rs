@@ -332,7 +332,6 @@ pub(crate) fn folder_name(path: &str) -> &str {
 }
 
 #[cfg(test)]
-#[path = "types_tests.rs"]
 mod tests;
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -202,32 +202,38 @@ impl<'a, T: Transport> Stream<'a, T> {
                     None => return Err(Error::Closed),
                 },
                 () = std::future::ready(()), if remaining == 0 => continue,
-                mut published = self.output.recv() => {
-                    for count in 1..=wire::RAW_BATCH_LIMIT {
-                        if let Some(end) = self.published(published) {
-                            self.drain().await?;
-                            self.channel.send(&Frame::End(end)).await?;
-                            return Ok(());
-                        }
-                        if count == wire::RAW_BATCH_LIMIT {
-                            break;
-                        }
-                        published = match self.output.try_recv() {
-                            Ok(frame) => Ok(frame),
-                            Err(broadcast::error::TryRecvError::Lagged(missed)) => {
-                                Err(broadcast::error::RecvError::Lagged(missed))
-                            }
-                            Err(broadcast::error::TryRecvError::Closed) => {
-                                Err(broadcast::error::RecvError::Closed)
-                            }
-                            Err(broadcast::error::TryRecvError::Empty) => break,
-                        };
+                published = self.output.recv() => {
+                    if let Some(end) = self.take_output(published) {
+                        self.drain().await?;
+                        self.channel.send(&Frame::End(end)).await?;
+                        return Ok(());
                     }
                 }
                 () = self.pipes.read(), if self.pipes.listening() => {}
                 () = async { tokio::time::sleep_until(snapshot.unwrap_or_else(Instant::now)).await }, if snapshot.is_some() => {}
             }
         }
+    }
+
+    /// Takes what the session said, and what else of it waits already.
+    fn take_output(
+        &mut self,
+        mut published: std::result::Result<PublishedFrame, broadcast::error::RecvError>,
+    ) -> Option<End> {
+        use broadcast::error::{RecvError, TryRecvError};
+        for _ in 1..wire::RAW_BATCH_LIMIT {
+            let end = self.published(published);
+            if end.is_some() {
+                return end;
+            }
+            published = match self.output.try_recv() {
+                Ok(frame) => Ok(frame),
+                Err(TryRecvError::Lagged(missed)) => Err(RecvError::Lagged(missed)),
+                Err(TryRecvError::Closed) => Err(RecvError::Closed),
+                Err(TryRecvError::Empty) => return None,
+            };
+        }
+        self.published(published)
     }
 
     fn snapshot_at(&self) -> Option<Instant> {

@@ -343,7 +343,4 @@ impl Action {
 }
 
 #[cfg(test)]
-pub(crate) mod crypto_tests;
-
-#[cfg(test)]
 mod tests;

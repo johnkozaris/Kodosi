@@ -297,5 +297,4 @@ fn unescape(raw: &[u8]) -> Option<String> {
 }
 
 #[cfg(all(test, feature = "host"))]
-#[path = "context_tests.rs"]
 mod tests;

@@ -273,5 +273,4 @@ impl Runtime {
 }
 
 #[cfg(test)]
-#[path = "restart_tests.rs"]
 mod tests;

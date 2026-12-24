@@ -14,7 +14,7 @@ use crate::{
         BackendConfig,
         fake_backend::{admits, client, serve_with},
     },
-    projects::crypto_tests::person_with,
+    projects::crypto::tests::person_with,
 };
 
 pub(crate) struct NotesServer {
