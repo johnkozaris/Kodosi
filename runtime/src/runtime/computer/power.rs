@@ -35,7 +35,7 @@ struct Saved {
     tested: Option<WakeTest>,
 }
 
-pub(in crate::runtime) struct Power {
+pub(super) struct Power {
     saved: Saved,
     sleeping: bool,
     slept: bool,
@@ -138,6 +138,22 @@ impl Power {
         self.installs
     }
 
+    /// Whether the computer is on its way to sleep.
+    const fn goes_to_sleep(&self) -> bool {
+        self.sleeping
+    }
+
+    const fn sleep_starts(&mut self) {
+        self.sleeping = true;
+        self.slept = false;
+    }
+
+    /// The computer is back. `slept` says whether it really slept, so that a test of its waking counts.
+    const fn sleep_ended(&mut self, slept: bool) {
+        self.sleeping = false;
+        self.slept = slept;
+    }
+
     fn want(&self) {
         let wanted = match self.saved.keep_awake {
             KeepAwake::Never => Wanted::Off,
@@ -175,7 +191,7 @@ impl Runtime {
     }
 
     pub(super) fn sleep(&mut self, command: &Command) -> Result<()> {
-        if self.here.power.sleeping {
+        if self.here.power.goes_to_sleep() {
             return Err(Error::Busy);
         }
         self.job_capacity()?;
@@ -199,12 +215,11 @@ impl Runtime {
     }
 
     fn go_to_sleep(&mut self, command: &Command) -> Result<()> {
-        if self.here.power.sleeping {
+        if self.here.power.goes_to_sleep() {
             return Err(Error::Busy);
         }
         self.here.services.desktop.revoke();
-        self.here.power.sleeping = true;
-        self.here.power.slept = false;
+        self.here.power.sleep_starts();
         self.result(command);
         let network = self.network.clone();
         let sleeping = async move {
@@ -232,8 +247,7 @@ impl Runtime {
             slept
         };
         self.spawn(sleeping, |runtime, slept, _| {
-            runtime.here.power.sleeping = false;
-            runtime.here.power.slept = slept;
+            runtime.here.power.sleep_ended(slept);
             runtime.network.resume();
             runtime.views.retry_all_now();
         });
