@@ -59,6 +59,15 @@ impl Access {
         self.project.is_some() || !self.people.is_empty()
     }
 
+    /// Nobody else has the session any more. The number of the last choice of a project stays, so
+    /// that an older choice which the owner once signed never counts again.
+    pub(super) fn end(&mut self) {
+        *self = Self {
+            project_sequence: self.project_sequence,
+            ..Self::default()
+        };
+    }
+
     pub(super) fn has(&self, person: &str) -> bool {
         self.people.iter().any(|user| user == person)
     }

@@ -375,7 +375,7 @@ impl Runtime {
         self.here.mentions.clear();
         for local in self.here.local.values_mut() {
             local.published = false;
-            local.access = local::Access::default();
+            local.access.end();
         }
         if let Some(canvas) = &mut self.here.dosi_canvas {
             canvas.published = false;

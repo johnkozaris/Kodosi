@@ -236,3 +236,28 @@ async fn another_device_shares_a_terminal_of_this_computer_but_cannot_answer_its
     runtime.shutdown().await;
     drop(runtime);
 }
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_older_choice_of_a_project_never_counts_again_after_the_account_changed() {
+    let (mut runtime, storage) = registry_fixture();
+    let (id, terminal, _) = shared_agent(&mut runtime, storage.path()).await;
+    runtime
+        .here
+        .local
+        .get_mut(&id)
+        .unwrap()
+        .access
+        .project_sequence = 7;
+    runtime.account_comes_here();
+    let access = &runtime.here.local[&id].access;
+    assert!(
+        !access.is_shared(),
+        "nobody else has the session after the account changed"
+    );
+    assert_eq!(
+        access.project_sequence, 7,
+        "with the number gone the server could hand an older signed choice back"
+    );
+    terminal.close().await.unwrap();
+}
