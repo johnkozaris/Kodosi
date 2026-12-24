@@ -104,7 +104,7 @@ struct RootView: View {
             WindowAbove(level: .alert + 1, shows: (screen == .main || model.notes.raised) && model.lock.covers(scenePhase),
                         takesKeys: model.lock.locked)
             {
-                LockCover().environment(model).kodosiTheme()
+                LockCover(lock: model.lock).kodosiTheme()
             }
         }
         .background {

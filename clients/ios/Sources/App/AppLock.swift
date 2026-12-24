@@ -133,7 +133,7 @@ final class AppLock {
 }
 
 struct LockCover: View {
-    @Environment(AppModel.self) private var model
+    let lock: AppLock
     @Environment(\.theme) private var theme
 
     var body: some View {
@@ -141,11 +141,11 @@ struct LockCover: View {
             GroundBackdrop()
             VStack(spacing: 20) {
                 KodosiWordmark(size: 30)
-                if model.lock.locked {
+                if lock.locked {
                     Text("Kodosi is locked")
                         .appTextStyle(.body)
                         .foregroundStyle(theme.colors.inkMuted)
-                    Button("Unlock") { model.lock.unlock() }
+                    Button("Unlock") { lock.unlock() }
                         .buttonStyle(.kodosi(.primary, size: .large))
                         .accessibilityIdentifier("lock.unlock")
                 }
@@ -155,6 +155,6 @@ struct LockCover: View {
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
         .accessibilityIdentifier("lock.cover")
-        .onAppear { model.lock.unlock() }
+        .onAppear { lock.unlock() }
     }
 }

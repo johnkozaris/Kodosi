@@ -20,7 +20,7 @@ struct KodosiDesktopApp: App {
             RootView()
                 .frame(minWidth: AppDelegate.minimumWindowSize.width, minHeight: AppDelegate.minimumWindowSize.height)
                 .environment(appDelegate.dependencies)
-                .environment(appDelegate.dependencies as AppCore)
+                .appCore(appDelegate.dependencies)
                 .environment(appDelegate.dependencies.workbench.keyboard)
                 .environment(appDelegate.dependencies.notes)
                 .environment(\.openURL, OpenURLAction { url in
@@ -38,7 +38,7 @@ struct KodosiDesktopApp: App {
             NotesWindowView()
                 .environment(\.appWindow, .notes)
                 .environment(appDelegate.dependencies)
-                .environment(appDelegate.dependencies as AppCore)
+                .appCore(appDelegate.dependencies)
                 .environment(appDelegate.dependencies.workbench.keyboard)
                 .environment(\.openURL, OpenURLAction { url in
                     ExternalOpen.openIfIsolated(url) ? .handled : .systemAction
