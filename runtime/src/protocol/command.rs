@@ -349,7 +349,6 @@ pub enum Command {
         dosi: bool,
         /// The project whose conversation shows down to its end.
         #[serde(default)]
-        #[check(id)]
         project_id: Option<String>,
         watching: bool,
         on_screen: bool,
