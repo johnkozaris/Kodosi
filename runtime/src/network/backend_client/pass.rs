@@ -30,7 +30,7 @@ impl Over {
     pub(crate) fn text(self) -> Text {
         match self {
             Self::Ended => text!("Your sign-in has ended. Sign in again."),
-            Self::Deleted => text!("Your Kodosi account is deleted."),
+            Self::Deleted => Error::AccountDeleted.text(),
             Self::Banned => Error::AccountBanned.text(),
         }
     }

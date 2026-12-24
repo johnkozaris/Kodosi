@@ -404,7 +404,7 @@ pub(crate) fn refusal(status: u16) -> Option<Error> {
     match status {
         401 => Some(Error::Backend {
             status,
-            message: text!("Your sign-in has expired. Sign in again."),
+            message: super::Over::Ended.text(),
             limit: None,
         }),
         410 => Some(Error::AccountDeleted),
