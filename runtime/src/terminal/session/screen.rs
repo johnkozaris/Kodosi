@@ -14,7 +14,7 @@ pub(super) struct Screen {
     /// The place of the next output in the order.
     sequence: u64,
     /// The views on this device.
-    pub(super) views: Subscribers,
+    views: Subscribers,
     /// Reaches the views on other devices.
     output: broadcast::Sender<PublishedFrame>,
     output_at: Option<Instant>,
@@ -50,6 +50,11 @@ impl Screen {
 
     pub(super) const fn size(&self) -> (TerminalSize, CellPixels) {
         (self.size, self.cell)
+    }
+
+    /// The views on this device, to ask them. Only the screen changes them.
+    pub(super) const fn views(&self) -> &Subscribers {
+        &self.views
     }
 
     /// Whether the program wrote something, and nothing more for a moment.
@@ -126,8 +131,10 @@ impl Screen {
             .subscribe(self.incarnation, checkpoint, self.sequence)
     }
 
-    /// Gives the whole screen to the views here that missed output and read what they have.
+    /// Lets go of the views that left, and gives the whole screen to the views here that missed
+    /// output and read what they have.
     pub(super) async fn refresh(&mut self) -> Result<()> {
+        self.views.prune();
         if self.views.caught_up() && Instant::now() >= self.next_refresh {
             let checkpoint = self.checkpoint().await.inspect_err(|_| {
                 self.next_refresh = Instant::now() + REFRESH_AGAIN;

@@ -280,7 +280,7 @@ impl Terminal for TerminalSession {
     fn focus(&self, connection: Uuid, focused: bool, returning: bool) -> Answer<()> {
         self.ask(move |actor| {
             Box::pin(async move {
-                let lifetime = actor.screen.views.authorization(connection)?;
+                let lifetime = actor.screen.views().authorization(connection)?;
                 actor
                     .focus_view(Controller::Local(connection), lifetime, focused, !returning)
                     .await
@@ -291,7 +291,7 @@ impl Terminal for TerminalSession {
     fn resize(&self, connection: Uuid, size: ViewSize, claim: bool) -> Answer<()> {
         self.ask(move |actor| {
             Box::pin(async move {
-                let lifetime = actor.screen.views.authorization(connection)?;
+                let lifetime = actor.screen.views().authorization(connection)?;
                 actor
                     .apply_resize(Controller::Local(connection), lifetime, size, claim)
                     .await
@@ -397,11 +397,10 @@ struct Kept {
 impl LocalActor {
     /// Whether something waits that no event brings.
     fn busy(&self) -> bool {
-        !self.typing.is_empty() || self.screen.views.behind() || self.record.is_unheard()
+        !self.typing.is_empty() || self.screen.views().behind() || self.record.is_unheard()
     }
 
     async fn maintain(&mut self) {
-        self.screen.views.prune();
         self.type_start_line();
         if let Err(error) = self.screen.refresh().await {
             tracing::warn!(id = %self.id, %error, "terminal view refresh failed; it will be tried again");
@@ -508,7 +507,7 @@ impl LocalActor {
                     false
                 },
                 Some(_) = self.kept.saving.join_next(), if !self.kept.saving.is_empty() => false,
-                () = self.screen.views.stirred() => false,
+                () = self.screen.views().stirred() => false,
                 Ok(()) = self.beside.state.changed() => { self.beside.due = true; self.publish_view(); false }
                 Ok(()) = self.beside.screen.changed() => false,
                 Ok(()) = self.linked.agent.changed() => { self.publish_view(); false }

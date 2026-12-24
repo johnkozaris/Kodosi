@@ -340,7 +340,7 @@ impl LocalActor {
 
     /// What a person types in a view, which also brings its size.
     pub(super) async fn take_typing(&mut self, connection: Uuid, mut write: PendingWrite) {
-        let lifetime = match self.screen.views.authorization(connection) {
+        let lifetime = match self.screen.views().authorization(connection) {
             Ok(lifetime) => lifetime,
             Err(error) => return write.finish(Err(error)),
         };
