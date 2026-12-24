@@ -147,3 +147,32 @@ async fn only_the_owners_devices_offer_the_screen_and_only_of_a_computer_that_ca
         "the computer of a friend"
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_person_can_type_more_through_a_loss_than_may_wait_for_an_answer() {
+    use crate::network::RemoteUpdate;
+
+    let (mut runtime, _root) = registry_fixture();
+    let mut changes = changes_of(&mut runtime);
+    let remote = remote_session(Uuid::now_v7(), Uuid::now_v7());
+    let (view, _old, updates) = open_view(&mut runtime, &remote).await;
+    let lost = crate::text::Text::plain("connection ended");
+    updates.send(RemoteUpdate::Closed(lost)).await.unwrap();
+    runtime.change(changes.recv().await.unwrap());
+    let room = Arc::new(tokio::sync::Semaphore::new(100));
+    for key in 0..100 {
+        let permit = Arc::clone(&room).try_acquire_owned().unwrap();
+        runtime.input(
+            remote.id,
+            remote.incarnation_id,
+            view.connection_id,
+            Bytes::from_static(b"x"),
+            permit,
+            None,
+        );
+        if key > 0 {
+            complete_next_job(&mut runtime).await;
+        }
+    }
+    assert_eq!(runtime.entries()[0].message, None);
+}

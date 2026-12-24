@@ -47,7 +47,7 @@ impl Backoff {
 
 const SHORTEST_SLEEP: Duration = Duration::from_secs(5);
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Moment {
     pub(crate) monotonic: tokio::time::Instant,
     pub(crate) wall: std::time::SystemTime,
@@ -59,6 +59,13 @@ impl Moment {
             monotonic: tokio::time::Instant::now(),
             wall: std::time::SystemTime::now(),
         }
+    }
+
+    /// The time since then. What the device slept counts, unlike on the monotonic clock alone.
+    pub(crate) fn since(self, earlier: Self) -> Duration {
+        let awake = self.monotonic.saturating_duration_since(earlier.monotonic);
+        let passed = self.wall.duration_since(earlier.wall);
+        passed.unwrap_or_default().max(awake)
     }
 
     pub(crate) fn slept_until(self, later: Self) -> bool {

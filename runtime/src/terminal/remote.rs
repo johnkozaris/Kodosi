@@ -19,8 +19,8 @@ use crate::protocol::check::Checked as _;
 use crate::{
     Error, Result,
     network::{
-        CONTROL_TIMEOUT, FileUse, RECONNECT_WAIT, RemoteConnection, RemoteControl, RemoteUpdate,
-        TerminalControl, TerminalEnd,
+        CONTROL_TIMEOUT, FileUse, Moment, RECONNECT_WAIT, RemoteConnection, RemoteControl,
+        RemoteUpdate, TerminalControl, TerminalEnd, is_too_old,
     },
     text::Text,
 };
@@ -318,14 +318,27 @@ fn done(answer: Answer<Value>) -> Answer<()> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Link {
     Open,
-    Lost(Instant),
+    Lost {
+        since: Instant,
+        /// Since when the first words wait, which can be before anybody noticed the loss.
+        words: Moment,
+    },
     /// Nobody looks, so the connection went away until somebody needs it.
     Paused,
 }
 
 impl Link {
+    const fn is_lost(self) -> bool {
+        matches!(self, Self::Lost { .. })
+    }
+
     fn lost_too_long(self) -> bool {
-        matches!(self, Self::Lost(since) if since.elapsed() >= RECONNECT_WAIT)
+        matches!(self, Self::Lost { since, .. } if since.elapsed() >= RECONNECT_WAIT)
+    }
+
+    /// The first words that wait are too old to go in, and none goes in without them.
+    fn typing_is_over(self) -> bool {
+        matches!(self, Self::Lost { words, .. } if is_too_old(words))
     }
 }
 
@@ -382,8 +395,7 @@ impl RemoteActor {
     }
 
     fn queue_file(&mut self, file: Outgoing) {
-        let lost = matches!(self.link, Link::Lost(_));
-        if self.link.lost_too_long() || lost && file.to == FileUse::Paste {
+        if self.link.lost_too_long() || self.link.is_lost() && file.to == FileUse::Paste {
             file.refuse(reconnecting());
         } else {
             self.files.queue(file);
@@ -394,7 +406,7 @@ impl RemoteActor {
         let carries =
             self.link == Link::Open && (self.connection.session.dosi || self.screen.is_there());
         let lost_since = match self.link {
-            Link::Lost(since) => Some(since),
+            Link::Lost { since, .. } => Some(since),
             _ => None,
         };
         let Some(file) = self.files.next(carries, lost_since) else {
@@ -453,7 +465,11 @@ impl RemoteActor {
         if self.screen.views().is_empty() {
             return Some(loss);
         }
-        self.link = Link::Lost(Instant::now());
+        let words = self.controls.words_since();
+        self.link = Link::Lost {
+            since: Instant::now(),
+            words: words.unwrap_or_else(Moment::now),
+        };
         self.disconnected();
         self.screen.refuse(&loss);
         self.controls.interrupted(&loss);
@@ -502,11 +518,17 @@ impl RemoteActor {
         if !quiet {
             self.wake().await;
         }
-        if self.link.lost_too_long() {
-            queued.refuse(Error::Text(reconnecting()));
+        let typing = &self.connection.typing;
+        let too_late = if queued.is_input() {
+            self.link.typing_is_over()
         } else {
-            let lost = matches!(self.link, Link::Lost(_));
-            self.controls.queue(queued, &self.screen, lost);
+            self.link.lost_too_long()
+        };
+        if too_late {
+            queued.lose(typing, Error::Text(reconnecting()));
+        } else {
+            let lost = self.link.is_lost();
+            self.controls.queue(queued, &self.screen, typing, lost);
         }
         Ok(())
     }
@@ -577,6 +599,10 @@ impl RemoteActor {
     }
 
     async fn maintain(&mut self) -> Result<()> {
+        if self.link.typing_is_over() {
+            self.controls
+                .refuse_words(&self.connection.typing, &reconnecting());
+        }
         if self.link.lost_too_long() {
             self.controls.refuse_waiting(&reconnecting());
             self.refuse_held(&reconnecting());
@@ -591,7 +617,10 @@ impl RemoteActor {
     fn due(&self) -> Option<Instant> {
         let waits = self.controls.has_waiting() || !self.held.is_empty();
         let given_up = match self.link {
-            Link::Lost(since) if waits => Some(since + RECONNECT_WAIT),
+            Link::Lost { words, .. } if self.controls.words_since().is_some() => {
+                Some(words.monotonic + RECONNECT_WAIT)
+            }
+            Link::Lost { since, .. } if waits => Some(since + RECONNECT_WAIT),
             _ => None,
         };
         let screen = self.screen.due(self.link == Link::Open);
@@ -657,7 +686,7 @@ impl RemoteActor {
         tokio::pin!(timer);
         let (reason, ended) = loop {
             if self.cancellation.is_cancelled()
-                || matches!(self.link, Link::Lost(_)) && self.screen.views().is_empty()
+                || self.link.is_lost() && self.screen.views().is_empty()
             {
                 break (text!("Disconnected from the session."), None);
             }
@@ -678,7 +707,7 @@ impl RemoteActor {
         self.screen.close(&reason, ended);
         self.stop_file(reason.clone()).await;
         self.files.refuse(None, &reason);
-        self.controls.close(&reason);
+        self.controls.close(&self.connection.typing, &reason);
         self.refuse_held(&reason);
         self.tell(if ended.is_some() {
             Told::Ended
