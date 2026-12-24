@@ -506,7 +506,8 @@ impl RemoteActor {
             queued.refuse(Error::Text(reconnecting()));
         } else {
             let lost = matches!(self.link, Link::Lost(_));
-            self.controls.queue(queued, &self.screen, lost);
+            self.controls
+                .queue(queued, &self.screen, &self.connection.typing, lost);
         }
         Ok(())
     }
@@ -578,6 +579,8 @@ impl RemoteActor {
 
     async fn maintain(&mut self) -> Result<()> {
         if self.link.lost_too_long() {
+            self.controls
+                .refuse_words(&self.connection.typing, &reconnecting());
             self.controls.refuse_waiting(&reconnecting());
             self.refuse_held(&reconnecting());
         }
@@ -678,7 +681,7 @@ impl RemoteActor {
         self.screen.close(&reason, ended);
         self.stop_file(reason.clone()).await;
         self.files.refuse(None, &reason);
-        self.controls.close(&reason);
+        self.controls.close(&self.connection.typing, &reason);
         self.refuse_held(&reason);
         self.tell(if ended.is_some() {
             Told::Ended

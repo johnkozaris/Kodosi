@@ -13,8 +13,8 @@ use uuid::Uuid;
 use super::{reconnecting, screen::Screen};
 use crate::{
     Error, Result,
-    network::{CONTROL_TIMEOUT, RemoteControl, TerminalControl, TypingLine, unconfirmed},
-    terminal::{TYPING, mailbox::Reply, someone_typing, views::Views},
+    network::{CONTROL_TIMEOUT, RemoteControl, TerminalControl, TypingLine, Words, unconfirmed},
+    terminal::{TYPING, input_lost, mailbox::Reply, someone_typing, views::Views},
     text::Text,
 };
 
@@ -25,12 +25,14 @@ pub(super) struct Queued {
     pub(super) view: Option<Uuid>,
     pub(super) control: TerminalControl,
     pub(super) reply: Option<Reply<Value>>,
-    /// The room that its input takes until it is on its line.
+    /// The room that its input takes until it goes.
     pub(super) budget: Option<OwnedSemaphorePermit>,
     /// The view was focused all the time, only its app was away.
     pub(super) returning: bool,
     /// Its answer comes when the input arrived, not when it went out.
     pub(super) confirm: bool,
+    /// Its input, which waits on the line of typing.
+    pub(super) words: Option<Words>,
 }
 
 impl Queued {
@@ -42,6 +44,7 @@ impl Queued {
             budget: None,
             returning: false,
             confirm: false,
+            words: None,
         }
     }
 
@@ -60,15 +63,11 @@ impl Queued {
         self.answer(Err(if input { error.before_send() } else { error }));
     }
 
-    const fn is_input(&self) -> bool {
-        matches!(self.control, TerminalControl::Input { .. })
-    }
-
-    fn write(self, typing: &TypingLine) {
-        let TerminalControl::Input { bytes } = self.control else {
-            return;
-        };
-        typing.write(bytes);
+    /// Its input goes now, unless the line let go of it.
+    fn release(self, words: Words, typing: &TypingLine) {
+        if !typing.release(words) {
+            return self.refuse(Error::Text(input_lost()));
+        }
         drop(self.budget);
         let Some(reply) = self.reply else {
             return;
@@ -83,6 +82,10 @@ impl Queued {
             let answer = arrived.then_some(Value::Null);
             drop(reply.send(answer.ok_or_else(|| Error::from(unconfirmed()))));
         });
+    }
+
+    const fn is_input(&self) -> bool {
+        matches!(self.control, TerminalControl::Input { .. })
     }
 
     fn is_abandoned(&self) -> bool {
@@ -127,12 +130,21 @@ impl Controls {
         !self.queue.is_empty()
     }
 
-    pub(super) fn queue(&mut self, queued: Queued, screen: &Screen, lost: bool) {
+    pub(super) fn queue(
+        &mut self,
+        mut queued: Queued,
+        screen: &Screen,
+        typing: &TypingLine,
+        lost: bool,
+    ) {
         if self.queue.len() >= MOST_QUEUED {
             return queued.refuse(Error::Busy);
         }
         match (queued.view, &queued.control) {
             (Some(view), TerminalControl::Input { .. }) => {
+                if let Err(error) = screen.views().authorization(view) {
+                    return queued.answer(Err(error));
+                }
                 self.typed = Some(Instant::now());
                 if !self.has_size_of(view, screen) && !self.claims(view) {
                     self.queue.extend(self.claim(view));
@@ -152,6 +164,9 @@ impl Controls {
                 return queued.refuse(Error::Text(someone_typing()));
             }
             _ => {}
+        }
+        if let TerminalControl::Input { bytes } = &mut queued.control {
+            queued.words = Some(typing.write(std::mem::take(bytes)));
         }
         self.queue.push_back(queued);
     }
@@ -197,8 +212,8 @@ impl Controls {
             && !typing.has_room()
     }
 
-    /// Sends the next control when the one before it has its answer. What is typed goes on its line
-    /// at once.
+    /// Sends the next control when the one before it has its answer. What is typed goes without
+    /// one.
     pub(super) fn send_next(&mut self, screen: &Screen, host: &RemoteControl, typing: &TypingLine) {
         if self.sent.is_some() || !screen.is_there() {
             return;
@@ -212,11 +227,14 @@ impl Controls {
         while !self.waits_for_room(typing)
             && let Some(mut queued) = self.queue.pop_front()
         {
+            if let Some(words) = queued.words {
+                queued.release(words, typing);
+                continue;
+            }
             if queued.is_abandoned() {
                 continue;
             }
             match self.prepare(&mut queued, screen) {
-                Ok(Some(_)) if queued.is_input() => queued.write(typing),
                 Ok(Some(after)) => return self.send(queued, after, host),
                 Ok(None) => queued.answer(Ok(Value::Null)),
                 Err(error) => queued.answer(Err(error)),
@@ -361,13 +379,25 @@ impl Controls {
         }
     }
 
+    /// The words that wait do not go in any more.
+    pub(super) fn refuse_words(&mut self, typing: &TypingLine, reason: &Text) {
+        let waiting = std::mem::take(&mut self.queue).into_iter();
+        let (words, others) = waiting.partition(Queued::is_input);
+        self.queue = others;
+        for queued in words {
+            queued.refuse(Error::Text(reason.clone()));
+        }
+        typing.give_up();
+    }
+
     pub(super) fn refuse_waiting(&mut self, reason: &Text) {
         for queued in self.queue.drain(..) {
             queued.refuse(Error::Text(reason.clone()));
         }
     }
 
-    pub(super) fn close(&mut self, reason: &Text) {
+    pub(super) fn close(&mut self, typing: &TypingLine, reason: &Text) {
+        self.refuse_words(typing, reason);
         self.refuse_waiting(reason);
         self.refuse_sent(reason);
     }

@@ -60,7 +60,7 @@ impl InputNotice {
         if self.unconfirmed {
             text!("Input delivery is unconfirmed. Check the terminal before sending again.")
         } else {
-            text!("Kodosi did not send some of your last input.")
+            crate::terminal::input_lost()
         }
     }
 }

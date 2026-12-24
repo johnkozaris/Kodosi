@@ -165,7 +165,7 @@ async fn a_full_view_keeps_the_last_input_receipt_when_the_link_closes() {
             Some(RemoteUpdate::Checkpoint { .. })
         ));
         assert!(matches!(view.sent_by_view().await, Frame::Ack { .. }));
-        view.typing.write(b"x".to_vec());
+        view.typing.types(b"x");
         assert!(matches!(
             view.sent_by_view().await,
             Frame::Input { offset: 0, .. }
@@ -213,15 +213,15 @@ async fn input_goes_at_once_in_order_and_waits_only_when_too_much_is_not_confirm
         .unwrap();
     assert!(matches!(view.sent_by_view().await, Frame::Ack { .. }));
 
-    view.typing.write(b"ls".to_vec());
+    view.typing.types(b"ls");
     assert!(matches!(
         view.sent_by_view().await,
         Frame::Input { offset: 0, heartbeat: 4, bytes } if &bytes[..] == b"ls"
     ));
     let block = vec![b'x'; 32 * 1024];
-    view.typing.write(block.clone());
+    view.typing.types(&block);
     assert!(view.typing.has_room());
-    view.typing.write(block);
+    view.typing.types(&block);
     assert!(!view.typing.has_room());
     assert!(matches!(
         view.sent_by_view().await,

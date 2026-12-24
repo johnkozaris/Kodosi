@@ -23,6 +23,9 @@ pub(crate) const TYPING: Duration = Duration::from_secs(3);
 pub(crate) fn someone_typing() -> crate::text::Text {
     text!("Someone is typing in this terminal. Try again in a moment.")
 }
+pub(crate) fn input_lost() -> crate::text::Text {
+    text!("Kodosi did not send some of your last input.")
+}
 pub(crate) fn agent_asks() -> crate::text::Text {
     text!("The agent in this session waits for a person's answer. Try again later.")
 }

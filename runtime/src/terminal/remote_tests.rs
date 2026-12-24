@@ -334,7 +334,8 @@ async fn an_attachment_waiting_for_reconnection_expires_even_without_other_input
 
 #[tokio::test(start_paused = true)]
 async fn work_that_waits_too_long_for_the_link_is_refused_and_never_sent() {
-    let (terminal, view, _requests, updates, mut changes) = start().await;
+    let typing = Arc::default();
+    let (terminal, view, _requests, updates, mut changes) = start_typing_on(&typing).await;
     drop(updates);
     interrupted(&mut changes, &terminal).await;
     let typed = tokio::spawn(terminal.write_input(
@@ -358,7 +359,6 @@ async fn work_that_waits_too_long_for_the_link_is_refused_and_never_sent() {
         ),
         reconnecting
     );
-    let typing = Arc::default();
     let (_requests, _updates) = reconnect(&terminal, &typing).await;
     terminal
         .write_input(view.connection_id, Bytes::from_static(b"fresh"), false)
@@ -366,6 +366,27 @@ async fn work_that_waits_too_long_for_the_link_is_refused_and_never_sent() {
         .expect("typed");
     assert_eq!(typing.waits(), b"fresh");
     terminal.disconnect();
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_is_typed_before_and_after_a_loss_is_noticed_goes_in_as_a_whole_or_not_at_all() {
+    for (back, goes_in) in [(1, &b"cd /tmp/scratch && rm -rf *\r"[..]), (5, b"")] {
+        let typing = Arc::default();
+        let (terminal, view, _requests, updates, mut changes) = start_typing_on(&typing).await;
+        let typed =
+            |words| terminal.write_input(view.connection_id, Bytes::from_static(words), false);
+        typed(b"cd /tmp/scratch && ").await.expect("typed");
+        tokio::time::advance(Duration::from_secs(8)).await;
+        drop(updates);
+        interrupted(&mut changes, &terminal).await;
+        let end = tokio::spawn(typed(b"rm -rf *\r"));
+        tokio::time::sleep(Duration::from_secs(back)).await;
+        typing.connects(0);
+        let (_requests, _updates) = reconnect(&terminal, &typing).await;
+        assert_eq!(end.await.expect("task").is_ok(), !goes_in.is_empty());
+        assert_eq!(typing.waits(), goes_in);
+        terminal.disconnect();
+    }
 }
 
 #[tokio::test]
@@ -536,7 +557,8 @@ async fn disconnect_does_not_wait_behind_an_in_flight_control_or_full_queue() {
 
 #[tokio::test]
 async fn a_hidden_terminal_pauses_keeps_its_view_and_sends_what_was_typed_when_it_resumes() {
-    let (terminal, mut view, _requests, _updates, mut changes) = start().await;
+    let typing = Arc::default();
+    let (terminal, mut view, _requests, _updates, mut changes) = start_typing_on(&typing).await;
     terminal.show(false);
     let change = tokio::time::timeout(Duration::from_secs(1), changes.recv())
         .await
@@ -553,8 +575,8 @@ async fn a_hidden_terminal_pauses_keeps_its_view_and_sends_what_was_typed_when_i
         Bytes::from_static(b"typed while it resumes"),
         false,
     );
-    let (connection, _requests, updates) = test_remote_connection(session());
-    let typing = Arc::clone(&connection.typing);
+    let (mut connection, _requests, updates) = test_remote_connection(session());
+    connection.typing = Arc::clone(&typing);
     assert!(terminal.resume(connection));
     updates
         .send(RemoteUpdate::Checkpoint {

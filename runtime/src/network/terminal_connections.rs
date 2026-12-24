@@ -50,7 +50,7 @@ pub(crate) use channel::ChannelKeys;
 pub(crate) use link::{Link, Wait, run as run_link};
 pub(crate) use participant::connect as connect_remote;
 pub(crate) use peers::Peers;
-pub(crate) use typing::{Carried, TypingLine};
+pub(crate) use typing::{Carried, TypingLine, Words};
 
 pub(crate) const STABLE_CONNECTION: Duration = Duration::from_mins(1);
 pub(crate) const CONTROL_TIMEOUT: Duration = Duration::from_secs(12);
