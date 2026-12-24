@@ -1,6 +1,14 @@
 //! A phone runs no sessions of its own, so it has no host, no command line and no other start of the app.
 
-use super::*;
+use std::ffi::{OsString, c_char, c_void};
+
+use kodosi_runtime::Config;
+use tokio::runtime::Runtime as Executor;
+
+use super::{
+    ActivationCb, KODOSI_CLI_NOT_INVOKED, KODOSI_FFI_PLATFORM_FAILED, KODOSI_HOST_STOP_UNREACHABLE,
+    KODOSI_START_REJECTED, KodosiStartFailure, Started, start_error, start_failure,
+};
 
 pub(super) unsafe fn claim_app(
     _: ActivationCb,

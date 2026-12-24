@@ -16,8 +16,6 @@ use tokio_util::sync::{CancellationToken, DropGuard};
 use uuid::Uuid;
 
 use super::{
-    BROWSER_PIPE, BrowserAction, BrowserHighlight, BrowserState, BrowserTab, CanvasBrowser,
-    MOST_ID, MOST_TABS, MOST_TITLE, MOST_URL,
     browser_agent::{self, History},
     cut, files,
     handle::Reply,
@@ -25,7 +23,13 @@ use super::{
     pipe::Viewed,
     task::Task,
 };
-use crate::text::Text;
+use crate::{
+    canvas::{
+        BROWSER_PIPE, BrowserAction, BrowserHighlight, BrowserState, BrowserTab, CanvasBrowser,
+        MOST_ID, MOST_TABS, MOST_TITLE, MOST_URL,
+    },
+    text::Text,
+};
 
 const HIGHLIGHT_WATCHED_LIMIT: Duration = Duration::from_secs(30);
 const HIGHLIGHT_MAX_LIMIT: Duration = Duration::from_mins(1);

@@ -1,6 +1,12 @@
 //! Plays what an agent reports into a chat, and follows it as an app does.
 
 use super::*;
+use crate::chat::{
+    frames::{ChatChange, ChatSnapshot, ChatUpdate},
+    items::{ChatBody, ChatItem, ChatPerson, TurnEnd},
+    questions::ChatAnswer,
+    steps::{ChatTool, ToolDetail},
+};
 
 pub(super) const AGENTS: [&str; 4] = ["claude", "copilot", "codex", "antigravity"];
 

@@ -6,7 +6,8 @@ use tokio::{
     process::{ChildStdin, ChildStdout},
 };
 
-use super::{Agent, Runner, shell::quiet_command};
+use super::{Runner, shell::quiet_command};
+use crate::agents::Agent;
 
 const END_GRACE: Duration = Duration::from_secs(2);
 const MAX_MESSAGE: usize = 1024 * 1024;

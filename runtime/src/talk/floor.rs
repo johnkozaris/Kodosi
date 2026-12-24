@@ -11,11 +11,10 @@ use tokio::time::{Duration, Instant};
 
 use super::{
     cue::Cue,
-    fillers::{Fillers, IN_THE_CHAT, UNREACHED},
-    judge::{self, Command, Ending, Verdict},
+    fillers::Fillers,
+    judge,
     script::{Heard, Script},
-    spoken::{Line, Spoken},
-    voice::LINE,
+    spoken::Spoken,
 };
 use crate::{
     protocol::{Talk as Shown, TalkPhase},

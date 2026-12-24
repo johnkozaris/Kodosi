@@ -1,5 +1,8 @@
-use super::{ConversationListPage, ConversationRef, Provider, storage};
-use crate::protocol::check;
+use super::storage;
+use crate::{
+    protocol::check,
+    provider::{ConversationListPage, ConversationRef, Provider},
+};
 
 const MOST_CURSOR_BYTES: usize = 128;
 

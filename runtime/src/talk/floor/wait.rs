@@ -1,6 +1,12 @@
 //! What the talk itself says: that Dosi works on, or that a session has news.
 
-use super::*;
+use tokio::time::{Duration, Instant};
+
+use super::{
+    Action, Answer, FILL_AFTER, FILL_GAP, Floor, MOST_NEWS, NEWS_AFTER, NEWS_GAP, NEWS_LIFE,
+    Progress, SOUND_AFTER, STEP_SETTLES, STILL_AGAIN, UNREACHED_AFTER,
+};
+use crate::{protocol::TalkPhase, talk::fillers::UNREACHED};
 
 /// How long until the person hears the same again, after they heard it so many times.
 fn still_again(times: u32) -> Duration {

@@ -12,8 +12,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 
 use super::{
-    Agent, AgentAccount, AgentChoice, AgentChoiceChange, AgentModels, AgentPick, AgentTask,
-    AgentUpdate, Installed, Notes, PlanUsage,
+    Installed, Notes,
     accounts::{self, AgentCatalog},
     kept::{Kept, KeptBy, News, lock},
     manage::{Current, Program, major_of},
@@ -22,7 +21,14 @@ use super::{
     shell,
     start::settle,
 };
-use crate::{runtime::saver::Saver, text::Text};
+use crate::{
+    agents::{
+        Agent, AgentAccount, AgentChoice, AgentChoiceChange, AgentModels, AgentPick, AgentTask,
+        AgentUpdate, PlanUsage,
+    },
+    runtime::saver::Saver,
+    text::Text,
+};
 
 const FILE: &str = "launcher.json";
 const CATALOG_LIFE: Duration = Duration::from_secs(30);

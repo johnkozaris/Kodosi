@@ -1,9 +1,11 @@
-use super::{
-    BackendClient, CachedProject, Error, Hidden, Lookups, Payload, ProjectCache, Result, Uuid,
-    invalid, kept,
-};
+use uuid::Uuid;
+
+use super::{CachedProject, Hidden, Lookups, Payload, ProjectCache};
 use crate::{
-    identity::recovery::is_recovery_device, protocol::PROJECT_ITEM_BYTES, speech::Settings,
+    identity::{recovery::is_recovery_device, storage::kept},
+    network::{Error, Result, backend_client::BackendClient, invalid},
+    protocol::PROJECT_ITEM_BYTES,
+    speech::Settings,
 };
 
 #[derive(Default, serde::Deserialize, serde::Serialize)]

@@ -5,7 +5,8 @@ use std::{
     io::{Read as _, Seek as _, SeekFrom},
 };
 
-use super::{ConversationPage, Provider, decode, storage};
+use super::{decode, storage};
+use crate::provider::{ConversationPage, Provider};
 
 const TOO_LONG: &str = "A transcript record exceeds this page's byte limit; load an earlier page";
 

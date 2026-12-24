@@ -1,6 +1,23 @@
 //! What Copilot asks a person, and what it hears.
 
-use super::*;
+use std::collections::HashMap;
+
+use serde_json::{Value, json};
+
+use super::{Copilot, Helper, MOST_REQUESTS, tools::change};
+use crate::chat::{
+    host::{
+        MOST_TEXT,
+        agent::{list, text},
+        asks::{Ask, Reply},
+        cut::start_of,
+        form::Form,
+        state::Chat,
+    },
+    items::ChatBody,
+    questions::{AskAlways, AskBody, ChatAnswer, PlanChoice},
+    steps::{ChatTool, ToolDetail, ToolState},
+};
 
 pub(super) fn helper_call<'a>(
     helpers: &'a HashMap<String, Helper>,

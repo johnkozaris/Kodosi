@@ -9,7 +9,8 @@ use std::{
 
 use serde_json::Value;
 
-use super::{Provider, storage};
+use super::storage;
+use crate::provider::Provider;
 
 const MAX_CLAUDE_STATE_BYTES: u64 = 256 * 1024;
 const CLAUDE_TAIL_BYTES: u64 = 1024 * 1024;

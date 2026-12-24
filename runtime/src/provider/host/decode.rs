@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use serde_json::Value;
 
-use super::{ConversationEntry, Provider};
+use crate::provider::{ConversationEntry, Provider};
 
 const MAX_PREVIEW_BYTES: usize = 1024 * 1024 - 1024;
 /// The first of these that a tool was given says what it did.

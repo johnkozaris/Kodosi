@@ -9,33 +9,28 @@ use base64::Engine as _;
 use serde_json::{Value, json};
 
 use super::{
-    AskAlways, AskBody, ChatAnswer, ChatBody, ChatCommand, ChatContext, ChatControl, ChatFacts,
-    ChatGiven, ChatMode, ChatNote, ChatNow, ChatPicture, ChatTool, MOST_OPTIONS, MOST_OUTPUT,
-    MOST_TARGET, MOST_TEXT, ToolDetail, ToolKind, ToolState, TurnEnd,
     agent::{
-        Agent, Route, answer, failed_note, for_person, list, native_command, number, offered,
-        parts, pictured, reasoning, slash, tasks, text, visible_content, words,
+        Agent, Route, failed_note, list, number, offered, pictured, slash, tasks, text, words,
     },
-    asks::{Ask, Reply},
     calls::{Calls, outcome},
-    cut::{ends_of, start_of},
-    diff,
-    form::Form,
     items::Items,
     mention::{picture, with_pictures},
-    pictures,
-    places::Places,
     state::{Chat, Doing},
 };
 use crate::{
     agents::GroupedPlan,
+    chat::{
+        facts::{ChatCommand, ChatContext, ChatFacts, ChatNow},
+        items::{ChatBody, ChatGiven, ChatNote, ChatPicture, TurnEnd},
+    },
     terminal::{Picture, TerminalFace},
     text::Text,
 };
+
+use settings::{changes, invalid_choice};
+
 #[cfg(unix)]
 pub(super) use asks::unanswered;
-use settings::{changes, invalid_choice};
-use tools::{ASK_QUESTION, command_line, content_text, described, news, pictures_of};
 
 const SIGNED_OUT: i64 = -32000;
 pub(super) const SIGN_IN: &str = "kodosi/signIn";
@@ -113,7 +108,7 @@ impl Antigravity {
         };
         let facts = ChatFacts {
             agent: Some(Self::NAME.to_owned()),
-            draft_key: super::draft_key(Self::NAME, resume.as_deref()),
+            draft_key: crate::chat::facts::draft_key(Self::NAME, resume.as_deref()),
             folder: Some(self.folder.clone()).filter(|folder| !folder.is_empty()),
             ..ChatFacts::default()
         };
@@ -158,7 +153,7 @@ impl Antigravity {
 
     /// The conversation is there. It starts once it works as the person chose.
     fn opened(&mut self, chat: &mut Chat, result: &Value) {
-        let key = super::draft_key(Self::NAME, self.conversation.as_deref());
+        let key = crate::chat::facts::draft_key(Self::NAME, self.conversation.as_deref());
         chat.change_facts(|facts| facts.draft_key = key);
         self.finish_writing(chat);
         self.took(chat, result);

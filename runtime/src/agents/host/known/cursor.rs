@@ -1,8 +1,11 @@
 use super::{Flag, Known, Mode, PLAIN};
-use crate::agents::host::{
-    Agent, AgentModels, Notes, Permissions, cursor_plugin,
-    manage::{is_higher, page, version_in},
-    models::{Cli, MOST_MODELS, model},
+use crate::agents::{
+    Agent, AgentModels, Permissions,
+    host::{
+        Notes, cursor_plugin,
+        manage::{is_higher, page, version_in},
+        models::{Cli, MOST_MODELS, model},
+    },
 };
 
 pub(super) static KNOWN: Known = Known {

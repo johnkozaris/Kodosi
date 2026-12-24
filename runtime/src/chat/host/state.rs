@@ -8,17 +8,23 @@ mod status;
 use std::collections::{HashMap, HashSet};
 
 use super::{
-    ChatBody, ChatChild, ChatClip, ChatCommand, ChatFacts, ChatGiven, ChatHelper, ChatItem,
-    ChatNote, ChatNow, ChatPeer, ChatPerson, ChatPicture, ChatSetting, ChatSnapshot, ChatSource,
-    ChatState, ChatStep, ChatTask, ChatTool, FileChange, MOST_COMMANDS, MOST_MESSAGE, MOST_OUTPUT,
-    MOST_SETTINGS, ToolDetail, ToolKind, ToolState,
+    MOST_COMMANDS, MOST_OUTPUT, MOST_SETTINGS,
     asks::Asks,
     cut::{append, append_output},
     mention::{Message, picture},
     places::Places,
     queue::{Queue, Waiting},
 };
+use crate::chat::{
+    MOST_MESSAGE,
+    facts::{ChatCommand, ChatFacts, ChatPeer, ChatSetting, ChatState},
+    frames::{ChatClip, ChatSnapshot},
+    items::{ChatBody, ChatGiven, ChatItem, ChatNote, ChatPerson, ChatPicture, ChatSource},
+    steps::{ChatChild, ChatStep, ChatTask, ChatTool, FileChange, ToolDetail, ToolKind, ToolState},
+};
+
 use news::News;
+
 pub(super) use status::Doing;
 
 const MOST_SIZES: usize = 1024;

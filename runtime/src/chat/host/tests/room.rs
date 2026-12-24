@@ -4,6 +4,12 @@ use base64::Engine as _;
 use tokio::sync::{oneshot, watch};
 
 use super::*;
+use crate::chat::{
+    MOST_MESSAGE,
+    facts::ChatPeer,
+    frames::{ChatFrame, ChatRequest, ChatSentFile, ChatSnapshot},
+    questions::{ChatAnswer, ChatAsk},
+};
 use crate::{agents, canvas::PipeEnds};
 
 /// The chat of a session with the link of its agent, and Sam, who looks at it.

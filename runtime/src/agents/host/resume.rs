@@ -5,9 +5,8 @@ use std::{
     sync::Arc,
 };
 
-use super::{
-    Agent, AgentSettings, Launcher, Notes, account_command, as_shell_word, start::server_mode,
-};
+use super::{Launcher, Notes, account_command, as_shell_word, start::server_mode};
+use crate::agents::{Agent, live::AgentSettings};
 
 /// An agent in front of a terminal: what the system shows of it, and what its chat says.
 #[derive(Default)]

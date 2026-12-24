@@ -1,9 +1,20 @@
 //! What this device holds of each project.
 
 use tokio::sync::MutexGuard;
+use uuid::Uuid;
 
-use super::*;
-use crate::protocol::PROJECT_ITEM_BYTES;
+use super::{
+    CachedProject, Content, ContentPage, Item, KEPT_MESSAGES, ProjectCache, SHOWN_MESSAGES,
+    hidden::Hidden, no_keys,
+};
+use crate::{
+    network::{Error, Result, http::Credentials, invalid},
+    projects::{
+        self, Payload, Snapshot,
+        crypto::{Secret, VerifiedState},
+    },
+    protocol::PROJECT_ITEM_BYTES,
+};
 
 impl ContentPage {
     pub(super) fn read_through(&self, after: u64) -> Result<u64> {

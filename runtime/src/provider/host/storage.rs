@@ -10,7 +10,8 @@ use std::{
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde_json::Value;
 
-use super::{ConversationRef, Provider, decode};
+use super::decode;
+use crate::provider::{ConversationRef, Provider};
 
 pub(super) const MAX_DIRECTORY_ENTRIES: usize = 4_096;
 const COPILOT_INDEX: &str = "session-store.db";

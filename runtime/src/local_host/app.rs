@@ -1,8 +1,22 @@
 //! The one app of a data folder that has the window. Later starts hand it what they were asked to open.
 
-use std::sync::Arc;
+use std::{
+    fs::File,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
 
-use super::*;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use tokio::task::JoinSet;
+
+use super::{
+    HELLO_TIMEOUT,
+    framing::{FrameReader, read_json, write_json},
+    server::{Door, LocalServer, local_error, role_endpoint},
+};
+use crate::{Error, Result};
 
 pub const MAX_ACTIVATION_BYTES: usize = 16 * 1024;
 const ACTIVATION_VERSION: u32 = 1;

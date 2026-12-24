@@ -7,11 +7,14 @@ use std::{
 use base64::Engine as _;
 use bytes::Bytes;
 
-use super::{
-    CanvasAnswer, CanvasItem, CanvasKind, DocumentView, MOST_FILE_BYTES, MOST_ITEMS, MOST_KEY,
-    PART_BYTES, kind_of, page,
+use super::page;
+use crate::{
+    canvas::{
+        CanvasAnswer, CanvasItem, CanvasKind, DocumentView, MOST_FILE_BYTES, MOST_ITEMS, MOST_KEY,
+        PART_BYTES, kind_of,
+    },
+    text::Text,
 };
-use crate::text::Text;
 
 pub(crate) const MOST_PAGE_SOURCE: u64 = 8 * 1024 * 1024;
 const NAME_CHARACTERS: usize = 128;
@@ -533,7 +536,7 @@ impl Files {
             revision,
             offset,
             total: total as u64,
-            data: super::BASE64.encode(&bytes[start..end]),
+            data: crate::canvas::BASE64.encode(&bytes[start..end]),
         })
     }
 }
@@ -583,7 +586,7 @@ async fn examine(path: PathBuf) -> Result<Examined, Text> {
 }
 
 async fn view_of(path: &Path, bytes: u64) -> Option<DocumentView> {
-    let view = super::view_of(path)?;
+    let view = crate::canvas::view_of(path)?;
     if view != DocumentView::Text {
         return Some(view);
     }
@@ -613,7 +616,7 @@ async fn load(
                 most = most / 1024 / 1024
             ));
         }
-        let view = super::view_of(&path).filter(|view| {
+        let view = crate::canvas::view_of(&path).filter(|view| {
             *view != DocumentView::Text
                 || (source.len() as u64 <= MOST_PAGE_SOURCE && FORMATS.opens(&path, &source))
         });

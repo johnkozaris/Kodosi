@@ -1,7 +1,14 @@
 //! What only a computer that runs Dosi does with the conversation.
 
-use super::*;
-use crate::{dosi::DosiQueued, text::Text};
+use super::Chat;
+use crate::{
+    dosi::{
+        DosiBody, DosiItem, DosiQueued, DosiRecord,
+        conversation::{self, Asked, Conversation},
+        shared::Shared,
+    },
+    text::Text,
+};
 
 impl Chat {
     pub(in crate::dosi) fn computer(&self) -> String {

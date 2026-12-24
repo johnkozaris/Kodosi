@@ -1,6 +1,7 @@
 use uuid::Uuid;
 
-use super::{ChatRelay, MOST_TARGET, cut::start_of, mention::labeled};
+use super::{MOST_TARGET, cut::start_of, mention::labeled};
+use crate::chat::items::ChatRelay;
 
 const MOST_TEXT: usize = 500;
 const MOST_NAME: usize = 80;

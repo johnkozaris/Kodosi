@@ -1,6 +1,24 @@
 //! What Copilot and its helpers do, step by step.
 
-use super::*;
+use serde_json::Value;
+
+use super::{
+    Copilot, Helper, MOST_HELPERS,
+    tools::{DRAWS, change, described, saved_pictures},
+};
+use crate::chat::{
+    facts::ChatNow,
+    host::{
+        MOST_OUTPUT, MOST_STEPS, MOST_TARGET,
+        agent::{list, mcp_text, text, words},
+        cut::{ends_of, start_of},
+        pictures,
+        places::Places,
+        state::Chat,
+    },
+    items::ChatBody,
+    steps::{ChatTool, ToolDetail, ToolKind, ToolState},
+};
 
 pub(crate) fn tool_succeeded(data: &Value) -> bool {
     data["success"] == true

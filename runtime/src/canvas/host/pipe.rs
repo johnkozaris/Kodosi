@@ -2,7 +2,7 @@ use std::future::Future;
 
 use tokio::sync::mpsc;
 
-use super::{PIPE_QUEUE, PipeEnds};
+use crate::canvas::{PIPE_QUEUE, PipeEnds};
 
 pub(crate) trait Viewed: Send + 'static {
     const OUTGOING: usize = PIPE_QUEUE;

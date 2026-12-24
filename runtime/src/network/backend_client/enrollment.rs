@@ -1,12 +1,18 @@
 //! The devices of an account, and how this one becomes one of them.
 
-use serde::Deserialize;
+use std::sync::Arc;
 
-use super::*;
+use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
+use reqwest::Method;
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::{BackendClient, device_identity, host_label, path_segment};
 use crate::{
-    identity::{ML_DSA_65_PUBLIC_KEY_LEN, pins::decode},
+    EventBody,
+    identity::{self, keys::DeviceKeys},
     names,
-    network::AccountNews,
+    network::{AccountNews, Error, NetworkEvent, Result, http::Credentials},
     protocol::{DeviceEntry, DeviceLinkRequest, DeviceReset},
 };
 

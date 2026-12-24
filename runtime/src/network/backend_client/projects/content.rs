@@ -1,6 +1,25 @@
 //! The encrypted items of a project: read, shown, written and refreshed.
 
-use super::*;
+use std::collections::BTreeSet;
+
+use reqwest::Method;
+use serde_json::{Value, json};
+use uuid::Uuid;
+use zeroize::Zeroizing;
+
+use super::{
+    CachedProject, Content, ContentPage, Item, Lookups, PAGE_LIMIT, SHOWN_MESSAGES, hidden::Hidden,
+};
+use crate::{
+    EventBody, identity,
+    network::{
+        Error, NetworkEvent, Result, backend_client::BackendClient, http::Credentials, invalid,
+    },
+    projects::{
+        Payload, Snapshot, crypto as project_crypto,
+        crypto::{Secret, VerifiedState},
+    },
+};
 
 impl CachedProject {
     /// The item, still encrypted, when a device of the person that it names signed it.

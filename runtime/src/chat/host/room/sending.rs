@@ -1,6 +1,22 @@
 //! The messages for the agent, from people and from the runtime.
 
-use super::*;
+use super::{MOST_TAKEN, Room};
+use crate::{
+    chat::{
+        MOST_MESSAGE,
+        frames::{ChatFrame, ChatRequest},
+        host::{
+            MOST_QUEUED,
+            agent::Route,
+            mention::Message,
+            message::{Kept, has_files},
+            viewer::encoded,
+        },
+        items::ChatPerson,
+    },
+    terminal::Attached,
+    text::Text,
+};
 
 /// A message that was taken, for when its sender asks again.
 pub(super) struct Taken {

@@ -1,6 +1,23 @@
-use kodosi_os::ipc::{ReadHalf, Stream, WriteHalf};
+use std::{
+    io,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
-use super::*;
+use kodosi_os::ipc::{ReadHalf, Stream, WriteHalf};
+use serde_json::Value;
+use tokio::io::AsyncRead;
+use uuid::Uuid;
+
+use super::{
+    ACCOUNT_TIMEOUT, ClientRequest, FromHost, HELLO_TIMEOUT, Hello, START_WAIT, STOP_WAIT,
+    STOPPING_HOST_RETRY, STOPPING_HOST_WAIT, VERSION, Welcome,
+    framing::{
+        FrameReader, TERMINAL_FRAME_MAX, VIDEO_FRAME_MAX, read_json, write_frame, write_json,
+    },
+    server::{endpoint, local_error, lock_root, root_identity},
+};
+use crate::{CommandEnvelope, Error, Result, protocol::ClientKind};
 
 pub struct Client {
     events: Events,

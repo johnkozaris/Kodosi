@@ -2,7 +2,12 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::*;
+use super::{
+    facts::{ChatCommand, ChatFacts, ChatNow, ChatPeer, ChatSetting, ChatState},
+    items::{ChatItem, ChatQueued, TurnEnd},
+    questions::{ChatAnswer, ChatAsk},
+    steps::{ChatHelper, ChatTask},
+};
 
 pub type ChatFrame = Frame<Box<ChatSnapshot>, ChatUpdate>;
 

@@ -8,10 +8,13 @@ use std::{
 use serde_json::{Map, Value};
 
 use super::{
-    Agent, AgentAccount, AgentModels, AgentPick, AgentSettings, AgentStart, Launcher, Notes,
-    Output, Permissions, QuietHold,
+    Launcher, Notes, QuietHold,
     accounts::{self, AgentHere},
     as_shell_word, quote,
+};
+use crate::agents::{
+    Agent, AgentAccount, AgentModels, AgentPick, AgentStart, Output, Permissions,
+    live::AgentSettings,
 };
 
 /// A line for the shell of a session, and what goes with it.

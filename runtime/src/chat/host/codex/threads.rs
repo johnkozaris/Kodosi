@@ -1,4 +1,18 @@
-use super::*;
+use std::collections::HashMap;
+
+use serde_json::{Value, json};
+
+use super::{Codex, Follows, describe, settings, workers::refresh_children};
+use crate::chat::{
+    facts::ChatFacts,
+    host::{
+        MOST_TARGET,
+        agent::{failed_note, text, words},
+        items::{Items, is_name},
+        state::Chat,
+    },
+    items::ChatBody,
+};
 
 pub(super) const MOST_THREADS: usize = 64;
 
@@ -121,7 +135,7 @@ impl Codex {
                 self.calls
                     .ask("thread/unsubscribe", params, |_, _, _, _| {});
             }
-            let key = super::super::draft_key(Self::NAME, Some(id));
+            let key = crate::chat::facts::draft_key(Self::NAME, Some(id));
             chat.change_facts(|facts| facts.draft_key = key);
             self.follows = Follows::No;
         }

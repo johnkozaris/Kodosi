@@ -3,15 +3,19 @@ use std::path::Path;
 use serde_json::Value;
 
 use super::{Background, Chat, Flag, Known, Mode, ModelLine, PLAIN, Package, Plan};
-use crate::agents::host::{
-    Agent, AgentModels, Output, Permissions, UsageLimit,
-    accounts::read_text,
-    manage::{Current, page},
-    models::{Cli, levels, listed_values, model},
-    server::Process,
-    usage::{SESSION_MINUTES, WEEK_MINUTES, limit, moment, scope_name},
+use crate::{
+    agents::{
+        Agent, AgentModels, Output, Permissions, UsageLimit,
+        host::{
+            accounts::read_text,
+            manage::{Current, page},
+            models::{Cli, levels, listed_values, model},
+            server::Process,
+            usage::{SESSION_MINUTES, WEEK_MINUTES, limit, moment, scope_name},
+        },
+    },
+    provider::{claude_background, claude_shown},
 };
-use crate::provider::{claude_background, claude_shown};
 
 const QUIET: &str = r#"{"viewMode":"focus","tui":"fullscreen","showThinkingSummaries":false,"spinnerTipsEnabled":false,"showTurnDuration":false,"prefersReducedMotion":true,"feedbackSurveyRate":0,"promptSuggestionEnabled":false}"#;
 const DETAILED: &str = r#"{"viewMode":"verbose","showThinkingSummaries":true}"#;

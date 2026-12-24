@@ -9,12 +9,14 @@ use tokio::{
     task::{JoinHandle, JoinSet},
 };
 
-use super::{
-    ChatFrame, ChatPerson, ChatRequest, PicturePart, SMALL_PICTURE_SIDE, pictures::Cache,
-    room::WeakChat,
-};
+use super::{pictures::Cache, room::WeakChat};
 use crate::{
     canvas::{BASE64, PART_BYTES, PIPE_QUEUE, PipeEnds},
+    chat::{
+        SMALL_PICTURE_SIDE,
+        frames::{ChatFrame, ChatRequest, PicturePart},
+        items::ChatPerson,
+    },
     terminal::{Attached, picture_part},
     text::Text,
 };
@@ -149,7 +151,7 @@ fn read_request(frame: &[u8]) -> Option<Asked> {
     else {
         return Some((request, Ok(Attached::default())));
     };
-    if !super::is_message_id(id) || destination.len() > super::MOST_MESSAGE_ID {
+    if !crate::chat::is_message_id(id) || destination.len() > crate::chat::MOST_MESSAGE_ID {
         tracing::warn!("a chat message came with an id that it does not take");
         return None;
     }

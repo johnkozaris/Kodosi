@@ -1,11 +1,18 @@
 //! The steps of an agent, and the words that say what each one does.
 
 use super::{
-    ChatQuestion, ChatStep, ChatTool, MOST_OUTPUT, MOST_TARGET, MOST_TEXT, ToolDetail, ToolKind,
-    ToolState,
+    MOST_OUTPUT, MOST_TARGET, MOST_TEXT,
     cut::{ends_of, start_of},
 };
-use crate::{deeds::step, dosi::DosiAction, text::Text};
+use crate::{
+    chat::{
+        questions::ChatQuestion,
+        steps::{ChatStep, ChatTool, ToolDetail, ToolKind, ToolState},
+    },
+    deeds::step,
+    dosi::DosiAction,
+    text::Text,
+};
 
 impl ToolDetail {
     pub(super) fn command(command: &str) -> Self {

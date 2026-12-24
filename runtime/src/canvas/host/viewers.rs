@@ -4,8 +4,13 @@ use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{CanvasHandle, CanvasRequest, PipeEnds};
-use crate::{desktop::Viewer, terminal::SentFile, text::Text};
+use super::CanvasHandle;
+use crate::{
+    canvas::{CanvasRequest, PipeEnds},
+    desktop::Viewer,
+    terminal::SentFile,
+    text::Text,
+};
 
 type Reply<T> = oneshot::Sender<Result<T, Text>>;
 

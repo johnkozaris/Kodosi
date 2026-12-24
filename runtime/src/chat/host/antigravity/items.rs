@@ -1,6 +1,22 @@
 //! What Antigravity says and does.
 
-use super::*;
+use serde_json::Value;
+
+use super::{
+    Antigravity, MOST_SHOWN,
+    tools::{content_text, described, news, pictures_of},
+};
+use crate::chat::{
+    facts::ChatNow,
+    host::{
+        agent::{answer, pictured, reasoning, text, visible_content, words},
+        pictures,
+        places::Places,
+        state::Chat,
+    },
+    items::{ChatBody, ChatPicture},
+    steps::ToolState,
+};
 
 impl Antigravity {
     pub(super) fn told(&mut self, chat: &mut Chat, update: &Value, at: u64) {

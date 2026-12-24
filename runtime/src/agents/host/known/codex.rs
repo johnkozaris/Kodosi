@@ -4,16 +4,21 @@ use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD_INDIFFERENT};
 use serde_json::{Value, json};
 
 use super::{Chat, Flag, Known, Mode, ModelLine, PLAIN, Package, Plan};
-use crate::agents::host::{
-    Agent, AgentModels, CONTEXT_VARIABLE, Notes, Output, Permissions, UsageLimit,
-    accounts::read_text,
-    manage::newest_release,
-    models::{Cli, MOST_MODELS, every_level, model},
-    server::Process,
-    usage::limit,
-    variable_word,
+use crate::{
+    agents::{
+        Agent, AgentModels, Output, Permissions, UsageLimit,
+        host::{
+            CONTEXT_VARIABLE, Notes,
+            accounts::read_text,
+            manage::newest_release,
+            models::{Cli, MOST_MODELS, every_level, model},
+            server::Process,
+            usage::limit,
+            variable_word,
+        },
+    },
+    provider::codex_shown,
 };
-use crate::provider::codex_shown;
 
 const SANDBOXES: &[(&str, Permissions)] = &[
     ("read-only", Permissions::Ask),

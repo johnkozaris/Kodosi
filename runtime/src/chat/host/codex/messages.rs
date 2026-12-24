@@ -1,6 +1,18 @@
 //! The messages and commands of people to Codex.
 
-use super::*;
+use serde_json::{Value, json};
+
+use super::{Codex, Follows, Handed, IMPLEMENT};
+use crate::chat::{
+    host::{
+        MOST_TARGET, MOST_TEXT,
+        agent::{answer, list, pictured, said_in, slash, text, words},
+        pictures,
+        state::Chat,
+    },
+    items::{ChatBody, ChatGiven},
+    steps::ToolState,
+};
 
 pub(super) enum Input<'a> {
     Message,

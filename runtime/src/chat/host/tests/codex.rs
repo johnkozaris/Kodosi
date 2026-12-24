@@ -1,4 +1,10 @@
 use super::*;
+use crate::chat::{
+    facts::ChatState,
+    items::ChatBody,
+    questions::{AskAlways, AskBody, ChatAnswer, PlanChoice},
+    steps::{ToolDetail, ToolKind, ToolState},
+};
 
 fn said(id: &str, text: &str) -> Value {
     json!({"id":id,"type":"agentMessage","text":text})

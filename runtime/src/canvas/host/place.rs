@@ -4,8 +4,9 @@ use tokio::sync::{broadcast, mpsc, watch};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{Canvas, CanvasHandle, Viewers, screen::ScreenState};
+use super::{CanvasHandle, Viewers, screen::ScreenState};
 use crate::{
+    canvas::Canvas,
     network::{FileUse, HostFile, HostRequest, PublishedFrame, TerminalControl},
     terminal::{Said, SessionChange, TerminalMetadata},
     text::Text,

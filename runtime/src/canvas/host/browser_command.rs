@@ -5,13 +5,12 @@ use std::path::Path;
 use shared_browser::{Dialog, Window};
 
 use super::{
-    BrowserDoingKind,
     browser_agent::{
         QUICK_LIMIT, Run, agent_browser_command, binary, finished, missing, question, sockets,
     },
     cut,
 };
-use crate::text::Text;
+use crate::{canvas::BrowserDoingKind, text::Text};
 
 const NOT_HERE_FLAGS: &[&str] = &[
     "--cdp",

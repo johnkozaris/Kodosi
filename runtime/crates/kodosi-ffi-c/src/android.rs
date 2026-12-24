@@ -1,6 +1,8 @@
+use std::ffi::c_void;
+
 use jni::{EnvUnowned, Outcome, objects::JObject};
 
-use super::*;
+use super::{KODOSI_FFI_NULL_HANDLE, KODOSI_FFI_PANIC, KODOSI_FFI_PLATFORM_FAILED, instance::done};
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kodosi_android_init(env: *mut c_void, context: *mut c_void) -> i32 {

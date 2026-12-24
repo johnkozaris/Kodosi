@@ -1,6 +1,17 @@
 //! What this device asked a computer, and what became of it.
 
-use super::*;
+use tokio::time::Instant;
+use uuid::Uuid;
+
+use super::{Chat, MAX_WAITING, Output};
+use crate::{
+    Error, Result,
+    dosi::{
+        DosiBody, DosiComputer, DosiItem, DosiRecord, DosiVoice,
+        conversation::{self, Ask, Asked, Conversation},
+        outbox::Failed,
+    },
+};
 
 impl Chat {
     /// Shows again what an earlier run queued and what came back to the person.

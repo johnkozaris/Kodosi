@@ -1,12 +1,32 @@
 //! What only a computer has: one app that owns the window and takes what other starts hand over, a host to
 //! stop, a command line and the stage of its sessions.
 
+use std::{
+    ffi::{CString, OsString, c_char, c_void},
+    ptr,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
 use kodosi_runtime::{
+    Config, Error, diagnostics,
     local_host::{self, AppClaim, Forwarded},
     stage::{Stage, step},
 };
+use serde_json::Value;
+use tokio::runtime::Runtime as Executor;
+use tokio_util::sync::CancellationToken;
 
-use super::*;
+use super::{
+    ActivationCb, KODOSI_ACTIVATION_MAX_BYTES, KODOSI_APP_FORWARDED, KODOSI_APP_OWNER,
+    KODOSI_APP_SECONDARY, KODOSI_CLI_FAILED, KODOSI_CLI_NOT_INVOKED, KODOSI_FFI_DESER_FAILED,
+    KODOSI_HOST_STOP_ACCEPTED, KODOSI_HOST_STOP_FAILED, KODOSI_HOST_STOP_REFUSED,
+    KODOSI_HOST_STOP_UNREACHABLE, KODOSI_START_ALREADY_ACTIVE, KODOSI_START_FAILED,
+    KODOSI_START_INVALID_CALLBACKS, KODOSI_START_REJECTED, Started,
+    callbacks::{CallbackScope, Gate, UserData, lock},
+    instance::{self, caught, payload},
+    start_error, start_failure,
+};
 
 const FORWARD_WAIT: Duration = Duration::from_secs(10);
 
@@ -283,6 +303,8 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
 
     use super::*;
+
+    use crate::app::kodosi_close_app;
 
     struct Probe {
         delivered: std::sync::mpsc::SyncSender<Vec<u8>>,

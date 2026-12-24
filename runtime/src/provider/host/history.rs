@@ -1,10 +1,10 @@
 use std::{cmp::Reverse, fs, path::Path, time::SystemTime};
 
 use super::{
-    ConversationListPage, ConversationRef, Provider,
     page::{self, Page},
     storage,
 };
+use crate::provider::{ConversationListPage, ConversationRef, Provider};
 
 const MAX_TRANSCRIPTS_PER_PAGE: usize = 128;
 const MAX_PAGE_BYTES: usize = 512 * 1024;

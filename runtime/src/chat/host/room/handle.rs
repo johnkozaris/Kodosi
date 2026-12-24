@@ -1,10 +1,33 @@
 //! How the session, the people who look at it and the link of an agent reach the chat.
 
-use std::future::ready;
+use std::{
+    collections::{HashMap, VecDeque},
+    future::ready,
+    path::PathBuf,
+    sync::Arc,
+};
 
 use futures_util::future::BoxFuture;
+use serde_json::Value;
+use tokio::{
+    sync::{mpsc, oneshot, watch},
+    time::Instant,
+};
+use tokio_util::sync::DropGuard;
 
-use super::*;
+use super::{Room, STEPS};
+use crate::{
+    Error,
+    agents::PlanReading,
+    canvas::PipeEnds,
+    chat::{
+        frames::ChatRequest,
+        host::{mention::Peers, pictures::Cache, state::Chat},
+        items::ChatPerson,
+    },
+    terminal::{Attached, ChatAgent},
+    text::Text,
+};
 
 /// What the room does with its own state. Only a message waits in it, until its files are kept, so
 /// that the messages after it stay behind it.

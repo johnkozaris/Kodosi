@@ -4,6 +4,13 @@ use super::super::tests::{fixture, signed_in_at};
 use super::*;
 #[cfg(feature = "host")]
 use crate::dosi::{DosiFile, WorkspaceEdit, WorkspaceResult, WorkspaceWrite};
+use crate::projects::{Action, Snapshot};
+use crate::{
+    EventBody,
+    identity::keys::DeviceKeys,
+    network::{NetworkEvent, backend_client::BackendClient, http::Credentials},
+    protocol::Reply,
+};
 use crate::{
     network::{
         Answered,
@@ -11,6 +18,13 @@ use crate::{
     },
     projects::crypto_tests::{after, first_state, judged, person, wrapped},
     protocol::PROJECT_ITEM_BYTES,
+};
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64;
+use serde_json::{Value, json};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
 };
 
 #[test]

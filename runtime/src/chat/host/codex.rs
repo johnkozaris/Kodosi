@@ -6,37 +6,34 @@ mod threads;
 mod tools;
 mod workers;
 
-use std::{
-    collections::{HashMap, VecDeque},
-    path::Path,
-};
+use std::collections::{HashMap, VecDeque};
 
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use super::{
-    AskAlways, AskBody, ChatAnswer, ChatBody, ChatChild, ChatContext, ChatControl, ChatFacts,
-    ChatGiven, ChatMode, ChatNote, ChatNow, ChatPerson, ChatPicture, ChatTool, MOST_OUTPUT,
-    MOST_QUESTIONS, MOST_TARGET, MOST_TEXT, PlanChoice, ToolDetail, ToolKind, ToolState, TurnEnd,
+    MOST_TARGET,
     agent::{
-        Agent, Route, answer, answers_all, ask_name, failed_note, for_person, list, mcp, mcp_text,
-        native_command, number, parts, pictured, question, reasoning, refusal_words, said_in,
-        slash, sources, tasks, text, visible_content, words, writing,
+        Agent, Route, ask_name, failed_note, list, native_command, number, tasks, text, words,
     },
-    asks::{Ask, Fields, Filled, Reply},
+    asks::Ask,
     calls::{Calls, outcome},
-    cut::{ends_of, joined, start_of},
-    diff,
     items::{Items, is_name},
-    pictures,
     places::Places,
     state::{Chat, Doing},
 };
+use crate::chat::{
+    facts::{ChatContext, ChatControl, ChatFacts, ChatMode, ChatNow},
+    items::{ChatBody, ChatNote, ChatPerson, TurnEnd},
+    questions::AskBody,
+    steps::{ChatChild, ToolDetail, ToolKind, ToolState},
+};
+
 use history::HISTORY;
 use messages::Input;
-use threads::{MOST_THREADS, Startup};
-use tools::{change, command, end, mcp_call, other, pictures_of, plan, show, state_of};
+use threads::Startup;
+use tools::change;
+
 pub(super) use tools::{has_pictures, take_pictures};
-use workers::refresh_children;
 
 pub(super) const DELEGATION: &str = "collabAgentToolCall";
 const IMPLEMENT: &str = "Implement the plan.";
@@ -174,7 +171,7 @@ impl Codex {
         // Codex usually still has the same thread open. Another one brings its own key.
         let facts = ChatFacts {
             agent: Some(Self::NAME.to_owned()),
-            draft_key: super::draft_key(Self::NAME, self.previous_thread.as_deref()),
+            draft_key: crate::chat::facts::draft_key(Self::NAME, self.previous_thread.as_deref()),
             ..ChatFacts::default()
         };
         chat.greeted(true, facts);

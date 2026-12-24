@@ -3,11 +3,12 @@ use std::ops::RangeInclusive;
 use serde_json::{Map, Value, json};
 
 use super::{
-    ChatAnswer, ChatOption, ChatQuestion, MOST_OPTIONS, MOST_QUESTIONS, MOST_TARGET,
+    MOST_OPTIONS, MOST_QUESTIONS, MOST_TARGET,
     agent::text,
     asks::{Fields, Filled},
     cut::start_of,
 };
+use crate::chat::questions::{ChatAnswer, ChatOption, ChatQuestion};
 
 pub(super) struct Form(Vec<Field>);
 

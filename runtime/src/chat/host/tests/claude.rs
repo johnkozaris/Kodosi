@@ -1,6 +1,12 @@
 use std::time::Duration;
 
 use super::*;
+use crate::chat::{
+    facts::ChatState,
+    items::ChatBody,
+    questions::{AskBody, ChatAnswer, PlanChoice},
+    steps::{ToolKind, ToolState},
+};
 
 fn texts(sent: &[Value]) -> Vec<&str> {
     let texts = sent.iter().map(|sent| sent["text"].as_str());

@@ -12,8 +12,8 @@ use std::{
 
 use tokio::{io::AsyncReadExt as _, process::Command, time::timeout};
 
-use super::{Agent, kept::KeptBy};
-use crate::text::without_escapes;
+use super::kept::KeptBy;
+use crate::{agents::Agent, text::without_escapes};
 
 const REUSE_TIME: Duration = Duration::from_mins(10);
 const RETRY_WAIT: Duration = Duration::from_secs(5);

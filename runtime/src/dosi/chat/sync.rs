@@ -1,6 +1,14 @@
 //! The log of the conversation, which all devices of a person share.
 
-use super::*;
+use super::{Chat, Heard};
+use crate::{
+    Result,
+    dosi::{
+        DosiBody, DosiComputer, DosiEntry, DosiItem, DosiLog, DosiRecord, conversation::Asked,
+        store::Book,
+    },
+    network,
+};
 
 impl Chat {
     pub(in crate::dosi) fn write(&mut self, item: DosiItem) {

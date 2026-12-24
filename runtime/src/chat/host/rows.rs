@@ -1,8 +1,10 @@
 use std::ops::Range;
 
-use super::{
-    ChatBody, ChatEnd, ChatItem, ChatLine, ChatOutline, ChatSpan, ChatState, ChatTrail, ToolDetail,
-    ToolKind, ToolState, TurnEnd,
+use crate::chat::{
+    facts::ChatState,
+    frames::{ChatEnd, ChatLine, ChatOutline, ChatSpan, ChatTrail},
+    items::{ChatBody, ChatItem, TurnEnd},
+    steps::{ToolDetail, ToolKind, ToolState},
 };
 
 const LONG_TURN_MS: u64 = 30_000;

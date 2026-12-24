@@ -6,11 +6,13 @@ use serde_json::Value;
 use shared_browser::Window;
 
 use super::{
-    BrowserPoint, MOST_SIDE,
     browser::page_of,
     browser_agent::{AgentBrowser, QUICK_LIMIT, Run, box_arguments},
 };
-use crate::text::Text;
+use crate::{
+    canvas::{BrowserPoint, MOST_SIDE},
+    text::Text,
+};
 
 const FRAME_OFFSET_JS: &str = "(()=>{let x=0,y=0,w=window;try{while(w&&w!==w.top){const f=w.frameElement;if(!f)return{x:0,y:0,crossOrigin:true};const r=f.getBoundingClientRect(),s=w.parent.getComputedStyle(f);x+=r.left+(parseFloat(s.borderLeftWidth)||0)+(parseFloat(s.paddingLeft)||0);y+=r.top+(parseFloat(s.borderTopWidth)||0)+(parseFloat(s.paddingTop)||0);w=w.parent}return{x,y,crossOrigin:false,page:w.location.href}}catch{return{x:0,y:0,crossOrigin:true}}})()";
 

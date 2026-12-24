@@ -2,7 +2,10 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::*;
+use super::{facts::ChatMode, steps::ChatTool};
+
+#[cfg(feature = "host")]
+use super::host::MOST_TARGET;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]

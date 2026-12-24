@@ -1,6 +1,21 @@
 //! What Dosi says.
 
-use super::*;
+use tokio::time::Instant;
+
+use super::{
+    AHEAD, Action, Answer, CUT_MEMORY, Floor, OwnLine, Progress, QUIET_AFTER, SETTLE_AFTER,
+    WHOLE_AFTER,
+};
+use crate::{
+    protocol::TalkPhase,
+    speech::Emotion,
+    talk::{
+        cue::Cue,
+        fillers::IN_THE_CHAT,
+        spoken::{Line, Spoken},
+        voice::LINE,
+    },
+};
 
 impl Floor {
     pub(in crate::talk) fn sent(&mut self, turn: &str) {

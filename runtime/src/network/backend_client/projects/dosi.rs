@@ -1,13 +1,16 @@
 use std::collections::BTreeSet;
 
-use super::{
-    BackendClient, Credentials, Error, Hidden, Item, PAGE_LIMIT, Payload, ProjectCache, Result,
-    Uuid,
+use uuid::Uuid;
+
+use super::{Hidden, Item, PAGE_LIMIT, Payload, ProjectCache};
+use crate::{
+    dosi::{DosiEntry, DosiFile, DosiLog, DosiRecord, PerFile, SharedText},
+    network::{Error, Result, backend_client::BackendClient, http::Credentials},
+    protocol::{DOSI_MESSAGE_BYTES, PROJECT_ITEM_BYTES},
 };
-use crate::dosi::{DosiEntry, DosiFile, DosiLog, DosiRecord, PerFile, SharedText};
+
 #[cfg(feature = "host")]
 use crate::dosi::{WorkspaceResult, WorkspaceWrite};
-use crate::protocol::{DOSI_MESSAGE_BYTES, PROJECT_ITEM_BYTES};
 
 pub(super) const RECORDS: &str = "network/dosi-records.json";
 

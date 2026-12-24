@@ -2,15 +2,17 @@ use serde::Deserialize;
 
 use super::{
     BTreeSet, BackendClient, Credentials, Error, EventBody, IdentityBundle, Method, Result, Uuid,
-    json, path_segment,
+    json,
 };
-use crate::hex::hex;
-use crate::identity::{
-    friends::{Chain, Friend, FriendList, Head, Newest, SignedFriendList, broken},
-    pins::Root,
-    recovery::is_recovery_device,
+use crate::{
+    hex::hex,
+    identity::{
+        friends::{Chain, Friend, FriendList, Head, Newest, SignedFriendList, broken},
+        pins::Root,
+        recovery::is_recovery_device,
+    },
+    protocol::{FriendEntry, FriendIdentityState, FriendRequestEntry},
 };
-use crate::protocol::{FriendEntry, FriendIdentityState, FriendRequestEntry};
 
 mod changes;
 

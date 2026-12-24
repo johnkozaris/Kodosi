@@ -1,7 +1,17 @@
 //! The sessions of the server as this device lists and changes them.
 
-use super::*;
-use crate::network::{Answered, RemoteSession};
+use reqwest::Method;
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use super::{BackendClient, Marked, commands::Done, named, unsupported};
+use crate::{
+    Command,
+    network::{
+        Answered, Error, NetworkEvent, RemoteSession, Result, http::Credentials, wire::SessionDto,
+    },
+    protocol::Reply,
+};
 
 impl BackendClient {
     /// Changes a session that the person saw. Its answer can say more than that it worked.

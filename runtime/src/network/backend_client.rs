@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeSet,
     sync::{
         Arc, MutexGuard, PoisonError, RwLock,
         atomic::{AtomicBool, Ordering},
@@ -7,7 +7,6 @@ use std::{
     time::Duration,
 };
 
-use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use reqwest::Method;
 use serde_json::{Value, json};
 use tokio::sync::{Mutex, RwLock as AsyncRwLock, RwLockReadGuard, mpsc, oneshot};
@@ -16,27 +15,22 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use super::{
-    BackendConfig, BackendEvent, BackendReply, Error, Identity, NetworkEvent, RemoteConnection,
-    Result, TypingLine, crypto,
+    BackendConfig, BackendEvent, Error, NetworkEvent, RemoteConnection, Result, TypingLine, crypto,
     http::{Credentials, Http},
-    invalid, terminal_connections, untrusted,
+    invalid, terminal_connections,
     wire::{self, SessionDto},
-};
-use crate::identity::{
-    self,
-    device_cert::{build_cert_for, build_self_cert},
-    friends::FriendLists,
-    keys::DeviceKeys,
-    loopback::{self, Loopback},
-    oidc::{APP_REDIRECT, BrowserLogin, Oidc, Tokens},
-    pins::{IdentityBundle, Pins, VerifiedIdentity},
-    qr_code,
-    signed_device_list::{DeviceListEntry, build_bootstrap_list, build_replacement_list},
-    storage::{Secrets, kept},
 };
 use crate::{
     Command, EventBody,
-    protocol::{CredentialStore, Reply},
+    identity::{
+        friends::FriendLists,
+        keys::DeviceKeys,
+        loopback::{self, Loopback},
+        oidc::{APP_REDIRECT, BrowserLogin, Oidc, Tokens},
+        pins::{IdentityBundle, Pins},
+        storage::{Secrets, kept},
+    },
+    protocol::CredentialStore,
     text::Text,
 };
 
@@ -451,10 +445,9 @@ pub(crate) enum Marked {
 mod account;
 pub(crate) use account::{Account, SavedSignIn, Waits};
 mod pass;
+use pass::Office;
 pub(crate) use pass::Over;
-use pass::{Office, Pass};
 mod commands;
-use commands::Done;
 mod deletion;
 pub(crate) use deletion::DELETION_LIFE;
 mod device_identity;

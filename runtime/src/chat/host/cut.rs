@@ -1,6 +1,7 @@
 //! How much of a long text is kept, and where it is cut.
 
-use super::{ChatClip, MOST_OUTPUT, MOST_TEXT};
+use super::{MOST_OUTPUT, MOST_TEXT};
+use crate::chat::frames::ChatClip;
 
 pub(super) fn start_of(text: &str, most: usize) -> &str {
     &text[..text.floor_char_boundary(most)]

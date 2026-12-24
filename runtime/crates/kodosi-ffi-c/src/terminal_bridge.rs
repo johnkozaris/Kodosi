@@ -1,6 +1,18 @@
 //! The calls with which the app opens a view of a terminal, types into it and closes it.
 
-use super::*;
+use std::{
+    ffi::{c_char, c_void},
+    sync::Arc,
+};
+
+use uuid::Uuid;
+
+use super::{
+    KODOSI_FFI_DESER_FAILED, KODOSI_FFI_RUNTIME_STOPPED, KODOSI_FFI_STALE_SUBSCRIPTION,
+    callbacks::lock,
+    instance::{Instance, name, named_id, payload, with_instance},
+    subscriptions::SubscriptionState,
+};
 
 /// The view that the app means, as long as it is open.
 unsafe fn view(

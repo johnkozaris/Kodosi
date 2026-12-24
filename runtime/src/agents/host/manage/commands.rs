@@ -4,7 +4,10 @@ use std::path::{Path, PathBuf};
 
 use super::{Current, setup};
 use crate::{
-    agents::host::{Agent, known::Package, shell::Facts},
+    agents::{
+        Agent,
+        host::{known::Package, shell::Facts},
+    },
     text::Text,
 };
 

@@ -1,13 +1,23 @@
-use std::collections::{BTreeMap, BTreeSet};
-
-use super::*;
-use crate::identity::keys::PROJECT_PUBLIC_BYTES;
-use crate::projects::{
-    self, Action, Payload, Snapshot,
-    crypto::{self as project_crypto, Secret, SignedState, State as KeyState, VerifiedState},
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    time::Duration,
 };
-use crate::protocol::ProjectInvitationEntry;
+
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::{
+    identity::{
+        self,
+        pins::{IdentityBundle, VerifiedIdentity},
+    },
+    network::{Error, Result, crypto},
+    projects::{
+        self, Payload, crypto as project_crypto,
+        crypto::{Secret, SignedState, VerifiedState},
+    },
+    protocol::ProjectInvitationEntry,
+};
 
 const MEMBER_CHECK: Duration = Duration::from_mins(5);
 const PAGE_LIMIT: usize = 200;

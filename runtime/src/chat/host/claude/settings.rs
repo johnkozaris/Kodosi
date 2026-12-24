@@ -1,6 +1,17 @@
 //! The commands and the settings that Claude offers.
 
-use super::*;
+use serde_json::Value;
+
+use super::Claude;
+use crate::chat::{
+    facts::{ChatControl, ChatSetting, ChatSettingKind},
+    host::{
+        MOST_CHOICES, MOST_TARGET,
+        agent::{list, offered, text, words},
+        cut::start_of,
+        state::Chat,
+    },
+};
 
 pub(super) fn setting(row: &Value) -> Option<ChatSetting> {
     let key = words(row, "key")?;

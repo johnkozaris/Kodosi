@@ -6,7 +6,7 @@ use reqwest::{Client, Response, redirect::Policy};
 use semver::Version;
 
 use super::Route;
-use crate::agents::host::{Agent, read_json};
+use crate::agents::{Agent, host::read_json};
 
 const HTTP_TIMEOUT: Duration = Duration::from_secs(8);
 const MOST_BYTES: usize = 256 * 1024;

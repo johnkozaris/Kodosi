@@ -2,11 +2,13 @@ use std::path::PathBuf;
 
 use base64::Engine as _;
 
-use crate::protocol::check::Checked as _;
-
 use super::{
-    Canvas, CanvasAnswer, CanvasHandle, CanvasOpen, CanvasRequest, PART_BYTES, browser_agent,
+    CanvasHandle, browser_agent,
     files::{Files, examine_all},
+};
+use crate::{
+    canvas::{Canvas, CanvasAnswer, CanvasOpen, CanvasRequest, PART_BYTES},
+    protocol::check::Checked as _,
 };
 
 async fn show(files: &mut Files, paths: Vec<PathBuf>) {
@@ -25,21 +27,21 @@ fn parts_preserve_the_received_prefix_and_obey_both_decoded_size_limits() {
         standard.encode(vec![8; PART_BYTES + 3]),
         "ZGF0YQ=!".to_owned(),
     ] {
-        assert!(super::append_part(&data, &mut bytes, limit + 4).is_err());
+        assert!(crate::canvas::append_part(&data, &mut bytes, limit + 4).is_err());
         assert_eq!(bytes, [3; 9]);
     }
     let encoded = standard.encode(&part);
-    assert!(super::append_part(&encoded, &mut bytes, limit - 1).is_err());
+    assert!(crate::canvas::append_part(&encoded, &mut bytes, limit - 1).is_err());
     assert_eq!(bytes, [3; 9]);
-    super::append_part(&encoded, &mut bytes, limit).unwrap();
+    crate::canvas::append_part(&encoded, &mut bytes, limit).unwrap();
     assert_eq!(&bytes[9..], part);
-    assert!(super::append_part("YQ==", &mut bytes, limit).is_err());
+    assert!(crate::canvas::append_part("YQ==", &mut bytes, limit).is_err());
     assert_eq!(bytes.len(), limit);
 }
 
 #[test]
 fn remote_file_keys_obey_the_same_byte_limit_in_requests_and_snapshots() {
-    let longest = format!("{}📂", "a".repeat(super::MOST_KEY - 4));
+    let longest = format!("{}📂", "a".repeat(crate::canvas::MOST_KEY - 4));
     for (key, valid) in [
         (longest.clone(), true),
         (format!("a{longest}"), false),
@@ -140,7 +142,7 @@ async fn interleaving_files_cannot_splice_different_versions_of_one_page() {
     show(&mut files, vec![page.clone(), other]).await;
     let items = files.items();
     let (a, b) = (&items[1], &items[0]);
-    let read = async |files: &mut Files, item: &super::CanvasItem, offset| {
+    let read = async |files: &mut Files, item: &crate::canvas::CanvasItem, offset| {
         files
             .read(&item.key, item.revision, offset, false)
             .await
@@ -193,7 +195,7 @@ async fn a_restored_canvas_recovers_the_latest_temporary_html_until_the_original
 
     let mut restored = Files::new(folder.path());
     restored.restore(paths.clone(), preferred).await;
-    let read = async |files: &mut Files, item: &super::CanvasItem| {
+    let read = async |files: &mut Files, item: &crate::canvas::CanvasItem| {
         let CanvasAnswer::Part { data, .. } = files
             .read(&item.key, item.revision, 0, false)
             .await
@@ -201,7 +203,7 @@ async fn a_restored_canvas_recovers_the_latest_temporary_html_until_the_original
         else {
             panic!("expected the page");
         };
-        super::BASE64.decode(data).unwrap()
+        crate::canvas::BASE64.decode(data).unwrap()
     };
     let item = restored
         .items()

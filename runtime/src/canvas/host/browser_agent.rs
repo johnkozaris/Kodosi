@@ -9,8 +9,7 @@ use std::{
 use shared_browser::{Dialog, DialogKind, Driver};
 use uuid::Uuid;
 
-use super::CanvasAnswer;
-use crate::text::Text;
+use crate::{canvas::CanvasAnswer, text::Text};
 
 pub(super) const QUICK_LIMIT: Duration = Duration::from_secs(30);
 pub(super) const MOST_OUTPUT: usize = 1024 * 1024;

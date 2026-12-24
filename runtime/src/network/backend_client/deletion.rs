@@ -1,7 +1,15 @@
 //! Deleting the account, on the page of the sign-in service when it has one.
 
-use super::*;
-use crate::network::AccountNews;
+use std::time::Duration;
+
+use reqwest::Method;
+use serde_json::Value;
+
+use super::{BackendClient, commands::Done, pass::Over};
+use crate::{
+    EventBody,
+    network::{AccountNews, Error, Result, http::Credentials, invalid},
+};
 
 #[cfg(not(test))]
 const DELETION_POLL: Duration = Duration::from_secs(3);

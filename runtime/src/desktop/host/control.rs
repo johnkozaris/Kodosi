@@ -1,8 +1,23 @@
 //! The control of a window as it goes from the agent to a person and back, and how it ends.
 
-use screen::Catalog;
+use std::{mem::DropGuard, time::Duration};
 
-use super::{operate::HANDOFF_FRESH, *};
+use ::desktop::{Client, Failure, Observation, Open, Outcome, VERSION, Window};
+use kodosi_os::process::Identity;
+use screen::{Binding, Catalog};
+use tokio::time::{Instant, timeout};
+use uuid::Uuid;
+
+use super::{
+    CALL, Caller, Desktop, Session, lock,
+    operate::{self, HANDOFF_FRESH},
+    run::{Geometry, Grant, WindowRun},
+    viewer::Viewer,
+};
+use crate::{
+    desktop::{DesktopActivity as Activity, DesktopCode as Code, DesktopPhase as Phase},
+    local_host,
+};
 
 impl Session {
     /// Starts the helper for the window and gives the control to the agent, or to the owner who directs it.

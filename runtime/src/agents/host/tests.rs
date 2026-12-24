@@ -4,6 +4,7 @@ use std::path::Path;
 use super::*;
 #[cfg(unix)]
 use super::{accounts, usage};
+use crate::agents::{Agent, AgentsLook, UsageLevel, UsageLimit, live::AgentSettings};
 
 #[cfg(unix)]
 #[tokio::test]

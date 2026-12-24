@@ -1,6 +1,5 @@
-use super::{
-    ChangeLine, ChangeSign, FileChange, MOST_LINES, MOST_TARGET, ToolDetail, cut::start_of,
-};
+use super::{MOST_LINES, MOST_TARGET, cut::start_of};
+use crate::chat::steps::{ChangeLine, ChangeSign, FileChange, ToolDetail};
 
 const MOST_PAIRS: usize = 250_000;
 const CONTEXT: usize = 3;

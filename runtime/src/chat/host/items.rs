@@ -2,7 +2,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::{ChatBody, MOST_CALLS, MOST_TARGET, state::Chat};
+use super::{MOST_CALLS, MOST_TARGET, state::Chat};
+use crate::chat::items::ChatBody;
 
 /// The items that show what an agent has a name for, such as a message, a thought or a call.
 #[derive(Default)]

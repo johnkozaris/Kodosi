@@ -1,5 +1,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 use super::*;
+use super::{callbacks::Gate, subscriptions::SubscriptionState};
+use bytes::Bytes;
+use std::ffi::CString;
+use tokio_util::sync::CancellationToken;
 
 pub(super) const NO_CALLBACKS: KodosiCallbacks = KodosiCallbacks {
     on_event: None,

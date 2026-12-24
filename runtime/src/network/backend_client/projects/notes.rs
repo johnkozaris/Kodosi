@@ -1,10 +1,11 @@
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
+use uuid::Uuid;
 
-use super::{
-    BackendClient, Credentials, Error, Hidden, Item, PAGE_LIMIT, Payload, ProjectCache, Result,
-    Uuid,
+use super::{Hidden, Item, PAGE_LIMIT, Payload, ProjectCache};
+use crate::{
+    network::{Error, Result, backend_client::BackendClient, crypto, http::Credentials},
+    protocol::NOTE_ITEM_BYTES,
 };
-use crate::{network::crypto, protocol::NOTE_ITEM_BYTES};
 
 const UNIT_DOMAIN: &[u8] = b"kodosi-note-unit-v1";
 const FULL: &str = "project-data";

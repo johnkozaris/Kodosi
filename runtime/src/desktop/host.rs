@@ -11,16 +11,9 @@ use std::{
     time::Duration,
 };
 
-use super::{
-    DesktopActivity as Activity, DesktopCode as Code, DesktopComputer, DesktopIntent as Intent,
-    DesktopMarker as Marker, DesktopPhase as Phase, DesktopReply as Reply, DesktopState as State,
-    DesktopTool as Tool, DesktopWindow, LiveControl,
-};
-use ::desktop::{
-    Action, Client, Effect, Failure, Observation, Open, Operation, Outcome, Rect, VERSION, Window,
-};
+use ::desktop::{Client, Effect, Failure, Observation, Operation};
 use kodosi_os::{ipc::Stream, process::Identity};
-use screen::{Binding, Listing, link::Window as Source};
+use screen::link::Window as Source;
 use tokio::{
     sync::{Mutex as AsyncMutex, watch},
     time::{Instant, timeout},
@@ -28,10 +21,13 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+use super::{
+    DesktopCode as Code, DesktopComputer, DesktopIntent as Intent, DesktopPhase as Phase,
+    DesktopReply as Reply, DesktopState as State, DesktopTool as Tool, LiveControl,
+};
 use crate::{
     agents::decisions::Decisions,
-    canvas::{CanvasAnswer, PipeEnds, pipe, screen::ScreenHost},
-    local_host,
+    canvas::{CanvasAnswer, PipeEnds, screen::ScreenHost},
     network::BackendClient,
     protocol::check::{self, Checked as _},
     text::Text,
@@ -52,8 +48,7 @@ mod words;
 use guest::Origin;
 pub(crate) use guest::{Listener, WindowLink};
 use operate::Writer;
-use route::Route;
-use run::{Geometry, Grant, WindowRun};
+use run::{Grant, WindowRun};
 pub(crate) use viewer::Viewer;
 
 const CALL: Duration = Duration::from_secs(10);

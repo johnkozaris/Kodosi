@@ -2,7 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
-use super::{Agent, AgentModel, AgentModels, shell::Facts, shell_word};
+use super::{shell::Facts, shell_word};
+use crate::agents::{Agent, AgentModel, AgentModels};
 
 pub(super) const MOST_MODELS: usize = 500;
 

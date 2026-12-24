@@ -1,7 +1,22 @@
 //! Changes of who is in a project and what it is called.
 
-use super::*;
-use crate::protocol::{ProjectEntry, ProjectMemberEntry};
+use std::collections::BTreeSet;
+
+use reqwest::Method;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use super::Catalog;
+use crate::{
+    Command, EventBody,
+    network::{
+        Error, NetworkEvent, Result,
+        backend_client::{BackendClient, Marked, named, unsupported},
+        http::Credentials,
+    },
+    protocol::{ProjectEntry, ProjectMemberEntry, Reply},
+};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]

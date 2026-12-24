@@ -1,6 +1,11 @@
 //! What follows from the records of the log, and from what this device still waits for.
 
-use super::*;
+use super::{Chat, Heard, Remote, Seen};
+use crate::dosi::{
+    DosiBody, DosiComputer, DosiEntry, DosiItem, DosiRecord,
+    conversation::{self, Ask, Asked, Conversation, Delivery},
+    shared::Shared,
+};
 
 impl Chat {
     pub(super) fn replay(&mut self, entries: Vec<DosiEntry>, restoring: bool) -> Vec<Heard> {

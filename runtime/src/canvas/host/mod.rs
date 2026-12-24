@@ -1,6 +1,6 @@
 //! The canvas of a session of this computer: its files, its shared browser and its screen.
 
-use super::*;
+use super::Canvas;
 
 mod attach;
 mod browser;

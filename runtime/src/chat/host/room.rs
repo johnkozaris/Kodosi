@@ -19,26 +19,28 @@ use tokio::{
 use tokio_util::sync::DropGuard;
 
 use super::{
-    ChatAnswer, ChatBody, ChatFrame, ChatPerson, ChatRequest, MOST_MESSAGE, MOST_QUEUED,
-    agent::{self, Agent, Route},
-    mention::{Message, Peer, Peers},
-    message::{Kept, has_files},
+    agent::{self, Agent},
+    mention::{Peer, Peers},
     pictures::Cache,
     state::Chat,
     viewer::{Pictures, Viewer, encoded},
 };
 use crate::{
-    Error,
     agents::PlanReading,
     canvas::PipeEnds,
-    terminal::{AgentRuns, Attached, ChatAgent, TerminalFace},
-    text::Text,
+    chat::{
+        frames::{ChatFrame, ChatRequest},
+        items::{ChatBody, ChatPerson},
+        questions::ChatAnswer,
+    },
+    terminal::{AgentRuns, ChatAgent, TerminalFace},
 };
 
-pub(crate) use handle::ChatHandle;
 use handle::Step;
-pub(super) use handle::WeakChat;
 use sending::Taken;
+
+pub(crate) use handle::ChatHandle;
+pub(super) use handle::WeakChat;
 
 const STEPS: usize = 256;
 const SILENCE: Duration = Duration::from_secs(45);

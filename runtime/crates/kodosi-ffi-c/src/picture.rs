@@ -1,4 +1,6 @@
-use super::*;
+use kodosi_runtime::terminal;
+
+use super::instance::{caught, payload};
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kodosi_picture_side(

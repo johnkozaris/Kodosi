@@ -11,10 +11,11 @@ use futures_util::future::join_all;
 use tokio::time::timeout;
 
 use super::{
-    Agent, AgentTask, AgentTaskFailure, AgentTaskKind, AgentUpdate, Launcher,
+    Launcher,
     kept::lock,
     shell::{self, Facts, quiet_command},
 };
+use crate::agents::{Agent, AgentTask, AgentTaskFailure, AgentTaskKind, AgentUpdate};
 
 mod commands;
 mod failure;

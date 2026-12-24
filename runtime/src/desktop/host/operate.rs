@@ -1,6 +1,20 @@
 //! One action in a window: whether it may happen, the work of the helper, and what came of it.
 
-use super::*;
+use std::{mem::DropGuard, time::Duration};
+
+use ::desktop::{Action, Effect, Failure, Observation, Operation, Outcome};
+use screen::link::Window as Source;
+use tokio::time::{Instant, timeout};
+
+use super::{
+    CALL, Caller, Session,
+    run::{Geometry, Grant, WindowRun},
+    viewer::Viewer,
+};
+use crate::desktop::{
+    DesktopActivity as Activity, DesktopCode as Code, DesktopMarker as Marker,
+    DesktopPhase as Phase, DesktopReply as Reply,
+};
 
 const REQUESTS: usize = 4096;
 pub(super) const HANDOFF_FRESH: Duration = Duration::from_secs(3);

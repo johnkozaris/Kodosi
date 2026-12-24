@@ -1,11 +1,14 @@
 use std::time::Duration;
 
 use super::{Flag, Known, Mode, PLAIN, Package};
-use crate::agents::host::{
-    Agent, AgentModels, Notes, OPENCODE_CONFIG, Permissions, as_shell_word,
-    manage::{Current, major_of, newest_release, package_version},
-    models::{Cli, MOST_MODELS, model},
-    opencode_config,
+use crate::agents::{
+    Agent, AgentModels, Permissions,
+    host::{
+        Notes, OPENCODE_CONFIG, as_shell_word,
+        manage::{Current, major_of, newest_release, package_version},
+        models::{Cli, MOST_MODELS, model},
+        opencode_config,
+    },
 };
 
 pub(super) static KNOWN: Known = Known {

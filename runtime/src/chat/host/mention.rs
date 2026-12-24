@@ -1,7 +1,13 @@
 use std::sync::Arc;
 
-use super::{ChatFile, ChatMention, ChatPeer, ChatPicture, ChatRelay, relay};
-use crate::agents::Agent;
+use super::relay;
+use crate::{
+    agents::Agent,
+    chat::{
+        facts::ChatPeer,
+        items::{ChatFile, ChatMention, ChatPicture, ChatRelay},
+    },
+};
 
 const NAMED: &str = "[Kodosi] @";
 const DETAILS: &str = " in a Kodosi session. Details: kodosi session info \"";

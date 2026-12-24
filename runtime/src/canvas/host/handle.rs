@@ -15,7 +15,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use uuid::Uuid;
 
 use super::{
-    BROWSER_PIPE, BrowserAct, Canvas, CanvasAnswer, CanvasRequest, PipeEnds, SCREEN_PIPE, attach,
+    attach,
     browser::Opened,
     browser_agent::{self, AgentBrowser},
     engine::BrowserHost,
@@ -26,10 +26,15 @@ use super::{
     task::Task,
     viewers::not_the_owner,
 };
-use crate::desktop::Viewer;
-use crate::documents::{DocumentAction, DocumentHost, RenderArguments};
-use crate::terminal::SentFile;
-use crate::text::Text;
+use crate::{
+    canvas::{
+        BROWSER_PIPE, BrowserAct, Canvas, CanvasAnswer, CanvasRequest, PipeEnds, SCREEN_PIPE,
+    },
+    desktop::Viewer,
+    documents::{DocumentAction, DocumentHost, RenderArguments},
+    terminal::SentFile,
+    text::Text,
+};
 
 const STEPS: usize = 64;
 
@@ -443,7 +448,7 @@ impl CanvasHandle {
     }
 
     pub(crate) async fn attach(&self, file: SentFile, page: bool) -> Result<String, Text> {
-        if !page && super::kind_of(Path::new(&file.name)).is_none() {
+        if !page && crate::canvas::kind_of(Path::new(&file.name)).is_none() {
             return Err(text!(
                 "The canvas shows pages (HTML, Markdown, text), pictures, documents, sheets, presentations and PDFs."
             ));

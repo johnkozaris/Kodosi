@@ -1,6 +1,19 @@
 //! The requests of the app that wait for an answer. Each gets one, also when the runtime gives none.
 
-use super::*;
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+};
+
+use kodosi_runtime::{CommandEnvelope, EventBody, protocol, text};
+use serde_json::{Value, json};
+use tokio::time::Instant;
+
+use super::{
+    KODOSI_FFI_BUSY, KODOSI_FFI_DESER_FAILED,
+    callbacks::{State, lock},
+    instance::{Done, Instance},
+};
 
 const MAX_PENDING: usize = 256;
 
@@ -189,7 +202,10 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
+    use crate::KodosiCallbacks;
     use crate::tests;
+    use std::ffi::c_void;
+    use uuid::Uuid;
 
     unsafe extern "C" fn record(json: *const u8, length: usize, userdata: *mut c_void) {
         let events = unsafe { &*userdata.cast::<Mutex<Vec<Value>>>() };

@@ -1,10 +1,14 @@
 //! An agent that runs: what its command line says, the lines that change it, and the words that
 //! start it again as it runs.
 
-use super::{
-    Agent, AgentSettings, Notes, Permissions, known::ModelLine, live::is_value, shell_word,
+use super::{Notes, known::ModelLine, shell_word};
+use crate::{
+    agents::{
+        Agent, Permissions,
+        live::{AgentSettings, is_value},
+    },
+    terminal::TerminalFace,
 };
-use crate::terminal::TerminalFace;
 
 pub(crate) const NO_RUNNING_AGENT: &str = "No agent runs in front in this session.";
 

@@ -1,9 +1,19 @@
 //! The tasks of a project that follow issues of GitHub and Gitea. Only a computer has their tokens.
 
-use futures_util::stream::{self, StreamExt as _};
+use std::{collections::BTreeMap, time::Duration};
 
-use super::{actions::apply_linked_issue, *};
-use crate::projects::{Issue, Repository, Task, providers};
+use futures_util::stream::{self, StreamExt as _};
+use uuid::Uuid;
+
+use super::{actions::apply_linked_issue, content};
+use crate::{
+    network::{
+        Error, Result,
+        backend_client::{BackendClient, named},
+        http::Credentials,
+    },
+    projects::{Issue, Payload, Repository, Snapshot, Task, providers},
+};
 
 const CHECK: Duration = Duration::from_secs(30);
 

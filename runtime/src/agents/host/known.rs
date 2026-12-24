@@ -11,15 +11,17 @@ use futures_util::future::BoxFuture;
 use reqwest::Client;
 
 use super::{
-    Agent, AgentModels, AgentPick, AgentSettings, CONTEXT_VARIABLE, Launcher, Notes, Output,
-    Permissions, UsageLimit, as_shell_word,
+    CONTEXT_VARIABLE, Launcher, Notes, as_shell_word,
     manage::{Current, is_higher, version_in},
     models::Cli,
     running::last_value,
     server::Process,
     shell_word,
 };
-use crate::text::Text;
+use crate::{
+    agents::{Agent, AgentModels, AgentPick, Output, Permissions, UsageLimit, live::AgentSettings},
+    text::Text,
+};
 
 mod antigravity;
 mod claude;

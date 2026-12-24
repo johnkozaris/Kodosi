@@ -1,6 +1,21 @@
 //! The views of terminals that the app has open: one for each session, and only the newest.
 
-use super::{link::Connected, *};
+use std::{
+    collections::{HashMap, HashSet},
+    ffi::CString,
+    sync::{Arc, Mutex},
+};
+
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+use super::{
+    KODOSI_FFI_BUSY, KODOSI_FFI_DESER_FAILED, KODOSI_FFI_SESSION_NOT_FOUND,
+    KODOSI_FFI_STALE_SUBSCRIPTION,
+    callbacks::{Gate, lock},
+    instance::Done,
+    link::Connected,
+};
 
 const MAX_SUBSCRIPTIONS: usize = 4_096;
 

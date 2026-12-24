@@ -1,15 +1,30 @@
 //! A window of this computer that a session on another of the owner's computers uses.
 
 use std::{
-    collections::{BTreeMap, BTreeSet},
-    sync::Weak,
+    collections::{BTreeMap, BTreeSet, HashMap},
+    mem::DropGuard,
+    sync::{Arc, Mutex, Weak},
 };
 
 use futures_util::{FutureExt as _, StreamExt as _, future::BoxFuture, stream::FuturesUnordered};
 use serde::{Deserialize, Serialize};
-use tokio::sync::mpsc;
+use tokio::{
+    sync::mpsc,
+    time::{Instant, timeout},
+};
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
 
-use super::*;
+use super::{CALL, Caller, Desktop, Host, Session, lock, run::WindowRun, short, viewer::Viewer};
+use crate::{
+    canvas::{CanvasAnswer, PipeEnds},
+    desktop::{
+        DesktopCode as Code, DesktopComputer, DesktopIntent as Intent, DesktopReply as Reply,
+        DesktopState as State, DesktopTool as Tool,
+    },
+    network::BackendClient,
+    protocol::check::Checked as _,
+};
 
 pub(super) const MAX_PENDING: usize = 16;
 

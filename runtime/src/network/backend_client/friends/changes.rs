@@ -1,10 +1,25 @@
 //! What a person changes between them and another one.
 
-use super::{super::*, *};
+use serde_json::Value;
+
+use super::friend_directory;
 use crate::{
-    identity::friends::{invite, parse_invite},
-    network::Answered,
-    protocol::Befriended,
+    Command,
+    hex::hex,
+    identity::{
+        friends::{Friend, invite, parse_invite},
+        pins::Root,
+        qr_code,
+    },
+    network::{
+        Answered,
+        backend_client::{
+            BackendClient, Credentials, Error, IdentityBundle, Method, Result, commands::Done,
+            json, path_segment, unsupported,
+        },
+        untrusted, wire,
+    },
+    protocol::{Befriended, Reply},
 };
 
 impl BackendClient {

@@ -8,9 +8,9 @@ use std::{
 use futures_util::future::join_all;
 use tokio::time::timeout;
 
-use super::{
-    AccountInfo, Agent, AgentInfo, AgentTaskKind, AgentUpdate, AgentsLook, AgentsShown, Launcher,
-    PlanReading, accounts::AgentHere, kept::lock,
+use super::{Launcher, PlanReading, accounts::AgentHere, kept::lock};
+use crate::agents::{
+    AccountInfo, Agent, AgentInfo, AgentTaskKind, AgentUpdate, AgentsLook, AgentsShown,
 };
 
 const AGENTS_LIFE: Duration = Duration::from_secs(8);

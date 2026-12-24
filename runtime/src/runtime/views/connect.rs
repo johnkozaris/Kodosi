@@ -1,7 +1,19 @@
 //! How a view gets the connection to its session, keeps it and tries again.
 
-use super::{super::Runtime, *};
-use crate::network::{RemoteConnection, STABLE_CONNECTION};
+use std::{collections::HashMap, sync::Arc};
+
+use tokio::time::{Duration, Instant};
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+use super::{super::Runtime, Link, Opening, Phase, View};
+use crate::{
+    Command, Error, Result,
+    network::{RemoteConnection, STABLE_CONNECTION},
+    runtime::{Client, attention::Shown},
+    terminal::RemoteTerminal,
+    text::Text,
+};
 
 const MAX_WAITING: usize = 32;
 const RECONNECT_PACE: Duration = Duration::from_millis(100);

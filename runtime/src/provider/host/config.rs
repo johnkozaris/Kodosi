@@ -6,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::{ConfigFile, Provider, ProviderInfo};
+use crate::provider::{ConfigFile, Provider, ProviderInfo};
 
 pub(super) fn inspect(
     state_root: &Path,

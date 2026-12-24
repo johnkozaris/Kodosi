@@ -37,5 +37,3 @@ pub(crate) use shell::{executable, path_with_installed_agents};
 pub(crate) use start::{Launch, RunningAgent};
 pub(crate) use usage::PlanReading;
 pub(crate) use {plugins::*, quote::*};
-
-use super::*;

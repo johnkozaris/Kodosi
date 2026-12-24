@@ -1,6 +1,16 @@
 //! The messages of people to Copilot, and what became of them.
 
-use super::*;
+use serde_json::Value;
+
+use super::{Copilot, tools::is_picture};
+use crate::chat::{
+    host::{
+        agent::{failed_note, list, pictured, text, words},
+        pictures,
+        state::Chat,
+    },
+    items::ChatGiven,
+};
 
 impl Copilot {
     pub(super) fn said_by_person(&mut self, chat: &mut Chat, id: &str, data: &Value, at: u64) {

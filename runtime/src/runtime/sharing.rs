@@ -1,9 +1,6 @@
 //! Who may do what: a request that changes access goes to the owner first.
 
-use std::{
-    collections::{BTreeMap, VecDeque},
-    time::Duration,
-};
+use std::collections::BTreeMap;
 
 use tokio::time::Instant;
 use uuid::Uuid;
@@ -11,7 +8,7 @@ use uuid::Uuid;
 use super::{Client, Runtime};
 use crate::{
     Command, Error, EventBody, Result, network,
-    protocol::{APPROVAL_WAIT, ClientKind, SessionEntry, answer_time},
+    protocol::{ClientKind, SessionEntry, answer_time},
 };
 
 mod approvals;
@@ -19,7 +16,7 @@ mod facts;
 mod gates;
 mod lane;
 
-use approvals::{Approval, MOST_APPROVALS, others_first};
+use approvals::{Approval, others_first};
 pub(super) use facts::Facts;
 pub(super) use facts::read_facts;
 #[cfg(test)]

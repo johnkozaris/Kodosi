@@ -1,8 +1,15 @@
 use std::{collections::BTreeMap, path::PathBuf};
 
-use super::{
-    BackendClient, CachedProject, Catalog, Credentials, Error, Item, Lookups, Method, NetworkEvent,
-    Payload, ProjectCache, Result, Uuid, invalid, json, kept,
+use reqwest::Method;
+use serde_json::json;
+use uuid::Uuid;
+
+use super::{CachedProject, Catalog, Item, Lookups, Payload, ProjectCache};
+use crate::{
+    identity::storage::kept,
+    network::{
+        Error, NetworkEvent, Result, backend_client::BackendClient, http::Credentials, invalid,
+    },
 };
 
 const PINS_LIMIT: usize = 64 * 1024;

@@ -1,6 +1,24 @@
 //! What Claude says, and the rows of its transcript.
 
-use super::*;
+use serde_json::Value;
+
+use super::{
+    Claude, NO_CONTENT, Writing,
+    tools::{described, fail, finish, is_hidden},
+};
+use crate::chat::{
+    facts::ChatNow,
+    host::{
+        MOST_DIALOGUE, MOST_OUTPUT,
+        agent::{answer, list, number, person, reasoning, said_in, sources, text},
+        cut::start_of,
+        pictures,
+        places::Places,
+        state::Chat,
+    },
+    items::ChatNote,
+    steps::ToolState,
+};
 
 impl Claude {
     pub(super) fn history(&mut self, chat: &mut Chat, event: &Value) {

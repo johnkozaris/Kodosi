@@ -5,18 +5,23 @@ use serde_json::{Value, json};
 use tokio::time::timeout;
 
 use super::{Chat, Flag, Known, Mode, ModelLine, PLAIN, Package, Plan};
-use crate::agents::host::{
-    Agent, AgentModels, ModelContext, Output, Permissions, Runner, UsageLimit,
-    accounts::read_text,
-    allow_copilot_link, copilot_chat_note, copilot_words,
-    manage::{Current, newest_release, package_version, page, version_in},
-    models::{Cli, MOST_MODELS, every_level, levels, listed_values, model},
-    quiet::settings_file,
-    server::{COPILOT_SERVER, Process},
-    shell::RUN_TIME,
-    usage::{limit, moment},
+use crate::{
+    agents::{
+        Agent, AgentModels, ModelContext, Output, Permissions, UsageLimit,
+        host::{
+            Runner,
+            accounts::read_text,
+            allow_copilot_link, copilot_chat_note, copilot_words,
+            manage::{Current, newest_release, package_version, page, version_in},
+            models::{Cli, MOST_MODELS, every_level, levels, listed_values, model},
+            quiet::settings_file,
+            server::{COPILOT_SERVER, Process},
+            shell::RUN_TIME,
+            usage::{limit, moment},
+        },
+    },
+    provider::copilot_shown,
 };
-use crate::provider::copilot_shown;
 
 pub(super) static KNOWN: Known = Known {
     home: Some((".copilot", "COPILOT_HOME")),

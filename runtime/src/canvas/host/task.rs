@@ -13,15 +13,19 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{
-    BROWSER_PIPE, Canvas, CanvasAnswer, CanvasOpen, CanvasScreen, SCREEN_PIPE, ScreenShown,
     browser::{self, Browser, own_profile},
     browser_agent::{self, AgentBrowser},
     files::{self, Files, key_of},
     handle::{CanvasHandle, CanvasServices, SavedCanvas, Step, pictures},
     screen::ScreenState,
 };
-use crate::steps::Jobs;
-use crate::text::Text;
+use crate::{
+    canvas::{
+        BROWSER_PIPE, Canvas, CanvasAnswer, CanvasOpen, CanvasScreen, SCREEN_PIPE, ScreenShown,
+    },
+    steps::Jobs,
+    text::Text,
+};
 
 const CHECK: Duration = Duration::from_secs(1);
 

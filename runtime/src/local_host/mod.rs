@@ -1,26 +1,12 @@
-use futures_util::StreamExt as _;
-use std::{
-    fs::File,
-    io,
-    path::{Path, PathBuf},
-    time::Duration,
-};
+use std::{path::Path, time::Duration};
 
-use bytes::Bytes;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
-use tokio::{
-    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
-    sync::{Semaphore, broadcast, watch},
-    task::JoinSet,
-};
-use tokio_util::sync::CancellationToken;
+use serde_json::Value;
 use uuid::Uuid;
 
 use crate::{
-    CommandEnvelope, Error, Event, EventBody, HostKind, Result, RuntimeHandle,
+    CommandEnvelope, Error, Event, EventBody, HostKind,
     protocol::{ClientKind, SessionKind},
-    terminal,
     text::Text,
 };
 
@@ -187,17 +173,12 @@ pub use client::{
     Client, Commands, Events, TerminalClient, VideoClient, connect_or_start, stop_other_host,
     wait_until_stopped,
 };
-use framing::{
-    CONTROL, Control, INPUT, REFRESH, RESIZE, TERMINAL_FRAME_MAX, VIDEO_FRAME_MAX, control_frame,
-    input_ack_frame, read_frame, read_json, read_took, write_checkpoint, write_data, write_frame,
-    write_json, write_shown,
-};
 pub use framing::{
     FrameReader, InputAck, TerminalFrame, read_shown, read_terminal, write_control, write_input,
     write_refresh, write_resize, write_took,
 };
-use server::{Door, endpoint, local_error, lock_root, role_endpoint, root_identity};
 pub use server::{HostLock, LocalServer, lock_data_root, serve};
+use server::{role_endpoint, root_identity};
 
 pub(crate) fn namespace(root: &Path) -> String {
     root_identity(root)[..24].to_owned()

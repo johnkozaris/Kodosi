@@ -1,6 +1,13 @@
 //! The picture of the window for the people who look at it.
 
-use super::*;
+use tokio::sync::watch;
+
+use super::{Session, run::WindowRun, viewer::Viewer};
+use crate::{
+    canvas::{PipeEnds, pipe},
+    desktop::{DesktopMarker as Marker, DesktopPhase as Phase},
+    text::Text,
+};
 
 struct WindowStream {
     screen: screen::Pipe,

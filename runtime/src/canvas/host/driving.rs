@@ -7,14 +7,16 @@ use shared_browser::{Dialog, WindowEnd};
 use uuid::Uuid;
 
 use super::{
-    BrowserAction, BrowserDoing, CanvasAnswer,
     browser::{Browser, Marked, Opened, closed, stopped},
     browser_agent::{History, Run, blocked},
     browser_command::{BrowserCommand, refused_error},
     handle::CanvasHandle,
     measure::Page,
 };
-use crate::text::Text;
+use crate::{
+    canvas::{BrowserAction, BrowserDoing, CanvasAnswer},
+    text::Text,
+};
 
 const COMMAND_LIMIT: Duration = Duration::from_mins(2);
 /// People see the pointer of the agent arrive before the page answers.

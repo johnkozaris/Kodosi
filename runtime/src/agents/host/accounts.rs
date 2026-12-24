@@ -6,8 +6,11 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-use super::{Agent, AgentAccount, AgentPick, shell::Facts, shell_word, start::lacks};
-use crate::text::Text;
+use super::{shell::Facts, shell_word, start::lacks};
+use crate::{
+    agents::{Agent, AgentAccount, AgentPick},
+    text::Text,
+};
 
 const MAX_ACCOUNT_FILE: u64 = 8 * 1024 * 1024;
 const MAX_HOME_ENTRIES: usize = 8_192;

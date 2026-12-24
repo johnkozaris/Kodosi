@@ -7,9 +7,10 @@ use tokio::{
 };
 
 use super::{
-    Agent, Launcher, runner,
+    Launcher, runner,
     server::{COPILOT_SERVER, Process},
 };
+use crate::agents::Agent;
 
 /// The only agent that has the model.
 const AGENT: Agent = Agent::Copilot;

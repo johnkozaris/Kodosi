@@ -1,9 +1,20 @@
 //! What a person does in a project.
 
-use super::*;
+use reqwest::Method;
+use serde_json::json;
+use uuid::Uuid;
+
+use super::content;
 use crate::{
-    network::Answered,
-    projects::{Issue, Message, Repository, Task, TaskChange, providers},
+    network::{
+        Answered, Error, Result,
+        backend_client::{BackendClient, commands::Done, named},
+        http::Credentials,
+    },
+    projects::{
+        Action, Issue, Message, Payload, Repository, Snapshot, Task, TaskChange, providers,
+    },
+    protocol::Reply,
 };
 
 /// The item that an action is about, and the place of what it wrote.

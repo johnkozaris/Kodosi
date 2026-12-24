@@ -1,6 +1,23 @@
 //! One window that an agent uses: what is known of it, and what a mark on it shows.
 
-use super::{live::Offered, words::Proposal, *};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+    time::Duration,
+};
+
+use ::desktop::{Action, Observation, Operation, Rect};
+use kodosi_os::process::Identity;
+use screen::{Binding, link::Window as Source};
+use tokio::time::Instant;
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+use super::{Caller, Channel, live::Offered, route::Route, viewer::Viewer, words::Proposal};
+use crate::desktop::{
+    DesktopActivity as Activity, DesktopCode as Code, DesktopMarker as Marker,
+    DesktopPhase as Phase, DesktopState as State,
+};
 
 const IDLE: Duration = Duration::from_mins(5);
 const TOTAL: Duration = Duration::from_hours(1);

@@ -10,8 +10,12 @@ use serde::{Deserialize, Serialize};
 use shared_browser::Viewer;
 use tokio::sync::watch;
 
-use super::{PipeEnds, ScreenAccess, ScreenShown, pipe};
-use crate::{runtime::saver::Saver, text::Text};
+use super::pipe;
+use crate::{
+    canvas::{PipeEnds, ScreenAccess, ScreenShown},
+    runtime::saver::Saver,
+    text::Text,
+};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 struct Setting {

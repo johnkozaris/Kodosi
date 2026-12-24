@@ -1,9 +1,7 @@
 use serde_json::Value;
 
 use super::{
-    ChatAnswer, ChatBody, ChatCommand, ChatControl, ChatFacts, ChatNote, ChatOption, ChatPerson,
-    ChatPicture, ChatQuestion, ChatSource, ChatTask, MOST_OPTIONS, MOST_OUTPUT, MOST_TARGET,
-    MOST_TASKS, MOST_TEXT, TaskState, ToolDetail,
+    MOST_OPTIONS, MOST_OUTPUT, MOST_TARGET, MOST_TASKS, MOST_TEXT,
     antigravity::Antigravity,
     claude::Claude,
     codex::Codex,
@@ -12,7 +10,15 @@ use super::{
     mention::Message,
     state::{Chat, Doing},
 };
-use crate::terminal::{MOST_MESSAGE_FILES, TerminalFace};
+use crate::{
+    chat::{
+        facts::{ChatCommand, ChatControl, ChatFacts},
+        items::{ChatBody, ChatNote, ChatPerson, ChatPicture, ChatSource},
+        questions::{ChatAnswer, ChatOption, ChatQuestion},
+        steps::{ChatTask, TaskState, ToolDetail},
+    },
+    terminal::{MOST_MESSAGE_FILES, TerminalFace},
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Route {

@@ -1,9 +1,23 @@
-use std::sync::MutexGuard;
+use std::{collections::BTreeSet, sync::MutexGuard, time::Duration};
 
-use super::*;
+use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
+use reqwest::Method;
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use super::{BackendClient, Kept, account::Account, host_label, path_segment};
+use crate::{
+    identity::{
+        self,
+        device_cert::{build_cert_for, build_self_cert},
+        pins::{Anchor, IdentityBundle, Pins, Root, VerifiedIdentity, root_of},
+        signed_device_list::{DeviceListEntry, build_bootstrap_list, build_replacement_list},
+    },
+    network::{Error, Result, crypto, http::Credentials, invalid, untrusted, wire},
+};
+
 #[cfg(feature = "host")]
 use crate::identity::pins::owner_key;
-use crate::identity::pins::{Anchor, Root, root_of};
 
 impl BackendClient {
     /// The identities that this device trusts.

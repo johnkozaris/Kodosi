@@ -9,8 +9,8 @@ use std::{
 
 use serde_json::{Value, json};
 
-use super::{Agent, Launch, Launcher, quiet};
-use crate::text::Text;
+use super::{Launch, Launcher, quiet};
+use crate::{agents::Agent, text::Text};
 
 pub(crate) const CONTEXT: &str = include_str!("../../../skills/kodosi/CONTEXT.md");
 pub(crate) const CONTEXT_VARIABLE: &str = "KODOSI_AGENT_CONTEXT";

@@ -1,6 +1,7 @@
 //! The messages that wait for the agent.
 
-use super::{ChatGiven, ChatPerson, ChatQueued, MOST_QUEUED, agent, mention::Message};
+use super::{MOST_QUEUED, agent, mention::Message};
+use crate::chat::items::{ChatGiven, ChatPerson, ChatQueued};
 
 pub(super) struct Waiting {
     pub(super) shown: ChatQueued,

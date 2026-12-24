@@ -1,6 +1,26 @@
 //! What an agent asks for: to find a window, use it, wait for it and let it go.
 
-use super::{operate::READ, targets::select, *};
+use std::{mem::DropGuard, time::Duration};
+
+use ::desktop::Operation;
+use tokio::time::timeout;
+use uuid::Uuid;
+
+use super::{
+    Caller, Session, lock,
+    operate::{READ, Writer},
+    route::Route,
+    run::{Grant, WindowRun},
+    targets::select,
+    viewer::Viewer,
+};
+use crate::{
+    desktop::{
+        DesktopCode as Code, DesktopComputer, DesktopPhase as Phase, DesktopReply as Reply,
+        DesktopTool as Tool,
+    },
+    protocol::check::Checked as _,
+};
 
 const RESUME: Duration = Duration::from_secs(45);
 

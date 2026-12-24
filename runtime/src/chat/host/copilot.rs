@@ -8,25 +8,22 @@ use std::collections::{HashMap, VecDeque};
 use serde_json::{Value, json};
 
 use super::{
-    AskAlways, AskBody, ChatAnswer, ChatBody, ChatContext, ChatCredits, ChatFacts, ChatGiven,
-    ChatMode, ChatNote, ChatNow, ChatPerson, ChatTool, MOST_OUTPUT, MOST_STEPS, MOST_TARGET,
-    MOST_TEXT, PlanChoice, ToolDetail, ToolKind, ToolState, TurnEnd,
     agent::{
-        Agent, Route, answer, failed_note, is_command, list, mcp, mcp_text, native_command, number,
-        offered, pictured, plan_command, reasoning, sources, tasks, text, words, writing,
+        Agent, Route, answer, failed_note, is_command, list, native_command, number, offered,
+        plan_command, reasoning, sources, tasks, text, words, writing,
     },
-    asks::{Ask, Reply},
-    cut::{ends_of, start_of},
-    diff,
-    form::Form,
     items::Items,
-    pictures,
-    places::Places,
     state::{Chat, Doing},
 };
+use crate::chat::{
+    facts::{ChatContext, ChatCredits, ChatFacts, ChatMode, ChatNow},
+    items::{ChatBody, ChatGiven, ChatNote, ChatPerson, TurnEnd},
+    steps::ChatTool,
+};
+
 use asks::helper_call;
+
 pub(crate) use steps::tool_succeeded;
-use tools::{DRAWS, change, described, is_picture, saved_pictures};
 
 pub(crate) const HISTORY: &str = include_str!("../../../links/copilot-history.mjs");
 pub(crate) const EXTENSION: &str = include_str!("../../../links/copilot.mjs");
@@ -101,7 +98,7 @@ impl Copilot {
         };
         let facts = ChatFacts {
             agent: Some(Self::NAME.to_owned()),
-            draft_key: super::draft_key(Self::NAME, self.session.as_deref()),
+            draft_key: crate::chat::facts::draft_key(Self::NAME, self.session.as_deref()),
             model: words(event, "model"),
             effort: words(event, "effort"),
             mode: self.mode(),

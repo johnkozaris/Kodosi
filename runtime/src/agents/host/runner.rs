@@ -3,7 +3,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::{Agent, AgentAccount, shell, shell::Facts};
+use super::shell::{self, Facts};
+use crate::agents::{Agent, AgentAccount};
 
 /// How Kodosi itself starts the program of an agent with one of its accounts.
 pub(crate) struct Runner {

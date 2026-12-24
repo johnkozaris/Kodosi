@@ -1,6 +1,23 @@
 //! What Claude and its helpers do, step by step.
 
-use super::*;
+use serde_json::Value;
+
+use super::{
+    Claude,
+    tools::{described, fail, finish, is_hidden, kind},
+};
+use crate::chat::{
+    facts::ChatNow,
+    host::{
+        MOST_TARGET,
+        agent::{list, number, parts, said_in, sources, text},
+        cut::start_of,
+        pictures,
+        places::Places,
+        state::Chat,
+    },
+    steps::{ChatTool, ToolDetail, ToolState},
+};
 
 impl Claude {
     pub(super) fn begin(&mut self, chat: &mut Chat, event: &Value, at: u64) {

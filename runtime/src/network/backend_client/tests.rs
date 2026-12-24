@@ -10,6 +10,12 @@ use crate::{
         fake_backend::{Script, admits, client, serve},
     },
 };
+use crate::{
+    identity::{self, qr_code},
+    network::BackendReply,
+    protocol::Reply,
+};
+use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 
 const REQUEST: &str = "11111111-1111-4111-8111-111111111111";
 

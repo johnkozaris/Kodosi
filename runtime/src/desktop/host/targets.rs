@@ -1,8 +1,20 @@
 //! The windows of this computer and how one is chosen.
 
-use std::hash::BuildHasher as _;
+use std::{collections::HashMap, hash::BuildHasher as _, mem::DropGuard};
 
-use super::*;
+use kodosi_os::process::Identity;
+use screen::{Listing, link::Window as Source};
+use uuid::Uuid;
+
+use super::{
+    Caller, Session, lock,
+    run::{self, Grant, WindowRun},
+    viewer::Viewer,
+};
+use crate::{
+    desktop::{DesktopCode as Code, DesktopComputer, DesktopWindow},
+    network::BackendClient,
+};
 
 pub(super) struct WindowEntry {
     pub(super) window: DesktopWindow,

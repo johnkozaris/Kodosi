@@ -1,6 +1,11 @@
 //! What the agent does right now, and its helpers.
 
-use super::*;
+use super::Chat;
+use crate::chat::{
+    facts::{ChatNow, ChatState},
+    items::{ChatBody, ChatItem},
+    steps::{ChatHelper, ToolDetail, ToolState},
+};
 
 /// What an agent does, as far as its chat shows it.
 #[derive(Default)]

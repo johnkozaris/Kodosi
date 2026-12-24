@@ -13,10 +13,10 @@ use uuid::Uuid;
 
 use super::{
     AGENTS, DosiAgent, DosiAttachment, DosiBody, DosiComputer, DosiFile, DosiFound, DosiItem,
-    DosiLive, DosiLiveItem, DosiQueued, DosiSnapshot, DosiState, DosiStatus, DosiTone, DosiVoice,
-    PerFile, attachments,
+    DosiLive, DosiLiveItem, DosiQueued, DosiSnapshot, DosiState, DosiStatus, DosiVoice, PerFile,
+    attachments,
     chat::{Account, Chat, Heard},
-    conversation::{self, Conversation},
+    conversation,
     status::Work,
 };
 use crate::{
@@ -50,6 +50,7 @@ use saved::{ProviderConversation, Saved};
 pub(crate) use saves::{WorkspaceEdit, WorkspaceResult, WorkspaceWrite};
 use told::Told;
 use turn::{Check, Turn, effective_effort};
+#[cfg(test)]
 pub(super) use writing::Writing;
 
 const IDLE_LIFE: Duration = Duration::from_mins(10);

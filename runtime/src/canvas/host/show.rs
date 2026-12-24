@@ -3,11 +3,13 @@
 use std::path::PathBuf;
 
 use super::{
-    BROWSER_PIPE, CanvasAnswer, SCREEN_PIPE, ScreenShown,
     files::{self, Files, Showing},
     task::Task,
 };
-use crate::text::Text;
+use crate::{
+    canvas::{BROWSER_PIPE, CanvasAnswer, SCREEN_PIPE, ScreenShown},
+    text::Text,
+};
 
 const MOST_LISTED_OTHERS: usize = 6;
 
@@ -144,7 +146,7 @@ fn shown(showing: &Showing, session: &str) -> Vec<String> {
     if !showing.dropped.is_empty() {
         lines.push(format!(
             "The canvas keeps {} items, so it no longer shows {}.",
-            super::MOST_ITEMS,
+            crate::canvas::MOST_ITEMS,
             showing.dropped.join(", ")
         ));
     }

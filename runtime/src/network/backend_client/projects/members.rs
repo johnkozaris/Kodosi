@@ -1,6 +1,26 @@
 //! Who is in a project, and which devices of theirs get its key.
 
-use super::*;
+use std::collections::BTreeSet;
+
+use serde_json::Value;
+use uuid::Uuid;
+
+use super::{Lookups, ProjectMember, RecipientKey, Standing, hidden::Hidden, project_key_proof};
+use crate::{
+    identity::{
+        self,
+        keys::PROJECT_PUBLIC_BYTES,
+        pins::{IdentityBundle, Pins, VerifiedIdentity},
+    },
+    network::{
+        Error, Result,
+        backend_client::{BackendClient, named},
+        crypto,
+        http::Credentials,
+        invalid,
+    },
+    projects::crypto::VerifiedState,
+};
 
 impl BackendClient {
     /// Ends each project and invitation between this person and another one.

@@ -3,20 +3,40 @@
 use std::{
     collections::VecDeque,
     path::{Path, PathBuf},
-    sync::atomic::AtomicU64,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::Duration,
 };
 
+use bytes::Bytes;
+use kodosi_runtime::text;
 use kodosi_runtime::{
+    CommandEnvelope, Config, Error,
     local_host::{self, FromHost, TerminalFrame},
     protocol::ClientKind,
+    terminal,
     text::Text,
 };
-use tokio::sync::{
-    mpsc::{self, error::TrySendError},
-    oneshot,
+use tokio::{
+    sync::{
+        mpsc::{self, error::TrySendError},
+        oneshot,
+    },
+    time::Instant,
 };
+use uuid::Uuid;
 
-use super::{pending::Pending, *};
+use super::{
+    KODOSI_FFI_BUSY, KODOSI_FFI_OK, KODOSI_FFI_PAYLOAD_TOO_LARGE, KODOSI_FFI_RUNTIME_STOPPED,
+    KODOSI_FFI_SESSION_NOT_FOUND, KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED, STOP_BUDGET,
+    callbacks::{State, lock},
+    instance::{Done, Instance, code},
+    pending::Pending,
+    subscriptions::SubscriptionState,
+    video,
+};
 
 const COMMAND_QUEUE: usize = 128;
 const TERMINAL_QUEUE: usize = 64;

@@ -1,4 +1,10 @@
 use super::*;
+use crate::chat::{
+    facts::ChatState,
+    items::{ChatBody, ChatNote},
+    questions::ChatAnswer,
+    steps::{ToolDetail, ToolKind, ToolState},
+};
 
 fn update(session: &str, update: Value) -> Value {
     json!({"k":"note","m":"session/update","p":{"sessionId":session,"update":update}})

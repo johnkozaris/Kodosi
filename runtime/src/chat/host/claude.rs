@@ -11,27 +11,21 @@ use serde_json::{Value, json};
 use tokio::time::{Duration, Instant};
 
 use super::{
-    AskAlways, AskBody, ChatAnswer, ChatBody, ChatContext, ChatControl, ChatFacts, ChatGiven,
-    ChatMode, ChatNote, ChatNow, ChatPicture, ChatQuestion, ChatSetting, ChatSettingKind, ChatTool,
-    MOST_CALLS, MOST_CHOICES, MOST_DIALOGUE, MOST_OUTPUT, MOST_QUESTIONS, MOST_QUEUED, MOST_TARGET,
-    MOST_TEXT, PlanChoice, ToolDetail, ToolKind, ToolState, TurnEnd,
-    agent::{
-        Agent, answer, answers_all, failed_note, list, mcp, mcp_text, number, offered, parts,
-        person, pictured, question, reasoning, said_in, sources, text, words,
-    },
-    asks::{Ask, Fields, Filled, Reply},
-    cut::{ends_of, joined, start_of},
-    diff,
+    MOST_CALLS, MOST_OUTPUT, MOST_QUEUED, MOST_TARGET,
+    agent::{Agent, list, number, text, words},
+    cut::{ends_of, start_of},
     items::Items,
     mention::with_pictures,
-    pictures,
-    places::Places,
     state::{Chat, Doing},
 };
-use crate::text::without_escapes;
+use crate::chat::{
+    facts::{ChatContext, ChatFacts, ChatNow},
+    items::{ChatBody, ChatGiven, ChatNote, TurnEnd},
+    steps::ToolState,
+};
+
 use asks::{Ways, mode};
 use settings::{setting, setting_value};
-use tools::{described, fail, finish, is_hidden, kind};
 
 pub(crate) const MODULE: &str = include_str!("../../../links/claude.js");
 pub(super) const VERSION: u64 = 1;
@@ -173,7 +167,7 @@ impl Claude {
         self.switched(chat, event);
         chat.change_facts(|facts| {
             facts.agent = Some(Self::NAME.to_owned());
-            facts.draft_key = super::draft_key(Self::NAME, Some(conversation));
+            facts.draft_key = crate::chat::facts::draft_key(Self::NAME, Some(conversation));
             facts.folder = words(event, "cwd").or_else(|| facts.folder.take());
         });
         if let Some(usage) = event.get("usage") {

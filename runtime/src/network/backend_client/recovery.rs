@@ -1,10 +1,18 @@
-use serde::Deserialize;
+use std::sync::Arc;
 
-use super::*;
-use crate::identity::{
-    keys::ProjectKeyPair,
-    pins::decode,
-    recovery::{self, RecoveryKey},
+use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
+use reqwest::Method;
+use serde::Deserialize;
+use serde_json::json;
+
+use super::{BackendClient, device_identity, host_label, projects};
+use crate::{
+    identity::{
+        keys::{DeviceKeys, ProjectKeyPair},
+        pins::{Pins, VerifiedIdentity, decode},
+        recovery::{self, RecoveryKey},
+    },
+    network::{Error, NetworkEvent, Result, crypto, http::Credentials},
 };
 
 const SAVED_PROJECT_KEY_BYTES: usize = 4096;

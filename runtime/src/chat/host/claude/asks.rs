@@ -1,6 +1,19 @@
 //! What Claude asks a person, and what it hears.
 
-use super::*;
+use serde_json::{Value, json};
+
+use super::{Claude, REFUSED_WITH_WORDS, tools::described};
+use crate::chat::{
+    facts::{ChatMode, ChatNow},
+    host::{
+        agent::{answers_all, list, text},
+        asks::{Ask, Fields, Filled, Reply},
+        places::Places,
+        state::Chat,
+    },
+    questions::{AskAlways, AskBody, ChatAnswer, PlanChoice},
+    steps::{ToolDetail, ToolKind, ToolState},
+};
 
 #[derive(Default, Clone)]
 pub(super) struct Ways {

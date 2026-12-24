@@ -1,13 +1,40 @@
 //! A new device that another one approves, with a code that is typed or scanned.
 
-use std::time::Instant;
-
-use super::*;
-use crate::identity::link_code::{
-    LinkIdentity, LinkKey, LinkSecret, NONCE_LEN, PROOF_LEN, ScannedLink, new_code, scanned_link,
-    typed_code,
+use std::{
+    collections::BTreeSet,
+    sync::Arc,
+    time::{Duration, Instant},
 };
-use crate::{network::AccountNews, protocol::DeviceLinkOutcome};
+
+use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
+use reqwest::Method;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use super::tell_apart;
+use crate::{
+    EventBody,
+    identity::{
+        ML_DSA_65_PUBLIC_KEY_LEN,
+        link_code::{
+            LinkIdentity, LinkKey, LinkSecret, NONCE_LEN, PROOF_LEN, ScannedLink, new_code,
+            scanned_link, typed_code,
+        },
+        pins::decode,
+        qr_code,
+    },
+    network::{
+        AccountNews, Error, Result,
+        backend_client::{
+            BackendClient, account::Account, device_identity, host_label, path_segment,
+        },
+        http::Credentials,
+        invalid, untrusted, wire,
+    },
+    protocol::DeviceLinkOutcome,
+    text::Text,
+};
 
 const LINK_REQUESTS: usize = 5;
 pub(crate) const LINK_LIFE: Duration = Duration::from_mins(10);
