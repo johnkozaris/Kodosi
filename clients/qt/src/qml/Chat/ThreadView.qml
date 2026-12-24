@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import Kodosi 1.0
 import QtQuick
 import Kodosi.Models 1.0 as Models
@@ -30,8 +32,12 @@ Item {
     function toEnd(): void {
         rows.toEnd();
     }
+    /// Lets go of the message that the menu is open for.
+    function discardMenu(): void {
+        (menu.item as ChatMessageMenu)?.discard();
+    }
     function open(where: var): void {
-        menu.discard();
+        discardMenu();
         if (findBar.visible)
             findBar.close();
         rows.open(where);
@@ -56,7 +62,7 @@ Item {
     }
 
     Accessible.role: Accessible.List
-    onShownChanged: if (!shown) menu.discard()
+    onShownChanged: if (!shown) discardMenu()
 
     ChatFindBar {
         id: findBar
@@ -82,13 +88,14 @@ Item {
             Qt.callLater(root.showFound);
         }
     }
-    ChatMessageMenu {
+    Later {
         id: menu
-
-        draftable: root.draftable
-        draft: root.draft
-        onWriteDraft: words => root.draftWritten(words)
-        onFindRequested: root.find()
+        sourceComponent: ChatMessageMenu {
+            draftable: root.draftable
+            draft: root.draft
+            onWriteDraft: words => root.draftWritten(words)
+            onFindRequested: root.find()
+        }
     }
     ChatList {
         id: rows
@@ -98,7 +105,7 @@ Item {
         thread: root.thread
         paused: !root.shown || findBar.visible
         foundRow: findBar.matchRow
-        onMenuRequested: (row, words, x, y) => menu.showFor(row, words, x, y)
+        onMenuRequested: (row, words, x, y) => (menu.made() as ChatMessageMenu).showFor(row, words, x, y)
     }
     LatestKey {
         shown: !rows.following && !rows.atYEnd

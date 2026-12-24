@@ -1102,10 +1102,64 @@
     </message>
 </context>
 <context>
+    <name>ChatModelChoice</name>
+    <message>
+        <source>Costs more with this model.</source>
+        <translation>Κοστίζει περισσότερο με αυτό το μοντέλο.</translation>
+    </message>
+    <message>
+        <source>Fast mode</source>
+        <translation>Γρήγορη λειτουργία</translation>
+    </message>
+    <message>
+        <source>Only at start</source>
+        <translation>Μόνο στην εκκίνηση</translation>
+    </message>
+    <message>
+        <source>Default</source>
+        <translation>Προεπιλογή</translation>
+    </message>
+    <message>
+        <source>%1, after this turn</source>
+        <translation>%1, μετά από αυτή τη σειρά</translation>
+    </message>
+    <message>
+        <source>%1 changes when it finishes its turn.</source>
+        <translation>Το %1 το αλλάζει όταν τελειώσει τη σειρά του.</translation>
+    </message>
+    <message>
+        <source>%1 also keeps the model, effort and fast mode the next time it starts.</source>
+        <translation>Το %1 κρατά το μοντέλο, την ένταση σκέψης και τη γρήγορη λειτουργία και την επόμενη φορά που θα ξεκινήσει.</translation>
+    </message>
+</context>
+<context>
     <name>ChatModelKey</name>
     <message>
         <source>Model</source>
         <translation>Μοντέλο</translation>
+    </message>
+</context>
+<context>
+    <name>ChatModelMenu</name>
+    <message>
+        <source>Model</source>
+        <translation>Μοντέλο</translation>
+    </message>
+    <message>
+        <source>Effort</source>
+        <translation>Ένταση σκέψης</translation>
+    </message>
+    <message>
+        <source>Context window</source>
+        <translation>Παράθυρο συμφραζομένων</translation>
+    </message>
+    <message>
+        <source>Permissions</source>
+        <translation>Άδειες</translation>
+    </message>
+    <message>
+        <source>Verbosity</source>
+        <translation>Λεπτομέρεια</translation>
     </message>
 </context>
 <context>
@@ -2003,10 +2057,6 @@
 <context>
     <name>DosiNewChat</name>
     <message>
-        <source>New chat</source>
-        <translation>Νέα συνομιλία</translation>
-    </message>
-    <message>
         <source>Start a new chat?</source>
         <translation>Έναρξη νέας συνομιλίας;</translation>
     </message>
@@ -2155,6 +2205,10 @@
     <message>
         <source>Chat</source>
         <translation>Συνομιλία</translation>
+    </message>
+    <message>
+        <source>New chat</source>
+        <translation>Νέα συνομιλία</translation>
     </message>
     <message>
         <source>Full access</source>
@@ -2368,6 +2422,13 @@
     <message>
         <source>%1 bytes</source>
         <translation>%1 byte</translation>
+    </message>
+</context>
+<context>
+    <name>FolderNames</name>
+    <message>
+        <source>Home</source>
+        <translation>Προσωπικός φάκελος</translation>
     </message>
 </context>
 <context>
@@ -2653,6 +2714,13 @@
     <message>
         <source>Full control</source>
         <translation>Πλήρης έλεγχος</translation>
+    </message>
+</context>
+<context>
+    <name>KSearchField</name>
+    <message>
+        <source>Clear</source>
+        <translation>Εκκαθάριση</translation>
     </message>
 </context>
 <context>
@@ -3017,6 +3085,17 @@
     <message>
         <source>Kodosi</source>
         <translation>Kodosi</translation>
+    </message>
+</context>
+<context>
+    <name>MarkUnreadItem</name>
+    <message>
+        <source>Mark as read</source>
+        <translation>Σήμανση ως αναγνωσμένο</translation>
+    </message>
+    <message>
+        <source>Mark as unread</source>
+        <translation>Σήμανση ως μη αναγνωσμένο</translation>
     </message>
 </context>
 <context>
@@ -4025,22 +4104,6 @@
 <context>
     <name>SessionActionsMenu</name>
     <message>
-        <source>Model</source>
-        <translation>Μοντέλο</translation>
-    </message>
-    <message>
-        <source>Effort</source>
-        <translation>Ένταση σκέψης</translation>
-    </message>
-    <message>
-        <source>Permissions</source>
-        <translation>Άδειες</translation>
-    </message>
-    <message>
-        <source>Verbosity</source>
-        <translation>Λεπτομέρεια</translation>
-    </message>
-    <message>
         <source>Minimize</source>
         <translation>Ελαχιστοποίηση</translation>
     </message>
@@ -4071,38 +4134,6 @@
     <message>
         <source>Remove from project</source>
         <translation>Αφαίρεση από το έργο</translation>
-    </message>
-    <message>
-        <source>Costs more with this model.</source>
-        <translation>Κοστίζει περισσότερο με αυτό το μοντέλο.</translation>
-    </message>
-    <message>
-        <source>Only at start</source>
-        <translation>Μόνο στην εκκίνηση</translation>
-    </message>
-    <message>
-        <source>Fast mode</source>
-        <translation>Γρήγορη λειτουργία</translation>
-    </message>
-    <message>
-        <source>Default</source>
-        <translation>Προεπιλογή</translation>
-    </message>
-    <message>
-        <source>%1, after this turn</source>
-        <translation>%1, μετά από αυτή τη σειρά</translation>
-    </message>
-    <message>
-        <source>%1 changes when it finishes its turn.</source>
-        <translation>Το %1 το αλλάζει όταν τελειώσει τη σειρά του.</translation>
-    </message>
-    <message>
-        <source>%1 also keeps the model, effort and fast mode the next time it starts.</source>
-        <translation>Το %1 κρατά το μοντέλο, την ένταση σκέψης και τη γρήγορη λειτουργία και την επόμενη φορά που θα ξεκινήσει.</translation>
-    </message>
-    <message>
-        <source>Context window</source>
-        <translation>Παράθυρο συμφραζομένων</translation>
     </message>
 </context>
 <context>
@@ -4311,10 +4342,6 @@
     <message>
         <source>Session name</source>
         <translation>Όνομα συνεδρίας</translation>
-    </message>
-    <message>
-        <source>%1 on %2</source>
-        <translation>%1 στο %2</translation>
     </message>
     <message>
         <source>Lines added: %1. Lines removed: %2.</source>
@@ -4540,6 +4567,10 @@
         <translation>Μονή προβολή</translation>
     </message>
     <message>
+        <source>New chat</source>
+        <translation>Νέα συνομιλία</translation>
+    </message>
+    <message>
         <source>Go to…</source>
         <translation>Μετάβαση σε…</translation>
     </message>
@@ -4672,49 +4703,12 @@
         <source>Close sessions</source>
         <translation>Κλείσιμο συνεδριών</translation>
     </message>
-    <message>
-        <source>Mark as read</source>
-        <translation>Σήμανση ως αναγνωσμένο</translation>
-    </message>
-    <message>
-        <source>Mark as unread</source>
-        <translation>Σήμανση ως μη αναγνωσμένο</translation>
-    </message>
+</context>
+<context>
+    <name>SidebarMachineMenu</name>
     <message>
         <source>Machine settings</source>
         <translation>Ρυθμίσεις υπολογιστή</translation>
-    </message>
-    <message>
-        <source>Open</source>
-        <translation>Άνοιγμα</translation>
-    </message>
-    <message>
-        <source>Unpin</source>
-        <translation>Ξεκαρφίτσωμα</translation>
-    </message>
-    <message>
-        <source>Pin</source>
-        <translation>Καρφίτσωμα</translation>
-    </message>
-    <message>
-        <source>Rename</source>
-        <translation>Μετονομασία</translation>
-    </message>
-    <message>
-        <source>Share…</source>
-        <translation>Κοινή χρήση…</translation>
-    </message>
-    <message>
-        <source>Details</source>
-        <translation>Λεπτομέρειες</translation>
-    </message>
-    <message>
-        <source>Minimize</source>
-        <translation>Ελαχιστοποίηση</translation>
-    </message>
-    <message>
-        <source>Close…</source>
-        <translation>Κλείσιμο…</translation>
     </message>
 </context>
 <context>
@@ -4810,6 +4804,41 @@
     <message>
         <source>Close session</source>
         <translation>Κλείσιμο συνεδρίας</translation>
+    </message>
+</context>
+<context>
+    <name>SidebarSessionMenu</name>
+    <message>
+        <source>Open</source>
+        <translation>Άνοιγμα</translation>
+    </message>
+    <message>
+        <source>Unpin</source>
+        <translation>Ξεκαρφίτσωμα</translation>
+    </message>
+    <message>
+        <source>Pin</source>
+        <translation>Καρφίτσωμα</translation>
+    </message>
+    <message>
+        <source>Rename</source>
+        <translation>Μετονομασία</translation>
+    </message>
+    <message>
+        <source>Share…</source>
+        <translation>Κοινή χρήση…</translation>
+    </message>
+    <message>
+        <source>Details</source>
+        <translation>Λεπτομέρειες</translation>
+    </message>
+    <message>
+        <source>Minimize</source>
+        <translation>Ελαχιστοποίηση</translation>
+    </message>
+    <message>
+        <source>Close…</source>
+        <translation>Κλείσιμο…</translation>
     </message>
 </context>
 <context>
@@ -5065,6 +5094,25 @@
     </message>
 </context>
 <context>
+    <name>TextMenu</name>
+    <message>
+        <source>Cut</source>
+        <translation>Αποκοπή</translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation>Αντιγραφή</translation>
+    </message>
+    <message>
+        <source>Paste</source>
+        <translation>Επικόλληση</translation>
+    </message>
+    <message>
+        <source>Select all</source>
+        <translation>Επιλογή όλων</translation>
+    </message>
+</context>
+<context>
     <name>TileNote</name>
     <message>
         <source>%1 started by hand doesn&apos;t see Kodosi. Start it from Kodosi next time.</source>
@@ -5112,6 +5160,13 @@
     <message>
         <source>Wake</source>
         <translation>Αφύπνιση</translation>
+    </message>
+</context>
+<context>
+    <name>TilePlace</name>
+    <message>
+        <source>%1 on %2</source>
+        <translation>%1 στο %2</translation>
     </message>
 </context>
 <context>

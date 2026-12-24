@@ -1,26 +1,32 @@
 import Kodosi 1.0
 import QtQuick
-import QtQuick.Controls.Basic
 
-SearchField {
+/// A field whose words narrow a list down.
+KTextField {
     id: root
 
-    implicitHeight: KodosiTheme.scaled(36)
-    font.family: KodosiTheme.fontFamily
-    font.pixelSize: KodosiTheme.fontBody
-    selectTextByMouse: true
-    palette.text: KodosiTheme.ink
-    palette.placeholderText: KodosiTheme.inkFaint
-    palette.highlight: KodosiTheme.accent
-    palette.highlightedText: KodosiTheme.accentInk
-    palette.button: "transparent"
-    palette.dark: KodosiTheme.inkFaint
+    leftPadding: compact ? 29 : 35
+    rightPadding: clearKey.visible ? clearKey.width + 8 : compact ? 10 : 12
     Accessible.name: placeholderText
-    onClearButtonPressed: contentItem.forceActiveFocus()
 
-    background: Well {
-        radius: height / 2
-        border.width: root.activeFocus ? 1.5 : 1
-        border.color: root.activeFocus ? KodosiTheme.alpha(KodosiTheme.accent, 0.75) : edge
+    KIcon {
+        x: root.compact ? 10 : 13
+        anchors.verticalCenter: parent.verticalCenter
+        size: KodosiTheme.scaled(root.compact ? 12 : 14)
+        name: "search"
+        color: KodosiTheme.inkFaint
+    }
+    KIconButton {
+        id: clearKey
+
+        anchors.right: parent.right
+        anchors.rightMargin: 4
+        anchors.verticalCenter: parent.verticalCenter
+        visible: root.length > 0
+        size: 20
+        focusPolicy: Qt.NoFocus
+        glyph: "close"
+        Accessible.name: qsTr("Clear")
+        onClicked: root.clear()
     }
 }

@@ -1,13 +1,12 @@
 import Kodosi 1.0
 import QtQuick
 import QtQuick.Layouts
-import Kodosi.Models 1.0 as Models
 
+/// What the stage shows without a session: the launcher.
 Item {
     id: root
 
-    /// The sessions are not here yet, and this computer is about to hear of them.
-    readonly property bool pending: !Models.Sessions.listed && Models.Sessions.count === 0 && Models.Account.online
+    required property bool pending
 
     function focusLauncher(): bool {
         if (!launcher.visible)

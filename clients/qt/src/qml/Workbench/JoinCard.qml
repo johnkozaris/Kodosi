@@ -22,29 +22,35 @@ Item {
             appearance.start()
     }
 
-    width: row.implicitWidth + 24
-    height: 44
+    implicitWidth: card.implicitWidth
+    implicitHeight: 44
     opacity: 0
-    visible: opacity > 0
 
-    Raised {
+    Loader {
+        id: card
+
         anchors.fill: parent
-        radius: KodosiTheme.radiusLg
-        look: root.look
-        fill: root.look.lifted
-        elevation: 2
-    }
-    RowLayout {
-        id: row
-        anchors.verticalCenter: parent.verticalCenter
-        x: 9
-        spacing: 9
+        active: root.opacity > 0
+        sourceComponent: Raised {
+            implicitWidth: row.implicitWidth + 24
+            radius: KodosiTheme.radiusLg
+            look: root.look
+            fill: root.look.lifted
+            elevation: 2
 
-        PersonAvatar { name: Identity.personName(root.user); key: root.user; size: 26 }
-        ColumnLayout {
-            spacing: 1
-            PlainLabel { text: qsTr("%1 joined").arg(Identity.personName(root.user)); color: root.look.ink; font.weight: Font.DemiBold }
-            Caption { text: qsTr("Full control"); color: root.look.inkMuted }
+            RowLayout {
+                id: row
+                anchors.verticalCenter: parent.verticalCenter
+                x: 9
+                spacing: 9
+
+                PersonAvatar { name: Identity.personName(root.user); key: root.user; size: 26 }
+                ColumnLayout {
+                    spacing: 1
+                    PlainLabel { text: qsTr("%1 joined").arg(Identity.personName(root.user)); color: root.look.ink; font.weight: Font.DemiBold }
+                    Caption { text: qsTr("Full control"); color: root.look.inkMuted }
+                }
+            }
         }
     }
     SequentialAnimation {

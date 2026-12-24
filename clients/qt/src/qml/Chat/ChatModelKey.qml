@@ -14,7 +14,7 @@ ChatFactKey {
     /// There is room for the words of the mode.
     required property bool named
     readonly property string agent: facts.agent || session.program || ""
-    readonly property var launcher: actions.launcher
+    readonly property var launcher: works.launcher
     readonly property var models: launcher?.agents.find(entry => entry.agent === agent)?.models ?? null
     readonly property string model: facts.model || ""
     readonly property string modelName: Models.Chats.modelName(model, models || ({}))
@@ -25,11 +25,15 @@ ChatFactKey {
     readonly property real wordsWidth: modeWords.length > 0 ? modeLabel.implicitWidth + mode.spacing : 0
 
     visible: model.length > 0 || modeWords.length > 0
-    opens: model.length > 0 && actions.changesAgent
+    opens: model.length > 0 && works.changes
     Accessible.name: model.length > 0 ? qsTr("Model") : modeWords
     Accessible.description: [modelName, effortWords, modeWords].filter(part => part.length > 0).join(", ")
     tip: open ? "" : barsHover.hovered ? effortWords : modeHover.hovered && !named ? modeWords : opens ? qsTr("Model") : ""
 
+    ChatModelChoice {
+        id: works
+        session: root.session
+    }
     Models.AgentsLook {
         launcher: root.launcher
         models: root.agent
@@ -100,13 +104,8 @@ ChatFactKey {
             Behavior on rotation { NumberAnimation { duration: KodosiTheme.motionSnappy; easing.type: Easing.OutCubic } }
         }
     ]
-    menu: SessionActionsMenu {
-        id: actions
-
-        parent: root
-        y: -height - 6
-        agentOnly: true
-        session: root.session
+    menu: ChatModelMenu {
+        choice: works
         sessionId: root.sessionId
     }
 }

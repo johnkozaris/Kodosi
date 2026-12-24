@@ -11,8 +11,6 @@ RowLayout {
     id: root
 
     required property bool narrow
-    /// Kodosi just got what the person reported.
-    required property bool reported
     readonly property var presentation: Models.Projects.presentation
     readonly property var project: Models.Projects.selectedProject
     readonly property var content: Models.Projects.content
@@ -24,9 +22,6 @@ RowLayout {
     readonly property bool conversation: presentation.conversation !== false
     readonly property bool owner: project.ownerUserId === Models.Account.userId
     property bool renaming: false
-
-    signal blockAsked(string handle, string name)
-    signal reportAsked(string handle, string name)
 
     spacing: 10
 
@@ -48,17 +43,20 @@ RowLayout {
                 onDoubleTapped: root.renaming = true
             }
         }
-        RenameField {
+        Loader {
             Layout.fillWidth: true
             Layout.preferredHeight: 24
-            visible: root.renaming
-            topPadding: 2
-            bottomPadding: 2
-            font.weight: Font.DemiBold
-            name: root.project.name || ""
-            Accessible.name: qsTr("Project name")
-            onNamed: name => Models.Projects.rename(name)
-            onEnded: root.renaming = false
+            active: root.renaming
+            visible: active
+            sourceComponent: RenameField {
+                topPadding: 2
+                bottomPadding: 2
+                font.weight: Font.DemiBold
+                name: root.project.name || ""
+                Accessible.name: qsTr("Project name")
+                onNamed: name => Models.Projects.rename(name)
+                onEnded: root.renaming = false
+            }
         }
         RowLayout {
             spacing: 5
@@ -97,37 +95,32 @@ RowLayout {
         ReportReceived {
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            shown: root.reported
         }
     }
     KIconButton {
-        id: failureKey
-
         glyph: "warning"
         glyphColor: KodosiTheme.caution
         visible: !!root.presentation.failure
         Accessible.name: qsTr("Project action failed")
-        onClicked: failure.open()
+        onClicked: failure.toggle()
 
-        KPopover {
+        KeyPopup {
             id: failure
-
-            x: failureKey.width - width
-            y: failureKey.height + 8
-            transformOrigin: Popup.TopRight
-            width: 320
-            padding: 16
-            contentItem: ColumnLayout {
-                spacing: 12
-                KReadOnlyText { Layout.fillWidth: true; text: root.presentation.failure || "" }
-                KButton { text: qsTr("Try again"); compact: true; onClicked: { Models.Projects.act({ type: "read" }); failure.close(); } }
+            trailing: true
+            gap: 8
+            sourceComponent: KPopover {
+                width: 320
+                padding: 16
+                contentItem: ColumnLayout {
+                    spacing: 12
+                    KReadOnlyText { Layout.fillWidth: true; text: root.presentation.failure || "" }
+                    KButton { text: qsTr("Try again"); compact: true; onClicked: { Models.Projects.act({ type: "read" }); failure.close(); } }
+                }
             }
         }
     }
     ProjectPeople {
         owner: root.owner
-        onBlockAsked: (handle, name) => root.blockAsked(handle, name)
-        onReportAsked: (handle, name) => root.reportAsked(handle, name)
     }
     KIconButton {
         visible: root.conversation
@@ -194,34 +187,34 @@ RowLayout {
         onClicked: Models.Projects.setPresentation("conversation", true)
     }
     KIconButton {
-        id: optionsButton
         glyph: "more"
         size: 30
-        open: options.visible
+        open: options.opened
         Accessible.name: qsTr("Project options")
-        onClicked: options.visible ? options.close() : options.open()
+        onClicked: options.toggle()
 
-        KMenu {
+        KeyPopup {
             id: options
-            x: optionsButton.width - width
-            y: optionsButton.height + 4
-            minimumWidth: 224
-            closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
-            transformOrigin: Popup.TopRight
-            KMenuItem { text: qsTr("Rename"); iconName: "edit"; enabled: root.owner; onTriggered: root.renaming = true }
-            KMenuItem { text: qsTr("Copy agent instructions"); iconName: "agent"; onTriggered: Models.Projects.copyAgentInstructions() }
-            KMenuItem { text: qsTr("Refresh"); iconName: "refresh"; onTriggered: Models.Projects.act({ type: "read" }) }
-            KMenuSeparator {}
-            KMenuItem { text: root.owner ? qsTr("Delete project…") : qsTr("Leave project…"); iconName: root.owner ? "trash" : "leave"; destructive: true; onTriggered: remove.open() }
-        }
-    }
+            trailing: true
+            sourceComponent: KMenu {
+                minimumWidth: 224
 
-    Question {
-        id: remove
-        destructive: true
-        title: root.owner ? qsTr("Delete %1?").arg(root.project.name || "") : qsTr("Leave %1?").arg(root.project.name || "")
-        message: root.owner ? qsTr("Kodosi deletes the chat and tasks for everyone. The sessions keep running.") : qsTr("You lose its sessions, chat and tasks.")
-        action: root.owner ? qsTr("Delete") : qsTr("Leave")
-        onAccepted: root.owner ? Models.Projects.remove() : Models.Projects.leave()
+                KMenuItem { text: qsTr("Rename"); iconName: "edit"; enabled: root.owner; onTriggered: root.renaming = true }
+                KMenuItem { text: qsTr("Copy agent instructions"); iconName: "agent"; onTriggered: Models.Projects.copyAgentInstructions() }
+                KMenuItem { text: qsTr("Refresh"); iconName: "refresh"; onTriggered: Models.Projects.act({ type: "read" }) }
+                KMenuSeparator {}
+                KMenuItem { text: root.owner ? qsTr("Delete project…") : qsTr("Leave project…"); iconName: root.owner ? "trash" : "leave"; destructive: true; onTriggered: (remove.made() as Question).open() }
+            }
+        }
+        Later {
+            id: remove
+            sourceComponent: Question {
+                destructive: true
+                title: root.owner ? qsTr("Delete %1?").arg(root.project.name || "") : qsTr("Leave %1?").arg(root.project.name || "")
+                message: root.owner ? qsTr("Kodosi deletes the chat and tasks for everyone. The sessions keep running.") : qsTr("You lose its sessions, chat and tasks.")
+                action: root.owner ? qsTr("Delete") : qsTr("Leave")
+                onAccepted: root.owner ? Models.Projects.remove() : Models.Projects.leave()
+            }
+        }
     }
 }

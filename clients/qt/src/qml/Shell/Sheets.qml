@@ -44,6 +44,15 @@ Item {
         function onSignIn(): void {
             (signInSheet.made() as SignInSheet).open();
         }
+        function onSignOut(): void {
+            (signOutQuestion.made() as SignOutDialog).open();
+        }
+        function onBlock(handle: string, name: string): void {
+            (blockQuestion.made() as BlockPersonDialog).ask(handle, name);
+        }
+        function onReport(handle: string, name: string): void {
+            (reportSheet.made() as ReportPersonDialog).ask(handle, name);
+        }
         function onQuit(restarts: bool): void {
             (quitQuestion.made() as QuitDialog).request(restarts);
         }
@@ -86,11 +95,6 @@ Item {
             onStarted: root.stage?.takeKeys()
         }
     }
-    Timer {
-        interval: 1000
-        running: true
-        onTriggered: launcherSheet.active = true
-    }
     Later {
         id: historySheet
         sourceComponent: HistoryView {
@@ -114,6 +118,18 @@ Item {
     Later {
         id: signInSheet
         sourceComponent: SignInSheet {}
+    }
+    Later {
+        id: signOutQuestion
+        sourceComponent: SignOutDialog {}
+    }
+    Later {
+        id: blockQuestion
+        sourceComponent: BlockPersonDialog {}
+    }
+    Later {
+        id: reportSheet
+        sourceComponent: ReportPersonDialog {}
     }
     Later {
         id: quitQuestion

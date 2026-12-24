@@ -346,7 +346,6 @@ Item {
                             onAccepted: root.add()
                         }
                         KButton {
-                            id: filterButton
                             compact: true
                             variant: KButton.Ghost
                             visible: root.repositories.length > 0
@@ -354,22 +353,25 @@ Item {
                             text: (root.repositories.find(repository => repository.id === root.repositoryFilter) || { name: qsTr("All") }).name
                             Accessible.name: qsTr("Show tasks for one repository")
                             tip: Accessible.name
-                            onClicked: filterMenu.popup(filterButton, 0, filterButton.height + 4)
+                            onClicked: filterMenu.toggle()
 
-                            KMenu {
+                            KeyPopup {
                                 id: filterMenu
+                                sourceComponent: KMenu {
+                                    id: filters
 
-                                KMenuItem { text: qsTr("All repositories"); onTriggered: Models.Projects.setPresentation("taskFilter", "") }
-                                MenuItems {
-                                    menu: filterMenu
-                                    after: 1
-                                    model: root.repositories
+                                    KMenuItem { text: qsTr("All repositories"); onTriggered: Models.Projects.setPresentation("taskFilter", "") }
+                                    MenuItems {
+                                        menu: filters
+                                        after: 1
+                                        model: root.repositories
 
-                                    KMenuItem {
-                                        required property var modelData
-                                        text: modelData.name
-                                        iconName: "repository"
-                                        onTriggered: Models.Projects.setPresentation("taskFilter", modelData.id)
+                                        KMenuItem {
+                                            required property var modelData
+                                            text: modelData.name
+                                            iconName: "repository"
+                                            onTriggered: Models.Projects.setPresentation("taskFilter", modelData.id)
+                                        }
                                     }
                                 }
                             }
@@ -383,24 +385,25 @@ Item {
                             onClicked: root.add()
                         }
                         KIconButton {
-                            id: issuesButton
                             visible: quick.text.trim().length === 0
                             size: 28
                             glyph: "issue"
-                            open: issuePopover.visible
+                            open: issuePopover.opened
                             Accessible.name: qsTr("Add issues")
-                            tip: issuePopover.visible ? "" : Accessible.name
-                            onClicked: issuePopover.open()
+                            tip: open ? "" : Accessible.name
+                            onClicked: issuePopover.toggle()
 
-                            KPopover {
+                            KeyPopup {
                                 id: issuePopover
-                                y: issuesButton.height + 6
-                                x: issuesButton.width - width
-                                width: 420
-                                padding: 12
-                                contentItem: Loader {
-                                    active: issuePopover.visible
-                                    sourceComponent: IssuePicker {}
+                                trailing: true
+                                gap: 6
+                                sourceComponent: KPopover {
+                                    width: 420
+                                    padding: 12
+                                    contentItem: Loader {
+                                        active: issuePopover.opened
+                                        sourceComponent: IssuePicker {}
+                                    }
                                 }
                             }
                         }
@@ -472,26 +475,29 @@ Item {
                                     iconName: "issue"
                                     tone: issueChoice.chosenRepository ? Tag.Accent : Tag.Neutral
                                 }
-                                onClicked: issueMenu.popup(issueChoice, 0, issueChoice.height + 4)
+                                onClicked: issueMenu.toggle()
 
-                                KMenu {
+                                KeyPopup {
                                     id: issueMenu
-
-                                    KMenuItem {
-                                        text: qsTr("No issue")
-                                        enabled: issueChoice.chosenRepository !== null
-                                        onTriggered: Models.Projects.setPresentation("taskIssueRepository", "")
-                                    }
-                                    MenuItems {
-                                        menu: issueMenu
-                                        after: 1
-                                        model: root.repositories
+                                    sourceComponent: KMenu {
+                                        id: issues
 
                                         KMenuItem {
-                                            required property var modelData
-                                            text: modelData.name
-                                            iconName: "repository"
-                                            onTriggered: Models.Projects.setPresentation("taskIssueRepository", modelData.id)
+                                            text: qsTr("No issue")
+                                            enabled: issueChoice.chosenRepository !== null
+                                            onTriggered: Models.Projects.setPresentation("taskIssueRepository", "")
+                                        }
+                                        MenuItems {
+                                            menu: issues
+                                            after: 1
+                                            model: root.repositories
+
+                                            KMenuItem {
+                                                required property var modelData
+                                                text: modelData.name
+                                                iconName: "repository"
+                                                onTriggered: Models.Projects.setPresentation("taskIssueRepository", modelData.id)
+                                            }
                                         }
                                     }
                                 }

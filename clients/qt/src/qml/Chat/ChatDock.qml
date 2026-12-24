@@ -55,7 +55,7 @@ Item {
 
         editor: field
         targets: Mentions.peerTargets(root.chat.peers)
-        offers: (field.activeFocus || peerMenu.visible) && root.suggestions.length === 0
+        offers: (field.activeFocus || (peerMenu.item as ChatPeerMenu)?.visible === true) && root.suggestions.length === 0
     }
 
     function focusComposer(): void {
@@ -369,8 +369,9 @@ Item {
                     look: root.look
                     onPicked: target => root.mention(target)
                     onMenuRequested: (target, row, position) => {
-                        peerMenu.target = target
-                        peerMenu.popupFor(row, position)
+                        const menu = peerMenu.made() as ChatPeerMenu
+                        menu.target = target
+                        menu.popupFor(row, position)
                     }
                 }
             }
@@ -421,6 +422,7 @@ Item {
                     id: field
 
                     draft: root.chat.draft
+                    attachments: root.chat.asking ? null : root.chat.attachments
                     placeholderText: root.inTerminal ? "" : root.chat.asking ? qsTr("Or say what to do instead") : qsTr("Message %1").arg(root.agent)
                     look: root.look
                     topPadding: 7
@@ -429,10 +431,6 @@ Item {
                     enabled: root.chat.canWrite && !root.inTerminal
                     onActiveFocusChanged: root.giveTypedKeys()
                     onEdited: words => root.chat.draft = words
-                    Keys.onPressed: event => {
-                        if (!root.chat.asking && event.matches(StandardKey.Paste))
-                            event.accepted = root.chat.attachments.paste()
-                    }
                     onSubmitted: {
                         if (!root.complete())
                             root.send()
@@ -490,10 +488,11 @@ Item {
             }
         }
     }
-    ChatPeerMenu {
+    Later {
         id: peerMenu
-
-        onMentionChosen: target => root.mention(target)
-        onHandOffChosen: target => root.handOff(target)
+        sourceComponent: ChatPeerMenu {
+            onMentionChosen: target => root.mention(target)
+            onHandOffChosen: target => root.handOff(target)
+        }
     }
 }

@@ -5,6 +5,7 @@ import QtQuick
 import QtQuick.Layouts
 import Kodosi.Models 1.0 as Models
 
+/// Picks the folder that the launcher starts in: one of the last ones, or any of its computer.
 Item {
     id: root
 
@@ -12,7 +13,7 @@ Item {
     required property string computer
     required property string computerName
     required property string directory
-    readonly property string home: Models.DesktopSettings.homeDirectory
+    required property FolderNames names
     readonly property var places: launcher.places
     readonly property var listing: remote && !hasRecent && !launcher.listing.path ? places : launcher.listing
     readonly property bool remote: computer.length > 0
@@ -25,56 +26,28 @@ Item {
     signal chooseLocal()
     signal closed()
 
-    function normalizeSlash(path: string): string {
-        return path ? path.replace(/\\/g, "/").replace(/\/+$/, "") : ""
-    }
-    function pathKey(path: string): string {
-        const clean = normalizeSlash(path)
-        return Qt.platform.os === "windows" ? clean.toLowerCase() : clean
-    }
-    function tilde(path: string): string {
-        const cleanPath = normalizeSlash(path)
-        const cleanHome = normalizeSlash(home)
-        if (!cleanHome)
-            return path
-        const pathComparable = pathKey(cleanPath)
-        const homeComparable = pathKey(cleanHome)
-        return pathComparable === homeComparable ? "~"
-            : pathComparable.startsWith(homeComparable + "/") ? "~" + cleanPath.slice(cleanHome.length) : path
-    }
-    function shown(path: string): string {
-        if (computer.length === 0)
-            return tilde(path)
-        const base = places.home || ""
-        const separator = base.indexOf("\\") >= 0 ? "\\" : "/"
-        const prefix = base.endsWith(separator) ? base : base + separator
-        return !path || path === base ? "~" : base.length > 0 && path.startsWith(prefix) ? "~" + separator + path.slice(prefix.length) : path
-    }
     function child(name: string): string {
         const separator = (listing.home || "").indexOf("\\") >= 0 ? "\\" : "/"
         return listing.path.endsWith(separator) ? listing.path + name : listing.path + separator + name
     }
-    function folderName(path: string): string {
-        return path && path === places.home ? qsTr("Home") : shown(path) === "~" ? "~" : Models.Sessions.folderName(path)
-    }
     function recentRows(): var {
         if (remote)
-            return (places.recent || []).map(path => ({ id: path, icon: "folder", title: folderName(path),
-                subtitle: shown(path), current: path === directory }))
-        const current = pathKey(directory)
-        const seen = new Set([pathKey(home)])
+            return (places.recent || []).map(path => ({ id: path, icon: "folder", title: names.name(path),
+                subtitle: names.shown(path), current: path === directory }))
+        const current = names.key(directory)
+        const seen = new Set([names.key(names.home)])
         const rows = []
         const recent = places.recent || Identity.sessions(Models.Sessions.ids).filter(session => session.kind === "local")
             .map(session => session.workingDirectory || "")
         for (const path of [directory, Models.DesktopSettings.workingDirectory].concat(recent)) {
-            const key = pathKey(path)
+            const key = names.key(path)
             if (path && !seen.has(key)) {
                 seen.add(key)
-                rows.push({ id: path, icon: "folder", title: folderName(path), subtitle: tilde(path), current: key === current })
+                rows.push({ id: path, icon: "folder", title: names.name(path), subtitle: names.tilde(path), current: key === current })
             }
         }
-        if (home)
-            rows.push({ id: home, icon: "folder", title: qsTr("Home"), subtitle: home, current: pathKey(home) === current })
+        if (names.home)
+            rows.push({ id: names.home, icon: "folder", title: qsTr("Home"), subtitle: names.home, current: names.key(names.home) === current })
         return rows
     }
 
@@ -187,15 +160,15 @@ Item {
 
                 PlainLabel {
                     Layout.fillWidth: true
-                    text: root.folderName(root.listing.path || "")
+                    text: root.names.name(root.listing.path || "")
                     font.pixelSize: KodosiTheme.fontHeadline
                     font.weight: Font.DemiBold
                     elide: Text.ElideMiddle
                 }
                 Caption {
                     Layout.fillWidth: true
-                    text: root.shown(root.listing.path || "")
-                    visible: text !== root.folderName(root.listing.path || "")
+                    text: root.names.shown(root.listing.path || "")
+                    visible: text !== root.names.name(root.listing.path || "")
                     font.family: "monospace"
                     color: KodosiTheme.inkMuted
                     elide: Text.ElideMiddle
@@ -207,8 +180,8 @@ Item {
                 Layout.maximumWidth: 134
                 compact: true
                 iconName: "arrow-up"
-                text: root.listing.path === root.listing.home ? root.listing.parent || "" : root.folderName(root.listing.parent || "")
-                Accessible.name: qsTr("Parent folder") + ", " + root.shown(root.listing.parent || "")
+                text: root.listing.path === root.listing.home ? root.listing.parent || "" : root.names.name(root.listing.parent || "")
+                Accessible.name: qsTr("Parent folder") + ", " + root.names.shown(root.listing.parent || "")
                 tip: root.listing.parent || ""
                 onClicked: root.up()
             }
@@ -252,7 +225,7 @@ Item {
             Item { Layout.fillWidth: true }
             KButton {
                 Layout.maximumWidth: 234
-                text: root.browsing ? qsTr("Use %1").arg(root.folderName(root.listing.path)) : qsTr("Choose a folder…")
+                text: root.browsing ? qsTr("Use %1").arg(root.names.name(root.listing.path)) : qsTr("Choose a folder…")
                 iconName: root.browsing ? "check" : ""
                 variant: root.browsing ? KButton.Primary : KButton.Secondary
                 working: root.launcher.openingFolder

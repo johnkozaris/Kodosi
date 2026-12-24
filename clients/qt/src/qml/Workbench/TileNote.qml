@@ -21,7 +21,6 @@ Item {
     readonly property bool shown: outside || hasProgramNote
 
     implicitHeight: Math.max(34, row.implicitHeight + 12)
-    visible: shown
     opacity: shown ? 1 : 0
 
     Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionFade; easing.type: Easing.OutCubic } }

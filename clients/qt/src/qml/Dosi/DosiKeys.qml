@@ -5,12 +5,13 @@ import QtQuick
 import QtQuick.Controls.Basic
 import Kodosi.Models 1.0 as Models
 
+/// Answers what Dosi asks about a session, in the first line of its tile.
 Row {
     id: root
 
-    required property string sessionId
+    /// Nothing while the keys leave.
+    required property var question
     required property real room
-    readonly property var question: Models.Dosi.on ? Models.Dosi.terminalQuestions[sessionId] || null : null
     readonly property bool brief: !!question && question.multiple !== true && question.options.length <= 3
         && question.options.every(option => option.length <= 12)
     readonly property real optionsWidth: face.implicitWidth + spacing + options.implicitWidth
@@ -20,14 +21,8 @@ Row {
     readonly property string form: brief && room >= optionsWidth ? "options" : room >= answerWidth ? "answer" : "face"
 
     spacing: 4
-    visible: opacity > 0
-    opacity: question ? 1 : 0
-    scale: question ? 1 : 0.9
     Accessible.role: Accessible.Grouping
     Accessible.name: question ? question.question : ""
-
-    Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionSnappy } }
-    Behavior on scale { NumberAnimation { duration: KodosiTheme.motionSpring; easing.type: Easing.OutBack; easing.overshoot: KodosiTheme.overshoot } }
 
     DosiFace {
         id: face
@@ -94,16 +89,15 @@ Row {
             }
         }
         background: Item {
-            Bezel {
+            Fade {
                 anchors.fill: parent
-                radius: KodosiTheme.radiusXs
-                quiet: true
-                pressed: faceKey.pressed
-                fill: KodosiTheme.look.buttonFace(true)
-                opacity: faceKey.hovered ? 1 : 0
-                visible: opacity > 0
-
-                Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionHover } }
+                shown: faceKey.hovered
+                sourceComponent: Bezel {
+                    radius: KodosiTheme.radiusXs
+                    quiet: true
+                    pressed: faceKey.pressed
+                    fill: KodosiTheme.look.buttonFace(true)
+                }
             }
         }
     }

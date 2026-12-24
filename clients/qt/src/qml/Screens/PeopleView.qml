@@ -109,7 +109,6 @@ Item {
 
                     ReportReceived {
                         anchors.verticalCenter: parent.verticalCenter
-                        shown: reportPerson.received
                     }
                 }
             }
@@ -156,13 +155,13 @@ Item {
                             text: qsTr("Block…")
                             variant: KButton.Ghost
 
-                            onClicked: blockPerson.ask(incoming.modelData.handle, incoming.fullName)
+                            onClicked: Ask.block(incoming.modelData.handle, incoming.fullName)
                         }
                         KButton {
                             text: qsTr("Report…")
                             variant: KButton.Ghost
 
-                            onClicked: reportPerson.ask(incoming.modelData.handle, incoming.fullName)
+                            onClicked: Ask.report(incoming.modelData.handle, incoming.fullName)
                         }
                     }
                 }
@@ -253,40 +252,38 @@ Item {
                                     }
                                 }
                                 KIconButton {
-                                    id: more
                                     glyph: "more"
                                     Accessible.name: qsTr("Options for %1").arg(friend.fullName)
-                                    onClicked: menu.popup(more, 0, more.height + 4)
+                                    open: menu.opened
+                                    onClicked: menu.toggle()
 
-                                    KMenu {
+                                    KeyPopup {
                                         id: menu
-                                        KMenuItem {
-                                            text: qsTr("Verify…")
-                                            iconName: "verified"
-                                            enabled: friend.changed || !friend.modelData.verified
-                                            onTriggered: friend.verifying = true
-                                        }
-                                        KMenuItem {
-                                            text: qsTr("Remove…")
-                                            iconName: "person-remove"
-                                            destructive: true
-                                            onTriggered: {
-                                                removeFriend.username = friend.modelData.handle;
-                                                removeFriend.fullName = friend.fullName;
-                                                removeFriend.open();
+                                        sourceComponent: KMenu {
+                                            KMenuItem {
+                                                text: qsTr("Verify…")
+                                                iconName: "verified"
+                                                enabled: friend.changed || !friend.modelData.verified
+                                                onTriggered: friend.verifying = true
                                             }
-                                        }
-                                        KMenuItem {
-                                            text: qsTr("Block…")
-                                            iconName: "block"
-                                            destructive: true
-                                            onTriggered: blockPerson.ask(friend.modelData.handle, friend.fullName)
-                                        }
-                                        KMenuItem {
-                                            text: qsTr("Report…")
-                                            iconName: "flag"
-                                            destructive: true
-                                            onTriggered: reportPerson.ask(friend.modelData.handle, friend.fullName)
+                                            KMenuItem {
+                                                text: qsTr("Remove…")
+                                                iconName: "person-remove"
+                                                destructive: true
+                                                onTriggered: removeFriend.ask(friend.modelData.handle, friend.fullName)
+                                            }
+                                            KMenuItem {
+                                                text: qsTr("Block…")
+                                                iconName: "block"
+                                                destructive: true
+                                                onTriggered: Ask.block(friend.modelData.handle, friend.fullName)
+                                            }
+                                            KMenuItem {
+                                                text: qsTr("Report…")
+                                                iconName: "flag"
+                                                destructive: true
+                                                onTriggered: Ask.report(friend.modelData.handle, friend.fullName)
+                                            }
                                         }
                                     }
                                 }
@@ -420,19 +417,25 @@ Item {
             Item { Layout.preferredHeight: 30 }
         }
     }
-    BlockPersonDialog { id: blockPerson }
-    ReportPersonDialog { id: reportPerson }
-    Question {
+    Later {
         id: removeFriend
-
+        
         property string username: ""
         property string fullName: ""
+        
+        function ask(handle: string, name: string): void {
+            username = handle;
+            fullName = name;
+            (made() as Question).open();
+        }
+        
+        sourceComponent: Question {
+            destructive: true
+            title: qsTr("Remove %1?").arg(removeFriend.fullName)
+            message: qsTr("You stop sharing sessions with each other, and each of you leaves the projects that the other owns. Kodosi does not undo the commands that they already ran.")
+            action: qsTr("Remove")
 
-        destructive: true
-        title: qsTr("Remove %1?").arg(fullName)
-        message: qsTr("You stop sharing sessions with each other, and each of you leaves the projects that the other owns. Kodosi does not undo the commands that they already ran.")
-        action: qsTr("Remove")
-
-        onAccepted: Models.People.remove(username)
+            onAccepted: Models.People.remove(removeFriend.username)
+        }
     }
 }

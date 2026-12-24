@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import Kodosi 1.0
 import QtQuick
 import QtQuick.Layouts
@@ -101,7 +103,7 @@ FocusScope {
                 if (root.shownFiles.includes(key))
                     root.reveal(key)
             }
-            onPictureOpened: name => viewer.show(name)
+            onPictureOpened: name => (viewer.made() as ChatPictureViewer).show(name)
             onFindEnded: dock.focusComposer()
             onDraftWritten: words => {
                 if (!root.shown || !root.chat.canWrite || root.chat.asking)
@@ -124,7 +126,7 @@ FocusScope {
             onSent: thread.toEnd()
             onTerminalRequested: root.terminalRequested()
             onLinkActivated: link => root.open(link)
-            onPictureOpened: name => viewer.show(name)
+            onPictureOpened: name => (viewer.made() as ChatPictureViewer).show(name)
         }
     }
     DropArea {
@@ -157,25 +159,30 @@ FocusScope {
 
         onEntered: drag => drag.accepted = root.peer(drag.getDataAsString("application/x-kodosi-session")) !== null
         onSessionDropped: (id, at) => {
-            dropMenu.target = root.peer(id)
-            if (dropMenu.target)
-                Qt.callLater(() => dropMenu.popup(chatDrop, at.x, at.y))
+            const target = root.peer(id)
+            if (!target)
+                return
+            const menu = dropMenu.made() as ChatPeerMenu
+            menu.target = target
+            Qt.callLater(() => menu.popup(chatDrop, at.x, at.y))
         }
     }
-    ChatPictureViewer {
+    Later {
         id: viewer
-
-        chat: root.chat
-        look: root.look
+        sourceComponent: ChatPictureViewer {
+            chat: root.chat
+            look: root.look
+        }
     }
-    ChatPeerMenu {
+    Later {
         id: dropMenu
-
-        titled: true
-        onMentionChosen: target => dock.mention(target)
-        onHandOffChosen: target => {
-            if (root.chat.handOff(target.id))
-                thread.toEnd()
+        sourceComponent: ChatPeerMenu {
+            titled: true
+            onMentionChosen: target => dock.mention(target)
+            onHandOffChosen: target => {
+                if (root.chat.handOff(target.id))
+                    thread.toEnd()
+            }
         }
     }
 }

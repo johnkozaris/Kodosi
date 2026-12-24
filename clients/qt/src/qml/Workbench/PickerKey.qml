@@ -9,8 +9,10 @@ KKey {
     property string title: ""
     property bool quiet: false
     property bool loading: false
-    property LauncherDropdown menu: null
-    readonly property bool open: menu?.visible ?? false
+    /// The dropdown that the key opens.
+    property Component menu: null
+    readonly property alias dropdown: choices
+    readonly property bool open: choices.opened
     property alias glyph: glyphSlot.data
     property alias accessory: accessorySlot.data
     property bool accessoryShown: false
@@ -23,7 +25,7 @@ KKey {
     focusInk: root.look.accent
     Accessible.role: Accessible.ButtonMenu
     Accessible.description: title
-    onClicked: menu.toggle()
+    onClicked: choices.toggle()
 
     Component.onCompleted: ready = true
     onTitleChanged: {
@@ -31,6 +33,11 @@ KKey {
             squash.restart()
     }
 
+    KeyPopup {
+        id: choices
+        gap: 6
+        sourceComponent: root.menu
+    }
     Squash {
         id: squash
         shape: glyphShape

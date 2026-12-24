@@ -1096,10 +1096,64 @@
     </message>
 </context>
 <context>
+    <name>ChatModelChoice</name>
+    <message>
+        <source>Costs more with this model.</source>
+        <translation>이 모델에서는 비용이 더 들어요.</translation>
+    </message>
+    <message>
+        <source>Fast mode</source>
+        <translation>빠른 모드</translation>
+    </message>
+    <message>
+        <source>Only at start</source>
+        <translation>시작할 때만</translation>
+    </message>
+    <message>
+        <source>Default</source>
+        <translation>기본값</translation>
+    </message>
+    <message>
+        <source>%1, after this turn</source>
+        <translation>%1 (이번 차례 후)</translation>
+    </message>
+    <message>
+        <source>%1 changes when it finishes its turn.</source>
+        <translation>%1은(는) 지금 차례가 끝나면 바꿔요.</translation>
+    </message>
+    <message>
+        <source>%1 also keeps the model, effort and fast mode the next time it starts.</source>
+        <translation>%1은(는) 다음에 시작할 때도 이 모델, 추론 수준, 빠른 모드를 그대로 써요.</translation>
+    </message>
+</context>
+<context>
     <name>ChatModelKey</name>
     <message>
         <source>Model</source>
         <translation>모델</translation>
+    </message>
+</context>
+<context>
+    <name>ChatModelMenu</name>
+    <message>
+        <source>Model</source>
+        <translation>모델</translation>
+    </message>
+    <message>
+        <source>Effort</source>
+        <translation>추론 수준</translation>
+    </message>
+    <message>
+        <source>Context window</source>
+        <translation>컨텍스트 창</translation>
+    </message>
+    <message>
+        <source>Permissions</source>
+        <translation>권한</translation>
+    </message>
+    <message>
+        <source>Verbosity</source>
+        <translation>상세도</translation>
     </message>
 </context>
 <context>
@@ -1989,10 +2043,6 @@
 <context>
     <name>DosiNewChat</name>
     <message>
-        <source>New chat</source>
-        <translation>새 채팅</translation>
-    </message>
-    <message>
         <source>Start a new chat?</source>
         <translation>새 채팅을 시작할까요?</translation>
     </message>
@@ -2141,6 +2191,10 @@
     <message>
         <source>Chat</source>
         <translation>채팅</translation>
+    </message>
+    <message>
+        <source>New chat</source>
+        <translation>새 채팅</translation>
     </message>
     <message>
         <source>Full access</source>
@@ -2354,6 +2408,13 @@
     <message>
         <source>%1 bytes</source>
         <translation>%1바이트</translation>
+    </message>
+</context>
+<context>
+    <name>FolderNames</name>
+    <message>
+        <source>Home</source>
+        <translation>홈</translation>
     </message>
 </context>
 <context>
@@ -2638,6 +2699,13 @@
     <message>
         <source>Full control</source>
         <translation>전체 권한</translation>
+    </message>
+</context>
+<context>
+    <name>KSearchField</name>
+    <message>
+        <source>Clear</source>
+        <translation>지우기</translation>
     </message>
 </context>
 <context>
@@ -3002,6 +3070,17 @@
     <message>
         <source>Kodosi</source>
         <translation>Kodosi</translation>
+    </message>
+</context>
+<context>
+    <name>MarkUnreadItem</name>
+    <message>
+        <source>Mark as read</source>
+        <translation>읽음으로 표시</translation>
+    </message>
+    <message>
+        <source>Mark as unread</source>
+        <translation>읽지 않음으로 표시</translation>
     </message>
 </context>
 <context>
@@ -4003,22 +4082,6 @@
 <context>
     <name>SessionActionsMenu</name>
     <message>
-        <source>Model</source>
-        <translation>모델</translation>
-    </message>
-    <message>
-        <source>Effort</source>
-        <translation>추론 수준</translation>
-    </message>
-    <message>
-        <source>Permissions</source>
-        <translation>권한</translation>
-    </message>
-    <message>
-        <source>Verbosity</source>
-        <translation>상세도</translation>
-    </message>
-    <message>
         <source>Minimize</source>
         <translation>최소화</translation>
     </message>
@@ -4049,38 +4112,6 @@
     <message>
         <source>Remove from project</source>
         <translation>프로젝트에서 제거</translation>
-    </message>
-    <message>
-        <source>Costs more with this model.</source>
-        <translation>이 모델에서는 비용이 더 들어요.</translation>
-    </message>
-    <message>
-        <source>Only at start</source>
-        <translation>시작할 때만</translation>
-    </message>
-    <message>
-        <source>Fast mode</source>
-        <translation>빠른 모드</translation>
-    </message>
-    <message>
-        <source>Default</source>
-        <translation>기본값</translation>
-    </message>
-    <message>
-        <source>%1, after this turn</source>
-        <translation>%1 (이번 차례 후)</translation>
-    </message>
-    <message>
-        <source>%1 changes when it finishes its turn.</source>
-        <translation>%1은(는) 지금 차례가 끝나면 바꿔요.</translation>
-    </message>
-    <message>
-        <source>%1 also keeps the model, effort and fast mode the next time it starts.</source>
-        <translation>%1은(는) 다음에 시작할 때도 이 모델, 추론 수준, 빠른 모드를 그대로 써요.</translation>
-    </message>
-    <message>
-        <source>Context window</source>
-        <translation>컨텍스트 창</translation>
     </message>
 </context>
 <context>
@@ -4288,10 +4319,6 @@
     <message>
         <source>Session name</source>
         <translation>세션 이름</translation>
-    </message>
-    <message>
-        <source>%1 on %2</source>
-        <translation>%2의 %1</translation>
     </message>
     <message>
         <source>Lines added: %1. Lines removed: %2.</source>
@@ -4517,6 +4544,10 @@
         <translation>단일 보기</translation>
     </message>
     <message>
+        <source>New chat</source>
+        <translation>새 채팅</translation>
+    </message>
+    <message>
         <source>Go to…</source>
         <translation>이동…</translation>
     </message>
@@ -4649,49 +4680,12 @@
         <source>Close sessions</source>
         <translation>세션 닫기</translation>
     </message>
-    <message>
-        <source>Mark as read</source>
-        <translation>읽음으로 표시</translation>
-    </message>
-    <message>
-        <source>Mark as unread</source>
-        <translation>읽지 않음으로 표시</translation>
-    </message>
+</context>
+<context>
+    <name>SidebarMachineMenu</name>
     <message>
         <source>Machine settings</source>
         <translation>컴퓨터 설정</translation>
-    </message>
-    <message>
-        <source>Open</source>
-        <translation>열기</translation>
-    </message>
-    <message>
-        <source>Unpin</source>
-        <translation>고정 해제</translation>
-    </message>
-    <message>
-        <source>Pin</source>
-        <translation>고정</translation>
-    </message>
-    <message>
-        <source>Rename</source>
-        <translation>이름 변경</translation>
-    </message>
-    <message>
-        <source>Share…</source>
-        <translation>공유…</translation>
-    </message>
-    <message>
-        <source>Details</source>
-        <translation>세부 정보</translation>
-    </message>
-    <message>
-        <source>Minimize</source>
-        <translation>최소화</translation>
-    </message>
-    <message>
-        <source>Close…</source>
-        <translation>닫기…</translation>
     </message>
 </context>
 <context>
@@ -4787,6 +4781,41 @@
     <message>
         <source>Close session</source>
         <translation>세션 닫기</translation>
+    </message>
+</context>
+<context>
+    <name>SidebarSessionMenu</name>
+    <message>
+        <source>Open</source>
+        <translation>열기</translation>
+    </message>
+    <message>
+        <source>Unpin</source>
+        <translation>고정 해제</translation>
+    </message>
+    <message>
+        <source>Pin</source>
+        <translation>고정</translation>
+    </message>
+    <message>
+        <source>Rename</source>
+        <translation>이름 변경</translation>
+    </message>
+    <message>
+        <source>Share…</source>
+        <translation>공유…</translation>
+    </message>
+    <message>
+        <source>Details</source>
+        <translation>세부 정보</translation>
+    </message>
+    <message>
+        <source>Minimize</source>
+        <translation>최소화</translation>
+    </message>
+    <message>
+        <source>Close…</source>
+        <translation>닫기…</translation>
     </message>
 </context>
 <context>
@@ -5042,6 +5071,25 @@
     </message>
 </context>
 <context>
+    <name>TextMenu</name>
+    <message>
+        <source>Cut</source>
+        <translation>잘라내기</translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation>복사</translation>
+    </message>
+    <message>
+        <source>Paste</source>
+        <translation>붙여넣기</translation>
+    </message>
+    <message>
+        <source>Select all</source>
+        <translation>모두 선택</translation>
+    </message>
+</context>
+<context>
     <name>TileNote</name>
     <message>
         <source>%1 started by hand doesn&apos;t see Kodosi. Start it from Kodosi next time.</source>
@@ -5089,6 +5137,13 @@
     <message>
         <source>Wake</source>
         <translation>깨우기</translation>
+    </message>
+</context>
+<context>
+    <name>TilePlace</name>
+    <message>
+        <source>%1 on %2</source>
+        <translation>%2의 %1</translation>
     </message>
 </context>
 <context>

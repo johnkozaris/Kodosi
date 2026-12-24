@@ -109,6 +109,12 @@ Item {
     function select(): void {
         Models.DesktopState.selectSession(sessionId);
     }
+    function retry(): void {
+        terminalError = "";
+        const activated = projectEmbedded ? Models.SessionActions.activateInProject(sessionId) : Models.SessionActions.activate(sessionId);
+        if (activated && !Models.TerminalSurfaces.retry(terminal, sessionId))
+            terminalError = qsTr("The session could not connect again.");
+    }
     function findInChat(): void {
         (chatView.item as SessionChatView)?.find();
     }
@@ -226,15 +232,16 @@ Item {
                 onFocused: root.select()
                 onContextMenuRequested: (x, y) => {
                     const point = terminal.mapToItem(root, x, y);
-                    context.popup(point.x, point.y);
+                    (context.made() as KMenu).popup(point.x, point.y);
                 }
                 onClipboardReadRequested: {
-                    if (clipboardRead.visible)
-                        terminal.answerClipboardRead(false)
+                    const question = clipboardRead.made() as ClipboardReadDialog;
+                    if (question.visible)
+                        terminal.answerClipboardRead(false);
                     else
-                        clipboardRead.open()
+                        question.open();
                 }
-                onTerminalReadyChanged: if (!terminal.terminalReady) clipboardRead.close()
+                onTerminalReadyChanged: if (!terminal.terminalReady) (clipboardRead.item as ClipboardReadDialog)?.close()
                 onLinkActivated: link => Models.Links.follow(link, Identity.otherComputer(root.session))
                 onOperationError: message => header.problem = message || qsTr("Session action failed")
                 onPicturePasted: path => Models.SessionActions.pastePicture(root.sessionId, path)
@@ -259,15 +266,17 @@ Item {
                     onTerminalRequested: root.pickFace("terminal")
                 }
             }
-            ShimmerText {
+            Loader {
                 anchors.centerIn: parent
-                visible: root.chatPending
-                active: visible
-                text: root.closing ? qsTr("Closing") : qsTr("Connecting")
-                color: root.look.inkMuted
-                font.pixelSize: KodosiTheme.fontFootnote
-                Accessible.ignored: !visible
-                Accessible.name: text
+                active: root.chatPending
+                sourceComponent: ShimmerText {
+                    active: true
+                    text: root.closing ? qsTr("Closing") : qsTr("Connecting")
+                    color: root.look.inkMuted
+                    font.pixelSize: KodosiTheme.fontFootnote
+                    Accessible.ignored: false
+                    Accessible.name: text
+                }
             }
             ReconnectingNotice {
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -276,14 +285,17 @@ Item {
                 look: root.look
                 shown: root.waitsForConnection && terminal.terminalReady
             }
-            SendingCard {
+            Loader {
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
                 anchors.margins: 10
-                width: Math.min(implicitWidth, parent.width - 20)
-                sessionId: root.sessionId
-                session: root.session
-                look: root.look
+                active: root.session.kind === "remote"
+                sourceComponent: SendingCard {
+                    width: Math.min(implicitWidth, root.width - 30)
+                    sessionId: root.sessionId
+                    session: root.session
+                    look: root.look
+                }
             }
             Connections {
                 target: Models.Sessions
@@ -299,61 +311,64 @@ Item {
                 onRunningChanged: root.connectingLong = false
                 onTriggered: root.connectingLong = true
             }
-            Rectangle {
+            Loader {
                 anchors.fill: parent
-                color: root.look.terminal
-                visible: !root.chatting && (!terminal.terminalReady || root.terminalError.length > 0)
+                active: !root.chatting && (!terminal.terminalReady || root.terminalError.length > 0)
+                sourceComponent: Rectangle {
+                    id: cover
 
-                ColumnLayout {
-                    anchors.centerIn: parent
-                    spacing: 14
-                    width: Math.min(320, parent.width - 32)
+                    color: root.look.terminal
 
-                    CursorBlock {
-                        Layout.alignment: Qt.AlignHCenter
-                        Layout.preferredWidth: 12
-                        Layout.preferredHeight: 22
-                        visible: root.connectingLong
-                        blinks: visible
-                        color: root.look.accent
-                    }
-                    ShimmerText {
-                        Layout.alignment: Qt.AlignHCenter
-                        visible: root.connectingLong
-                        text: qsTr("Connecting")
-                        active: visible
-                        color: root.look.ink
-                        font.pixelSize: KodosiTheme.fontHeadline
-                        font.weight: Font.DemiBold
-                        Accessible.ignored: false
-                        Accessible.name: qsTr("Connecting to the session")
-                    }
-                    TileNotice {
-                        Layout.fillWidth: true
-                        visible: root.absence.length > 0
-                        absence: root.absence
-                        session: root.session
-                        power: root.power
-                        error: root.terminalError
-                        look: root.look
-                        onRetryRequested: {
-                            root.terminalError = "";
-                            const activated = root.projectEmbedded ? Models.SessionActions.activateInProject(root.sessionId) : Models.SessionActions.activate(root.sessionId);
-                            if (activated && !Models.TerminalSurfaces.retry(terminal, root.sessionId))
-                                root.terminalError = qsTr("The session could not connect again.");
+                    ColumnLayout {
+                        anchors.centerIn: parent
+                        spacing: 14
+                        width: Math.min(320, cover.width - 32)
+
+                        CursorBlock {
+                            Layout.alignment: Qt.AlignHCenter
+                            Layout.preferredWidth: 12
+                            Layout.preferredHeight: 22
+                            visible: root.connectingLong
+                            blinks: visible
+                            color: root.look.accent
+                        }
+                        ShimmerText {
+                            Layout.alignment: Qt.AlignHCenter
+                            visible: root.connectingLong
+                            text: qsTr("Connecting")
+                            active: visible
+                            color: root.look.ink
+                            font.pixelSize: KodosiTheme.fontHeadline
+                            font.weight: Font.DemiBold
+                            Accessible.ignored: false
+                            Accessible.name: qsTr("Connecting to the session")
+                        }
+                        TileNotice {
+                            Layout.fillWidth: true
+                            visible: root.absence.length > 0
+                            absence: root.absence
+                            session: root.session
+                            power: root.power
+                            error: root.terminalError
+                            look: root.look
+                            onRetryRequested: root.retry()
                         }
                     }
                 }
             }
         }
-        TileNote {
+        Loader {
             Layout.fillWidth: true
             Layout.leftMargin: 5
             Layout.rightMargin: 5
             Layout.bottomMargin: 5
-            sessionId: root.sessionId
-            session: root.session
-            look: root.look
+            active: root.session.programOutside === true || !!root.session.programNote
+            visible: (item as TileNote)?.shown === true
+            sourceComponent: TileNote {
+                sessionId: root.sessionId
+                session: root.session
+                look: root.look
+            }
         }
     }
     Rectangle {
@@ -393,37 +408,43 @@ Item {
             Models.DesktopState.moveStaged(id, root.sessionId)
         }
     }
-    JoinCard {
+    Loader {
         anchors.top: parent.top
         anchors.right: parent.right
         anchors.topMargin: 46
         anchors.rightMargin: 12
-        joined: root.session.joined
-        look: root.look
+        active: !!root.session.joined
+        sourceComponent: JoinCard {
+            joined: root.session.joined
+            look: root.look
+        }
     }
 
-    KMenu {
+    Later {
         id: context
+        sourceComponent: KMenu {
+            KMenuItem {
+                enabled: terminal.hasSelection
+                iconName: "copy"
+                text: qsTr("Copy")
 
-        KMenuItem {
-            enabled: terminal.hasSelection
-            iconName: "copy"
-            text: qsTr("Copy")
+                onTriggered: terminal.copySelectionToClipboard()
+            }
+            KMenuItem {
+                enabled: terminal.terminalReady
+                iconName: "paste"
+                text: qsTr("Paste")
 
-            onTriggered: terminal.copySelectionToClipboard()
-        }
-        KMenuItem {
-            enabled: terminal.terminalReady
-            iconName: "paste"
-            text: qsTr("Paste")
-
-            onTriggered: terminal.pasteFromClipboard()
+                onTriggered: terminal.pasteFromClipboard()
+            }
         }
     }
-    ClipboardReadDialog {
+    Later {
         id: clipboardRead
-        sessionName: root.sessionName
+        sourceComponent: ClipboardReadDialog {
+            sessionName: root.sessionName
 
-        onAnswered: allowed => terminal.answerClipboardRead(allowed)
+            onAnswered: allowed => terminal.answerClipboardRead(allowed)
+        }
     }
 }

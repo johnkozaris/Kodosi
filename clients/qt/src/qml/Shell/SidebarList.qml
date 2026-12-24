@@ -153,8 +153,9 @@ Flickable {
 
                 onClicked: Models.Projects.show(entry.id)
                 T.ContextMenu.onRequested: position => {
-                    projectMenu.projectId = project.entry.id || ""
-                    projectMenu.popupFor(project, position)
+                    const menu = projectMenu.made() as SidebarProjectMenu
+                    menu.projectId = project.entry.id || ""
+                    menu.popupFor(project, position)
                 }
             }
         }
@@ -203,21 +204,25 @@ Flickable {
                             onClicked: Models.DesktopState.activeView = Models.DesktopState.Sessions
                         }
                     }
-                    SidebarComputer {
-                        id: computerHeader
-
+                    Loader {
                         width: parent.width
-                        visible: root.titled && folder.group.first === true
-                        computer: folder.computer
-                        first: folder.firstComputer
-                        folded: folder.computerFolded
-                        sessions: folder.computerFolded ? root.computerSessions(folder.computer.id) : []
-                        onClicked: root.collapsedComputers = root.toggled(root.collapsedComputers, folder.computer.id)
-                        T.ContextMenu.onRequested: position => {
-                            if (!computerHeader.machine)
-                                return
-                            machineMenu.computer = computerHeader.machine.deviceId
-                            machineMenu.popupFor(computerHeader, position)
+                        active: root.titled && folder.group.first === true
+                        visible: active
+                        sourceComponent: SidebarComputer {
+                            id: computerHeader
+
+                            computer: folder.computer
+                            first: folder.firstComputer
+                            folded: folder.computerFolded
+                            sessions: folder.computerFolded ? root.computerSessions(folder.computer.id) : []
+                            onClicked: root.collapsedComputers = root.toggled(root.collapsedComputers, folder.computer.id)
+                            T.ContextMenu.onRequested: position => {
+                                if (!computerHeader.machine)
+                                    return
+                                const menu = machineMenu.made() as SidebarMachineMenu
+                                menu.computer = computerHeader.machine.deviceId
+                                menu.popupFor(computerHeader, position)
+                            }
                         }
                     }
                     Item {
@@ -252,42 +257,53 @@ Flickable {
                             }
                             FoldTriangle { size: KodosiTheme.scaled(8); open: !folder.folded }
                             Item { Layout.fillWidth: true }
-                            FoldMarks {
-                                visible: folder.folded
+                            Loader {
                                 Layout.rightMargin: 2
-                                sessions: folder.group.sessions || []
+                                active: folder.folded
+                                visible: active
+                                sourceComponent: FoldMarks { sessions: folder.group.sessions || [] }
                             }
-                            KIconButton {
-                                id: branchButton
-                                size: 20
-                                glyph: "branch"
-                                visible: folder.computer.id === "local" && folder.place.repository === true
-                                    && (folderHover.hovered || (branchPopover.visible && branchPopover.directory === folder.place.directory))
-                                open: branchPopover.visible && branchPopover.directory === folder.place.directory
-                                Accessible.name: qsTr("New session on a new branch in %1").arg(folder.group.name)
-                                tip: branchPopover.visible ? "" : qsTr("New session on a new branch")
-                                onClicked: branchPopover.openAt(branchButton, folder.place.directory)
-                            }
-                            KIconButton {
-                                readonly property string agent: Models.Sessions.of(folder.place.like || "").fields.program || ""
+                            Loader {
+                                readonly property bool open: folder.named && branchPopover.directory === folder.place.directory
 
-                                Layout.rightMargin: 2
-                                size: 20
-                                glyph: "add"
-                                visible: folder.named && folder.computer.canStart === true && folderHover.hovered
-                                Accessible.name: agent.length > 0
-                                    ? qsTr("New %1 in %2").arg(Models.Agents.label(agent), folder.group.name)
-                                    : qsTr("New session in %1").arg(folder.group.name)
-                                onClicked: Models.SessionActions.createInFolder(folder.place.id)
+                                active: folder.computer.id === "local" && folder.place.repository === true && (folderHover.hovered || open)
+                                visible: active
+                                sourceComponent: KIconButton {
+                                    id: branchButton
+                                    size: 20
+                                    glyph: "branch"
+                                    open: folder.named && branchPopover.directory === folder.place.directory
+                                    Accessible.name: qsTr("New session on a new branch in %1").arg(folder.group.name)
+                                    tip: open ? "" : qsTr("New session on a new branch")
+                                    onClicked: (branchPopover.made() as BranchPopover).openAt(branchButton, folder.place.directory)
+                                }
                             }
-                            KIconButton {
+                            Loader {
                                 Layout.rightMargin: 2
-                                size: 20
-                                glyph: "close"
-                                destructive: true
-                                visible: folder.computer.away === true && folderHover.hovered
-                                Accessible.name: qsTr("Close sessions")
-                                onClicked: Ask.close(folder.group.sessions || [])
+                                active: folder.named && folder.computer.canStart === true && folderHover.hovered
+                                visible: active
+                                sourceComponent: KIconButton {
+                                    readonly property string agent: Models.Sessions.of(folder.place.like || "").fields.program || ""
+
+                                    size: 20
+                                    glyph: "add"
+                                    Accessible.name: agent.length > 0
+                                        ? qsTr("New %1 in %2").arg(Models.Agents.label(agent), folder.group.name)
+                                        : qsTr("New session in %1").arg(folder.group.name)
+                                    onClicked: Models.SessionActions.createInFolder(folder.place.id)
+                                }
+                            }
+                            Loader {
+                                Layout.rightMargin: 2
+                                active: folder.computer.away === true && folderHover.hovered
+                                visible: active
+                                sourceComponent: KIconButton {
+                                    size: 20
+                                    glyph: "close"
+                                    destructive: true
+                                    Accessible.name: qsTr("Close sessions")
+                                    onClicked: Ask.close(folder.group.sessions || [])
+                                }
                             }
                         }
                         HoverHandler { id: folderHover }
@@ -406,8 +422,9 @@ Flickable {
                                     }
                                     onRenameEnded: root.renamingId = ""
                                     T.ContextMenu.onRequested: position => {
-                                        terminalMenu.sessionId = row.sessionId
-                                        terminalMenu.popupFor(row, position)
+                                        const menu = sessionMenu.made() as SidebarSessionMenu
+                                        menu.sessionId = row.sessionId
+                                        menu.popupFor(row, position)
                                     }
                                 }
                             }
@@ -474,56 +491,26 @@ Flickable {
         }
     }
 
-    component UnreadMenuItem: KMenuItem {
-        id: unreadItem
-
-        property bool unread: false
-
-        text: unreadItem.unread ? qsTr("Mark as read") : qsTr("Mark as unread")
-        iconName: unreadItem.unread ? "answered" : "app-badge"
-    }
-
-    KMenu {
+    Later {
         id: machineMenu
-
-        property string computer: ""
-
-        KMenuItem { text: qsTr("Machine settings"); iconName: "machines"; onTriggered: Ask.machines(machineMenu.computer) }
+        sourceComponent: SidebarMachineMenu {}
     }
-    KMenu {
+    Later {
         id: projectMenu
-
-        property string projectId: ""
-
-        UnreadMenuItem {
-            unread: Models.Projects.unreadProjects.indexOf(projectMenu.projectId) >= 0
-            onTriggered: Models.Projects.markUnread(projectMenu.projectId, !unread)
+        sourceComponent: SidebarProjectMenu {}
+    }
+    Later {
+        id: sessionMenu
+        sourceComponent: SidebarSessionMenu {
+            onRenameChosen: sessionId => root.renamingId = sessionId
         }
     }
-    KMenu {
-        id: terminalMenu
-
-        property string sessionId: ""
-        readonly property var session: Models.Sessions.of(sessionId).fields
-
-        KMenuItem { text: qsTr("Open"); iconName: "terminal"; onTriggered: Models.SessionActions.activate(terminalMenu.sessionId) }
-        KMenuItem {
-            text: Models.DesktopState.pinnedSessionIds.indexOf(terminalMenu.sessionId) >= 0 ? qsTr("Unpin") : qsTr("Pin")
-            iconName: "pin"
-            onTriggered: Models.DesktopState.togglePin(terminalMenu.sessionId)
-        }
-        UnreadMenuItem {
-            unread: Models.Sessions.unseen.indexOf(terminalMenu.sessionId) >= 0
-            onTriggered: Models.SessionActions.markUnread(terminalMenu.sessionId, !unread)
-        }
-        KMenuItem { text: qsTr("Rename"); iconName: "edit"; enabled: terminalMenu.session.isOwner === true; onTriggered: root.renamingId = terminalMenu.sessionId }
-        KMenuItem { text: qsTr("Share…"); iconName: "share"; enabled: terminalMenu.session.isOwner === true; onTriggered: Ask.share(terminalMenu.sessionId) }
-        KMenuItem { text: qsTr("Details"); iconName: "info"; onTriggered: Ask.details(terminalMenu.sessionId) }
-        KMenuSeparator {}
-        KMenuItem { text: qsTr("Minimize"); iconName: "minimize"; enabled: Models.DesktopState.stagedSessionIds.indexOf(terminalMenu.sessionId) >= 0; onTriggered: Models.DesktopState.minimize(terminalMenu.sessionId) }
-        KMenuItem { text: qsTr("Close…"); iconName: "close"; destructive: true; enabled: terminalMenu.session.canClose === true; onTriggered: Ask.close([terminalMenu.sessionId]) }
-    }
-    BranchPopover {
+    Later {
         id: branchPopover
+
+        /// The folder that it opened for.
+        readonly property string directory: (item as BranchPopover)?.visible ? (item as BranchPopover).directory : ""
+
+        sourceComponent: BranchPopover {}
     }
 }

@@ -54,18 +54,20 @@ Item {
         target: Ask
     }
 
-    CanvasBody {
+    Loader {
         anchors.fill: parent
-        visible: root.joined
-        look: root.look
-        chatting: root.chatting
-        seam: root.zoomed ? 0 : root.width - root.panel
-        chatEnd: root.zoomed ? 0 : root.beside ? root.width - root.panel : root.width
-        depth: root.beside && !root.zoomed ? 14 : 0
-        radius: root.radius
-        tab: root.tab
+        active: root.joined
+        sourceComponent: CanvasBody {
+            look: root.look
+            chatting: root.chatting
+            seam: root.zoomed ? 0 : root.width - root.panel
+            chatEnd: root.zoomed ? 0 : root.beside ? root.width - root.panel : root.width
+            depth: root.beside && !root.zoomed ? 14 : 0
+            radius: root.radius
+            tab: root.tab
 
-        Behavior on depth { NumberAnimation { duration: KodosiTheme.motionSnappy; easing.type: Easing.OutCubic } }
+            Behavior on depth { NumberAnimation { duration: KodosiTheme.motionSnappy; easing.type: Easing.OutCubic } }
+        }
     }
     Repeater {
         model: root.open ? [root.canvasSessionId] : []
@@ -113,13 +115,15 @@ Item {
             }
         ]
 
-        CanvasBody {
+        Loader {
             anchors.fill: parent
-            visible: root.part > 0.001
-            look: root.look
-            chatting: root.chatting
-            seam: width
-            radius: root.radius
+            active: root.part > 0.001
+            sourceComponent: CanvasBody {
+                look: root.look
+                chatting: root.chatting
+                seam: width
+                radius: root.radius
+            }
         }
         Item {
             id: holder

@@ -128,7 +128,7 @@ KSheet {
                     text: qsTr("Leave…")
                     visible: root.session.isOwner === false && !root.session.projectId
 
-                    onClicked: leaveConfirmation.open()
+                    onClicked: (leaveConfirmation.made() as Question).open()
                 }
             }
         }
@@ -138,17 +138,18 @@ KSheet {
             wraps: true
         }
     }
-    Question {
+    Later {
         id: leaveConfirmation
+        sourceComponent: Question {
+            destructive: true
+            title: qsTr("Leave %1?").arg(root.session.name || "")
+            message: qsTr("The session keeps running. The owner can share it with you again.")
 
-        destructive: true
-        title: qsTr("Leave %1?").arg(root.session.name || "")
-        message: qsTr("The session keeps running. The owner can share it with you again.")
-
-        onAccepted: {
-            Models.SessionActions.leave(root.sessionId);
-            root.close();
+            onAccepted: {
+                Models.SessionActions.leave(root.sessionId);
+                root.close();
+            }
+            action: qsTr("Leave")
         }
-        action: qsTr("Leave")
     }
 }

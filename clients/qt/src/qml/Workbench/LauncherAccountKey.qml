@@ -45,9 +45,8 @@ PickerKey {
         Behavior on size { NumberAnimation { duration: KodosiTheme.motionSpring; easing.type: Easing.OutBack; easing.overshoot: KodosiTheme.overshoot } }
     }
     menu: LauncherDropdown {
-        id: dropdown
+        id: accounts
 
-        parent: root
         onAboutToShow: root.adding = false
         onOpened: list.reset()
 
@@ -69,10 +68,10 @@ PickerKey {
                         name.forceActiveFocus()
                     } else {
                         root.choice.pick("account", id)
-                        dropdown.close()
+                        accounts.close()
                     }
                 }
-                onClosed: dropdown.close()
+                onClosed: accounts.close()
             }
             ColumnLayout {
                 id: newAccount
@@ -106,7 +105,7 @@ PickerKey {
                         Layout.fillWidth: true
                         placeholderText: qsTr("work, personal…")
                         Accessible.name: qsTr("Account name")
-                        Keys.onEscapePressed: dropdown.close()
+                        Keys.onEscapePressed: accounts.close()
                         onAccepted: newAccount.submit()
                     }
                     KButton {
@@ -140,7 +139,7 @@ PickerKey {
         target: root.launcher
 
         function onAccountAdded() {
-            dropdown.close()
+            root.dropdown.close()
         }
     }
 }

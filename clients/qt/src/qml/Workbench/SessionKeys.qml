@@ -29,26 +29,26 @@ Row {
     Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionFade } }
 
     KIconButton {
-        id: actionsKey
-
         glyph: "more"
         size: 26
         terminalLook: root.look
-        open: actionsMenu.visible
+        open: actions.opened
         Accessible.name: qsTr("Actions")
-        onClicked: actionsMenu.popup(actionsKey, actionsKey.width - actionsMenu.width, actionsKey.height + 4)
+        onClicked: actions.toggle()
 
-        SessionActionsMenu {
-            id: actionsMenu
-
-            chatting: root.chatting
-            session: root.session
-            sessionId: root.sessionId
-            projectEmbedded: root.projectEmbedded
-            zoomed: root.zoomed
-            canvasWidens: root.canvasWidens
-            canvasWide: root.canvasWide
-            onWidenRequested: wide => root.widenRequested(wide)
+        KeyPopup {
+            id: actions
+            trailing: true
+            sourceComponent: SessionActionsMenu {
+                chatting: root.chatting
+                session: root.session
+                sessionId: root.sessionId
+                projectEmbedded: root.projectEmbedded
+                zoomed: root.zoomed
+                canvasWidens: root.canvasWidens
+                canvasWide: root.canvasWide
+                onWidenRequested: wide => root.widenRequested(wide)
+            }
         }
     }
     KIconButton {

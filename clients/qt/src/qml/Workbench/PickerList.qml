@@ -97,7 +97,7 @@ FocusScope {
         }
     }
 
-    KTextField {
+    KSearchField {
         id: field
         visible: root.filters
         x: 8
@@ -105,20 +105,10 @@ FocusScope {
         width: root.width - 16
         height: 28
         compact: true
-        leftPadding: 29
         placeholderText: qsTr("Type to find")
-        Accessible.name: placeholderText
         Keys.onDownPressed: root.move(1)
         Keys.onUpPressed: root.move(-1)
         onAccepted: root.pick()
-
-        KIcon {
-            x: 10
-            anchors.verticalCenter: parent.verticalCenter
-            size: KodosiTheme.scaled(12)
-            name: "search"
-            color: KodosiTheme.inkFaint
-        }
     }
     ListView {
         id: list

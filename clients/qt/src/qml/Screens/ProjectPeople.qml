@@ -13,9 +13,6 @@ KKey {
     required property bool owner
     readonly property var members: Models.Projects.members
 
-    signal blockAsked(string handle, string name)
-    signal reportAsked(string handle, string name)
-
     implicitWidth: avatars.implicitWidth + 8
     implicitHeight: 30
     radius: 15
@@ -30,99 +27,102 @@ KKey {
         }
     }
     fill: KodosiTheme.alpha(KodosiTheme.ink, root.hovered ? 0.07 : 0)
-    onClicked: people.open()
+    onClicked: people.toggle()
 
-    KPopover {
+    KeyPopup {
         id: people
-        focus: true
-        x: root.width - width
-        y: root.height + 8
-        transformOrigin: Popup.TopRight
-        width: 300
-        padding: 14
-        contentItem: ColumnLayout {
-            spacing: 10
+        trailing: true
+        gap: 8
+        sourceComponent: KPopover {
+            focus: true
+            width: 300
+            padding: 14
+            contentItem: ColumnLayout {
+                spacing: 10
 
-            Caption { text: qsTr("In this project"); font.weight: Font.Medium }
-            Repeater {
-                model: root.members
-                delegate: RowLayout {
-                    id: member
-                    required property var modelData
-                    readonly property bool self: modelData.userId === Models.Account.userId
-                    readonly property string fullName: modelData.displayName || modelData.handle
-                    Layout.fillWidth: true
-                    spacing: 10
-
-                    PersonAvatar { name: member.fullName; key: member.modelData.userId; size: 28; isSelf: member.self }
-                    ColumnLayout {
+                Caption { text: qsTr("In this project"); font.weight: Font.Medium }
+                Repeater {
+                    model: root.members
+                    delegate: RowLayout {
+                        id: member
+                        required property var modelData
+                        readonly property bool self: modelData.userId === Models.Account.userId
+                        readonly property string fullName: modelData.displayName || modelData.handle
                         Layout.fillWidth: true
-                        spacing: 0
-                        PlainLabel { Layout.fillWidth: true; text: member.self ? qsTr("%1 (you)").arg(member.fullName) : member.fullName; font.weight: Font.Medium }
-                        Caption { text: "@" + member.modelData.handle }
-                    }
-                    Tag { visible: member.modelData.isOwner === true; text: qsTr("Owner") }
-                    KIconButton {
-                        id: memberMore
-                        glyph: "more"
-                        size: 24
-                        visible: !member.self
-                        Accessible.name: qsTr("Options for %1").arg(member.fullName)
-                        onClicked: memberMenu.popup(memberMore, 0, memberMore.height + 4)
+                        spacing: 10
 
-                        KMenu {
-                            id: memberMenu
-                            KMenuItem {
-                                visible: root.owner
-                                text: qsTr("Remove from project")
-                                iconName: "person-remove"
-                                destructive: true
-                                onTriggered: Models.Projects.removeMember(member.modelData.userId)
-                            }
-                            KMenuItem {
-                                text: qsTr("Block…")
-                                iconName: "block"
-                                destructive: true
-                                onTriggered: { people.close(); root.blockAsked(member.modelData.handle, member.fullName); }
-                            }
-                            KMenuItem {
-                                text: qsTr("Report…")
-                                iconName: "flag"
-                                destructive: true
-                                onTriggered: { people.close(); root.reportAsked(member.modelData.handle, member.fullName); }
+                        PersonAvatar { name: member.fullName; key: member.modelData.userId; size: 28; isSelf: member.self }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 0
+                            PlainLabel { Layout.fillWidth: true; text: member.self ? qsTr("%1 (you)").arg(member.fullName) : member.fullName; font.weight: Font.Medium }
+                            Caption { text: "@" + member.modelData.handle }
+                        }
+                        Tag { visible: member.modelData.isOwner === true; text: qsTr("Owner") }
+                        KIconButton {
+                            glyph: "more"
+                            size: 24
+                            visible: !member.self
+                            Accessible.name: qsTr("Options for %1").arg(member.fullName)
+                            open: memberMenu.opened
+                            onClicked: memberMenu.toggle()
+
+                            KeyPopup {
+                                id: memberMenu
+                                sourceComponent: KMenu {
+                                    KMenuItem {
+                                        visible: root.owner
+                                        text: qsTr("Remove from project")
+                                        iconName: "person-remove"
+                                        destructive: true
+                                        onTriggered: Models.Projects.removeMember(member.modelData.userId)
+                                    }
+                                    KMenuItem {
+                                        text: qsTr("Block…")
+                                        iconName: "block"
+                                        destructive: true
+                                        onTriggered: { people.close(); Ask.block(member.modelData.handle, member.fullName); }
+                                    }
+                                    KMenuItem {
+                                        text: qsTr("Report…")
+                                        iconName: "flag"
+                                        destructive: true
+                                        onTriggered: { people.close(); Ask.report(member.modelData.handle, member.fullName); }
+                                    }
+                                }
                             }
                         }
                     }
                 }
-            }
-            Caption { visible: root.owner; Layout.topMargin: 4; text: qsTr("Invite"); font.weight: Font.Medium }
-            Repeater {
-                model: root.owner ? Models.People.friends.filter(friend => !root.members.some(member => member.userId === friend.userId)) : []
-                delegate: RowLayout {
-                    id: candidate
-                    required property var modelData
-                    readonly property string fullName: modelData.displayName || modelData.handle
-                    Layout.fillWidth: true
-                    spacing: 10
+                Caption { visible: root.owner; Layout.topMargin: 4; text: qsTr("Invite"); font.weight: Font.Medium }
+                Repeater {
+                    model: root.owner ? Models.People.friends.filter(friend => !root.members.some(member => member.userId === friend.userId)) : []
+                    delegate: RowLayout {
+                        id: candidate
+                        required property var modelData
+                        readonly property string fullName: modelData.displayName || modelData.handle
+                        Layout.fillWidth: true
+                        spacing: 10
 
-                    PersonAvatar { name: candidate.fullName; key: candidate.modelData.userId; size: 28 }
-                    PlainLabel { Layout.fillWidth: true; text: candidate.fullName; font.weight: Font.Medium }
-                    KButton {
-                        compact: true
-                        variant: KButton.Tinted
-                        text: qsTr("Invite")
-                        enabled: !Models.Projects.busy
-                        onClicked: Models.Projects.invite(candidate.modelData.userId)
+                        PersonAvatar { name: candidate.fullName; key: candidate.modelData.userId; size: 28 }
+                        PlainLabel { Layout.fillWidth: true; text: candidate.fullName; font.weight: Font.Medium }
+                        KButton {
+                            compact: true
+                            variant: KButton.Tinted
+                            text: qsTr("Invite")
+                            enabled: !Models.Projects.busy
+                            onClicked: Models.Projects.invite(candidate.modelData.userId)
+                        }
                     }
                 }
-            }
-            KButton {
-                Layout.fillWidth: true
-                visible: root.owner
-                variant: KButton.Ghost
-                iconName: "person-add"
-                text: qsTr("Add friends")
-                onClicked: { people.close(); Models.DesktopState.activeView = Models.DesktopState.People; }
+                KButton {
+                    Layout.fillWidth: true
+                    visible: root.owner
+                    variant: KButton.Ghost
+                    iconName: "person-add"
+                    text: qsTr("Add friends")
+                    onClicked: { people.close(); Models.DesktopState.activeView = Models.DesktopState.People; }
+                }
             }
         }
     }

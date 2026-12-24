@@ -65,6 +65,10 @@ Item {
         root.asked();
     }
 
+    function openFileMenu(file: var, source: Item, position: point): void {
+        (fileMenu.made() as CanvasFileMenu).openFor(file, source, position);
+    }
+
     onOnScreenChanged: Models.Canvas.watch(sessionId, onScreen)
     Component.onCompleted: revealed = true
     Component.onDestruction: if (onScreen) Models.Canvas.watch(sessionId, false)
@@ -206,7 +210,7 @@ Item {
                     currentKey: root.currentKey
                     shelf: root.shelf
                     canControl: root.session.canControl === true
-                    onMenuRequested: (file, source, position) => fileMenu.openFor(file, source, position)
+                    onMenuRequested: (file, source, position) => root.openFileMenu(file, source, position)
                 }
                 Rectangle {
                     Layout.fillWidth: true
@@ -223,7 +227,7 @@ Item {
                         visible: root.shelf
                         sessionId: root.sessionId
                         files: root.files
-                        onMenuRequested: (file, source, position) => fileMenu.openFor(file, source, position)
+                        onMenuRequested: (file, source, position) => root.openFileMenu(file, source, position)
                     }
                     Repeater {
                         id: things
@@ -319,13 +323,14 @@ Item {
             }
         }
     }
-    CanvasFileMenu {
+    Later {
         id: fileMenu
-
-        sessionId: root.sessionId
-        local: root.session.kind === "local"
-        askTitle: root.askTitle
-        files: root.files.length
-        onAsked: key => root.ask(key)
+        sourceComponent: CanvasFileMenu {
+            sessionId: root.sessionId
+            local: root.session.kind === "local"
+            askTitle: root.askTitle
+            files: root.files.length
+            onAsked: key => root.ask(key)
+        }
     }
 }

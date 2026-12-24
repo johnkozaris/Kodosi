@@ -58,16 +58,18 @@ Item {
 
     Component.onCompleted: Fold.stage = root
 
-    SidebarRail {
+    Shown {
         anchors.fill: parent
-        visible: root.collapsed
-        projects: root.projects
-        sessions: root.groups.reduce((all, group) => all.concat(group.sessions || []), [])
-        selection: root.selection
-        accountReady: root.accountReady
-        signInText: root.signInText
-        approvalSign: root.approvalSign
-        onAccountRequested: root.showAccount()
+        shown: root.collapsed
+        sourceComponent: SidebarRail {
+            projects: root.projects
+            sessions: root.groups.reduce((all, group) => all.concat(group.sessions || []), [])
+            selection: root.selection
+            accountReady: root.accountReady
+            signInText: root.signInText
+            approvalSign: root.approvalSign
+            onAccountRequested: root.showAccount()
+        }
     }
 
     ColumnLayout {
@@ -153,12 +155,16 @@ Item {
             KIconButton {
                 visible: root.dosi && !Models.Dosi.empty
                 glyph: "compose"
-                open: newChat.visible
-                enabled: newChat.available
-                Accessible.name: newChat.actionText
-                onClicked: newChat.open()
+                open: newChat.opened
+                Accessible.name: qsTr("New chat")
+                onClicked: newChat.toggle()
 
-                DosiNewChat { id: newChat }
+                KeyPopup {
+                    id: newChat
+                    trailing: true
+                    gap: 8
+                    sourceComponent: DosiNewChat {}
+                }
             }
             KIconButton {
                 glyph: "search"
@@ -240,20 +246,23 @@ Item {
                 }
             }
         }
-        DosiPanel {
+        Shown {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            visible: root.dosi
+            shown: root.dosi
+            sourceComponent: DosiPanel {}
         }
-        SidebarList {
+        Shown {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            visible: !root.dosi
-            groups: root.groups
-            projects: root.projects
-            selection: root.selection
-            accountReady: root.accountReady
-            approvalSign: root.approvalSign
+            shown: !root.dosi && !root.collapsed
+            sourceComponent: SidebarList {
+                groups: root.groups
+                projects: root.projects
+                selection: root.selection
+                accountReady: root.accountReady
+                approvalSign: root.approvalSign
+            }
         }
         DosiRow {
             Layout.fillWidth: true

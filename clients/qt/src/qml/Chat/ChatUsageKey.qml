@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import Kodosi 1.0
 import QtQuick
-import QtQuick.Controls.Basic
 import Kodosi.Models 1.0 as Models
 
 /// How much of its memory, its limit and its money the conversation used.
@@ -136,12 +135,9 @@ ChatFactKey {
         }
     }
     menu: KPopover {
-        parent: root
-        y: -height - 6
         width: Math.max(240 + leftPadding + rightPadding, implicitWidth)
         padding: 14
         focus: true
-        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
         onAboutToShow: root.now = Date.now()
 
         contentItem: Column {

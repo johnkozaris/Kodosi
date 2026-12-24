@@ -122,8 +122,7 @@ Item {
                 onWidthChanged: keepInView()
                 Component.onCompleted: keepInView()
                 T.ContextMenu.onRequested: position => {
-                    tabMenu.tabId = modelData.id;
-                    tabMenu.popupFor(tab, position);
+                    tabMenu.openFor(modelData.id, tab, position);
                 }
 
                 RemoveKey {
@@ -157,15 +156,22 @@ Item {
         Accessible.name: qsTr("New tab")
         onClicked: root.added()
     }
-    KMenu {
+    Later {
         id: tabMenu
-
+        
         property string tabId: ""
-
-        KMenuItem {
-            text: qsTr("Close tab")
-            iconName: "close"
-            onTriggered: root.closed(tabMenu.tabId)
+        
+        function openFor(id: string, tab: Item, position: point): void {
+            tabId = id;
+            (made() as KMenu).popupFor(tab, position);
+        }
+        
+        sourceComponent: KMenu {
+            KMenuItem {
+                text: qsTr("Close tab")
+                iconName: "close"
+                onTriggered: root.closed(tabMenu.tabId)
+            }
         }
     }
 }

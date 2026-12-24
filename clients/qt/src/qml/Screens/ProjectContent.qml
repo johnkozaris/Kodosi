@@ -26,9 +26,6 @@ Item {
             Layout.leftMargin: 14
             Layout.rightMargin: 10
             narrow: root.narrow
-            reported: reportPerson.received
-            onBlockAsked: (handle, name) => blockPerson.ask(handle, name)
-            onReportAsked: (handle, name) => reportPerson.ask(handle, name)
         }
         Item {
             Layout.fillWidth: true
@@ -90,8 +87,6 @@ Item {
                 Raised { anchors.fill: parent; radius: KodosiTheme.radiusXl; fill: KodosiTheme.sheet; elevation: 2 }
                 ProjectConversation {
                     anchors.fill: parent
-                    onBlockAsked: (handle, name) => blockPerson.ask(handle, name)
-                    onReportAsked: (handle, name) => reportPerson.ask(handle, name)
                     onTerminalRequested: id => {
                         Models.Projects.setPresentation("section", 0);
                         Models.SessionActions.activateInProject(id);
@@ -121,6 +116,4 @@ Item {
             }
         }
     }
-    BlockPersonDialog { id: blockPerson }
-    ReportPersonDialog { id: reportPerson }
 }

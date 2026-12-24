@@ -347,11 +347,16 @@ ColumnLayout {
 
             KButton {
                 compact: true
-                text: newChat.actionText
-                enabled: newChat.available
-                onClicked: newChat.open()
+                text: qsTr("New chat")
+                enabled: !Models.Dosi.empty
+                onClicked: newChat.toggle()
 
-                DosiNewChat { id: newChat }
+                KeyPopup {
+                    id: newChat
+                    trailing: true
+                    gap: 8
+                    sourceComponent: DosiNewChat {}
+                }
             }
         }
         ListRow {

@@ -1102,10 +1102,64 @@
     </message>
 </context>
 <context>
+    <name>ChatModelChoice</name>
+    <message>
+        <source>Costs more with this model.</source>
+        <translation>Coûte plus cher avec ce modèle.</translation>
+    </message>
+    <message>
+        <source>Fast mode</source>
+        <translation>Mode rapide</translation>
+    </message>
+    <message>
+        <source>Only at start</source>
+        <translation>Seulement au démarrage</translation>
+    </message>
+    <message>
+        <source>Default</source>
+        <translation>Par défaut</translation>
+    </message>
+    <message>
+        <source>%1, after this turn</source>
+        <translation>%1, après ce tour</translation>
+    </message>
+    <message>
+        <source>%1 changes when it finishes its turn.</source>
+        <translation>%1 le change à la fin de son tour.</translation>
+    </message>
+    <message>
+        <source>%1 also keeps the model, effort and fast mode the next time it starts.</source>
+        <translation>%1 garde aussi le modèle, le raisonnement et le mode rapide à son prochain démarrage.</translation>
+    </message>
+</context>
+<context>
     <name>ChatModelKey</name>
     <message>
         <source>Model</source>
         <translation>Modèle</translation>
+    </message>
+</context>
+<context>
+    <name>ChatModelMenu</name>
+    <message>
+        <source>Model</source>
+        <translation>Modèle</translation>
+    </message>
+    <message>
+        <source>Effort</source>
+        <translation>Raisonnement</translation>
+    </message>
+    <message>
+        <source>Context window</source>
+        <translation>Fenêtre de contexte</translation>
+    </message>
+    <message>
+        <source>Permissions</source>
+        <translation>Autorisations</translation>
+    </message>
+    <message>
+        <source>Verbosity</source>
+        <translation>Verbosité</translation>
     </message>
 </context>
 <context>
@@ -2003,10 +2057,6 @@
 <context>
     <name>DosiNewChat</name>
     <message>
-        <source>New chat</source>
-        <translation>Nouveau chat</translation>
-    </message>
-    <message>
         <source>Start a new chat?</source>
         <translation>Démarrer un nouveau chat&#xa0;?</translation>
     </message>
@@ -2155,6 +2205,10 @@
     <message>
         <source>Chat</source>
         <translation>Chat</translation>
+    </message>
+    <message>
+        <source>New chat</source>
+        <translation>Nouveau chat</translation>
     </message>
     <message>
         <source>Full access</source>
@@ -2368,6 +2422,13 @@
     <message>
         <source>%1 bytes</source>
         <translation>%1 octets</translation>
+    </message>
+</context>
+<context>
+    <name>FolderNames</name>
+    <message>
+        <source>Home</source>
+        <translation>Dossier personnel</translation>
     </message>
 </context>
 <context>
@@ -2653,6 +2714,13 @@
     <message>
         <source>Full control</source>
         <translation>Contrôle total</translation>
+    </message>
+</context>
+<context>
+    <name>KSearchField</name>
+    <message>
+        <source>Clear</source>
+        <translation>Effacer</translation>
     </message>
 </context>
 <context>
@@ -3017,6 +3085,17 @@
     <message>
         <source>Kodosi</source>
         <translation>Kodosi</translation>
+    </message>
+</context>
+<context>
+    <name>MarkUnreadItem</name>
+    <message>
+        <source>Mark as read</source>
+        <translation>Marquer comme lu</translation>
+    </message>
+    <message>
+        <source>Mark as unread</source>
+        <translation>Marquer comme non lu</translation>
     </message>
 </context>
 <context>
@@ -4025,22 +4104,6 @@
 <context>
     <name>SessionActionsMenu</name>
     <message>
-        <source>Model</source>
-        <translation>Modèle</translation>
-    </message>
-    <message>
-        <source>Effort</source>
-        <translation>Raisonnement</translation>
-    </message>
-    <message>
-        <source>Permissions</source>
-        <translation>Autorisations</translation>
-    </message>
-    <message>
-        <source>Verbosity</source>
-        <translation>Verbosité</translation>
-    </message>
-    <message>
         <source>Minimize</source>
         <translation>Réduire</translation>
     </message>
@@ -4071,38 +4134,6 @@
     <message>
         <source>Remove from project</source>
         <translation>Retirer du projet</translation>
-    </message>
-    <message>
-        <source>Costs more with this model.</source>
-        <translation>Coûte plus cher avec ce modèle.</translation>
-    </message>
-    <message>
-        <source>Only at start</source>
-        <translation>Seulement au démarrage</translation>
-    </message>
-    <message>
-        <source>Fast mode</source>
-        <translation>Mode rapide</translation>
-    </message>
-    <message>
-        <source>Default</source>
-        <translation>Par défaut</translation>
-    </message>
-    <message>
-        <source>%1, after this turn</source>
-        <translation>%1, après ce tour</translation>
-    </message>
-    <message>
-        <source>%1 changes when it finishes its turn.</source>
-        <translation>%1 le change à la fin de son tour.</translation>
-    </message>
-    <message>
-        <source>%1 also keeps the model, effort and fast mode the next time it starts.</source>
-        <translation>%1 garde aussi le modèle, le raisonnement et le mode rapide à son prochain démarrage.</translation>
-    </message>
-    <message>
-        <source>Context window</source>
-        <translation>Fenêtre de contexte</translation>
     </message>
 </context>
 <context>
@@ -4311,10 +4342,6 @@
     <message>
         <source>Session name</source>
         <translation>Nom de la session</translation>
-    </message>
-    <message>
-        <source>%1 on %2</source>
-        <translation>%1 sur %2</translation>
     </message>
     <message>
         <source>Lines added: %1. Lines removed: %2.</source>
@@ -4540,6 +4567,10 @@
         <translation>Vue unique</translation>
     </message>
     <message>
+        <source>New chat</source>
+        <translation>Nouveau chat</translation>
+    </message>
+    <message>
         <source>Go to…</source>
         <translation>Aller à…</translation>
     </message>
@@ -4672,49 +4703,12 @@
         <source>Close sessions</source>
         <translation>Fermer les sessions</translation>
     </message>
-    <message>
-        <source>Mark as read</source>
-        <translation>Marquer comme lu</translation>
-    </message>
-    <message>
-        <source>Mark as unread</source>
-        <translation>Marquer comme non lu</translation>
-    </message>
+</context>
+<context>
+    <name>SidebarMachineMenu</name>
     <message>
         <source>Machine settings</source>
         <translation>Réglages de la machine</translation>
-    </message>
-    <message>
-        <source>Open</source>
-        <translation>Ouvrir</translation>
-    </message>
-    <message>
-        <source>Unpin</source>
-        <translation>Désépingler</translation>
-    </message>
-    <message>
-        <source>Pin</source>
-        <translation>Épingler</translation>
-    </message>
-    <message>
-        <source>Rename</source>
-        <translation>Renommer</translation>
-    </message>
-    <message>
-        <source>Share…</source>
-        <translation>Partager…</translation>
-    </message>
-    <message>
-        <source>Details</source>
-        <translation>Détails</translation>
-    </message>
-    <message>
-        <source>Minimize</source>
-        <translation>Réduire</translation>
-    </message>
-    <message>
-        <source>Close…</source>
-        <translation>Fermer…</translation>
     </message>
 </context>
 <context>
@@ -4810,6 +4804,41 @@
     <message>
         <source>Close session</source>
         <translation>Fermer la session</translation>
+    </message>
+</context>
+<context>
+    <name>SidebarSessionMenu</name>
+    <message>
+        <source>Open</source>
+        <translation>Ouvrir</translation>
+    </message>
+    <message>
+        <source>Unpin</source>
+        <translation>Désépingler</translation>
+    </message>
+    <message>
+        <source>Pin</source>
+        <translation>Épingler</translation>
+    </message>
+    <message>
+        <source>Rename</source>
+        <translation>Renommer</translation>
+    </message>
+    <message>
+        <source>Share…</source>
+        <translation>Partager…</translation>
+    </message>
+    <message>
+        <source>Details</source>
+        <translation>Détails</translation>
+    </message>
+    <message>
+        <source>Minimize</source>
+        <translation>Réduire</translation>
+    </message>
+    <message>
+        <source>Close…</source>
+        <translation>Fermer…</translation>
     </message>
 </context>
 <context>
@@ -5065,6 +5094,25 @@
     </message>
 </context>
 <context>
+    <name>TextMenu</name>
+    <message>
+        <source>Cut</source>
+        <translation>Couper</translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation>Copier</translation>
+    </message>
+    <message>
+        <source>Paste</source>
+        <translation>Coller</translation>
+    </message>
+    <message>
+        <source>Select all</source>
+        <translation>Tout sélectionner</translation>
+    </message>
+</context>
+<context>
     <name>TileNote</name>
     <message>
         <source>%1 started by hand doesn&apos;t see Kodosi. Start it from Kodosi next time.</source>
@@ -5112,6 +5160,13 @@
     <message>
         <source>Wake</source>
         <translation>Réveiller</translation>
+    </message>
+</context>
+<context>
+    <name>TilePlace</name>
+    <message>
+        <source>%1 on %2</source>
+        <translation>%1 sur %2</translation>
     </message>
 </context>
 <context>

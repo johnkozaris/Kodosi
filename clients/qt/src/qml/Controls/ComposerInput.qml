@@ -1,10 +1,13 @@
 import QtQuick
+import QtQuick.Controls.Basic
 
 /// The words of a message, which Return sends.
 KTextArea {
     id: root
 
     property bool multiline: true
+    /// What takes the files and pictures that someone pastes. Words go into the text.
+    property var attachments: null
 
     signal submitted()
 
@@ -21,6 +24,14 @@ KTextArea {
         }
     }
 
+    ContextMenu.menu: TextMenu {
+        field: root
+        attachments: root.attachments
+    }
+    Keys.onPressed: event => {
+        if (event.matches(StandardKey.Paste))
+            event.accepted = root.attachments?.paste() ?? false
+    }
     Keys.onReturnPressed: event => root.handleReturn(event)
     Keys.onEnterPressed: event => root.handleReturn(event)
 }

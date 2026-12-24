@@ -30,18 +30,14 @@ Item {
         interval: 2600
         onTriggered: root.shown = false
     }
-    Item {
+    Rectangle {
         id: rim
         anchors.fill: parent
         opacity: 0
-
-        Rectangle {
-            anchors.fill: parent
-            radius: root.radius
-            color: "transparent"
-            border.width: 1.5
-            border.color: root.look.glowAmber
-        }
+        radius: root.radius
+        color: "transparent"
+        border.width: 1.5
+        border.color: root.look.glowAmber
     }
     SequentialAnimation {
         id: flash
@@ -49,16 +45,14 @@ Item {
         PauseAnimation { duration: 300 }
         NumberAnimation { target: rim; property: "opacity"; from: 1; to: 0; duration: 900; easing.type: Easing.InOutCubic }
     }
-    Item {
+    Fade {
         anchors.top: parent.top
         anchors.right: parent.right
         anchors.topMargin: 46
         anchors.rightMargin: 12
-        width: card.implicitWidth + 19
-        height: 34
-        opacity: root.shown ? 1 : 0
+        shown: root.shown
+        duration: root.shown ? KodosiTheme.motionFade : KodosiTheme.motionSoft
         scale: root.shown ? 1 : 0.96
-        visible: opacity > 0
         transformOrigin: Item.TopRight
         transform: Translate {
             y: root.shown ? 0 : -8
@@ -66,35 +60,36 @@ Item {
             Behavior on y { NumberAnimation { duration: KodosiTheme.motionSpring; easing.type: Easing.OutBack; easing.overshoot: KodosiTheme.overshoot } }
         }
 
-        Behavior on opacity { NumberAnimation { duration: root.shown ? KodosiTheme.motionFade : KodosiTheme.motionSoft } }
         Behavior on scale { NumberAnimation { duration: KodosiTheme.motionSpring; easing.type: Easing.OutBack; easing.overshoot: KodosiTheme.overshoot } }
 
-        Raised {
-            anchors.fill: parent
+        sourceComponent: Raised {
+            implicitWidth: card.implicitWidth + 19
+            implicitHeight: 34
             radius: KodosiTheme.radiusLg
             look: root.look
             fill: root.look.lifted
             elevation: 2
-        }
-        Row {
-            id: card
-            x: 7
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: 8
 
-            DosiFace {
+            Row {
+                id: card
+                x: 7
                 anchors.verticalCenter: parent.verticalCenter
-                size: 20
-                mood: root.touch.running ? "working" : "resting"
-                still: true
-            }
-            Caption {
-                anchors.verticalCenter: parent.verticalCenter
-                width: Math.min(implicitWidth, 220)
-                text: root.touch.said || ""
-                color: root.look.ink
-                font.family: "monospace"
-                elide: Text.ElideMiddle
+                spacing: 8
+
+                DosiFace {
+                    anchors.verticalCenter: parent.verticalCenter
+                    size: 20
+                    mood: root.touch.running ? "working" : "resting"
+                    still: true
+                }
+                Caption {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.min(implicitWidth, 220)
+                    text: root.touch.said || ""
+                    color: root.look.ink
+                    font.family: "monospace"
+                    elide: Text.ElideMiddle
+                }
             }
         }
     }

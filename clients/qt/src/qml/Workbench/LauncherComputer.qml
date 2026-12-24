@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import Kodosi 1.0
 import QtQuick
 import Kodosi.Models 1.0 as Models
@@ -10,7 +12,7 @@ Row {
     required property string name
     required property bool offline
     required property Look look
-    readonly property LauncherDropdown menu: dropdown
+    readonly property alias dropdown: choices
     readonly property var computers: Models.Devices.computers
     readonly property var asleep: Models.Devices.asleep
     readonly property bool chooses: computer.length > 0 || computers.length > 0 || asleep.length > 0
@@ -33,21 +35,21 @@ Row {
     KKey {
         id: key
 
-        readonly property bool lit: hovered || dropdown.visible
+        readonly property bool lit: hovered || choices.opened
 
         anchors.verticalCenter: parent.verticalCenter
         visible: root.chooses
         Accessible.name: qsTr("Computer")
         Accessible.description: root.name
         give: 0.96
-        tip: dropdown.visible ? "" : qsTr("Computer")
+        tip: choices.opened ? "" : qsTr("Computer")
         radius: KodosiTheme.radiusSm
         focusInk: root.look.accent
         height: KodosiTheme.scaled(26)
         leftPadding: 8
         rightPadding: 8
         fill: lit ? root.look.bandHover : "transparent"
-        onClicked: dropdown.toggle()
+        onClicked: choices.toggle()
 
         contentItem: Row {
             spacing: 5
@@ -68,23 +70,25 @@ Row {
                 anchors.verticalCenter: parent.verticalCenter
                 size: KodosiTheme.scaled(11)
                 name: "chevron-down"
-                color: dropdown.visible ? root.look.accent : root.look.inkMuted
-                rotation: dropdown.visible ? 180 : 0
+                color: choices.opened ? root.look.accent : root.look.inkMuted
+                rotation: choices.opened ? 180 : 0
 
                 Behavior on rotation { NumberAnimation { duration: KodosiTheme.motionSnappy; easing.type: Easing.OutCubic } }
             }
         }
 
-        PickerMenu {
-            id: dropdown
-
-            rows: root.rows()
-            listWidth: 250
-            onPicked: id => {
-                if (id.startsWith("menu.wake."))
-                    return Models.Devices.wake(id.slice(10))
-                root.picked(id === "menu.here" ? "" : id)
-                close()
+        KeyPopup {
+            id: choices
+            gap: 6
+            sourceComponent: PickerMenu {
+                rows: root.rows()
+                listWidth: 250
+                onPicked: id => {
+                    if (id.startsWith("menu.wake."))
+                        return Models.Devices.wake(id.slice(10))
+                    root.picked(id === "menu.here" ? "" : id)
+                    close()
+                }
             }
         }
     }

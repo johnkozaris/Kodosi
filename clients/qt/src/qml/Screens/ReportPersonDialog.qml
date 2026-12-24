@@ -11,7 +11,6 @@ KDialog {
     property string username: ""
     property string fullName: ""
     property string failure: ""
-    property bool received: false
 
     function ask(handle: string, name: string): void {
         username = handle;
@@ -32,15 +31,12 @@ KDialog {
 
         function onReported() {
             root.close();
-            root.received = true;
-            receivedTimer.restart();
         }
         function onReportFailed(message: string) {
             root.failure = message;
             failureNote.Accessible.announce(message);
         }
     }
-    Timer { id: receivedTimer; interval: 6000; onTriggered: root.received = false }
     footer: Item {
         implicitWidth: reportButtons.implicitWidth
         implicitHeight: reportButtons.implicitHeight

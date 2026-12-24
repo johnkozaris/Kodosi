@@ -1096,10 +1096,64 @@
     </message>
 </context>
 <context>
+    <name>ChatModelChoice</name>
+    <message>
+        <source>Costs more with this model.</source>
+        <translation>此模型下费用更高。</translation>
+    </message>
+    <message>
+        <source>Fast mode</source>
+        <translation>快速模式</translation>
+    </message>
+    <message>
+        <source>Only at start</source>
+        <translation>仅限启动时</translation>
+    </message>
+    <message>
+        <source>Default</source>
+        <translation>默认</translation>
+    </message>
+    <message>
+        <source>%1, after this turn</source>
+        <translation>%1（本轮结束后）</translation>
+    </message>
+    <message>
+        <source>%1 changes when it finishes its turn.</source>
+        <translation>%1 会在这一轮结束后更改。</translation>
+    </message>
+    <message>
+        <source>%1 also keeps the model, effort and fast mode the next time it starts.</source>
+        <translation>%1 下次启动时也会沿用这个模型、推理强度和快速模式。</translation>
+    </message>
+</context>
+<context>
     <name>ChatModelKey</name>
     <message>
         <source>Model</source>
         <translation>模型</translation>
+    </message>
+</context>
+<context>
+    <name>ChatModelMenu</name>
+    <message>
+        <source>Model</source>
+        <translation>模型</translation>
+    </message>
+    <message>
+        <source>Effort</source>
+        <translation>推理强度</translation>
+    </message>
+    <message>
+        <source>Context window</source>
+        <translation>上下文窗口</translation>
+    </message>
+    <message>
+        <source>Permissions</source>
+        <translation>权限</translation>
+    </message>
+    <message>
+        <source>Verbosity</source>
+        <translation>详细程度</translation>
     </message>
 </context>
 <context>
@@ -1989,10 +2043,6 @@
 <context>
     <name>DosiNewChat</name>
     <message>
-        <source>New chat</source>
-        <translation>新建聊天</translation>
-    </message>
-    <message>
         <source>Start a new chat?</source>
         <translation>开始新聊天？</translation>
     </message>
@@ -2141,6 +2191,10 @@
     <message>
         <source>Chat</source>
         <translation>聊天</translation>
+    </message>
+    <message>
+        <source>New chat</source>
+        <translation>新建聊天</translation>
     </message>
     <message>
         <source>Full access</source>
@@ -2354,6 +2408,13 @@
     <message>
         <source>%1 bytes</source>
         <translation>%1 字节</translation>
+    </message>
+</context>
+<context>
+    <name>FolderNames</name>
+    <message>
+        <source>Home</source>
+        <translation>主文件夹</translation>
     </message>
 </context>
 <context>
@@ -2638,6 +2699,13 @@
     <message>
         <source>Full control</source>
         <translation>完全控制</translation>
+    </message>
+</context>
+<context>
+    <name>KSearchField</name>
+    <message>
+        <source>Clear</source>
+        <translation>清除</translation>
     </message>
 </context>
 <context>
@@ -3002,6 +3070,17 @@
     <message>
         <source>Kodosi</source>
         <translation>Kodosi</translation>
+    </message>
+</context>
+<context>
+    <name>MarkUnreadItem</name>
+    <message>
+        <source>Mark as read</source>
+        <translation>标记为已读</translation>
+    </message>
+    <message>
+        <source>Mark as unread</source>
+        <translation>标记为未读</translation>
     </message>
 </context>
 <context>
@@ -4003,22 +4082,6 @@
 <context>
     <name>SessionActionsMenu</name>
     <message>
-        <source>Model</source>
-        <translation>模型</translation>
-    </message>
-    <message>
-        <source>Effort</source>
-        <translation>推理强度</translation>
-    </message>
-    <message>
-        <source>Permissions</source>
-        <translation>权限</translation>
-    </message>
-    <message>
-        <source>Verbosity</source>
-        <translation>详细程度</translation>
-    </message>
-    <message>
         <source>Minimize</source>
         <translation>最小化</translation>
     </message>
@@ -4049,38 +4112,6 @@
     <message>
         <source>Remove from project</source>
         <translation>从项目移除</translation>
-    </message>
-    <message>
-        <source>Costs more with this model.</source>
-        <translation>此模型下费用更高。</translation>
-    </message>
-    <message>
-        <source>Only at start</source>
-        <translation>仅限启动时</translation>
-    </message>
-    <message>
-        <source>Fast mode</source>
-        <translation>快速模式</translation>
-    </message>
-    <message>
-        <source>Default</source>
-        <translation>默认</translation>
-    </message>
-    <message>
-        <source>%1, after this turn</source>
-        <translation>%1（本轮结束后）</translation>
-    </message>
-    <message>
-        <source>%1 changes when it finishes its turn.</source>
-        <translation>%1 会在这一轮结束后更改。</translation>
-    </message>
-    <message>
-        <source>%1 also keeps the model, effort and fast mode the next time it starts.</source>
-        <translation>%1 下次启动时也会沿用这个模型、推理强度和快速模式。</translation>
-    </message>
-    <message>
-        <source>Context window</source>
-        <translation>上下文窗口</translation>
     </message>
 </context>
 <context>
@@ -4288,10 +4319,6 @@
     <message>
         <source>Session name</source>
         <translation>会话名称</translation>
-    </message>
-    <message>
-        <source>%1 on %2</source>
-        <translation>%2 上的 %1</translation>
     </message>
     <message>
         <source>Lines added: %1. Lines removed: %2.</source>
@@ -4517,6 +4544,10 @@
         <translation>单一视图</translation>
     </message>
     <message>
+        <source>New chat</source>
+        <translation>新建聊天</translation>
+    </message>
+    <message>
         <source>Go to…</source>
         <translation>前往…</translation>
     </message>
@@ -4649,49 +4680,12 @@
         <source>Close sessions</source>
         <translation>关闭会话</translation>
     </message>
-    <message>
-        <source>Mark as read</source>
-        <translation>标记为已读</translation>
-    </message>
-    <message>
-        <source>Mark as unread</source>
-        <translation>标记为未读</translation>
-    </message>
+</context>
+<context>
+    <name>SidebarMachineMenu</name>
     <message>
         <source>Machine settings</source>
         <translation>电脑设置</translation>
-    </message>
-    <message>
-        <source>Open</source>
-        <translation>打开</translation>
-    </message>
-    <message>
-        <source>Unpin</source>
-        <translation>取消置顶</translation>
-    </message>
-    <message>
-        <source>Pin</source>
-        <translation>置顶</translation>
-    </message>
-    <message>
-        <source>Rename</source>
-        <translation>重命名</translation>
-    </message>
-    <message>
-        <source>Share…</source>
-        <translation>共享…</translation>
-    </message>
-    <message>
-        <source>Details</source>
-        <translation>详情</translation>
-    </message>
-    <message>
-        <source>Minimize</source>
-        <translation>最小化</translation>
-    </message>
-    <message>
-        <source>Close…</source>
-        <translation>关闭…</translation>
     </message>
 </context>
 <context>
@@ -4787,6 +4781,41 @@
     <message>
         <source>Close session</source>
         <translation>关闭会话</translation>
+    </message>
+</context>
+<context>
+    <name>SidebarSessionMenu</name>
+    <message>
+        <source>Open</source>
+        <translation>打开</translation>
+    </message>
+    <message>
+        <source>Unpin</source>
+        <translation>取消置顶</translation>
+    </message>
+    <message>
+        <source>Pin</source>
+        <translation>置顶</translation>
+    </message>
+    <message>
+        <source>Rename</source>
+        <translation>重命名</translation>
+    </message>
+    <message>
+        <source>Share…</source>
+        <translation>共享…</translation>
+    </message>
+    <message>
+        <source>Details</source>
+        <translation>详情</translation>
+    </message>
+    <message>
+        <source>Minimize</source>
+        <translation>最小化</translation>
+    </message>
+    <message>
+        <source>Close…</source>
+        <translation>关闭…</translation>
     </message>
 </context>
 <context>
@@ -5042,6 +5071,25 @@
     </message>
 </context>
 <context>
+    <name>TextMenu</name>
+    <message>
+        <source>Cut</source>
+        <translation>剪切</translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation>复制</translation>
+    </message>
+    <message>
+        <source>Paste</source>
+        <translation>粘贴</translation>
+    </message>
+    <message>
+        <source>Select all</source>
+        <translation>全选</translation>
+    </message>
+</context>
+<context>
     <name>TileNote</name>
     <message>
         <source>%1 started by hand doesn&apos;t see Kodosi. Start it from Kodosi next time.</source>
@@ -5089,6 +5137,13 @@
     <message>
         <source>Wake</source>
         <translation>唤醒</translation>
+    </message>
+</context>
+<context>
+    <name>TilePlace</name>
+    <message>
+        <source>%1 on %2</source>
+        <translation>%2 上的 %1</translation>
     </message>
 </context>
 <context>

@@ -83,8 +83,6 @@ ColumnLayout {
             title: qsTr("Font")
 
             KButton {
-                id: fontKey
-
                 compact: true
                 iconName: "chevrons"
                 iconTrailing: true
@@ -93,15 +91,17 @@ ColumnLayout {
                 Accessible.description: root.draft.fontFamily
                 onClicked: fontMenu.toggle()
 
-                PickerMenu {
+                KeyPopup {
                     id: fontMenu
-
-                    x: fontKey.width - width
-                    rows: root.fonts.map(name => ({ id: name, title: name, current: name === root.draft.fontFamily }))
-                    listWidth: 280
-                    onPicked: id => {
-                        root.draft.fontFamily = id;
-                        close();
+                    trailing: true
+                    gap: 6
+                    sourceComponent: PickerMenu {
+                        rows: root.fonts.map(name => ({ id: name, title: name, current: name === root.draft.fontFamily }))
+                        listWidth: 280
+                        onPicked: id => {
+                            root.draft.fontFamily = id;
+                            close();
+                        }
                     }
                 }
             }

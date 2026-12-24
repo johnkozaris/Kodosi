@@ -21,10 +21,12 @@ KKey {
         : blockedCount > 0 ? qsTr("%n blocked", "", blockedCount)
         : qsTr("Nothing blocked")
     readonly property bool blocking: on && !paused
+    /// The switch counts for the site that shows, and not for all.
+    readonly property bool siteMode: on && host.length > 0
     readonly property string badgeText: blocking && root.blockedCount > 0
         ? (root.blockedCount > 99 ? "99+" : String(root.blockedCount)) : ""
     readonly property bool showBadge: badgeText.length > 0
-    readonly property bool open: popover.visible
+    readonly property bool open: popover.opened
     readonly property bool lit: hovered && enabled
     readonly property color keyBg: open ? KodosiTheme.raised
         : lit ? KodosiTheme.look.buttonFace(true)
@@ -52,7 +54,7 @@ KKey {
     implicitHeight: 26
     Accessible.name: qsTr("Ad blocking")
     Accessible.description: root.status
-    onClicked: popover.visible ? popover.close() : popover.open()
+    onClicked: popover.toggle()
 
     Behavior on implicitWidth { NumberAnimation { duration: KodosiTheme.motionSnappy; easing.type: Easing.OutCubic } }
 
@@ -109,140 +111,135 @@ KKey {
         }
     }
     background: Item {
-        Raised {
+        Fade {
             anchors.fill: parent
-            radius: root.radius
-            opacity: root.open ? 1 : 0
-            visible: opacity > 0
-
-            Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionSnappy; easing.type: Easing.OutCubic } }
+            shown: root.open
+            duration: KodosiTheme.motionSnappy
+            sourceComponent: Raised { radius: root.radius }
         }
-        Bezel {
+        Fade {
             anchors.fill: parent
-            radius: root.radius
-            quiet: true
-            pressed: root.pressed
-            fill: KodosiTheme.look.buttonFace(true)
-            opacity: root.lit && !root.open ? 1 : 0
-            visible: opacity > 0
-
-            Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionHover } }
+            shown: root.lit && !root.open
+            sourceComponent: Bezel {
+                radius: root.radius
+                quiet: true
+                pressed: root.pressed
+                fill: KodosiTheme.look.buttonFace(true)
+            }
         }
     }
 
-    KPopover {
+    KeyPopup {
         id: popover
+        trailing: true
+        gap: 6
+        sourceComponent: KPopover {
+            width: 264
+            padding: 14
 
-        readonly property bool siteMode: root.on && root.host.length > 0
+            contentItem: ColumnLayout {
+                spacing: 12
 
-        x: root.width - width
-        y: root.height + 6
-        width: 264
-        padding: 14
-        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
-
-        contentItem: ColumnLayout {
-            spacing: 12
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 10
-
-                Rectangle {
-                    Layout.preferredWidth: 28
-                    Layout.preferredHeight: 28
-                    radius: KodosiTheme.radiusSm
-                    color: !root.on ? KodosiTheme.well
-                        : root.paused ? KodosiTheme.cautionSoft
-                        : KodosiTheme.readySoft
-
-                    KIcon {
-                        anchors.centerIn: parent
-                        size: 14
-                        name: root.blocking ? "shield" : "shield-off"
-                        solid: root.on
-                        color: !root.on ? KodosiTheme.inkFaint
-                            : root.paused ? KodosiTheme.caution
-                            : KodosiTheme.ready
-                    }
-                }
-                ColumnLayout {
+                RowLayout {
                     Layout.fillWidth: true
-                    spacing: 1
+                    spacing: 10
 
-                    Footnote {
-                        Layout.fillWidth: true
-                        text: root.on && root.host.length > 0 ? root.host : qsTr("Ad blocking")
-                        color: KodosiTheme.ink
-                        font.weight: Font.DemiBold
-                        elide: Text.ElideMiddle
+                    Rectangle {
+                        Layout.preferredWidth: 28
+                        Layout.preferredHeight: 28
+                        radius: KodosiTheme.radiusSm
+                        color: !root.on ? KodosiTheme.well
+                            : root.paused ? KodosiTheme.cautionSoft
+                            : KodosiTheme.readySoft
+
+                        KIcon {
+                            anchors.centerIn: parent
+                            size: 14
+                            name: root.blocking ? "shield" : "shield-off"
+                            solid: root.on
+                            color: !root.on ? KodosiTheme.inkFaint
+                                : root.paused ? KodosiTheme.caution
+                                : KodosiTheme.ready
+                        }
                     }
-                    Caption {
+                    ColumnLayout {
                         Layout.fillWidth: true
-                        text: root.status
-                        color: root.paused ? KodosiTheme.caution : KodosiTheme.inkMuted
+                        spacing: 1
+
+                        Footnote {
+                            Layout.fillWidth: true
+                            text: root.on && root.host.length > 0 ? root.host : qsTr("Ad blocking")
+                            color: KodosiTheme.ink
+                            font.weight: Font.DemiBold
+                            elide: Text.ElideMiddle
+                        }
+                        Caption {
+                            Layout.fillWidth: true
+                            text: root.status
+                            color: root.paused ? KodosiTheme.caution : KodosiTheme.inkMuted
+                        }
                     }
                 }
-            }
-            Item {
-                Layout.fillWidth: true
-                implicitHeight: toggleRow.implicitHeight + 16
+                Item {
+                    Layout.fillWidth: true
+                    implicitHeight: toggleRow.implicitHeight + 16
 
-                Raised {
-                    anchors.fill: parent
-                    radius: KodosiTheme.radiusMd
-                    fill: KodosiTheme.raised
+                    Raised {
+                        anchors.fill: parent
+                        radius: KodosiTheme.radiusMd
+                        fill: KodosiTheme.raised
+                    }
+                    RowLayout {
+                        id: toggleRow
+
+                        anchors.fill: parent
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 10
+                        spacing: 8
+
+                        Footnote {
+                            Layout.fillWidth: true
+                            text: root.siteMode ? qsTr("Block on this site") : qsTr("Block ads and trackers")
+                            color: KodosiTheme.ink
+                            font.weight: Font.Medium
+                        }
+                        KSwitch {
+                            on: root.siteMode ? !root.paused : root.on
+                            Accessible.name: root.siteMode ? qsTr("Block on this site") : qsTr("Block ads and trackers")
+                            onSwitched: wanted => root.switched(wanted, root.siteMode)
+                        }
+                    }
+                }
+                Rectangle {
+                    Layout.fillWidth: true
+                    visible: root.host.length > 0
+                    implicitHeight: 1
+                    color: KodosiTheme.hairline
+                    opacity: 0.6
                 }
                 RowLayout {
-                    id: toggleRow
-
-                    anchors.fill: parent
-                    anchors.leftMargin: 10
-                    anchors.rightMargin: 10
+                    Layout.fillWidth: true
+                    visible: root.host.length > 0
                     spacing: 8
 
-                    Footnote {
-                        Layout.fillWidth: true
-                        text: popover.siteMode ? qsTr("Block on this site") : qsTr("Block ads and trackers")
-                        color: KodosiTheme.ink
-                        font.weight: Font.Medium
-                    }
-                    KSwitch {
-                        on: popover.siteMode ? !root.paused : root.on
-                        Accessible.name: popover.siteMode ? qsTr("Block on this site") : qsTr("Block ads and trackers")
-                        onSwitched: wanted => root.switched(wanted, popover.siteMode)
-                    }
-                }
-            }
-            Rectangle {
-                Layout.fillWidth: true
-                visible: root.host.length > 0
-                implicitHeight: 1
-                color: KodosiTheme.hairline
-                opacity: 0.6
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                visible: root.host.length > 0
-                spacing: 8
+                    KKey {
+                        id: offEverywhere
 
-                KKey {
-                    id: offEverywhere
+                        visible: root.on
+                        Accessible.name: qsTr("Turn off everywhere")
+                        onClicked: root.switched(false, false)
 
-                    visible: root.on
-                    Accessible.name: qsTr("Turn off everywhere")
-                    onClicked: root.switched(false, false)
-
-                    contentItem: Caption {
-                        text: qsTr("Turn off everywhere")
-                        color: offEverywhere.hovered ? KodosiTheme.ink : KodosiTheme.inkMuted
-                        font.weight: Font.Medium
+                        contentItem: Caption {
+                            text: qsTr("Turn off everywhere")
+                            color: offEverywhere.hovered ? KodosiTheme.ink : KodosiTheme.inkMuted
+                            font.weight: Font.Medium
+                        }
+                        background: null
                     }
-                    background: null
-                }
-                Item { Layout.fillWidth: true }
-                Caption {
-                    text: qsTr("Reloads page")
+                    Item { Layout.fillWidth: true }
+                    Caption {
+                        text: qsTr("Reloads page")
+                    }
                 }
             }
         }

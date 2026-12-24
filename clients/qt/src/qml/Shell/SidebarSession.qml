@@ -25,7 +25,9 @@ KKey {
     readonly property string detail: unreachable || session.away ? qsTr("Offline")
         : session.activity || (connected ? "" : session.message || session.trouble || "")
     readonly property string summary: Models.DesktopSettings.summaryFirst && !unreachable ? session.summary || "" : ""
-    readonly property bool signed: sign.form.length > 0
+    readonly property bool signed: !!session.sign
+    /// The keys take the place of what the row says at its end.
+    readonly property bool offers: (rowHover.hovered || visualFocus) && !renaming
 
     signal renameEnded
 
@@ -47,15 +49,17 @@ KKey {
             instant: root.instant
             opacity: rowSpot.hidden ? 0 : 1
 
-            ShareBadge {
+            Loader {
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
                 anchors.rightMargin: -4
                 anchors.bottomMargin: -4
-                visible: !!root.session.projectId
+                active: !!root.session.projectId
                     || (root.session.isOwner !== false && (root.session.sharedWith || []).length > 0)
-                project: root.session.projectId || ""
-                ring: root.selected ? KodosiTheme.raised : KodosiTheme.ground
+                sourceComponent: ShareBadge {
+                    project: root.session.projectId || ""
+                    ring: root.selected ? KodosiTheme.raised : KodosiTheme.ground
+                }
             }
             FoldSpot {
                 id: rowSpot
@@ -78,70 +82,46 @@ KKey {
                 color: root.selected || root.staged ? KodosiTheme.ink : KodosiTheme.inkMuted
                 font.weight: root.selected ? Font.DemiBold : Font.Medium
             }
-            Item {
-                id: caption
-
-                readonly property bool shown: place.shown || activity.shown
-
+            SidebarCaption {
                 Layout.fillWidth: true
-                implicitHeight: Math.max(place.implicitHeight, activity.implicitHeight)
-                visible: shown
-
-                SessionPlace {
-                    id: place
-                    width: Math.min(implicitWidth, activity.shown ? caption.width * 0.6 : caption.width)
-                    height: caption.height
-                    session: root.session
-                    color: KodosiTheme.inkFaint
-                }
-                Caption {
-                    id: dot
-                    x: place.width + 4
-                    anchors.verticalCenter: parent.verticalCenter
-                    visible: place.shown && activity.shown
-                    text: "\u00b7"
-                }
-                ActivityLine {
-                    id: activity
-                    x: place.shown ? dot.x + dot.implicitWidth + 4 : 0
-                    width: Math.max(0, caption.width - x)
-                    height: caption.height
-                    session: root.session
-                    words: root.summary.length > 0 ? root.session.name || "" : root.detail
-                    color: KodosiTheme.inkFaint
-                    pixelSize: KodosiTheme.fontCaption
-                    instant: root.instant
-                }
+                session: root.session
+                words: root.summary.length > 0 ? root.session.name || "" : root.detail
+                instant: root.instant
             }
         }
-        RenameField {
+        Loader {
             Layout.fillWidth: true
             Layout.preferredHeight: 26
-            visible: root.renaming
-            topPadding: 3
-            bottomPadding: 3
-            name: root.session.name || ""
-            Accessible.name: qsTr("Session name")
-            onNamed: name => Models.SessionActions.rename(root.sessionId, name)
-            onEnded: root.renameEnded()
+            active: root.renaming
+            visible: active
+            sourceComponent: RenameField {
+                topPadding: 3
+                bottomPadding: 3
+                name: root.session.name || ""
+                Accessible.name: qsTr("Session name")
+                onNamed: name => Models.SessionActions.rename(root.sessionId, name)
+                onEnded: root.renameEnded()
+            }
         }
-        AvatarStack {
-            visible: root.viewers.length > 0 && !actions.visible && !root.renaming
-            userIds: root.viewers
-            size: 15
-            limit: 2
-            ring: root.selected ? KodosiTheme.raised : KodosiTheme.ground
+        Loader {
+            active: root.viewers.length > 0 && !root.offers && !root.renaming
+            visible: active
+            sourceComponent: AvatarStack {
+                userIds: root.viewers
+                size: 15
+                limit: 2
+                ring: root.selected ? KodosiTheme.raised : KodosiTheme.ground
+            }
         }
         HelperMarks {
             session: root.session
-            visible: working && !actions.visible
+            visible: working && !root.offers
             instant: root.instant
         }
         StatusSign {
-            id: sign
             session: root.session
             instant: root.instant
-            visible: form.length > 0 && !actions.visible
+            visible: root.signed && !root.offers
         }
         Rectangle {
             Layout.rightMargin: 4
@@ -149,34 +129,37 @@ KKey {
             implicitHeight: 6
             radius: 3
             color: KodosiTheme.caution
-            visible: !root.signed && root.session.troubled === true && !actions.visible
+            visible: !root.signed && root.session.troubled === true && !root.offers
         }
-        PersonAvatar {
-            visible: root.sharedBy && !actions.visible && !root.renaming
-            name: root.session.ownerName || ""
-            key: root.session.ownerUserId || ""
-            size: 15
-            Accessible.name: qsTr("Shared by %1").arg(root.session.ownerName || "")
-        }
-        Row {
-            id: actions
-            visible: (rowHover.hovered || root.visualFocus) && !root.renaming
-            spacing: 0
-
-            KIconButton {
-                size: 24
-                glyph: "minimize"
-                visible: root.staged
-                Accessible.name: qsTr("Minimize")
-                onClicked: Models.DesktopState.minimize(root.sessionId)
+        Loader {
+            active: root.sharedBy && !root.offers && !root.renaming
+            visible: active
+            sourceComponent: PersonAvatar {
+                name: root.session.ownerName || ""
+                key: root.session.ownerUserId || ""
+                size: 15
+                Accessible.name: qsTr("Shared by %1").arg(root.session.ownerName || "")
             }
-            KIconButton {
-                size: 24
-                glyph: "close"
-                destructive: true
-                enabled: root.session.canClose === true
-                Accessible.name: qsTr("Close session")
-                onClicked: Ask.close([root.sessionId])
+        }
+        Loader {
+            active: root.offers
+            visible: active
+            sourceComponent: Row {
+                KIconButton {
+                    size: 24
+                    glyph: "minimize"
+                    visible: root.staged
+                    Accessible.name: qsTr("Minimize")
+                    onClicked: Models.DesktopState.minimize(root.sessionId)
+                }
+                KIconButton {
+                    size: 24
+                    glyph: "close"
+                    destructive: true
+                    enabled: root.session.canClose === true
+                    Accessible.name: qsTr("Close session")
+                    onClicked: Ask.close([root.sessionId])
+                }
             }
         }
         Item {

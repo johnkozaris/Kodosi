@@ -175,7 +175,7 @@ ColumnLayout {
                 working: Models.BrowserSettings.work === "clear"
                 text: qsTr("Remove all…")
 
-                onClicked: clearConfirmation.open()
+                onClicked: (clearConfirmation.made() as Question).open()
             }
         }
     }
@@ -241,14 +241,15 @@ ColumnLayout {
             }
         }
     }
-    Question {
+    Later {
         id: clearConfirmation
+        sourceComponent: Question {
+            destructive: true
+            title: qsTr("Remove all browsing data?")
+            message: qsTr("Sites forget you in your private sessions on this computer, and open pages reload.")
+            action: qsTr("Remove all")
 
-        destructive: true
-        title: qsTr("Remove all browsing data?")
-        message: qsTr("Sites forget you in your private sessions on this computer, and open pages reload.")
-        action: qsTr("Remove all")
-
-        onAccepted: Models.BrowserSettings.removeBrowsingData()
+            onAccepted: Models.BrowserSettings.removeBrowsingData()
+        }
     }
 }

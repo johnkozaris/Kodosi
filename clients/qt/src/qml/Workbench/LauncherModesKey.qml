@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import Kodosi 1.0
 import QtQuick
 import Kodosi.Models 1.0 as Models
@@ -22,7 +24,6 @@ PickerKey {
         color: root.choice.permissions === "unrestricted" ? root.look.caution : Identity.kindTint(root.choice.agent)
     }
     menu: LauncherDropdown {
-        parent: root
 
         contentItem: Column {
             width: 300

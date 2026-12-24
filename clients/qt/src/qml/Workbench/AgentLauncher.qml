@@ -16,7 +16,7 @@ ColumnLayout {
     property string projectId: ""
     property string launchRequest: ""
     readonly property font commandFont: Qt.font({ family: "monospace", pixelSize: KodosiTheme.fontBody, weight: Font.Medium })
-    readonly property var menus: [where.menu, folderKey.menu, accountKey.menu, modelKey.menu, modesKey.menu, projectKey.menu]
+    readonly property list<KeyPopup> menus: [where.dropdown, folderKey.dropdown, accountKey.dropdown, modelKey.dropdown, modesKey.dropdown, projectKey.dropdown]
 
     readonly property var computers: Models.Devices.computers
     readonly property Models.LaunchDraft draft: Models.SessionActions.draft
@@ -39,6 +39,12 @@ ColumnLayout {
     signal closeRequested
     signal started
 
+    FolderNames {
+        id: folderNames
+
+        launcher: root.launcher
+        computer: root.computer
+    }
     AgentChoice {
         id: chosen
 
@@ -60,7 +66,7 @@ ColumnLayout {
     }
     /// The prompt gets the keys back, unless another menu opened instead.
     function menuClosed(): void {
-        if (!menus.some(menu => menu.visible))
+        if (!menus.some(menu => menu.opened))
             focusPrompt()
     }
     function closeMenus(): void {
@@ -98,7 +104,7 @@ ColumnLayout {
     onAvailableChanged: {
         if (available && visible)
             listFolders()
-        else if (!available && !where.menu.visible)
+        else if (!available && !where.dropdown.opened)
             closeMenus()
     }
     onProjectIdChanged: launchRequest = ""
@@ -115,12 +121,13 @@ ColumnLayout {
         model: root.menus
 
         Connections {
-            required property LauncherDropdown modelData
+            required property KeyPopup modelData
 
             target: modelData
 
-            function onClosed() {
-                root.menuClosed()
+            function onOpenedChanged() {
+                if (!modelData.opened)
+                    root.menuClosed()
             }
         }
     }
@@ -268,14 +275,13 @@ ColumnLayout {
                         id: folderKey
 
                         enabled: root.available
-                        title: folders.folderName(root.directory)
+                        title: folderNames.name(root.directory)
                         Accessible.name: qsTr("Folder")
-                        tip: open ? "" : folders.shown(root.directory)
+                        tip: open ? "" : folderNames.shown(root.directory)
                         glyph: KIcon { size: KodosiTheme.scaled(13); name: "folder"; solid: true; color: KodosiTheme.tileTeal }
                         menu: LauncherDropdown {
                             id: folderMenu
 
-                            parent: folderKey
                             onOpened: {
                                 folders.reset()
                                 root.launcher.listFolders()
@@ -289,6 +295,7 @@ ColumnLayout {
                                 id: folders
 
                                 launcher: root.launcher
+                                names: folderNames
                                 computer: root.computer
                                 computerName: root.computerName
                                 directory: root.directory
@@ -399,7 +406,6 @@ ColumnLayout {
             tip: open ? "" : Accessible.name
             glyph: KIcon { size: KodosiTheme.scaled(14); name: "projects"; color: root.look.inkMuted }
             menu: PickerMenu {
-                parent: projectKey
                 listWidth: 250
                 rows: [{ id: "", title: qsTr("No project"), current: !root.projectId }]
                     .concat(root.projects.map(project => ({ id: project.id, title: project.name, current: project.id === root.projectId })))

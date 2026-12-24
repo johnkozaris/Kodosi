@@ -12,14 +12,6 @@ ApplicationWindow {
 
     readonly property bool modalOpen: Models.DesktopState.modalOpen || Models.DesktopFiles.busy
 
-    component Page: Later {
-        required property int view
-        readonly property bool current: Models.DesktopState.activeView === view
-
-        onCurrentChanged: if (current) active = true
-        Component.onCompleted: if (current) active = true
-    }
-
     color: KodosiTheme.ground
     flags: KodosiTheme.drawsTitleBar
         ? Qt.Window | Qt.ExpandedClientAreaHint | Qt.NoTitleBarBackgroundHint | Qt.CustomizeWindowHint
@@ -112,37 +104,42 @@ ApplicationWindow {
                     fill: KodosiTheme.surface
                     solid: true
                 }
-                StackLayout {
+                Item {
                     id: views
 
                     readonly property bool dosiCanvas: Models.DesktopState.dosiCanvasShown && Models.DesktopState.dosiOpen
                         && Models.DesktopState.sidebarOpen && !!Models.Dosi.canvas.id
+                    readonly property int page: dosiCanvas ? -1 : Models.DesktopState.activeView
 
                     anchors.fill: parent
                     anchors.margins: 1
-                    currentIndex: dosiCanvas ? 4 : Models.DesktopState.activeView
 
-                    Page {
+                    Shown {
                         id: stagePage
-                        view: Models.DesktopState.Sessions
+                        anchors.fill: parent
+                        shown: views.page === Models.DesktopState.Sessions
                         sourceComponent: SessionStage {
-                            interactionEnabled: !window.modalOpen && Models.DesktopState.activeView === Models.DesktopState.Sessions && !views.dosiCanvas
+                            interactionEnabled: !window.modalOpen && stagePage.shown
                         }
                     }
-                    Page {
+                    Shown {
                         id: projectsPage
-                        view: Models.DesktopState.Projects
+                        anchors.fill: parent
+                        shown: views.page === Models.DesktopState.Projects
                         sourceComponent: ProjectsView {}
                     }
-                    Page {
-                        view: Models.DesktopState.People
+                    Shown {
+                        anchors.fill: parent
+                        shown: views.page === Models.DesktopState.People
                         sourceComponent: PeopleView {}
                     }
-                    Page {
-                        view: Models.DesktopState.Settings
+                    Shown {
+                        anchors.fill: parent
+                        shown: views.page === Models.DesktopState.Settings
                         sourceComponent: SettingsView {}
                     }
                     Loader {
+                        anchors.fill: parent
                         active: views.dosiCanvas
                         sourceComponent: DosiCanvas {}
                     }

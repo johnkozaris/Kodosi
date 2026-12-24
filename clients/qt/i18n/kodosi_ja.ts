@@ -1096,10 +1096,64 @@
     </message>
 </context>
 <context>
+    <name>ChatModelChoice</name>
+    <message>
+        <source>Costs more with this model.</source>
+        <translation>このモデルでは料金が高くなります。</translation>
+    </message>
+    <message>
+        <source>Fast mode</source>
+        <translation>高速モード</translation>
+    </message>
+    <message>
+        <source>Only at start</source>
+        <translation>起動時のみ</translation>
+    </message>
+    <message>
+        <source>Default</source>
+        <translation>デフォルト</translation>
+    </message>
+    <message>
+        <source>%1, after this turn</source>
+        <translation>%1（このターンの後）</translation>
+    </message>
+    <message>
+        <source>%1 changes when it finishes its turn.</source>
+        <translation>%1 は、今のターンが終わると変更します。</translation>
+    </message>
+    <message>
+        <source>%1 also keeps the model, effort and fast mode the next time it starts.</source>
+        <translation>%1 は、次回の起動時もこのモデル、推論レベル、高速モードを使います。</translation>
+    </message>
+</context>
+<context>
     <name>ChatModelKey</name>
     <message>
         <source>Model</source>
         <translation>モデル</translation>
+    </message>
+</context>
+<context>
+    <name>ChatModelMenu</name>
+    <message>
+        <source>Model</source>
+        <translation>モデル</translation>
+    </message>
+    <message>
+        <source>Effort</source>
+        <translation>推論レベル</translation>
+    </message>
+    <message>
+        <source>Context window</source>
+        <translation>コンテキストウィンドウ</translation>
+    </message>
+    <message>
+        <source>Permissions</source>
+        <translation>権限</translation>
+    </message>
+    <message>
+        <source>Verbosity</source>
+        <translation>詳細度</translation>
     </message>
 </context>
 <context>
@@ -1989,10 +2043,6 @@
 <context>
     <name>DosiNewChat</name>
     <message>
-        <source>New chat</source>
-        <translation>新しいチャット</translation>
-    </message>
-    <message>
         <source>Start a new chat?</source>
         <translation>新しいチャットを始めますか？</translation>
     </message>
@@ -2141,6 +2191,10 @@
     <message>
         <source>Chat</source>
         <translation>チャット</translation>
+    </message>
+    <message>
+        <source>New chat</source>
+        <translation>新しいチャット</translation>
     </message>
     <message>
         <source>Full access</source>
@@ -2354,6 +2408,13 @@
     <message>
         <source>%1 bytes</source>
         <translation>%1 バイト</translation>
+    </message>
+</context>
+<context>
+    <name>FolderNames</name>
+    <message>
+        <source>Home</source>
+        <translation>ホーム</translation>
     </message>
 </context>
 <context>
@@ -2638,6 +2699,13 @@
     <message>
         <source>Full control</source>
         <translation>フル操作</translation>
+    </message>
+</context>
+<context>
+    <name>KSearchField</name>
+    <message>
+        <source>Clear</source>
+        <translation>消去</translation>
     </message>
 </context>
 <context>
@@ -3002,6 +3070,17 @@
     <message>
         <source>Kodosi</source>
         <translation>Kodosi</translation>
+    </message>
+</context>
+<context>
+    <name>MarkUnreadItem</name>
+    <message>
+        <source>Mark as read</source>
+        <translation>既読にする</translation>
+    </message>
+    <message>
+        <source>Mark as unread</source>
+        <translation>未読にする</translation>
     </message>
 </context>
 <context>
@@ -4003,22 +4082,6 @@
 <context>
     <name>SessionActionsMenu</name>
     <message>
-        <source>Model</source>
-        <translation>モデル</translation>
-    </message>
-    <message>
-        <source>Effort</source>
-        <translation>推論レベル</translation>
-    </message>
-    <message>
-        <source>Permissions</source>
-        <translation>アクセス権</translation>
-    </message>
-    <message>
-        <source>Verbosity</source>
-        <translation>詳細度</translation>
-    </message>
-    <message>
         <source>Minimize</source>
         <translation>最小化</translation>
     </message>
@@ -4049,38 +4112,6 @@
     <message>
         <source>Remove from project</source>
         <translation>プロジェクトから削除</translation>
-    </message>
-    <message>
-        <source>Costs more with this model.</source>
-        <translation>このモデルでは料金が高くなります。</translation>
-    </message>
-    <message>
-        <source>Only at start</source>
-        <translation>起動時のみ</translation>
-    </message>
-    <message>
-        <source>Fast mode</source>
-        <translation>高速モード</translation>
-    </message>
-    <message>
-        <source>Default</source>
-        <translation>デフォルト</translation>
-    </message>
-    <message>
-        <source>%1, after this turn</source>
-        <translation>%1（このターンの後）</translation>
-    </message>
-    <message>
-        <source>%1 changes when it finishes its turn.</source>
-        <translation>%1 は、今のターンが終わると変更します。</translation>
-    </message>
-    <message>
-        <source>%1 also keeps the model, effort and fast mode the next time it starts.</source>
-        <translation>%1 は、次回の起動時もこのモデル、推論レベル、高速モードを使います。</translation>
-    </message>
-    <message>
-        <source>Context window</source>
-        <translation>コンテキストウィンドウ</translation>
     </message>
 </context>
 <context>
@@ -4288,10 +4319,6 @@
     <message>
         <source>Session name</source>
         <translation>セッション名</translation>
-    </message>
-    <message>
-        <source>%1 on %2</source>
-        <translation>%2 の %1</translation>
     </message>
     <message>
         <source>Lines added: %1. Lines removed: %2.</source>
@@ -4517,6 +4544,10 @@
         <translation>単一表示</translation>
     </message>
     <message>
+        <source>New chat</source>
+        <translation>新しいチャット</translation>
+    </message>
+    <message>
         <source>Go to…</source>
         <translation>移動…</translation>
     </message>
@@ -4649,49 +4680,12 @@
         <source>Close sessions</source>
         <translation>セッションを閉じる</translation>
     </message>
-    <message>
-        <source>Mark as read</source>
-        <translation>既読にする</translation>
-    </message>
-    <message>
-        <source>Mark as unread</source>
-        <translation>未読にする</translation>
-    </message>
+</context>
+<context>
+    <name>SidebarMachineMenu</name>
     <message>
         <source>Machine settings</source>
         <translation>マシンの設定</translation>
-    </message>
-    <message>
-        <source>Open</source>
-        <translation>開く</translation>
-    </message>
-    <message>
-        <source>Unpin</source>
-        <translation>ピン留めを外す</translation>
-    </message>
-    <message>
-        <source>Pin</source>
-        <translation>ピン留め</translation>
-    </message>
-    <message>
-        <source>Rename</source>
-        <translation>名前を変更</translation>
-    </message>
-    <message>
-        <source>Share…</source>
-        <translation>共有…</translation>
-    </message>
-    <message>
-        <source>Details</source>
-        <translation>詳細</translation>
-    </message>
-    <message>
-        <source>Minimize</source>
-        <translation>最小化</translation>
-    </message>
-    <message>
-        <source>Close…</source>
-        <translation>閉じる…</translation>
     </message>
 </context>
 <context>
@@ -4787,6 +4781,41 @@
     <message>
         <source>Close session</source>
         <translation>セッションを閉じる</translation>
+    </message>
+</context>
+<context>
+    <name>SidebarSessionMenu</name>
+    <message>
+        <source>Open</source>
+        <translation>開く</translation>
+    </message>
+    <message>
+        <source>Unpin</source>
+        <translation>ピン留めを外す</translation>
+    </message>
+    <message>
+        <source>Pin</source>
+        <translation>ピン留め</translation>
+    </message>
+    <message>
+        <source>Rename</source>
+        <translation>名前を変更</translation>
+    </message>
+    <message>
+        <source>Share…</source>
+        <translation>共有…</translation>
+    </message>
+    <message>
+        <source>Details</source>
+        <translation>詳細</translation>
+    </message>
+    <message>
+        <source>Minimize</source>
+        <translation>最小化</translation>
+    </message>
+    <message>
+        <source>Close…</source>
+        <translation>閉じる…</translation>
     </message>
 </context>
 <context>
@@ -5042,6 +5071,25 @@
     </message>
 </context>
 <context>
+    <name>TextMenu</name>
+    <message>
+        <source>Cut</source>
+        <translation>切り取り</translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation>コピー</translation>
+    </message>
+    <message>
+        <source>Paste</source>
+        <translation>貼り付け</translation>
+    </message>
+    <message>
+        <source>Select all</source>
+        <translation>すべて選択</translation>
+    </message>
+</context>
+<context>
     <name>TileNote</name>
     <message>
         <source>%1 started by hand doesn&apos;t see Kodosi. Start it from Kodosi next time.</source>
@@ -5089,6 +5137,13 @@
     <message>
         <source>Wake</source>
         <translation>スリープ解除</translation>
+    </message>
+</context>
+<context>
+    <name>TilePlace</name>
+    <message>
+        <source>%1 on %2</source>
+        <translation>%2 の %1</translation>
     </message>
 </context>
 <context>

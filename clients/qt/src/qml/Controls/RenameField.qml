@@ -1,7 +1,7 @@
 import Kodosi 1.0
 import QtQuick
 
-/// Renames a thing in its own place. It takes the keyboard when it shows, and ends when that goes elsewhere.
+/// Renames a thing in its own place. It is there while the person writes, takes the keyboard, and ends when that goes elsewhere.
 KTextField {
     required property string name
 
@@ -9,9 +9,7 @@ KTextField {
     signal ended()
 
     leftPadding: 8
-    onVisibleChanged: {
-        if (!visible)
-            return;
+    Component.onCompleted: {
         text = name;
         forceActiveFocus();
         selectAll();
@@ -22,6 +20,6 @@ KTextField {
             named(wanted);
         ended();
     }
-    onActiveFocusChanged: if (visible && !activeFocus) ended()
+    onActiveFocusChanged: if (!activeFocus) ended()
     Keys.onEscapePressed: ended()
 }

@@ -14,10 +14,10 @@ KKey {
     property bool named: false
     property int size: 34
     property bool opensRight: false
-    readonly property bool lit: hovered || menu.visible || selected
+    readonly property bool lit: hovered || menu.opened || selected
 
     function start(agent: string, account: string): void {
-        menu.dismiss()
+        (menu.popup as KMenu)?.dismiss()
         Models.SessionActions.draft.selectComputer("")
         Models.DesktopSettings.lastComputer = ""
         Models.Launcher.chooseAgent(agent)
@@ -30,13 +30,8 @@ KKey {
     give: named ? 0.97 : 0.95
     underlined: true
     Accessible.name: qsTr("Menu")
-    tip: named || menu.visible ? "" : Accessible.name
-    onClicked: {
-        if (menu.visible)
-            menu.close()
-        else
-            menu.open()
-    }
+    tip: named || menu.opened ? "" : Accessible.name
+    onClicked: menu.toggle()
 
     background: Bezel {
         radius: KodosiTheme.radiusMd
@@ -88,71 +83,68 @@ KKey {
     Models.AgentsLook {
         launcher: Models.Launcher
         usage: true
-        active: menu.visible
+        active: menu.opened
     }
 
-    KMenu {
+    KeyPopup {
         id: menu
+        above: true
+        trailing: !root.opensRight
+        gap: 6
+        sourceComponent: KMenu {
+            minimumWidth: 224
+            cascade: true
 
-        x: root.opensRight ? 0 : root.width - width
-        y: -height - 6
-        minimumWidth: 224
-        cascade: true
-        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
-        transformOrigin: root.opensRight ? Popup.BottomLeft : Popup.BottomRight
-
-        KMenuItem {
-            text: qsTr("Machines")
-            iconName: "machines"
-            onTriggered: Ask.machines("")
+            KMenuItem {
+                text: qsTr("Machines")
+                iconName: "machines"
+                onTriggered: Ask.machines("")
+            }
+            KMenuItem {
+                visible: Models.Notes.offered
+                text: qsTr("Notes")
+                iconName: "notes"
+                hint: Models.Shortcuts.hints.notes
+                onTriggered: Ask.notes()
+            }
+            UsageMenu {
+                onStartRequested: (agent, account) => root.start(agent, account)
+            }
+            KMenuItem {
+                text: qsTr("Friends")
+                iconName: "friends"
+                badge: Models.People.incoming.length
+                onTriggered: Models.DesktopState.activeView = Models.DesktopState.People
+            }
+            KMenuItem {
+                text: qsTr("Resume a conversation")
+                iconName: "history"
+                onTriggered: Ask.history()
+            }
+            KMenuSeparator {}
+            KMenuItem {
+                text: qsTr("Settings")
+                iconName: "settings"
+                hint: Models.Shortcuts.hints.settings
+                onTriggered: Models.DesktopState.activeView = Models.DesktopState.Settings
+            }
+            KMenuItem {
+                text: qsTr("About Kodosi")
+                iconName: "about"
+                onTriggered: Ask.about()
+            }
+            KMenuSeparator {}
+            KMenuItem {
+                visible: Models.Account.signedIn
+                text: qsTr("Sign out…")
+                iconName: "leave"
+                onTriggered: Ask.signOut()
+            }
+            KMenuItem {
+                text: qsTr("Quit Kodosi")
+                iconName: "power"
+                onTriggered: Ask.quit(false)
+            }
         }
-        KMenuItem {
-            visible: Models.Notes.offered
-            text: qsTr("Notes")
-            iconName: "notes"
-            hint: Models.Shortcuts.hints.notes
-            onTriggered: Ask.notes()
-        }
-        UsageMenu {
-            onStartRequested: (agent, account) => root.start(agent, account)
-        }
-        KMenuItem {
-            text: qsTr("Friends")
-            iconName: "friends"
-            badge: Models.People.incoming.length
-            onTriggered: Models.DesktopState.activeView = Models.DesktopState.People
-        }
-        KMenuItem {
-            text: qsTr("Resume a conversation")
-            iconName: "history"
-            onTriggered: Ask.history()
-        }
-        KMenuSeparator {}
-        KMenuItem {
-            text: qsTr("Settings")
-            iconName: "settings"
-            hint: Models.Shortcuts.hints.settings
-            onTriggered: Models.DesktopState.activeView = Models.DesktopState.Settings
-        }
-        KMenuItem {
-            text: qsTr("About Kodosi")
-            iconName: "about"
-            onTriggered: Ask.about()
-        }
-        KMenuSeparator {}
-        KMenuItem {
-            visible: Models.Account.signedIn
-            text: qsTr("Sign out…")
-            iconName: "leave"
-            onTriggered: signOut.open()
-        }
-        KMenuItem {
-            text: qsTr("Quit Kodosi")
-            iconName: "power"
-            onTriggered: Ask.quit(false)
-        }
-    }
-    SignOutDialog {
-        id: signOut
     }
 }

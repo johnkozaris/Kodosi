@@ -246,20 +246,20 @@ Item {
                 size: 26
                 enabled: root.canNavigate
                 Accessible.name: qsTr("Sign-in options")
-                open: signInHelp.visible
-                onClicked: signInHelp.open()
+                onClicked: (signInHelp.made() as KDialog).open()
 
-                KDialog {
+                Later {
                     id: signInHelp
-
-                    title: qsTr("Sign-in options")
-                    standardButtons: Dialog.Ok
-                    PlainLabel {
-                        width: 340
-                        wraps: true
-                        text: qsTr("Passkeys aren’t available here. On the site, choose another option like a code or approval in its app.")
-                            + "\n\n" + (root.browser.ownSignIns === true ? sharedTag.explanation
-                                : qsTr("For private sessions, you can copy sign-ins in Settings › Browser on the computer running this session."))
+                    sourceComponent: KDialog {
+                        title: qsTr("Sign-in options")
+                        standardButtons: Dialog.Ok
+                        PlainLabel {
+                            width: 340
+                            wraps: true
+                            text: qsTr("Passkeys aren’t available here. On the site, choose another option like a code or approval in its app.")
+                                + "\n\n" + (root.browser.ownSignIns === true ? sharedTag.explanation
+                                    : qsTr("For private sessions, you can copy sign-ins in Settings › Browser on the computer running this session."))
+                        }
                     }
                 }
             }

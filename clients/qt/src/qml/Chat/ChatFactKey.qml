@@ -1,15 +1,14 @@
 import Kodosi 1.0
 import QtQuick
-import QtQuick.Templates as T
 
 /// A fact about the conversation, below the words that someone writes. It opens what belongs to it.
 KKey {
     id: root
 
     required property Look look
-    property T.Popup menu: null
+    property Component menu: null
     property bool opens: menu !== null
-    readonly property bool open: menu?.visible ?? false
+    readonly property bool open: shown.opened
     readonly property bool lit: opens && (hovered || down || open)
     readonly property color ink: lit ? look.ink : look.inkMuted
     property alias marks: row.data
@@ -17,7 +16,7 @@ KKey {
     function show(): bool {
         if (!visible || !opens)
             return false;
-        menu.open();
+        shown.open();
         return true;
     }
 
@@ -29,9 +28,16 @@ KKey {
     Accessible.role: opens ? Accessible.ButtonMenu : Accessible.StaticText
     onClicked: {
         if (open)
-            menu.close();
+            shown.close();
         else
             show();
+    }
+
+    KeyPopup {
+        id: shown
+        above: true
+        gap: 6
+        sourceComponent: root.menu
     }
 
     background: Bezel {

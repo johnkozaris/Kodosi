@@ -62,7 +62,7 @@ ColumnLayout {
 
                 onClicked: {
                     if (Models.Account.signedIn)
-                        signOutConfirmation.open();
+                        Ask.signOut();
                     else if (root.waits)
                         Models.Account.retryConnection();
                     else
@@ -91,7 +91,7 @@ ColumnLayout {
                 variant: KButton.Danger
                 text: qsTr("Delete…")
 
-                onClicked: deleteConfirmation.open()
+                onClicked: (deleteConfirmation.made() as Question).open()
             }
             KButton {
                 compact: true
@@ -111,23 +111,21 @@ ColumnLayout {
             }
         }
     }
-    SignOutDialog {
-        id: signOutConfirmation
-    }
-    Question {
+    Later {
         id: deleteConfirmation
+        sourceComponent: Question {
+            destructive: true
+            title: qsTr("Delete your Kodosi account?")
+            message: [qsTr("Kodosi deletes your devices, friends and sharing. What you wrote in other projects stays there.")]
+                .concat(root.ownedProjects.length > 0
+                    ? [qsTr("These projects close for everyone in them: %1.").arg(root.ownedProjects.join(", "))]
+                    : [])
+                .concat([qsTr("Your notes stay on this device."),
+                    qsTr("The sessions on this computer keep running. You cannot undo this.")])
+                .join("\n\n")
+            action: qsTr("Delete Account")
 
-        destructive: true
-        title: qsTr("Delete your Kodosi account?")
-        message: [qsTr("Kodosi deletes your devices, friends and sharing. What you wrote in other projects stays there.")]
-            .concat(root.ownedProjects.length > 0
-                ? [qsTr("These projects close for everyone in them: %1.").arg(root.ownedProjects.join(", "))]
-                : [])
-            .concat([qsTr("Your notes stay on this device."),
-                qsTr("The sessions on this computer keep running. You cannot undo this.")])
-            .join("\n\n")
-        action: qsTr("Delete Account")
-
-        onAccepted: Models.Account.deleteAccount()
+            onAccepted: Models.Account.deleteAccount()
+        }
     }
 }

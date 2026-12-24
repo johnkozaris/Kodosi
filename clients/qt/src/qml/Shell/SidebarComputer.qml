@@ -15,7 +15,7 @@ KKey {
     /// What the folded computer holds.
     required property var sessions
     readonly property var machine: {
-        if (!visible || root.computer.owner)
+        if (root.computer.owner)
             return null
         const device = root.computer.deviceId || ""
         return Models.Devices.machines.find(entry => device ? !entry.own && entry.deviceId === device : entry.own) || null
@@ -67,9 +67,10 @@ KKey {
         }
         FoldTriangle { size: KodosiTheme.scaled(8); open: !root.folded }
         Item { Layout.fillWidth: true }
-        FoldMarks {
-            visible: root.folded && !root.showActions
-            sessions: root.sessions
+        Loader {
+            active: root.folded && !root.showActions
+            visible: active
+            sourceComponent: FoldMarks { sessions: root.sessions }
         }
         Row {
             visible: root.showActions

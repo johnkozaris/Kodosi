@@ -29,10 +29,6 @@ ColumnLayout {
     function newTerminal(): void {
         Ask.launcher(Models.Projects.selectedProjectId);
     }
-    function openTerminalMenu(sessionId: string, source: Item, position: point): void {
-        terminalMenu.sessionId = sessionId;
-        terminalMenu.popupFor(source, position);
-    }
 
     spacing: 0
 
@@ -173,32 +169,35 @@ ColumnLayout {
                         onClicked: Models.SessionActions.activateInProject(sessionId)
                         T.ContextMenu.onRequested: position => {
                             if (tab.session.isOwner === true)
-                                root.openTerminalMenu(tab.sessionId, tab, position)
+                                terminalMenu.openFor(tab.sessionId, tab, position)
                         }
                     }
                 }
                 KIconButton {
-                    id: addButton
                     glyph: "add"
                     size: 28
                     Accessible.name: qsTr("Add session")
-                    open: addMenu.visible
-                    onClicked: addMenu.popup(addButton, 0, addButton.height + 4)
+                    open: addMenu.opened
+                    onClicked: addMenu.toggle()
 
-                    KMenu {
+                    KeyPopup {
                         id: addMenu
-                        KMenuItem { text: qsTr("New session"); iconName: "add"; onTriggered: root.newTerminal() }
-                        KMenuSeparator { visible: root.mine.length > 0 }
-                        Caption {
-                            visible: root.mine.length > 0
-                            height: visible ? implicitHeight : 0
-                            leftPadding: 10
-                            topPadding: 4
-                            bottomPadding: 2
-                            text: qsTr("Share one of mine")
-                            font.weight: Font.Medium
+                        sourceComponent: KMenu {
+                            id: additions
+
+                            KMenuItem { text: qsTr("New session"); iconName: "add"; onTriggered: root.newTerminal() }
+                            KMenuSeparator { visible: root.mine.length > 0 }
+                            Caption {
+                                visible: root.mine.length > 0
+                                height: visible ? implicitHeight : 0
+                                leftPadding: 10
+                                topPadding: 4
+                                bottomPadding: 2
+                                text: qsTr("Share one of mine")
+                                font.weight: Font.Medium
+                            }
+                            MySessions { menu: additions; after: 3 }
                         }
-                        MySessions { menu: addMenu; after: 3 }
                     }
                 }
             }
@@ -286,15 +285,17 @@ ColumnLayout {
 
             KButton { text: qsTr("New session"); iconName: "add"; variant: KButton.Primary; onClicked: root.newTerminal() }
             KButton {
-                id: shareMine
                 visible: root.mine.length > 0
                 text: qsTr("Share one of mine")
-                onClicked: mineMenu.popup(shareMine, 0, shareMine.height + 4)
+                onClicked: mineMenu.toggle()
 
-                KMenu {
+                KeyPopup {
                     id: mineMenu
+                    sourceComponent: KMenu {
+                        id: mineList
 
-                    MySessions { menu: mineMenu }
+                        MySessions { menu: mineList }
+                    }
                 }
             }
         }
@@ -365,7 +366,7 @@ ColumnLayout {
                             onClicked: Models.SessionActions.activateInProject(modelData)
                             T.ContextMenu.onRequested: position => {
                                 if (card.session.isOwner === true)
-                                    root.openTerminalMenu(card.modelData, card, position)
+                                    terminalMenu.openFor(card.modelData, card, position)
                             }
                         }
                     }
@@ -374,15 +375,22 @@ ColumnLayout {
         }
     }
 
-    KMenu {
+    Later {
         id: terminalMenu
-
+        
         property string sessionId: ""
-
-        KMenuItem {
-            text: qsTr("Remove from project")
-            iconName: "leave"
-            onTriggered: Models.SessionActions.attachProject(terminalMenu.sessionId, "")
+        
+        function openFor(id: string, item: Item, position: point): void {
+            sessionId = id;
+            (made() as KMenu).popupFor(item, position);
+        }
+        
+        sourceComponent: KMenu {
+            KMenuItem {
+                text: qsTr("Remove from project")
+                iconName: "leave"
+                onTriggered: Models.SessionActions.attachProject(terminalMenu.sessionId, "")
+            }
         }
     }
 }

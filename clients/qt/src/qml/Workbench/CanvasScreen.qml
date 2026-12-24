@@ -53,8 +53,6 @@ Item {
             spacing: 4
 
             KButton {
-                id: sourceKey
-
                 visible: !root.controlled
                 Layout.maximumWidth: 280
                 variant: KButton.Ghost
@@ -63,7 +61,41 @@ Item {
                 text: root.sourceName()
                 Accessible.name: root.sourceName()
                 Accessible.description: qsTr("Show another display or window")
-                onClicked: sources.popupFor(sourceKey, Qt.point(0, sourceKey.height + 4))
+                onClicked: sources.toggle()
+
+                KeyPopup {
+                    id: sources
+                    sourceComponent: KMenu {
+                        id: sourceList
+
+                        MenuItems {
+                            menu: sourceList
+                            model: video.displays
+
+                            KMenuItem {
+                                required property var modelData
+                                required property int index
+
+                                text: root.displayName(index)
+                                iconName: "display"
+                                onTriggered: video.show("display", modelData.id)
+                            }
+                        }
+                        MenuItems {
+                            menu: sourceList
+                            after: video.displays.length
+                            model: video.windows
+
+                            KMenuItem {
+                                required property var modelData
+
+                                text: modelData.title ? modelData.title + " – " + modelData.app : modelData.app
+                                iconName: "window"
+                                onTriggered: video.show("window", modelData.id)
+                            }
+                        }
+                    }
+                }
             }
             KIconButton {
                 visible: video.zoomed && root.pictured
@@ -312,36 +344,6 @@ Item {
             }
             ClipboardNote {
                 id: notice
-            }
-        }
-    }
-    KMenu {
-        id: sources
-
-        MenuItems {
-            menu: sources
-            model: video.displays
-
-            KMenuItem {
-                required property var modelData
-                required property int index
-
-                text: root.displayName(index)
-                iconName: "display"
-                onTriggered: video.show("display", modelData.id)
-            }
-        }
-        MenuItems {
-            menu: sources
-            after: video.displays.length
-            model: video.windows
-
-            KMenuItem {
-                required property var modelData
-
-                text: modelData.title ? modelData.title + " – " + modelData.app : modelData.app
-                iconName: "window"
-                onTriggered: video.show("window", modelData.id)
             }
         }
     }

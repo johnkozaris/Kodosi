@@ -288,11 +288,8 @@ Item {
                         leftPadding: 2
                         enabled: Models.Dosi.status.takesMessages
                         draft: Models.Dosi.draft
+                        attachments: Models.Dosi.attachments
                         onEdited: words => Models.Dosi.draft = words
-                        Keys.onPressed: event => {
-                            if (event.matches(StandardKey.Paste))
-                                event.accepted = Models.Dosi.attachments.paste()
-                        }
                         onSubmitted: {
                             if (!names.complete())
                                 Models.Dosi.send()

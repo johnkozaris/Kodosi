@@ -1,6 +1,7 @@
+pragma ComponentBehavior: Bound
+
 import Kodosi 1.0
 import QtQuick
-import QtQuick.Controls.Basic
 import Kodosi.Models 1.0 as Models
 
 /// What the conversation runs with, in one row that loses its words before it scrolls.
@@ -67,12 +68,9 @@ Flickable {
                 color: settingsKey.ink
             }
             menu: KPopover {
-                parent: settingsKey
-                y: -height - 6
                 width: 420
                 padding: 12
                 focus: true
-                closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
                 onAboutToShow: root.chat.askSettings()
 
                 contentItem: ChatSettings {

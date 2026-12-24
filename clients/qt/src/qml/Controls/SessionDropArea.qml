@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import Kodosi 1.0
 import QtQuick
 
@@ -19,11 +21,14 @@ DropArea {
         root.sessionDropped(id, Qt.point(drop.x, drop.y))
     }
 
-    DropSlot {
+    Fade {
         anchors.fill: parent
         shown: root.containsDrag
-        radius: root.radius
-        dashed: root.dashed
-        label: root.label
+        sourceComponent: DropSlot {
+            shown: true
+            radius: root.radius
+            dashed: root.dashed
+            label: root.label
+        }
     }
 }

@@ -19,8 +19,6 @@ Item {
     property bool copied: false
 
     signal terminalRequested(string sessionId)
-    signal blockAsked(string handle, string name)
-    signal reportAsked(string handle, string name)
 
     function send(): void {
         Models.Projects.post();
@@ -58,25 +56,23 @@ Item {
                 onClicked: { Models.Projects.copyAgentInstructions(); root.copied = true; copiedTimer.restart(); }
             }
             KIconButton {
-                id: chatOptionsButton
                 glyph: "more"
                 size: 26
-                open: chatOptions.visible
+                open: chatOptions.opened
                 Accessible.name: qsTr("Chat options")
-                onClicked: chatOptions.visible ? chatOptions.close() : chatOptions.open()
+                onClicked: chatOptions.toggle()
 
-                KMenu {
+                KeyPopup {
                     id: chatOptions
-                    x: chatOptionsButton.width - width
-                    y: chatOptionsButton.height + 4
-                    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
-                    transformOrigin: Popup.TopRight
-                    KMenuItem {
-                        text: qsTr("Clear chat…")
-                        iconName: "erase"
-                        destructive: true
-                        enabled: root.confirmed.length > 0
-                        onTriggered: clearChat.open()
+                    trailing: true
+                    sourceComponent: KMenu {
+                        KMenuItem {
+                            text: qsTr("Clear chat…")
+                            iconName: "erase"
+                            destructive: true
+                            enabled: root.confirmed.length > 0
+                            onTriggered: (clearChat.made() as Question).open()
+                        }
                     }
                 }
             }
@@ -167,8 +163,6 @@ Item {
                     onTerminalRequested: id => root.terminalRequested(id)
                     onLinkActivated: link => Models.Links.follow(link)
                     onDeleteAsked: deleteMessage.ask(modelData.id)
-                    onBlockAsked: (handle, name) => root.blockAsked(handle, name)
-                    onReportAsked: (handle, name) => root.reportAsked(handle, name)
                 }
             }
             LatestKey {
@@ -248,28 +242,32 @@ Item {
             }
         }
     }
-    Question {
+    Later {
         id: deleteMessage
 
         property string messageId: ""
 
         function ask(id: string): void {
             messageId = id;
-            open();
+            (made() as Question).open();
         }
 
-        destructive: true
-        title: qsTr("Delete this message?")
-        message: qsTr("Everyone in the project sees that a message was deleted.")
-        action: qsTr("Delete message")
-        onAccepted: Models.Projects.act({ type: "deleteMessage", messageId: deleteMessage.messageId })
+        sourceComponent: Question {
+            destructive: true
+            title: qsTr("Delete this message?")
+            message: qsTr("Everyone in the project sees that a message was deleted.")
+            action: qsTr("Delete message")
+            onAccepted: Models.Projects.act({ type: "deleteMessage", messageId: deleteMessage.messageId })
+        }
     }
-    Question {
+    Later {
         id: clearChat
-        destructive: true
-        title: qsTr("Clear the chat for you?")
-        message: qsTr("The messages up to now disappear from all your devices. Everyone else keeps them.")
-        action: qsTr("Clear chat")
-        onAccepted: Models.Projects.act({ type: "clearConversation" })
+        sourceComponent: Question {
+            destructive: true
+            title: qsTr("Clear the chat for you?")
+            message: qsTr("The messages up to now disappear from all your devices. Everyone else keeps them.")
+            action: qsTr("Clear chat")
+            onAccepted: Models.Projects.act({ type: "clearConversation" })
+        }
     }
 }

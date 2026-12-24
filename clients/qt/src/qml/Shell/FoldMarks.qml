@@ -16,7 +16,7 @@ RowLayout {
     property var waitingSession: null
     readonly property int count: sessions.length + projects.length
     readonly property var signed: {
-        const folded = visible ? Identity.sessions(sessions) : []
+        const folded = Identity.sessions(sessions)
         return waitingSession || folded.find(entry => entry.needsYou) || folded.find(entry => entry.sign) || null
     }
 

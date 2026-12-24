@@ -13,6 +13,8 @@ Item {
     readonly property int count: Models.DesktopState.stagedSessionIds.length
     readonly property bool focusMode: Models.DesktopState.stageLayoutMode === Models.DesktopState.Focus
     readonly property string countText: qsTr("%n sessions", "", count)
+    /// The sessions are not here yet, and this computer is about to hear of them.
+    readonly property bool pending: !Models.Sessions.listed && Models.Sessions.count === 0 && Models.Account.online
     readonly property string scrollHint: stage.contentHeight > stage.height ? qsTr("Scroll for more sessions") : ""
 
     signal keysGiven()
@@ -30,7 +32,7 @@ Item {
             keysGiven();
     }
     function focusLauncher(): bool {
-        return count === 0 && overview.focusLauncher();
+        return (overview.item as StageOverview)?.focusLauncher() === true;
     }
 
     Accessible.role: Accessible.Pane
@@ -57,7 +59,7 @@ Item {
 
         anchors.fill: parent
         anchors.margins: 6
-        visible: root.count > 0 && !overview.pending
+        visible: root.count > 0 && !root.pending
         clip: true
         contentWidth: width
         contentHeight: Models.SessionTiling.contentHeight
@@ -144,10 +146,13 @@ Item {
             }
         }
     }
-    StageOverview {
+    Loader {
         id: overview
 
         anchors.fill: stage
-        visible: !stage.visible
+        active: root.count === 0 || root.pending
+        sourceComponent: StageOverview {
+            pending: root.pending
+        }
     }
 }

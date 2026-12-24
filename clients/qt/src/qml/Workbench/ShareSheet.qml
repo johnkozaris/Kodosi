@@ -8,9 +8,10 @@ import Kodosi.Models 1.0 as Models
 KSheet {
     id: root
 
+    property string sessionId: ""
+    readonly property var live: Models.Sessions.of(sessionId).fields
     /// The session as the person saw it when they chose.
     property var session: ({})
-    readonly property var live: Models.Sessions.of(session.id || "").fields
     property var people: []
     readonly property var originalPeople: session.sharedWith || []
     property string projectId: ""
@@ -43,7 +44,8 @@ KSheet {
         projectId = currentProjectId;
     }
     function openSession(id: string): void {
-        session = Models.Sessions.of(id).fields;
+        sessionId = id;
+        session = live;
         if (!session.isOwner)
             return;
         resetChoices();
@@ -84,8 +86,8 @@ KSheet {
         if (!visible || !canSave || !refresh())
             return;
         const sent = projectId !== currentProjectId
-            ? Models.SessionActions.attachProject(session.id, projectId)
-            : Models.SessionActions.share(session.id, people, originalPeople);
+            ? Models.SessionActions.attachProject(sessionId, projectId)
+            : Models.SessionActions.share(sessionId, people, originalPeople);
         if (sent)
             close();
     }

@@ -5,6 +5,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import Kodosi.Models 1.0 as Models
 
+/// How many helpers an agent has at work.
 Item {
     id: root
 
@@ -22,32 +23,37 @@ Item {
     Accessible.role: Accessible.StaticText
     Accessible.name: qsTr("%n helpers work", "", count)
     Accessible.ignored: !visible
-    ToolTip.visible: hover.hovered
-    ToolTip.text: Accessible.name
-    ToolTip.delay: Tip.delay
 
     Component.onCompleted: ready = true
-    onWorkingChanged: {
-        if (ready && !instant && working && !KodosiTheme.reduceMotion)
-            arrive.restart()
-    }
 
-    HoverHandler { id: hover }
-    Row {
+    Loader {
         id: marks
 
-        spacing: 2
+        active: root.working
+        sourceComponent: Row {
+            id: row
 
-        Repeater {
-            model: Math.min(root.count, 3)
-
-            Rectangle {
-                width: 6
-                height: 6
-                radius: 2
-                color: root.tint
+            spacing: 2
+            ToolTip.visible: hover.hovered
+            ToolTip.text: root.Accessible.name
+            ToolTip.delay: Tip.delay
+            Component.onCompleted: {
+                if (root.ready && !root.instant && !KodosiTheme.reduceMotion)
+                    arrive.start()
             }
+
+            HoverHandler { id: hover }
+            Repeater {
+                model: Math.min(root.count, 3)
+
+                Rectangle {
+                    width: 6
+                    height: 6
+                    radius: 2
+                    color: root.tint
+                }
+            }
+            NumberAnimation { id: arrive; target: row; property: "scale"; from: 0.6; to: 1; duration: KodosiTheme.motionSpring; easing.type: Easing.OutBack; easing.overshoot: KodosiTheme.overshoot }
         }
     }
-    NumberAnimation { id: arrive; target: marks; property: "scale"; from: 0.6; to: 1; duration: KodosiTheme.motionSpring; easing.type: Easing.OutBack; easing.overshoot: KodosiTheme.overshoot }
 }

@@ -19,9 +19,9 @@ Item {
     readonly property string run: control.run || ""
 
     implicitHeight: presenting ? strip.implicitHeight + 8 : 0
-    onWatchableChanged: if (!watchable) watch.close()
-    onRunChanged: watch.close()
-    onSessionIdChanged: watch.close()
+    onWatchableChanged: if (!watchable) (watch.item as KDialog)?.close()
+    onRunChanged: (watch.item as KDialog)?.close()
+    onSessionIdChanged: (watch.item as KDialog)?.close()
 
     function send(action: string): void {
         const request = { "do": action, run: run };
@@ -98,7 +98,7 @@ Item {
             visible: root.watchable && !actions.expanded && root.control.phase !== "pausing"
             text: qsTr("Watch")
             compact: true
-            onClicked: watch.open()
+            onClicked: (watch.made() as KDialog).open()
         }
         KButton {
             visible: root.control.canResume === true
@@ -130,24 +130,28 @@ Item {
             color: KodosiTheme.inkMuted
         }
     }
-    KDialog {
+    Later {
         id: watch
-        width: parent ? Math.min(1120, parent.width - 32) : 800
-        height: parent ? Math.min(820, parent.height - 32) : 600
-        standardButtons: Dialog.Close
-        contentItem: ColumnLayout {
-            Actions { Layout.fillWidth: true; expanded: true }
-            Loader {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                active: watch.visible && root.watchable
-                sourceComponent: CanvasScreen {
-                    sessionId: root.sessionId
-                    computer: root.control.computer?.name || root.session.hostLabel || ""
-                    shared: root.watchable
-                    offline: !root.session.canControl
-                    controlled: root.control
-                    session: root.session
+        sourceComponent: KDialog {
+            id: watching
+
+            width: parent ? Math.min(1120, parent.width - 32) : 800
+            height: parent ? Math.min(820, parent.height - 32) : 600
+            standardButtons: Dialog.Close
+            contentItem: ColumnLayout {
+                Actions { Layout.fillWidth: true; expanded: true }
+                Loader {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    active: watching.visible && root.watchable
+                    sourceComponent: CanvasScreen {
+                        sessionId: root.sessionId
+                        computer: root.control.computer?.name || root.session.hostLabel || ""
+                        shared: root.watchable
+                        offline: !root.session.canControl
+                        controlled: root.control
+                        session: root.session
+                    }
                 }
             }
         }

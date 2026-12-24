@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import Kodosi 1.0
 import QtQuick
 import QtQuick.Layouts
@@ -46,9 +48,8 @@ PickerKey {
         }
     }
     menu: LauncherDropdown {
-        id: dropdown
+        id: settings
 
-        parent: root
         onAboutToShow: root.choice.launcher.askModels(root.choice.agent)
         onOpened: models.reset()
 
@@ -61,9 +62,9 @@ PickerKey {
                 choice: root.choice
                 onPicked: (kind, value) => {
                     root.choice.pick(kind, value)
-                    dropdown.close()
+                    settings.close()
                 }
-                onClosed: dropdown.close()
+                onClosed: settings.close()
             }
             MenuDivider { visible: root.choice.offersFast }
             RowLayout {

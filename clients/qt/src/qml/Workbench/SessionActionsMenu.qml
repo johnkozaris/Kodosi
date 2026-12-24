@@ -1,15 +1,13 @@
-pragma ComponentBehavior: Bound
-
 import Kodosi 1.0
 import QtQuick
 import Kodosi.Models 1.0 as Models
 
+/// What someone can do with an open session.
 KMenu {
     id: root
 
     required property var session
     required property string sessionId
-    property bool agentOnly: false
     property bool chatting: false
     property bool projectEmbedded: false
     property bool zoomed: false
@@ -17,13 +15,8 @@ KMenu {
     property bool canvasWidens: false
     /// The canvas covers the session.
     property bool canvasWide: false
-    readonly property bool shareable: session.isOwner === true
-    readonly property bool changesAgent: agentChanges.shown
-    readonly property var launcher: agentChanges.launcher
 
     signal widenRequested(bool wide)
-
-    cascade: true
 
     KMenuItem {
         id: find
@@ -34,76 +27,16 @@ KMenu {
         hint: Models.Shortcuts.hints.findInChat
         onTriggered: Ask.find(root.sessionId)
     }
-    KMenuSeparator { visible: find.visible && !root.agentOnly }
-    Caption {
-        visible: agentChanges.shown
-        height: visible ? implicitHeight : 0
-        leftPadding: 10
-        topPadding: 4
-        bottomPadding: 2
-        text: agentChanges.shown ? Models.Agents.label(agentChanges.agent) : ""
-        font.weight: Font.Medium
-    }
-    AgentChoiceMenu {
-        title: qsTr("Model")
-        available: agentChanges.shown && agentChanges.changesModel && agentChanges.live.model === true
-        onAboutToShow: agentChanges.launcher.askModels(agentChanges.agent)
-        hint: agentChanges.modelHint
-        options: agentChanges.modelOptions
-        current: agentChanges.model
-        note: agentChanges.keepingNote
-        onPicked: id => Models.SessionActions.changeAgent(root.sessionId, { model: id })
-    }
-    AgentChoiceMenu {
-        title: qsTr("Effort")
-        available: agentChanges.shown && agentChanges.live.effort === true && agentChanges.effortOptions.length > 0
-        hint: agentChanges.effortHint
-        options: agentChanges.effortOptions
-        current: agentChanges.effort
-        note: agentChanges.keepingNote
-        onPicked: id => Models.SessionActions.changeAgent(root.sessionId, { effort: id })
-    }
-    AgentChoiceMenu {
-        title: qsTr("Context window")
-        available: agentChanges.shown && agentChanges.live.context === true && agentChanges.contextOptions.length > 1
-        hint: agentChanges.contextHint
-        options: agentChanges.contextOptions
-        current: agentChanges.context
-        note: agentChanges.keepingNote
-        onPicked: id => Models.SessionActions.changeAgent(root.sessionId, { context: id })
-    }
-    KMenuItem {
-        text: agentChanges.fastTitle
-        current: agentChanges.fast
-        visible: agentChanges.shown && agentChanges.live.fast === true
-        onTriggered: Models.SessionActions.changeAgent(root.sessionId, { fast: !agentChanges.fast })
-    }
-    AgentChoiceMenu {
-        title: qsTr("Permissions")
-        available: agentChanges.shown && (agentChanges.live.permissions || []).length > 0
-        hint: agentChanges.permissionsHint
-        options: agentChanges.permissionOptions
-        current: agentChanges.permissions
-        note: agentChanges.turnNote
-        onPicked: id => Models.SessionActions.changeAgent(root.sessionId, { permissions: id })
-    }
-    AgentChoiceMenu {
-        title: qsTr("Verbosity")
-        available: agentChanges.shown && agentChanges.output.length > 0
-        hint: agentChanges.outputHint
-        options: agentChanges.outputOptions
-        current: agentChanges.output
-    }
+    KMenuSeparator { visible: find.visible }
     KMenuItem {
         text: qsTr("Minimize")
         iconName: "minimize"
-        visible: !root.agentOnly
         onTriggered: Models.DesktopState.minimize(root.sessionId)
     }
     KMenuItem {
         text: root.zoomed ? qsTr("Show all") : qsTr("Zoom")
         iconName: root.zoomed ? "shrink" : "expand"
-        visible: !root.agentOnly && !root.projectEmbedded
+        visible: !root.projectEmbedded
         onTriggered: {
             Models.DesktopState.selectSession(root.sessionId);
             Models.DesktopState.toggleFocusForSelectedSession();
@@ -112,99 +45,25 @@ KMenu {
     KMenuItem {
         text: root.canvasWide ? qsTr("Side by side") : qsTr("More room for the canvas")
         iconName: "canvas"
-        visible: !root.agentOnly && root.canvasWidens
+        visible: root.canvasWidens
         onTriggered: root.widenRequested(!root.canvasWide)
     }
     KMenuItem {
         text: qsTr("Share…")
         iconName: "share"
-        visible: !root.agentOnly && root.shareable
+        visible: root.session.isOwner === true
         onTriggered: Ask.share(root.sessionId)
     }
     KMenuItem {
         text: qsTr("Details")
         iconName: "info"
-        visible: !root.agentOnly
         onTriggered: Ask.details(root.sessionId)
     }
     KMenuItem {
         text: qsTr("Remove from project")
         iconName: "leave"
         destructive: true
-        visible: !root.agentOnly && !!root.session.projectId && root.session.isOwner === true
+        visible: !!root.session.projectId && root.session.isOwner === true
         onTriggered: Models.SessionActions.attachProject(root.sessionId, "")
-    }
-
-    Models.AgentsLook {
-        launcher: agentChanges.launcher
-        models: agentChanges.agent
-        active: root.visible && root.agentOnly && agentChanges.changesModel
-    }
-    QtObject {
-        id: agentChanges
-
-        readonly property string agent: root.session.program || ""
-        readonly property var live: root.session.programLive || ({})
-        readonly property var settings: root.session.programSettings || ({})
-        readonly property var pending: root.session.programPending || ({})
-        readonly property bool changesModes: agent.length > 0 && (live.permissions || []).length > 0
-        readonly property var launcher: root.session.kind === "local" ? Models.Launcher
-            : root.session.isOwner === true && (root.session.hostDeviceId || "").length > 0
-                ? Models.Launcher.of(root.session.hostDeviceId) : null
-        readonly property var info: launcher ? launcher.agents.find(entry => entry.agent === agent) || ({}) : ({})
-        readonly property bool changesModel: agent.length > 0 && (live.model === true || live.effort === true || live.context === true)
-            && launcher !== null
-        readonly property var models: changesModel ? info.models ?? null : null
-        readonly property string output: settings.output ?? ""
-        readonly property bool shown: root.agentOnly && root.session.canControl === true
-            && (changesModel || changesModes || output.length > 0 || live.fast === true)
-        readonly property string model: pending.model ?? settings.model ?? ""
-        readonly property var modelEntry: (models ? models.models || [] : []).find(option => option.id === model) || ({})
-        readonly property string effort: pending.model !== undefined ? pending.effort ?? "" : pending.effort ?? settings.effort ?? ""
-        readonly property string context: pending.model !== undefined ? pending.context ?? "" : pending.context ?? settings.context ?? ""
-        readonly property string contextLabel: (contextOptions.find(option => option.id === context) || {}).label || ""
-        readonly property bool fast: pending.fast ?? settings.fast ?? false
-        readonly property string permissions: pending.permissions ?? settings.permissions ?? ""
-        readonly property var modelOptions: (models ? models.models || [] : []).map(option => ({ id: option.id, label: option.label }))
-        readonly property var effortOptions: (models ? Models.Launcher.efforts(models, model) : [])
-            .map(id => ({ id: id, label: Models.Agents.effort(id) }))
-        readonly property var contextOptions: (modelEntry.contexts || []).map(option => ({ id: option.id, label: option.label,
-            detail: option.costsMore === true ? qsTr("Costs more with this model.") : "" }))
-        readonly property var knownPermissions: changesModes ? info.permissions || [] : []
-        readonly property var permissionOptions: ["ask", "auto", "unrestricted"]
-            .filter(id => knownPermissions.includes(id) || (live.permissions || []).includes(id) || id === permissions)
-            .map(id => ({ id: id, label: AgentOptions.permissionLabel(id), enabled: (live.permissions || []).includes(id),
-                detail: (live.permissions || []).includes(id) ? "" : qsTr("Only at start") }))
-        readonly property var knownOutputs: output.length > 0 ? info.outputs || [] : []
-        readonly property var outputOptions: ["quiet", "standard", "detailed"]
-            .filter(id => knownOutputs.includes(id) || id === output)
-            .map(id => ({ id: id, label: AgentOptions.outputLabel(id), enabled: false, detail: id === output ? "" : qsTr("Only at start") }))
-        readonly property string modelHint: shownValue(modelLabel(model), pending.model !== undefined)
-        readonly property string effortHint: shownValue(effort.length > 0 ? Models.Agents.effort(effort) : "",
-            pending.effort !== undefined)
-        readonly property string contextHint: shownValue(contextLabel, pending.context !== undefined)
-        readonly property string fastTitle: shownValue(qsTr("Fast mode"), pending.fast !== undefined)
-        readonly property string permissionsHint: shownValue(AgentOptions.permissionLabel(permissions), pending.permissions !== undefined)
-        readonly property string outputHint: AgentOptions.outputLabel(output)
-        readonly property string keepingNote: note(live.keeps === true)
-        readonly property string turnNote: note(false)
-
-        function modelLabel(id: string): string {
-            if (id.length === 0)
-                return qsTr("Default")
-            return ((models ? models.models || [] : []).find(option => option.id === id) || { label: id }).label
-        }
-        function shownValue(value: string, waits: bool): string {
-            return waits ? qsTr("%1, after this turn").arg(value) : value
-        }
-        function note(keeps: bool): string {
-            if (!shown)
-                return ""
-            const label = Models.Agents.label(agent)
-            const busy = root.session.working === true || root.session.waiting === "blocked"
-            return [busy ? qsTr("%1 changes when it finishes its turn.").arg(label) : "",
-                keeps ? qsTr("%1 also keeps the model, effort and fast mode the next time it starts.").arg(label) : ""]
-                .filter(text => text.length > 0).join(" ")
-        }
     }
 }

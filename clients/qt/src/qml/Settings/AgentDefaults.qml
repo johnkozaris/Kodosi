@@ -80,8 +80,6 @@ ListGroup {
             text: root.choice.contextLabel
         }
         KButton {
-            id: modelButton
-
             compact: true
             iconName: "chevron-down"
             iconTrailing: true
@@ -91,22 +89,24 @@ ListGroup {
             Accessible.description: [root.choice.effortLabel, root.choice.contextLabel].filter(part => part.length > 0).join(", ")
             onClicked: modelMenu.toggle()
 
-            LauncherDropdown {
+            KeyPopup {
                 id: modelMenu
+                trailing: true
+                gap: 6
+                sourceComponent: LauncherDropdown {
+                    onAboutToShow: Models.Launcher.askModels(root.choice.agent)
+                    onOpened: models.reset()
 
-                x: modelButton.width - width
-                onAboutToShow: Models.Launcher.askModels(root.choice.agent)
-                onOpened: models.reset()
+                    contentItem: ModelChoices {
+                        id: models
 
-                contentItem: ModelChoices {
-                    id: models
-
-                    choice: root.choice
-                    onPicked: (kind, value) => {
-                        root.choice.pick(kind, value)
-                        modelMenu.close()
+                        choice: root.choice
+                        onPicked: (kind, value) => {
+                            root.choice.pick(kind, value)
+                            modelMenu.close()
+                        }
+                        onClosed: modelMenu.close()
                     }
-                    onClosed: modelMenu.close()
                 }
             }
         }

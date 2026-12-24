@@ -20,6 +20,7 @@ TextField {
     font.family: KodosiTheme.fontFamily
     font.pixelSize: compact ? KodosiTheme.fontFootnote : KodosiTheme.fontBody
     selectByMouse: true
+    ContextMenu.menu: TextMenu { field: root }
 
     background: Well {
         radius: root.compact ? KodosiTheme.radiusSm : KodosiTheme.radiusMd

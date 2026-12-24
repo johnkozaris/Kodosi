@@ -49,11 +49,14 @@ Item {
                 open: !root.folded
             }
             Item { Layout.fillWidth: true }
-            FoldMarks {
-                visible: root.folded
-                projects: root.projects
-                unread: root.unread
-                waitingSession: root.waitingSession
+            Loader {
+                active: root.folded
+                visible: active
+                sourceComponent: FoldMarks {
+                    projects: root.projects
+                    unread: root.unread
+                    waitingSession: root.waitingSession
+                }
             }
         }
         onClicked: root.clicked()

@@ -12,6 +12,7 @@ QtObject {
     signal notes
     signal about
     signal signIn
+    signal signOut
     signal quit(bool restarts)
 
     signal details(string sessionId)
@@ -20,4 +21,7 @@ QtObject {
     /// The chat of the session opens its find field.
     signal find(string sessionId)
     signal findInDosi
+
+    signal block(string handle, string name)
+    signal report(string handle, string name)
 }

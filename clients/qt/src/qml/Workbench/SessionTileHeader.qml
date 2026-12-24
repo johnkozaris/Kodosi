@@ -89,27 +89,30 @@ Rectangle {
                 verticalAlignment: Text.AlignVCenter
             }
         }
-        RenameField {
+        Loader {
             Layout.preferredWidth: Math.min(240, Math.max(140, root.width * 0.35))
-            implicitHeight: KodosiTheme.scaled(24)
-            visible: root.renaming
-            compact: true
-            name: root.session.name || ""
-            look: root.look
-            Accessible.name: qsTr("Session name")
-            onNamed: name => Models.SessionActions.rename(root.sessionId, name)
-            onEnded: {
-                const hadKeys = activeFocus;
-                root.renaming = false;
-                if (hadKeys)
-                    root.keysReturned();
-            }
+            Layout.preferredHeight: KodosiTheme.scaled(24)
+            active: root.renaming
+            visible: active
+            sourceComponent: RenameField {
+                compact: true
+                name: root.session.name || ""
+                look: root.look
+                Accessible.name: qsTr("Session name")
+                onNamed: name => Models.SessionActions.rename(root.sessionId, name)
+                onEnded: {
+                    const hadKeys = activeFocus;
+                    root.renaming = false;
+                    if (hadKeys)
+                        root.keysReturned();
+                }
 
-            background: Rectangle {
-                radius: KodosiTheme.radiusXs
-                color: root.look.well
-                border.width: 1
-                border.color: KodosiTheme.alpha(root.look.accent, 0.75)
+                background: Rectangle {
+                    radius: KodosiTheme.radiusXs
+                    color: root.look.well
+                    border.width: 1
+                    border.color: KodosiTheme.alpha(root.look.accent, 0.75)
+                }
             }
         }
         Loader {
@@ -117,58 +120,14 @@ Rectangle {
             visible: active
             sourceComponent: faceSwitchComponent
         }
-        RowLayout {
-            id: location
-
-            readonly property string host: root.projectEmbedded || root.session.kind === "remote" ? root.session.hostLabel || "" : ""
-            readonly property string place: root.projectEmbedded ? root.session.folderName || "" : root.session.placeName || ""
-            readonly property string placeGlyph: root.projectEmbedded ? "folder"
-                : root.session.placeKind === "container" || root.session.placeKind === "vm" ? "container" : "server"
-
-            Layout.fillWidth: false
+        Loader {
             Layout.maximumWidth: Math.max(80, root.width * 0.45)
-            visible: host.length > 0 || place.length > 0
-            spacing: 4
-            Accessible.role: Accessible.StaticText
-            Accessible.name: host.length > 0 && place.length > 0 ? qsTr("%1 on %2").arg(place, host) : host + place
-            ToolTip.text: root.projectEmbedded ? root.session.displayDirectory || host : root.session.placeLabel || host
-            ToolTip.visible: locationHover.hovered && ToolTip.text.length > 0
-            ToolTip.delay: Tip.delay
-
-            HoverHandler { id: locationHover }
-            KIcon {
-                size: KodosiTheme.scaled(11)
-                visible: location.host.length > 0
-                name: Models.Devices.computerIcons[root.session.hostDeviceId || ""] || "machines"
-                color: root.look.inkMuted
-            }
-            Caption {
-                visible: location.host.length > 0
-                text: location.host
-                color: root.look.inkMuted
-                font.weight: Font.Medium
-            }
-            KIcon {
-                size: KodosiTheme.scaled(13)
-                Layout.leftMargin: -2
-                Layout.rightMargin: -2
-                visible: location.host.length > 0 && location.place.length > 0
-                name: "chevron-right"
-                color: root.look.inkFaint
-            }
-            KIcon {
-                size: KodosiTheme.scaled(11)
-                visible: location.place.length > 0
-                name: location.placeGlyph
-                color: KodosiTheme.mix(root.look.ink, root.look.inkMuted, 0.35)
-            }
-            Caption {
-                Layout.fillWidth: true
-                visible: location.place.length > 0
-                text: location.place
-                color: KodosiTheme.mix(root.look.ink, root.look.inkMuted, 0.35)
-                font.weight: Font.Medium
-                elide: Text.ElideMiddle
+            active: root.projectEmbedded || root.session.kind === "remote" || !!root.session.placeName
+            visible: active
+            sourceComponent: TilePlace {
+                session: root.session
+                projectEmbedded: root.projectEmbedded
+                look: root.look
             }
         }
         Loader {
@@ -176,51 +135,67 @@ Rectangle {
             visible: active
             sourceComponent: faceSwitchComponent
         }
-        KButton {
-            visible: (root.session.added ?? -1) >= 0
-            compact: true
-            variant: KButton.Ghost
-            text: "+" + root.session.added + " \u2212" + root.session.removed
-            Accessible.name: qsTr("Lines added: %1. Lines removed: %2.").arg(root.session.added).arg(root.session.removed)
-            tip: qsTr("Show the changes")
-            onClicked: {
-                if (Models.SessionActions.showChanges(root.sessionId))
-                    Models.AppState.openCanvas(root.sessionId, "files");
+        Loader {
+            active: (root.session.added ?? -1) >= 0
+            visible: active
+            sourceComponent: KButton {
+                compact: true
+                variant: KButton.Ghost
+                text: "+" + root.session.added + " \u2212" + root.session.removed
+                Accessible.name: qsTr("Lines added: %1. Lines removed: %2.").arg(root.session.added).arg(root.session.removed)
+                tip: qsTr("Show the changes")
+                onClicked: {
+                    if (Models.SessionActions.showChanges(root.sessionId))
+                        Models.AppState.openCanvas(root.sessionId, "files");
+                }
             }
         }
         Item {
             id: activityAndKeys
 
-            readonly property real gap: dosiKeys.visible ? headerRow.spacing : 0
+            readonly property DosiKeys keys: dosiKeys.item as DosiKeys
+            readonly property real gap: keys ? headerRow.spacing : 0
 
             Layout.fillWidth: true
-            Layout.minimumWidth: dosiKeys.visible ? dosiKeys.narrowest : 0
-            implicitWidth: activityLine.implicitWidth + gap + (dosiKeys.visible ? dosiKeys.widest : 0)
-            implicitHeight: Math.max(activityLine.implicitHeight, dosiKeys.visible ? dosiKeys.implicitHeight : 0)
+            Layout.minimumWidth: keys?.narrowest ?? 0
+            implicitWidth: activityLine.implicitWidth + gap + (keys?.widest ?? 0)
+            implicitHeight: Math.max(activityLine.implicitHeight, keys?.implicitHeight ?? 0)
 
             ActivityLine {
                 id: activityLine
 
                 anchors.verticalCenter: parent.verticalCenter
-                width: Math.max(0, activityAndKeys.width - activityAndKeys.gap - (dosiKeys.visible ? dosiKeys.width : 0))
+                width: Math.max(0, activityAndKeys.width - activityAndKeys.gap - (activityAndKeys.keys ? dosiKeys.width : 0))
                 visible: width >= implicitWidth || width >= KodosiTheme.scaled(28)
                 session: root.session
                 color: root.look.inkMuted
             }
-            DosiKeys {
+            Fade {
                 id: dosiKeys
+
+                readonly property var question: Models.Dosi.on ? Models.Dosi.terminalQuestions[root.sessionId] || null : null
 
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                sessionId: root.sessionId
-                room: activityAndKeys.width
+                shown: question !== null
+                duration: KodosiTheme.motionSnappy
+                scale: shown ? 1 : 0.9
+                sourceComponent: DosiKeys {
+                    question: dosiKeys.question
+                    room: activityAndKeys.width
+                }
+
+                Behavior on scale { NumberAnimation { duration: KodosiTheme.motionSpring; easing.type: Easing.OutBack; easing.overshoot: KodosiTheme.overshoot } }
             }
         }
-        KButton {
-            visible: root.session.offersContinue === true
-            compact: true
-            text: qsTr("Continue")
-            onClicked: Models.SessionActions.continueTask(root.sessionId)
+        Loader {
+            active: root.session.offersContinue === true
+            visible: active
+            sourceComponent: KButton {
+                compact: true
+                text: qsTr("Continue")
+                onClicked: Models.SessionActions.continueTask(root.sessionId)
+            }
         }
         HelperMarks {
             session: root.session
@@ -237,26 +212,32 @@ Rectangle {
             visible: text.length > 0
             Layout.maximumWidth: 420
         }
-        KButton {
-            compact: true
-            enabled: root.power.canWake === true
-            terminalLook: root.look
-            opacity: root.pointed || root.active && !root.joined ? 1 : 0.6
-            text: root.power.busy === "waking" ? qsTr("Waking…") : qsTr("Wake")
-            variant: KButton.Ghost
-            visible: root.lostComputer && root.power.away === "asleep"
+        Loader {
+            active: root.lostComputer && root.power.away === "asleep"
+            visible: active
+            sourceComponent: KButton {
+                compact: true
+                enabled: root.power.canWake === true
+                terminalLook: root.look
+                opacity: root.pointed || root.active && !root.joined ? 1 : 0.6
+                text: root.power.busy === "waking" ? qsTr("Waking…") : qsTr("Wake")
+                variant: KButton.Ghost
 
-            onClicked: Models.Devices.wake(root.session.hostDeviceId)
+                onClicked: Models.Devices.wake(root.session.hostDeviceId)
+            }
         }
-        KButton {
-            compact: true
-            terminalLook: root.look
-            opacity: root.pointed || root.active && !root.joined ? 1 : 0.6
-            text: qsTr("Try again")
-            variant: KButton.Ghost
-            visible: root.unreachable && root.remoteConnected
+        Loader {
+            active: root.unreachable && root.remoteConnected
+            visible: active
+            sourceComponent: KButton {
+                compact: true
+                terminalLook: root.look
+                opacity: root.pointed || root.active && !root.joined ? 1 : 0.6
+                text: qsTr("Try again")
+                variant: KButton.Ghost
 
-            onClicked: Models.Account.retryConnection()
+                onClicked: Models.Account.retryConnection()
+            }
         }
         Caption {
             Layout.fillWidth: true
@@ -265,22 +246,49 @@ Rectangle {
             text: root.notice
             visible: root.notice.length > 0
         }
-        AvatarStack {
-            visible: root.viewers.length > 0
-            userIds: root.viewers
-            size: 20
-            limit: 3
-            look: root.look
-            ring: root.look.band
+        Loader {
+            active: root.viewers.length > 0
+            visible: active
+            sourceComponent: AvatarStack {
+                userIds: root.viewers
+                size: 20
+                limit: 3
+                look: root.look
+                ring: root.look.band
+            }
         }
-        KIconButton {
-            glyph: "warning"
-            size: 26
-            terminalLook: root.look
-            visible: root.problem.length > 0
-            glyphColor: root.look.caution
-            Accessible.name: qsTr("Session action failed")
-            onClicked: operationFailure.open()
+        Loader {
+            active: root.problem.length > 0
+            visible: active
+            sourceComponent: KIconButton {
+                glyph: "warning"
+                size: 26
+                terminalLook: root.look
+                glyphColor: root.look.caution
+                open: failure.opened
+                Accessible.name: qsTr("Session action failed")
+                onClicked: failure.toggle()
+
+                KeyPopup {
+                    id: failure
+                    trailing: true
+                    gap: 8
+                    sourceComponent: KPopover {
+                        width: Math.min(360, root.width - 16)
+                        padding: 16
+                        margins: 8
+                        contentItem: ColumnLayout {
+                            spacing: 12
+                            KReadOnlyText { Layout.fillWidth: true; text: root.problem }
+                            KButton {
+                                text: qsTr("Dismiss")
+                                compact: true
+                                onClicked: root.problem = ""
+                            }
+                        }
+                    }
+                }
+            }
         }
         Loader {
             active: !root.canvasOpen
@@ -288,11 +296,17 @@ Rectangle {
             sourceComponent: Row {
                 spacing: 6
 
-                CanvasSwitch {
+                Loader {
+                    readonly property var canvas: root.session.canvas
+
                     anchors.verticalCenter: parent.verticalCenter
-                    session: root.session
-                    look: root.look
-                    onPicked: section => Models.AppState.openCanvas(root.sessionId, section)
+                    active: !!canvas && ((canvas.items || []).length > 0 || !!canvas.browser || !!canvas.screen)
+                    visible: active
+                    sourceComponent: CanvasSwitch {
+                        session: root.session
+                        look: root.look
+                        onPicked: section => Models.AppState.openCanvas(root.sessionId, section)
+                    }
                 }
                 KIconButton {
                     anchors.verticalCenter: parent.verticalCenter
@@ -332,23 +346,6 @@ Rectangle {
                 { value: "chat", label: qsTr("Chat"), icon: "chat" }]
             currentValue: root.session.shownFace || "terminal"
             onActivated: value => root.facePicked(value)
-        }
-    }
-    KPopover {
-        id: operationFailure
-        x: Math.max(0, root.width - width - 8)
-        y: 40
-        transformOrigin: Popup.TopRight
-        width: Math.min(360, root.width - 16)
-        padding: 16
-        contentItem: ColumnLayout {
-            spacing: 12
-            KReadOnlyText { Layout.fillWidth: true; text: root.problem }
-            KButton {
-                text: qsTr("Dismiss")
-                compact: true
-                onClicked: { root.problem = ""; operationFailure.close(); }
-            }
         }
     }
 }

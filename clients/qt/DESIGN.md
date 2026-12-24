@@ -19,6 +19,9 @@ elevation, shapes, components, and interaction rules.
   `SheetHead`, `Capsule` for a few words above other things, and `KTextArea` and `LineInput` to write
   in. Every thread is a `ThreadView`: it stays at its end until someone reads further up, and keeps
   their place.
+- What nobody has seen yet is not made, because every row and tile would carry it otherwise. A sheet, a
+  question or a menu is a `Later`, the menu of a key a `KeyPopup`, a page or a panel that stays a `Shown`,
+  and a layer that comes and goes with the pointer a `Fade`.
 - People's initials in avatars are set in Kodosi NF. A letter that the font does not have comes
   from the system's font.
 - Motion uses short eased transitions in place of macOS springs. Looping indicators tick from a

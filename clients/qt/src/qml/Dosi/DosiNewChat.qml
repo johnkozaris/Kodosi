@@ -6,18 +6,15 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import Kodosi.Models 1.0 as Models
 
+/// Asks before Dosi forgets the chat.
 KPopover {
     id: confirm
 
-    readonly property string actionText: qsTr("New chat")
     readonly property bool available: !Models.Dosi.empty
 
-    x: parent.width - width
-    y: parent.height + 8
     width: 280
     padding: 14
     focus: true
-    transformOrigin: Popup.TopRight
     onOpened: cancel.forceActiveFocus(Qt.PopupFocusReason)
     onAvailableChanged: if (!available) close()
 

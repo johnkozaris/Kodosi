@@ -31,8 +31,6 @@ Column {
     signal terminalRequested(string sessionId)
     signal linkActivated(string link)
     signal deleteAsked()
-    signal blockAsked(string handle, string name)
-    signal reportAsked(string handle, string name)
 
     width: ListView.view ? ListView.view.width - ListView.view.rightMargin : 0
     topPadding: grouped ? 0 : 8
@@ -204,40 +202,45 @@ Column {
                         size: 26
                         glyph: "more"
                         visible: !!author
+                        open: authorMenu.opened
                         Accessible.name: qsTr("Options for %1").arg(fullName)
-                        onClicked: authorMenu.popup(authorMore, 0, authorMore.height + 4)
+                        onClicked: authorMenu.toggle()
 
-                        KMenu {
+                        KeyPopup {
                             id: authorMenu
-                            KMenuItem {
-                                text: qsTr("Block…")
-                                iconName: "block"
-                                destructive: true
-                                onTriggered: root.blockAsked(authorMore.author.handle, authorMore.fullName)
-                            }
-                            KMenuItem {
-                                text: qsTr("Report…")
-                                iconName: "flag"
-                                destructive: true
-                                onTriggered: root.reportAsked(authorMore.author.handle, authorMore.fullName)
+                            sourceComponent: KMenu {
+                                KMenuItem {
+                                    text: qsTr("Block…")
+                                    iconName: "block"
+                                    destructive: true
+                                    onTriggered: Ask.block(authorMore.author.handle, authorMore.fullName)
+                                }
+                                KMenuItem {
+                                    text: qsTr("Report…")
+                                    iconName: "flag"
+                                    destructive: true
+                                    onTriggered: Ask.report(authorMore.author.handle, authorMore.fullName)
+                                }
                             }
                         }
                     }
                     KIconButton {
-                        id: ownMore
                         size: 26
                         glyph: "more"
                         visible: root.yours
+                        open: ownMenu.opened
                         Accessible.name: qsTr("Message options")
-                        onClicked: ownMenu.popup(ownMore, 0, ownMore.height + 4)
+                        onClicked: ownMenu.toggle()
 
-                        KMenu {
+                        KeyPopup {
                             id: ownMenu
-                            KMenuItem {
-                                text: qsTr("Delete message…")
-                                iconName: "trash"
-                                destructive: true
-                                onTriggered: root.deleteAsked()
+                            sourceComponent: KMenu {
+                                KMenuItem {
+                                    text: qsTr("Delete message…")
+                                    iconName: "trash"
+                                    destructive: true
+                                    onTriggered: root.deleteAsked()
+                                }
                             }
                         }
                     }

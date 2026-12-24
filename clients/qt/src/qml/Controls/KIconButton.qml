@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import Kodosi 1.0
 import QtQuick
 
@@ -37,28 +39,27 @@ KKey {
         }
     }
     background: Item {
-        Raised {
+        Fade {
             anchors.fill: parent
-            radius: root.radius
-            look: root.look
-            fill: root.terminalLook ? root.look.lifted : root.look.raised
-            opacity: root.active || root.open ? 1 : 0
-            visible: opacity > 0
-
-            Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionSnappy; easing.type: Easing.OutCubic } }
+            shown: root.active || root.open
+            duration: KodosiTheme.motionSnappy
+            sourceComponent: Raised {
+                radius: root.radius
+                look: root.look
+                fill: root.terminalLook ? root.look.lifted : root.look.raised
+            }
         }
-        Bezel {
+        Fade {
             anchors.fill: parent
-            radius: root.radius
-            quiet: true
-            look: root.look
-            pressed: root.pressed
-            fill: root.lit && root.destructive ? root.look.dangerSoft
-                : root.terminalLook ? KodosiTheme.mix(root.look.lifted, root.look.ink, 0.1) : root.look.buttonFace(true)
-            opacity: root.lit && !root.active && !root.open ? 1 : 0
-            visible: opacity > 0
-
-            Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionHover } }
+            shown: root.lit && !root.active && !root.open
+            sourceComponent: Bezel {
+                radius: root.radius
+                quiet: true
+                look: root.look
+                pressed: root.pressed
+                fill: root.lit && root.destructive ? root.look.dangerSoft
+                    : root.terminalLook ? KodosiTheme.mix(root.look.lifted, root.look.ink, 0.1) : root.look.buttonFace(true)
+            }
         }
     }
 }
