@@ -5795,22 +5795,27 @@
     </message>
 </context>
 <context>
-    <name>kodosi::SessionActionsModel</name>
+    <name>kodosi::Session</name>
     <message>
-        <source>Use a name of 1 to 128 UTF-8 bytes.</source>
-        <translation>名前は 1〜128 バイト（UTF-8）にしてください。</translation>
+        <source>In the container %1</source>
+        <translation>コンテナ %1 内</translation>
     </message>
     <message>
-        <source>You cannot do this in the selected session.</source>
-        <translation>選択したセッションではこの操作はできません。</translation>
+        <source>In the virtual machine %1</source>
+        <translation>仮想マシン %1 内</translation>
     </message>
     <message>
-        <source>Sign in before you share a session.</source>
-        <translation>セッションを共有する前にサインインしてください。</translation>
+        <source>On %1</source>
+        <translation>%1 上</translation>
     </message>
-</context>
-<context>
-    <name>kodosi::SessionCatalogModel</name>
+    <message>
+        <source>No access</source>
+        <translation>アクセス権なし</translation>
+    </message>
+    <message>
+        <source>%1 is offline</source>
+        <translation>%1 はオフラインです</translation>
+    </message>
     <message>
         <source>This computer</source>
         <translation>このコンピュータ</translation>
@@ -5843,25 +5848,27 @@
         <source>Failed</source>
         <translation>失敗</translation>
     </message>
+</context>
+<context>
+    <name>kodosi::SessionActionsModel</name>
     <message>
-        <source>In the container %1</source>
-        <translation>コンテナ %1 内</translation>
+        <source>Use a name of 1 to 128 UTF-8 bytes.</source>
+        <translation>名前は 1〜128 バイト（UTF-8）にしてください。</translation>
     </message>
     <message>
-        <source>In the virtual machine %1</source>
-        <translation>仮想マシン %1 内</translation>
+        <source>You cannot do this in the selected session.</source>
+        <translation>選択したセッションではこの操作はできません。</translation>
     </message>
     <message>
-        <source>On %1</source>
-        <translation>%1 上</translation>
+        <source>Sign in before you share a session.</source>
+        <translation>セッションを共有する前にサインインしてください。</translation>
     </message>
+</context>
+<context>
+    <name>kodosi::SessionCatalogModel</name>
     <message>
-        <source>No access</source>
-        <translation>アクセス権なし</translation>
-    </message>
-    <message>
-        <source>%1 is offline</source>
-        <translation>%1 はオフラインです</translation>
+        <source>This computer</source>
+        <translation>このコンピュータ</translation>
     </message>
 </context>
 <context>

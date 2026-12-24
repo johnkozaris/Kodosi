@@ -5829,22 +5829,27 @@
     </message>
 </context>
 <context>
-    <name>kodosi::SessionActionsModel</name>
+    <name>kodosi::Session</name>
     <message>
-        <source>Use a name of 1 to 128 UTF-8 bytes.</source>
-        <translation>Χρησιμοποιήστε όνομα από 1 έως 128 byte UTF-8.</translation>
+        <source>In the container %1</source>
+        <translation>Στο container %1</translation>
     </message>
     <message>
-        <source>You cannot do this in the selected session.</source>
-        <translation>Δεν μπορείτε να το κάνετε αυτό στην επιλεγμένη συνεδρία.</translation>
+        <source>In the virtual machine %1</source>
+        <translation>Στην εικονική μηχανή %1</translation>
     </message>
     <message>
-        <source>Sign in before you share a session.</source>
-        <translation>Συνδεθείτε πριν μοιραστείτε μια συνεδρία.</translation>
+        <source>On %1</source>
+        <translation>Στο %1</translation>
     </message>
-</context>
-<context>
-    <name>kodosi::SessionCatalogModel</name>
+    <message>
+        <source>No access</source>
+        <translation>Χωρίς πρόσβαση</translation>
+    </message>
+    <message>
+        <source>%1 is offline</source>
+        <translation>%1: εκτός σύνδεσης</translation>
+    </message>
     <message>
         <source>This computer</source>
         <translation>Αυτός ο υπολογιστής</translation>
@@ -5877,25 +5882,27 @@
         <source>Failed</source>
         <translation>Απέτυχε</translation>
     </message>
+</context>
+<context>
+    <name>kodosi::SessionActionsModel</name>
     <message>
-        <source>In the container %1</source>
-        <translation>Στο container %1</translation>
+        <source>Use a name of 1 to 128 UTF-8 bytes.</source>
+        <translation>Χρησιμοποιήστε όνομα από 1 έως 128 byte UTF-8.</translation>
     </message>
     <message>
-        <source>In the virtual machine %1</source>
-        <translation>Στην εικονική μηχανή %1</translation>
+        <source>You cannot do this in the selected session.</source>
+        <translation>Δεν μπορείτε να το κάνετε αυτό στην επιλεγμένη συνεδρία.</translation>
     </message>
     <message>
-        <source>On %1</source>
-        <translation>Στο %1</translation>
+        <source>Sign in before you share a session.</source>
+        <translation>Συνδεθείτε πριν μοιραστείτε μια συνεδρία.</translation>
     </message>
+</context>
+<context>
+    <name>kodosi::SessionCatalogModel</name>
     <message>
-        <source>No access</source>
-        <translation>Χωρίς πρόσβαση</translation>
-    </message>
-    <message>
-        <source>%1 is offline</source>
-        <translation>%1: εκτός σύνδεσης</translation>
+        <source>This computer</source>
+        <translation>Αυτός ο υπολογιστής</translation>
     </message>
 </context>
 <context>

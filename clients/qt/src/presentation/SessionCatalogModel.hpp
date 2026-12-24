@@ -1,5 +1,7 @@
 #pragma once
 
+#include "presentation/Session.hpp"
+
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -48,56 +50,6 @@ class SessionCatalogModel final : public QObject {
     Q_PROPERTY(bool listed MEMBER m_listed NOTIFY listedChanged FINAL)
     Q_PROPERTY(QVariantList dosiCanvases READ dosiCanvases NOTIFY dosiCanvasesChanged FINAL)
 public:
-    struct Session {
-        QString id;
-        QString incarnationId;
-        QString name;
-        QString kind;
-        QString status;
-        QString connectionState;
-        QString message;
-        QString program;
-        /// What the session waits for, and the words that say it.
-        QString waiting;
-        QString attentionText;
-        QString workingDirectory;
-        QString repositoryDirectory;
-        QString ownerUserId;
-        QString ownerName;
-        QString hostDeviceId;
-        QString hostName;
-        QString projectId;
-        QStringList sharedWith;
-        QString restoredFrom;
-        QJsonObject canvas;
-        /// What the runtime says of it.
-        QJsonObject entry;
-        bool stalled = false;
-        bool isOwner = false;
-        bool attention = false;
-        bool unread = false;
-        bool hidden = false;
-        bool dosi = false;
-        /// What QML shows of it.
-        QVariantMap fields;
-
-        [[nodiscard]] bool local() const;
-        [[nodiscard]] bool blocked() const;
-        [[nodiscard]] bool closing() const;
-        [[nodiscard]] bool away() const;
-        /// The app can open it.
-        [[nodiscard]] bool canOpen() const { return !blocked() && !closing(); }
-        /// It runs on another computer that this one can connect to.
-        [[nodiscard]] bool connectable() const { return !local() && !blocked() && live(); }
-        /// Its terminal reaches this computer.
-        [[nodiscard]] bool connected() const;
-        [[nodiscard]] bool canType() const;
-        [[nodiscard]] QString computer() const;
-
-    private:
-        [[nodiscard]] bool live() const;
-    };
-
     explicit SessionCatalogModel(CommandSink& commands, QObject* parent = nullptr);
     [[nodiscard]] QVariantList computers() const;
     /// The folder of a computer with this id, and the computer as `device`.
@@ -165,10 +117,6 @@ private:
     QHash<QString, SessionFacts*> m_facts;
     bool m_complete = false;
     bool m_listed = false;
-    [[nodiscard]] static Session read(const QJsonObject& entry);
-    [[nodiscard]] static QVariantMap fieldsOf(const Session& session, const QJsonObject& entry);
-    [[nodiscard]] static QString signLabel(const QString& form);
-    [[nodiscard]] static QString placeLabel(const QJsonObject& place);
     void receive(const QJsonObject& event);
     void receiveFile(const QJsonObject& event);
     void arrange(QLatin1StringView operation, QJsonObject fields, const QStringList& ids);

@@ -109,7 +109,7 @@ private:
     void observe();
     [[nodiscard]] QString controlledSession() const;
     /// Whether the window that an agent worked in went.
-    bool observeDesktop(const SessionCatalogModel::Session& session, Canvas& canvas);
+    bool observeDesktop(const Session& session, Canvas& canvas);
     QJsonObject step(const QString& sessionId, const QJsonObject& action);
     void request(const QString& sessionId, const QJsonObject& request);
     /// Asks for a browser or a screen that the canvas waits for.

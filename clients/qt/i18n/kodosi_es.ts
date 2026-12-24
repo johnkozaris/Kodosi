@@ -5829,22 +5829,27 @@
     </message>
 </context>
 <context>
-    <name>kodosi::SessionActionsModel</name>
+    <name>kodosi::Session</name>
     <message>
-        <source>Use a name of 1 to 128 UTF-8 bytes.</source>
-        <translation>Usa un nombre de 1 a 128 bytes UTF-8.</translation>
+        <source>In the container %1</source>
+        <translation>En el contenedor %1</translation>
     </message>
     <message>
-        <source>You cannot do this in the selected session.</source>
-        <translation>No puedes hacer esto en la sesión seleccionada.</translation>
+        <source>In the virtual machine %1</source>
+        <translation>En la máquina virtual %1</translation>
     </message>
     <message>
-        <source>Sign in before you share a session.</source>
-        <translation>Accede antes de compartir una sesión.</translation>
+        <source>On %1</source>
+        <translation>En %1</translation>
     </message>
-</context>
-<context>
-    <name>kodosi::SessionCatalogModel</name>
+    <message>
+        <source>No access</source>
+        <translation>Sin acceso</translation>
+    </message>
+    <message>
+        <source>%1 is offline</source>
+        <translation>%1 está sin conexión</translation>
+    </message>
     <message>
         <source>This computer</source>
         <translation>Este ordenador</translation>
@@ -5877,25 +5882,27 @@
         <source>Failed</source>
         <translation>Error</translation>
     </message>
+</context>
+<context>
+    <name>kodosi::SessionActionsModel</name>
     <message>
-        <source>In the container %1</source>
-        <translation>En el contenedor %1</translation>
+        <source>Use a name of 1 to 128 UTF-8 bytes.</source>
+        <translation>Usa un nombre de 1 a 128 bytes UTF-8.</translation>
     </message>
     <message>
-        <source>In the virtual machine %1</source>
-        <translation>En la máquina virtual %1</translation>
+        <source>You cannot do this in the selected session.</source>
+        <translation>No puedes hacer esto en la sesión seleccionada.</translation>
     </message>
     <message>
-        <source>On %1</source>
-        <translation>En %1</translation>
+        <source>Sign in before you share a session.</source>
+        <translation>Accede antes de compartir una sesión.</translation>
     </message>
+</context>
+<context>
+    <name>kodosi::SessionCatalogModel</name>
     <message>
-        <source>No access</source>
-        <translation>Sin acceso</translation>
-    </message>
-    <message>
-        <source>%1 is offline</source>
-        <translation>%1 está sin conexión</translation>
+        <source>This computer</source>
+        <translation>Este ordenador</translation>
     </message>
 </context>
 <context>

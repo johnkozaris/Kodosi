@@ -5795,22 +5795,27 @@
     </message>
 </context>
 <context>
-    <name>kodosi::SessionActionsModel</name>
+    <name>kodosi::Session</name>
     <message>
-        <source>Use a name of 1 to 128 UTF-8 bytes.</source>
-        <translation>이름은 1~128바이트(UTF-8)로 정하세요.</translation>
+        <source>In the container %1</source>
+        <translation>컨테이너 %1 안</translation>
     </message>
     <message>
-        <source>You cannot do this in the selected session.</source>
-        <translation>선택한 세션에서는 이 작업을 할 수 없어요.</translation>
+        <source>In the virtual machine %1</source>
+        <translation>가상 머신 %1 안</translation>
     </message>
     <message>
-        <source>Sign in before you share a session.</source>
-        <translation>세션을 공유하기 전에 로그인하세요.</translation>
+        <source>On %1</source>
+        <translation>%1에서</translation>
     </message>
-</context>
-<context>
-    <name>kodosi::SessionCatalogModel</name>
+    <message>
+        <source>No access</source>
+        <translation>접근 권한 없음</translation>
+    </message>
+    <message>
+        <source>%1 is offline</source>
+        <translation>%1 오프라인</translation>
+    </message>
     <message>
         <source>This computer</source>
         <translation>이 컴퓨터</translation>
@@ -5843,25 +5848,27 @@
         <source>Failed</source>
         <translation>실패</translation>
     </message>
+</context>
+<context>
+    <name>kodosi::SessionActionsModel</name>
     <message>
-        <source>In the container %1</source>
-        <translation>컨테이너 %1 안</translation>
+        <source>Use a name of 1 to 128 UTF-8 bytes.</source>
+        <translation>이름은 1~128바이트(UTF-8)로 정하세요.</translation>
     </message>
     <message>
-        <source>In the virtual machine %1</source>
-        <translation>가상 머신 %1 안</translation>
+        <source>You cannot do this in the selected session.</source>
+        <translation>선택한 세션에서는 이 작업을 할 수 없어요.</translation>
     </message>
     <message>
-        <source>On %1</source>
-        <translation>%1에서</translation>
+        <source>Sign in before you share a session.</source>
+        <translation>세션을 공유하기 전에 로그인하세요.</translation>
     </message>
+</context>
+<context>
+    <name>kodosi::SessionCatalogModel</name>
     <message>
-        <source>No access</source>
-        <translation>접근 권한 없음</translation>
-    </message>
-    <message>
-        <source>%1 is offline</source>
-        <translation>%1 오프라인</translation>
+        <source>This computer</source>
+        <translation>이 컴퓨터</translation>
     </message>
 </context>
 <context>

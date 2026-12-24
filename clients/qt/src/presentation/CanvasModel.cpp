@@ -22,7 +22,7 @@ namespace {
 const auto browserItem = u"browser"_s;
 const auto screenItem = u"screen"_s;
 
-quint64 windowRevision(const SessionCatalogModel::Session& session)
+quint64 windowRevision(const Session& session)
 {
     const bool own = session.isOwner && session.projectId.isEmpty() && session.sharedWith.isEmpty();
     return own && session.canType() && !session.stalled ? static_cast<quint64>(session.canvas["desktopRevision"_L1].toInteger()) : 0;
@@ -384,7 +384,7 @@ void CanvasModel::stopControl()
         askDesktop(id, { { u"do"_s, u"stop"_s }, { u"run"_s, m_canvases[id].desktop->state["run"_L1] } });
 }
 
-bool CanvasModel::observeDesktop(const SessionCatalogModel::Session& session, Canvas& canvas)
+bool CanvasModel::observeDesktop(const Session& session, Canvas& canvas)
 {
     const auto revision = windowRevision(session);
     const bool gone = canvas.desktop && (revision == 0 || canvas.desktop->incarnation != session.incarnationId);

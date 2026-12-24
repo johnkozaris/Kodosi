@@ -2,7 +2,7 @@
 #include "presentation/chat/ChatProse.hpp"
 #include "presentation/chat/ChatSnapshot.hpp"
 #include "presentation/chat/ChatWords.hpp"
-#include "presentation/SessionCatalogModel.hpp"
+#include "presentation/Session.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -40,7 +40,7 @@ QVariantList changedFiles(const QJsonArray& files)
         const auto path = text(file, "path");
         const auto lines = file.value(u"lines"_s).toArray();
         shown.append(QVariantMap { { u"path"_s, path }, { u"display"_s, file.value(u"display"_s).toString(path) },
-            { u"name"_s, SessionCatalogModel::folderName(path) }, { u"added"_s, file.value(u"added"_s).toInt() },
+            { u"name"_s, Session::folderName(path) }, { u"added"_s, file.value(u"added"_s).toInt() },
             { u"removed"_s, file.value(u"removed"_s).toInt() }, { u"lines"_s, chatLines(lines, mostChangeLines) },
             { u"more"_s, lines.size() > mostChangeLines } });
     }

@@ -5795,22 +5795,27 @@
     </message>
 </context>
 <context>
-    <name>kodosi::SessionActionsModel</name>
+    <name>kodosi::Session</name>
     <message>
-        <source>Use a name of 1 to 128 UTF-8 bytes.</source>
-        <translation>请使用 1 到 128 个 UTF-8 字节的名称。</translation>
+        <source>In the container %1</source>
+        <translation>在容器 %1 中</translation>
     </message>
     <message>
-        <source>You cannot do this in the selected session.</source>
-        <translation>无法在所选会话中执行此操作。</translation>
+        <source>In the virtual machine %1</source>
+        <translation>在虚拟机 %1 中</translation>
     </message>
     <message>
-        <source>Sign in before you share a session.</source>
-        <translation>共享会话前请先登录。</translation>
+        <source>On %1</source>
+        <translation>在 %1 上</translation>
     </message>
-</context>
-<context>
-    <name>kodosi::SessionCatalogModel</name>
+    <message>
+        <source>No access</source>
+        <translation>无权访问</translation>
+    </message>
+    <message>
+        <source>%1 is offline</source>
+        <translation>%1 已离线</translation>
+    </message>
     <message>
         <source>This computer</source>
         <translation>这台电脑</translation>
@@ -5843,25 +5848,27 @@
         <source>Failed</source>
         <translation>失败</translation>
     </message>
+</context>
+<context>
+    <name>kodosi::SessionActionsModel</name>
     <message>
-        <source>In the container %1</source>
-        <translation>在容器 %1 中</translation>
+        <source>Use a name of 1 to 128 UTF-8 bytes.</source>
+        <translation>请使用 1 到 128 个 UTF-8 字节的名称。</translation>
     </message>
     <message>
-        <source>In the virtual machine %1</source>
-        <translation>在虚拟机 %1 中</translation>
+        <source>You cannot do this in the selected session.</source>
+        <translation>无法在所选会话中执行此操作。</translation>
     </message>
     <message>
-        <source>On %1</source>
-        <translation>在 %1 上</translation>
+        <source>Sign in before you share a session.</source>
+        <translation>共享会话前请先登录。</translation>
     </message>
+</context>
+<context>
+    <name>kodosi::SessionCatalogModel</name>
     <message>
-        <source>No access</source>
-        <translation>无权访问</translation>
-    </message>
-    <message>
-        <source>%1 is offline</source>
-        <translation>%1 已离线</translation>
+        <source>This computer</source>
+        <translation>这台电脑</translation>
     </message>
 </context>
 <context>
