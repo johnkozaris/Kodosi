@@ -9,7 +9,7 @@ use std::{
 };
 
 use stream::{
-    Flow, Region, Size,
+    Flow, Region, Size, Viewing,
     pipe::{self, Place, Room, Step},
     viewer::{Pressed, Receipt},
 };
@@ -303,36 +303,7 @@ impl Live {
                 viewing,
                 opened,
                 command_key,
-            } => {
-                let Some(seat) = self.seats.get_mut(viewer) else {
-                    return;
-                };
-                let (place, latest) = (&seat.place, self.flow.latest());
-                let (pictures, local) = (&place.mailbox.pictures, place.viewer.local);
-                let new = self.flow.watch(viewer, viewing, pictures, local, now);
-                seat.size = Some(size);
-                seat.command_key = command_key;
-                if new {
-                    seat.given = CursorCache::default();
-                    seat.gesture = None;
-                    (seat.fresh_after, seat.fresh) = (latest, false);
-                    seat.watching = true;
-                    seat.has_sources = false;
-                }
-                if opened {
-                    self.flow.acted(now);
-                }
-                let held = self.bound.as_ref().is_some_and(Bound::has_writer);
-                if self.control.is_none() || (opened && self.pressed.idle() && !held) {
-                    self.take_control(viewer);
-                }
-                if new {
-                    self.changed_watchers();
-                } else {
-                    self.update_capture();
-                    self.dirty = true;
-                }
-            }
+            } => self.watch(viewer, size, viewing, opened, command_key, now),
             ToScreen::Receipt(receipt) => {
                 self.flow.receipt(viewer, receipt, now);
                 if let Receipt::Ack { frame } = receipt {
@@ -360,46 +331,91 @@ impl Live {
                     self.show(Some(source));
                 }
             }
-            ToScreen::Paste { text } => {
-                if self.bound.is_some()
-                    || !self.available()
-                    || !self.access.input
-                    || !self.watches(viewer)
-                    || text.is_empty()
-                    || text.len() > MOST_CLIPBOARD
-                    || text.contains('\0')
-                {
-                    return;
-                }
-                if self.take_control(viewer) {
-                    self.update_capture();
-                }
-                self.flow.acted(now);
-                self.say(ToHelper::Paste { text });
-            }
+            ToScreen::Paste { text } => self.paste(viewer, text, now),
             ToScreen::Look {
                 source,
                 region,
                 claim,
             } => {
-                if self.visible_source() != Some(source) {
-                    return;
+                if self.visible_source() == Some(source) {
+                    self.look_at(viewer, region, claim, now);
                 }
-                let look = region.and_then(|region| self.within(region));
-                let Some(seat) = self.seats.get_mut(viewer).filter(|seat| seat.watching) else {
-                    return;
-                };
-                seat.look = look;
-                if self.control.as_deref() != Some(viewer) {
-                    if self.bound.is_some() || !claim || !self.available() {
-                        return;
-                    }
-                    self.take_control(viewer);
-                }
-                self.flow.acted(now);
-                self.update_capture();
             }
         }
+    }
+
+    fn watch(
+        &mut self,
+        viewer: &str,
+        size: Size,
+        viewing: Viewing,
+        opened: bool,
+        command_key: bool,
+        now: Instant,
+    ) {
+        let Some(seat) = self.seats.get_mut(viewer) else {
+            return;
+        };
+        let (place, latest) = (&seat.place, self.flow.latest());
+        let (pictures, local) = (&place.mailbox.pictures, place.viewer.local);
+        let new = self.flow.watch(viewer, viewing, pictures, local, now);
+        seat.size = Some(size);
+        seat.command_key = command_key;
+        if new {
+            seat.given = CursorCache::default();
+            seat.gesture = None;
+            (seat.fresh_after, seat.fresh) = (latest, false);
+            seat.watching = true;
+            seat.has_sources = false;
+        }
+        if opened {
+            self.flow.acted(now);
+        }
+        let held = self.bound.as_ref().is_some_and(Bound::has_writer);
+        if self.control.is_none() || (opened && self.pressed.idle() && !held) {
+            self.take_control(viewer);
+        }
+        if new {
+            self.changed_watchers();
+        } else {
+            self.update_capture();
+            self.dirty = true;
+        }
+    }
+
+    fn paste(&mut self, viewer: &str, text: String, now: Instant) {
+        if self.bound.is_some()
+            || !self.available()
+            || !self.access.input
+            || !self.watches(viewer)
+            || text.is_empty()
+            || text.len() > MOST_CLIPBOARD
+            || text.contains('\0')
+        {
+            return;
+        }
+        if self.take_control(viewer) {
+            self.update_capture();
+        }
+        self.flow.acted(now);
+        self.say(ToHelper::Paste { text });
+    }
+
+    /// The viewer looks at a part of the screen, and takes the control with it if they `claim` it.
+    fn look_at(&mut self, viewer: &str, region: Option<Region>, claim: bool, now: Instant) {
+        let look = region.and_then(|region| self.within(region));
+        let Some(seat) = self.seats.get_mut(viewer).filter(|seat| seat.watching) else {
+            return;
+        };
+        seat.look = look;
+        if self.control.as_deref() != Some(viewer) {
+            if self.bound.is_some() || !claim || !self.available() {
+                return;
+            }
+            self.take_control(viewer);
+        }
+        self.flow.acted(now);
+        self.update_capture();
     }
 
     fn watches(&self, viewer: &str) -> bool {

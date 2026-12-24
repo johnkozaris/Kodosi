@@ -6,7 +6,7 @@ use tokio::{io::AsyncWriteExt as _, process::Child};
 use super::{Live, News, capture::reshaped, tokio_now};
 use crate::{
     host::Writing,
-    link::{self, FromHelper, MOST_CLIPBOARD, Message, ToHelper},
+    link::{self, Access, Away, FromHelper, MOST_CLIPBOARD, Message, Pointer, Sources, ToHelper},
     wire::Motion,
 };
 
@@ -94,80 +94,15 @@ impl Live {
         };
         match said {
             FromHelper::Hello { .. } => {}
-            FromHelper::Sources { sources } => {
-                let before = self.capture;
-                self.sources = sources;
-                self.catalog
-                    .send_modify(|catalog| catalog.windows.clone_from(&self.sources.windows));
-                if let Some(bound) = &self.bound
-                    && !self.lists(bound.target)
-                {
-                    self.over = true;
-                    return;
-                }
-                for seat in self.seats.values_mut() {
-                    seat.has_sources = false;
-                }
-                self.show(self.next_source());
-                if self.resizing.is_none() && reshaped(before, self.capture) {
-                    self.resizing = before.map(|capture| capture.size);
-                }
-            }
-            FromHelper::Access { access } => {
-                self.catalog.send_modify(|catalog| catalog.access = access);
-                for reply in self.looking.drain(..) {
-                    let _ = reply.send(access);
-                }
-                if self.bound.is_some() && !(access.screen && access.input) {
-                    self.over = true;
-                    return;
-                }
-                if self.access.input && !access.input {
-                    self.release_inputs();
-                }
-                if access != std::mem::replace(&mut self.access, access) {
-                    self.failed_at = None;
-                    self.update_capture();
-                    self.dirty = true;
-                }
-            }
-            FromHelper::Away { away } => {
-                self.catalog.send_modify(|catalog| catalog.away = away);
-                if self.bound.is_some() && away.is_some() {
-                    self.over = true;
-                    return;
-                }
-                self.away = away;
-                self.failed_at = None;
-                self.update_capture();
-                self.dirty = true;
-            }
+            FromHelper::Sources { sources } => self.follow_sources(sources),
+            FromHelper::Access { access } => self.follow_access(access),
+            FromHelper::Away { away } => self.follow_away(away),
             FromHelper::Pointer {
                 generation,
                 pointer,
             } => {
-                if !self.shows(generation) || pointer == self.pointer {
-                    return;
-                }
-                let shape = |pointer: Option<link::Pointer>| pointer.map(|at| at.shape);
-                let moved = shape(pointer).is_none_or(|new| Some(new) == shape(self.pointer));
-                self.pointer = pointer;
-                if self.dirty || !moved {
-                    self.publish();
-                    return;
-                }
-                for seat in self.seats.values_mut().filter(|seat| seat.watching) {
-                    let given = &mut seat.given;
-                    seat.place.mailbox.put(|news| match news {
-                        Some(News::State(mut state)) => {
-                            state.pointer = pointer;
-                            if pointer.is_none() {
-                                state.take_back_shapes(given);
-                            }
-                            News::State(state)
-                        }
-                        _ => News::Motion(Motion { pointer }),
-                    });
+                if self.shows(generation) && pointer != self.pointer {
+                    self.follow_pointer(pointer);
                 }
             }
             FromHelper::Shape { shape } => self.shapes.remember(shape.id, shape),
@@ -192,20 +127,98 @@ impl Live {
                 generation,
                 problem,
             } => {
-                if generation.is_some_and(|generation| !self.shows(generation)) {
-                    return;
+                if generation.is_none_or(|generation| self.shows(generation)) {
+                    self.capture_failed(problem);
                 }
-                if self.failure.as_ref() != Some(&problem) {
-                    (self.calls.problem)(&format!("the screen's capture failed: {problem}"));
-                    self.failure = Some(problem);
-                }
-                self.stop_video();
-                self.capture = None;
-                self.failed_at = Some(tokio_now());
             }
             FromHelper::Unnoticed => (self.calls.problem)(
                 "nothing on the computer says who watches its screen: its desktop shows no tray and no notifications",
             ),
         }
+    }
+
+    fn follow_sources(&mut self, sources: Sources) {
+        let before = self.capture;
+        self.sources = sources;
+        self.catalog
+            .send_modify(|catalog| catalog.windows.clone_from(&self.sources.windows));
+        if let Some(bound) = &self.bound
+            && !self.lists(bound.target)
+        {
+            self.over = true;
+            return;
+        }
+        for seat in self.seats.values_mut() {
+            seat.has_sources = false;
+        }
+        self.show(self.next_source());
+        if self.resizing.is_none() && reshaped(before, self.capture) {
+            self.resizing = before.map(|capture| capture.size);
+        }
+    }
+
+    fn follow_access(&mut self, access: Access) {
+        self.catalog.send_modify(|catalog| catalog.access = access);
+        for reply in self.looking.drain(..) {
+            let _ = reply.send(access);
+        }
+        if self.bound.is_some() && !(access.screen && access.input) {
+            self.over = true;
+            return;
+        }
+        if self.access.input && !access.input {
+            self.release_inputs();
+        }
+        if access != std::mem::replace(&mut self.access, access) {
+            self.failed_at = None;
+            self.update_capture();
+            self.dirty = true;
+        }
+    }
+
+    fn follow_away(&mut self, away: Option<Away>) {
+        self.catalog.send_modify(|catalog| catalog.away = away);
+        if self.bound.is_some() && away.is_some() {
+            self.over = true;
+            return;
+        }
+        self.away = away;
+        self.failed_at = None;
+        self.update_capture();
+        self.dirty = true;
+    }
+
+    /// A pointer that only moved goes out by itself, without the rest of the state.
+    fn follow_pointer(&mut self, pointer: Option<Pointer>) {
+        let shape = |pointer: Option<Pointer>| pointer.map(|at| at.shape);
+        let moved = shape(pointer).is_none_or(|new| Some(new) == shape(self.pointer));
+        self.pointer = pointer;
+        if self.dirty || !moved {
+            self.publish();
+            return;
+        }
+        for seat in self.seats.values_mut().filter(|seat| seat.watching) {
+            let given = &mut seat.given;
+            seat.place.mailbox.put(|news| match news {
+                Some(News::State(mut state)) => {
+                    state.pointer = pointer;
+                    if pointer.is_none() {
+                        state.take_back_shapes(given);
+                    }
+                    News::State(state)
+                }
+                _ => News::Motion(Motion { pointer }),
+            });
+        }
+    }
+
+    fn capture_failed(&mut self, problem: String) {
+        if self.failure.as_ref() != Some(&problem) {
+            (self.calls.problem)(&format!("the screen's capture failed: {problem}"));
+            self.failure = Some(problem);
+        }
+        self.stop_video();
+        self.capture = None;
+        self.failed_at = Some(tokio_now());
     }
 }
