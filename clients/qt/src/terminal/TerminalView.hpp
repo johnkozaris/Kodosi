@@ -148,7 +148,6 @@ private:
     TerminalRasterizer::Palette m_palette = TerminalRasterizer::palette(TerminalLook::Dark);
     bool m_cursorPhaseVisible = true;
     GhosttyTerminalKernel::Frame m_renderedFrame;
-    qreal m_renderedDevicePixelRatio = 0;
     qreal m_renderedViewportScale = 0;
     QFont m_renderedFont;
     TerminalRasterizer::Options m_renderedOptions;

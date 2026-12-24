@@ -152,7 +152,8 @@ QPointF TerminalView::gridPoint(const QPointF& point) const
 
 bool TerminalView::hasSelection() const
 {
-    return m_frame && std::ranges::any_of(m_frame->cells, &TerminalCell::selected);
+    return m_frame
+        && std::ranges::any_of(m_frame->lines, [](const auto& line) { return std::ranges::any_of(line->cells, &TerminalCell::selected); });
 }
 
 void TerminalView::setSettings(const TerminalSettings& settings)
@@ -330,7 +331,8 @@ bool TerminalView::show(const GhosttyTerminalKernel::Result& made)
 
 void TerminalView::present(GhosttyTerminalKernel::Frame frame)
 {
-    const auto textBefore = QAccessible::isActive() ? accessibleText() : QString {};
+    const bool looksSame = m_frame && frame && frame->looksLike(*m_frame);
+    const auto textBefore = !looksSame && QAccessible::isActive() ? accessibleText() : QString {};
     const bool readyChanged = terminalReady() != (frame != nullptr);
     m_frame = std::move(frame);
     m_pressedLink.reset();
@@ -349,6 +351,8 @@ void TerminalView::present(GhosttyTerminalKernel::Frame frame)
         m_refreshTimer.stop();
     }
     showTerminalPointer();
+    if (looksSame)
+        return;
     updateBlinkTimer();
     update();
     QGuiApplication::inputMethod()->update(readyChanged ? Qt::ImEnabled | Qt::ImCursorRectangle : Qt::ImCursorRectangle);

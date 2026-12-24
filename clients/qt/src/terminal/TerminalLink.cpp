@@ -16,31 +16,28 @@ std::optional<QString> terminalTextLinkAt(
     const std::uint16_t column,
     const std::uint16_t row)
 {
-    if (column >= frame.columns || row >= frame.rows || frame.wrappedRows.size() != frame.rows) {
+    if (column >= frame.columns || row >= frame.lines.size()) {
         return std::nullopt;
     }
-    int first = row;
-    while (first > 0 && frame.wrappedRows[first - 1]) {
+    std::size_t first = row;
+    while (first > 0 && frame.lines[first - 1]->wrapped) {
         --first;
     }
-    int last = row;
-    while (last + 1 < frame.rows && frame.wrappedRows[last]) {
+    std::size_t last = row;
+    while (last + 1 < frame.lines.size() && frame.lines[last]->wrapped) {
         ++last;
     }
     QString text;
     qsizetype target = -1;
-    for (int y = first; y <= last; ++y) {
-        for (int x = 0; x < frame.columns; ++x) {
-            const auto* cell = frame.cell(static_cast<std::uint16_t>(x), static_cast<std::uint16_t>(y));
-            if (cell == nullptr) {
-                return std::nullopt;
-            }
-            const bool spacer = cell->width == 0;
+    for (auto y = first; y <= last; ++y) {
+        const auto& cells = frame.lines[y]->cells;
+        for (std::size_t x = 0; x < cells.size(); ++x) {
+            const bool spacer = cells[x].width == 0;
             if (y == row && x == column) {
                 target = spacer ? text.size() - 1 : text.size();
             }
             if (!spacer) {
-                text += cell->grapheme.isEmpty() ? u" "_s : cell->grapheme;
+                text += cells[x].grapheme.isEmpty() ? u" "_s : cells[x].grapheme;
             }
         }
     }

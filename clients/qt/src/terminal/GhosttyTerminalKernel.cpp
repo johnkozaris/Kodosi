@@ -52,7 +52,6 @@ using MouseEncoderHandle = GhosttyHandle<GhosttyMouseEncoder, ghostty_mouse_enco
 using MouseEventHandle = GhosttyHandle<GhosttyMouseEvent, ghostty_mouse_event_free>;
 using GestureHandle = GhosttyHandle<GhosttySelectionGesture, freeGesture>;
 using GestureEventHandle = GhosttyHandle<GhosttySelectionGestureEvent, ghostty_selection_gesture_event_free>;
-using TrackedGridRefHandle = GhosttyHandle<GhosttyTrackedGridRef, ghostty_tracked_grid_ref_free>;
 
 std::unexpected<Failure> needsCheckpoint()
 {
@@ -148,9 +147,6 @@ struct GhosttyTerminalKernel::Screen {
     GestureEventHandle press;
     GestureEventHandle drag;
     GestureEventHandle release;
-    TrackedGridRefHandle selectionAnchor;
-    TrackedGridRefHandle selectionEndpoint;
-    bool selectionRectangular = false;
     bool pressing = false;
     TerminalImages images;
     TerminalClipboardOperations clipboard;
@@ -262,7 +258,7 @@ struct GhosttyTerminalKernel::Screen {
     Result show(FrameRead begun)
     {
         held.reset();
-        auto frame = std::move(begun).and_then([this](auto next) { return readCells(renderState.get(), std::move(next)); });
+        auto frame = std::move(begun).and_then([this](auto next) { return readRows(renderState.get(), std::move(next), shown.get()); });
         if (!frame) {
             failed = true;
             return std::unexpected(std::move(frame.error()));
@@ -311,63 +307,24 @@ struct GhosttyTerminalKernel::Screen {
         return cell;
     }
 
-    GhosttyResult track(TrackedGridRefHandle& handle, const GhosttyGridRef& ref)
+    Result select(const GhosttySelection* selection)
     {
-        GhosttyPoint point {};
-        point.tag = GHOSTTY_POINT_TAG_SCREEN;
-        const auto result = ghostty_terminal_point_from_grid_ref(terminal.get(), &ref, point.tag, &point.value.coordinate);
-        if (result != GHOSTTY_SUCCESS)
-            return result;
-        return handle ? ghostty_tracked_grid_ref_set(handle.get(), terminal.get(), point)
-                      : ghostty_terminal_grid_ref_track(terminal.get(), point, std::out_ptr(handle));
-    }
-
-    GhosttyResult deselect()
-    {
-        selectionAnchor.reset();
-        selectionEndpoint.reset();
-        return ghostty_terminal_set(terminal.get(), GHOSTTY_TERMINAL_OPT_SELECTION, nullptr);
-    }
-
-    /// Puts the selection where its two ends are now.
-    GhosttyResult refreshSelection()
-    {
-        if (!selectionAnchor || !selectionEndpoint)
-            return GHOSTTY_SUCCESS;
-        GhosttySelection selection {};
-        selection.rectangle = selectionRectangular;
-        auto result = ghostty_tracked_grid_ref_snapshot(selectionAnchor.get(), &selection.start);
-        if (result == GHOSTTY_SUCCESS)
-            result = ghostty_tracked_grid_ref_snapshot(selectionEndpoint.get(), &selection.end);
-        if (result == GHOSTTY_NO_VALUE)
-            return deselect();
-        return result == GHOSTTY_SUCCESS ? ghostty_terminal_set(terminal.get(), GHOSTTY_TERMINAL_OPT_SELECTION, &selection)
-                                         : result;
+        const auto result = ghostty_terminal_set(terminal.get(), GHOSTTY_TERMINAL_OPT_SELECTION, selection);
+        return result == GHOSTTY_SUCCESS ? repaint() : ghosttyFailed(u"selection", result);
     }
 
     Result applyGesture(GhosttySelectionGestureEvent event)
     {
         GhosttySelection selection {};
-        auto result = ghostty_selection_gesture_event(gesture.get(), terminal.get(), event, &selection);
-        if (result == GHOSTTY_NO_VALUE) {
-            result = deselect();
-        } else if (result == GHOSTTY_SUCCESS) {
-            selectionRectangular = selection.rectangle;
-            result = inOrder([&] { return track(selectionAnchor, selection.start); },
-                [&] { return track(selectionEndpoint, selection.end); }, [&] { return refreshSelection(); });
-        }
-        if (result != GHOSTTY_SUCCESS) {
-            deselect();
-            return ghosttyFailed(u"selection", result);
-        }
-        return repaint();
+        const auto result = ghostty_selection_gesture_event(gesture.get(), terminal.get(), event, &selection);
+        if (result != GHOSTTY_SUCCESS && result != GHOSTTY_NO_VALUE)
+            return ghosttyFailed(u"selection gesture", result);
+        return select(result == GHOSTTY_SUCCESS ? &selection : nullptr);
     }
 
     /// The person looks at other lines now.
     Result moved()
     {
-        if (const auto result = refreshSelection(); result != GHOSTTY_SUCCESS)
-            return broken(u"selection refresh", result);
         ++viewportRevision;
         return repaint();
     }
@@ -422,9 +379,8 @@ std::expected<bool, Failure> GhosttyTerminalKernel::writeData(const TerminalData
     const auto status = ghostty_terminal_get(m_screen->terminal.get(), GHOSTTY_TERMINAL_DATA_VT_PROCESSING_ERROR, &stopped);
     if (status != GHOSTTY_SUCCESS || stopped)
         return m_screen->broken(u"terminal write", status);
-    if (const auto result = inOrder([&] { return m_screen->refreshSelection(); }, [&] { return m_screen->endExpiredHold(); });
-        result != GHOSTTY_SUCCESS)
-        return m_screen->broken(u"terminal refresh", result);
+    if (const auto result = m_screen->endExpiredHold(); result != GHOSTTY_SUCCESS)
+        return m_screen->broken(u"render hold release", result);
     ++m_screen->nextSequence;
     if (m_screen->holdUntil && !m_screen->held)
         return false;
@@ -648,10 +604,8 @@ GhosttyTerminalKernel::Result GhosttyTerminalKernel::clearSelection()
     const std::scoped_lock lock(m_mutex);
     if (!ready())
         return needsCheckpoint();
-    if (const auto result = m_screen->deselect(); result != GHOSTTY_SUCCESS)
-        return ghosttyFailed(u"selection clear", result);
     m_screen->pressing = false;
-    return m_screen->repaint();
+    return m_screen->select(nullptr);
 }
 
 GhosttyTerminalKernel::Result GhosttyTerminalKernel::refreshFrame()

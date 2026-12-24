@@ -89,6 +89,11 @@ qt_add_resources(kodosi-desktop-integration "tray"
     FILES platform/kodosi-tray.svg
 )
 
+kodosi_files(files scene/*.[ch]pp)
+qt_add_library(kodosi-scene STATIC ${files})
+target_include_directories(kodosi-scene PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(kodosi-scene PUBLIC Qt6::Quick PRIVATE Qt6::GuiPrivate)
+
 kodosi_files(files accessibility/*.[ch]pp terminal/*.[ch]pp)
 qt_add_library(kodosi-terminal-kernel STATIC ${files})
 
@@ -109,6 +114,7 @@ target_link_libraries(kodosi-canvas-web
     PRIVATE
         Qt6::WebEngineCore
         Kodosi::RustRuntime
+        kodosi-scene
 )
 
 qt_add_shaders(kodosi-canvas-web "kodosi-video-shaders"
@@ -167,6 +173,7 @@ target_link_libraries(kodosi-terminal-kernel
         Qt6::QuickPrivate
         Kodosi::RustRuntime
         kodosi-ghostty-vt
+        kodosi-scene
 )
 
 qt_add_executable(kodosi-qt

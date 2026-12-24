@@ -8,9 +8,12 @@
 #include <QString>
 #include <QVector>
 
+#include <array>
 #include <chrono>
 #include <cstdint>
+#include <memory>
 #include <optional>
+#include <vector>
 
 namespace kodosi {
 
@@ -28,6 +31,17 @@ struct TerminalCell {
     bool hyperlink = false;
 
     bool operator==(const TerminalCell&) const = default;
+};
+
+/// One line of the grid. It never changes, so frames can share it.
+struct TerminalRow {
+    /// The line keeps it when it moves.
+    std::array<std::uint64_t, 2> id {};
+    std::vector<TerminalCell> cells;
+    /// The line goes on in the next row.
+    bool wrapped = false;
+
+    bool operator==(const TerminalRow&) const = default;
 };
 
 struct TerminalCursor {
@@ -65,8 +79,8 @@ struct TerminalFrame {
     QColor background;
     QColor cursorColor;
     TerminalCursor cursor;
-    QVector<TerminalCell> cells;
-    QVector<bool> wrappedRows;
+    /// From top to bottom. A row that looks as it did in the frame before is the very same one, wherever it was.
+    std::vector<std::shared_ptr<const TerminalRow>> lines;
     QVector<TerminalImagePlacement> images;
     std::optional<std::chrono::steady_clock::time_point> refreshAt;
     bool mouseTracking = false;
@@ -75,8 +89,13 @@ struct TerminalFrame {
 
     [[nodiscard]] const TerminalCell* cell(std::uint16_t column, std::uint16_t row) const noexcept
     {
-        const auto index = static_cast<qsizetype>(row) * columns + column;
-        return column < columns && index < cells.size() ? &cells[index] : nullptr;
+        return column < columns && row < lines.size() ? &lines[row]->cells[column] : nullptr;
+    }
+    /// A program often writes without a change that a person can see.
+    [[nodiscard]] bool looksLike(const TerminalFrame& other) const
+    {
+        return columns == other.columns && lines == other.lines && cursor == other.cursor && images == other.images
+            && background == other.background && cursorColor == other.cursorColor;
     }
 };
 

@@ -5,7 +5,10 @@
 
 #include <QFont>
 #include <QImage>
+#include <QRect>
 #include <QSizeF>
+
+#include <optional>
 
 namespace kodosi {
 
@@ -41,9 +44,10 @@ public:
     [[nodiscard]] static QSizeF logicalSize(const TerminalFrame& frame, const QFont& font, qreal lineHeight, qreal devicePixelRatio);
     /// Empty when the picture would be larger than a graphics card takes.
     [[nodiscard]] static QImage render(const TerminalFrame& frame, const QFont& font, qreal devicePixelRatio, const Options& options);
-    /// Brings the picture of an earlier frame up to date. False when only a new picture helps.
-    [[nodiscard]] static bool repaintChangedRows(QImage& image, const TerminalFrame& earlier, const Options& earlierOptions,
-        const TerminalFrame& frame, const QFont& font, const Options& options);
+    /// Brings the picture of an earlier frame up to date and answers with the part that changed. Nothing when only a
+    /// new picture helps.
+    [[nodiscard]] static std::optional<QRect> repaintChangedRows(QImage& image, const TerminalFrame& earlier,
+        const Options& earlierOptions, const TerminalFrame& frame, const QFont& font, const Options& options);
 };
 
 }

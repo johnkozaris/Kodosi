@@ -1,10 +1,10 @@
 #include "canvas/BrowserSurface.hpp"
+#include "scene/PictureTexture.hpp"
 
 #include <QQuickWindow>
 #include <QSGImageNode>
 #include <QSGOpacityNode>
 #include <QSGTexture>
-#include <rhi/qrhi.h>
 
 #include <atomic>
 #include <cstring>
@@ -33,60 +33,6 @@ struct Header {
 };
 static_assert(sizeof(Header) == 24 && std::atomic_ref<const quint32>::is_always_lock_free);
 constexpr size_t maxPixels = 4096 * 2304;
-
-class PageTexture final : public QSGTexture {
-public:
-    explicit PageTexture(std::unique_ptr<QRhiTexture> texture)
-        : m_texture(std::move(texture))
-    {
-    }
-
-    [[nodiscard]] qint64 comparisonKey() const override
-    {
-        return static_cast<qint64>(reinterpret_cast<quintptr>(m_texture.get()));
-    }
-    [[nodiscard]] QRhiTexture* rhiTexture() const override { return m_texture.get(); }
-    [[nodiscard]] QSize textureSize() const override { return m_texture->pixelSize(); }
-    [[nodiscard]] bool hasAlphaChannel() const override { return true; }
-    [[nodiscard]] bool hasMipmaps() const override { return false; }
-
-    void stage(const QImage& picture, QRect changed)
-    {
-        m_picture = picture;
-        m_changed |= changed;
-    }
-
-    void commitTextureOperations(QRhi*, QRhiResourceUpdateBatch* updates) override
-    {
-        if (m_picture.isNull())
-            return;
-        QRhiTextureSubresourceUploadDescription upload(m_picture);
-        upload.setSourceTopLeft(m_changed.topLeft());
-        upload.setSourceSize(m_changed.size());
-        upload.setDestinationTopLeft(m_changed.topLeft());
-        updates->uploadTexture(m_texture.get(), QRhiTextureUploadEntry(0, 0, upload));
-        m_picture = {};
-        m_changed = {};
-    }
-
-private:
-    std::unique_ptr<QRhiTexture> m_texture;
-    QImage m_picture;
-    QRect m_changed;
-};
-
-QSGTexture* pageTexture(QQuickWindow& window, const QImage& picture)
-{
-    if (auto* rhi = window.rhi(); rhi && rhi->isTextureFormatSupported(QRhiTexture::BGRA8)) {
-        std::unique_ptr<QRhiTexture> texture(rhi->newTexture(QRhiTexture::BGRA8, picture.size()));
-        if (texture && texture->create()) {
-            auto* page = new PageTexture(std::move(texture));
-            page->stage(picture, picture.rect());
-            return page;
-        }
-    }
-    return window.createTextureFromImage(picture);
-}
 
 class BrowserNode final : public QSGOpacityNode {
 public:
@@ -210,11 +156,9 @@ QSGNode* BrowserSurface::draw(QQuickWindow& window, QSGNode* previous, const QIm
     }
     if (!changed.isEmpty()) {
         auto* page = node->page;
-        auto* current = dynamic_cast<PageTexture*>(page->texture());
-        if (current && current->textureSize() == picture.size()) {
-            current->stage(picture, changed);
+        if (refreshTexture(page->texture(), picture, changed)) {
             page->markDirty(QSGNode::DirtyMaterial);
-        } else if (auto* next = pageTexture(window, picture)) {
+        } else if (auto* next = pictureTexture(window, picture)) {
             page->setTexture(next);
         } else {
             delete node;

@@ -1,9 +1,10 @@
 #include "terminal/TerminalRasterizer.hpp"
 
 #include <QFontMetricsF>
-#include <QHashFunctions>
+#include <QGlyphRun>
 #include <QPainter>
 #include <QPainterPath>
+#include <QRawFont>
 
 #include <algorithm>
 #include <array>
@@ -38,9 +39,9 @@ struct Metrics {
         ascent = std::round((metrics.ascent() + (height - plain) / 2) * ratio) / ratio;
     }
 
-    [[nodiscard]] QRectF bounds(int column, int row, int columns = 1) const
+    [[nodiscard]] QRectF bounds(int column, int row, int columns = 1, int rows = 1) const
     {
-        return { width * column, height * row, width * columns, height };
+        return { width * column, height * row, width * columns, height * rows };
     }
 };
 
@@ -196,25 +197,23 @@ public:
         : m_frame(frame)
         , m_cell(cell)
         , m_options(options)
-        , m_faces { font, font, font, font }
         , m_painter(&image)
     {
         for (std::size_t face = 0; face < m_faces.size(); ++face) {
-            m_faces[face].setBold(face & 1);
-            m_faces[face].setItalic(face & 2);
+            m_faces[face].font = font;
+            m_faces[face].font.setBold(face & 1);
+            m_faces[face].font.setItalic(face & 2);
         }
         m_painter.setRenderHints(QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
     }
 
     /// Paints over what was in these rows.
-    void repaint(int row)
+    void repaint(int first, int last)
     {
-        const auto bounds = m_cell.bounds(0, row, m_frame.columns);
+        const auto bounds = m_cell.bounds(0, first, m_frame.columns, last - first + 1);
         m_painter.setClipRect(bounds);
-        m_painter.setCompositionMode(QPainter::CompositionMode_Source);
         m_painter.fillRect(bounds, m_frame.background);
-        m_painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
-        paint(row, row);
+        paint(first, last);
     }
 
     void paint(int first, int last)
@@ -232,13 +231,28 @@ public:
     }
 
 private:
+    struct Face {
+        QFont font;
+        QRawFont glyphs;
+    };
+    /// Letters of one row that look alike. The font draws them in one go.
+    struct Letters {
+        Face* face = nullptr;
+        QColor color;
+        QString characters;
+        QList<QPointF> places;
+    };
+
     const TerminalFrame& m_frame;
     const Metrics& m_cell;
     const Options& m_options;
-    std::array<QFont, 4> m_faces;
+    std::array<Face, 4> m_faces;
     QPainter m_painter;
 
-    [[nodiscard]] const TerminalCell& cell(int column, int row) const { return m_frame.cells[qsizetype { row } * m_frame.columns + column]; }
+    [[nodiscard]] const TerminalCell& cell(int column, int row) const
+    {
+        return m_frame.lines[static_cast<std::size_t>(row)]->cells[static_cast<std::size_t>(column)];
+    }
 
     void images(Layer layer)
     {
@@ -252,16 +266,22 @@ private:
 
     void backgrounds(int row)
     {
-        for (int column = 0; column < m_frame.columns; ++column) {
+        const auto colorAt = [&](int column) -> const QColor& {
             const auto& shown = cell(column, row);
-            if (const auto& color = shown.selected ? m_options.palette.selectionBackground : shown.background; color != m_frame.background)
-                m_painter.fillRect(m_cell.bounds(column, row), color);
+            return shown.selected ? m_options.palette.selectionBackground : shown.background;
+        };
+        for (int column = 0, end = 0; column < m_frame.columns; column = end) {
+            const auto& color = colorAt(column);
+            for (end = column + 1; end < m_frame.columns && colorAt(end) == color;)
+                ++end;
+            if (color != m_frame.background)
+                m_painter.fillRect(m_cell.bounds(column, row, end - column), color);
         }
     }
 
     void text(int row)
     {
-        const QFont* face = nullptr;
+        Letters letters;
         for (int column = 0; column < m_frame.columns; ++column) {
             const auto& shown = cell(column, row);
             if (shown.width == 0 || shown.grapheme.isEmpty() || shown.grapheme.startsWith(kittyPlaceholder))
@@ -273,11 +293,17 @@ private:
                 drawBlockElement(m_painter, bounds, character, color);
             } else if (character >= 0xE0B0 && character <= 0xE0BF) {
                 drawSeparator(m_painter, bounds, character, color);
-            } else {
-                if (const auto* next = &m_faces[(shown.bold ? 1U : 0U) | (shown.italic ? 2U : 0U)]; std::exchange(face, next) != next)
-                    m_painter.setFont(*next);
-                m_painter.setPen(color);
-                m_painter.drawText(QPointF(bounds.left(), bounds.top() + m_cell.ascent), shown.grapheme);
+            } else if (character != u' ') {
+                auto* face = &m_faces[(shown.bold ? 1U : 0U) | (shown.italic ? 2U : 0U)];
+                const QPointF place(bounds.left(), bounds.top() + m_cell.ascent);
+                if (character == 0) {
+                    draw(*face, color, shown.grapheme, place);
+                } else {
+                    if (letters.face != face || letters.color != color)
+                        draw(std::exchange(letters, { .face = face, .color = color, .characters = {}, .places = {} }));
+                    letters.characters += shown.grapheme;
+                    letters.places += place;
+                }
             }
             const auto line = [&](qreal y) {
                 m_painter.setPen(QPen(color, 1));
@@ -292,6 +318,38 @@ private:
             if (shown.overline)
                 line(bounds.top() + 1);
         }
+        draw(std::move(letters));
+    }
+
+    void draw(const Face& face, const QColor& color, const QString& grapheme, const QPointF& place)
+    {
+        m_painter.setFont(face.font);
+        m_painter.setPen(color);
+        m_painter.drawText(place, grapheme);
+    }
+
+    void draw(Letters letters)
+    {
+        if (letters.characters.isEmpty())
+            return;
+        auto& [face, color, characters, places] = letters;
+        if (!face->glyphs.isValid())
+            face->glyphs = QRawFont::fromFont(face->font);
+        auto glyphs = face->glyphs.glyphIndexesForString(characters);
+        // What the font does not have comes from another one.
+        for (auto index = glyphs.size(); index-- > 0;) {
+            if (glyphs[index] != 0)
+                continue;
+            draw(*face, color, characters.sliced(index, 1), places[index]);
+            glyphs.removeAt(index);
+            places.removeAt(index);
+        }
+        QGlyphRun run;
+        run.setRawFont(face->glyphs);
+        run.setGlyphIndexes(glyphs);
+        run.setPositions(places);
+        m_painter.setPen(color);
+        m_painter.drawGlyphRun({}, run);
     }
 
     void preedit()
@@ -301,7 +359,7 @@ private:
             return;
         const auto bounds = m_cell.bounds(column, row, static_cast<int>(words.size()));
         m_painter.fillRect(bounds, m_options.palette.selectionBackground);
-        m_painter.setFont(m_faces.front());
+        m_painter.setFont(m_faces.front().font);
         m_painter.setPen(m_options.palette.selectionForeground);
         m_painter.drawText(QPointF(bounds.left(), bounds.top() + m_cell.ascent), words);
         m_painter.drawLine(QPointF(bounds.left(), bounds.bottom() - 1), QPointF(bounds.right(), bounds.bottom() - 1));
@@ -334,43 +392,17 @@ private:
     }
 };
 
-bool sameRow(const TerminalFrame& frame, int row, const TerminalFrame& earlier, int earlierRow)
-{
-    const auto first = frame.cells.cbegin() + qsizetype { row } * frame.columns;
-    return std::equal(first, first + frame.columns, earlier.cells.cbegin() + qsizetype { earlierRow } * earlier.columns);
-}
-
-std::vector<std::size_t> rowHashes(const TerminalFrame& frame)
-{
-    std::vector<std::size_t> hashes(frame.rows, 0);
-    auto cell = frame.cells.cbegin();
-    for (auto& hash : hashes) {
-        for (int column = 0; column < frame.columns; ++column, ++cell)
-            hash = qHashMulti(hash, cell->grapheme, cell->foreground.rgba(), cell->background.rgba(), cell->bold, cell->italic,
-                cell->strikethrough, cell->overline, cell->selected, cell->underline, cell->width);
-    }
-    return hashes;
-}
-
 /// By how many rows the lines moved up since the earlier frame, when that keeps more of them than painting in place.
 int scrollOf(const TerminalFrame& earlier, const TerminalFrame& frame)
 {
-    const int rows = frame.rows;
-    int changed = 0;
-    for (int row = 0; row < rows && changed <= minimumScrollGain; ++row)
-        changed += sameRow(frame, row, earlier, row) ? 0 : 1;
-    if (changed <= minimumScrollGain)
-        return 0;
-    const auto before = rowHashes(earlier);
-    const auto after = rowHashes(frame);
     const auto kept = [&](int shift) {
         int count = 0;
-        for (int row = std::max(0, -shift); row < std::min(rows, rows - shift); ++row)
-            count += after[static_cast<std::size_t>(row)] == before[static_cast<std::size_t>(row + shift)] ? 1 : 0;
+        for (int row = std::max(0, -shift); row < std::min<int>(frame.rows, frame.rows - shift); ++row)
+            count += frame.lines[static_cast<std::size_t>(row)] == earlier.lines[static_cast<std::size_t>(row + shift)] ? 1 : 0;
         return count;
     };
     std::pair best { kept(0) + minimumScrollGain - 1, 0 };
-    for (int shift = 1 - rows; shift < rows; ++shift) {
+    for (int shift = 1 - frame.rows; shift < frame.rows; ++shift) {
         if (const auto count = shift == 0 ? 0 : kept(shift); count > best.first)
             best = { count, shift };
     }
@@ -402,7 +434,7 @@ std::vector<bool> changedRows(const TerminalFrame& earlier, const Options& earli
     };
     for (int row = 0; row < rows; ++row) {
         const auto source = row + shift;
-        if (source < 0 || source >= rows || !sameRow(frame, row, earlier, source))
+        if (source < 0 || source >= rows || frame.lines[static_cast<std::size_t>(row)] != earlier.lines[static_cast<std::size_t>(source)])
             markGlyphs(row);
     }
     if (shift != 0)
@@ -463,7 +495,7 @@ QImage TerminalRasterizer::render(const TerminalFrame& frame, const QFont& font,
     if (size.isEmpty() || size.width() > mostTextureSide || size.height() > mostTextureSide
         || qint64 { size.width() } * size.height() * 4 > mostImageBytes)
         return {};
-    QImage image(size, QImage::Format_RGBA8888_Premultiplied);
+    QImage image(size, QImage::Format_RGBX8888);
     if (image.isNull())
         return {};
     image.setDevicePixelRatio(devicePixelRatio);
@@ -472,7 +504,7 @@ QImage TerminalRasterizer::render(const TerminalFrame& frame, const QFont& font,
     return image;
 }
 
-bool TerminalRasterizer::repaintChangedRows(QImage& image, const TerminalFrame& earlier, const Options& earlierOptions,
+std::optional<QRect> TerminalRasterizer::repaintChangedRows(QImage& image, const TerminalFrame& earlier, const Options& earlierOptions,
     const TerminalFrame& frame, const QFont& font, const Options& options)
 {
     const auto ratio = image.devicePixelRatio();
@@ -480,16 +512,25 @@ bool TerminalRasterizer::repaintChangedRows(QImage& image, const TerminalFrame& 
     const auto size = (QSizeF(cell.width * frame.columns, cell.height * frame.rows) * ratio).toSize();
     if (size != image.size() || frame.columns != earlier.columns || frame.rows != earlier.rows || frame.background != earlier.background
         || options.palette != earlierOptions.palette || options.lineHeight != earlierOptions.lineHeight)
-        return false;
+        return std::nullopt;
+    const auto rowPixels = static_cast<int>(std::lround(cell.height * ratio));
     const auto shift = scrollOf(earlier, frame);
-    moveRows(image, shift, static_cast<int>(std::lround(cell.height * ratio)));
+    moveRows(image, shift, rowPixels);
     const auto changed = changedRows(earlier, earlierOptions, frame, options, shift);
+    QRect repainted;
+    if (!std::ranges::contains(changed, true))
+        return repainted;
     RowPainter painter(image, frame, font, cell, options);
     for (int row = 0; row < frame.rows; ++row) {
-        if (changed[static_cast<std::size_t>(row)])
-            painter.repaint(row);
+        const int first = row;
+        while (row < frame.rows && changed[static_cast<std::size_t>(row)])
+            ++row;
+        if (row == first)
+            continue;
+        painter.repaint(first, row - 1);
+        repainted |= QRect(0, first * rowPixels, size.width(), (row - first) * rowPixels);
     }
-    return true;
+    return shift == 0 ? repainted : image.rect();
 }
 
 }
