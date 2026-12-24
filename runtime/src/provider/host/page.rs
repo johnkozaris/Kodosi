@@ -23,7 +23,7 @@ impl Page {
     }
 
     pub(super) fn add(&mut self, mut item: ConversationRef) -> Result<bool, String> {
-        let names = |title: &String| check::name(title, "title").is_ok();
+        let names = |title: &String| check::name(title.trim(), "title").is_ok();
         item.title_names = item.title.as_ref().is_some_and(names);
         let size = serde_json::to_vec(&item)
             .map_err(|error| error.to_string())?
