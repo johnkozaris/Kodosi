@@ -6,25 +6,26 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
-/** The body with other words, where it has words that can grow. */
-internal inline fun ChatBody.editText(edit: (String) -> String): ChatBody = when (this) {
-    is ChatBody.Text -> copy(text = edit(text))
+/** The body with other words. Null when it has no words that can grow, or when [edit] gives none. */
+internal inline fun ChatBody.editText(edit: (String) -> String?): ChatBody? = when (this) {
+    is ChatBody.Text -> edit(text)?.let { copy(text = it) }
 
-    is ChatBody.Reasoning -> copy(text = edit(text))
+    is ChatBody.Reasoning -> edit(text)?.let { copy(text = it) }
 
     is ChatBody.Tool -> when (val detail = tool.detail) {
-        is ChatToolDetail.Plan -> copy(tool = tool.copy(detail = detail.copy(text = edit(detail.text))))
-        is ChatToolDetail.Command -> copy(tool = tool.copy(detail = detail.copy(output = edit(detail.output))))
-        else -> this
-    }
+        is ChatToolDetail.Plan -> edit(detail.text)?.let { detail.copy(text = it) }
+        is ChatToolDetail.Command -> edit(detail.output)?.let { detail.copy(output = it) }
+        else -> null
+    }?.let { copy(tool = tool.copy(detail = it)) }
 
-    else -> this
+    else -> null
 }
 
-internal fun ChatChange.Writing.appendTo(previous: String): String {
+/** The words with this addition. Null when its cut does not fit them. */
+internal fun ChatChange.Writing.appendTo(previous: String): String? {
     val words = previous + text
     val cut = clip ?: return words
-    if (cut.head !in 0..words.length || cut.tail !in 0..(words.length - cut.head)) return previous
+    if (cut.head !in 0..words.length || cut.tail !in 0..(words.length - cut.head)) return null
     return words.take(cut.head) + cut.separator + words.takeLast(cut.tail)
 }
 
@@ -46,8 +47,8 @@ internal fun ChatSnapshot.applying(update: ChatUpdate): ChatSnapshot? {
 
             is ChatChange.Writing -> {
                 val index = items.indexOfLast { it.id == change.id }
-                val item = items.getOrNull(index) ?: continue
-                items[index] = item.copy(body = item.body.editText(change::appendTo))
+                val item = items.getOrNull(index) ?: return null
+                items[index] = item.copy(body = item.body.editText(change::appendTo) ?: return null)
             }
 
             is ChatChange.Remove -> items.removeAll { it.id == change.id }
@@ -133,14 +134,18 @@ internal val ChatBody.growing: String?
         else -> null
     }
 
-/** Takes an update that only adds to these texts. False means that it does more, and nothing was taken. */
+/** Takes an update that only adds to these texts. False when it does more or does not fit: the chat takes it then. */
 internal fun Writings.grow(update: ChatUpdate): Boolean {
     if (update.outline != null) return false
     val changes = update.changes.map { it as? ChatChange.Writing ?: return false }
     if (changes.any { this[it.id]?.text.isNullOrEmpty() }) return false
     for (change in changes) {
         val writing = this[change.id] ?: continue
-        if (change.clip == null) writing.append(change.text) else writing.set(change.appendTo(writing.text))
+        if (change.clip == null) {
+            writing.append(change.text)
+        } else {
+            writing.set(change.appendTo(writing.text) ?: return false)
+        }
     }
     return true
 }
@@ -149,7 +154,8 @@ internal fun Writings.grow(update: ChatUpdate): Boolean {
 internal fun Writings.into(chat: ChatSnapshot): ChatSnapshot {
     val items = chat.items.map { item ->
         val words = this[item.id]?.text
-        if (words == null || words == item.body.growing) item else item.copy(body = item.body.editText { words })
+        val body = if (words == null || words == item.body.growing) null else item.body.editText { words }
+        if (body == null) item else item.copy(body = body)
     }
     return if (items == chat.items) chat else chat.copy(items = items)
 }

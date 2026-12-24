@@ -88,7 +88,7 @@ final class ChatTranscript {
             }
             writings[item.id] = writing(for: item)
         case let .text(id, more), let .toolText(id, more, _):
-            guard let index = kept.lastIndex(where: { $0.id == id }) else { return true }
+            guard let index = kept.lastIndex(where: { $0.id == id }) else { return false }
             let writing = writings[id]
             let firstWords = writing?.text.isEmpty == true
             let body: ChatBody
@@ -105,7 +105,7 @@ final class ChatTranscript {
                     let words: String
                     if let clip {
                         let units = (output + more).utf16
-                        guard clip.head >= 0, clip.tail >= 0, clip.head <= units.count - clip.tail else { return true }
+                        guard clip.head >= 0, clip.tail >= 0, clip.head <= units.count - clip.tail else { return false }
                         words = String(decoding: units.prefix(clip.head), as: UTF16.self) + clip.separator
                             + String(decoding: units.suffix(clip.tail), as: UTF16.self)
                         writing?.set(words)
@@ -113,10 +113,10 @@ final class ChatTranscript {
                         words = writing?.append(more) ?? output + more
                     }
                     tool.detail = .command(command: command, output: words, background: background)
-                default: return true
+                default: return false
                 }
                 body = .tool(tool)
-            default: return true
+            default: return false
             }
             if firstWords || writing == nil {
                 changing { kept[index].body = body }
