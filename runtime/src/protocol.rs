@@ -352,6 +352,9 @@ pub fn answer_time(operation: &str) -> std::time::Duration {
             message_wait(2 * crate::terminal::MOST_MESSAGE_BYTES)
                 + std::time::Duration::from_mins(1)
         }
+        "chat.prompt" => {
+            message_wait(crate::chat::MOST_MESSAGE) + std::time::Duration::from_mins(1)
+        }
         "chat.picture" => message_wait(crate::terminal::MOST_FILE_BYTES),
         _ => std::time::Duration::from_secs(30),
     }
