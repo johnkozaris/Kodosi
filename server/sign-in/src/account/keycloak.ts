@@ -70,6 +70,9 @@ export interface Problem {
   params?: (string | null)[];
 }
 
+/** Keycloak does not give this to the person, or does not have it. */
+export class Denied extends Error {}
+
 /** Keycloak did not take a change and says why. */
 export class Refused extends Error {
   readonly problems: Problem[];
@@ -160,7 +163,9 @@ export function openAccount(kcContext: KcContext): Account {
       if (response.ok) return method ? undefined : response.json();
       const data = await response.json().catch(() => undefined);
       const problems = data?.errors ?? (data?.errorMessage ? [data] : []);
-      throw problems.length ? new Refused(problems) : new Error(`${response.status}`);
+      if (problems.length) throw new Refused(problems);
+      const denied = response.status === 403 || response.status === 404;
+      throw denied ? new Denied(`${response.status}`) : new Error(`${response.status}`);
     },
     act: (action) => void keycloak.login({ action }),
     signOut: () => void keycloak.logout({ redirectUri: location.origin + baseUrl.path }),

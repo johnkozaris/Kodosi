@@ -17,7 +17,8 @@ export type KcContext = {
   referrerName?: string;
   referrer_uri?: string;
   isLinkedAccountsEnabled: boolean;
-  isViewApplicationsEnabled: boolean;
+  /** Keycloak leaves it out where the person may see them. */
+  isViewApplicationsEnabled?: boolean;
   deleteAccountAllowed: boolean;
   /** Keycloak's own words for this page, as JSON. */
   msgJSON: string;
