@@ -50,6 +50,8 @@ class PeopleStore(private val commands: CommandSink) {
         )
     }
 
+    fun refresh() = commands.perform("friends.refresh")
+
     suspend fun invite(): Invite {
         val answer = commands.request("friends.invite")
         return Invite(answer.value("text"), answer.payload.strings("qr"))

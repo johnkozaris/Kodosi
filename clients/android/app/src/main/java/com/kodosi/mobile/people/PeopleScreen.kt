@@ -120,6 +120,7 @@ fun PeopleScreen(
     }
     Column(Modifier.fillMaxSize()) {
         PageHeader(stringResource(R.string.friends), back, actions = {
+            ActionIcon(AppSymbol.REFRESH, R.string.refresh, model.people::refresh)
             ActionIcon(AppSymbol.QR_CODE, R.string.show_invite, { showingInvite = true })
             ActionIcon(AppSymbol.PERSON_ADD, R.string.add_friend, { adding = true })
         })

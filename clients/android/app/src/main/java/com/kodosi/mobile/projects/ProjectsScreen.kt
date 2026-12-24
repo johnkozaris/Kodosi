@@ -73,6 +73,7 @@ fun ProjectsScreen(model: AppModel, back: (() -> Unit)?, open: (String) -> Unit)
     var creating by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         PageHeader(stringResource(R.string.projects), back, actions = {
+            ActionIcon(AppSymbol.REFRESH, R.string.refresh, model.projects::refresh)
             ActionIcon(AppSymbol.ADD, R.string.new_project, { creating = true })
         })
         LazyVerticalGrid(

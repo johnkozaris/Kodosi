@@ -123,6 +123,7 @@
     <string name="rename">名前を変更</string>
     <string name="delete">削除</string>
     <string name="working">作業中</string>
+    <string name="refresh">更新</string>
     <string name="more">その他</string>
     <string name="create">作成</string>
     <string name="tasks">タスク</string>
