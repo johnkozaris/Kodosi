@@ -51,7 +51,7 @@ async fn browser_scope_follows_the_last_share_even_when_the_project_update_arriv
         project_sequence,
     };
     runtime.sharing_changed(project(Some(Uuid::now_v7()), 1));
-    runtime.publications.administering.insert(id);
+    assert!(runtime.publications.administer(id));
     runtime.sharing_changed(project(None, 2));
     assert!(*shared.borrow(), "detaching has not succeeded yet");
 

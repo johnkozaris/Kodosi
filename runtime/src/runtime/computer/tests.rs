@@ -233,7 +233,7 @@ async fn the_browser_uses_the_owners_sign_ins_only_while_the_session_is_private(
             expected_project_id: runtime.here.local[&id].access.project.clone(),
             expected_user_ids: vec![],
         };
-        runtime.publications.administering.insert(id);
+        assert!(runtime.publications.administer(id));
         runtime.sharing_changed(SessionSharing {
             session: id,
             incarnation,

@@ -284,12 +284,12 @@ impl Runtime {
         });
         for remote in orphaned {
             if remote.owner_user_id != identity.user_id
-                || self.publications.unpublishing.contains(&remote.id)
+                || self.publications.unpublishes(remote.id)
                 || self.job_capacity().is_err()
             {
                 continue;
             }
-            self.publications.unpublishing.insert(remote.id);
+            self.publications.unpublish(remote.id);
             let network = self.network.clone();
             let generation = self.scope.network_generation;
             let ending = async move {
@@ -307,11 +307,10 @@ impl Runtime {
     }
 
     pub(super) fn unpublished(&mut self, id: Uuid, result: Result<()>) {
-        self.publications.unpublishing.remove(&id);
-        match result {
-            Ok(()) => drop(self.publications.retiring.remove(&id)),
-            Err(error) => tracing::debug!(%id, %error, "session retirement deferred"),
+        if let Err(error) = &result {
+            tracing::debug!(%id, %error, "session retirement deferred");
         }
+        self.publications.unpublished(id, result.is_ok());
     }
 
     pub(super) fn remote_entry(&self, remote: &Remote) -> SessionEntry {

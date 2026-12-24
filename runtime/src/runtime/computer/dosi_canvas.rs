@@ -258,9 +258,7 @@ impl Runtime {
         let Some((id, published)) = self.here.dosi_canvas.close() else {
             return;
         };
-        if published || self.publications.publishing.contains(&id) {
-            self.publications.retiring.insert(id);
-        }
+        self.publications.retire(id, published);
         self.tell_dosi_canvases();
     }
 

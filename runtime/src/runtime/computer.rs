@@ -417,8 +417,7 @@ impl Runtime {
                 .local
                 .get_mut(&remote.id)
                 .filter(|local| local.terminal.incarnation_id == remote.incarnation_id)
-                && !self.publications.administering.contains(&remote.id)
-                && !self.publications.publishing.contains(&remote.id)
+                && !self.publications.changes(remote.id)
             {
                 let project = remote.project_id.map(|id| id.to_string());
                 let name = remote.project_name.clone();

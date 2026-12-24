@@ -356,9 +356,7 @@ impl Runtime {
             self.here
                 .cleanup
                 .spawn(local.stop(false, self.here.unused_branch(id, &local)));
-            if local.published || self.publications.publishing.contains(&id) {
-                self.publications.retiring.insert(id);
-            }
+            self.publications.retire(id, local.published);
         }
         self.publish_catalog();
         self.retire_publications();

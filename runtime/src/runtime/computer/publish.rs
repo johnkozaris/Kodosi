@@ -3,13 +3,11 @@
 use tokio::sync::{broadcast, mpsc};
 use uuid::Uuid;
 
-use super::{MAX_JOBS, MAX_SESSIONS, Runtime};
+use super::{MAX_JOBS, Runtime};
 use crate::{
     Error, Result,
     network::{self, LocalPublication, SessionSharing},
 };
-
-const MAX_PUBLICATIONS_IN_FLIGHT: usize = 8;
 
 pub(crate) fn not_published() -> crate::text::Text {
     text!("Remote access is still connecting. Try again when this device is online and approved.")
@@ -29,12 +27,8 @@ impl Runtime {
             .values()
             .filter(|local| local.published)
             .count();
-        let available = MAX_PUBLICATIONS_IN_FLIGHT
-            .saturating_sub(self.publications.publishing.len())
-            .min(MAX_JOBS.saturating_sub(self.jobs.len()))
-            .min(MAX_SESSIONS.saturating_sub(
-                published + self.publications.publishing.len() + self.publications.retiring.len(),
-            ));
+        let jobs = MAX_JOBS.saturating_sub(self.jobs.len());
+        let available = self.publications.room(published).min(jobs);
         let ids = self
             .here
             .local
@@ -42,7 +36,7 @@ impl Runtime {
             .filter(|(id, local)| {
                 !local.published
                     && !local.terminal.is_closed()
-                    && !self.publications.publishing.contains(id)
+                    && !self.publications.publishes(**id)
             })
             .take(available)
             .map(|(id, _)| *id)
@@ -52,7 +46,7 @@ impl Runtime {
         }
         let dosi = self.here.dosi_canvas.unpublished();
         if let Some(id) = dosi
-            && !self.publications.publishing.contains(&id)
+            && !self.publications.publishes(id)
             && self.jobs.len() < MAX_JOBS
             && let Some(publication) = self.here.dosi_canvas.publication()
         {
@@ -72,7 +66,7 @@ impl Runtime {
     ) {
         let network = self.network.clone();
         let generation = self.scope.network_generation;
-        self.publications.publishing.insert(id);
+        self.publications.publish(id);
         let incarnation = info.incarnation_id;
         let publishing = async move {
             if network.generation() != generation {
@@ -87,18 +81,10 @@ impl Runtime {
 
     pub(super) fn retire_publications(&mut self) {
         let available = MAX_JOBS.saturating_sub(self.jobs.len());
-        let ids = self
-            .publications
-            .retiring
-            .iter()
-            .filter(|id| !self.publications.unpublishing.contains(id))
-            .take(available)
-            .copied()
-            .collect::<Vec<_>>();
-        for id in ids {
+        for id in self.publications.to_retire(available) {
             let network = self.network.clone();
             let generation = self.scope.network_generation;
-            self.publications.unpublishing.insert(id);
+            self.publications.unpublish(id);
             let ending = async move {
                 if network.generation() != generation {
                     return Err(Error::Stale);
@@ -124,7 +110,7 @@ impl Runtime {
             return;
         };
         let project = sharing.project.map(|project| project.to_string());
-        let decides = !self.publications.administering.contains(&id);
+        let decides = !self.publications.administers(id);
         // It comes with every list of the server, mostly as it was.
         if local.access.people == sharing.shared_with
             && local.access.project_sequence == sharing.project_sequence
@@ -154,7 +140,7 @@ impl Runtime {
     }
 
     pub(super) fn published(&mut self, id: Uuid, incarnation: Uuid, result: network::Result<()>) {
-        self.publications.publishing.remove(&id);
+        self.publications.published(id);
         match result {
             Ok(()) => {
                 if let Some(local) = self
@@ -166,7 +152,7 @@ impl Runtime {
                     local.published = true;
                     self.publish_catalog();
                 } else if !self.dosi_canvas_published(id, incarnation) {
-                    self.publications.retiring.insert(id);
+                    self.publications.retire(id, true);
                 }
             }
             Err(error) => {

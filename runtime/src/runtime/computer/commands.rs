@@ -157,7 +157,7 @@ impl Runtime {
                 .local
                 .get(&id)
                 .is_some_and(|local| !local.published)
-                && !self.publications.publishing.contains(&id)
+                && !self.publications.publishes(id)
         })
     }
 
