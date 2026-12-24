@@ -495,7 +495,7 @@
   },
   "everyCommand": {"accountEpoch":"u64","accountUserId":"string | null","computer?":"string | null"},
   "everyEvent": {"accountEpoch":"u64","accountUserId":"string | null"},
-  "ffiAbiVersion": 19,
+  "ffiAbiVersion": 20,
   "protocolVersion": 166,
   "terminal": {"rawInputMaxBytes":1048576},
   "types": {

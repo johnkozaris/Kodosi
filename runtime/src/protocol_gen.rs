@@ -497,7 +497,7 @@ fn rendered() -> Result<String> {
     types.remove("Reply");
     let value = json!({
         "protocolVersion":protocol::VERSION,
-        "ffiAbiVersion":19,
+        "ffiAbiVersion":20,
         "types":types,
         "everyCommand":envelope(&command, &commands, &names),
         "commands":shown(&commands, &names),
@@ -662,6 +662,23 @@ mod tests {
         }
     }
 
+    /// A conversation's key is a hash, wherever a command carries one.
+    fn key_conversations(value: &mut Value) {
+        match value {
+            Value::Object(fields) => {
+                for (name, field) in fields {
+                    if name == "conversation" && field.is_string() {
+                        *field = json!("ab".repeat(32));
+                    } else {
+                        key_conversations(field);
+                    }
+                }
+            }
+            Value::Array(items) => items.iter_mut().for_each(key_conversations),
+            _ => {}
+        }
+    }
+
     #[test]
     fn every_command_generated_input_shape_decodes_and_round_trips() {
         let schema =
@@ -710,6 +727,7 @@ mod tests {
             if object["type"] == "chat.picture" {
                 object["name"] = json!("picture-0123456789abcdef.png");
             }
+            key_conversations(&mut value);
             let command: protocol::CommandEnvelope = serde_json::from_value(value.clone())
                 .unwrap_or_else(|error| panic!("{value}: {error}"));
             assert_eq!(value["type"], command.command.operation());
