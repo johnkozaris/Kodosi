@@ -17,9 +17,9 @@ use crate::{
 impl Here {
     /// The canvas of a session on this computer, with the names of the session and its agent.
     fn canvas(&self, id: Uuid) -> Result<(CanvasHandle, String, Option<String>)> {
-        if let Some(dosi) = self.dosi_canvas.as_ref().filter(|canvas| canvas.id == id) {
+        if let Some(canvas) = self.dosi_canvas.canvas_of(id) {
             let name = super::dosi_canvas::NAME.to_owned();
-            return Ok((dosi.place.canvas.clone(), name.clone(), Some(name)));
+            return Ok((canvas.clone(), name.clone(), Some(name)));
         }
         let local = self.local.get(&id).ok_or_else(|| {
             Error::Invalid("Use the canvas of a session on this computer.".to_owned())
@@ -115,11 +115,8 @@ impl Runtime {
             .filter(|local| local.comes_back() && local.terminal.incarnation_id == incarnation)
             .and_then(|local| local.terminal.process)
             .or_else(|| {
-                self.here
-                    .dosi_canvas
-                    .as_ref()
-                    .filter(|canvas| canvas.id == id && canvas.place.incarnation_id == incarnation)
-                    .and_then(|_| self.dosi.desktop_process())
+                let dosi = self.here.dosi_canvas.runs(id, incarnation);
+                dosi.then(|| self.dosi.desktop_process()).flatten()
             });
         self.canvas_capacity(matches!(tool, DesktopTool::Release {}))?;
         let (request, tool) = (command.request_id().to_owned(), tool.clone());

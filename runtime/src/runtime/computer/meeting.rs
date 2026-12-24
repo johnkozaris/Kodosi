@@ -11,7 +11,7 @@ use crate::{
 mod transcript;
 use transcript::{Ended, Listening};
 
-pub(in crate::runtime) struct Active {
+pub(super) struct Active {
     app: Uuid,
     target: Option<MeetingTarget>,
     canvas: CanvasHandle,
@@ -41,6 +41,11 @@ impl Here {
                     && local.agent() == Some(target.agent)
             })
             .ok_or(Error::Stale)
+    }
+
+    /// Whether a meeting is being recorded.
+    pub(super) const fn records(&self) -> bool {
+        self.meeting.is_some()
     }
 
     pub(in crate::runtime) fn is_meeting_app(&self, app: Uuid, call: &str) -> bool {
@@ -111,7 +116,7 @@ impl Runtime {
                 room,
                 ..
             } => {
-                if self.here.meeting.is_some() {
+                if self.here.records() {
                     return Err(Error::Busy);
                 }
                 let (folder, canvas, session) = if let Some(target) = target {
@@ -124,12 +129,8 @@ impl Runtime {
                 } else {
                     let folder = self.dosi.meeting_folder()?;
                     self.keep_dosi_canvas();
-                    let canvas = self.here.dosi_canvas.as_ref().ok_or(Error::NotFound)?;
-                    (
-                        folder,
-                        canvas.place.canvas.clone(),
-                        super::dosi_canvas::NAME.to_owned(),
-                    )
+                    let canvas = self.here.dosi_canvas.canvas().ok_or(Error::NotFound)?;
+                    (folder, canvas.clone(), super::dosi_canvas::NAME.to_owned())
                 };
                 let listening = Listening::start(
                     &folder,
@@ -353,7 +354,7 @@ impl Runtime {
         match listening.close() {
             Ended::Empty(path) => {
                 if target.is_none() {
-                    self.here.dosi_shown.forget(&path);
+                    self.here.dosi_canvas.forget(&path);
                 }
                 tokio::spawn(async move {
                     drop(shown.await);

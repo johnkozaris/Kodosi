@@ -1473,35 +1473,3 @@ async fn a_request_reads_what_its_question_counts_before_it_asks() {
         "a terminal that starts in a project reads who is in the project"
     );
 }
-
-#[cfg(all(unix, feature = "host"))]
-pub(in crate::runtime) async fn running_here(runtime: &mut Runtime) -> Uuid {
-    runtime.here.config.initial_shell = Some(SHELL.to_owned());
-    let start = Command::CreateSession {
-        request_id: Uuid::now_v7().to_string(),
-        name: "Here".to_owned(),
-        working_dir: None,
-        project_id: None,
-        resume: None,
-        branch: None,
-        worktrees: None,
-        command: None,
-        agent: None,
-        prompt: None,
-        like: None,
-        size: None,
-    };
-    runtime
-        .clients
-        .expect_answer(start.request_id(), &Client::new(Origin::App))
-        .unwrap();
-    runtime.apply(&start).unwrap();
-    timeout(Duration::from_secs(20), async {
-        while runtime.here.local.is_empty() {
-            complete_next_job(runtime).await;
-        }
-    })
-    .await
-    .unwrap();
-    *runtime.here.local.keys().next().unwrap()
-}

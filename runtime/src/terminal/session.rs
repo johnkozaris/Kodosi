@@ -1,5 +1,4 @@
 use std::{
-    collections::VecDeque,
     future::{Future, ready},
     path::{Path, PathBuf},
     sync::Arc,
@@ -9,7 +8,7 @@ use std::{
 use bytes::Bytes;
 use futures_util::future::BoxFuture;
 use kodosi_pty::{Foreground, KodosiPty, PtyReader, ShutdownStage, Transfer, WaitOutcome};
-use tokio::sync::{OwnedSemaphorePermit, Semaphore, broadcast, mpsc, oneshot, watch};
+use tokio::sync::{Semaphore, broadcast, mpsc, oneshot, watch};
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -18,7 +17,7 @@ use uuid::Uuid;
 use super::SentFile;
 use super::context::{Contexts, LocalMachine};
 use super::emulator::{SessionTerminal, SessionTerminalHandle, TerminalEffect};
-use super::mailbox::{Answer, MOST_WAITING_INPUT, Mailbox, refused, reserve};
+use super::mailbox::{Answer, MOST_WAITING_INPUT, Mailbox, refused};
 use super::status::ProgramStatusRecords;
 use super::subscribers::{MAX_RAW_BYTES, Subscribers};
 use super::title::titles_look_same;
@@ -26,8 +25,8 @@ use super::views::Views;
 use super::{
     AgentRuns, BlockedKind, CellPixels, ChatAgent, Checkpoint, ControlFrame, DataFrame, NO_AGENT,
     ProgramState, ProgramStatus, Resize, Said, SessionChange, SessionView, Subscription,
-    TERMINAL_TITLE_MAX_BYTES, TYPING, Terminal, TerminalFace, TerminalLook, TerminalMetadata,
-    TerminalSize, ViewSize, agent_asks, someone_typing,
+    TERMINAL_TITLE_MAX_BYTES, Terminal, TerminalFace, TerminalLook, TerminalMetadata, TerminalSize,
+    ViewSize, agent_asks,
 };
 use crate::{
     Error, Result,
@@ -39,6 +38,7 @@ use crate::{
 };
 
 mod host_requests;
+mod input;
 mod launch;
 mod program;
 mod report;
@@ -58,8 +58,6 @@ const HOST_REQUESTS: usize = 64;
 const READ_BYTES: usize = MAX_RAW_BYTES;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 const STOP_TIMEOUT: Duration = Duration::from_secs(10);
-const START_PATIENCE: Duration = Duration::from_secs(3);
-const START_LIMIT: Duration = Duration::from_secs(15);
 const LINE_STARTS_WITHIN: Duration = if kodosi_pty::CONSOLE_HOST {
     Duration::from_secs(15)
 } else {
@@ -135,7 +133,7 @@ impl TerminalSession {
         PendingWrite::new(bytes, &self.input_budget, authorization)
             .and_then(|mut write| {
                 self.mailbox.post(|reply| {
-                    write.done = Some(Box::new(|result| drop(reply.send(result))));
+                    write.tells(Box::new(|result| drop(reply.send(result))));
                     Box::new(|actor| take(actor, write))
                 })
             })
@@ -280,7 +278,7 @@ impl Terminal for TerminalSession {
     fn focus(&self, connection: Uuid, focused: bool, returning: bool) -> Answer<()> {
         self.ask(move |actor| {
             Box::pin(async move {
-                let lifetime = actor.screen.views.authorization(connection)?;
+                let lifetime = actor.screen.views().authorization(connection)?;
                 actor
                     .focus_view(Controller::Local(connection), lifetime, focused, !returning)
                     .await
@@ -291,7 +289,7 @@ impl Terminal for TerminalSession {
     fn resize(&self, connection: Uuid, size: ViewSize, claim: bool) -> Answer<()> {
         self.ask(move |actor| {
             Box::pin(async move {
-                let lifetime = actor.screen.views.authorization(connection)?;
+                let lifetime = actor.screen.views().authorization(connection)?;
                 actor
                     .apply_resize(Controller::Local(connection), lifetime, size, claim)
                     .await
@@ -397,11 +395,10 @@ struct Kept {
 impl LocalActor {
     /// Whether something waits that no event brings.
     fn busy(&self) -> bool {
-        !self.typing.is_empty() || self.screen.views.behind() || self.record.is_unheard()
+        !self.typing.is_empty() || self.screen.views().behind() || self.record.is_unheard()
     }
 
     async fn maintain(&mut self) {
-        self.screen.views.prune();
         self.type_start_line();
         if let Err(error) = self.screen.refresh().await {
             tracing::warn!(id = %self.id, %error, "terminal view refresh failed; it will be tried again");
@@ -508,7 +505,7 @@ impl LocalActor {
                     false
                 },
                 Some(_) = self.kept.saving.join_next(), if !self.kept.saving.is_empty() => false,
-                () = self.screen.views.stirred() => false,
+                () = self.screen.views().stirred() => false,
                 Ok(()) = self.beside.state.changed() => { self.beside.due = true; self.publish_view(); false }
                 Ok(()) = self.beside.screen.changed() => false,
                 Ok(()) = self.linked.agent.changed() => { self.publish_view(); false }

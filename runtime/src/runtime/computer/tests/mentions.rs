@@ -99,16 +99,16 @@ async fn a_working_agent_gets_the_project_message_that_names_its_terminal_unless
         post(4, "bo", "@Build from someone who is not a friend"),
     ]));
     assert!(
-        runtime.here.mentions.waiting.is_empty(),
+        !runtime.here.mentions.waits(),
         "a mention waits for the signed records of its author"
     );
     complete_next_job(&mut runtime).await;
     assert!(
-        runtime.here.mentions.waiting.is_empty(),
+        !runtime.here.mentions.waits(),
         "without the signed records, the agent gets nothing"
     );
     assert_eq!(
-        std::mem::take(&mut runtime.here.mentions.unchecked).len(),
+        std::mem::take(runtime.here.mentions.unchecked()).len(),
         1,
         "a check that could not start comes again"
     );
@@ -125,7 +125,7 @@ async fn a_working_agent_gets_the_project_message_that_names_its_terminal_unless
     };
     runtime.note_mentions(&snapshot(vec![post(5, "ana", "@Build before unsharing")]));
     approve(&mut runtime).await;
-    assert_eq!(runtime.here.mentions.waiting[&id].len(), 1);
+    assert_eq!(runtime.here.mentions.waiting(id).len(), 1);
     runtime.note_mentions(&snapshot(vec![post(
         6,
         "ana",
@@ -143,7 +143,7 @@ async fn a_working_agent_gets_the_project_message_that_names_its_terminal_unless
         });
     }
     approve(&mut runtime).await;
-    assert!(runtime.here.mentions.waiting.is_empty());
+    assert!(!runtime.here.mentions.waits());
 
     runtime.note_mentions(&snapshot(vec![post(
         7,
@@ -159,7 +159,7 @@ async fn a_working_agent_gets_the_project_message_that_names_its_terminal_unless
     local.set_project(id, Some(project.clone()), &mut runtime.here.mentions);
     approve(&mut runtime).await;
     assert!(
-        runtime.here.mentions.waiting.is_empty(),
+        !runtime.here.mentions.waits(),
         "rejoining does not revive earlier work"
     );
 
@@ -174,7 +174,7 @@ async fn a_working_agent_gets_the_project_message_that_names_its_terminal_unless
     });
     approve(&mut runtime).await;
     assert!(
-        runtime.here.mentions.waiting.is_empty(),
+        !runtime.here.mentions.waits(),
         "clearing the chat must retire a mention awaiting approval"
     );
 
@@ -185,9 +185,9 @@ async fn a_working_agent_gets_the_project_message_that_names_its_terminal_unless
     )]));
     approve(&mut runtime).await;
     runtime.take_project_marks(&[], true, BTreeSet::new());
-    assert_eq!(runtime.here.mentions.waiting[&id].len(), 1);
+    assert_eq!(runtime.here.mentions.waiting(id).len(), 1);
     runtime.take_project_marks(&[], false, BTreeSet::new());
-    assert!(runtime.here.mentions.waiting.is_empty());
+    assert!(!runtime.here.mentions.waits());
     runtime.note_mentions(&snapshot(vec![post(
         9,
         "ana",
@@ -210,8 +210,8 @@ async fn a_working_agent_gets_the_project_message_that_names_its_terminal_unless
         ..snapshot(Vec::new())
     });
     approve(&mut runtime).await;
-    assert_eq!(runtime.here.mentions.waiting[&id].len(), 1);
-    assert_eq!(runtime.here.mentions.waiting[&id][0].position, 11);
+    assert_eq!(runtime.here.mentions.waiting(id).len(), 1);
+    assert_eq!(runtime.here.mentions.waiting(id)[0].position, 11);
     assert!(
         runtime.jobs.len() == 0,
         "an agent without a state gets nothing"
@@ -245,7 +245,7 @@ async fn a_working_agent_gets_the_project_message_that_names_its_terminal_unless
     set(&mut runtime, ProgramState::Working);
     runtime.tell_mentions();
     complete_next_job(&mut runtime).await;
-    assert!(!runtime.here.mentions.waiting.contains_key(&id));
+    assert!(runtime.here.mentions.waiting(id).is_empty());
     let bytes = receive_text(&mut subscription, b"came-through").await;
     assert!(String::from_utf8_lossy(&bytes).contains("[Kodosi] Message from Ana in the project"));
     terminal.close().await.unwrap();
@@ -269,12 +269,12 @@ async fn a_mention_whose_check_gets_no_answer_waits_a_while_for_a_later_check() 
     };
     runtime.here.mentions.wait_for_check(unchecked.clone());
     runtime.check_mentions();
-    assert_eq!(runtime.here.mentions.unchecked, Vec::new());
+    assert_eq!(*runtime.here.mentions.unchecked(), Vec::new());
     runtime.jobs.shutdown().await;
     let check = runtime.here.mentions.running_check().unwrap();
     runtime.here.mentions.checked(check, &HashMap::new());
     assert_eq!(
-        runtime.here.mentions.unchecked,
+        *runtime.here.mentions.unchecked(),
         [unchecked.clone()],
         "a mention whose check gets no answer comes back for a later check"
     );

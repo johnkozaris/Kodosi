@@ -415,8 +415,8 @@ impl RemoteActor {
 
     /// Waits for the connection to come back, unless nobody looks any more.
     async fn interrupt(&mut self, loss: Text) -> Option<Text> {
-        self.screen.views.prune();
-        if self.screen.views.is_empty() {
+        self.screen.forget_left();
+        if self.screen.views().is_empty() {
             return Some(loss);
         }
         self.link = Link::Lost(Instant::now());
@@ -601,13 +601,13 @@ impl RemoteActor {
                 Some(step) => step(self).await,
                 None => return Turn::Stop(text!("Disconnected from the session.")),
             },
-            () = self.screen.views.stirred() => {
-                if self.screen.views.behind() {
+            () = self.screen.views().stirred() => {
+                if self.screen.views().behind() {
                     self.wake().await;
                 }
                 Ok(())
             }
-            () = self.screen.views.read_up(), if open && self.screen.reads_on() => Ok(()),
+            () = self.screen.views().read_up(), if open && self.screen.reads_on() => Ok(()),
             Some(_) = self.carrying.next() => Ok(()),
             Ok(()) = self.hidden.changed() => Ok(()),
             () = timer, if due.is_some() => Ok(()),
@@ -623,7 +623,7 @@ impl RemoteActor {
         tokio::pin!(timer);
         let (reason, ended) = loop {
             if self.cancellation.is_cancelled()
-                || matches!(self.link, Link::Lost(_)) && self.screen.views.is_empty()
+                || matches!(self.link, Link::Lost(_)) && self.screen.views().is_empty()
             {
                 break (text!("Disconnected from the session."), None);
             }

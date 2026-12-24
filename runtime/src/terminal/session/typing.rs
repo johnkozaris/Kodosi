@@ -1,27 +1,65 @@
 //! What is typed into a terminal, in which order and for whom.
 
-use tokio_util::sync::DropGuard;
+use std::{
+    collections::VecDeque,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
 
-use super::*;
+use bytes::Bytes;
+use kodosi_pty::KodosiPty;
+use tokio::{
+    sync::{OwnedSemaphorePermit, Semaphore},
+    time::Instant,
+};
+use tokio_util::sync::{CancellationToken, DropGuard};
+use uuid::Uuid;
+
+use super::screen::Screen;
+use crate::{
+    Error, Result,
+    agents::{Agent, QuietHold},
+    terminal::{TYPING, mailbox::reserve, someone_typing},
+};
 
 /// Hears once what became of input: all of it was written, or why not.
 pub(super) type Done = Box<dyn FnOnce(Result<()>) + Send>;
 
 /// A message that lies in the composer of an agent. Only its sender gives it its Enter.
 #[derive(Clone, Copy, PartialEq, Eq)]
-struct Line {
+pub(super) struct Line {
     delivery: Uuid,
     connection: Option<Uuid>,
     group: u32,
     agent: Agent,
 }
 
+impl Line {
+    /// A message of this delivery, from this view if a view sent it, for the agent that runs in
+    /// this process group.
+    pub(super) const fn new(
+        delivery: Uuid,
+        connection: Option<Uuid>,
+        group: u32,
+        agent: Agent,
+    ) -> Self {
+        Self {
+            delivery,
+            connection,
+            group,
+            agent,
+        }
+    }
+}
+
+/// Input that waits for its turn, and who hears what became of it.
 pub(super) struct PendingWrite {
     bytes: Bytes,
     offset: usize,
     recipient: Option<Line>,
     authorization: Option<CancellationToken>,
-    pub(super) done: Option<Done>,
+    done: Option<Done>,
     budget: OwnedSemaphorePermit,
 }
 
@@ -50,12 +88,27 @@ impl PendingWrite {
     }
 
     /// Whether its writer left before it began. What began goes in whole.
-    fn is_cancelled(&self) -> bool {
+    pub(super) fn is_cancelled(&self) -> bool {
         self.offset == 0
             && self
                 .authorization
                 .as_ref()
                 .is_some_and(CancellationToken::is_cancelled)
+    }
+
+    /// Who hears what became of it.
+    pub(super) fn tells(&mut self, done: Done) {
+        self.done = Some(done);
+    }
+
+    /// It counts only for as long as the view that it came from is connected.
+    pub(super) fn lasts_with(&mut self, view: CancellationToken) {
+        self.authorization = Some(view);
+    }
+
+    /// It does not go in, and its writer hears why.
+    pub(super) fn refuse(mut self, error: Error) {
+        self.finish(Err(error));
     }
 
     fn finish(&mut self, result: Result<()>) {
@@ -135,6 +188,58 @@ impl Typing {
         });
     }
 
+    /// How long the first line has waited for the shell, if one waits.
+    pub(super) fn start_waits(&self) -> Option<Duration> {
+        self.start.as_ref().map(|start| start.since.elapsed())
+    }
+
+    /// The wait for the shell is over. At its prompt the first line is typed, else it is let go,
+    /// and what a person typed early follows. Gives the quiet settings of the agent that the line
+    /// starts, if it was typed.
+    pub(super) fn type_start_line(&mut self, at_prompt: bool) -> Option<Option<QuietHold>> {
+        let start = self.start.take()?;
+        let line = format!("{}\r", start.line);
+        let typed = if !at_prompt {
+            tracing::info!(id = %self.id, "the start line was dropped because the shell runs another program");
+            None
+        } else if let Err(error) = self.add(Bytes::from(line), None) {
+            tracing::warn!(id = %self.id, %error, "the start line was not typed");
+            None
+        } else {
+            Some(start.quiet)
+        };
+        self.queue.extend(start.early);
+        typed
+    }
+
+    /// Types a line at the prompt of the shell, over what stands there.
+    pub(super) fn run_line(&mut self, line: &str) -> Result<()> {
+        let line = format!("{}{line}\r", self.clear_line);
+        self.add(Bytes::from(line), None)?;
+        self.change_hands();
+        Ok(())
+    }
+
+    /// What a paste of these files and this text types, with the files as the shell names them.
+    pub(super) fn pasted(&self, paths: &[PathBuf], text: &str) -> String {
+        let paths = paths.iter().map(PathBuf::as_path);
+        let mut paste = crate::terminal::paste_text(&self.shell, paths);
+        if !paste.is_empty() && !text.is_empty() {
+            paste.push(' ');
+        }
+        paste.push_str(text);
+        paste
+    }
+
+    /// Input that takes its room among what waits. Without room it does not come about.
+    pub(super) fn write(
+        &self,
+        bytes: Bytes,
+        authorization: Option<CancellationToken>,
+    ) -> Result<PendingWrite> {
+        PendingWrite::new(bytes, &self.budget, authorization)
+    }
+
     /// A restored agent may go on by itself, unless a person was faster.
     pub(super) fn may_resume(&mut self, leave: DropGuard) {
         if self.typed_at.is_none() {
@@ -166,9 +271,9 @@ impl Typing {
         authorization: CancellationToken,
         done: Done,
     ) -> Option<PendingWrite> {
-        match PendingWrite::new(bytes, &self.budget, Some(authorization)) {
+        match self.write(bytes, Some(authorization)) {
             Ok(mut write) => {
-                write.done = Some(done);
+                write.tells(done);
                 Some(write)
             }
             Err(error) => {
@@ -183,8 +288,7 @@ impl Typing {
         bytes: Bytes,
         authorization: Option<CancellationToken>,
     ) -> Result<()> {
-        self.queue
-            .push_back(PendingWrite::new(bytes, &self.budget, authorization)?);
+        self.queue.push_back(self.write(bytes, authorization)?);
         Ok(())
     }
 
@@ -195,14 +299,16 @@ impl Typing {
         }
     }
 
-    fn add_if(&mut self, allowed: Result<()>, mut write: PendingWrite) {
+    /// Takes the input if it is allowed. Else its writer hears why not.
+    pub(super) fn add_if(&mut self, allowed: Result<()>, write: PendingWrite) {
         match allowed {
             Ok(()) => self.queue.push_back(write),
-            Err(error) => write.finish(Err(error)),
+            Err(error) => write.refuse(error),
         }
     }
 
-    fn add_keys(&mut self, write: PendingWrite) {
+    /// The keys of a person. Before the shell is ready they wait behind its first line.
+    pub(super) fn add_keys(&mut self, write: PendingWrite) {
         self.change_hands();
         self.typed_at = Some(Instant::now());
         match &mut self.start {
@@ -264,7 +370,7 @@ impl Typing {
     }
 
     /// Nothing comes between the keys of a person.
-    fn nobody_types(&self) -> Result<()> {
+    pub(super) fn nobody_types(&self) -> Result<()> {
         match self.typed_at {
             Some(at) if at.elapsed() < TYPING => Err(Error::Text(someone_typing())),
             _ => Ok(()),
@@ -272,7 +378,7 @@ impl Typing {
     }
 
     /// Binds a message, or the Enter that follows it, to the agent in front.
-    async fn address(
+    pub(super) async fn address(
         &mut self,
         write: &mut PendingWrite,
         line: Line,
@@ -302,162 +408,6 @@ impl Typing {
             self.resume = None;
         }
         Ok(())
-    }
-}
-
-impl LocalActor {
-    pub(super) fn type_start_line(&mut self) {
-        let Some(start) = &self.typing.start else {
-            return;
-        };
-        let waited = start.since.elapsed();
-        let prompt = self.pty.foreground_is_child()
-            && (self.pty.reads_keys()
-                || (kodosi_pty::CONSOLE_HOST && self.screen.is_quiet())
-                || waited >= START_PATIENCE);
-        if !prompt && waited < START_LIMIT {
-            return;
-        }
-        let Some(start) = self.typing.start.take() else {
-            return;
-        };
-        let line = format!("{}\r", start.line);
-        if !prompt {
-            tracing::info!(id = %self.id, "the start line was dropped because the shell runs another program");
-        } else if let Err(error) = self.typing.add(Bytes::from(line), None) {
-            tracing::warn!(id = %self.id, %error, "the start line was not typed");
-        } else {
-            self.expect_agent(start.quiet);
-            self.program.check_soon();
-        }
-        self.typing.queue.extend(start.early);
-    }
-
-    pub(super) fn type_keys(&mut self, write: PendingWrite) {
-        self.typing.add_keys(write);
-        self.record.set_stopped(false);
-    }
-
-    /// What a person types in a view, which also brings its size.
-    pub(super) async fn take_typing(&mut self, connection: Uuid, mut write: PendingWrite) {
-        let lifetime = match self.screen.views.authorization(connection) {
-            Ok(lifetime) => lifetime,
-            Err(error) => return write.finish(Err(error)),
-        };
-        self.acted(Controller::Local(connection), lifetime.clone())
-            .await;
-        write.authorization = Some(lifetime);
-        self.type_keys(write);
-    }
-
-    /// The keys of a command, which wait for nobody and disturb nobody who types.
-    pub(super) fn take_keys(&mut self, write: PendingWrite) {
-        let allowed = self.typing.nobody_types();
-        if allowed.is_ok() {
-            self.typing.change_hands();
-            self.record.set_stopped(false);
-        }
-        self.typing.add_if(allowed, write);
-    }
-
-    pub(super) async fn take_message(
-        &mut self,
-        mut write: PendingWrite,
-        delivery: Uuid,
-        connection: Option<Uuid>,
-        expected: Option<Agent>,
-    ) {
-        let allowed = self
-            .address_message(&mut write, delivery, connection, expected, false)
-            .await;
-        if allowed.is_ok() {
-            self.record.set_stopped(false);
-        }
-        self.typing.add_if(allowed, write);
-    }
-
-    /// The line that lets a restored agent continue.
-    pub(super) async fn take_resume(&mut self, mut write: PendingWrite, delivery: Uuid) {
-        let allowed = if write.is_cancelled() || !self.program.rests() {
-            Err(Error::Stale)
-        } else {
-            self.address_message(&mut write, delivery, None, None, true)
-                .await
-        };
-        self.typing.add_if(allowed, write);
-    }
-
-    async fn address_message(
-        &mut self,
-        write: &mut PendingWrite,
-        delivery: Uuid,
-        connection: Option<Uuid>,
-        expected: Option<Agent>,
-        resumes: bool,
-    ) -> Result<()> {
-        self.typing.nobody_types()?;
-        let (group, agent) = self.program.takes_message(&self.pty, expected)?;
-        let line = Line {
-            delivery,
-            connection,
-            group,
-            agent,
-        };
-        self.typing
-            .address(write, line, &self.screen, resumes)
-            .await
-    }
-
-    pub(super) fn run_line(&mut self, line: &str, quiet: Option<QuietHold>) -> Result<()> {
-        if !self.at_prompt(self.live_program().as_deref()) {
-            return Err(Error::Refused(text!("This session runs a program.")));
-        }
-        let line = format!("{}{line}\r", self.typing.clear_line);
-        self.typing.add(Bytes::from(line), None)?;
-        self.typing.change_hands();
-        self.expect_agent(quiet);
-        Ok(())
-    }
-
-    pub(super) fn interrupt(&mut self) -> Result<()> {
-        self.typing.change_hands();
-        self.pty
-            .request_shutdown(ShutdownStage::Interrupt)
-            .map_err(Error::from)
-    }
-
-    pub(super) async fn paste(
-        &mut self,
-        authorization: Option<CancellationToken>,
-        paths: Vec<PathBuf>,
-        text: String,
-        done: Done,
-    ) {
-        let paths = paths.iter().map(PathBuf::as_path);
-        let mut paste = crate::terminal::paste_text(&self.typing.shell, paths);
-        if !paste.is_empty() && !text.is_empty() {
-            paste.push(' ');
-        }
-        paste.push_str(&text);
-        let gone = authorization
-            .as_ref()
-            .is_some_and(CancellationToken::is_cancelled);
-        let write = if gone {
-            Err(Error::Stale)
-        } else {
-            let pasted = self.screen.ask(move |terminal| terminal.paste(&paste));
-            pasted.await.and_then(|bytes| {
-                PendingWrite::new(Bytes::from(bytes), &self.typing.budget, authorization)
-            })
-        };
-        match write {
-            Ok(mut write) => {
-                write.done = Some(done);
-                self.type_keys(write);
-            }
-            // Only a refusal proves that no input reached the terminal.
-            Err(error) => done(Err(Error::Refused(error.text()))),
-        }
     }
 }
 

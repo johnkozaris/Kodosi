@@ -163,7 +163,7 @@ impl LocalActor {
             .chain(
                 self.viewers
                     .owner()
-                    .filter(|_| self.screen.views.has_active()),
+                    .filter(|_| self.screen.views().has_active()),
             )
             .cloned()
             .collect::<std::collections::BTreeSet<_>>()

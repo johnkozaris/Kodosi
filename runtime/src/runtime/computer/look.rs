@@ -5,7 +5,7 @@ use tokio::sync::watch;
 use super::saver::Saver;
 use crate::terminal::TerminalLook;
 
-pub(in crate::runtime) struct HostLook {
+pub(super) struct HostLook {
     look: watch::Sender<TerminalLook>,
     saver: Saver,
 }

@@ -47,7 +47,7 @@ struct Waiting {
 
 pub(super) struct Screen {
     incarnation: Uuid,
-    pub(super) views: Subscribers,
+    views: Subscribers,
     waiting: Vec<Waiting>,
     /// The output that comes next, once a snapshot said where it goes on.
     next: Option<u64>,
@@ -107,6 +107,16 @@ impl Screen {
 
     pub(super) fn size(&self) -> Option<TerminalSize> {
         self.size.map(|(size, _)| size)
+    }
+
+    /// The views on this device, to ask them. Only the screen changes them.
+    pub(super) const fn views(&self) -> &Subscribers {
+        &self.views
+    }
+
+    /// Lets go of the views that left.
+    pub(super) fn forget_left(&mut self) {
+        self.views.prune();
     }
 
     pub(super) fn is_idle(&self) -> bool {
@@ -265,7 +275,7 @@ impl Screen {
 
     /// Gives up what took too long.
     pub(super) fn tend(&mut self) {
-        self.views.prune();
+        self.forget_left();
         let now = Instant::now();
         let late = self
             .waiting

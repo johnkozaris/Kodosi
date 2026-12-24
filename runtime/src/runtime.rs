@@ -15,10 +15,10 @@ use crate::{
     steps::{Jobs, Step},
     terminal::SessionChange,
 };
-use backend::Publications;
 use clients::{Client, Clients};
 use handle::{COMMAND_CAPACITY, Lease};
 use input::Inputs;
+use publications::Publications;
 use remotes::Remotes;
 
 // What a device has for itself: the sessions of a computer, or the talk of a phone.
@@ -52,6 +52,7 @@ mod order;
 mod phone;
 mod pipes;
 mod projects;
+mod publications;
 mod remotes;
 pub(crate) mod saver;
 mod session_change;

@@ -2,7 +2,7 @@
 
 use uuid::Uuid;
 
-use super::{Remotes, Runtime, Scope, backend::Publications, dosi, lists, speech, unread};
+use super::{Publications, Remotes, Runtime, Scope, dosi, lists, speech, unread};
 use crate::{
     Error, EventBody, Result,
     network::{SavedSignIn, Waits},

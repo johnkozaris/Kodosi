@@ -79,7 +79,10 @@ has to know.
 There are two builds. `host` is a computer: it runs sessions, agents and the canvas, and serves the
 apps and commands on it. `phone` only views other computers, and talks with Dosi. What only one of
 them has stands in [computer](../runtime/src/runtime/computer) or
-[phone](../runtime/src/runtime/phone); everything else is the same code. A session has one interface
+[phone](../runtime/src/runtime/phone); everything else is the same code. Each build keeps it in one
+value, `Here`. Only the files of its own folder can name what is in it: its tools, the table of its
+sessions and its parts. The rest of the runtime asks through functions that both builds have. A
+session has one interface
 ([terminal/mod.rs](../runtime/src/terminal/mod.rs)), wherever it runs. What this device knows of a
 session on another computer comes from three sources: the server's list, what the session said last,
 and the view that follows it. For a session here there are two: what it said last, and what this computer

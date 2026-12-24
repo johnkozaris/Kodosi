@@ -24,7 +24,7 @@ use crate::{
 };
 
 /// What this computer knows of one of its sessions. Its entry is put together from this.
-pub(in crate::runtime) struct Local {
+pub(super) struct Local {
     pub(super) terminal: TerminalSession,
     /// What it last said itself.
     pub(super) record: TerminalMetadata,
@@ -365,9 +365,7 @@ impl Runtime {
             self.here
                 .cleanup
                 .spawn(local.stop(false, self.here.unused_branch(id, &local)));
-            if local.published || self.publications.publishing.contains(&id) {
-                self.publications.retiring.insert(id);
-            }
+            self.publications.retire(id, local.published);
         }
         self.publish_catalog();
         self.retire_publications();

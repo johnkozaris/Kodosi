@@ -32,47 +32,47 @@ mod dosi;
 mod dosi_canvas;
 mod local;
 mod look;
-pub(super) mod meeting;
-pub(super) mod messages;
-pub(super) mod power;
+mod meeting;
+mod messages;
+mod power;
 mod providers;
 mod publish;
 mod restart;
-pub(super) mod restore;
+mod restore;
 mod terminal;
 mod wake;
 
 pub(super) type Dosi = crate::dosi::Engine;
 
-/// The state of a computer's part.
+/// The state of a computer's part. Only this file and the ones below it can name its values. The
+/// rest of the runtime asks through the functions.
 pub(super) struct Here {
-    pub(super) config: Config,
-    pub(super) launcher: Arc<crate::agents::Launcher>,
+    config: Config,
+    launcher: Arc<crate::agents::Launcher>,
     agents_news: watch::Receiver<u64>,
-    pub(super) services: crate::canvas::CanvasServices,
-    pub(super) links: crate::chat::Links,
-    pub(super) local: HashMap<Uuid, Local>,
-    pub(super) creating: HashMap<Uuid, Command>,
-    pub(super) restore: restore::Restore,
-    pub(super) restart: restart::Restart,
-    pub(super) recent: crate::folders::Recent,
-    pub(super) look: look::HostLook,
-    pub(super) power: power::Power,
-    pub(super) mentions: messages::Mentions,
-    pub(super) agent_changes: changes::AgentChanges,
-    pub(super) meeting: Option<meeting::Active>,
-    pub(super) dosi_canvas: Option<Box<dosi_canvas::DosiCanvas>>,
-    pub(super) dosi_shown: dosi_canvas::Kept,
-    pub(super) terminals_owner: Option<String>,
-    pub(super) sign_in_origin: Option<Origin>,
-    pub(super) cleanup: tokio_util::task::TaskTracker,
+    services: crate::canvas::CanvasServices,
+    links: crate::chat::Links,
+    local: HashMap<Uuid, Local>,
+    creating: HashMap<Uuid, Command>,
+    restore: restore::Restore,
+    restart: restart::Restart,
+    recent: crate::folders::Recent,
+    look: look::HostLook,
+    power: power::Power,
+    mentions: messages::Mentions,
+    agent_changes: changes::AgentChanges,
+    meeting: Option<meeting::Active>,
+    dosi_canvas: dosi_canvas::DosiCanvas,
+    terminals_owner: Option<String>,
+    sign_in_origin: Option<Origin>,
+    cleanup: tokio_util::task::TaskTracker,
     /// Count up with each change of the sessions and of what Dosi writes, for devices that ask.
-    pub(super) details: watch::Sender<u64>,
-    pub(super) dosi_live: watch::Sender<u64>,
+    details: watch::Sender<u64>,
+    dosi_live: watch::Sender<u64>,
 }
 
 impl Here {
-    pub(super) fn new(
+    fn new(
         config: Config,
         launcher: Arc<crate::agents::Launcher>,
         services: crate::canvas::CanvasServices,
@@ -96,8 +96,7 @@ impl Here {
             mentions: messages::Mentions::default(),
             agent_changes: changes::AgentChanges::default(),
             meeting: None,
-            dosi_canvas: None,
-            dosi_shown: dosi_canvas::Kept::load(root),
+            dosi_canvas: dosi_canvas::DosiCanvas::load(root),
             sign_in_origin: None,
             cleanup: tokio_util::task::TaskTracker::new(),
             details: watch::channel(0).0,
@@ -225,14 +224,18 @@ impl Here {
     }
 
     pub(super) fn serves(&self, id: &Uuid) -> bool {
-        let dosi = self.dosi_canvas.as_ref();
-        self.hosts(id) || dosi.is_some_and(|dosi| dosi.id == *id)
+        self.hosts(id) || self.dosi_canvas.is(*id)
     }
 
     /// The run of a session here.
     pub(super) fn run(&self, id: Uuid) -> Option<Uuid> {
         let local = self.local.get(&id)?;
         Some(local.terminal.incarnation_id)
+    }
+
+    /// Whether one more session can start here.
+    pub(super) fn has_room(&self) -> bool {
+        self.local.len() + self.creating.len() < MAX_SESSIONS
     }
 
     /// The names of the sessions that run or start here.
@@ -317,14 +320,14 @@ impl Runtime {
         self.here.save_screens().await;
         self.stop_locals().await;
         self.here.links.shutdown().await;
-        self.here.stop_dosi_canvas().await;
+        self.here.dosi_canvas.stop().await;
         self.here.launcher.clear_up().await;
         self.here.services.close().await;
         let config = &self.here.config;
         crate::canvas::close_left(&config.data_root).await;
         remove_files(crate::terminal::pictures_root(&config.data_root)).await;
         self.here.restore.finish(for_update).await;
-        self.here.dosi_shown.saved().await;
+        self.here.dosi_canvas.saved().await;
         self.here.look.saved().await;
         self.here.power.saved().await;
         self.here.launcher.saved().await;
@@ -377,9 +380,7 @@ impl Runtime {
             local.published = false;
             local.access.end();
         }
-        if let Some(canvas) = &mut self.here.dosi_canvas {
-            canvas.published = false;
-        }
+        self.here.dosi_canvas.forget_publication();
         self.apply_wanted();
     }
 
@@ -421,8 +422,7 @@ impl Runtime {
                 .local
                 .get_mut(&remote.id)
                 .filter(|local| local.terminal.incarnation_id == remote.incarnation_id)
-                && !self.publications.administering.contains(&remote.id)
-                && !self.publications.publishing.contains(&remote.id)
+                && !self.publications.changes(remote.id)
             {
                 let project = remote.project_id.map(|id| id.to_string());
                 let name = remote.project_name.clone();

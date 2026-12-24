@@ -32,14 +32,16 @@ pub(super) struct Unchecked {
 pub(super) type Author = (Uuid, String);
 pub(super) type Answers = HashMap<Author, Option<bool>>;
 
+/// The project messages that name a session here, from the moment they arrive until its agent
+/// has them: first the author is checked, then they wait for the agent, then they are typed.
 #[derive(Default)]
-pub(in crate::runtime) struct Mentions {
+pub(super) struct Mentions {
     seen: HashMap<Uuid, u64>,
-    pub(super) waiting: HashMap<Uuid, Vec<Mention>>,
+    waiting: HashMap<Uuid, Vec<Mention>>,
     told: HashMap<Uuid, tokio::time::Instant>,
     telling: HashMap<Uuid, Vec<Mention>>,
     checking: HashMap<Uuid, Vec<Unchecked>>,
-    pub(super) unchecked: Vec<Unchecked>,
+    unchecked: Vec<Unchecked>,
 }
 
 impl Mentions {
@@ -107,6 +109,11 @@ impl Mentions {
         self.unchecked.drain(..extra);
     }
 
+    /// Whether a message waits for the check of its author.
+    fn awaits_check(&self) -> bool {
+        !self.unchecked.is_empty()
+    }
+
     pub(super) fn start_check(
         &mut self,
         now: tokio::time::Instant,
@@ -123,11 +130,6 @@ impl Mentions {
         let id = Uuid::now_v7();
         self.checking.insert(id, checks);
         Some((id, authors))
-    }
-
-    #[cfg(test)]
-    pub(super) fn running_check(&self) -> Option<Uuid> {
-        self.checking.keys().next().copied()
     }
 
     pub(super) fn checked(&mut self, id: Uuid, answers: &Answers) {
@@ -148,6 +150,45 @@ impl Mentions {
         self.retain(|_, mention| present.contains(&mention.project_id.to_string()));
     }
 
+    /// The sessions that hear their messages next: nothing is on its way to them, and the last
+    /// ones are a while ago.
+    fn due(&self, now: tokio::time::Instant) -> impl Iterator<Item = Uuid> {
+        self.waiting.keys().copied().filter(move |id| {
+            !self.telling.contains_key(id)
+                && self
+                    .told
+                    .get(id)
+                    .is_none_or(|at| now.duration_since(*at) >= SPACING)
+        })
+    }
+
+    /// Takes what waits for a session, to type it.
+    fn take(&mut self, terminal: Uuid) -> Option<Vec<Mention>> {
+        self.waiting.remove(&terminal)
+    }
+
+    /// These messages are typed into the session now.
+    fn typing(&mut self, terminal: Uuid, mentions: Vec<Mention>) {
+        self.telling.insert(terminal, mentions);
+    }
+
+    /// The typing is over. Gives what was typed.
+    fn typed(&mut self, terminal: Uuid) -> Option<Vec<Mention>> {
+        self.telling.remove(&terminal)
+    }
+
+    /// The session has its messages, so the next ones wait a while.
+    fn heard(&mut self, terminal: Uuid, now: tokio::time::Instant) {
+        self.told.insert(terminal, now);
+    }
+
+    /// The session did not get these, so they wait for it again.
+    fn keep_all(&mut self, terminal: Uuid, mentions: Vec<Mention>) {
+        for mention in mentions {
+            self.keep(terminal, mention);
+        }
+    }
+
     pub(super) fn forget(&mut self, terminal: Uuid) {
         self.retain(|id, _| id != terminal);
         self.told.remove(&terminal);
@@ -155,6 +196,26 @@ impl Mentions {
 
     pub(super) fn clear(&mut self) {
         *self = Self::default();
+    }
+}
+
+/// What the tests look at.
+#[cfg(test)]
+impl Mentions {
+    pub(super) fn waiting(&self, terminal: Uuid) -> &[Mention] {
+        self.waiting.get(&terminal).map_or(&[], Vec::as_slice)
+    }
+
+    pub(super) fn waits(&self) -> bool {
+        !self.waiting.is_empty()
+    }
+
+    pub(super) fn unchecked(&mut self) -> &mut Vec<Unchecked> {
+        &mut self.unchecked
+    }
+
+    pub(super) fn running_check(&self) -> Option<Uuid> {
+        self.checking.keys().next().copied()
     }
 }
 
@@ -260,7 +321,7 @@ impl Runtime {
     }
 
     pub(super) fn check_mentions(&mut self) {
-        if self.here.mentions.unchecked.is_empty() || self.job_capacity().is_err() {
+        if !self.here.mentions.awaits_check() || self.job_capacity().is_err() {
             return;
         }
         let Some((id, authors)) = self.here.mentions.start_check(tokio::time::Instant::now())
@@ -341,26 +402,12 @@ impl Runtime {
     }
 
     pub(super) fn tell_mentions(&mut self) {
-        let now = tokio::time::Instant::now();
-        let ready = self
-            .here
-            .mentions
-            .waiting
-            .keys()
-            .copied()
-            .filter(|id| {
-                !self.here.mentions.telling.contains_key(id)
-                    && self
-                        .here
-                        .mentions
-                        .told
-                        .get(id)
-                        .is_none_or(|at| now.duration_since(*at) >= SPACING)
-                    && self.here.local.get(id).is_some_and(Local::takes_messages)
-            })
+        let due = self.here.mentions.due(tokio::time::Instant::now());
+        let ready = due
+            .filter(|id| self.here.local.get(id).is_some_and(Local::takes_messages))
             .collect::<Vec<_>>();
         for id in ready {
-            let Some(mut waiting) = self.here.mentions.waiting.remove(&id) else {
+            let Some(mut waiting) = self.here.mentions.take(id) else {
                 continue;
             };
             let local = &self.here.local[&id];
@@ -374,13 +421,13 @@ impl Runtime {
             };
             let terminal: Target = Arc::new(local.terminal.clone());
             let delivery = type_line(&terminal, line, true);
-            self.here.mentions.telling.insert(id, waiting);
+            self.here.mentions.typing(id, waiting);
             self.spawn_for_person(delivery, move |runtime, result| runtime.told(id, result));
         }
     }
 
     fn told(&mut self, id: Uuid, result: Result<()>) {
-        let Some(told) = self.here.mentions.telling.remove(&id) else {
+        let Some(told) = self.here.mentions.typed(id) else {
             return;
         };
         if told.is_empty() || !self.here.local.contains_key(&id) {
@@ -393,17 +440,10 @@ impl Runtime {
                 | Error::Input {
                     unconfirmed: true, ..
                 },
-            ) => {
-                self.here
-                    .mentions
-                    .told
-                    .insert(id, tokio::time::Instant::now());
-            }
+            ) => self.here.mentions.heard(id, tokio::time::Instant::now()),
             Err(error) => {
                 tracing::debug!(%id, %error, "a project message waits for the agent");
-                for mention in told {
-                    self.here.mentions.keep(id, mention);
-                }
+                self.here.mentions.keep_all(id, told);
             }
         }
     }

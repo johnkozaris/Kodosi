@@ -5,7 +5,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{Here, Runtime, target::type_with};
+use super::{Here, Runtime, local::Local, target::type_with};
 use crate::protocol::{SessionEntry, SessionStatus};
 use crate::terminal::{ProgramState, Waiting};
 use crate::{Error, EventBody, HostKind, Result};
@@ -13,8 +13,10 @@ use crate::{Error, EventBody, HostKind, Result};
 const READY_WITHIN: Duration = Duration::from_secs(120);
 const QUIET_FOR: Duration = Duration::from_secs(120);
 
+/// What the host knows about its own restart: the agents that go on by themselves after an update,
+/// and whether it is quiet enough for the next one.
 #[derive(Debug, Default)]
-pub(in crate::runtime) struct Restart {
+pub(super) struct Restart {
     continuing: HashMap<Uuid, (Instant, CancellationToken)>,
     quiet_since: Option<Instant>,
     told: Option<(bool, u32)>,
@@ -26,9 +28,81 @@ impl Restart {
             .insert(id, (Instant::now() + READY_WITHIN, token));
     }
 
+    /// The restored agents whose wait is over: those that go on now, and those that only offer it.
+    fn ready(
+        &mut self,
+        locals: &HashMap<Uuid, Local>,
+        now: Instant,
+    ) -> (Vec<(Uuid, CancellationToken)>, Vec<Uuid>) {
+        let (mut going_on, mut offered) = (Vec::new(), Vec::new());
+        self.continuing.retain(|id, (until, token)| {
+            if token.is_cancelled() {
+                return false;
+            }
+            let Some(local) = locals.get(id) else {
+                return false;
+            };
+            let state = local.record.status.as_ref().map(|status| status.state);
+            match next(state, local.takes_messages(), now >= *until) {
+                Next::Wait => true,
+                Next::GoOn => {
+                    going_on.push((*id, token.clone()));
+                    false
+                }
+                Next::Offer => {
+                    offered.push(*id);
+                    false
+                }
+                Next::Forget => false,
+            }
+        });
+        (going_on, offered)
+    }
+
+    /// Whether a restored agent still waits to go on.
+    fn continues(&self) -> bool {
+        !self.continuing.is_empty()
+    }
+
     pub(super) fn retell(&mut self) {
         self.quiet_since = None;
         self.told = None;
+    }
+
+    /// Whether the host counts how long it has been quiet.
+    const fn counts_quiet(&self) -> bool {
+        self.quiet_since.is_some()
+    }
+
+    /// Something happens on the host, so its quiet starts anew.
+    const fn disturb(&mut self) {
+        self.quiet_since = None;
+    }
+
+    /// Whether the host has been quiet for long enough. `idle` says whether it is quiet now.
+    fn quiet(&mut self, idle: bool, now: Instant) -> bool {
+        if idle {
+            let since = *self.quiet_since.get_or_insert(now);
+            now.duration_since(since) >= QUIET_FOR
+        } else {
+            self.disturb();
+            false
+        }
+    }
+
+    /// How many programs a restart stops, if the apps heard last that the host is quiet.
+    const fn told_quiet(&self) -> Option<u32> {
+        match self.told {
+            Some((true, stops)) => Some(stops),
+            _ => None,
+        }
+    }
+
+    /// Takes what the apps hear now. False if they heard the same before.
+    fn tell(&mut self, quiet: bool, stopping: u32) -> bool {
+        let news = self.told != Some((quiet, stopping));
+        self.told = Some((quiet, stopping));
+        news
     }
 }
 
@@ -94,30 +168,7 @@ impl Here {
 
 impl Runtime {
     pub(super) fn continue_restored(&mut self) {
-        let now = Instant::now();
-        let (mut going_on, mut offered) = (Vec::new(), Vec::new());
-        let locals = &self.here.local;
-        self.here.restart.continuing.retain(|id, (until, token)| {
-            if token.is_cancelled() {
-                return false;
-            }
-            let Some(local) = locals.get(id) else {
-                return false;
-            };
-            let state = local.record.status.as_ref().map(|status| status.state);
-            match next(state, local.takes_messages(), now >= *until) {
-                Next::Wait => true,
-                Next::GoOn => {
-                    going_on.push((*id, token.clone()));
-                    false
-                }
-                Next::Offer => {
-                    offered.push(*id);
-                    false
-                }
-                Next::Forget => false,
-            }
-        });
+        let (going_on, offered) = self.here.restart.ready(&self.here.local, Instant::now());
         for id in offered {
             self.here.offer_continue(id);
         }
@@ -141,17 +192,17 @@ impl Runtime {
     }
 
     pub(in crate::runtime) fn postpone_restart(&mut self) {
-        self.here.restart.quiet_since = None;
-        if let Some((true, stops)) = self.here.restart.told {
+        self.here.restart.disturb();
+        if let Some(stops) = self.here.restart.told_quiet() {
             self.publish_restart(false, stops);
         }
     }
 
     pub(super) fn sessions_changed_for_restart(&mut self) {
-        if self.here.restart.quiet_since.is_some() {
+        if self.here.restart.counts_quiet() {
             let (stops, used) = self.restart_cost();
             if stops > 0 || used {
-                self.here.restart.quiet_since = None;
+                self.here.restart.disturb();
                 self.publish_restart(false, stops);
             }
         }
@@ -191,34 +242,27 @@ impl Runtime {
 
     fn host_busy(&self) -> bool {
         !self.here.creating.is_empty()
-            || !self.here.restart.continuing.is_empty()
+            || self.here.restart.continues()
             || self.here.services.screen.keeps_a_desktop()
             || self.here.services.desktop.busy()
             || self.dosi.works()
-            || self.here.meeting.is_some()
+            || self.here.records()
             || self.here.power.installing()
     }
 
     pub(super) fn tell_restart(&mut self) -> bool {
-        let now = Instant::now();
         let (stopping, used) = self.restart_cost();
-        let quiet = if stopping == 0 && !used && !self.host_busy() && self.attention.away() {
-            let since = *self.here.restart.quiet_since.get_or_insert(now);
-            now.duration_since(since) >= QUIET_FOR
-        } else {
-            self.here.restart.quiet_since = None;
-            false
-        };
+        let idle = stopping == 0 && !used && !self.host_busy() && self.attention.away();
+        let quiet = self.here.restart.quiet(idle, Instant::now());
         let ready = quiet && self.here.restore.ready_for_update();
         self.publish_restart(ready, stopping);
         ready
     }
 
     fn publish_restart(&mut self, quiet: bool, stopping: u32) {
-        if self.here.restart.told == Some((quiet, stopping)) {
+        if !self.here.restart.tell(quiet, stopping) {
             return;
         }
-        self.here.restart.told = Some((quiet, stopping));
         let event = EventBody::SystemRestart {
             quiet,
             stops: stopping,

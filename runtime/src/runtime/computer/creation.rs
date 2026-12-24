@@ -9,7 +9,7 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use super::{
-    Here, MAX_SESSIONS, Runtime,
+    Here, Runtime,
     local::{Access, Local, Program, StartedSession},
     restore::Unfinished,
 };
@@ -313,7 +313,7 @@ impl Runtime {
     }
 
     fn room_for_terminal(&self) -> Result<()> {
-        if self.here.local.len() + self.here.creating.len() >= MAX_SESSIONS {
+        if !self.here.has_room() {
             return Err(Error::Busy);
         }
         self.job_capacity()
@@ -363,7 +363,7 @@ impl Runtime {
         let Some(command) = self.here.creating.remove(&id) else {
             return;
         };
-        let comes_back = self.here.restore.starting.contains_key(&id);
+        let comes_back = self.here.restore.brings_back(id);
         let result = if current || comes_back {
             result
         } else {
@@ -371,12 +371,9 @@ impl Runtime {
         };
         let kept = result.and_then(|started| self.keep_started(id, files, &command, started));
         if let Err(error) = kept {
-            if let Some(saved) = self.here.restore.starting.get(&id) {
-                tracing::warn!(%error, name = %saved.name, "a terminal did not come back");
-            }
             self.error(&command, &error);
             self.here.links.retire(id);
-            if let Some(message) = self.here.restore.failed(id) {
+            if let Some(message) = self.here.restore.failed(id, &error) {
                 self.tell_apps(&EventBody::SessionNotice { message });
             }
         }
@@ -401,7 +398,7 @@ impl Runtime {
                 "The process exited before its terminal was ready."
             )));
         }
-        let restored = self.here.restore.starting.remove(&id);
+        let restored = self.here.restore.came_back(id);
         let unfinished = restored
             .as_ref()
             .and_then(|saved| self.here.restore.unfinished(saved));

@@ -10,15 +10,6 @@ use crate::{
     network::{Answered, BackendEvent, BackendReply, NetworkEvent},
 };
 
-/// Changes of the server's list of sessions that are on their way.
-#[derive(Default)]
-pub(super) struct Publications {
-    pub(super) publishing: BTreeSet<Uuid>,
-    pub(super) retiring: BTreeSet<Uuid>,
-    pub(super) unpublishing: BTreeSet<Uuid>,
-    pub(super) administering: BTreeSet<Uuid>,
-}
-
 impl Runtime {
     pub(super) fn network_event(&mut self, reported: BackendEvent) {
         if let NetworkEvent::App(answer) = &reported.event
@@ -129,12 +120,9 @@ impl Runtime {
 impl Runtime {
     pub(super) fn administer(&mut self, id: Uuid, command: Command) -> Result<()> {
         self.job_capacity()?;
-        if self.publications.administering.contains(&id)
-            || self.publications.publishing.contains(&id)
-        {
+        if !self.publications.administer(id) {
             return Err(Error::Busy);
         }
-        self.publications.administering.insert(id);
         self.network_command(command);
         Ok(())
     }
@@ -197,7 +185,7 @@ impl Runtime {
             return;
         }
         if let Some(id) = command.session_id().and_then(|id| Uuid::parse_str(id).ok()) {
-            self.publications.administering.remove(&id);
+            self.publications.administered(id);
         }
         match result {
             Ok(reply)

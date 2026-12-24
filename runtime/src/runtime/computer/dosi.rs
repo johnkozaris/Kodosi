@@ -3,7 +3,7 @@
 use bytes::Bytes;
 use uuid::Uuid;
 
-use super::{Chat, Command, Error, Result, Runtime};
+use super::{Chat, Command, Error, Here, Result, Runtime};
 use crate::{
     EventBody,
     agents::AgentChoiceChange,
@@ -11,6 +11,14 @@ use crate::{
     protocol::{Reply, SessionEntry},
     runtime::dosi::Keep,
 };
+
+impl Here {
+    /// Counts up for the devices that follow what Dosi writes here.
+    fn note_dosi(&self, version: u64) {
+        self.dosi_live
+            .send_if_modified(|told| std::mem::replace(told, version) != version);
+    }
+}
 
 impl Runtime {
     pub(in crate::runtime) const fn dosi_chat(&self) -> &Chat {
@@ -98,20 +106,23 @@ impl Runtime {
     }
 
     pub(in crate::runtime) fn own_dosi_canvas(&self) -> Option<SessionEntry> {
-        let canvas = self.here.dosi_canvas.as_ref()?;
+        if !self.here.dosi_canvas.is_open() {
+            return None;
+        }
         let device = self.network.identity().map(|identity| identity.device_id);
-        Some(canvas.entry(self.scope.user.clone(), device, self.here.look.now()))
+        let (owner, look) = (self.scope.user.clone(), self.here.look.now());
+        self.here.dosi_canvas.entry(owner, device, look)
     }
 
     pub(in crate::runtime) fn dosi_files_here(&self) -> Result<Option<(Uuid, Keep)>> {
         if !self.dosi.is_on() {
             return Err(Error::Refused(dosi::off_here()));
         }
-        let canvas = self.here.dosi_canvas.as_ref().ok_or(Error::NotFound)?;
+        let canvas = self.here.dosi_canvas.id().ok_or(Error::NotFound)?;
         let folder = self.dosi.input_folder();
         let keep: Keep =
             Box::new(move |file| Box::pin(crate::dosi::attachments::keep(folder.clone(), file)));
-        Ok(Some((canvas.id, keep)))
+        Ok(Some((canvas, keep)))
     }
 
     pub(in crate::runtime) fn share_dosi(
@@ -128,20 +139,15 @@ impl Runtime {
     /// What follows here from something that Dosi said or did.
     pub(in crate::runtime) fn dosi_told_here(&mut self, out: &dosi::Output) {
         if out.snapshot || !out.items.is_empty() {
-            if let Some(canvas) = self.here.dosi_canvas.as_ref() {
+            if let Some(canvas) = self.here.dosi_canvas.canvas() {
                 canvas
-                    .place
-                    .canvas
                     .desktop
                     .decide_with(&self.here.launcher, self.dosi.desktop_decisions());
             }
-            let version = self.dosi.live_version();
-            self.here
-                .dosi_live
-                .send_if_modified(|told| std::mem::replace(told, version) != version);
+            self.here.note_dosi(self.dosi.live_version());
         }
         self.check_meeting_target();
-        let working = self.dosi.works() || self.here.meeting.is_some();
+        let working = self.dosi.works() || self.here.records();
         if working {
             self.postpone_restart();
         }

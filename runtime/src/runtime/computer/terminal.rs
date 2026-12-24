@@ -137,9 +137,8 @@ impl Runtime {
     }
 
     pub(in crate::runtime) fn board_here(&self, id: Uuid) -> Option<Arc<dyn Board>> {
-        let dosi = self.here.dosi_canvas.as_ref().filter(|dosi| dosi.id == id);
-        let (canvas, chat) = if let Some(dosi) = dosi {
-            (&dosi.place.canvas, None)
+        let (canvas, chat) = if let Some(canvas) = self.here.dosi_canvas.canvas_of(id) {
+            (canvas, None)
         } else {
             let terminal = &self.here.local.get(&id)?.terminal;
             (&terminal.canvas, Some(terminal.chat.clone()))

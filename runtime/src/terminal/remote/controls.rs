@@ -215,7 +215,7 @@ impl Controls {
             }
             self.views.remove(view);
         }
-        let there = |view: &Uuid| screen.views.contains(*view);
+        let there = |view: &Uuid| screen.views().contains(*view);
         self.returning.retain(there);
         self.claiming.take_if(|view| !there(view));
     }
@@ -240,7 +240,7 @@ impl Controls {
     /// What will follow from a control, or nothing when the other computer need not hear it.
     fn prepare(&mut self, queued: &mut Queued, screen: &Screen) -> Result<Option<After>> {
         let lifetime = match queued.view {
-            Some(view) => Some((view, screen.views.authorization(view)?)),
+            Some(view) => Some((view, screen.views().authorization(view)?)),
             None => None,
         };
         Ok(Some(match &mut queued.control {
