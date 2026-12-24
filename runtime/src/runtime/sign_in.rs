@@ -40,6 +40,15 @@ struct Entering {
     step: AccountStep,
     page: Option<String>,
     code: Option<String>,
+    /// The answer of the page is handed in and not taken yet: who asked, and the page to go back to if it is
+    /// refused.
+    handed: Option<Handed>,
+}
+
+struct Handed {
+    request: String,
+    page: Option<String>,
+    code: Option<String>,
 }
 
 /// The way that the person picked to have this device trusted.
@@ -101,7 +110,21 @@ impl SignIn {
                     step: AccountStep::Opening,
                     page: None,
                     code: None,
+                    handed: None,
                 });
+            }
+            // The step changes at once: an app whose page closes now knows that the sign-in goes on.
+            Command::FinishLogin { .. } => {
+                if let Some(entering) = &mut self.entering
+                    && entering.step == AccountStep::Browser
+                {
+                    entering.step = AccountStep::Finishing;
+                    entering.handed = Some(Handed {
+                        request,
+                        page: entering.page.take(),
+                        code: entering.code.take(),
+                    });
+                }
             }
             Command::CancelLogin { .. } | Command::Logout { .. } => self.entering = None,
             Command::LinkDevice { code: None, .. } => self.tries(request, AccountStep::Asking),
@@ -148,6 +171,14 @@ impl SignIn {
         if let Some(entering) = self.entering.take_if(entered) {
             self.reached = parts_done(entering.step);
             self.problem = problem;
+        } else if let Some(entering) = &mut self.entering
+            && let Some(handed) = entering.handed.take_if(|handed| handed.request == request)
+        {
+            // The answer was refused: the person is still on the page and can finish or cancel.
+            if problem.is_some() && entering.step == AccountStep::Finishing {
+                entering.step = AccountStep::Browser;
+                (entering.page, entering.code) = (handed.page, handed.code);
+            }
         } else if self.trusting.take_if(tried).is_some() {
             self.problem = problem;
         }
@@ -167,6 +198,7 @@ impl SignIn {
                 if let Some(entering) = &mut self.entering {
                     entering.step = AccountStep::Browser;
                     (entering.page, entering.code) = (Some(address), code);
+                    entering.handed = None;
                 }
             }
             AccountNews::Finishing => self.finishes(),
@@ -421,6 +453,11 @@ mod tests {
         sign_in.hear(page, false);
         let answer = json!({"url":"com.kodosi:/auth?code=other"});
         asks(&mut sign_in, "auth.login.finish", "b", answer);
+        assert_eq!(
+            step(&sign_in),
+            AccountStep::Finishing,
+            "a page that closes now does not end the sign-in"
+        );
         let refusal = Text::plain("This answer does not belong to the sign-in.");
         sign_in.answered("b", Some(refusal));
         assert_eq!(
