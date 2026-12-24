@@ -8,7 +8,7 @@ use std::{
 use tokio::time::Instant;
 use uuid::Uuid;
 
-use super::{Runtime, saver::Saver, unread::UnreadMarks};
+use crate::runtime::{Runtime, saver::Saver, sessions::unread::UnreadMarks};
 use crate::{
     EventBody,
     network::Marked,
@@ -17,7 +17,7 @@ use crate::{
 };
 
 /// How far each account has seen its projects, by the position of a message.
-pub(super) struct Seen {
+pub(in crate::runtime) struct Seen {
     accounts: BTreeMap<String, BTreeMap<String, u64>>,
     saver: Saver,
 }
@@ -43,21 +43,21 @@ impl Seen {
         }
     }
 
-    pub(super) async fn saved(&self) {
+    pub(in crate::runtime) async fn saved(&self) {
         self.saver.saved().await;
     }
 }
 
-pub(super) struct Projects {
-    pub(super) seen: Seen,
+pub(in crate::runtime) struct Projects {
+    pub(in crate::runtime) seen: Seen,
     /// The projects that the person marked as unread.
-    pub(super) marks: UnreadMarks,
+    pub(in crate::runtime) marks: UnreadMarks,
     /// Where the messages of others stand that the person did not see.
     news: HashMap<String, BTreeSet<u64>>,
 }
 
 impl Projects {
-    pub(super) fn load(data_root: &Path) -> Self {
+    pub(in crate::runtime) fn load(data_root: &Path) -> Self {
         Self {
             seen: Seen::load(data_root),
             marks: UnreadMarks::default(),
@@ -65,13 +65,13 @@ impl Projects {
         }
     }
 
-    pub(super) fn forget_account(&mut self) {
+    pub(in crate::runtime) fn forget_account(&mut self) {
         self.marks = UnreadMarks::default();
         self.news.clear();
     }
 
     /// Writes what is new into the entry of a project. Says whether that changed.
-    pub(super) fn note(&self, project: &mut ProjectEntry) -> bool {
+    pub(in crate::runtime) fn note(&self, project: &mut ProjectEntry) -> bool {
         let news = self.news.get(&project.id).map_or(0, BTreeSet::len);
         let new_messages = u32::try_from(news).unwrap_or(u32::MAX);
         let unread = news > 0 || self.marks.contains(&project.id);
@@ -109,7 +109,7 @@ impl Projects {
 }
 
 impl Runtime {
-    pub(super) fn take_project_marks(
+    pub(in crate::runtime) fn take_project_marks(
         &mut self,
         projects: &[ProjectEntry],
         truncated: bool,
@@ -127,7 +127,7 @@ impl Runtime {
     }
 
     /// Tells the apps what is new in the projects, as far as that changed.
-    pub(super) fn tell_project_news(&mut self) {
+    pub(in crate::runtime) fn tell_project_news(&mut self) {
         let mut news = Vec::new();
         for project in self.lists.projects_mut() {
             if self.projects.note(project) {
@@ -143,7 +143,7 @@ impl Runtime {
         }
     }
 
-    pub(super) fn content_changed(&mut self, content: &Snapshot) {
+    pub(in crate::runtime) fn content_changed(&mut self, content: &Snapshot) {
         let Some(user) = self.scope.user.as_deref() else {
             return;
         };
@@ -154,7 +154,7 @@ impl Runtime {
         self.tell_project_news();
     }
 
-    pub(super) fn see_project(&mut self, project: &str) {
+    pub(in crate::runtime) fn see_project(&mut self, project: &str) {
         if let Some(user) = self.scope.user.as_deref() {
             self.projects.see(user, project);
             self.tell_project_news();
@@ -162,7 +162,7 @@ impl Runtime {
     }
 
     /// While the person has the end of a conversation before them, nothing in it is new.
-    pub(super) fn see_projects(&mut self, now: Instant) {
+    pub(in crate::runtime) fn see_projects(&mut self, now: Instant) {
         let looked = self.looked_projects();
         for id in &looked {
             self.see_project(id);

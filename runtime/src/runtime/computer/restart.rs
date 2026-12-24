@@ -176,7 +176,7 @@ impl Runtime {
             let terminal = self.here.local[&id].terminal.clone();
             let input = token.clone();
             let delivery = type_with(
-                crate::runtime::commands::GO_ON.to_owned(),
+                crate::runtime::sessions::acts::GO_ON.to_owned(),
                 true,
                 move |text, delivery| terminal.resume_input(text.into(), input.clone(), delivery),
             );

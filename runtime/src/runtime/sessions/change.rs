@@ -1,6 +1,7 @@
 //! What a session reports about itself.
 
-use super::{Runtime, entry::newcomer, views::View};
+use super::{entry::newcomer, views::View};
+use crate::runtime::Runtime;
 use crate::{
     EventBody,
     network::Carried,
@@ -9,7 +10,7 @@ use crate::{
 use uuid::Uuid;
 
 impl Runtime {
-    pub(super) fn change(&mut self, change: SessionChange) {
+    pub(in crate::runtime) fn change(&mut self, change: SessionChange) {
         match change {
             #[cfg(feature = "host")]
             SessionChange::Here { id, said } => self.terminal_said(id, said),

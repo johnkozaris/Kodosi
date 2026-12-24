@@ -2,14 +2,15 @@
 
 use uuid::Uuid;
 
-use super::{Publications, Remotes, Runtime, Scope, dosi, lists, speech, unread};
+use super::{dosi, speech};
+use crate::runtime::{Publications, Remotes, Runtime, Scope, lists, sessions::unread};
 use crate::{
     Error, EventBody, Result,
     network::{SavedSignIn, Waits},
 };
 
 impl Runtime {
-    pub(super) fn synchronize_account(&mut self) -> Result<()> {
+    pub(in crate::runtime) fn synchronize_account(&mut self) -> Result<()> {
         let identity = self.network.identity();
         let enrolled = identity.as_ref().is_some_and(|identity| identity.enrolled);
         let user = identity.map(|identity| identity.user_id);
@@ -54,20 +55,20 @@ impl Runtime {
         Ok(())
     }
 
-    pub(super) fn approved_account(&self) -> Option<(Uuid, String)> {
+    pub(in crate::runtime) fn approved_account(&self) -> Option<(Uuid, String)> {
         let identity = self.network.identity().filter(|identity| {
             identity.enrolled && self.scope.user.as_ref() == Some(&identity.user_id)
         })?;
         Some((Uuid::parse_str(&identity.user_id).ok()?, identity.device_id))
     }
 
-    pub(super) const fn connection_event(&self) -> EventBody {
+    pub(in crate::runtime) const fn connection_event(&self) -> EventBody {
         EventBody::Connection {
             online: self.online,
         }
     }
 
-    pub(super) fn publish_connection(&mut self) {
+    pub(in crate::runtime) fn publish_connection(&mut self) {
         let restoring = matches!(
             self.network.saved_sign_in(),
             SavedSignIn::Waits(Some(Waits::Offline | Waits::Server))

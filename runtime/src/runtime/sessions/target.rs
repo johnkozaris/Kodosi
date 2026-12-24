@@ -4,7 +4,7 @@ use std::{sync::Arc, time::Duration};
 
 use uuid::Uuid;
 
-use super::Runtime;
+use crate::runtime::Runtime;
 use crate::{
     Error, Result,
     terminal::{Answer, Board, Terminal},
@@ -12,10 +12,10 @@ use crate::{
 
 const ENTER_PAUSE: Duration = Duration::from_millis(500);
 
-pub(super) type Target = Arc<dyn Terminal>;
+pub(in crate::runtime) type Target = Arc<dyn Terminal>;
 
 /// Types a line and presses Return. A message goes to the agent in the session.
-pub(super) fn type_line(target: &Target, text: String, message: bool) -> Answer<()> {
+pub(in crate::runtime) fn type_line(target: &Target, text: String, message: bool) -> Answer<()> {
     let target = Arc::clone(target);
     type_with(text, message, move |text, delivery| {
         if message {
@@ -26,7 +26,7 @@ pub(super) fn type_line(target: &Target, text: String, message: bool) -> Answer<
     })
 }
 
-pub(super) fn type_with<F: Future<Output = Result<()>> + Send + 'static>(
+pub(in crate::runtime) fn type_with<F: Future<Output = Result<()>> + Send + 'static>(
     text: String,
     message: bool,
     write: impl Fn(String, Uuid) -> F + Send + 'static,
@@ -57,26 +57,26 @@ fn waits_for_a_person(error: &Error) -> bool {
 }
 
 impl Runtime {
-    pub(super) fn target(&self, id: Uuid) -> Result<Target> {
+    pub(in crate::runtime) fn target(&self, id: Uuid) -> Result<Target> {
         let remote = || Some(Arc::new(self.views.session(id)?.clone()) as Target);
         self.here.target(id).or_else(remote).ok_or(Error::NotFound)
     }
 
-    pub(super) fn canvas_target(&self, id: Uuid) -> Result<Arc<dyn Board>> {
+    pub(in crate::runtime) fn canvas_target(&self, id: Uuid) -> Result<Arc<dyn Board>> {
         let remote = || Some(Arc::new(self.views.session(id)?.clone()) as Arc<dyn Board>);
         self.board_here(id).or_else(remote).ok_or(Error::NotFound)
     }
 
-    pub(super) fn listed(&self, id: &Uuid) -> bool {
+    pub(in crate::runtime) fn listed(&self, id: &Uuid) -> bool {
         self.here.serves(id) || self.remotes.has(*id)
     }
 
-    pub(super) fn check_incarnation(&self, id: Uuid, incarnation: Uuid) -> Result<()> {
+    pub(in crate::runtime) fn check_incarnation(&self, id: Uuid, incarnation: Uuid) -> Result<()> {
         let expected = self.here.run(id).or_else(|| self.remotes.run(id));
         (expected.ok_or(Error::NotFound)? == incarnation).ok_or(Error::Stale)
     }
 
-    pub(super) fn reachable(&self, id: Uuid) -> Result<()> {
+    pub(in crate::runtime) fn reachable(&self, id: Uuid) -> Result<()> {
         self.remotes
             .is_online(id)
             .ok_or_else(|| self.remotes.offline(id))

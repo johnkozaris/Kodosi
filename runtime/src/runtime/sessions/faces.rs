@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, path::Path, time::Duration};
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 
-use super::saver::Saver;
+use crate::runtime::saver::Saver;
 use crate::{
     protocol::{ConnectionState, SessionEntry, SessionStatus},
     terminal::{ProgramState, TerminalFace},
@@ -33,7 +33,7 @@ impl Pick {
     }
 }
 
-pub(super) struct Faces {
+pub(in crate::runtime) struct Faces {
     accounts: BTreeMap<String, Vec<Pick>>,
     transitions: BTreeMap<String, Transition>,
     saver: Saver,
@@ -45,7 +45,7 @@ struct Transition {
 }
 
 impl Faces {
-    pub(super) fn load(data_root: &Path) -> Self {
+    pub(in crate::runtime) fn load(data_root: &Path) -> Self {
         let (accounts, saver) = Saver::load(
             data_root.join("network").join("terminal-faces.json"),
             "the picked faces of sessions",
@@ -57,7 +57,7 @@ impl Faces {
         }
     }
 
-    pub(super) fn start_chat(&mut self, id: &str) {
+    pub(in crate::runtime) fn start_chat(&mut self, id: &str) {
         // A provider that cannot load its chat link may need a response in the terminal.
         self.transitions.insert(
             id.to_owned(),
@@ -68,7 +68,7 @@ impl Faces {
         );
     }
 
-    pub(super) fn close_chat(&mut self, id: &str) {
+    pub(in crate::runtime) fn close_chat(&mut self, id: &str) {
         self.transitions.insert(
             id.to_owned(),
             Transition {
@@ -78,25 +78,25 @@ impl Faces {
         );
     }
 
-    pub(super) fn finish(&mut self, id: &str) -> bool {
+    pub(in crate::runtime) fn finish(&mut self, id: &str) -> bool {
         self.transitions.remove(id).is_some()
     }
 
-    pub(super) fn forget_transitions(&mut self) {
+    pub(in crate::runtime) fn forget_transitions(&mut self) {
         self.transitions.clear();
     }
 
-    pub(super) fn due(&self) -> Option<Instant> {
+    pub(in crate::runtime) fn due(&self) -> Option<Instant> {
         self.transitions.values().map(|step| step.until).min()
     }
 
-    pub(super) fn expire(&mut self, now: Instant) -> bool {
+    pub(in crate::runtime) fn expire(&mut self, now: Instant) -> bool {
         let before = self.transitions.len();
         self.transitions.retain(|_, step| step.until > now);
         before != self.transitions.len()
     }
 
-    pub(super) fn pick(
+    pub(in crate::runtime) fn pick(
         &mut self,
         user: Option<&str>,
         id: &str,
@@ -126,7 +126,7 @@ impl Faces {
         self.saver.save_json(&self.accounts);
     }
 
-    pub(super) fn follow(&mut self, user: Option<&str>, entries: &[SessionEntry]) {
+    pub(in crate::runtime) fn follow(&mut self, user: Option<&str>, entries: &[SessionEntry]) {
         if !self.transitions.is_empty() {
             for entry in entries {
                 if self
@@ -181,7 +181,11 @@ impl Faces {
         }
     }
 
-    pub(super) fn shown(&self, user: Option<&str>, entry: &SessionEntry) -> TerminalFace {
+    pub(in crate::runtime) fn shown(
+        &self,
+        user: Option<&str>,
+        entry: &SessionEntry,
+    ) -> TerminalFace {
         if self.transitions.contains_key(&entry.id) {
             return TerminalFace::Chat;
         }
@@ -203,7 +207,7 @@ impl Faces {
             .unwrap_or(TerminalFace::Terminal)
     }
 
-    pub(super) fn present(&self, user: Option<&str>, entry: &mut SessionEntry) {
+    pub(in crate::runtime) fn present(&self, user: Option<&str>, entry: &mut SessionEntry) {
         entry.shown_face = self.shown(user, entry);
         entry.starting_chat = false;
         if let Some(step) = self.transitions.get(&entry.id) {
@@ -215,7 +219,7 @@ impl Faces {
         }
     }
 
-    pub(super) async fn saved(&self) {
+    pub(in crate::runtime) async fn saved(&self) {
         self.saver.saved().await;
     }
 }

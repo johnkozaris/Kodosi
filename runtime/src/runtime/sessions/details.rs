@@ -3,7 +3,7 @@ use std::collections::{BTreeSet, HashMap};
 use tokio::time::{Duration, Instant};
 use uuid::Uuid;
 
-use super::{MAX_SESSIONS, Runtime, asking::Question};
+use crate::runtime::{MAX_SESSIONS, Runtime, asking::Question};
 use crate::{
     Command, Error, Result,
     protocol::{Reply, SessionDetail},
@@ -15,26 +15,26 @@ const LAST_RETRY: Duration = Duration::from_mins(5);
 
 /// What the person's other computers tell about their sessions.
 #[derive(Default)]
-pub(super) struct Details {
+pub(in crate::runtime) struct Details {
     watches: HashMap<String, Watch>,
     shown: bool,
 }
 
 impl Details {
     /// Another account is signed in, and its computers are others.
-    pub(super) fn forget_account(&mut self) {
+    pub(in crate::runtime) fn forget_account(&mut self) {
         self.watches.clear();
     }
 }
 
 #[derive(Default)]
-pub(super) struct Watch {
+pub(in crate::runtime) struct Watch {
     question: Question,
     version: Option<u64>,
 }
 
 impl Runtime {
-    pub(super) fn watch_details(&mut self) {
+    pub(in crate::runtime) fn watch_details(&mut self) {
         let on_screen = self.on_screen();
         if on_screen && !self.details.shown {
             for watch in self.details.watches.values_mut() {
@@ -54,7 +54,7 @@ impl Runtime {
         self.ask_details(computers, true);
     }
 
-    pub(super) fn refresh_details(&mut self) {
+    pub(in crate::runtime) fn refresh_details(&mut self) {
         if !self.on_screen()
             && let Some(computers) = self.detailed_computers()
         {
@@ -62,7 +62,7 @@ impl Runtime {
         }
     }
 
-    pub(super) fn details_due(&self) -> Option<Instant> {
+    pub(in crate::runtime) fn details_due(&self) -> Option<Instant> {
         let now = Instant::now();
         self.details
             .shown
@@ -77,7 +77,7 @@ impl Runtime {
             .flatten()
     }
 
-    pub(super) fn on_screen(&self) -> bool {
+    pub(in crate::runtime) fn on_screen(&self) -> bool {
         !self.network.link().in_background() && self.views.shown().any(|(_, shown)| shown.on_screen)
     }
 
@@ -116,7 +116,11 @@ impl Runtime {
         }
     }
 
-    pub(super) fn details_answered(&mut self, device: &str, answer: Result<Option<Reply>>) {
+    pub(in crate::runtime) fn details_answered(
+        &mut self,
+        device: &str,
+        answer: Result<Option<Reply>>,
+    ) {
         let Some(watch) = self.details.watches.get_mut(device) else {
             return;
         };

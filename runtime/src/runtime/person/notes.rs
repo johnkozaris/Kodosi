@@ -1,7 +1,7 @@
 use notes::{Answer, Artwork, ArtworkRequest, Reach, ToView};
 use uuid::Uuid;
 
-use super::{Runtime, entry::reachable};
+use crate::runtime::{Runtime, sessions::entry::reachable};
 use crate::{
     EventBody,
     canvas::{CanvasAnswer, CanvasItem, CanvasKind, CanvasRequest},
@@ -18,7 +18,7 @@ struct Choice {
 }
 
 impl Runtime {
-    pub(super) fn notes_account(&mut self) {
+    pub(in crate::runtime) fn notes_account(&mut self) {
         let before = self.notes.state();
         let (account, reach) = self.notes_signed();
         self.notes.follow(account, reach, &self.network);
@@ -28,7 +28,7 @@ impl Runtime {
     }
 
     /// The notes of an account that is deleted stay on this device.
-    pub(super) fn notes_orphan(&mut self) {
+    pub(in crate::runtime) fn notes_orphan(&mut self) {
         let Some(ended) = self.network.ended() else {
             return;
         };
@@ -56,17 +56,17 @@ impl Runtime {
         (signed.map(|(user, _)| user), reach)
     }
 
-    pub(super) fn notes_state(&self) -> EventBody {
+    pub(in crate::runtime) fn notes_state(&self) -> EventBody {
         EventBody::NotesState {
             notebook: self.notes.state(),
         }
     }
 
-    pub(super) fn notes_send(&self, notebook: u64, frame: &str) {
+    pub(in crate::runtime) fn notes_send(&self, notebook: u64, frame: &str) {
         self.notes.frame(notebook, frame);
     }
 
-    pub(super) fn notes_answer(&mut self, answer: Answer) {
+    pub(in crate::runtime) fn notes_answer(&mut self, answer: Answer) {
         for frame in answer.frames {
             self.emit(EventBody::NotesFrame { frame });
         }

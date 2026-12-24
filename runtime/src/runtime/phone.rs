@@ -12,7 +12,8 @@ use tokio::sync::watch;
 use uuid::Uuid;
 
 use super::{
-    Client, Origin, Runtime, RuntimeHandle, commands::run_on_host, dosi::Keep, target::Target,
+    Client, Origin, Runtime, RuntimeHandle, commands::run_on_host, person::dosi::Keep,
+    sessions::target::Target,
 };
 use crate::{
     Command, Config, Error, EventBody, Result,

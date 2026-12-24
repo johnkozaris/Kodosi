@@ -10,9 +10,9 @@ use serde::{Deserialize, Serialize};
 use super::{
     entry::keep_newest,
     groups::{device_of, folder_of, is_on},
-    saver::Saver,
 };
 use crate::protocol::SessionEntry;
+use crate::runtime::saver::Saver;
 
 const MOST_PLACES: usize = 128;
 
@@ -29,33 +29,33 @@ struct Place {
     folder: String,
 }
 
-pub(super) struct Order {
+pub(in crate::runtime) struct Order {
     accounts: BTreeMap<String, Given>,
     saver: Saver,
 }
 
 /// The place of each thing that a person arranged. The others come after them.
 #[derive(Default)]
-pub(super) struct Ranks<'a> {
+pub(in crate::runtime) struct Ranks<'a> {
     sessions: HashMap<(&'a str, &'a str), usize>,
     folders: HashMap<&'a str, usize>,
 }
 
 impl Ranks<'_> {
-    pub(super) fn session(&self, id: &str, folder: &str) -> usize {
+    pub(in crate::runtime) fn session(&self, id: &str, folder: &str) -> usize {
         self.sessions
             .get(&(id, folder))
             .copied()
             .unwrap_or(usize::MAX)
     }
 
-    pub(super) fn folder(&self, id: &str) -> usize {
+    pub(in crate::runtime) fn folder(&self, id: &str) -> usize {
         self.folders.get(id).copied().unwrap_or(usize::MAX)
     }
 }
 
 impl Order {
-    pub(super) fn load(data_root: &Path) -> Self {
+    pub(in crate::runtime) fn load(data_root: &Path) -> Self {
         let (accounts, saver) = Saver::load(
             data_root.join("network").join("session-order.json"),
             "the order of sessions",
@@ -63,7 +63,7 @@ impl Order {
         Self { accounts, saver }
     }
 
-    pub(super) fn ranks(&self, user: Option<&str>) -> Ranks<'_> {
+    pub(in crate::runtime) fn ranks(&self, user: Option<&str>) -> Ranks<'_> {
         let Some(given) = self.accounts.get(user.unwrap_or_default()) else {
             return Ranks::default();
         };
@@ -78,7 +78,7 @@ impl Order {
     }
 
     /// Puts sessions of this folder in the order in which they are named.
-    pub(super) fn arrange(
+    pub(in crate::runtime) fn arrange(
         &mut self,
         user: Option<&str>,
         folder: &str,
@@ -105,7 +105,7 @@ impl Order {
     }
 
     /// Puts folders of one computer in the order in which they are named.
-    pub(super) fn arrange_folders(
+    pub(in crate::runtime) fn arrange_folders(
         &mut self,
         user: Option<&str>,
         ids: &[String],
@@ -125,7 +125,7 @@ impl Order {
     }
 
     /// A session that starts again after its computer did takes the place that it had.
-    pub(super) fn follow(&mut self, user: Option<&str>, entries: &[SessionEntry]) {
+    pub(in crate::runtime) fn follow(&mut self, user: Option<&str>, entries: &[SessionEntry]) {
         let Some(given) = self.accounts.get_mut(user.unwrap_or_default()) else {
             return;
         };
@@ -150,7 +150,7 @@ impl Order {
         }
     }
 
-    pub(super) async fn saved(&self) {
+    pub(in crate::runtime) async fn saved(&self) {
         self.saver.saved().await;
     }
 }

@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 use uuid::Uuid;
 
-use super::{Runtime, entry::continues, saver::Saver};
+use super::entry::continues;
+use crate::runtime::{Runtime, saver::Saver};
 use crate::{
     Error, Result,
     protocol::{ChatDraft, ConnectionState, DraftPlace, SessionEntry, SessionKind},
@@ -18,7 +19,7 @@ const MOST_DRAFTS: usize = 32;
 const MOST_TEXT: usize = 128 * 1024;
 
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub(super) struct Key {
+pub(in crate::runtime) struct Key {
     account: String,
     place: Place,
 }
@@ -77,7 +78,7 @@ impl Key {
 }
 
 impl Runtime {
-    pub(super) fn draft_key(&self, place: &DraftPlace) -> Result<Key> {
+    pub(in crate::runtime) fn draft_key(&self, place: &DraftPlace) -> Result<Key> {
         Ok(Key {
             account: self.scope.user.clone().unwrap_or_default(),
             place: match place {
@@ -114,7 +115,7 @@ impl Runtime {
         })
     }
 
-    pub(super) fn unsent(&mut self, place: &DraftPlace) -> Result<ChatDraft> {
+    pub(in crate::runtime) fn unsent(&mut self, place: &DraftPlace) -> Result<ChatDraft> {
         let key = self.draft_key(place)?;
         let entries = self.session_entries();
         let listed = entries.map(|entry| entry.id.clone()).collect();
@@ -123,7 +124,11 @@ impl Runtime {
     }
 
     /// The unsent words of the conversation that this chat shows.
-    pub(super) fn unsent_message(&mut self, pipe: Uuid, conversation: &str) -> ChatDraft {
+    pub(in crate::runtime) fn unsent_message(
+        &mut self,
+        pipe: Uuid,
+        conversation: &str,
+    ) -> ChatDraft {
         let session = self.pipes.session(pipe).ok_or(Error::NotFound);
         session
             .and_then(|session| self.unsent(&DraftPlace::chat(session, conversation)))
@@ -155,14 +160,14 @@ fn size(draft: &ChatDraft) -> usize {
     draft.text.len() + draft.quote.as_ref().map_or(0, String::len)
 }
 
-pub(super) struct Drafts {
+pub(in crate::runtime) struct Drafts {
     entries: Vec<Saved>,
     saver: Saver,
     due: Option<Instant>,
 }
 
 impl Drafts {
-    pub(super) fn load(root: &Path) -> Self {
+    pub(in crate::runtime) fn load(root: &Path) -> Self {
         let (entries, saver) = Saver::load(root.join("chat-drafts.json"), "unsent words");
         Self {
             entries,
@@ -171,7 +176,7 @@ impl Drafts {
         }
     }
 
-    pub(super) fn get(&self, key: &Key) -> Option<&ChatDraft> {
+    pub(in crate::runtime) fn get(&self, key: &Key) -> Option<&ChatDraft> {
         self.entries
             .iter()
             .find(|saved| saved.key == *key)
@@ -212,13 +217,13 @@ impl Drafts {
 
     // Dictation can finish after the editor has moved on. Only this store still has the
     // latest text and quote of the old conversation.
-    pub(super) fn append(&mut self, key: Key, words: &str) {
+    pub(in crate::runtime) fn append(&mut self, key: Key, words: &str) {
         let draft = self.get(&key).cloned().unwrap_or_default();
         self.put(key, &draft.append(words));
     }
 
     // An oversized edit is not a request to delete the last saved copy.
-    pub(super) fn put(&mut self, key: Key, draft: &ChatDraft) {
+    pub(in crate::runtime) fn put(&mut self, key: Key, draft: &ChatDraft) {
         let before = self.get(&key);
         if size(draft) > crate::chat::MOST_MESSAGE
             || before.map_or_else(|| size(draft) == 0, |before| before == draft)
@@ -237,7 +242,7 @@ impl Drafts {
         self.keep(saved);
     }
 
-    pub(super) fn turn(&mut self, key: Key) -> Uuid {
+    pub(in crate::runtime) fn turn(&mut self, key: Key) -> Uuid {
         let mut saved = self.take(key);
         let turn = *saved.turn.get_or_insert_with(Uuid::now_v7);
         self.keep(saved);
@@ -246,7 +251,7 @@ impl Drafts {
     }
 
     /// A message arrived. What the person wrote since then stays.
-    pub(super) fn arrived(&mut self, key: Key, sent: &ChatDraft) {
+    pub(in crate::runtime) fn arrived(&mut self, key: Key, sent: &ChatDraft) {
         let mut saved = self.take(key);
         saved.turn = None;
         saved.draft = saved.draft.without(sent);
@@ -254,7 +259,7 @@ impl Drafts {
         self.save();
     }
 
-    pub(super) fn follow(&mut self, user: Option<&str>, entries: &[SessionEntry]) {
+    pub(in crate::runtime) fn follow(&mut self, user: Option<&str>, entries: &[SessionEntry]) {
         let mut changed = false;
         for entry in entries.iter().filter(|entry| entry.restored_from.is_some()) {
             for saved in &mut self.entries {
@@ -287,7 +292,7 @@ impl Drafts {
         }
     }
 
-    pub(super) fn forget(&mut self, session: &str) {
+    pub(in crate::runtime) fn forget(&mut self, session: &str) {
         let before = self.entries.len();
         let of_it = |chat: &Chat| chat.session == session;
         self.entries
@@ -303,17 +308,17 @@ impl Drafts {
     }
 
     /// When the words that changed are saved.
-    pub(super) const fn due(&self) -> Option<Instant> {
+    pub(in crate::runtime) const fn due(&self) -> Option<Instant> {
         self.due
     }
 
-    pub(super) fn flush(&mut self) {
+    pub(in crate::runtime) fn flush(&mut self) {
         if self.due.is_some() {
             self.save();
         }
     }
 
-    pub(super) async fn saved(&mut self) {
+    pub(in crate::runtime) async fn saved(&mut self) {
         self.flush();
         self.saver.saved().await;
     }
@@ -325,7 +330,7 @@ mod tests {
     use crate::{
         network::RemoteSession,
         runtime::{
-            remotes::Remote,
+            sessions::remotes::Remote,
             tests::{registry_fixture, remote_session},
         },
     };

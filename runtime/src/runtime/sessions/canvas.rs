@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use uuid::Uuid;
 
-use super::Runtime;
+use crate::runtime::Runtime;
 use crate::{
     Command, Error, Result,
     canvas::CanvasAnswer,
@@ -13,7 +13,11 @@ use crate::{
 };
 
 impl Runtime {
-    pub(super) fn canvas_to_ask(&self, session: &str, urgent: bool) -> Result<Arc<dyn Board>> {
+    pub(in crate::runtime) fn canvas_to_ask(
+        &self,
+        session: &str,
+        urgent: bool,
+    ) -> Result<Arc<dyn Board>> {
         let id = parse_id(session)?;
         self.reachable(id)?;
         self.canvas_capacity(urgent)?;
@@ -21,15 +25,15 @@ impl Runtime {
     }
 
     /// Some places are kept free, so that a person can always take the control of a computer back.
-    pub(super) fn canvas_capacity(&self, urgent: bool) -> Result<()> {
-        if urgent && self.jobs.len() < super::MAX_JOBS + 4 {
+    pub(in crate::runtime) fn canvas_capacity(&self, urgent: bool) -> Result<()> {
+        if urgent && self.jobs.len() < crate::runtime::MAX_JOBS + 4 {
             Ok(())
         } else {
             self.job_capacity()
         }
     }
 
-    pub(super) fn canvas_job(
+    pub(in crate::runtime) fn canvas_job(
         &mut self,
         command: &Command,
         answer: impl Future<Output = Result<CanvasAnswer>> + Send + 'static,

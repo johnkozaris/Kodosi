@@ -17,9 +17,7 @@ use crate::{
 };
 use clients::{Client, Clients};
 use handle::{COMMAND_CAPACITY, Lease};
-use input::Inputs;
-use publications::Publications;
-use remotes::Remotes;
+use sessions::{input::Inputs, publications::Publications, remotes::Remotes};
 
 // What a device has for itself: the sessions of a computer, or the talk of a phone.
 #[cfg(feature = "host")]
@@ -27,52 +25,30 @@ use computer as here;
 #[cfg(feature = "phone")]
 use phone as here;
 
-mod account;
 mod asking;
-mod attention;
 mod backend;
-mod canvas;
-mod catalog;
 mod clients;
 mod commands;
 #[cfg(feature = "host")]
 mod computer;
-mod dosi;
-mod drafts;
-mod entry;
 mod events;
-mod faces;
-mod groups;
 mod handle;
-mod input;
 mod lists;
-mod notes;
-mod order;
+mod person;
 #[cfg(feature = "phone")]
 mod phone;
 mod pipes;
-mod projects;
-mod publications;
-mod remotes;
 pub(crate) mod saver;
-mod session_change;
-mod session_details;
+mod sessions;
 mod sharing;
-mod sign_in;
-mod speech;
-mod target;
-mod unread;
-mod views;
-mod wake;
 
 #[cfg(test)]
 mod tests;
 
-pub(crate) use commands::sharing_changed;
-#[cfg(feature = "host")]
-pub(crate) use commands::{hosted_elsewhere, shared_with_project};
 pub use handle::RuntimeHandle;
-pub(crate) use sharing::Origin;
+pub(crate) use sharing::{Origin, sharing_changed};
+#[cfg(feature = "host")]
+pub(crate) use sharing::{hosted_elsewhere, shared_with_project};
 
 const MAX_SESSIONS: usize = 64;
 const MAX_JOBS: usize = 64;
@@ -105,30 +81,30 @@ struct Runtime {
     // The sessions of this computer and of others.
     here: here::Here,
     remotes: Remotes,
-    views: views::Views,
+    views: sessions::views::Views,
     publications: Publications,
-    details: session_details::Details,
+    details: sessions::details::Details,
     inputs: Inputs,
 
     // How the sessions stand in the list, and what in them calls for the person.
-    catalog: catalog::Catalog,
-    order: order::Order,
-    faces: faces::Faces,
-    drafts: drafts::Drafts,
-    attention: attention::Attention,
-    unread: unread::UnreadMarks,
+    catalog: sessions::catalog::Catalog,
+    order: sessions::order::Order,
+    faces: sessions::faces::Faces,
+    drafts: sessions::drafts::Drafts,
+    attention: sessions::attention::Attention,
+    unread: sessions::unread::UnreadMarks,
 
     // The person who is signed in, and what is theirs.
     scope: Scope,
-    sign_in: sign_in::SignIn,
+    sign_in: person::sign_in::SignIn,
     online: bool,
-    wakes: wake::Wakes,
-    projects: projects::Projects,
+    wakes: person::wake::Wakes,
+    projects: person::projects::Projects,
     notes: crate::notes::Notebook,
-    speech: speech::Speech,
+    speech: person::speech::Speech,
     dosi: here::Dosi,
-    dosi_watch: dosi::Watch,
-    dosi_told: dosi::Told,
+    dosi_watch: person::dosi::Watch,
+    dosi_told: person::dosi::Told,
 
     // How it rests and ends.
     pausing: Option<CancellationToken>,
@@ -222,25 +198,25 @@ impl Runtime {
             lists: lists::Lists::default(),
             here: parts.here,
             remotes: Remotes::default(),
-            views: views::Views::new(),
+            views: sessions::views::Views::new(),
             publications: Publications::default(),
-            details: session_details::Details::default(),
+            details: sessions::details::Details::default(),
             inputs: Inputs::default(),
-            catalog: catalog::Catalog::default(),
-            order: order::Order::load(root),
-            faces: faces::Faces::load(root),
-            drafts: drafts::Drafts::load(root),
-            attention: attention::Attention::default(),
-            unread: unread::UnreadMarks::default(),
-            sign_in: sign_in::SignIn::default(),
+            catalog: sessions::catalog::Catalog::default(),
+            order: sessions::order::Order::load(root),
+            faces: sessions::faces::Faces::load(root),
+            drafts: sessions::drafts::Drafts::load(root),
+            attention: sessions::attention::Attention::default(),
+            unread: sessions::unread::UnreadMarks::default(),
+            sign_in: person::sign_in::SignIn::default(),
             online: true,
-            wakes: wake::Wakes::load(root),
-            projects: projects::Projects::load(root),
+            wakes: person::wake::Wakes::load(root),
+            projects: person::projects::Projects::load(root),
             notes: crate::notes::Notebook::load(root, cfg!(feature = "host")),
-            speech: speech::Speech::default(),
+            speech: person::speech::Speech::default(),
             dosi: parts.dosi,
-            dosi_watch: dosi::Watch::default(),
-            dosi_told: dosi::Told::default(),
+            dosi_watch: person::dosi::Watch::default(),
+            dosi_told: person::dosi::Told::default(),
             pausing: None,
             ending: None,
         }
@@ -337,7 +313,7 @@ impl Runtime {
         self.watch_dosi();
         self.catch_up_here();
         self.tend_dosi();
-        self.send_list(catalog::Catalog::take_due);
+        self.send_list(sessions::catalog::Catalog::take_due);
     }
 
     fn next_deadline(&self) -> Option<tokio::time::Instant> {

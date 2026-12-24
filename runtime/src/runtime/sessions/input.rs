@@ -6,7 +6,8 @@ use bytes::Bytes;
 use tokio::sync::{OwnedSemaphorePermit, oneshot};
 use uuid::Uuid;
 
-use super::{Runtime, target::type_line};
+use super::target::type_line;
+use crate::runtime::Runtime;
 use crate::{
     Command, CommandEnvelope, Error, Result,
     terminal::{Answer, MOST_PASTED_FILES, Picture},
@@ -16,14 +17,14 @@ const MAX_TYPING: usize = 32;
 
 /// What is on its way to the sessions, and what of it did not arrive.
 #[derive(Default)]
-pub(super) struct Inputs {
+pub(in crate::runtime) struct Inputs {
     waiting: HashMap<Uuid, usize>,
     sent: u64,
     notices: HashMap<Uuid, InputNotice>,
 }
 
 impl Inputs {
-    pub(super) fn notice(&self, session: &str) -> Option<crate::text::Text> {
+    pub(in crate::runtime) fn notice(&self, session: &str) -> Option<crate::text::Text> {
         if self.notices.is_empty() {
             return None;
         }
@@ -32,11 +33,11 @@ impl Inputs {
     }
 
     #[cfg(test)]
-    pub(super) fn waits(&self, session: &Uuid) -> bool {
+    pub(in crate::runtime) fn waits(&self, session: &Uuid) -> bool {
         self.waiting.contains_key(session)
     }
 
-    pub(super) fn arrived(&mut self, session: Uuid) {
+    pub(in crate::runtime) fn arrived(&mut self, session: Uuid) {
         if let Some(waiting) = self.waiting.get_mut(&session) {
             *waiting = waiting.saturating_sub(1);
             if *waiting == 0 {
@@ -45,7 +46,7 @@ impl Inputs {
         }
     }
 
-    pub(super) fn retain(&mut self, keep: impl Fn(&Uuid) -> bool) {
+    pub(in crate::runtime) fn retain(&mut self, keep: impl Fn(&Uuid) -> bool) {
         self.notices.retain(|session, _| keep(session));
     }
 }
@@ -66,7 +67,7 @@ impl InputNotice {
 }
 
 impl Runtime {
-    pub(super) fn finish_input(
+    pub(in crate::runtime) fn finish_input(
         &mut self,
         session: Uuid,
         incarnation: Uuid,
@@ -109,7 +110,11 @@ impl Runtime {
         }
     }
 
-    pub(super) fn note_input_failure(&mut self, session: Uuid, unconfirmed: bool) -> bool {
+    pub(in crate::runtime) fn note_input_failure(
+        &mut self,
+        session: Uuid,
+        unconfirmed: bool,
+    ) -> bool {
         let old = self
             .inputs
             .notices
@@ -150,7 +155,7 @@ impl Runtime {
         })
     }
 
-    pub(super) fn input(
+    pub(in crate::runtime) fn input(
         &mut self,
         session: Uuid,
         incarnation: Uuid,
@@ -197,7 +202,7 @@ impl Runtime {
 }
 
 impl Runtime {
-    pub(super) fn terminal_job(
+    pub(in crate::runtime) fn terminal_job(
         &mut self,
         command: &Command,
         response: impl Future<Output = Result<()>> + Send + 'static,
@@ -225,7 +230,7 @@ impl Runtime {
     }
 
     /// Passes an answer on to the one who waits for it.
-    pub(super) fn pass_on<T: Send + 'static>(
+    pub(in crate::runtime) fn pass_on<T: Send + 'static>(
         &mut self,
         answer: Answer<T>,
         reply: oneshot::Sender<Result<T>>,
@@ -235,7 +240,12 @@ impl Runtime {
         });
     }
 
-    pub(super) fn send_input(&mut self, command: &Command, text: &str, enter: bool) -> Result<()> {
+    pub(in crate::runtime) fn send_input(
+        &mut self,
+        command: &Command,
+        text: &str,
+        enter: bool,
+    ) -> Result<()> {
         let id = self.command_session(command)?;
         self.reachable(id)?;
         self.job_capacity()?;
@@ -249,7 +259,7 @@ impl Runtime {
         Ok(())
     }
 
-    pub(super) fn paste(&mut self, command: &Command) -> Result<()> {
+    pub(in crate::runtime) fn paste(&mut self, command: &Command) -> Result<()> {
         let Command::Paste {
             text,
             pictures,
@@ -282,7 +292,7 @@ impl Runtime {
         Ok(())
     }
 
-    pub(super) fn terminal_command(
+    pub(in crate::runtime) fn terminal_command(
         &mut self,
         envelope: &CommandEnvelope,
         connection: Uuid,

@@ -10,7 +10,10 @@ use std::{
 use tokio::sync::{oneshot, watch};
 use uuid::Uuid;
 
-use super::{Client, MAX_JOBS, MAX_SESSIONS, Origin, Runtime, RuntimeHandle, entry, saver, target};
+use super::{
+    Client, MAX_JOBS, MAX_SESSIONS, Origin, Runtime, RuntimeHandle, saver,
+    sessions::{entry, target},
+};
 use crate::{
     Command, Config, Error, EventBody, Result,
     dosi::Chat,

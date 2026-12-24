@@ -13,7 +13,7 @@ use crate::{
 const HERE: &str = "local";
 
 /// The other computer that a session is on, and nothing for this one.
-pub(super) fn device_of(entry: &SessionEntry) -> Option<&str> {
+pub(in crate::runtime) fn device_of(entry: &SessionEntry) -> Option<&str> {
     let device = entry.host_device_id.as_deref();
     device.filter(|_| entry.kind == SessionKind::Remote)
 }
@@ -25,7 +25,7 @@ fn directory_of(entry: &SessionEntry) -> Option<&str> {
 }
 
 /// The folder that a session stands under, on its computer.
-pub(super) fn folder_of(entry: &SessionEntry) -> String {
+pub(in crate::runtime) fn folder_of(entry: &SessionEntry) -> String {
     folder_id(device_of(entry), directory_of(entry))
 }
 
@@ -38,7 +38,7 @@ fn folder_id(device: Option<&str>, directory: Option<&str>) -> String {
 }
 
 /// Whether a folder is on this device, or on this computer when no device is named.
-pub(super) fn is_on(folder: &str, device: Option<&str>) -> bool {
+pub(in crate::runtime) fn is_on(folder: &str, device: Option<&str>) -> bool {
     let place = folder.split_once(':').map(|(place, _)| place);
     place == Some(device.unwrap_or(HERE))
 }
@@ -47,7 +47,10 @@ type Folders<'a> = BTreeMap<Option<&'a str>, Vec<&'a SessionEntry>>;
 
 /// All computers that have a session to show: this one, then the person's others, then those of
 /// friends.
-pub(super) fn computers(sessions: &[SessionEntry], ranks: &Ranks<'_>) -> Vec<SessionComputer> {
+pub(in crate::runtime) fn computers(
+    sessions: &[SessionEntry],
+    ranks: &Ranks<'_>,
+) -> Vec<SessionComputer> {
     let mut found = BTreeMap::<Option<&str>, Folders<'_>>::new();
     for entry in sessions {
         if !entry.hidden && entry.status != SessionStatus::Closing {

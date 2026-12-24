@@ -15,7 +15,7 @@ use crate::{
 };
 
 /// Puts what a session says about itself into an entry that tells already where the session is.
-pub(super) fn describe(entry: &mut SessionEntry, record: TerminalMetadata) {
+pub(in crate::runtime) fn describe(entry: &mut SessionEntry, record: TerminalMetadata) {
     let owner = entry.is_owner;
     entry.connected_users = record.connected_users;
     entry.working_dir = record.directory;
@@ -67,7 +67,7 @@ fn activity(entry: &SessionEntry) -> Option<String> {
 }
 
 /// What a session waits for shows until somebody answers. The rest shows until the person saw it.
-pub(super) fn sign(entry: &SessionEntry) -> Option<SessionSign> {
+pub(in crate::runtime) fn sign(entry: &SessionEntry) -> Option<SessionSign> {
     let kind = || entry.program_status.as_ref()?.kind;
     match entry.waiting {
         Some(Waiting::Blocked) => Some(match kind() {
@@ -84,7 +84,7 @@ pub(super) fn sign(entry: &SessionEntry) -> Option<SessionSign> {
 
 /// What a person can do with the session now and how it reads, once all else of its entry is known.
 /// `online` says whether this device reaches the server.
-pub(super) fn shown(entry: &SessionEntry, online: bool) -> SessionShown {
+pub(in crate::runtime) fn shown(entry: &SessionEntry, online: bool) -> SessionShown {
     let remote = entry.kind == SessionKind::Remote;
     let blocked = entry.connection_state == ConnectionState::Blocked;
     let offline = entry.status == SessionStatus::Offline;
@@ -162,7 +162,7 @@ pub(super) fn shown(entry: &SessionEntry, online: bool) -> SessionShown {
 }
 
 /// This computer, as a person calls it.
-pub(super) fn this_computer() -> Text {
+pub(in crate::runtime) fn this_computer() -> Text {
     if cfg!(target_os = "macos") {
         text!("This Mac")
     } else {
@@ -194,26 +194,26 @@ fn status_label(entry: &SessionEntry, host: &Text) -> Text {
     }
 }
 
-pub(super) fn connected(entry: &SessionEntry) -> bool {
+pub(in crate::runtime) fn connected(entry: &SessionEntry) -> bool {
     matches!(
         entry.connection_state,
         ConnectionState::Local | ConnectionState::Connected
     )
 }
 
-pub(super) fn reads_title(entry: &SessionEntry) -> bool {
+pub(in crate::runtime) fn reads_title(entry: &SessionEntry) -> bool {
     connected(entry) && entry.status == SessionStatus::Running
 }
 
-pub(super) fn calls(entry: &SessionEntry) -> bool {
+pub(in crate::runtime) fn calls(entry: &SessionEntry) -> bool {
     entry.is_owner || connected(entry)
 }
 
-pub(super) fn reported_by_host(entry: &SessionEntry) -> bool {
+pub(in crate::runtime) fn reported_by_host(entry: &SessionEntry) -> bool {
     entry.kind == SessionKind::Remote && entry.is_owner
 }
 
-pub(super) fn reachable(entry: &SessionEntry) -> bool {
+pub(in crate::runtime) fn reachable(entry: &SessionEntry) -> bool {
     !matches!(
         entry.status,
         SessionStatus::Offline | SessionStatus::Reconnecting
@@ -221,7 +221,11 @@ pub(super) fn reachable(entry: &SessionEntry) -> bool {
 }
 
 /// Somebody else who looks at a session now and did not before.
-pub(super) fn newcomer(before: &[String], now: &[String], me: Option<&str>) -> Option<Joined> {
+pub(in crate::runtime) fn newcomer(
+    before: &[String],
+    now: &[String],
+    me: Option<&str>,
+) -> Option<Joined> {
     let new = |user: &&String| !before.contains(user) && Some(user.as_str()) != me;
     now.iter().find(new).map(|user| Joined {
         user_id: user.clone(),
@@ -230,7 +234,7 @@ pub(super) fn newcomer(before: &[String], now: &[String], me: Option<&str>) -> O
 }
 
 // Without matching owner and computer, a session from anyone else could take this one's place.
-pub(super) fn continues(
+pub(in crate::runtime) fn continues(
     entry: &SessionEntry,
     id: &str,
     owner: Option<&str>,
@@ -241,7 +245,7 @@ pub(super) fn continues(
             || entry.owner_user_id.as_deref() == owner && entry.host_device_id.as_deref() == host)
 }
 
-pub(super) fn keep_newest<T>(items: &mut Vec<T>, id: impl Fn(&T) -> &str) {
+pub(in crate::runtime) fn keep_newest<T>(items: &mut Vec<T>, id: impl Fn(&T) -> &str) {
     let mut newest = BTreeSet::new();
     items.reverse();
     items.retain(|item| newest.insert(id(item).to_owned()));

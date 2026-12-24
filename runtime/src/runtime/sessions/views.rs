@@ -8,7 +8,8 @@ use tokio::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{Client, MAX_SESSIONS, attention::Shown};
+use super::attention::Shown;
+use crate::runtime::{Client, MAX_SESSIONS};
 use crate::{
     Command, Error, Result,
     network::{LATE, RECONNECT_WAIT, TypingLine},
@@ -22,7 +23,7 @@ mod connect;
 const MAX_CLIENTS: usize = 64;
 
 /// Every view that is open, and what each app shows now.
-pub(super) struct Views {
+pub(in crate::runtime) struct Views {
     open: HashMap<Uuid, View>,
     shown: HashMap<Uuid, Shown>,
     /// The connections to the server so far. After a new one, every view that shows tries at once.
@@ -34,7 +35,7 @@ pub(super) struct Views {
 
 /// How long a connection is gone, as far as the person notices it.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Loss {
+pub(in crate::runtime) enum Loss {
     /// Most losses are over before anybody sees them.
     Brief,
     /// The session waits. What is typed goes in when the connection is back.
@@ -44,7 +45,7 @@ pub(super) enum Loss {
 }
 
 impl Views {
-    pub(super) fn new() -> Self {
+    pub(in crate::runtime) fn new() -> Self {
         Self {
             open: HashMap::new(),
             shown: HashMap::new(),
@@ -54,20 +55,20 @@ impl Views {
         }
     }
 
-    pub(super) fn get(&self, id: Uuid) -> Option<&View> {
+    pub(in crate::runtime) fn get(&self, id: Uuid) -> Option<&View> {
         self.open.get(&id)
     }
 
     /// The session that a view follows, also while its connection comes back.
-    pub(super) fn session(&self, id: Uuid) -> Option<&RemoteTerminal> {
+    pub(in crate::runtime) fn session(&self, id: Uuid) -> Option<&RemoteTerminal> {
         self.get(id)?.session()
     }
 
-    pub(super) fn streams(&self, id: Uuid) -> bool {
+    pub(in crate::runtime) fn streams(&self, id: Uuid) -> bool {
         self.get(id).is_some_and(|view| view.streaming().is_some())
     }
 
-    pub(super) fn state(&self, id: Uuid) -> ConnectionState {
+    pub(in crate::runtime) fn state(&self, id: Uuid) -> ConnectionState {
         let Some(view) = self.get(id) else {
             return ConnectionState::Offline;
         };
@@ -82,7 +83,7 @@ impl Views {
     }
 
     /// How long the connection of a session that shows is gone, while it can come back.
-    pub(super) fn loss(&self, id: Uuid) -> Option<Loss> {
+    pub(in crate::runtime) fn loss(&self, id: Uuid) -> Option<Loss> {
         let view = self.get(id).filter(|view| view.session().is_some())?;
         let loss = match view.link {
             Link::Open => None,
@@ -95,12 +96,12 @@ impl Views {
     }
 
     /// Whether a session waits for its connection, or for an answer over it.
-    pub(super) fn waits(&self, id: Uuid) -> bool {
+    pub(in crate::runtime) fn waits(&self, id: Uuid) -> bool {
         self.get(id).is_some_and(|view| view.stalled) || self.loss(id) == Some(Loss::Felt)
     }
 
     /// Whether a loss turned into the next kind since the last time.
-    pub(super) fn losses_turned(&mut self) -> bool {
+    pub(in crate::runtime) fn losses_turned(&mut self) -> bool {
         let now = Instant::now();
         let turned = self.loss_turns.is_some_and(|at| at <= now);
         let views = self.open.values();
@@ -108,12 +109,12 @@ impl Views {
         turned
     }
 
-    pub(super) const fn loss_due(&self) -> Option<Instant> {
+    pub(in crate::runtime) const fn loss_due(&self) -> Option<Instant> {
         self.loss_turns
     }
 
     /// What each client shows now.
-    pub(super) fn shown(&self) -> impl Iterator<Item = (&Uuid, &Shown)> {
+    pub(in crate::runtime) fn shown(&self) -> impl Iterator<Item = (&Uuid, &Shown)> {
         self.shown
             .iter()
             .filter(|(_, shown)| !shown.lifetime.is_cancelled())
@@ -219,7 +220,7 @@ impl Views {
             .collect()
     }
 
-    pub(super) fn forget_shown(&mut self) {
+    pub(in crate::runtime) fn forget_shown(&mut self) {
         self.shown.retain(|_, shown| !shown.lifetime.is_cancelled());
     }
 
@@ -229,19 +230,19 @@ impl Views {
     }
 
     /// Keeps the view until the command is done.
-    pub(super) fn hold(&mut self, id: Uuid, command: &Command) {
+    pub(in crate::runtime) fn hold(&mut self, id: Uuid, command: &Command) {
         if let Some(view) = self.open.get_mut(&id) {
             view.actions.insert(command.request_id().to_owned());
         }
     }
 
-    pub(super) fn retry_now(&mut self, id: Uuid) {
+    pub(in crate::runtime) fn retry_now(&mut self, id: Uuid) {
         if let Some(view) = self.open.get_mut(&id) {
             view.retry_now();
         }
     }
 
-    pub(super) fn retry_all_now(&mut self) {
+    pub(in crate::runtime) fn retry_all_now(&mut self) {
         for view in self.open.values_mut() {
             view.retry_now();
         }
@@ -269,7 +270,7 @@ impl Views {
         })
     }
 
-    pub(super) fn close(&mut self) {
+    pub(in crate::runtime) fn close(&mut self) {
         self.open.clear();
     }
 }
@@ -278,7 +279,7 @@ impl Views {
 // The runtime actor serializes transitions. A hidden surface still owns its
 // last screen, while a standalone command only owns its outstanding work.
 #[derive(Default)]
-pub(super) struct View {
+pub(in crate::runtime) struct View {
     incarnation: Option<Uuid>,
     clients: HashMap<Uuid, CancellationToken>,
     actions: HashSet<String>,
@@ -287,8 +288,8 @@ pub(super) struct View {
     /// Whether its session told about itself over this connection.
     heard: bool,
     /// An answer over its connection is late.
-    pub(super) stalled: bool,
-    pub(super) direct: bool,
+    pub(in crate::runtime) stalled: bool,
+    pub(in crate::runtime) direct: bool,
     phase: Phase,
     failures: u32,
     failure: crate::diagnostics::Repeats,
@@ -325,18 +326,18 @@ struct Opening {
 }
 
 impl View {
-    pub(super) fn instance(&self) -> Option<Uuid> {
+    pub(in crate::runtime) fn instance(&self) -> Option<Uuid> {
         self.session.as_ref().map(|session| session.instance_id)
     }
 
     #[cfg(test)]
-    pub(super) fn attempt(&self) -> Option<(Uuid, CancellationToken)> {
+    pub(in crate::runtime) fn attempt(&self) -> Option<(Uuid, CancellationToken)> {
         self.opening()
             .map(|opening| (opening.attempt, opening.cancellation.clone()))
     }
 
     /// Why its session does not show.
-    pub(super) fn problem(&self) -> Option<Text> {
+    pub(in crate::runtime) fn problem(&self) -> Option<Text> {
         self.problem.clone()
     }
 
@@ -345,17 +346,17 @@ impl View {
     }
 
     /// Its session while the connection to the other computer stands.
-    pub(super) fn streaming(&self) -> Option<&RemoteTerminal> {
+    pub(in crate::runtime) fn streaming(&self) -> Option<&RemoteTerminal> {
         self.session().filter(|_| self.link == Link::Open)
     }
 
     /// Whether nothing follows the session now, not even a connection that comes back soon.
-    pub(super) fn rests(&self) -> bool {
+    pub(in crate::runtime) fn rests(&self) -> bool {
         self.session().is_none() || self.link == Link::Paused
     }
 
     /// Its session tells about itself. Says whether it did so before over this connection.
-    pub(super) fn hears_again(&mut self) -> bool {
+    pub(in crate::runtime) fn hears_again(&mut self) -> bool {
         std::mem::replace(&mut self.heard, true)
     }
 

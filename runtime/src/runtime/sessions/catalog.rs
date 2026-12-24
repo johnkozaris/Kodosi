@@ -4,10 +4,10 @@ use tokio::time::Instant;
 use uuid::Uuid;
 
 use super::{
-    Runtime,
     entry::{calls, reachable, reads_title, reported_by_host, shown, sign},
     groups,
 };
+use crate::runtime::Runtime;
 use crate::{
     Event,
     network::SavedSignIn,
@@ -15,10 +15,10 @@ use crate::{
     terminal::{SessionView, Waiting},
 };
 
-pub(super) const PACE: Duration = Duration::from_millis(250);
+pub(in crate::runtime) const PACE: Duration = Duration::from_millis(250);
 
 #[derive(Default)]
-pub(super) struct Catalog {
+pub(in crate::runtime) struct Catalog {
     sent: Option<(Instant, Listing)>,
     waiting: Option<(Instant, Listing)>,
     /// Whether the last list was complete.
@@ -26,16 +26,16 @@ pub(super) struct Catalog {
 }
 
 #[derive(Clone, PartialEq, Eq)]
-pub(super) struct Listing {
-    pub(super) user: Option<String>,
-    pub(super) epoch: u64,
-    pub(super) sessions: Vec<SessionEntry>,
-    pub(super) computers: Vec<SessionComputer>,
-    pub(super) complete: bool,
+pub(in crate::runtime) struct Listing {
+    pub(in crate::runtime) user: Option<String>,
+    pub(in crate::runtime) epoch: u64,
+    pub(in crate::runtime) sessions: Vec<SessionEntry>,
+    pub(in crate::runtime) computers: Vec<SessionComputer>,
+    pub(in crate::runtime) complete: bool,
 }
 
 impl Catalog {
-    pub(super) fn changed(&mut self, listing: Listing, now: Instant) -> Option<Event> {
+    pub(in crate::runtime) fn changed(&mut self, listing: Listing, now: Instant) -> Option<Event> {
         self.complete = listing.complete;
         if let Some((at, sent)) = &self.sent
             && now < *at + PACE
@@ -48,18 +48,18 @@ impl Catalog {
         self.send(listing, now)
     }
 
-    pub(super) fn due(&self) -> Option<Instant> {
+    pub(in crate::runtime) fn due(&self) -> Option<Instant> {
         self.waiting.as_ref().map(|(due, _)| *due)
     }
 
-    pub(super) fn take_due(&mut self, now: Instant) -> Option<Event> {
+    pub(in crate::runtime) fn take_due(&mut self, now: Instant) -> Option<Event> {
         self.due()
             .is_some_and(|due| due <= now)
             .then(|| self.take(now))
             .flatten()
     }
 
-    pub(super) fn take(&mut self, now: Instant) -> Option<Event> {
+    pub(in crate::runtime) fn take(&mut self, now: Instant) -> Option<Event> {
         let (_, listing) = self.waiting.take()?;
         self.send(listing, now)
     }
@@ -92,7 +92,7 @@ impl Listing {
                 })
     }
 
-    pub(super) fn event(self) -> Event {
+    pub(in crate::runtime) fn event(self) -> Event {
         Event {
             account_user_id: self.user,
             account_epoch: self.epoch,
@@ -107,19 +107,19 @@ impl Listing {
 }
 
 impl Runtime {
-    pub(super) fn session_entries(&self) -> impl Iterator<Item = SessionEntry> {
+    pub(in crate::runtime) fn session_entries(&self) -> impl Iterator<Item = SessionEntry> {
         let remotes = self.remotes.all().filter(|remote| !remote.listed.dosi);
         remotes
             .map(|remote| self.remote_entry(remote))
             .chain(self.local_entries())
     }
 
-    pub(super) fn entry(&self, id: Uuid) -> Option<SessionEntry> {
+    pub(in crate::runtime) fn entry(&self, id: Uuid) -> Option<SessionEntry> {
         let remote = || Some(self.remote_entry(self.remotes.get(id)?));
         self.local_entry(id).or_else(remote)
     }
 
-    pub(super) fn entries(&self) -> Vec<SessionEntry> {
+    pub(in crate::runtime) fn entries(&self) -> Vec<SessionEntry> {
         let mut entries: Vec<_> = self.session_entries().collect();
         entries.sort_by(|left, right| left.id.cmp(&right.id));
         for entry in &mut entries {
@@ -130,7 +130,7 @@ impl Runtime {
         entries
     }
 
-    pub(super) fn publish_catalog(&mut self) {
+    pub(in crate::runtime) fn publish_catalog(&mut self) {
         self.before_listing();
         let entries = self.entries();
         let watched = self.watched();
@@ -164,7 +164,7 @@ impl Runtime {
     }
 
     /// Tells the apps when the list gets complete, and when it is not any more.
-    pub(super) fn follow_completeness(&mut self) {
+    pub(in crate::runtime) fn follow_completeness(&mut self) {
         if self.catalog.complete != self.lists_all() {
             self.publish_catalog();
         }
@@ -181,7 +181,7 @@ impl Runtime {
     }
 
     /// Puts the list together as the apps get it.
-    pub(super) fn listing(&self, mut sessions: Vec<SessionEntry>) -> Listing {
+    pub(in crate::runtime) fn listing(&self, mut sessions: Vec<SessionEntry>) -> Listing {
         let user = self.scope.user.as_deref();
         for entry in &mut sessions {
             entry.attention = self.attention.signed(&entry.id);

@@ -8,22 +8,30 @@ use tokio::time::Instant;
 const ASK_AGAIN: Duration = Duration::from_secs(10);
 
 #[derive(Default)]
-pub(super) struct UnreadMarks {
+pub(in crate::runtime) struct UnreadMarks {
     marked: BTreeSet<String>,
     held: BTreeSet<String>,
     asked: HashMap<String, Instant>,
 }
 
 impl UnreadMarks {
-    pub(super) fn contains(&self, id: &str) -> bool {
+    pub(in crate::runtime) fn contains(&self, id: &str) -> bool {
         self.marked.contains(id)
     }
 
-    pub(super) fn keep_unlisted(&self, present: &BTreeSet<String>, marked: &mut BTreeSet<String>) {
+    pub(in crate::runtime) fn keep_unlisted(
+        &self,
+        present: &BTreeSet<String>,
+        marked: &mut BTreeSet<String>,
+    ) {
         marked.extend(self.marked.difference(present).cloned());
     }
 
-    pub(super) fn listed(&mut self, marked: BTreeSet<String>, looked: &BTreeSet<String>) {
+    pub(in crate::runtime) fn listed(
+        &mut self,
+        marked: BTreeSet<String>,
+        looked: &BTreeSet<String>,
+    ) {
         self.held.extend(
             marked
                 .difference(&self.marked)
@@ -35,20 +43,24 @@ impl UnreadMarks {
         self.asked.retain(|id, _| self.marked.contains(id));
     }
 
-    pub(super) fn marking(&mut self, id: &str, looked: bool) {
+    pub(in crate::runtime) fn marking(&mut self, id: &str, looked: bool) {
         self.asked.remove(id);
         if looked {
             self.held.insert(id.to_owned());
         }
     }
 
-    pub(super) fn taken_back(&mut self, id: &str) -> bool {
+    pub(in crate::runtime) fn taken_back(&mut self, id: &str) -> bool {
         self.asked.remove(id);
         self.held.remove(id);
         self.marked.remove(id)
     }
 
-    pub(super) fn look(&mut self, looked: &BTreeSet<String>, now: Instant) -> Vec<String> {
+    pub(in crate::runtime) fn look(
+        &mut self,
+        looked: &BTreeSet<String>,
+        now: Instant,
+    ) -> Vec<String> {
         self.held.retain(|id| looked.contains(id));
         let due = self
             .marked
@@ -67,7 +79,7 @@ impl UnreadMarks {
         due
     }
 
-    pub(super) fn due(&self, looked: &BTreeSet<String>) -> Option<Instant> {
+    pub(in crate::runtime) fn due(&self, looked: &BTreeSet<String>) -> Option<Instant> {
         self.asked
             .iter()
             .filter(|(id, _)| looked.contains(*id) && !self.held.contains(*id))

@@ -9,7 +9,7 @@ use crate::{
     agents::AgentChoiceChange,
     dosi, network,
     protocol::{Reply, SessionEntry},
-    runtime::dosi::Keep,
+    runtime::person::dosi::Keep,
 };
 
 impl Here {

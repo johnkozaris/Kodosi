@@ -7,7 +7,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::Runtime;
+use crate::runtime::Runtime;
 use crate::{
     EventBody,
     network::{Elsewhere, Marked, TerminalControl, TerminalStatus},
@@ -23,7 +23,7 @@ const QUIET_AFTER_SOUND: Duration = Duration::from_secs(30);
 const SEEN_AGAIN: Duration = Duration::from_secs(10);
 
 #[derive(Default)]
-pub(super) struct Attention {
+pub(in crate::runtime) struct Attention {
     kept: HashMap<String, Kept>,
     reported: HashMap<String, Reported>,
     local: HashSet<String>,
@@ -76,15 +76,15 @@ struct Client {
 }
 
 impl Attention {
-    pub(super) fn marked(&self, id: &str) -> bool {
+    pub(in crate::runtime) fn marked(&self, id: &str) -> bool {
         self.kept.get(id).is_some_and(Kept::marked) || self.reported_marked(id)
     }
 
-    pub(super) fn signed(&self, id: &str) -> bool {
+    pub(in crate::runtime) fn signed(&self, id: &str) -> bool {
         self.marked(id) || self.local.contains(id)
     }
 
-    pub(super) fn observe(
+    pub(in crate::runtime) fn observe(
         &mut self,
         id: &str,
         wait: Option<Waiting>,
@@ -121,7 +121,7 @@ impl Attention {
         }
     }
 
-    pub(super) fn settle(&mut self, now: Instant, watched: &BTreeSet<String>) -> bool {
+    pub(in crate::runtime) fn settle(&mut self, now: Instant, watched: &BTreeSet<String>) -> bool {
         let mut started = false;
         for (id, kept) in &mut self.kept {
             let Some(wait) = kept.wait.filter(|_| kept.look == Look::Settling) else {
@@ -141,7 +141,7 @@ impl Attention {
         started
     }
 
-    pub(super) fn look(&mut self, watched: &BTreeSet<String>) -> bool {
+    pub(in crate::runtime) fn look(&mut self, watched: &BTreeSet<String>) -> bool {
         let mut ended = false;
         for id in watched {
             ended |= self.look_at(id);
@@ -149,22 +149,22 @@ impl Attention {
         ended
     }
 
-    pub(super) fn look_at(&mut self, id: &str) -> bool {
+    pub(in crate::runtime) fn look_at(&mut self, id: &str) -> bool {
         let kept = self.kept.get_mut(id).is_some_and(Kept::end_by_look);
         self.local.remove(id) || kept
     }
 
-    pub(super) fn reported_marked(&self, id: &str) -> bool {
+    pub(in crate::runtime) fn reported_marked(&self, id: &str) -> bool {
         self.reported
             .get(id)
             .is_some_and(|reported| reported.marked)
     }
 
-    pub(super) fn mark_here(&mut self, id: &str) {
+    pub(in crate::runtime) fn mark_here(&mut self, id: &str) {
         self.local.insert(id.to_owned());
     }
 
-    pub(super) fn spinner_stopped(&mut self, id: &str, spinning: Option<bool>) -> bool {
+    pub(in crate::runtime) fn spinner_stopped(&mut self, id: &str, spinning: Option<bool>) -> bool {
         let Some(spinning) = spinning else {
             return false;
         };
@@ -172,7 +172,12 @@ impl Attention {
         before == Some(true) && !spinning
     }
 
-    pub(super) fn report(&mut self, id: &str, status: Option<&TerminalStatus>, live: bool) {
+    pub(in crate::runtime) fn report(
+        &mut self,
+        id: &str,
+        status: Option<&TerminalStatus>,
+        live: bool,
+    ) {
         let wait = status.and_then(TerminalStatus::waiting);
         let marked = wait.is_some() && status.is_some_and(|status| status.attention);
         let before = self
@@ -194,7 +199,11 @@ impl Attention {
         );
     }
 
-    pub(super) fn to_tell(&self, watched: &BTreeSet<String>, now: Instant) -> Vec<String> {
+    pub(in crate::runtime) fn to_tell(
+        &self,
+        watched: &BTreeSet<String>,
+        now: Instant,
+    ) -> Vec<String> {
         watched
             .iter()
             .filter(|id| {
@@ -209,13 +218,13 @@ impl Attention {
             .collect()
     }
 
-    pub(super) fn told(&mut self, id: &str, now: Instant) {
+    pub(in crate::runtime) fn told(&mut self, id: &str, now: Instant) {
         if let Some(reported) = self.reported.get_mut(id) {
             reported.told = Some(now);
         }
     }
 
-    pub(super) fn due(
+    pub(in crate::runtime) fn due(
         &self,
         watched: &BTreeSet<String>,
         can_tell: impl Fn(&str) -> bool,
@@ -235,18 +244,18 @@ impl Attention {
         settles.chain(told_again).min()
     }
 
-    pub(super) fn retain(&mut self, ids: &HashSet<&str>) {
+    pub(in crate::runtime) fn retain(&mut self, ids: &HashSet<&str>) {
         self.kept.retain(|id, _| ids.contains(id.as_str()));
         self.reported.retain(|id, _| ids.contains(id.as_str()));
         self.local.retain(|id| ids.contains(id.as_str()));
         self.spinning.retain(|id, _| ids.contains(id.as_str()));
     }
 
-    pub(super) fn take_started(&mut self) -> Vec<(String, Waiting)> {
+    pub(in crate::runtime) fn take_started(&mut self) -> Vec<(String, Waiting)> {
         std::mem::take(&mut self.started)
     }
 
-    pub(super) fn present(
+    pub(in crate::runtime) fn present(
         &mut self,
         client: Uuid,
         presence: Presence,
@@ -255,7 +264,7 @@ impl Attention {
         self.clients.insert(client, Client { presence, lifetime });
     }
 
-    pub(super) fn looks(&self, client: &Uuid) -> bool {
+    pub(in crate::runtime) fn looks(&self, client: &Uuid) -> bool {
         self.clients
             .get(client)
             .is_none_or(|client| client.presence == Presence::Kodosi)
@@ -270,7 +279,7 @@ impl Attention {
             .unwrap_or_default()
     }
 
-    pub(super) fn changed_presence(&mut self) -> Option<Presence> {
+    pub(in crate::runtime) fn changed_presence(&mut self) -> Option<Presence> {
         self.clients
             .retain(|_, client| !client.lifetime.is_cancelled());
         let presence = self.device();
@@ -283,25 +292,25 @@ impl Attention {
             || self.elsewhere.here
     }
 
-    pub(super) fn person_changed(&mut self) -> Option<bool> {
+    pub(in crate::runtime) fn person_changed(&mut self) -> Option<bool> {
         let present = self.person_present();
         (std::mem::replace(&mut self.present, present) != present).then_some(present)
     }
 
-    pub(super) fn hear_elsewhere(&mut self, elsewhere: Elsewhere) {
+    pub(in crate::runtime) fn hear_elsewhere(&mut self, elsewhere: Elsewhere) {
         self.elsewhere = elsewhere;
     }
 
-    pub(super) fn lose_elsewhere(&mut self) {
+    pub(in crate::runtime) fn lose_elsewhere(&mut self) {
         self.elsewhere = Elsewhere::default();
         self.present = self.person_present();
     }
 
-    pub(super) fn forget_account(&mut self) {
+    pub(in crate::runtime) fn forget_account(&mut self) {
         self.lose_elsewhere();
     }
 
-    pub(super) fn call_waits(&mut self, now: Instant) -> Vec<(String, Cue)> {
+    pub(in crate::runtime) fn call_waits(&mut self, now: Instant) -> Vec<(String, Cue)> {
         let Some(can_be_here) = self.shows() else {
             return Vec::new();
         };
@@ -335,7 +344,12 @@ impl Attention {
         }
     }
 
-    pub(super) fn call(&mut self, id: &str, wait: Waiting, now: Instant) -> Option<Cue> {
+    pub(in crate::runtime) fn call(
+        &mut self,
+        id: &str,
+        wait: Waiting,
+        now: Instant,
+    ) -> Option<Cue> {
         if !self.marked(id) {
             return None;
         }
@@ -364,17 +378,17 @@ impl Attention {
     }
 }
 
-pub(super) struct Shown {
-    pub(super) lifetime: CancellationToken,
-    pub(super) ids: BTreeSet<String>,
-    pub(super) dosi: bool,
-    pub(super) project: Option<String>,
-    pub(super) watching: bool,
-    pub(super) on_screen: bool,
+pub(in crate::runtime) struct Shown {
+    pub(in crate::runtime) lifetime: CancellationToken,
+    pub(in crate::runtime) ids: BTreeSet<String>,
+    pub(in crate::runtime) dosi: bool,
+    pub(in crate::runtime) project: Option<String>,
+    pub(in crate::runtime) watching: bool,
+    pub(in crate::runtime) on_screen: bool,
 }
 
 impl Runtime {
-    pub(super) fn call_started(&mut self) {
+    pub(in crate::runtime) fn call_started(&mut self) {
         let now = tokio::time::Instant::now();
         for (id, wait) in self.attention.take_started() {
             self.waits_here(&id, wait);
@@ -387,7 +401,7 @@ impl Runtime {
         }
     }
 
-    pub(super) fn person_changed(&mut self) {
+    pub(in crate::runtime) fn person_changed(&mut self) {
         let Some(present) = self.attention.person_changed() else {
             return;
         };
@@ -412,23 +426,23 @@ impl Runtime {
             .map(|(_, shown)| shown)
     }
 
-    pub(super) fn watched(&self) -> BTreeSet<String> {
+    pub(in crate::runtime) fn watched(&self) -> BTreeSet<String> {
         self.looked_at()
             .flat_map(|shown| shown.ids.iter().cloned())
             .collect()
     }
 
-    pub(super) fn looked_projects(&self) -> BTreeSet<String> {
+    pub(in crate::runtime) fn looked_projects(&self) -> BTreeSet<String> {
         self.looked_at()
             .filter_map(|shown| shown.project.clone())
             .collect()
     }
 
-    pub(super) fn looks_at_dosi(&self) -> bool {
+    pub(in crate::runtime) fn looks_at_dosi(&self) -> bool {
         self.looked_at().any(|shown| shown.dosi)
     }
 
-    pub(super) fn attend(&mut self) {
+    pub(in crate::runtime) fn attend(&mut self) {
         if let Some(presence) = self.attention.changed_presence() {
             self.network.link().present(presence);
         }
@@ -448,7 +462,7 @@ impl Runtime {
         self.see_projects(now);
     }
 
-    pub(super) fn take_back_mark(&mut self, marked: crate::network::Marked) {
+    pub(in crate::runtime) fn take_back_mark(&mut self, marked: crate::network::Marked) {
         let network = self.network.clone();
         self.spawn_for_person(
             async move { network.mark(marked, false).await },
@@ -485,7 +499,7 @@ impl Runtime {
         }
     }
 
-    pub(super) fn streaming(&self, id: &str) -> Option<&RemoteTerminal> {
+    pub(in crate::runtime) fn streaming(&self, id: &str) -> Option<&RemoteTerminal> {
         self.views.get(Uuid::parse_str(id).ok()?)?.streaming()
     }
 }

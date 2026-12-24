@@ -3,7 +3,7 @@
 use crate::{
     EventBody,
     protocol::{Away, ComputerPower, ComputerSystem, DeviceEntry, PowerBusy, WakeProof},
-    runtime::{Runtime, wake::Known},
+    runtime::{Runtime, person::wake::Known},
     text::Text,
     wake::{self, WakeAbility},
 };

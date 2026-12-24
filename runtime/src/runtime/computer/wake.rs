@@ -5,11 +5,11 @@ use crate::{
     Command, Error, Result,
     protocol::{ComputerPower, ComputerSystem, KeepAwake, Reply, WakeDetails, WakeTest},
     runtime::{
-        entry::this_computer,
-        wake::{
+        person::wake::{
             attempt::did_not_stay_asleep,
             list::{expectation, sign},
         },
+        sessions::entry::this_computer,
     },
     text::Text,
     wake::{self, OwnNetwork},

@@ -2,8 +2,8 @@
 //! device has read of its own network. `list` makes the list that the apps draw, `attempt` wakes a computer or
 //! tests it.
 
-pub(super) mod attempt;
-pub(super) mod list;
+pub(in crate::runtime) mod attempt;
+pub(in crate::runtime) mod list;
 
 use std::{
     collections::{BTreeMap, HashMap},
@@ -15,8 +15,8 @@ use serde::{Deserialize, Serialize};
 use tokio::{sync::watch, time::Instant};
 use uuid::Uuid;
 
-use self::attempt::{Attempt, FailedWake};
-use super::{MAX_JOBS, Runtime, asking::Question, saver::Saver};
+use super::wake::attempt::{Attempt, FailedWake};
+use crate::runtime::{MAX_JOBS, Runtime, asking::Question, saver::Saver};
 use crate::{
     Command, Error, Result,
     protocol::{ComputerPower, KeepAwake, Reply, WakeDetails, WakeTest, check::Checked as _},
@@ -40,7 +40,7 @@ impl Known {
     }
 }
 
-pub(super) struct Wakes {
+pub(in crate::runtime) struct Wakes {
     accounts: BTreeMap<String, BTreeMap<String, Known>>,
     saver: Saver,
     asks: HashMap<String, Question>,
@@ -55,7 +55,7 @@ pub(super) struct Wakes {
 }
 
 impl Wakes {
-    pub(super) fn load(data_root: &Path) -> Self {
+    pub(in crate::runtime) fn load(data_root: &Path) -> Self {
         let (accounts, saver) = Saver::load(
             data_root.join("network").join("wake.json"),
             "how the computers wake",
@@ -79,17 +79,17 @@ impl Wakes {
         self.saver.save_json(&self.accounts);
     }
 
-    pub(super) async fn saved(&self) {
+    pub(in crate::runtime) async fn saved(&self) {
         self.saver.saved().await;
     }
 
-    pub(super) fn network_changed(&mut self) {
+    pub(in crate::runtime) fn network_changed(&mut self) {
         self.own_read = None;
         self.reading_own = None;
         self.refresh_own = None;
     }
 
-    pub(super) fn forget_account(&mut self) {
+    pub(in crate::runtime) fn forget_account(&mut self) {
         self.asks.clear();
         self.network_changed();
         self.hosts.send_replace(Hosts::default());
@@ -103,13 +103,13 @@ impl Wakes {
     }
 
     /// The computers of this account that are online, as the server said last.
-    pub(super) fn hosts(&self) -> watch::Ref<'_, Hosts> {
+    pub(in crate::runtime) fn hosts(&self) -> watch::Ref<'_, Hosts> {
         self.hosts.borrow()
     }
 
     /// How this computer wakes, once it has read its own network.
     #[cfg(feature = "host")]
-    pub(super) fn own_details(
+    pub(in crate::runtime) fn own_details(
         &self,
         keep_awake: KeepAwake,
         tested: Option<WakeTest>,
@@ -128,7 +128,7 @@ fn details_of(reply: Option<Reply>) -> Result<WakeDetails> {
 }
 
 impl Runtime {
-    pub(super) fn hosts_heard(&mut self, online: Option<Vec<String>>) {
+    pub(in crate::runtime) fn hosts_heard(&mut self, online: Option<Vec<String>>) {
         let hosts = Hosts {
             heard: online.is_some(),
             online: online.unwrap_or_default().into_iter().collect(),
@@ -146,7 +146,7 @@ impl Runtime {
         self.publish_power();
     }
 
-    pub(super) fn devices_listed(&mut self) {
+    pub(in crate::runtime) fn devices_listed(&mut self) {
         self.desktop_computers();
         let labels = self.lists.device_names();
         let trusted = self.network.identity().is_some_and(|own| own.enrolled);
@@ -168,7 +168,7 @@ impl Runtime {
         self.publish_power();
     }
 
-    pub(super) fn ask_wakes(&mut self) {
+    pub(in crate::runtime) fn ask_wakes(&mut self) {
         let Some(identity) = self.network.identity().filter(|identity| identity.enrolled) else {
             return;
         };
@@ -259,7 +259,7 @@ impl Runtime {
         }
     }
 
-    pub(super) fn kept_awake(&mut self, device: &str, keep_awake: KeepAwake) {
+    pub(in crate::runtime) fn kept_awake(&mut self, device: &str, keep_awake: KeepAwake) {
         let Some(known) = self.known_mut(device) else {
             return;
         };

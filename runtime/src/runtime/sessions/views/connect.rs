@@ -6,11 +6,12 @@ use tokio::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{super::Runtime, Link, Opening, Phase, View};
+use super::{Link, Opening, Phase, View};
+use crate::runtime::Runtime;
 use crate::{
     Command, Error, Result,
     network::{RemoteConnection, STABLE_CONNECTION},
-    runtime::{Client, attention::Shown},
+    runtime::{Client, sessions::attention::Shown},
     terminal::RemoteTerminal,
     text::Text,
 };

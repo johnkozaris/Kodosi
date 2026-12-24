@@ -2,7 +2,7 @@
 
 use uuid::Uuid;
 
-use super::{Runtime, catalog};
+use super::{Runtime, sessions::catalog};
 use crate::{
     Command, Error, Event, EventBody,
     canvas::CanvasAnswer,

@@ -7,14 +7,14 @@ use tokio::sync::mpsc;
 use tokio_util::sync::{CancellationToken, DropGuard};
 use uuid::Uuid;
 
-use super::{Client, Runtime};
+use crate::runtime::{Client, Runtime};
 use crate::{
     Command, Error, EventBody, Result,
     protocol::ListenSide,
     speech::{self, Feed, Frame, Input, Recognition, Settings, Source},
 };
 
-pub(super) struct Stream {
+pub(in crate::runtime) struct Stream {
     client: Uuid,
     input: mpsc::Sender<Input>,
     frames: mpsc::Receiver<Frame>,
@@ -23,7 +23,7 @@ pub(super) struct Stream {
 }
 
 #[derive(Default)]
-pub(super) struct Speech {
+pub(in crate::runtime) struct Speech {
     revision: u64,
     settings: Settings,
     reading: bool,
@@ -35,12 +35,12 @@ pub(super) struct Speech {
 impl Speech {
     /// Takes the streams that hear this meeting out, to close them.
     #[cfg(feature = "host")]
-    pub(super) fn take_meeting(&mut self, call: &str) -> Vec<(String, Stream)> {
+    pub(in crate::runtime) fn take_meeting(&mut self, call: &str) -> Vec<(String, Stream)> {
         let hears = |stream: &Stream| stream.meeting.as_ref().is_some_and(|(id, _)| id == call);
         self.streams.extract_if(|_, stream| hears(stream)).collect()
     }
 
-    pub(super) fn state(&self) -> EventBody {
+    pub(in crate::runtime) fn state(&self) -> EventBody {
         let settings = &self.settings;
         EventBody::SpeechState {
             revision: self.revision,
@@ -52,7 +52,7 @@ impl Speech {
     }
 
     /// What a stream says next, with its name.
-    pub(super) async fn next(&mut self) -> (String, Frame) {
+    pub(in crate::runtime) async fn next(&mut self) -> (String, Frame) {
         let lost = || Frame::Closed {
             problem: Some(speech::unavailable().text()),
         };
@@ -69,7 +69,7 @@ impl Speech {
 }
 
 impl Runtime {
-    pub(super) fn speech_client(&self, revision: u64) -> Result<speech::Client> {
+    pub(in crate::runtime) fn speech_client(&self, revision: u64) -> Result<speech::Client> {
         if self.speech.revision != revision || self.approved_account().is_none() {
             return Err(Error::Stale);
         }
@@ -78,7 +78,7 @@ impl Runtime {
             .client(Arc::clone(self.network.websocket_tls()))
     }
 
-    pub(super) fn speech_refresh(&mut self) {
+    pub(in crate::runtime) fn speech_refresh(&mut self) {
         let Some((account, _)) = self.approved_account() else {
             return;
         };
@@ -142,7 +142,7 @@ impl Runtime {
         self.emit(self.speech.state());
     }
 
-    pub(super) fn speech_unapproved(&mut self) {
+    pub(in crate::runtime) fn speech_unapproved(&mut self) {
         if self.speech.revision != 0 {
             self.speech_cancel_all();
             self.speech.settings = Settings::default();
@@ -158,7 +158,11 @@ impl Runtime {
         }
     }
 
-    pub(super) fn speech_command(&mut self, command: &Command, asker: &Client) -> Result<()> {
+    pub(in crate::runtime) fn speech_command(
+        &mut self,
+        command: &Command,
+        asker: &Client,
+    ) -> Result<()> {
         match command {
             Command::SpeechSave {
                 revision,
@@ -291,7 +295,12 @@ impl Runtime {
         Ok(())
     }
 
-    pub(super) fn speech_closed(&mut self, owner: &Stream, stream: String, error: Option<Error>) {
+    pub(in crate::runtime) fn speech_closed(
+        &mut self,
+        owner: &Stream,
+        stream: String,
+        error: Option<Error>,
+    ) {
         if error.is_some()
             && let Some((call, _)) = &owner.meeting
         {
@@ -309,7 +318,7 @@ impl Runtime {
         }
     }
 
-    pub(super) fn speech_frame(&mut self, stream: String, frame: Frame) {
+    pub(in crate::runtime) fn speech_frame(&mut self, stream: String, frame: Frame) {
         let Some(owner) = self.speech.streams.get(&stream) else {
             return;
         };

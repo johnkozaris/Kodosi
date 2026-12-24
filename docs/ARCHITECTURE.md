@@ -75,7 +75,11 @@ The runtime is made of parts ([runtime.rs](../runtime/src/runtime.rs) names them
 in a file of its own, with private data and the rules about it: who uses the runtime, what they have open,
 the views of sessions elsewhere, the requests that change access. It never calls the runtime. It answers
 with what follows, and the runtime does that: it takes what comes in, lets the parts change, and tells who
-has to know.
+has to know. The parts stand by subject: the [sessions](../runtime/src/runtime/sessions), the
+[person](../runtime/src/runtime/person) who is signed in and what is theirs, who may do what
+([sharing](../runtime/src/runtime/sharing)), and the documents, chats and videos that an app has open
+([pipes](../runtime/src/runtime/pipes)). [commands.rs](../runtime/src/runtime/commands.rs) is the one table of
+what each command does.
 
 There are two builds. `host` is a computer: it runs sessions, agents and the canvas, and serves the
 apps and commands on it. `phone` only views other computers, and talks with Dosi. What only one of
@@ -88,7 +92,7 @@ session has one interface
 session on another computer comes from three sources: the server's list, what the session said last,
 and the view that follows it. For a session here there are two: what it said last, and what this computer
 decided about it, such as its name and who else has it. Its entry in the list is stored nowhere. It is put
-together from them each time, in one way for both ([entry.rs](../runtime/src/runtime/entry.rs)).
+together from them each time, in one way for both ([entry.rs](../runtime/src/runtime/sessions/entry.rs)).
 
 Clients send commands and hear events. Both are typed in the runtime
 ([protocol](../runtime/src/protocol)), and their contract file is written from these types. A command
@@ -111,7 +115,7 @@ ends it. After a sign-in that ended by itself, the same person finds the session
 a sign-out they are shared with nobody.
 
 Where a sign-in is, step by step, is one value that the runtime works out and tells whole
-([sign_in.rs](../runtime/src/runtime/sign_in.rs)): the page to open, the code to show, what this device
+([sign_in.rs](../runtime/src/runtime/person/sign_in.rs)): the page to open, the code to show, what this device
 waits for, or why it did not work, in words for the person. An app shows it and keeps none of it. It asks
 for the next step with a command and does not look at how that ends, because the state says so. A page where
 a code is typed belongs to the `kodosi` command that started the sign-in: it stands in a place of its own, no
@@ -143,9 +147,9 @@ of the view that a person used last, a person's typing takes priority over the `
 traffic goes ahead of canvas traffic.
 
 The runtime puts the list of sessions together
-([catalog.rs](../runtime/src/runtime/catalog.rs)), and the apps draw it as it comes: the computers and
-their folders ([groups.rs](../runtime/src/runtime/groups.rs)), the order that the person gave them
-([order.rs](../runtime/src/runtime/order.rs)), a name for each computer that no other one of the same
+([catalog.rs](../runtime/src/runtime/sessions/catalog.rs)), and the apps draw it as it comes: the computers and
+their folders ([groups.rs](../runtime/src/runtime/sessions/groups.rs)), the order that the person gave them
+([order.rs](../runtime/src/runtime/sessions/order.rs)), a name for each computer that no other one of the same
 person has, and the sign that each session carries. The list also says whether a session is missing. It
 is complete once the server named all sessions on the connection that this device has now. No app asks
 for a list by itself: with each new connection the runtime reads the sessions, friends, devices and

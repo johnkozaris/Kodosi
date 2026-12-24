@@ -2,7 +2,7 @@ use futures_util::future::BoxFuture;
 use tokio::time::{Duration, Instant};
 use uuid::Uuid;
 
-use super::{MAX_JOBS, Runtime, asking::Question};
+use crate::runtime::{MAX_JOBS, Runtime, asking::Question};
 use crate::{
     Command, Error, EventBody, Result,
     dosi::{DosiComputer, DosiContext, DosiLive, DosiStatus},
@@ -15,7 +15,7 @@ const LAST_RETRY: Duration = Duration::from_secs(30);
 static SENDING_FILES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
 
 /// Brings a file to the computer where Dosi runs.
-pub(super) type Keep = Box<
+pub(in crate::runtime) type Keep = Box<
     dyn Fn(crate::terminal::SentFile) -> BoxFuture<'static, Result<crate::dosi::DosiAttachment>>
         + Send
         + Sync,
@@ -37,7 +37,7 @@ fn keep_there(remote: crate::terminal::RemoteTerminal) -> Keep {
 }
 
 #[derive(Default)]
-pub(super) struct Watch {
+pub(in crate::runtime) struct Watch {
     turn: Option<String>,
     version: Option<u64>,
     question: Question,
@@ -45,19 +45,19 @@ pub(super) struct Watch {
 
 /// What the apps last heard of Dosi.
 #[derive(Default)]
-pub(super) struct Told {
+pub(in crate::runtime) struct Told {
     status: Option<DosiStatus>,
     canvases: Option<Vec<SessionEntry>>,
 }
 
 impl Runtime {
-    pub(super) fn dosi_canvases(&self) -> Vec<SessionEntry> {
+    pub(in crate::runtime) fn dosi_canvases(&self) -> Vec<SessionEntry> {
         let there = self.remotes.all().filter(|remote| remote.listed.dosi);
         let mut canvases = there
             .map(|remote| self.remote_entry(remote))
             .chain(self.own_dosi_canvas())
             .map(|mut entry| {
-                entry.shown = super::entry::shown(&entry, self.online);
+                entry.shown = crate::runtime::sessions::entry::shown(&entry, self.online);
                 entry
             })
             .collect::<Vec<_>>();
@@ -71,7 +71,7 @@ impl Runtime {
         canvases
     }
 
-    pub(super) fn tell_dosi_canvases(&mut self) {
+    pub(in crate::runtime) fn tell_dosi_canvases(&mut self) {
         let canvases = self.dosi_canvases();
         if self.dosi_told.canvases.as_ref() != Some(&canvases) {
             self.dosi_told.canvases = Some(canvases.clone());
@@ -192,7 +192,7 @@ impl Runtime {
         Ok(())
     }
 
-    pub(super) fn dosi_command(&mut self, command: &Command) -> Result<()> {
+    pub(in crate::runtime) fn dosi_command(&mut self, command: &Command) -> Result<()> {
         let mut reply = None;
         match command {
             Command::DosiSend {
@@ -223,7 +223,7 @@ impl Runtime {
         Ok(())
     }
 
-    pub(super) fn dosi_account(&mut self, new_scope: bool) {
+    pub(in crate::runtime) fn dosi_account(&mut self, new_scope: bool) {
         let account = self.approved_account();
         self.share_dosi(account, new_scope);
         if new_scope {
@@ -231,7 +231,7 @@ impl Runtime {
         }
     }
 
-    pub(super) fn dosi_computer(&self, device: &str) -> DosiComputer {
+    pub(in crate::runtime) fn dosi_computer(&self, device: &str) -> DosiComputer {
         let known = self
             .lists
             .devices()
@@ -243,7 +243,7 @@ impl Runtime {
         }
     }
 
-    pub(super) fn dosi_snapshot(&self) -> EventBody {
+    pub(in crate::runtime) fn dosi_snapshot(&self) -> EventBody {
         let dosi = self.dosi.snapshot();
         EventBody::DosiSnapshot { dosi }
     }
@@ -267,7 +267,7 @@ impl Runtime {
     }
 
     /// Lets Dosi go on, and does what follows from it: tells the apps, writes to the log, reads it.
-    pub(super) fn tend_dosi(&mut self) {
+    pub(in crate::runtime) fn tend_dosi(&mut self) {
         self.dosi_goes_on();
         let out = self.dosi_chat_mut().take();
         self.tell_dosi_status(out.snapshot || !out.items.is_empty());
@@ -300,7 +300,7 @@ impl Runtime {
         self.save_dosi_files(user, generation);
     }
 
-    pub(super) fn watch_dosi(&mut self) {
+    pub(in crate::runtime) fn watch_dosi(&mut self) {
         let Some((device, turn)) = self.dosi_chat().watched().filter(|_| self.shows_dosi()) else {
             return;
         };
@@ -344,7 +344,7 @@ impl Runtime {
         self.here.talks() || self.on_screen()
     }
 
-    pub(super) fn dosi_due(&self) -> Option<Instant> {
+    pub(in crate::runtime) fn dosi_due(&self) -> Option<Instant> {
         self.dosi_watch.question.due().filter(|_| {
             self.jobs.len() < MAX_JOBS && self.shows_dosi() && self.dosi_chat().watched().is_some()
         })

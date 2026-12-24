@@ -8,10 +8,10 @@ use std::{
 use uuid::Uuid;
 
 use super::{
-    Runtime,
     entry::describe,
     views::{Loss, View},
 };
+use crate::runtime::Runtime;
 use crate::{
     Command, Error, EventBody, Result, names,
     network::{RemoteSession, TerminalNotice, TerminalStatus},
@@ -23,16 +23,16 @@ use crate::{
 const STARTING: Duration = Duration::from_secs(20);
 
 /// What this device knows of a session on another computer. Its entry is put together from this.
-pub(super) struct Remote {
+pub(in crate::runtime) struct Remote {
     /// What the server says about it.
-    pub(super) listed: RemoteSession,
+    pub(in crate::runtime) listed: RemoteSession,
     /// What it last said itself, or what its computer told about it.
-    pub(super) record: TerminalMetadata,
-    pub(super) joined: Option<Joined>,
+    pub(in crate::runtime) record: TerminalMetadata,
+    pub(in crate::runtime) joined: Option<Joined>,
 }
 
 impl Remote {
-    pub(super) fn new(listed: RemoteSession, before: Option<Self>) -> Self {
+    pub(in crate::runtime) fn new(listed: RemoteSession, before: Option<Self>) -> Self {
         let run = listed.incarnation_id;
         let Some(before) = before.filter(|before| before.listed.incarnation_id == run) else {
             return Self {
@@ -51,7 +51,7 @@ impl Remote {
 
 /// The sessions of other computers.
 #[derive(Default)]
-pub(super) struct Remotes {
+pub(in crate::runtime) struct Remotes {
     known: HashMap<Uuid, Remote>,
     /// The ones that start there for somebody here, until the server lists them.
     starting: HashMap<Uuid, Starting>,
@@ -61,52 +61,52 @@ pub(super) struct Remotes {
 
 impl Remotes {
     /// Whether the server listed them on this connection. Without a connection it did not.
-    pub(super) fn is_listed_on(&self, connection: Option<u64>) -> bool {
+    pub(in crate::runtime) fn is_listed_on(&self, connection: Option<u64>) -> bool {
         connection.is_some() && self.listed_on == connection
     }
 
-    pub(super) fn get(&self, id: Uuid) -> Option<&Remote> {
+    pub(in crate::runtime) fn get(&self, id: Uuid) -> Option<&Remote> {
         self.known.get(&id)
     }
 
-    pub(super) fn get_mut(&mut self, id: Uuid) -> Option<&mut Remote> {
+    pub(in crate::runtime) fn get_mut(&mut self, id: Uuid) -> Option<&mut Remote> {
         self.known.get_mut(&id)
     }
 
-    pub(super) fn all(&self) -> impl Iterator<Item = &Remote> {
+    pub(in crate::runtime) fn all(&self) -> impl Iterator<Item = &Remote> {
         self.known.values()
     }
 
-    pub(super) fn has(&self, id: Uuid) -> bool {
+    pub(in crate::runtime) fn has(&self, id: Uuid) -> bool {
         self.known.contains_key(&id)
     }
 
     /// Keeps a session that a link opened before the server listed it.
-    pub(super) fn meet(&mut self, session: &RemoteSession) {
+    pub(in crate::runtime) fn meet(&mut self, session: &RemoteSession) {
         if !self.has(session.id) {
             self.know(Remote::new(session.clone(), None));
         }
     }
 
-    pub(super) fn know(&mut self, remote: Remote) {
+    pub(in crate::runtime) fn know(&mut self, remote: Remote) {
         self.known.insert(remote.listed.id, remote);
     }
 
-    pub(super) fn forget(&mut self, id: Uuid) {
+    pub(in crate::runtime) fn forget(&mut self, id: Uuid) {
         self.known.remove(&id);
     }
 
     /// The run of a session, as the server lists it.
-    pub(super) fn run(&self, id: Uuid) -> Option<Uuid> {
+    pub(in crate::runtime) fn run(&self, id: Uuid) -> Option<Uuid> {
         Some(self.get(id)?.listed.incarnation_id)
     }
 
-    pub(super) fn is_online(&self, id: Uuid) -> bool {
+    pub(in crate::runtime) fn is_online(&self, id: Uuid) -> bool {
         self.get(id).is_none_or(|remote| remote.listed.online)
     }
 
     /// Calls the person's other computers what their devices are called.
-    pub(super) fn name_own_computers(&mut self, devices: &BTreeMap<String, String>) {
+    pub(in crate::runtime) fn name_own_computers(&mut self, devices: &BTreeMap<String, String>) {
         for remote in self.known.values_mut() {
             if let Some(name) = devices.get(&remote.listed.host_device_id) {
                 remote.listed.host_name.clone_from(name);
@@ -114,11 +114,11 @@ impl Remotes {
         }
     }
 
-    pub(super) fn offline(&self, id: Uuid) -> Error {
+    pub(in crate::runtime) fn offline(&self, id: Uuid) -> Error {
         Error::Text(self.computer_is(id, false))
     }
 
-    pub(super) fn computer_is(&self, id: Uuid, online: bool) -> Text {
+    pub(in crate::runtime) fn computer_is(&self, id: Uuid, online: bool) -> Text {
         let host = self.get(id).map(|remote| remote.listed.host_name.as_str());
         match (host, online) {
             (Some(host), true) => text!("{computer} is online.", computer = host),
@@ -152,7 +152,7 @@ struct Starting {
 }
 
 impl Runtime {
-    pub(super) fn replace_remotes(&mut self, remotes: Vec<RemoteSession>) {
+    pub(in crate::runtime) fn replace_remotes(&mut self, remotes: Vec<RemoteSession>) {
         let mut remotes = self.end_orphaned_publications(remotes);
         tell_computers_apart(&mut remotes);
         self.server_listed(&remotes);
@@ -212,7 +212,7 @@ impl Runtime {
         self.started_remotes();
     }
 
-    pub(super) fn started_remotes(&mut self) {
+    pub(in crate::runtime) fn started_remotes(&mut self) {
         let now = tokio::time::Instant::now();
         let shown = self
             .remotes
@@ -238,7 +238,7 @@ impl Runtime {
         }
     }
 
-    pub(super) fn terminal_changed(&mut self, notice: TerminalNotice) {
+    pub(in crate::runtime) fn terminal_changed(&mut self, notice: TerminalNotice) {
         let id = notice.session;
         let live = self.remotes.listed_on == Some(self.network.link().connects());
         let Some(listed) = self
@@ -266,7 +266,7 @@ impl Runtime {
         self.publish_catalog();
     }
 
-    pub(super) fn owns(&self, listed: &RemoteSession) -> bool {
+    pub(in crate::runtime) fn owns(&self, listed: &RemoteSession) -> bool {
         self.scope.user.as_ref() == Some(&listed.owner_user_id)
     }
 
@@ -311,14 +311,14 @@ impl Runtime {
         remotes
     }
 
-    pub(super) fn unpublished(&mut self, id: Uuid, result: Result<()>) {
+    pub(in crate::runtime) fn unpublished(&mut self, id: Uuid, result: Result<()>) {
         if let Err(error) = &result {
             tracing::debug!(%id, %error, "session retirement deferred");
         }
         self.publications.unpublished(id, result.is_ok());
     }
 
-    pub(super) fn remote_entry(&self, remote: &Remote) -> SessionEntry {
+    pub(in crate::runtime) fn remote_entry(&self, remote: &Remote) -> SessionEntry {
         let listed = &remote.listed;
         let view = self.views.get(listed.id);
         let streaming = view.filter(|view| view.streaming().is_some());
@@ -393,7 +393,11 @@ impl Runtime {
 }
 
 impl Runtime {
-    pub(super) fn ask_computer(&mut self, command: &Command, computer: String) -> Result<()> {
+    pub(in crate::runtime) fn ask_computer(
+        &mut self,
+        command: &Command,
+        computer: String,
+    ) -> Result<()> {
         if !command.runs_on_other_computers() {
             return Err(Error::Refused(text!("Do this on the computer itself.")));
         }

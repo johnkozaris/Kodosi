@@ -15,6 +15,7 @@ mod approvals;
 mod facts;
 mod gates;
 mod lane;
+mod participants;
 
 use approvals::{Approval, others_first};
 pub(super) use facts::Facts;
@@ -23,6 +24,9 @@ pub(super) use facts::read_facts;
 pub(super) use facts::{Friends, Members, Membership, Named, account_of};
 pub(super) use gates::Gate;
 use lane::Lane;
+pub(crate) use participants::sharing_changed;
+#[cfg(feature = "host")]
+pub(crate) use participants::{hosted_elsewhere, shared_with_project};
 
 const MOST_NAME: usize = 64;
 

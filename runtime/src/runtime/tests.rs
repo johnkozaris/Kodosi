@@ -413,7 +413,7 @@ pub(in crate::runtime) fn heard_by(
 pub(in crate::runtime) fn show(runtime: &mut Runtime, client: &Client, ids: &[Uuid]) {
     runtime.see(
         client.id,
-        attention::Shown {
+        sessions::attention::Shown {
             lifetime: client.lifetime.clone(),
             ids: ids.iter().map(ToString::to_string).collect(),
             dosi: false,

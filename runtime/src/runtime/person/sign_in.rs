@@ -3,7 +3,7 @@
 use tokio::time::{Duration, Instant};
 use uuid::Uuid;
 
-use super::Runtime;
+use crate::runtime::Runtime;
 use crate::{
     Command, Error, EventBody, Result,
     network::{AccountNews, Identity, LINK_LIFE, Over, SavedSignIn, Waits},
@@ -14,7 +14,7 @@ use crate::{
 /// What a person does here to sign in and to have this device trusted, and what came of it. Who is
 /// signed in, and what a saved sign-in waits for, the network knows.
 #[derive(Default)]
-pub(super) struct SignIn {
+pub(in crate::runtime) struct SignIn {
     /// A command signs in or out now.
     changing: bool,
     entering: Option<Entering>,
@@ -77,19 +77,19 @@ struct Known {
 }
 
 impl SignIn {
-    pub(super) fn begins_change(&mut self) -> Result<()> {
+    pub(in crate::runtime) fn begins_change(&mut self) -> Result<()> {
         if std::mem::replace(&mut self.changing, true) {
             return Err(Error::Busy);
         }
         Ok(())
     }
 
-    pub(super) const fn change_ended(&mut self) {
+    pub(in crate::runtime) const fn change_ended(&mut self) {
         self.changing = false;
     }
 
     /// Another person is signed in now, or nobody. A sign-in that goes on does not end with that.
-    pub(super) fn account_changed(&mut self) {
+    pub(in crate::runtime) fn account_changed(&mut self) {
         *self = Self {
             changing: self.changing,
             entering: self.entering.take(),
@@ -99,7 +99,7 @@ impl SignIn {
     }
 
     /// The person asks for something that has steps of its own.
-    pub(super) fn asks(&mut self, command: &Command) {
+    pub(in crate::runtime) fn asks(&mut self, command: &Command) {
         self.news = true;
         let request = command.request_id().to_owned();
         match command {
@@ -162,7 +162,7 @@ impl SignIn {
     }
 
     /// What the person asked for is done, or it did not work.
-    pub(super) fn answered(&mut self, request: &str, problem: Option<Text>) {
+    pub(in crate::runtime) fn answered(&mut self, request: &str, problem: Option<Text>) {
         self.news = true;
         let entered = |entering: &mut Entering| entering.request == request;
         let tried = |trusting: &mut Trusting| {
@@ -187,7 +187,7 @@ impl SignIn {
     }
 
     /// `trusted` says whether this device is an approved one of the person now.
-    pub(super) fn hear(&mut self, news: AccountNews, trusted: bool) {
+    pub(in crate::runtime) fn hear(&mut self, news: AccountNews, trusted: bool) {
         self.news = true;
         match news {
             AccountNews::Changed if trusted => {
@@ -228,14 +228,14 @@ impl SignIn {
     }
 
     /// Other devices ask for approval, or none does any more.
-    pub(super) fn hear_requests(&mut self, any: bool) {
+    pub(in crate::runtime) fn hear_requests(&mut self, any: bool) {
         self.requests_due = any.then(|| {
             let due = Instant::now() + LINK_LIFE;
             self.requests_due.unwrap_or(due)
         });
     }
 
-    pub(super) fn due(&self) -> Option<Instant> {
+    pub(in crate::runtime) fn due(&self) -> Option<Instant> {
         self.reset_due.into_iter().chain(self.requests_due).min()
     }
 
@@ -360,7 +360,7 @@ impl Runtime {
             && self.scope.user == self.network.identity().map(|person| person.user_id)
     }
 
-    pub(super) fn account_state(&self) -> AccountState {
+    pub(in crate::runtime) fn account_state(&self) -> AccountState {
         let (store, folder) = self.network.credential_place();
         self.sign_in.state(Known {
             person: self.network.identity(),
@@ -373,7 +373,7 @@ impl Runtime {
     }
 
     /// Tells the apps when it changed.
-    pub(super) fn tell_account(&mut self) {
+    pub(in crate::runtime) fn tell_account(&mut self) {
         self.sign_in.news |= self.sign_in.wait_is_over();
         if !self.sign_in.news || !self.knows_the_account() {
             return;
@@ -386,7 +386,7 @@ impl Runtime {
         }
     }
 
-    pub(super) fn tend_requests(&mut self) {
+    pub(in crate::runtime) fn tend_requests(&mut self) {
         let due = |at: &mut Instant| *at <= Instant::now();
         if self.sign_in.requests_due.take_if(due).is_some() {
             self.refresh(Command::RefreshDevices {
@@ -395,16 +395,16 @@ impl Runtime {
         }
     }
 
-    pub(super) fn is_trusted(&self) -> bool {
+    pub(in crate::runtime) fn is_trusted(&self) -> bool {
         self.network.identity().is_some_and(|own| own.enrolled)
     }
 
     /// The name that others see of the person.
-    pub(super) fn person_name(&self) -> Option<String> {
+    pub(in crate::runtime) fn person_name(&self) -> Option<String> {
         self.network.identity().map(|person| person.display_name)
     }
 
-    pub(super) fn shown_name(&self) -> String {
+    pub(in crate::runtime) fn shown_name(&self) -> String {
         self.person_name().unwrap_or_else(|| "Someone".to_owned())
     }
 }
