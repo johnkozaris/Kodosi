@@ -62,7 +62,6 @@ internal fun FolderChoices(
     var previousChild by remember { mutableStateOf<String?>(null) }
     val work = rememberWork()
     val focus = LocalFocusManager.current
-    val colors = KodosiTheme.colors
     fun navigate(path: String) {
         focus.clearFocus()
         work.start {
@@ -97,16 +96,7 @@ internal fun FolderChoices(
             val results: @Composable () -> Unit = {
                 LazyColumn(Modifier.fillMaxSize(), state = list) {
                     if (matches.isEmpty()) {
-                        item {
-                            Text(
-                                stringResource(
-                                    if (items.isEmpty()) R.string.no_subfolders else R.string.nothing_matches
-                                ),
-                                Modifier.padding(16.dp),
-                                style = KodosiType.footnote,
-                                color = colors.inkMuted
-                            )
-                        }
+                        item { NoFolders(if (items.isEmpty()) R.string.no_subfolders else R.string.nothing_matches) }
                     }
                     items(matches, key = { it }) { item ->
                         ListButton(
@@ -114,17 +104,10 @@ internal fun FolderChoices(
                             enabled = !work.busy,
                             modifier = Modifier.heightIn(min = 48.dp)
                         ) {
-                            ListLine(
-                                if (recent) places.name(item) else item,
-                                subtitle = if (recent) places.shown(item) else null,
-                                monoSubtitle = true,
-                                leading = { AppIcon(AppSymbol.FOLDER, Modifier.size(20.dp)) }
-                            ) {
-                                if (!recent) {
-                                    RowArrow()
-                                } else if (item == selected) {
-                                    AppIcon(AppSymbol.CHECK, tint = colors.accentStrong)
-                                }
+                            if (recent) {
+                                RecentFolder(places, item, chosen = item == selected)
+                            } else {
+                                ListLine(item, leading = { FolderIcon() }) { RowArrow() }
                             }
                         }
                     }
@@ -150,31 +133,59 @@ internal fun FolderChoices(
             }
         }
         if (short) return@Column
-        KodosiButton(
-            onClick = { if (recent) browse() else choose(listing.path) },
-            kind = if (recent) ButtonKind.SECONDARY else ButtonKind.PRIMARY,
-            enabled = !work.busy,
-            size = ButtonSize.LARGE,
-            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)
-        ) {
-            if (!recent) {
+        if (recent) {
+            FolderKey(browse, ButtonKind.SECONDARY, !work.busy, stringResource(R.string.browse_folders))
+        } else {
+            val name = stringResource(R.string.use_folder, listing.name(listing.path))
+            FolderKey({ choose(listing.path) }, ButtonKind.PRIMARY, !work.busy, name) {
                 if (work.busy) {
                     KodosiSpinner(Modifier.padding(end = 7.dp).size(16.dp))
                 } else {
-                    AppIcon(AppSymbol.CHECK, Modifier.padding(end = 7.dp), tint = colors.onAccent)
+                    AppIcon(AppSymbol.CHECK, Modifier.padding(end = 7.dp), tint = KodosiTheme.colors.onAccent)
                 }
             }
-            Text(
-                if (recent) {
-                    stringResource(R.string.browse_folders)
-                } else {
-                    stringResource(R.string.use_folder, listing.name(listing.path))
-                },
-                maxLines = 1,
-                overflow = TextOverflow.MiddleEllipsis
-            )
         }
     }
+}
+
+@Composable
+private fun FolderIcon() = AppIcon(AppSymbol.FOLDER, Modifier.size(20.dp))
+
+@Composable
+private fun NoFolders(words: Int) = Text(
+    stringResource(words),
+    Modifier.padding(16.dp),
+    style = KodosiType.footnote,
+    color = KodosiTheme.colors.inkMuted
+)
+
+@Composable
+private fun RecentFolder(places: FolderList, folder: String, chosen: Boolean) = ListLine(
+    places.name(folder),
+    subtitle = places.shown(folder),
+    monoSubtitle = true,
+    leading = { FolderIcon() }
+) {
+    if (chosen) AppIcon(AppSymbol.CHECK, tint = KodosiTheme.colors.accentStrong)
+}
+
+/** The key under the list, which ends the step or leads to all folders. */
+@Composable
+private fun FolderKey(
+    press: () -> Unit,
+    kind: ButtonKind,
+    enabled: Boolean,
+    words: String,
+    mark: @Composable () -> Unit = {}
+) = KodosiButton(
+    onClick = press,
+    kind = kind,
+    enabled = enabled,
+    size = ButtonSize.LARGE,
+    modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)
+) {
+    mark()
+    Text(words, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
 }
 
 @Composable

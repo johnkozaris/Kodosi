@@ -128,24 +128,7 @@ internal fun ChatWork(items: List<ChatItem>, trail: ChatTrail, findHit: ChatFind
                         hasThoughts = reasoning.isNotEmpty(),
                         steps = trail.steps
                     ) {
-                        if (changedFiles.isNotEmpty()) {
-                            val fileLabel = if (changedFiles.size == 1) {
-                                changedFiles.first().fileName
-                            } else {
-                                pluralStringResource(R.plurals.chat_changed_files, changedFiles.size, changedFiles.size)
-                                    .replaceFirstChar { it.titlecase() }
-                            }
-                            TrailChip(
-                                label = fileLabel,
-                                active = TrailPart.FILES in parts,
-                                extra = {
-                                    LineCounts(
-                                        changedFiles.sumOf { it.added },
-                                        changedFiles.sumOf { it.removed }
-                                    )
-                                }
-                            ) { parts.toggle(TrailPart.FILES) }
-                        }
+                        if (changedFiles.isNotEmpty()) FilesChip(changedFiles, parts)
                         if (trail.helpers > 0) {
                             TrailChip(
                                 pluralStringResource(R.plurals.chat_helpers_count, trail.helpers, trail.helpers)
@@ -168,38 +151,52 @@ internal fun ChatWork(items: List<ChatItem>, trail: ChatTrail, findHit: ChatFind
                     ChangedFilesExplorer(changedFiles, findHit?.filePath, hold)
                 }
 
-                if (showRail && railEntries.isNotEmpty()) {
-                    val shown = remember { railEntries.map { it.key }.toSet() }
-                    val fading = fade<Float>()
-                    val sizing = fade<IntSize>()
-                    TrailRail {
-                        railEntries.forEach { entry ->
-                            key(entry.key) {
-                                AnimatedVisibility(
-                                    remember {
-                                        MutableTransitionState(entry.key in shown).apply { targetState = true }
-                                    },
-                                    enter = fadeIn(fading) + expandVertically(sizing)
-                                ) {
-                                    when (entry) {
-                                        is TrailRailEntry.Item -> ChatStepLine(
-                                            entry.item,
-                                            hold,
-                                            showAttention = entry.item.id == parts.attention,
-                                            selected = entry.item.id == findHit?.targetId
-                                        )
+                if (showRail && railEntries.isNotEmpty()) StepRail(railEntries, parts.attention, findHit, hold)
+            }
+        }
+    }
+}
 
-                                        is TrailRailEntry.FileBatch -> ChatFileBatchLine(
-                                            entry,
-                                            match = findHit?.takeIf { hit ->
-                                                entry.items.any { it.id == hit.targetId }
-                                            },
-                                            hold = hold
-                                        )
-                                    }
-                                }
-                            }
-                        }
+@Composable
+private fun FilesChip(files: List<ChangedFileEntry>, parts: TrailState) {
+    val label = if (files.size == 1) {
+        files.first().fileName
+    } else {
+        pluralStringResource(R.plurals.chat_changed_files, files.size, files.size).replaceFirstChar { it.titlecase() }
+    }
+    TrailChip(
+        label = label,
+        active = TrailPart.FILES in parts,
+        extra = { LineCounts(files.sumOf { it.added }, files.sumOf { it.removed }) }
+    ) { parts.toggle(TrailPart.FILES) }
+}
+
+/** The steps one below the other. A step that comes while a person looks unfolds. */
+@Composable
+private fun StepRail(entries: List<TrailRailEntry>, attention: String?, findHit: ChatFindHit?, hold: () -> Unit) {
+    val shown = remember { entries.map { it.key }.toSet() }
+    val fading = fade<Float>()
+    val sizing = fade<IntSize>()
+    TrailRail {
+        entries.forEach { entry ->
+            key(entry.key) {
+                AnimatedVisibility(
+                    remember { MutableTransitionState(entry.key in shown).apply { targetState = true } },
+                    enter = fadeIn(fading) + expandVertically(sizing)
+                ) {
+                    when (entry) {
+                        is TrailRailEntry.Item -> ChatStepLine(
+                            entry.item,
+                            hold,
+                            showAttention = entry.item.id == attention,
+                            selected = entry.item.id == findHit?.targetId
+                        )
+
+                        is TrailRailEntry.FileBatch -> ChatFileBatchLine(
+                            entry,
+                            match = findHit?.takeIf { hit -> entry.items.any { it.id == hit.targetId } },
+                            hold = hold
+                        )
                     }
                 }
             }

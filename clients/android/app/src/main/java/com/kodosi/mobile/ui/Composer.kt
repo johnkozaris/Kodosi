@@ -77,62 +77,14 @@ fun MessageComposer(
     val focused by interaction.collectIsFocusedAsState()
     val shape = RoundedCornerShape(20.dp)
     val paste = attachments?.paste?.takeIf { enabled && !busy }
-    val field: @Composable (Modifier, PaddingValues) -> Unit = { modifier, padding ->
-        BasicTextField(
-            draft,
-            lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = if (compact) 2 else 6),
-            interactionSource = interaction,
-            textStyle = KodosiType.body.copy(color = if (enabled) colors.ink else colors.inkFaint),
-            cursorBrush = SolidColor(colors.accent),
-            modifier = modifier
-                .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-                .then(if (paste != null) Modifier.pastedFiles(paste) else Modifier)
-                .padding(padding).semantics { contentDescription = placeholder },
-            enabled = enabled,
-            decorator = { input ->
-                Box {
-                    if (draft.text.isEmpty()) {
-                        Text(
-                            placeholder,
-                            style = KodosiType.body,
-                            color = colors.inkMuted,
-                            maxLines = if (compact) 1 else Int.MAX_VALUE
-                        )
-                    }
-                    input()
-                }
-            }
-        )
+    val empty by remember(draft, attachments) {
+        derivedStateOf { draft.text.isBlank() && attachments?.sendable != true }
     }
     val keys: @Composable () -> Unit = {
-        val empty by remember(draft, attachments) {
-            derivedStateOf { draft.text.isBlank() && attachments?.sendable != true }
-        }
-        val mode = when {
-            stop != null && empty -> TrailingKey.STOP
-            !empty || talk == null -> TrailingKey.SEND
-            else -> TrailingKey.NONE
-        }
         SpacedRow(2.dp) {
-            if (talk != null) {
-                KodosiQuietKey(AppSymbol.MIC, talkLabel, {
-                    talk.invoke()
-                }, enabled = enabled)
-            }
-            if (mode != TrailingKey.NONE) {
-                Popping(mode, from = 0.9f) { key ->
-                    when (key) {
-                        TrailingKey.STOP -> if (stop != null) KodosiStopKey(stop)
-
-                        TrailingKey.SEND -> KodosiSendKey(
-                            enabled && send != null && !busy && !empty && attachments?.ready != false,
-                            busy
-                        ) { send?.invoke() }
-
-                        TrailingKey.NONE -> Unit
-                    }
-                }
-            }
+            if (talk != null) KodosiQuietKey(AppSymbol.MIC, talkLabel, talk, enabled = enabled)
+            val sends = enabled && send != null && !busy && !empty && attachments?.ready != false
+            LastKey(empty, busy, sends, stop, talks = talk != null) { send?.invoke() }
         }
     }
     Column(
@@ -158,7 +110,27 @@ fun MessageComposer(
                 oneRow -> PaddingValues(horizontal = 8.dp, vertical = 11.dp)
                 else -> PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp)
             }
-            field(Modifier.weight(1f), padding)
+            BasicTextField(
+                draft,
+                lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = if (compact) 2 else 6),
+                interactionSource = interaction,
+                textStyle = KodosiType.body.copy(color = if (enabled) colors.ink else colors.inkFaint),
+                cursorBrush = SolidColor(colors.accent),
+                modifier = Modifier.weight(1f)
+                    .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                    .then(if (paste != null) Modifier.pastedFiles(paste) else Modifier)
+                    .padding(padding).semantics { contentDescription = placeholder },
+                enabled = enabled,
+                decorator = { input ->
+                    Box {
+                        if (draft.text.isEmpty()) {
+                            val lines = if (compact) 1 else Int.MAX_VALUE
+                            Text(placeholder, style = KodosiType.body, color = colors.inkMuted, maxLines = lines)
+                        }
+                        input()
+                    }
+                }
+            )
             if (oneRow) {
                 if (leading != null) attachments?.key?.invoke()
                 keys()
@@ -174,7 +146,30 @@ fun MessageComposer(
     }
 }
 
-private enum class TrailingKey { SEND, STOP, NONE }
+/** Sends, or stops the agent while nothing is written. A box that can listen has no key for an empty message. */
+@Composable
+private fun LastKey(
+    empty: Boolean,
+    busy: Boolean,
+    sends: Boolean,
+    stop: (() -> Unit)?,
+    talks: Boolean,
+    send: () -> Unit
+) {
+    val mode = when {
+        stop != null && empty -> TrailingKey.STOP
+        !empty || !talks -> TrailingKey.SEND
+        else -> return
+    }
+    Popping(mode, from = 0.9f) { key ->
+        when (key) {
+            TrailingKey.STOP -> if (stop != null) KodosiStopKey(stop)
+            TrailingKey.SEND -> KodosiSendKey(sends, busy, send)
+        }
+    }
+}
+
+private enum class TrailingKey { SEND, STOP }
 
 @OptIn(ExperimentalFoundationApi::class)
 private fun Modifier.pastedFiles(paste: (List<Uri>) -> Unit): Modifier = contentReceiver { content ->

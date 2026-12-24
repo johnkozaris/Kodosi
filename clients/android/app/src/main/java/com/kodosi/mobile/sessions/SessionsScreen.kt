@@ -143,35 +143,17 @@ fun SessionsScreen(
             for (folder in group.folders) {
                 if (folder.directory != null) {
                     item(key = "folder-${folder.id}") {
-                        SpacedRow(
-                            8.dp,
-                            Modifier.moving(this).fillMaxWidth().heightIn(min = 48.dp)
-                                .combinedClickable(
-                                    onClick = {
-                                        folded = if (folder.id in folded) folded - folder.id else folded + folder.id
-                                    },
-                                    onLongClick = if (group.canStart) {
-                                        { start(NewSessionRequest(id, folder.directory)) }
-                                    } else {
-                                        null
-                                    }
-                                )
-                        ) {
-                            AppIcon(AppSymbol.FOLDER, tint = colors.inkFaint)
-                            OneLine(
-                                folder.name ?: folder.directory,
-                                KodosiType.footnote,
-                                colors.inkMuted,
-                                Modifier.weight(1f)
-                            )
-                            if (folder.id in folded) {
-                                Text(
-                                    folder.sessionIds.size.toString(),
-                                    style = KodosiType.caption,
-                                    color = colors.inkFaint
-                                )
-                            }
-                        }
+                        FolderRow(
+                            folder.name ?: folder.directory,
+                            hidden = folder.sessionIds.size.takeIf { folder.id in folded },
+                            fold = { folded = if (folder.id in folded) folded - folder.id else folded + folder.id },
+                            start = if (group.canStart) {
+                                { start(NewSessionRequest(id, folder.directory)) }
+                            } else {
+                                null
+                            },
+                            Modifier.moving(this)
+                        )
                     }
                 }
                 if (folder.id !in folded || search.asks) {
@@ -212,6 +194,20 @@ fun SessionsScreen(
                 }
             }
         }
+    }
+}
+
+/** [hidden] is how many sessions a folded one holds. A long press starts another one in the folder. */
+@Composable
+private fun FolderRow(name: String, hidden: Int?, fold: () -> Unit, start: (() -> Unit)?, modifier: Modifier) {
+    val colors = KodosiTheme.colors
+    SpacedRow(
+        8.dp,
+        modifier.fillMaxWidth().heightIn(min = 48.dp).combinedClickable(onClick = fold, onLongClick = start)
+    ) {
+        AppIcon(AppSymbol.FOLDER, tint = colors.inkFaint)
+        OneLine(name, KodosiType.footnote, colors.inkMuted, Modifier.weight(1f))
+        if (hidden != null) Text(hidden.toString(), style = KodosiType.caption, color = colors.inkFaint)
     }
 }
 

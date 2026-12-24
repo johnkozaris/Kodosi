@@ -139,22 +139,10 @@ private fun OwnerChoices(model: AppModel, live: RuntimeSession, work: Work, clos
     // The project that the person picked is still there.
     val eligible = projectId == null || projects.projects.any { it.id == projectId }
     Unfolding(projects.projects.isNotEmpty()) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SectionLabel(stringResource(R.string.a_project))
-            FlowRow(
-                Modifier.selectableGroup(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                projects.projects.forEach { project ->
-                    val selected = projectId == project.id
-                    ChoicePill(project.name, selected, enabled = !saving, choose = {
-                        projectId = if (selected) null else project.id
-                        chosen = had
-                        work.forgetFailure()
-                    }) { ProjectMark(project.id, 22.dp) }
-                }
-            }
+        ProjectPills(projects.projects, projectId, enabled = !saving) { picked ->
+            projectId = picked
+            chosen = had
+            work.forgetFailure()
         }
     }
     Unfolding(projectId == null && session.projectId == null) {
@@ -174,25 +162,10 @@ private fun OwnerChoices(model: AppModel, live: RuntimeSession, work: Work, clos
 
                 else -> Column {
                     people.friends.forEach { friend ->
-                        val selected = friend.userId in chosen
-                        val changedIdentity = friend.identityState == "changed"
-                        val blocked = changedIdentity && !selected
-                        CheckRow(
-                            friend.name,
-                            selected,
-                            { on ->
-                                chosen = if (on) chosen + friend.userId else chosen - friend.userId
-                                work.forgetFailure()
-                            },
-                            modifier = Modifier.alpha(if (blocked) 0.5f else 1f),
-                            enabled = !saving && !blocked,
-                            subtitle = if (changedIdentity) {
-                                stringResource(R.string.identity_changed)
-                            } else {
-                                "@${friend.handle}"
-                            },
-                            leading = { Avatar(friend.name, friend.userId) }
-                        )
+                        FriendRow(friend, friend.userId in chosen, enabled = !saving) { on ->
+                            chosen = if (on) chosen + friend.userId else chosen - friend.userId
+                            work.forgetFailure()
+                        }
                     }
                 }
             }
@@ -236,6 +209,42 @@ private fun OwnerChoices(model: AppModel, live: RuntimeSession, work: Work, clos
             Text(stringResource(R.string.share_project_caption), style = KodosiType.caption, color = colors.inkFaint)
         }
     }
+}
+
+/** The projects to share with. A press on the chosen one takes it back. */
+@Composable
+private fun ProjectPills(projects: List<Project>, chosen: String?, enabled: Boolean, choose: (String?) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionLabel(stringResource(R.string.a_project))
+        FlowRow(
+            Modifier.selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            projects.forEach { project ->
+                val selected = chosen == project.id
+                ChoicePill(project.name, selected, enabled, choose = { choose(project.id.takeUnless { selected }) }) {
+                    ProjectMark(project.id, 22.dp)
+                }
+            }
+        }
+    }
+}
+
+/** A friend whose identity changed can lose the session, but not get it. */
+@Composable
+private fun FriendRow(friend: Person, selected: Boolean, enabled: Boolean, choose: (Boolean) -> Unit) {
+    val changedIdentity = friend.identityState == "changed"
+    val blocked = changedIdentity && !selected
+    CheckRow(
+        friend.name,
+        selected,
+        choose,
+        modifier = Modifier.alpha(if (blocked) 0.5f else 1f),
+        enabled = enabled && !blocked,
+        subtitle = if (changedIdentity) stringResource(R.string.identity_changed) else "@${friend.handle}",
+        leading = { Avatar(friend.name, friend.userId) }
+    )
 }
 
 @Composable

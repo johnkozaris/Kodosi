@@ -133,15 +133,8 @@ internal fun DosiThread(
                     }
                     Box(if (said != null) Modifier else Modifier.padding(start = 30.dp)) {
                         when (row) {
-                            is DosiRow.File -> if (row.shown.fileName != null) {
-                                val outputs = remember(row.items) {
-                                    row.items.mapNotNull {
-                                        (it.body as? DosiBody.Tool)?.output?.takeIf(String::isNotBlank)
-                                    }
-                                }
-                                CanvasResult(row.shown.fileName, true, outputs, hold, reveal = hit != null) {
-                                    openConfirmed(row.items.first(), row.shown)
-                                }
+                            is DosiRow.File -> ShownFile(row, hold, reveal = hit != null) {
+                                openConfirmed(row.items.first(), row.shown)
                             }
 
                             is DosiRow.Work -> DosiWork(
@@ -165,25 +158,8 @@ internal fun DosiThread(
                         }
                     }
                     row.items.forEach { item ->
-                        state.snapshot?.asks?.firstOrNull { it.item == item.id }?.let { ask ->
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    ask.cancellation ?: stringResource(R.string.queued_message),
-                                    style = KodosiType.footnote,
-                                    color = KodosiTheme.colors.inkMuted,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                                if (ask.cancellation == null) {
-                                    KodosiTextButton(stringResource(R.string.take_back)) {
-                                        model.dosi.takeBack(item.id)
-                                    }
-                                }
-                            }
-                        }
+                        val ask = state.snapshot?.asks?.firstOrNull { it.item == item.id }
+                        if (ask != null) WaitingMessage(ask.cancellation) { model.dosi.takeBack(item.id) }
                     }
                 }
             }
@@ -203,6 +179,32 @@ internal fun DosiThread(
         }
         item(key = "tail") { Spacer(Modifier.height(1.dp)) }
     }
+}
+
+/** A file that Dosi put on the canvas. */
+@Composable
+private fun ShownFile(row: DosiRow.File, hold: () -> Unit, reveal: Boolean, open: () -> Unit) {
+    val name = row.shown.fileName ?: return
+    val outputs = remember(row.items) {
+        row.items.mapNotNull { (it.body as? DosiBody.Tool)?.output?.takeIf(String::isNotBlank) }
+    }
+    CanvasResult(name, true, outputs, hold, reveal = reveal, open)
+}
+
+/** Under a message that no computer took yet. [cancellation] says why it did not go, if it cannot any more. */
+@Composable
+private fun WaitingMessage(cancellation: String?, takeBack: () -> Unit) = Row(
+    Modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.End,
+    verticalAlignment = Alignment.CenterVertically
+) {
+    Text(
+        cancellation ?: stringResource(R.string.queued_message),
+        style = KodosiType.footnote,
+        color = KodosiTheme.colors.inkMuted,
+        modifier = Modifier.weight(1f, fill = false)
+    )
+    if (cancellation == null) KodosiTextButton(stringResource(R.string.take_back)) { takeBack() }
 }
 
 @Composable

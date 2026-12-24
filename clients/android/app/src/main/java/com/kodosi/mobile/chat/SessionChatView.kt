@@ -84,26 +84,21 @@ fun SessionChatView(
             viewing = picture.name
         }
     }
-    val ask = view.question?.id
-    var seen by remember { mutableStateOf(ask) }
-    LaunchedEffect(ask) {
-        if (ask != null && ask != seen) {
-            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-            if (draft.text.isBlank()) hideKeyboard()
-        }
-        seen = ask
-    }
+    NoticeQuestion(view.question?.id) { if (draft.text.isBlank()) hideKeyboard() }
     val agentModels = rememberAgentModels(model, session, load = session.agent.isAgent)
     val opener = rememberChatLinks(session, openCanvas)
     val shownFiles = remember(session.canvas?.items) {
         session.canvas?.items.orEmpty().filter { it.available }.map { it.key }
     }
     val compact = compactWindow()
+    fun left() {
+        sent++
+        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+    }
     WhileResumed(chat, destination, compact) {
         chat.submitted.collect { sentTo ->
             if (sentTo == destination && chat.view.value.chat?.destination == sentTo) {
-                sent++
-                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                left()
                 if (compact && chat.field().text.isEmpty()) hideKeyboard()
             }
         }
@@ -131,12 +126,9 @@ fun SessionChatView(
                         terminals,
                         hideKeyboard,
                         openFile = { key ->
-                            val current = model.sessions.state.value.sessions.firstOrNull {
-                                it.id == session.id && it.incarnationId == session.incarnationId
-                            }
-                            if (current?.canvas?.availableFile(key) != null) {
-                                openCanvas(key)
-                            }
+                            val current = model.sessions.session(session.id)
+                            val same = current?.incarnationId == session.incarnationId
+                            if (same && current.canvas?.availableFile(key) != null) openCanvas(key)
                         },
                         finding = finding && !switched,
                         closeFind = {
@@ -159,14 +151,7 @@ fun SessionChatView(
                     talk,
                     agentModels.catalog,
                     send = { chat.submit(target) },
-                    handOff = { peer ->
-                        chat.handOff(peer).also { handed ->
-                            if (handed) {
-                                sent++
-                                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                            }
-                        }
-                    },
+                    handOff = { peer -> chat.handOff(peer).also { handed -> if (handed) left() } },
                     showTerminal = {
                         hideKeyboard()
                         model.sessions.pick(SessionFace.TERMINAL, session.id)
@@ -184,6 +169,20 @@ fun SessionChatView(
     viewing?.let { start ->
         val viewed = remember(view.items, view.queued) { viewedPictures(view.items, view.queued) }
         key(start) { PictureViewer(chat, viewed, start) { viewing = null } }
+    }
+}
+
+/** The phone says that the agent asks something new, and [makeRoom] lets the person see it. */
+@Composable
+private fun NoticeQuestion(question: String?, makeRoom: () -> Unit) {
+    val haptics = LocalHapticFeedback.current
+    var seen by remember { mutableStateOf(question) }
+    LaunchedEffect(question) {
+        if (question != null && question != seen) {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            makeRoom()
+        }
+        seen = question
     }
 }
 
