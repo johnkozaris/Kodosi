@@ -82,19 +82,11 @@ internal fun SettingsScreen(
     val launched = launchers.map { launcher ->
         key(launcher.computer) { launcher.state.collectAsStateWithLifecycle().value }
     }
-    val colors = KodosiTheme.colors
-    val activity = LocalActivity.current ?: return
-    val scope = rememberCoroutineScope()
     var signOut by remember { mutableStateOf(false) }
     var delete by remember { mutableStateOf(false) }
     val asks = remember(account.userId) { DeviceAsks() }
     val links = LocalLinkOpener.current
-    var canLock by remember { mutableStateOf(AppLock.canLock(activity)) }
     val localNetwork = rememberLocalNetworkPermission(model.preferences)
-    LifecycleResumeEffect(Unit) {
-        canLock = AppLock.canLock(activity)
-        onPauseOrDispose {}
-    }
     // Without an answer the page shows nothing of that computer's agents.
     WhileResumed(launchers) { coroutineScope { launchers.forEach { launch { it.look() } } } }
     val deletionPage = account.signIn.deletion?.address
@@ -106,36 +98,7 @@ internal fun SettingsScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(22.dp)
         ) {
-            item {
-                val name = account.signIn.displayName ?: stringResource(R.string.you)
-                FlowRow(
-                    Modifier.fillMaxWidth().raised(colors, RoundedCornerShape(18.dp)).padding(16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                    itemVerticalAlignment = Alignment.CenterVertically
-                ) {
-                    SpacedRow(14.dp) {
-                        PersonAvatar(name, own = true, size = 52.dp)
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(name, style = KodosiType.title, color = colors.ink, maxLines = 2)
-                            SpacedRow(5.dp) {
-                                AppIcon(AppSymbol.LOCK, Modifier.size(11.dp), solid = true)
-                                Text(
-                                    stringResource(R.string.encrypted_end_to_end),
-                                    style = KodosiType.footnote,
-                                    color = colors.inkMuted
-                                )
-                            }
-                        }
-                    }
-                    KodosiButton(
-                        stringResource(R.string.sign_out),
-                        { signOut = true },
-                        kind = ButtonKind.SECONDARY,
-                        size = ButtonSize.SMALL
-                    )
-                }
-            }
+            item { AccountCard(account.signIn.displayName) { signOut = true } }
             if (rest.isNotEmpty()) {
                 item { RestPlaces(rest, count, open) }
             }
@@ -164,18 +127,7 @@ internal fun SettingsScreen(
             if (account.isReady) {
                 item { key(account.userId) { SpeechSettings(model.speech) } }
             }
-            item {
-                ListGroup(title = stringResource(R.string.privacy)) {
-                    SwitchRow(
-                        stringResource(R.string.app_lock),
-                        preferences.lock && canLock,
-                        { on -> scope.launch { model.lock.enable(activity, on) } },
-                        leading = { IconTile(AppSymbol.LOCK, TileTint.green) },
-                        subtitle = stringResource(if (canLock) R.string.app_lock_message else R.string.set_device_lock),
-                        enabled = canLock
-                    )
-                }
-            }
+            item { LockSettings(model, preferences.lock) }
             item { DocumentSettings(model, preferences) }
             if (narrow) {
                 item {
@@ -193,34 +145,7 @@ internal fun SettingsScreen(
             if (localNetwork != null) {
                 item { LocalNetworkSettings(model, localNetwork) }
             }
-            item {
-                ListGroup(title = stringResource(R.string.about)) {
-                    ListLine(
-                        stringResource(R.string.version),
-                        leading = { IconTile(AppSymbol.ABOUT, TileTint.blue) }
-                    ) { Text(BuildConfig.VERSION_NAME, style = KodosiType.body, color = colors.inkMuted) }
-                    ListButton(licenses) {
-                        ListLine(stringResource(R.string.licenses), leading = {
-                            IconTile(AppSymbol.FILE, TileTint.graphite)
-                        }) {
-                            RowArrow()
-                        }
-                    }
-                    listOf(
-                        Triple(R.string.privacy_policy, AppSymbol.SHIELD_LOCK, "https://kodosi.com/privacy"),
-                        Triple(R.string.terms_of_use, AppSymbol.TEXT, "https://kodosi.com/terms"),
-                        Triple(R.string.support, AppSymbol.SUPPORT, "https://kodosi.com/support")
-                    ).forEachIndexed { index, (label, symbol, address) ->
-                        ListButton({ links.open(address) }) {
-                            ListLine(stringResource(label), leading = {
-                                IconTile(symbol, listOf(TileTint.teal, TileTint.purple, TileTint.orange)[index])
-                            }) {
-                                RowArrow()
-                            }
-                        }
-                    }
-                }
-            }
+            item { AboutSettings(licenses) }
             item {
                 if (account.signIn.deletion != null) {
                     ListGroup {
@@ -257,4 +182,84 @@ internal fun SettingsScreen(
         )
     }
     DeviceQuestions(model, account, asks)
+}
+
+/** Who is signed in, and the way out. */
+@Composable
+private fun AccountCard(displayName: String?, signOut: () -> Unit) {
+    val colors = KodosiTheme.colors
+    val name = displayName ?: stringResource(R.string.you)
+    FlowRow(
+        Modifier.fillMaxWidth().raised(colors, RoundedCornerShape(18.dp)).padding(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        itemVerticalAlignment = Alignment.CenterVertically
+    ) {
+        SpacedRow(14.dp) {
+            PersonAvatar(name, own = true, size = 52.dp)
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(name, style = KodosiType.title, color = colors.ink, maxLines = 2)
+                SpacedRow(5.dp) {
+                    AppIcon(AppSymbol.LOCK, Modifier.size(11.dp), solid = true)
+                    Text(
+                        stringResource(R.string.encrypted_end_to_end),
+                        style = KodosiType.footnote,
+                        color = colors.inkMuted
+                    )
+                }
+            }
+        }
+        KodosiButton(stringResource(R.string.sign_out), signOut, kind = ButtonKind.SECONDARY, size = ButtonSize.SMALL)
+    }
+}
+
+/** The lock of the app, where the device has a lock of its own. */
+@Composable
+private fun LockSettings(model: AppModel, locks: Boolean) {
+    val activity = LocalActivity.current ?: return
+    val scope = rememberCoroutineScope()
+    var canLock by remember { mutableStateOf(AppLock.canLock(activity)) }
+    LifecycleResumeEffect(Unit) {
+        canLock = AppLock.canLock(activity)
+        onPauseOrDispose {}
+    }
+    ListGroup(title = stringResource(R.string.privacy)) {
+        SwitchRow(
+            stringResource(R.string.app_lock),
+            locks && canLock,
+            { on -> scope.launch { model.lock.enable(activity, on) } },
+            leading = { IconTile(AppSymbol.LOCK, TileTint.green) },
+            subtitle = stringResource(if (canLock) R.string.app_lock_message else R.string.set_device_lock),
+            enabled = canLock
+        )
+    }
+}
+
+/** The version, the licences and the pages of Kodosi on the web. */
+@Composable
+private fun AboutSettings(licenses: () -> Unit) {
+    val links = LocalLinkOpener.current
+    ListGroup(title = stringResource(R.string.about)) {
+        ListLine(stringResource(R.string.version), leading = { IconTile(AppSymbol.ABOUT, TileTint.blue) }) {
+            Text(BuildConfig.VERSION_NAME, style = KodosiType.body, color = KodosiTheme.colors.inkMuted)
+        }
+        ListButton(licenses) {
+            ListLine(stringResource(R.string.licenses), leading = { IconTile(AppSymbol.FILE, TileTint.graphite) }) {
+                RowArrow()
+            }
+        }
+        listOf(
+            Triple(R.string.privacy_policy, AppSymbol.SHIELD_LOCK, "https://kodosi.com/privacy"),
+            Triple(R.string.terms_of_use, AppSymbol.TEXT, "https://kodosi.com/terms"),
+            Triple(R.string.support, AppSymbol.SUPPORT, "https://kodosi.com/support")
+        ).forEachIndexed { index, (label, symbol, address) ->
+            ListButton({ links.open(address) }) {
+                ListLine(stringResource(label), leading = {
+                    IconTile(symbol, listOf(TileTint.teal, TileTint.purple, TileTint.orange)[index])
+                }) {
+                    RowArrow()
+                }
+            }
+        }
+    }
 }
