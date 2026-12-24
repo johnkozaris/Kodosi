@@ -335,7 +335,9 @@ fn targeted(action: &SessionAction) -> Option<&str> {
     }
 }
 
-/// Waits until the host knows all sessions, when the command needs one that it did not name yet.
+/// Asks for the list again when the command shows it, or needs a session that the host did not name yet. With that
+/// the host also asks the person's other computers for the folders and titles of their sessions, which nobody else
+/// asks for while no app is on the screen. Without a network the answer fails at once, and the command goes on.
 pub(super) async fn refresh(action: &Action, cli: &mut Cli) {
     let context = &cli.context;
     let needed = match action {
@@ -345,14 +347,9 @@ pub(super) async fn refresh(action: &Action, cli: &mut Cli) {
         }
         _ => false,
     };
-    if needed {
-        let complete = async {
-            while !cli.context.lists_all() {
-                cli.next().await?;
-            }
-            Result::Ok(())
-        };
-        drop(timeout(Duration::from_secs(5), complete).await);
+    if needed && context.user.is_some() {
+        let listed = cli.request(json!({"type":"session.list"}));
+        drop(timeout(Duration::from_secs(5), listed).await);
     }
 }
 
