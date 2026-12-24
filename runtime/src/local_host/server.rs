@@ -416,7 +416,8 @@ async fn serve_terminal(
     .await?;
     let incarnation = subscription.incarnation_id;
     let connection = subscription.connection_id;
-    let mut admissions = Pending::<Result<()>>::new();
+    // An input that waits for its session does not hold up the answers to the ones after it.
+    let mut admissions = futures_util::stream::FuturesUnordered::new();
     let mut controls = Pending::<Result<Option<Value>>>::new();
     loop {
         tokio::select! {
@@ -438,7 +439,7 @@ async fn serve_terminal(
                     Some(&INPUT)=>{
                         let handle=runtime.clone();
                         let input=Bytes::from(bytes).slice(1..);
-                        admissions.push_back(Box::pin(async move {handle.write_input(session,incarnation,connection,input).await}));
+                        admissions.push(async move {handle.write_input(session,incarnation,connection,input).await});
                     }
                     Some(&CONTROL)=>{
                         let command:CommandEnvelope=serde_json::from_slice(&bytes[1..])?;

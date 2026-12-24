@@ -88,6 +88,10 @@ impl Queued {
         matches!(self.control, TerminalControl::Input { .. })
     }
 
+    fn awaits_answer(&self) -> bool {
+        self.reply.as_ref().is_some_and(|reply| !reply.is_closed())
+    }
+
     fn is_abandoned(&self) -> bool {
         self.reply.as_ref().is_some_and(oneshot::Sender::is_closed)
     }
@@ -167,6 +171,32 @@ impl Controls {
         }
         if let TerminalControl::Input { bytes } = &mut queued.control {
             queued.words = Some(typing.write(std::mem::take(bytes)));
+            if queued.view.is_some() && typing.waits_for_little() {
+                return self.type_on(queued);
+            }
+        }
+        self.queue.push_back(queued);
+    }
+
+    /// All words that wait go in or none of them, so it is enough that the first ones of a view wait
+    /// for their answer. A person can type more than may wait for one.
+    fn type_on(&mut self, mut queued: Queued) {
+        let its = |before: &&Queued| before.view == queued.view && before.is_input();
+        if self.queue.iter().filter(its).any(Queued::awaits_answer)
+            && let Some(reply) = queued.reply.take()
+        {
+            drop(reply.send(Ok(Value::Null)));
+        }
+        if queued.reply.is_none()
+            && let Some(last) = self.queue.back_mut()
+            && last.view == queued.view
+            && let (Some(words), Some(more)) = (&mut last.words, queued.words)
+            && words.join(more)
+        {
+            if let (Some(room), Some(more)) = (&mut last.budget, queued.budget.take()) {
+                room.merge(more);
+            }
+            return;
         }
         self.queue.push_back(queued);
     }

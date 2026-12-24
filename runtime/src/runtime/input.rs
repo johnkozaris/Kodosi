@@ -71,16 +71,18 @@ impl Runtime {
         session: Uuid,
         incarnation: Uuid,
         number: u64,
+        confirmed: bool,
         result: Result<()>,
         reply: Option<oneshot::Sender<Result<()>>>,
     ) {
         let changed = match &result {
             Ok(())
-                if self
-                    .inputs
-                    .notices
-                    .get(&session)
-                    .is_some_and(|notice| number > notice.through) =>
+                if confirmed
+                    && self
+                        .inputs
+                        .notices
+                        .get(&session)
+                        .is_some_and(|notice| number > notice.through) =>
             {
                 self.inputs.notices.remove(&session);
                 true
@@ -165,11 +167,12 @@ impl Runtime {
             Ok(target) => {
                 self.inputs.sent += 1;
                 let number = self.inputs.sent;
+                // Clearing an earlier warning requires one host receipt. Normal typing stays pipelined.
+                let confirm = self.inputs.notices.contains_key(&session)
+                    && !self.inputs.waiting.contains_key(&session);
                 if !self.here.hosts(&session) {
                     *self.inputs.waiting.entry(session).or_default() += 1;
                 }
-                // Clearing an earlier warning requires a host receipt. Normal typing stays pipelined.
-                let confirm = self.inputs.notices.contains_key(&session);
                 let admission = target.write_input(connection, bytes, confirm);
                 let typing = async move {
                     let result = admission.await;
@@ -179,14 +182,15 @@ impl Runtime {
                 self.spawn(typing, move |runtime, result, current| {
                     runtime.inputs.arrived(session);
                     if current {
-                        runtime.finish_input(session, incarnation, number, result, reply);
+                        runtime.finish_input(session, incarnation, number, confirm, result, reply);
                     } else if let Some(reply) = reply {
                         drop(reply.send(Err(Error::Stale)));
                     }
                 });
             }
             Err(error) => {
-                self.finish_input(session, incarnation, self.inputs.sent, Err(error), reply)
+                let number = self.inputs.sent;
+                self.finish_input(session, incarnation, number, false, Err(error), reply)
             }
         }
     }

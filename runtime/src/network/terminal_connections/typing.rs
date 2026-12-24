@@ -47,6 +47,18 @@ pub(crate) struct Words {
     let_go: u64,
 }
 
+impl Words {
+    /// Takes in the words after these, unless it gets too much to go at once.
+    pub(crate) fn join(&mut self, next: Self) -> bool {
+        let length = self.length + next.length;
+        let joins = self.let_go == next.let_go && length <= MOST_AT_ONCE as u64;
+        if joins {
+            self.length = length;
+        }
+        joins
+    }
+}
+
 /// What became of the words that nobody had confirmed when the connection before was lost.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Carried {
@@ -80,6 +92,12 @@ impl TypingLine {
     pub(crate) fn is_unconfirmed(&self) -> bool {
         let line = self.line.borrow();
         line.confirmed != line.end
+    }
+
+    /// Whether no more waits to be released than one input may have.
+    pub(crate) fn waits_for_little(&self) -> bool {
+        let line = self.line.borrow();
+        line.end - line.ready <= crate::terminal::TERMINAL_INPUT_MAX_BYTES as u64
     }
 
     /// Takes what is typed. It goes as soon as it is released, in this order.
