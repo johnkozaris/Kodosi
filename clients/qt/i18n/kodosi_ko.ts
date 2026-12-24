@@ -5695,13 +5695,6 @@
     </message>
 </context>
 <context>
-    <name>kodosi::DosiFile</name>
-    <message>
-        <source>Dosi returned an incomplete file. Try again.</source>
-        <translation>Dosi가 반환한 파일이 불완전합니다. 다시 시도하세요.</translation>
-    </message>
-</context>
-<context>
     <name>kodosi::DosiModel</name>
     <message>
         <source>on all your computers</source>

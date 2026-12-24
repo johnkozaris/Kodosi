@@ -13,7 +13,6 @@ using namespace Qt::StringLiterals;
 namespace kodosi {
 namespace {
 constexpr qsizetype partLetters = 256 * 1024 / 3 * 4;
-constexpr qsizetype mostFrameBytes = 64 * 1024 * 1024; // canvas::MOST_PIPE_FRAME
 const auto chatKey = u"chat"_s;
 }
 
@@ -34,7 +33,7 @@ PipeParts::Taken PipeParts::take(const QJsonObject& part)
     if (m_next < 0)
         return {};
     const auto data = QByteArray::fromBase64Encoding(part["data"_L1].toString().toLatin1(), QByteArray::AbortOnBase64DecodingErrors);
-    if (!data || (*data).size() > mostFrameBytes - m_filling.size() || part["sequence"_L1].toInteger(-1) != m_next) {
+    if (!data || part["sequence"_L1].toInteger(-1) != m_next) {
         close();
         return { .broken = true, .frame = std::nullopt };
     }
