@@ -51,6 +51,7 @@ struct ShareInboxTests {
         ])
         try give(model, "dosi.status", "first", 1, ["dosi": [
             "state": "idle", "mood": "resting", "line": "", "pending": false, "questions": 0, "news": false, "takesMessages": true,
+            "worksHere": false,
         ]])
         try give(model, "dosi.snapshot", "first", 1, ["dosi": [
             "shared": true, "last": ["device": "mac", "name": "Mac"],

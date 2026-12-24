@@ -14,6 +14,8 @@ public struct DosiStatus: Decodable, Equatable, Sendable {
     public private(set) var turn: String?
     /// The other computer on which Dosi works.
     public private(set) var workingOn: String?
+    /// Dosi works on this computer. Quitting Kodosi here would stop it.
+    public private(set) var worksHere = false
     public private(set) var mood = DosiMood.resting
     /// A few words for the place beside Dosi's face or name.
     public private(set) var line = ""
@@ -31,9 +33,5 @@ public struct DosiStatus: Decodable, Equatable, Sendable {
 
     public var busy: Bool {
         state == .working || state == .stopping
-    }
-
-    public var worksHere: Bool {
-        busy && workingOn == nil
     }
 }

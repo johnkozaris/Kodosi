@@ -17,7 +17,7 @@ namespace {
 constexpr auto patience = std::chrono::seconds(2);
 /// Who stops typing for this time begins a new line.
 constexpr auto pause = std::chrono::seconds(1);
-constexpr std::size_t mostKeys = 512;
+constexpr std::size_t mostKeys = 256;
 
 bool isModifier(int key)
 {

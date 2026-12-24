@@ -43,6 +43,9 @@ pub struct DosiStatus {
     /// The other computer on which Dosi works.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub working_on: Option<String>,
+    /// Dosi works on this computer. Quitting Kodosi here would stop it.
+    #[serde(default)]
+    pub works_here: bool,
     pub mood: DosiMood,
     /// A few words for the place beside Dosi's face or name.
     pub line: Text,
@@ -54,13 +57,6 @@ pub struct DosiStatus {
     pub news: bool,
     /// Whether a message can go to Dosi now.
     pub takes_messages: bool,
-}
-
-#[cfg(feature = "host")]
-impl DosiStatus {
-    pub(crate) fn works_here(&self) -> bool {
-        matches!(self.state, DosiState::Working | DosiState::Stopping) && self.working_on.is_none()
-    }
 }
 
 /// What Dosi works on.
@@ -137,6 +133,9 @@ impl Chat {
             state,
             turn: work.turn.map(str::to_owned),
             working_on: work.computer.map(str::to_owned),
+            works_here: cfg!(feature = "host")
+                && matches!(state, DosiState::Working | DosiState::Stopping)
+                && work.computer.is_none(),
             mood,
             line,
             pending: state == DosiState::Working && work.step.is_none() && questions == 0,

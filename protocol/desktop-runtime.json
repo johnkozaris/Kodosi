@@ -498,7 +498,7 @@
   "everyCommand": {"accountEpoch":"u64","accountUserId":"string | null","computer?":"string | null"},
   "everyEvent": {"accountEpoch":"u64","accountUserId":"string | null"},
   "ffiAbiVersion": 21,
-  "protocolVersion": 170,
+  "protocolVersion": 171,
   "terminal": {"rawInputMaxBytes":1048576},
   "types": {
     "AccountDeletion": {"page?":"string | null"},
@@ -1133,7 +1133,8 @@
       "state": "DosiState",
       "takesMessages": "boolean",
       "turn?": "string | null",
-      "workingOn?": "string | null"
+      "workingOn?": "string | null",
+      "worksHere": "boolean"
     },
     "DosiTarget": {"canvas?":"CanvasTarget | null","kind":"DosiTargetKind","value":"string"},
     "DosiTargetKind": "'terminal' | 'terminals' | 'project' | 'projects' | 'agent' | 'file' | 'url' | 'query' | 'command' | 'tool'",

@@ -108,7 +108,7 @@ bool DosiModel::busy() const
 
 bool DosiModel::worksHere() const
 {
-    return busy() && !m_status.contains(u"workingOn"_s);
+    return m_status.value(u"worksHere"_s).toBool();
 }
 
 void DosiModel::setStatus(const QVariantMap& status)
