@@ -2,6 +2,7 @@
 
 #include <QFontMetricsF>
 #include <QGuiApplication>
+#include <QVariantMap>
 
 #include <algorithm>
 #include <cmath>
