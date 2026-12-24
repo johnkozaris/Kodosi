@@ -1,13 +1,34 @@
 //! The way of a session to a window of another of its owner's computers.
 
-use std::sync::Weak;
+use std::{
+    collections::{HashMap, HashSet},
+    sync::{Arc, Weak},
+    time::Duration,
+};
 
 use futures_util::{StreamExt as _, stream::FuturesUnordered};
-use tokio::sync::{mpsc, oneshot};
+use tokio::{
+    sync::{mpsc, oneshot},
+    time::timeout,
+};
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
 
 use super::{
-    guest::{MAX_PENDING, Request, Update},
-    *,
+    CALL, Desktop, Host, Session,
+    guest::{self, MAX_PENDING, Request, Update, WindowLink},
+    run::{self, WindowRun},
+    viewer::{self, Viewer},
+};
+use crate::{
+    canvas::{CanvasAnswer, PipeEnds},
+    desktop::{
+        DesktopCode as Code, DesktopComputer, DesktopIntent as Intent, DesktopPhase as Phase,
+        DesktopReply as Reply, DesktopState as State, DesktopTool as Tool,
+    },
+    network::BackendClient,
+    protocol::check::{self, Checked as _},
+    text::Text,
 };
 
 /// Longer than the longest wait for the agent on the other computer.

@@ -1,13 +1,22 @@
 //! How this device opens a session of another computer.
 
+use std::{sync::Arc, time::Duration};
+
+use tokio::sync::mpsc;
+use uuid::Uuid;
+
 use super::{
-    channel::Channel,
-    route::{Finder, Paths, Role, Route},
+    channel::{self, Channel},
+    route::{self, Finder, Paths, Role, Route},
+    typing::{self, TypingLine},
     wire::Frame,
-    *,
 };
-use crate::network::untrusted;
-use tokio::time::Instant;
+use crate::network::{
+    BackendClient, Error, RemoteConnection, Result,
+    http::Credentials,
+    untrusted,
+    wire::{self, SessionDto},
+};
 
 mod answers;
 mod screen;

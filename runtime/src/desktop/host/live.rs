@@ -1,11 +1,30 @@
 //! The owner who works in a window by voice or by pointing, in the place of the agent.
 
+use std::sync::Arc;
+
+use ::desktop::{Observation, Operation};
+use screen::link::Window as Source;
+use tokio::time::Instant;
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
 use super::{
-    operate::READ,
-    words::{FRESH, Proposal, rebind},
-    *,
+    Session, lock,
+    operate::{self, READ, Writer},
+    run::{self, WindowRun},
+    viewer::{self, Viewer},
+    words::{self, FRESH, Proposal, rebind},
 };
-use crate::agents::{Launcher, decisions::Account};
+use crate::{
+    agents::{
+        Launcher,
+        decisions::{Account, Decisions},
+    },
+    desktop::{
+        DesktopCode as Code, DesktopIntent as Intent, DesktopPhase as Phase, DesktopReply as Reply,
+        DesktopState as State, LiveControl,
+    },
+};
 
 const MOST_CHOICES: usize = 9;
 

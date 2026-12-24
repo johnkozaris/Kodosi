@@ -1,12 +1,22 @@
 //! Looks for a straight path between two devices, and tells the other one how.
 
-use std::net::SocketAddr;
+use std::{net::SocketAddr, sync::Arc, time::Duration};
 
+use tokio::sync::{mpsc, watch};
 use tokio_util::task::AbortOnDropHandle;
+use uuid::Uuid;
 
 use super::{
     super::{peers::RelayPlace, wire::Frame},
-    *,
+    Paths,
+};
+use crate::network::{
+    Error,
+    terminal_connections::{
+        STABLE_CONNECTION,
+        link::{self, Link},
+        peers::{self, Peers},
+    },
 };
 
 const ANSWER_WAIT: Duration = Duration::from_secs(10);

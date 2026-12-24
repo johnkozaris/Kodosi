@@ -1,7 +1,7 @@
 //! The windows of this computer that agents use, one at a time, under the eyes of their owner.
 
 use std::{
-    collections::{HashMap, HashSet, hash_map::RandomState},
+    collections::hash_map::RandomState,
     mem::DropGuard,
     path::{Path, PathBuf},
     sync::{
@@ -11,26 +11,20 @@ use std::{
     time::Duration,
 };
 
-use ::desktop::{Client, Effect, Failure, Observation, Operation};
+use ::desktop::{Client, Effect, Failure};
 use kodosi_os::{ipc::Stream, process::Identity};
-use screen::link::Window as Source;
-use tokio::{
-    sync::{Mutex as AsyncMutex, watch},
-    time::{Instant, timeout},
-};
+use tokio::sync::{Mutex as AsyncMutex, watch};
 use tokio_util::sync::CancellationToken;
-use uuid::Uuid;
 
 use super::{
     DesktopCode as Code, DesktopComputer, DesktopIntent as Intent, DesktopPhase as Phase,
-    DesktopReply as Reply, DesktopState as State, DesktopTool as Tool, LiveControl,
+    DesktopReply as Reply, DesktopState as State, DesktopTool as Tool,
 };
 use crate::{
     agents::decisions::Decisions,
-    canvas::{CanvasAnswer, PipeEnds, screen::ScreenHost},
+    canvas::{CanvasAnswer, screen::ScreenHost},
     network::BackendClient,
     protocol::check::{self, Checked as _},
-    text::Text,
 };
 
 mod control;
@@ -47,7 +41,6 @@ mod words;
 
 use guest::Origin;
 pub(crate) use guest::{Listener, WindowLink};
-use operate::Writer;
 use run::{Grant, WindowRun};
 pub(crate) use viewer::Viewer;
 

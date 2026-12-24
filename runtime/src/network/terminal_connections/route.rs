@@ -1,14 +1,18 @@
-use std::collections::VecDeque;
+use std::{collections::VecDeque, time::Duration};
 
-use bytes::Buf as _;
+use bytes::{Buf as _, Bytes};
 use futures_util::future::OptionFuture;
-use tokio::{sync::watch, time::Instant};
+use tokio::{
+    sync::{mpsc, watch},
+    time::Instant,
+};
 
 use super::{
-    channel::Transport,
-    peers::{Lane, LaneEvent, Media},
-    *,
+    LATE,
+    channel::{self, Transport},
+    peers::{self, Lane, LaneEvent, Media},
 };
+use crate::network::{Error, Result, invalid};
 
 mod finder;
 pub(super) use finder::Finder;

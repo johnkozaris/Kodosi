@@ -1,22 +1,17 @@
 #[cfg(feature = "host")]
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::{collections::BTreeMap, sync::Arc, time::Duration};
+use std::sync::atomic::AtomicBool;
+use std::{sync::Arc, time::Duration};
 
-use bytes::Bytes;
-use futures_util::StreamExt as _;
+use tokio::sync::mpsc;
 #[cfg(feature = "host")]
-use reqwest::Method;
-use serde_json::Value;
-#[cfg(feature = "host")]
-use tokio::sync::{Mutex, Notify, RwLock, broadcast};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{Mutex, Notify, RwLock};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 #[cfg(feature = "host")]
 use super::LocalPublication;
 use super::{
-    BackendClient, Error, RemoteConnection, RemoteUpdate, Result,
+    BackendClient, Result,
     http::Credentials,
     invalid,
     wire::{self, SessionDto},

@@ -3,6 +3,8 @@ use super::super::channel::tests::channel_keys;
 use super::*;
 #[cfg(feature = "host")]
 use crate::identity::keys::DeviceKeys;
+use crate::network::terminal_connections::peers;
+use bytes::Bytes;
 
 #[cfg(feature = "host")]
 fn peers_of(keys: &DeviceKeys) -> Arc<Peers> {

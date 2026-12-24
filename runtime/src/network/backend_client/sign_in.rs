@@ -1,14 +1,32 @@
 //! Signing in with the system browser, the app's own page or a code, and with what this device saved.
 
-use std::sync::{MutexGuard, PoisonError};
+use std::{
+    sync::{Arc, MutexGuard, PoisonError},
+    time::Duration,
+};
+
+use reqwest::Method;
+use serde_json::Value;
+use tokio::sync::{mpsc, oneshot};
+use tokio_util::sync::CancellationToken;
+use zeroize::Zeroizing;
 
 use super::{
-    account::{Account, SavedSignIn, Waits},
-    *,
+    BackendClient,
+    account::{self, Account, SavedSignIn, Waits},
+    pass::{self, Over},
 };
 use crate::{
-    network::AccountNews,
+    EventBody,
+    identity::{
+        keys::DeviceKeys,
+        loopback::{self, Loopback},
+        oidc::{APP_REDIRECT, BrowserLogin, Tokens},
+        storage::Secrets,
+    },
+    network::{AccountNews, Error, Result, http::Credentials, invalid, wire},
     protocol::{ErrorCause, SignInBrowser},
+    text::Text,
 };
 
 pub(crate) const SIGN_IN_LIFE: Duration = Duration::from_mins(15);

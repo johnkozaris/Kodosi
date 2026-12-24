@@ -2,18 +2,12 @@ use std::{
     ffi::{CStr, OsString, c_char, c_void},
     panic::{AssertUnwindSafe, catch_unwind},
     ptr,
-    sync::{
-        Arc, Condvar, Mutex, PoisonError,
-        atomic::{AtomicUsize, Ordering},
-    },
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
-use kodosi_runtime::{
-    CommandEnvelope, Error, EventBody, HostKind, diagnostics, dosi, protocol, terminal, text,
-};
+use kodosi_runtime::{CommandEnvelope, Error, EventBody, HostKind, dosi, protocol, terminal, text};
 use serde_json::{Value, json};
-use tokio::{runtime::Runtime as Executor, task::JoinSet};
 use uuid::Uuid;
 
 #[cfg(target_os = "android")]
@@ -44,7 +38,7 @@ mod video;
 pub use app::{kodosi_close_app, kodosi_forward_activation, kodosi_log, kodosi_prepare};
 pub use instance::kodosi_start;
 
-use callbacks::{CallbackScope, State, UserData, lock};
+use callbacks::{CallbackScope, lock};
 use instance::{Done, Instance, caught, code_words, done, payload, with_instance};
 #[cfg(feature = "phone")]
 pub use talk::*;

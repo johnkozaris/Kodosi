@@ -1,6 +1,10 @@
 //! Who may view a session of this computer, and for how long.
 
+use std::{collections::BTreeMap, sync::Arc, time::Duration};
+
 use tokio::task::JoinSet;
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
 
 use super::{
     super::{
@@ -8,9 +12,32 @@ use super::{
         route::{Role, Route},
         wire::Accept,
     },
-    *,
+    Controller, Stream, ask,
+    typed::Typed,
 };
-use crate::network::{Backoff, TerminalStatus, wire::Refuse};
+use crate::network::{
+    BackendClient, Backoff, Error, Result, TerminalStatus,
+    http::Credentials,
+    terminal_connections::{
+        CONTROL_TIMEOUT, Publication, STABLE_CONNECTION, Sharing, TRUST_CHECK,
+        channel::{self, Channel},
+        route::{self, Finder},
+        traffic::TerminalControl,
+        wire::Frame,
+    },
+    wire::{self, Refuse, SessionDto},
+};
+
+#[cfg(feature = "host")]
+use crate::network::terminal_connections::traffic::{
+    HostRequest, PublicationOutput, PublishedFrame, PublishedStatus,
+};
+#[cfg(feature = "host")]
+use reqwest::Method;
+#[cfg(feature = "host")]
+use std::sync::atomic::Ordering;
+#[cfg(feature = "host")]
+use tokio::sync::broadcast;
 
 pub(super) const VIEWERS: usize = crate::protocol::TERMINAL_VIEWERS_MOST;
 const STATUS_SPACING: Duration = Duration::from_secs(1);

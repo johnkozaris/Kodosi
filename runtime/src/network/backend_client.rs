@@ -8,11 +8,10 @@ use std::{
 };
 
 use reqwest::Method;
-use serde_json::{Value, json};
-use tokio::sync::{Mutex, RwLock as AsyncRwLock, RwLockReadGuard, mpsc, oneshot};
+use serde_json::json;
+use tokio::sync::{Mutex, RwLock as AsyncRwLock, RwLockReadGuard, mpsc};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
-use zeroize::Zeroizing;
 
 use super::{
     BackendConfig, BackendEvent, Error, NetworkEvent, RemoteConnection, Result, TypingLine, crypto,
@@ -24,14 +23,11 @@ use crate::{
     Command, EventBody,
     identity::{
         friends::FriendLists,
-        keys::DeviceKeys,
-        loopback::{self, Loopback},
-        oidc::{APP_REDIRECT, BrowserLogin, Oidc, Tokens},
+        oidc::Oidc,
         pins::{IdentityBundle, Pins},
         storage::{Secrets, kept},
     },
     protocol::CredentialStore,
-    text::Text,
 };
 
 #[derive(Clone)]

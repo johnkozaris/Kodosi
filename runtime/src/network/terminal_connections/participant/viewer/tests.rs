@@ -2,6 +2,7 @@
 use serde_json::json;
 
 use super::*;
+use crate::network::terminal_connections::{host, participant::viewer};
 use crate::{
     identity::keys::DeviceKeys,
     network::{
@@ -10,6 +11,7 @@ use crate::{
     },
     terminal::Checkpoint,
 };
+use std::time::Duration;
 
 struct View {
     typing: Arc<TypingLine>,

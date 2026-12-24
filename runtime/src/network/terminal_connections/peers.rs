@@ -2,23 +2,28 @@ use std::{
     collections::HashMap,
     net::{IpAddr, Ipv4Addr, SocketAddr},
     pin::pin,
-    sync::{Mutex as Locked, Weak},
+    sync::{Arc, Mutex as Locked, Weak},
+    time::Duration,
 };
 
 use futures_util::{
+    StreamExt as _,
     future::{self, Either},
     stream::FuturesUnordered,
 };
-#[cfg(feature = "host")]
-use noq::crypto::rustls::QuicServerConfig;
 use noq::{TokioRuntime, VarInt, crypto::rustls::QuicClientConfig};
 use rustls::{crypto::aws_lc_rs::cipher_suite, pki_types::CertificateDer};
-use tokio::sync::{Mutex, Notify, watch};
+use tokio::sync::{Mutex, Notify, oneshot, watch};
+use uuid::Uuid;
 
 use super::{
-    channel::{ChannelKeys, device_key},
-    scream, *,
+    channel::{self, ChannelKeys, device_key},
+    scream,
 };
+use crate::network::{Error, Result, invalid, wire};
+
+#[cfg(feature = "host")]
+use noq::crypto::rustls::QuicServerConfig;
 
 #[cfg(feature = "host")]
 mod arriving;

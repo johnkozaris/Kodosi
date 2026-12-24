@@ -1,18 +1,40 @@
 //! A view of a session of another computer, for as long as it runs.
 
-use tokio::sync::watch;
-use tokio_util::{sync::DropGuard, task::AbortOnDropHandle};
+use std::{collections::BTreeMap, sync::Arc};
+
+use bytes::Bytes;
+use serde_json::Value;
+use tokio::{
+    sync::{mpsc, oneshot, watch},
+    time::Instant,
+};
+use tokio_util::{
+    sync::{CancellationToken, DropGuard},
+    task::AbortOnDropHandle,
+};
+use uuid::Uuid;
 
 use super::{
     super::{channel::Transport, media, peers::Media, route::Path},
-    answers::{Answers, Reply},
-    screen::{Keyframe, Receipts},
-    upload::{Upload, file_not_confirmed},
-    *,
+    answers::{self, Answers, Reply},
+    host_trusted,
+    screen::{self, Keyframe, Receipts},
+    upload::{self, Upload, file_not_confirmed},
 };
 use crate::network::{
-    terminal_connections::typing::{Carried, Line, TypingLine},
-    wire::{ControlResult, FileArrival, FileOffer, FileStep, FileUse},
+    BackendClient, Error, RemoteUpdate, Result,
+    http::Credentials,
+    invalid,
+    terminal_connections::{
+        CHANNEL_SILENCE, TRUST_CHECK,
+        channel::{self, Channel},
+        pipe,
+        route::{self, Finder},
+        traffic::{RemoteRequest, TerminalControl},
+        typing::{self, Carried, Line, TypingLine},
+        wire::Frame,
+    },
+    wire::{self, ControlResult, FileArrival, FileOffer, FileStep, FileUse, SessionDto},
 };
 
 struct ViewerPipe {

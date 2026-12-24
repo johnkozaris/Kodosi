@@ -5,13 +5,19 @@ use std::{
     task::{Context, Poll, ready},
 };
 
+use bytes::Bytes;
 use futures_util::FutureExt as _;
+use tokio::sync::{mpsc, oneshot};
+use uuid::Uuid;
 
-use super::{
-    Bytes, Frame, HostRequest, MOST_PIPES, Media, PIPE_QUEUE, Result, Uuid, media, mpsc, oneshot,
-    pipe,
+use super::{Frame, Media, PIPE_QUEUE, media};
+use crate::{
+    canvas::{BROWSER_PIPE, SCREEN_PIPE},
+    network::{
+        Result,
+        terminal_connections::{MOST_PIPES, pipe, traffic::HostRequest},
+    },
 };
-use crate::canvas::{BROWSER_PIPE, SCREEN_PIPE};
 
 #[derive(Default)]
 pub(super) struct Pipes {
