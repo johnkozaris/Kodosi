@@ -170,3 +170,29 @@ pub struct ComputerPower {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keep_awake: Option<KeepAwake>,
 }
+
+impl ComputerPower {
+    /// A computer of which nothing but its name is known.
+    pub(crate) const fn named(device_id: String, label: Text) -> Self {
+        Self {
+            device_id,
+            label,
+            here: false,
+            online: false,
+            can_start: false,
+            can_sleep: false,
+            kind: None,
+            system: None,
+            away: None,
+            wakes: None,
+            note: None,
+            problem: None,
+            check_local_network: false,
+            sleep_warning: None,
+            can_wake: false,
+            can_test: false,
+            busy: None,
+            keep_awake: None,
+        }
+    }
+}

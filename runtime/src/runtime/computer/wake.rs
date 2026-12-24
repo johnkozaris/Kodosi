@@ -6,7 +6,10 @@ use crate::{
     protocol::{ComputerPower, ComputerSystem, KeepAwake, Reply, WakeDetails, WakeTest},
     runtime::{
         entry::this_computer,
-        wake::{did_not_stay_asleep, expectation, sign},
+        wake::{
+            attempt::did_not_stay_asleep,
+            list::{expectation, sign},
+        },
     },
     text::Text,
     wake::{self, OwnNetwork},
@@ -73,24 +76,17 @@ impl Runtime {
         let name = device.and_then(|device| self.lists.device_names().remove(device));
         let here = this_computer();
         Some(ComputerPower {
-            device_id: device.unwrap_or_default().to_owned(),
             kind: name.is_some().then(|| here.clone()),
-            label: name.map_or(here, Text::plain),
             here: true,
             online: true,
-            can_start: false,
-            can_sleep: false,
             system: Some(ComputerSystem::this()),
-            away: None,
             wakes: ability.and_then(|ability| sign(ability, false)),
             note: ability.and_then(expectation),
-            problem: None,
-            check_local_network: false,
-            sleep_warning: None,
-            can_wake: false,
-            can_test: false,
-            busy: None,
             keep_awake: Some(keep_awake),
+            ..ComputerPower::named(
+                device.unwrap_or_default().to_owned(),
+                name.map_or(here, Text::plain),
+            )
         })
     }
 
