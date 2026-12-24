@@ -169,8 +169,8 @@ public final class NewSession: Identifiable {
                 command: agent == nil ? written : start == nil ? agent?.install : nil, agent: start, prompt: start == nil ? nil : written,
             ))
             let changed = draft != sent || prompt != first || launcher.choice != choice
-            // An agent that is only being installed has not had the words.
-            if start != nil { app.firstWords.sent(first) }
+            // An agent that is only being installed has not had the words, and a start that only opens a chat sent none.
+            if start != nil, !chatOnly { app.firstWords.sent(first) }
             guard !changed else { return nil }
             if agent == nil { draft.command = "" }
             if start != nil || agent == nil, prompt.isEmpty, draft.command.isEmpty { draft = Draft() }
