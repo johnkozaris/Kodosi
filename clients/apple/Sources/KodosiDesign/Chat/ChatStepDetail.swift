@@ -3,7 +3,6 @@ import SwiftUI
 
 struct ChatStepDetail: View {
     @Environment(\.theme) private var theme
-    @Environment(\.onScreen) private var onScreen
     let tool: ChatTool
     let writing: ChatWriting?
 
@@ -31,110 +30,165 @@ struct ChatStepDetail: View {
     private var detail: some View {
         switch tool.detail {
         case let .command(command, output, background):
-            let preview = onScreen ? writing?.text ?? output : output
-            VStack(alignment: .leading, spacing: 6) {
-                if command != tool.target || !preview.isEmpty {
-                    CodeTile(text: command, output: preview)
-                }
-                if background {
-                    Label { Text("in the background", bundle: .module) } icon: { Image(icon: .sync) }
-                        .appTextStyle(.caption).fontWeight(.regular).foregroundStyle(theme.colors.inkFaint)
-                }
-            }
+            CommandDetail(command: command, output: output, background: background, target: tool.target, writing: writing)
         case let .change(files):
-            VStack(alignment: .leading, spacing: 8) {
-                ForEach(Array(files.enumerated()), id: \.offset) { _, file in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 6) {
-                            Text(verbatim: HostPath.folderName(file.path)).foregroundStyle(theme.colors.inkMuted).lineLimit(1)
-                            ChangeCount(added: file.added, removed: file.removed)
-                        }
-                        .appTextStyle(.monoCaption)
-                        .help(file.path)
-                        ChangeLines(lines: file.lines, most: ChangedFileEntry.maxShownLines)
-                    }
-                }
-            }
+            ChangeDetail(files: files)
         case let .output(text):
             CodeTile(text: "", output: text)
         case let .mcp(call):
-            VStack(alignment: .leading, spacing: 5) {
-                if !call.input.isEmpty {
-                    Text("Arguments", bundle: .module).appTextStyle(.caption).foregroundStyle(theme.colors.inkMuted)
-                    CodeTile(text: call.input)
-                }
-                if !call.output.isEmpty {
-                    Text("Result", bundle: .module).appTextStyle(.caption).foregroundStyle(theme.colors.inkMuted)
-                    CodeTile(text: "", output: call.output)
-                }
-                if !call.error.isEmpty {
-                    Text(verbatim: call.error).appTextStyle(.footnote).foregroundStyle(theme.colors.danger).textSelection(.enabled)
-                }
-                if let ms = call.ms {
-                    Text(verbatim: ms < 1000 ? "\(ms) ms" : ChatWords.duration(ms))
-                        .appTextStyle(.caption).foregroundStyle(theme.colors.inkFaint)
-                }
-            }
+            McpDetail(call: call)
         case let .question(questions, answers):
-            VStack(alignment: .leading, spacing: 6) {
-                ForEach(questions.indices, id: \.self) { index in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(questions[index].question).appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
-                        if index < answers.count {
-                            Text(answers[index]).appTextStyle(.footnote).fontWeight(.semibold).foregroundStyle(theme.colors.ink)
-                        }
-                    }
-                }
-            }
-            .textSelection(.enabled)
+            QuestionDetail(questions: questions, answers: answers)
         case let .plan(text):
             AgentProse(text: text, live: writing != nil, writing: writing)
                 .padding(12).frame(maxWidth: .infinity, alignment: .leading)
                 .raised(Radius.lg, fill: theme.colors.raised)
         case let .agent(name, steps, doing, said, children):
-            VStack(alignment: .leading, spacing: 4) {
-                if steps > 0 || children.isEmpty {
-                    HStack(spacing: 6) {
-                        if !name.isEmpty {
-                            Text(verbatim: name).appTextStyle(.footnote).fontWeight(.semibold).foregroundStyle(theme.colors.ink)
-                        }
-                        Text("\(steps) steps", bundle: .module).appTextStyle(.caption).fontWeight(.regular).foregroundStyle(theme.colors.inkFaint)
-                    }
-                }
-                if let doing {
-                    HStack(spacing: 6) {
-                        StepSymbol(kind: doing.kind)
-                        Text(verbatim: doing.target).appTextStyle(.monoCaption).foregroundStyle(theme.colors.inkMuted)
-                            .lineLimit(1).truncationMode(.middle)
-                    }
-                }
-                if !said.isEmpty {
-                    AgentLines(text: said).appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
-                        .textSelection(.enabled)
-                }
-                ForEach(children) { child in
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 5) {
-                            StepSymbol(kind: .agent, sign: WorkMark(child.state).sign)
-                            Text(verbatim: child.name.isEmpty ? child.id : child.name).lineLimit(1)
-                            if !child.model.isEmpty {
-                                Text(verbatim: child.model).foregroundStyle(theme.colors.inkFaint)
-                            }
-                            switch child.state {
-                            case .preparing: Text("Getting ready", bundle: .module).foregroundStyle(theme.colors.inkMuted)
-                            case .running: Text("Working", bundle: .module).foregroundStyle(theme.colors.inkMuted)
-                            default: ChatStepState(state: child.state)
-                            }
-                        }
-                        if !child.text.isEmpty {
-                            Text(verbatim: child.text).textSelection(.enabled)
-                        }
-                    }
-                    .appTextStyle(.footnote)
-                }
-            }
+            AgentDetail(name: name, steps: steps, doing: doing, said: said, children: children)
         case nil:
             EmptyView()
+        }
+    }
+}
+
+private struct CommandDetail: View {
+    @Environment(\.theme) private var theme
+    @Environment(\.onScreen) private var onScreen
+    let command: String
+    let output: String
+    let background: Bool
+    let target: String
+    let writing: ChatWriting?
+
+    var body: some View {
+        let preview = onScreen ? writing?.text ?? output : output
+        VStack(alignment: .leading, spacing: 6) {
+            if command != target || !preview.isEmpty {
+                CodeTile(text: command, output: preview)
+            }
+            if background {
+                Label { Text("in the background", bundle: .module) } icon: { Image(icon: .sync) }
+                    .appTextStyle(.caption).fontWeight(.regular).foregroundStyle(theme.colors.inkFaint)
+            }
+        }
+    }
+}
+
+private struct ChangeDetail: View {
+    @Environment(\.theme) private var theme
+    let files: [ChatFileChange]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(files.enumerated()), id: \.offset) { _, file in
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text(verbatim: HostPath.folderName(file.path)).foregroundStyle(theme.colors.inkMuted).lineLimit(1)
+                        ChangeCount(added: file.added, removed: file.removed)
+                    }
+                    .appTextStyle(.monoCaption)
+                    .help(file.path)
+                    ChangeLines(lines: file.lines, most: ChangedFileEntry.maxShownLines)
+                }
+            }
+        }
+    }
+}
+
+private struct McpDetail: View {
+    @Environment(\.theme) private var theme
+    let call: ChatMCP
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            if !call.input.isEmpty {
+                Text("Arguments", bundle: .module).appTextStyle(.caption).foregroundStyle(theme.colors.inkMuted)
+                CodeTile(text: call.input)
+            }
+            if !call.output.isEmpty {
+                Text("Result", bundle: .module).appTextStyle(.caption).foregroundStyle(theme.colors.inkMuted)
+                CodeTile(text: "", output: call.output)
+            }
+            if !call.error.isEmpty {
+                Text(verbatim: call.error).appTextStyle(.footnote).foregroundStyle(theme.colors.danger).textSelection(.enabled)
+            }
+            if let ms = call.ms {
+                Text(verbatim: ms < 1000 ? "\(ms) ms" : ChatWords.duration(ms))
+                    .appTextStyle(.caption).foregroundStyle(theme.colors.inkFaint)
+            }
+        }
+    }
+}
+
+private struct QuestionDetail: View {
+    @Environment(\.theme) private var theme
+    let questions: [ChatQuestion]
+    let answers: [String]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(questions.indices, id: \.self) { index in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(questions[index].question).appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
+                    if index < answers.count {
+                        Text(answers[index]).appTextStyle(.footnote).fontWeight(.semibold).foregroundStyle(theme.colors.ink)
+                    }
+                }
+            }
+        }
+        .textSelection(.enabled)
+    }
+}
+
+private struct AgentDetail: View {
+    @Environment(\.theme) private var theme
+    let name: String
+    let steps: Int
+    let doing: ChatStep?
+    let said: String
+    let children: [ChatChild]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if steps > 0 || children.isEmpty {
+                HStack(spacing: 6) {
+                    if !name.isEmpty {
+                        Text(verbatim: name).appTextStyle(.footnote).fontWeight(.semibold).foregroundStyle(theme.colors.ink)
+                    }
+                    Text("\(steps) steps", bundle: .module).appTextStyle(.caption).fontWeight(.regular).foregroundStyle(theme.colors.inkFaint)
+                }
+            }
+            if let doing {
+                HStack(spacing: 6) {
+                    StepSymbol(kind: doing.kind)
+                    Text(verbatim: doing.target).appTextStyle(.monoCaption).foregroundStyle(theme.colors.inkMuted)
+                        .lineLimit(1).truncationMode(.middle)
+                }
+            }
+            if !said.isEmpty {
+                AgentLines(text: said).appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
+                    .textSelection(.enabled)
+            }
+            ForEach(children) { child in
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 5) {
+                        StepSymbol(kind: .agent, sign: WorkMark(child.state).sign)
+                        Text(verbatim: child.name.isEmpty ? child.id : child.name).lineLimit(1)
+                        if !child.model.isEmpty {
+                            Text(verbatim: child.model).foregroundStyle(theme.colors.inkFaint)
+                        }
+                        switch child.state {
+                        case .preparing: Text("Getting ready", bundle: .module).foregroundStyle(theme.colors.inkMuted)
+                        case .running: Text("Working", bundle: .module).foregroundStyle(theme.colors.inkMuted)
+                        default: ChatStepState(state: child.state)
+                        }
+                    }
+                    if !child.text.isEmpty {
+                        Text(verbatim: child.text).textSelection(.enabled)
+                    }
+                }
+                .appTextStyle(.footnote)
+            }
         }
     }
 }

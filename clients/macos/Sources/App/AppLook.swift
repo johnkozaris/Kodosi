@@ -35,8 +35,8 @@ final class AppLook {
                 if self?.systemDark != dark { self?.systemDark = dark }
             }
         }
-        choices = Task { [weak self, defaults] in
-            for await _ in NotificationCenter.default.notifications(named: UserDefaults.didChangeNotification, object: defaults) {
+        choices = Task { [weak self] in
+            for await _ in NotificationCenter.default.notifications(named: UserDefaults.didChangeNotification) {
                 self?.readChoice()
             }
         }

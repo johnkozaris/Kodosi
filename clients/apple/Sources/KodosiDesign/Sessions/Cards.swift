@@ -143,7 +143,7 @@ public struct InvitationCard: View {
     }
 
     public var body: some View {
-        AnswerLayout {
+        AnswerCard {
             identity
         } keys: { stacked in
             if stacked {
@@ -154,9 +154,6 @@ public struct InvitationCard: View {
                 joinKey(wide: false)
             }
         }
-        .padding(14)
-        .raised(Radius.xl)
-        .overlay { RoundedRectangle(cornerRadius: Radius.xl, style: .continuous).strokeBorder(theme.colors.accent.opacity(0.6), lineWidth: 1.5) }
     }
 
     private var identity: some View {
@@ -184,11 +181,15 @@ public struct InvitationCard: View {
     }
 }
 
-struct AnswerLayout<Identity: View, Keys: View>: View {
+/// A question that waits for this person: who asks, with the answers beside it or below.
+struct AnswerCard<Identity: View, Keys: View>: View {
+    @Environment(\.theme) private var theme
+    let widest: CGFloat?
     let identity: Identity
     let keys: (Bool) -> Keys
 
-    init(@ContentBuilder identity: () -> Identity, @ContentBuilder keys: @escaping (_ stacked: Bool) -> Keys) {
+    init(widest: CGFloat? = nil, @ContentBuilder identity: () -> Identity, @ContentBuilder keys: @escaping (_ stacked: Bool) -> Keys) {
+        self.widest = widest
         self.identity = identity()
         self.keys = keys
     }
@@ -212,5 +213,8 @@ struct AnswerLayout<Identity: View, Keys: View>: View {
                 VStack(spacing: 8) { keys(true) }
             }
         }
+        .padding(14).frame(maxWidth: widest)
+        .raised(Radius.xl)
+        .overlay { RoundedRectangle(cornerRadius: Radius.xl, style: .continuous).strokeBorder(theme.colors.accent.opacity(0.6), lineWidth: 1.5) }
     }
 }

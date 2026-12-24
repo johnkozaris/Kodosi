@@ -3,7 +3,6 @@ import KodosiDesign
 import SwiftUI
 
 struct SessionListCard: View {
-    @Environment(AccountStore.self) private var account
     @Environment(\.theme) private var theme
     let session: RuntimeSession
     let sign: StatusSign.Form?

@@ -132,7 +132,7 @@ public struct FriendRequestCard: View {
     }
 
     public var body: some View {
-        AnswerLayout {
+        AnswerCard(widest: 620) {
             identity
         } keys: { stacked in
             if busy {
@@ -149,9 +149,6 @@ public struct FriendRequestCard: View {
                 acceptKey(wide: false)
             }
         }
-        .padding(14).frame(maxWidth: 620)
-        .raised(Radius.xl)
-        .overlay { RoundedRectangle(cornerRadius: Radius.xl, style: .continuous).strokeBorder(theme.colors.accent.opacity(0.6), lineWidth: 1.5) }
     }
 
     private var identity: some View {

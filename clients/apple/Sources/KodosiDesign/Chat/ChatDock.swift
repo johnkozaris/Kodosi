@@ -75,12 +75,9 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
 
     var body: some View {
         let ask = chat.question
-        let away = chat.loaded && chat.state == .away
         let tasks = chat.tasks.contains { $0.state != .done } ? chat.tasks : []
         let helpers = chat.workingHelpers
         let waiting = chat.queued.filter { !$0.starting }
-        let commands = offered
-        let found = commands.isEmpty ? mentions.found(in: chat.draft, focused: focus.isFocused, targets: peers) : []
         VStack(alignment: .leading, spacing: 8) {
             if !tasks.isEmpty || !helpers.isEmpty || !waiting.isEmpty {
                 HeightLimit(ask == nil ? 220 : 88, minimum: Self.activityMinimum) {
@@ -88,61 +85,9 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
                         .id(ObjectIdentifier(chat))
                 }
             }
-            if let ask {
-                if !inline {
-                    HeightLimit(questionLimit, minimum: Self.questionMinimum) {
-                        ChatAskCard(chat: chat, ask: ask, agent: agent, showTerminal: showTerminal)
-                            .id(ask.id).transition(AnyTransition.rise)
-                            .disabled(!chat.canWrite)
-                    }
-                }
-            } else if chat.pendingAnswers > 0 {
-                ProgressCaption(text: String(localized: "Waiting for \(agent.label)", bundle: .module))
-            } else if let goOn, !chat.working {
-                Button(action: goOn) { Text("Continue", bundle: .module) }
-                    .buttonStyle(.kodosi(.secondary, size: .small))
-                    .accessibilityIdentifier("chat.continue")
-                    .transition(AnyTransition.rise)
-            }
-            if let failure = chat.failure {
-                HStack {
-                    ChatDockFailure(text: Text(failure))
-                    if chat.canReopen {
-                        Button { chat.reopenIfNeeded() } label: { Text("Try again", bundle: .module) }
-                            .buttonStyle(.kodosi(.secondary, size: .small))
-                    }
-                }
-            } else if chat.unconfirmedAnswer != nil {
-                ChatDockFailure(text: chat.linked
-                    ? Text("Your answer was not confirmed. Check before sending again.", bundle: .module)
-                    : Text("Reconnecting", bundle: .module))
-            }
-            if ask == nil {
-                DraftAttachmentError(chat.attachments).accessibilityIdentifier("chat.refusal")
-            }
-            if away {
-                Text("No agent runs in this session", bundle: .module)
-                    .appTextStyle(.footnote).foregroundStyle(theme.colors.inkFaint)
-                    .frame(maxWidth: .infinity).padding(.vertical, 10)
-                    .accessibilityIdentifier("chat.away")
-                    .transition(.opacity)
-            } else {
-                ComposerStack {
-                    if !commands.isEmpty {
-                        ChatCommandList(commands: commands, picked: $picked, choose: choose)
-                            .transition(AnyTransition.rise.animation(theme.motion.snappy))
-                    } else if !found.isEmpty {
-                        ProjectMentionSuggestions(
-                            suggestions: found, highlighted: mentions.current(in: found), identifier: "chat.mention",
-                            pick: mention, handOff: handOff,
-                        )
-                        .transition(AnyTransition.rise.animation(theme.motion.snappy))
-                    }
-                    ChatTalkArea(talk: talk, chat: chat, stop: stopTalking, edit: edit) { composer }
-                        .layoutPriority(1)
-                }
-                .layoutPriority(1)
-            }
+            question(ask)
+            problems(ask)
+            writing
         }
         .padding(.horizontal, 10).padding(.top, 4).padding(.bottom, 8)
         .chatColumn()
@@ -180,6 +125,76 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
                 }
             }
         #endif
+    }
+
+    /// What the agent asks, or what comes next when it asks nothing.
+    @ContentBuilder
+    private func question(_ ask: ChatAsk?) -> some View {
+        if let ask {
+            if !inline {
+                HeightLimit(questionLimit, minimum: Self.questionMinimum) {
+                    ChatAskCard(chat: chat, ask: ask, agent: agent, showTerminal: showTerminal)
+                        .id(ask.id).transition(AnyTransition.rise)
+                        .disabled(!chat.canWrite)
+                }
+            }
+        } else if chat.pendingAnswers > 0 {
+            ProgressCaption(text: String(localized: "Waiting for \(agent.label)", bundle: .module))
+        } else if let goOn, !chat.working {
+            Button(action: goOn) { Text("Continue", bundle: .module) }
+                .buttonStyle(.kodosi(.secondary, size: .small))
+                .accessibilityIdentifier("chat.continue")
+                .transition(AnyTransition.rise)
+        }
+    }
+
+    @ContentBuilder
+    private func problems(_ ask: ChatAsk?) -> some View {
+        if let failure = chat.failure {
+            HStack {
+                ChatDockFailure(text: Text(failure))
+                if chat.canReopen {
+                    Button { chat.reopenIfNeeded() } label: { Text("Try again", bundle: .module) }
+                        .buttonStyle(.kodosi(.secondary, size: .small))
+                }
+            }
+        } else if chat.unconfirmedAnswer != nil {
+            ChatDockFailure(text: chat.linked
+                ? Text("Your answer was not confirmed. Check before sending again.", bundle: .module)
+                : Text("Reconnecting", bundle: .module))
+        }
+        if ask == nil {
+            DraftAttachmentError(chat.attachments).accessibilityIdentifier("chat.refusal")
+        }
+    }
+
+    @ContentBuilder
+    private var writing: some View {
+        if chat.loaded, chat.state == .away {
+            Text("No agent runs in this session", bundle: .module)
+                .appTextStyle(.footnote).foregroundStyle(theme.colors.inkFaint)
+                .frame(maxWidth: .infinity).padding(.vertical, 10)
+                .accessibilityIdentifier("chat.away")
+                .transition(.opacity)
+        } else {
+            let commands = offered
+            let found = commands.isEmpty ? mentions.found(in: chat.draft, focused: focus.isFocused, targets: peers) : []
+            ComposerStack {
+                if !commands.isEmpty {
+                    ChatCommandList(commands: commands, picked: $picked, choose: choose)
+                        .transition(AnyTransition.rise.animation(theme.motion.snappy))
+                } else if !found.isEmpty {
+                    ProjectMentionSuggestions(
+                        suggestions: found, highlighted: mentions.current(in: found), identifier: "chat.mention",
+                        pick: mention, handOff: handOff,
+                    )
+                    .transition(AnyTransition.rise.animation(theme.motion.snappy))
+                }
+                ChatTalkArea(talk: talk, chat: chat, stop: stopTalking, edit: edit) { composer }
+                    .layoutPriority(1)
+            }
+            .layoutPriority(1)
+        }
     }
 
     private var composer: some View {

@@ -1,0 +1,123 @@
+import Foundation
+import KodosiBridge
+
+/// One line of Dosi's thread: a thing that was said, a run of work, or the time between two talks.
+struct DosiRow: Identifiable, Equatable {
+    enum Kind: Equatable {
+        case divider(String)
+        case item(DosiItem)
+        case work([DosiItem], DosiRowPlan.Work)
+        case file(DosiItem, name: String, steps: [DosiItem])
+        case footer(text: String, itemId: String)
+    }
+
+    let id: String
+    let kind: Kind
+    let startsTurn: Bool
+
+    var computer: String? {
+        switch kind {
+        case .divider, .footer: nil
+        case let .item(item): item.computer
+        case let .work(items, _): items.first?.computer
+        case let .file(item, _, _): item.computer
+        }
+    }
+
+    func holds(_ item: String) -> Bool {
+        switch kind {
+        case .divider, .footer: false
+        case let .item(own): own.id == item
+        case let .work(run, _): run.contains { $0.id == item }
+        case let .file(first, _, steps): first.id == item || steps.contains { $0.id == item }
+        }
+    }
+
+    @MainActor func matches(_ query: String, in dosi: DosiStore?) -> [ChatFindHit] {
+        switch kind {
+        case .divider, .footer:
+            return []
+        case let .item(item):
+            return Self.itemMatches(item, query: query, in: dosi) ? [ChatFindHit(row: id, target: item.id)] : []
+        case let .work(items, _):
+            return items.compactMap { Self.itemMatches($0, query: query, in: dosi) ? ChatFindHit(row: id, target: $0.id) : nil }
+        case let .file(_, name, items):
+            let matched = items.compactMap { Self.itemMatches($0, query: query, in: dosi) ? ChatFindHit(row: id, target: $0.id) : nil }
+            if !matched.isEmpty {
+                return matched
+            }
+            return name.localizedCaseInsensitiveContains(query) ? [ChatFindHit(row: id, target: id)] : []
+        }
+    }
+
+    @MainActor private static func itemMatches(_ item: DosiItem, query: String, in dosi: DosiStore?) -> Bool {
+        let words: [String] = switch item.body {
+        case let .person(text, attachments): [text] + attachments.map(\.name)
+        case let .text(text, _), let .reasoning(text, _, _): [dosi?.writing(item.id)?.text ?? text]
+        case let .tool(tool): [tool.target?.value, tool.text, tool.output].compactMap(\.self)
+        case let .notice(notice): [notice.text ?? ""]
+        case let .question(question): [question.question] + question.options + (question.answer ?? [])
+        }
+        return words.contains { $0.localizedCaseInsensitiveContains(query) }
+    }
+
+    @MainActor static func visible(in dosi: DosiStore) -> [DosiRow] {
+        let items = dosi.items
+        let now = Date.now
+        let calendar = Calendar.current
+        var result: [DosiRow] = []
+        var shownDivider: String?
+        for line in dosi.rows {
+            guard let index = line.items.first else { continue }
+            let item = items[index]
+            if let start = line.start {
+                let previous = start > 0 ? items[start - 1] : nil
+                if let label = divider(after: previous, before: items[start], now: now, calendar: calendar), label != shownDivider {
+                    result.append(DosiRow(id: "divider.\(items[start].id)", kind: .divider(label), startsTurn: false))
+                    shownDivider = label
+                }
+            }
+            let starts = line.start != nil
+            switch line.kind {
+            case .item:
+                result.append(DosiRow(id: item.id, kind: .item(item), startsTurn: starts))
+            case .work:
+                guard let work = line.work else { continue }
+                result.append(DosiRow(id: "work.\(item.id)", kind: .work(line.items.map { items[$0] }, work), startsTurn: starts))
+            case .file:
+                let kind = Kind.file(item, name: line.fileName ?? "", steps: line.items.map { items[$0] })
+                result.append(DosiRow(id: item.id, kind: kind, startsTurn: starts))
+            case .footer:
+                if case let .text(text, _) = item.body {
+                    result.append(DosiRow(id: "foot.\(item.id)", kind: .footer(text: text, itemId: item.id), startsTurn: false))
+                }
+            }
+        }
+        return result
+    }
+
+    private static func label(_ date: Date, now: Date, calendar: Calendar) -> String {
+        if calendar.isDate(date, inSameDayAs: now) {
+            let hour = calendar.component(.hour, from: date)
+            if hour < 12 {
+                return String(localized: "this morning", bundle: .module)
+            }
+            return hour < 17 ? String(localized: "this afternoon", bundle: .module) : String(localized: "this evening", bundle: .module)
+        }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: yesterday) {
+            return String(localized: "yesterday", bundle: .module)
+        }
+        if let days = calendar.dateComponents([.day], from: date, to: now).day, days < 7 {
+            let weekday = date.formatted(.dateTime.weekday(.wide))
+            return Locale.current.language.languageCode == .english ? weekday.lowercased() : weekday
+        }
+        return date.formatted(.dateTime.day().month(.abbreviated))
+    }
+
+    private static func divider(after previous: DosiItem?, before item: DosiItem, now: Date, calendar: Calendar) -> String? {
+        if let previous, calendar.isDate(item.date, inSameDayAs: previous.date), item.date.timeIntervalSince(previous.date) < 3600 {
+            return nil
+        }
+        return label(item.date, now: now, calendar: calendar)
+    }
+}
