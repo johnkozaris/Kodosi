@@ -13,7 +13,7 @@ use crate::{
     protocol::{DeviceLinkOutcome, Reply},
 };
 
-/// What a command did: news for the apps, and its answer.
+/// What a command did: news for the engine, and its answer.
 pub(super) struct Done {
     pub(super) events: Vec<NetworkEvent>,
     pub(super) answer: Answered,
@@ -121,10 +121,14 @@ impl BackendClient {
             ) {
                 self.still(account)?;
             }
+            let (generation, identity) = (self.generation(), self.identity());
+            let user_id = identity.map(|identity| identity.user_id);
+            for event in done.events {
+                self.emit(generation, user_id.clone(), event);
+            }
             Ok(BackendReply {
-                generation: self.generation(),
-                user_id: self.identity().map(|identity| identity.user_id),
-                events: done.events,
+                generation,
+                user_id,
                 answer: done.answer,
             })
         };

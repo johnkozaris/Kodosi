@@ -1,6 +1,6 @@
 use std::sync::atomic::AtomicU64;
 
-use super::super::tests::{fixture, signed_in_at};
+use super::super::tests::{fixture, heard, signed_in_at};
 use super::*;
 #[cfg(feature = "host")]
 use crate::dosi::{DosiFile, WorkspaceEdit, WorkspaceResult, WorkspaceWrite};
@@ -9,13 +9,9 @@ use crate::{
     EventBody,
     identity::keys::DeviceKeys,
     network::{NetworkEvent, backend_client::BackendClient, http::Credentials},
-    protocol::Reply,
 };
 use crate::{
-    network::{
-        Answered,
-        fake_backend::{Script, admits, client, serve},
-    },
+    network::fake_backend::{Script, admits, client, serve},
     projects::crypto::tests::{after, first_state, judged, person, wrapped},
     protocol::PROJECT_ITEM_BYTES,
 };
@@ -656,8 +652,10 @@ fn shown(event: &NetworkEvent) -> Snapshot {
 async fn act(network: &BackendClient, project: Uuid, action: Value) -> Snapshot {
     let action = serde_json::from_value(action).unwrap();
     let request = Uuid::now_v7().to_string();
+    let mut events = network.events();
     let done = network.act_in_project(project, &request, action).await;
-    shown(&done.unwrap().events[0])
+    drop(done.unwrap());
+    shown(&heard(&mut events)[0])
 }
 
 fn kept(snapshot: &Snapshot) -> Vec<(u64, &str, bool, Option<&str>)> {
@@ -691,27 +689,28 @@ async fn reading_older_messages_also_delivers_new_posts_consumed_by_the_sync() {
         let older = Action::Read {
             before: Some(before),
         };
+        let mut events = network.events();
         let done = network.act_in_project(project, &request, older).await;
-        done.unwrap()
+        drop(done.unwrap());
+        heard(&mut events)
     };
-    let done = read().await;
-    let live = shown(&done.events[0]);
-    assert_eq!(live.messages.last().unwrap().text, "just arrived");
-    let Answered::With(Reply::Acted {
-        content: Some(page),
-        ..
-    }) = done.answer
+    let told = read().await;
+    let [
+        live,
+        NetworkEvent::App(EventBody::ProjectEarlier { content: page, .. }),
+    ] = &told[..]
     else {
-        panic!("no older messages");
+        panic!("no older messages after what is new");
     };
-    assert_eq!(kept(&page), [(1, "earlier", false, None)]);
+    assert_eq!(shown(live).messages.last().unwrap().text, "just arrived");
+    assert_eq!(kept(page), [(1, "earlier", false, None)]);
     assert!(
         !network
             .sync_project(&credentials, project, Some(newest))
             .await
             .unwrap()
     );
-    assert!(read().await.events.is_empty());
+    assert_eq!(read().await.len(), 1, "only the older messages");
 
     // A reply already in flight can contain the message as it was before deletion.
     let old = fake.items.lock().unwrap().clone();
@@ -725,10 +724,10 @@ async fn reading_older_messages_also_delivers_new_posts_consumed_by_the_sync() {
     let stale = network.older_messages(&credentials, project, before).await;
     assert!(
         matches!(stale, Err(Error::Busy)),
-        "an earlier reply exposed deleted text: {stale:?}"
+        "an earlier reply exposed deleted text"
     );
     *fake.items.lock().unwrap() = deleted;
-    let latest = network
+    let (_, latest) = network
         .older_messages(&credentials, project, before)
         .await
         .unwrap();

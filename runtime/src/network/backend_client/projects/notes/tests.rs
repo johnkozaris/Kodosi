@@ -12,6 +12,7 @@ use crate::{
     identity::{keys::DeviceKeys, pins::IdentityBundle},
     network::{
         BackendConfig,
+        backend_client::tests::heard,
         fake_backend::{admits, client, serve_with},
     },
     projects::crypto::tests::person_with,
@@ -543,7 +544,8 @@ async fn the_notes_project_is_made_once_and_no_app_lists_it() {
             .collect::<Vec<_>>(),
         ["Launch"]
     );
-    let changed = first
+    let mut events = first.events();
+    first
         .refresh_project(
             &credentials,
             made.project,
@@ -553,8 +555,8 @@ async fn the_notes_project_is_made_once_and_no_app_lists_it() {
         .await
         .unwrap();
     assert!(matches!(
-        changed,
-        Some(crate::network::NetworkEvent::Notes(Some(7)))
+        heard(&mut events)[..],
+        [crate::network::NetworkEvent::Notes(Some(7))]
     ));
     let refreshed = BackendClient::projects_to_refresh(&credentials, BTreeSet::new(), None).await;
     assert!(refreshed.contains(&made.project));

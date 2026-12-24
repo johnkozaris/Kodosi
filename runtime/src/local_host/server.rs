@@ -359,7 +359,7 @@ async fn serve_commands(
                         if let crate::Command::CanvasDesktop { caller: peer, .. } = &mut command.command {
                             *peer = caller;
                         }
-                        if let Err(error)=runtime.try_send(*command) && crate::protocol::answers(operation) {
+                        if let Err(error)=runtime.send(*command).await && crate::protocol::answers(operation) {
                             client.refuse(&request,operation,&error).await?;
                         }
                     }

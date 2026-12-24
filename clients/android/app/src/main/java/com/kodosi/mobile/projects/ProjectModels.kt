@@ -75,32 +75,19 @@ data class ProjectSnapshot(
     val repositories: List<ProjectRepository> = emptyList(),
     val hasOlder: Boolean = false,
     val historyTrimmed: Boolean = false,
+    /** Messages from before these that changed. */
     val replacements: List<ProjectMessage> = emptyList(),
-    val clearedPosition: Long = 0,
-    val sequence: Long = 0
+    val clearedPosition: Long = 0
 ) {
-    fun merging(previous: ProjectSnapshot): ProjectSnapshot {
-        val cleared = maxOf(previous.clearedPosition, clearedPosition)
-        val kept = previous.messages.associateByTo(mutableMapOf()) { it.id }
-        for (message in messages) {
-            if (kept[message.id]?.deleted != true) kept[message.id] = message
-        }
-        for (change in replacements) {
-            if (change.id in kept) kept[change.id] = change
-        }
-        val latest = previous.tasks.associateByTo(mutableMapOf()) { it.id }
-        for (task in tasks) {
-            if ((latest[task.id]?.version ?: 0) <= task.version) latest[task.id] = task
-        }
-        // Both live snapshots and history pages carry a full repository list.
-        val newest = if (sequence > previous.sequence) this else previous
-        return newest.copy(
-            messages = kept.values.filter { it.position > cleared }.sortedBy { it.position },
+    /** The project with this news in it. The runtime tells the news in their order, so what comes last is right. */
+    fun with(news: ProjectSnapshot): ProjectSnapshot {
+        val known = (messages + news.messages).associateByTo(mutableMapOf()) { it.id }
+        for (change in news.replacements) known.replace(change.id, change)
+        return news.copy(
+            messages = known.values.filter { it.position > news.clearedPosition }.sortedBy { it.position },
             replacements = emptyList(),
-            tasks = latest.values.sortedBy { it.id },
-            hasOlder = previous.hasOlder && hasOlder,
-            historyTrimmed = previous.historyTrimmed || historyTrimmed,
-            clearedPosition = cleared
+            hasOlder = hasOlder && news.hasOlder,
+            historyTrimmed = historyTrimmed || news.historyTrimmed
         )
     }
 }

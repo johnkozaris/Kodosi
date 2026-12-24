@@ -273,7 +273,8 @@ private slots:
         QVERIFY(projects.selectedProjectId().isEmpty());
         f.commands.say(u"project.snapshot"_s, { { u"content"_s, content } });
         join();
-        f.commands.answer(read, { { u"content"_s, content } });
+        f.commands.say(u"project.earlier"_s, { { u"content"_s, content } });
+        f.commands.answer(read, {});
         f.commands.answer(repositories, { { u"repositories"_s, QJsonObject { { u"id"_s, id } } } });
         QVERIFY(projects.content().isEmpty() && projects.repositoryChoices().isEmpty());
         QCOMPARE(projects.message()->text(), u"Keep me"_s);

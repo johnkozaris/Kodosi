@@ -16,7 +16,8 @@ use crate::{
     terminal::SessionChange,
 };
 use clients::{Client, Clients};
-use handle::{COMMAND_CAPACITY, Lease};
+use handle::Lease;
+pub use handle::WAITING_COMMANDS;
 use sessions::{input::Inputs, publications::Publications, remotes::Remotes};
 
 // What a device has for itself: the sessions of a computer, or the talk of a phone.
@@ -68,6 +69,7 @@ struct Scope {
 struct Runtime {
     // The connections that all of it stands on.
     network: BackendClient,
+    told: mpsc::UnboundedReceiver<BackendEvent>,
     jobs: Jobs<Self>,
     changes: mpsc::Sender<SessionChange>,
 
@@ -126,6 +128,7 @@ enum Ending {
 /// What starts beside the runtime and stays with it.
 struct Parts {
     network: BackendClient,
+    told: mpsc::UnboundedReceiver<BackendEvent>,
     events: broadcast::Sender<Event>,
     changes: mpsc::Sender<SessionChange>,
     here: here::Here,
@@ -146,8 +149,8 @@ fn backend(config: &Config) -> Result<BackendClient> {
 
 pub async fn start(config: Config) -> Result<RuntimeHandle> {
     let network = backend(&config)?;
-    let network_events = network.events();
-    let (steps, receiver) = mpsc::channel(COMMAND_CAPACITY);
+    let told = network.events();
+    let (steps, receiver) = mpsc::channel(WAITING_COMMANDS);
     let (events, _) = broadcast::channel(256);
     let (changes, change_rx) = mpsc::channel(128);
     let (stopped, stopped_rx) = watch::channel(false);
@@ -167,6 +170,7 @@ pub async fn start(config: Config) -> Result<RuntimeHandle> {
     pipes::forget_pictures(&root).await;
     let parts = Parts {
         network,
+        told,
         events,
         changes,
         here,
@@ -174,7 +178,7 @@ pub async fn start(config: Config) -> Result<RuntimeHandle> {
     };
     let runtime = Runtime::new(&root, host, parts);
     tokio::spawn(async move {
-        Box::pin(runtime.run(receiver, change_rx, network_events, Some(door))).await;
+        Box::pin(runtime.run(receiver, change_rx, Some(door))).await;
         let _ = stopped.send(true);
     });
     Ok(handle)
@@ -189,6 +193,7 @@ impl Runtime {
                 network_generation: parts.network.generation(),
             },
             network: parts.network,
+            told: parts.told,
             jobs: Jobs::default(),
             changes: parts.changes,
             host: cfg!(feature = "host").then_some(host),
@@ -353,7 +358,6 @@ impl Runtime {
         mut self,
         mut steps: mpsc::Receiver<Step<Self>>,
         mut changes: mpsc::Receiver<SessionChange>,
-        mut network_events: mpsc::UnboundedReceiver<BackendEvent>,
         mut door: Option<here::Door>,
     ) {
         let mut sign_ins = self.network.hear_sign_ins();
@@ -381,7 +385,7 @@ impl Runtime {
                     update,
                     reply,
                 }) => {
-                    let news = !changes.is_empty() || !network_events.is_empty();
+                    let news = !changes.is_empty() || !self.told.is_empty();
                     if self.told_to_end(force, update, news, reply).await {
                         break update;
                     }
@@ -410,7 +414,7 @@ impl Runtime {
                 answer = self.notes.said() => self.notes_answer(answer),
                 (stream, frame) = self.speech.next() => self.speech_frame(stream, frame),
                 heard = self.here.hear(&mut self.dosi) => self.heard_here(heard),
-                event = network_events.recv() => {
+                event = self.told.recv() => {
                     let Some(event) = event else { break false };
                     self.network_event(event);
                 }

@@ -130,6 +130,7 @@ pub(in crate::runtime) fn registry_fixture() -> (Runtime, tempfile::TempDir) {
     let (data_root, host) = (config.data_root.clone(), config.host);
     let (here, dosi) = here::Here::unopened(config);
     let parts = Parts {
+        told: network.events(),
         network,
         events: broadcast::channel(256).0,
         changes: mpsc::channel(128).0,

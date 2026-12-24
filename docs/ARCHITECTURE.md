@@ -97,9 +97,12 @@ together from them each time, in one way for both ([entry.rs](../runtime/src/run
 
 Clients send commands and hear events. Both are typed in the runtime
 ([protocol](../runtime/src/protocol)), and their contract file is written from these types. A command
-ends in one of three ways: it worked, it worked and brought something back, or it failed with words
-for the person and what the failure means. News go to every client, an answer only to the one who
-asked.
+waits until the runtime has room for it, and ends in one of three ways: it worked, it worked and
+brought something back, or it failed with words for the person and what the failure means. News go to
+every client, an answer only to the one who asked. What the server tells, and what a command changed
+there, comes to the runtime in one line and in its order, and an answer comes after the news of what
+it did ([backend.rs](../runtime/src/runtime/backend.rs)). So a client takes the news as they come and
+has no rule for which of two states is newer.
 
 What belongs to a sign-in is one object
 ([account.rs](../runtime/src/network/backend_client/account.rs)): its pass, whether this device is
@@ -574,9 +577,10 @@ owns merges into the first account that syncs there.
 ## Projects
 
 Devices encrypt and sign project messages, tasks, and repository links. The backend stores the
-ciphertext, orders it, and tells members when something changed. Repository actions run on the
-person's computer with their own Git or CLI credentials. See [Security](SECURITY.md) and the
-[encryption design](CRYPTOGRAPHY.md).
+ciphertext, orders it, and tells members when something changed. A client hears the messages that are
+new or changed, and all tasks and repositories. Older messages come as news for the one who asked for
+them. Repository actions run on the person's computer with their own Git or CLI credentials. See
+[Security](SECURITY.md) and the [encryption design](CRYPTOGRAPHY.md).
 
 ## Localization
 

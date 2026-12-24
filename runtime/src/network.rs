@@ -156,7 +156,6 @@ pub(crate) struct SessionSharing {
 pub(crate) struct BackendReply {
     pub generation: u64,
     pub user_id: Option<String>,
-    pub events: Vec<NetworkEvent>,
     pub answer: Answered,
 }
 

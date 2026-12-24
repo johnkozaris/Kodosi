@@ -18,9 +18,10 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 
 class ProjectStore(private val commands: CommandSink, private val scope: CoroutineScope) {
-    // A reply belongs to the membership that requested it, even if the person later rejoins.
+    // An answer belongs to the membership that asked, even if the person later rejoins.
     private class Membership {
-        var pendingDeletes: MutableMap<String, ProjectMessage>? = null
+        /** Waits for older messages. Those that were asked for in an earlier membership would leave a gap here. */
+        var readsEarlier = false
     }
 
     val state: StateFlow<ProjectsState>
@@ -74,7 +75,12 @@ class ProjectStore(private val commands: CommandSink, private val scope: Corouti
                 }
             }
 
-            "project.snapshot" -> apply(event.value("content"))
+            "project.snapshot" -> take(event.value("content"))
+
+            "project.earlier" -> {
+                val earlier = event.value<ProjectSnapshot>("content")
+                if (memberships[earlier.projectId]?.readsEarlier == true) take(earlier)
+            }
         }
     }
 
@@ -89,23 +95,17 @@ class ProjectStore(private val commands: CommandSink, private val scope: Corouti
         return memberships.getOrPut(id) { Membership() }
     }
 
-    private fun apply(next: ProjectSnapshot) {
-        if (next.projectId !in memberships) {
+    private fun take(news: ProjectSnapshot) {
+        val id = news.projectId
+        if (id !in memberships) {
             if (state.value.loaded) return
-            memberships[next.projectId] = Membership()
+            memberships[id] = Membership()
         }
-        // A delete for a page in flight can precede both that page and another live snapshot.
-        memberships[next.projectId]?.pendingDeletes?.let { next.replacements.associateByTo(it) { change -> change.id } }
-        val draft = drafts[next.projectId]
+        val draft = drafts[id]
         draft?.pending?.let { post ->
-            if (next.messages.any { it.id == post.id && it.isOwn(userId) }) draft.finish(post.id)
+            if (news.messages.any { it.id == post.id && it.isOwn(userId) }) draft.finish(post.id)
         }
-        state.update { it.withContent(next) }
-    }
-
-    private fun ProjectsState.withContent(content: ProjectSnapshot): ProjectsState {
-        val next = snapshots[content.projectId]?.let(content::merging) ?: content
-        return copy(snapshots = snapshots + (next.projectId to next))
+        state.update { it.copy(snapshots = it.snapshots + (id to (it.snapshots[id]?.with(news) ?: news))) }
     }
 
     fun refresh() = commands.perform("project.list")
@@ -124,17 +124,13 @@ class ProjectStore(private val commands: CommandSink, private val scope: Corouti
             act(id, fields("type" to "read"))
             return
         }
-        if (membership.pendingDeletes != null) return
-        val deletes = mutableMapOf<String, ProjectMessage>()
-        membership.pendingDeletes = deletes
-        val reply = try {
+        if (membership.readsEarlier) return
+        membership.readsEarlier = true
+        try {
             act(id, fields("type" to "read", "before" to before))
         } finally {
-            membership.pendingDeletes = null
+            membership.readsEarlier = false
         }
-        if (memberships[id] !== membership) return
-        val page = reply.value<ProjectSnapshot>("content")
-        state.update { it.withContent(page.copy(replacements = page.replacements + deletes.values)) }
     }
 
     fun markUnread(id: String, unread: Boolean) {

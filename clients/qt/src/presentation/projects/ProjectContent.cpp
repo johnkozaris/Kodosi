@@ -12,10 +12,7 @@ using namespace Qt::StringLiterals;
 
 namespace kodosi {
 namespace {
-const auto sequence = u"sequence"_s;
 const auto position = u"position"_s;
-const auto clearedPosition = u"clearedPosition"_s;
-const auto replacements = u"replacements"_s;
 const auto pendingPost = u"pendingPost"_s;
 /// Where someone reads in the chat. Without it the chat shows its end.
 const auto reading = u"reading"_s;
@@ -33,46 +30,27 @@ bool showsLatest(const QVariantMap& view)
 }
 }
 
-QVariantMap ProjectsModel::merged(const QVariantMap& previous, QVariantMap next, bool earlier)
+QVariantMap ProjectsModel::with(const QVariantMap& content, QVariantMap news)
 {
-    const auto current = number(previous, sequence);
-    const auto incoming = number(next, sequence);
-    if (!previous.isEmpty() && (incoming < current || (earlier && incoming == current))) {
-        // A history page includes repositories as of its read. Prefer live data at the same sequence.
-        next.insert(u"repositories"_s, previous.value(u"repositories"_s));
-        next.insert(sequence, current);
-    }
-    const auto cleared = std::max(number(previous, clearedPosition), number(next, clearedPosition));
-    const auto hasOlder = u"hasOlder"_s;
-    if (previous.contains(hasOlder))
-        next.insert(hasOlder, previous.value(hasOlder).toBool() && next.value(hasOlder).toBool());
-    if (previous.value(u"historyTrimmed"_s).toBool())
-        next.insert(u"historyTrimmed"_s, true);
-    const auto deleted = [](const QVariant& message) { return message.toMap().value(u"deleted"_s).toBool(); };
     QVariantMap messages;
-    for (const auto& message : previous.value(u"messages"_s).toList())
+    for (const auto& message : content.value(u"messages"_s).toList() + news.value(u"messages"_s).toList())
         messages.insert(idOf(message), message);
-    for (const auto& message : next.value(u"messages"_s).toList()) {
-        const auto known = messages.constFind(idOf(message));
-        if (deleted(message) || known == messages.cend() || (!earlier && !deleted(*known)))
-            messages.insert(idOf(message), message);
-    }
-    for (const auto& message : next.take(replacements).toList()) {
+    for (const auto& message : news.take(u"replacements"_s).toList()) {
         if (messages.contains(idOf(message)))
             messages.insert(idOf(message), message);
     }
     auto ordered = messages.values();
+    const auto cleared = number(news, u"clearedPosition"_s);
     ordered.removeIf([cleared](const QVariant& message) { return number(message, position) <= cleared; });
     std::ranges::sort(ordered, {}, [](const QVariant& message) { return number(message, position); });
-    next.insert(u"messages"_s, ordered);
-    next.insert(clearedPosition, cleared);
-    QVariantMap tasks;
-    for (const auto& task : previous.value(u"tasks"_s).toList() + next.take(u"tasks"_s).toList()) {
-        if (number(tasks.value(idOf(task)), u"version"_s) <= number(task, u"version"_s))
-            tasks.insert(idOf(task), task);
-    }
-    next.insert(u"tasks"_s, tasks.values());
-    return next;
+    news.insert(u"messages"_s, ordered);
+    if (content.isEmpty())
+        return news;
+    const auto hasOlder = u"hasOlder"_s;
+    const auto trimmed = u"historyTrimmed"_s;
+    news.insert(hasOlder, content.value(hasOlder).toBool() && news.value(hasOlder).toBool());
+    news.insert(trimmed, content.value(trimmed).toBool() || news.value(trimmed).toBool());
+    return news;
 }
 
 void ProjectsModel::retire(const QString& id)
@@ -184,24 +162,18 @@ void ProjectsModel::read(quint64 before)
     auto& membership = m_memberships[m_selectedId];
     QVariantMap action { { u"type"_s, u"read"_s } };
     if (before != 0) {
-        if (membership.earlier)
+        if (std::exchange(membership.readsEarlier, true))
             return;
-        membership.earlier.emplace(before, QVariantMap {});
         action.insert(u"before"_s, before);
     }
     askAct(action, [this, id = m_selectedId, before](const CommandSink::Answer& answer) {
-        auto& membership = m_memberships[id];
-        const auto earlier = before != 0 ? std::exchange(membership.earlier, {}) : std::nullopt;
-        if (!answer) {
-            m_presentations[id].insert(u"failure"_s, answer.error().message);
-            if (id == m_selectedId)
-                emit presentationChanged();
+        if (before != 0)
+            m_memberships[id].readsEarlier = false;
+        if (answer)
             return;
-        }
-        auto content = answer->value("content"_L1).toObject().toVariantMap();
-        if (earlier)
-            content.insert(replacements, content.value(replacements).toList() + earlier->replacements.values());
-        applyContent(content, true);
+        m_presentations[id].insert(u"failure"_s, answer.error().message);
+        if (id == m_selectedId)
+            emit presentationChanged();
     });
 }
 
@@ -242,20 +214,13 @@ void ProjectsModel::refreshMessages()
     }
 }
 
-void ProjectsModel::applyContent(const QVariantMap& content, bool earlier)
+void ProjectsModel::take(const QVariantMap& news)
 {
-    const auto projectId = content.value(u"projectId"_s).toString();
+    const auto projectId = news.value(u"projectId"_s).toString();
     if (projectId.isEmpty() || (m_listed && !m_memberships.contains(projectId)))
         return;
     auto& membership = m_memberships[projectId];
-    // Only the outstanding earlier page can still return originals for these deletions.
-    if (!earlier && membership.earlier) {
-        for (const auto& message : content.value(replacements).toList()) {
-            if (number(message, position) < membership.earlier->before)
-                membership.earlier->replacements.insert(idOf(message), message);
-        }
-    }
-    const auto previous = std::exchange(membership.content, merged(membership.content, content, earlier));
+    const auto previous = std::exchange(membership.content, with(membership.content, news));
     const auto& next = membership.content;
     auto& view = m_presentations[projectId];
     const auto before = view;
@@ -272,7 +237,7 @@ void ProjectsModel::applyContent(const QVariantMap& content, bool earlier)
             view.insert(u"fresh"_s, fresh);
     }
     if (const auto pending = idOf(view.value(pendingPost)); !pending.isEmpty()) {
-        const auto posted = std::ranges::any_of(content.value(u"messages"_s).toList(), [&](const QVariant& value) {
+        const auto posted = std::ranges::any_of(news.value(u"messages"_s).toList(), [&](const QVariant& value) {
             const auto message = value.toMap();
             return idOf(message) == pending && message.value(u"agent"_s).toString().isEmpty()
                 && message.value(u"authorId"_s).toString() == m_account.userId();

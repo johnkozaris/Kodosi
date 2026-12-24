@@ -4,17 +4,17 @@ use std::collections::BTreeSet;
 
 use reqwest::Method;
 use serde_json::{Value, json};
+use tokio::sync::MutexGuard;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use super::{
-    CachedProject, Content, ContentPage, Item, Lookups, PAGE_LIMIT, SHOWN_MESSAGES, hidden::Hidden,
+    CachedProject, Content, ContentPage, Item, Lookups, PAGE_LIMIT, ProjectCache, SHOWN_MESSAGES,
+    hidden::Hidden,
 };
 use crate::{
     EventBody, identity,
-    network::{
-        Error, NetworkEvent, Result, backend_client::BackendClient, http::Credentials, invalid,
-    },
+    network::{Error, Result, backend_client::BackendClient, http::Credentials, invalid},
     projects::{
         Payload, Snapshot, crypto as project_crypto,
         crypto::{Secret, VerifiedState},
@@ -178,12 +178,27 @@ impl BackendClient {
         }
     }
 
-    pub(super) async fn older_messages(
+    /// Tells the apps what a project shows now. What this device holds of it stays locked until
+    /// then, so the news of a project go out in the order in which it changed.
+    pub(super) async fn show_project(
         &self,
         credentials: &Credentials,
         project: Uuid,
+    ) -> Result<()> {
+        let mut cache = credentials.projects().await?;
+        let content = cache.show(project)?;
+        self.emit_as(credentials, EventBody::ProjectSnapshot { content });
+        Ok(())
+    }
+
+    /// The messages before a position. Whoever shows them keeps the lock until they are told, so a
+    /// deletion cannot overtake them.
+    pub(super) async fn older_messages<'a>(
+        &self,
+        credentials: &'a Credentials,
+        project: Uuid,
         before: u64,
-    ) -> Result<Snapshot> {
+    ) -> Result<(MutexGuard<'a, ProjectCache>, Snapshot)> {
         let query = format!("kind=message&limit={SHOWN_MESSAGES}&before={before}");
         for _ in 0..2 {
             let page = self.read_page(credentials, project, &query).await?;
@@ -204,18 +219,19 @@ impl BackendClient {
             view.has_older = page.has_more && !older.messages.is_empty();
             view.history_trimmed |= page.history_trimmed;
             view.messages = older.messages.into_values().collect();
-            return Ok(view);
+            return Ok((cache, view));
         }
         Err(Error::Busy)
     }
 
+    /// Reads what is new in a project, and tells it.
     pub(in super::super) async fn refresh_project(
         &self,
         credentials: &Credentials,
         project: Uuid,
         wanted: Option<u64>,
         again: Option<&mut Lookups>,
-    ) -> Result<Option<NetworkEvent>> {
+    ) -> Result<()> {
         let hidden = credentials.projects().await?.hides(project).or_else(|| {
             (self
                 .pinned_hidden(credentials, Hidden::Speech)
@@ -225,9 +241,13 @@ impl BackendClient {
             .then_some(Hidden::Speech)
         });
         if let Some(hidden) = hidden {
-            return self
+            let news = self
                 .refresh_hidden(credentials, project, hidden, wanted, again)
-                .await;
+                .await?;
+            if let Some(news) = news {
+                self.emit_as(credentials, news);
+            }
+            return Ok(());
         }
         let whole = again.is_some();
         let refreshed = async {
@@ -237,15 +257,13 @@ impl BackendClient {
         }
         .await;
         match refreshed {
-            Ok(changed) if changed || whole => {
-                Ok(Some(project_shown(credentials, project).await?.into()))
-            }
-            Ok(_) => Ok(None),
+            Ok(changed) if changed || whole => self.show_project(credentials, project).await,
+            Ok(_) => Ok(()),
             Err(Error::Backend {
                 status: 403 | 404, ..
             }) => {
                 credentials.projects().await?.forget(project);
-                Ok(None)
+                Ok(())
             }
             Err(error) => Err(error),
         }
@@ -349,10 +367,4 @@ impl BackendClient {
         }
         projects
     }
-}
-
-/// The news that shows a project as it is now.
-pub(super) async fn project_shown(credentials: &Credentials, project: Uuid) -> Result<EventBody> {
-    let content = credentials.projects().await?.show(project)?;
-    Ok(EventBody::ProjectSnapshot { content })
 }

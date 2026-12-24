@@ -65,7 +65,6 @@ async fn browser_scope_follows_the_last_share_even_when_the_project_update_arriv
             Ok(BackendReply {
                 generation: scope.network_generation,
                 user_id: scope.user.clone(),
-                events: vec![],
                 answer: crate::network::Answered::Done,
             }),
         );

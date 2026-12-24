@@ -4,10 +4,10 @@ use reqwest::Method;
 use serde_json::json;
 use uuid::Uuid;
 
-use super::content;
 use crate::{
+    EventBody,
     network::{
-        Answered, Error, Result,
+        Error, Result,
         backend_client::{BackendClient, commands::Done, named},
         http::Credentials,
     },
@@ -196,7 +196,6 @@ impl Act<'_> {
         Ok(Done::with(Reply::Acted {
             item_id: None,
             issues,
-            content: None,
         }))
     }
 
@@ -257,9 +256,18 @@ impl BackendClient {
             Action::Read {
                 before: Some(before),
             } => {
-                return self
-                    .read_older(&credentials, project, before, refreshed)
-                    .await;
+                if refreshed {
+                    self.show_project(&credentials, project).await?;
+                }
+                let older = self.older_messages(&credentials, project, before);
+                let (_told_first, content) = older.await?;
+                let request_id = request.to_owned();
+                let earlier = EventBody::ProjectEarlier {
+                    request_id,
+                    content,
+                };
+                self.emit_as(&credentials, earlier);
+                return Ok(().into());
             }
             Action::Post {
                 text,
@@ -302,18 +310,16 @@ impl BackendClient {
             self.sync_project(&credentials, project, acted.written)
                 .await?;
         }
-        let shown = content::project_shown(&credentials, project).await?;
-        let answer = acted.item.map_or(Answered::Done, |item| {
-            Answered::With(Reply::Acted {
-                item_id: Some(item),
-                issues: None,
-                content: None,
-            })
-        });
-        Ok(Done {
-            events: vec![shown.into()],
-            answer,
-        })
+        self.show_project(&credentials, project).await?;
+        Ok(acted.item.map_or_else(
+            || ().into(),
+            |item| {
+                Done::with(Reply::Acted {
+                    item_id: Some(item),
+                    issues: None,
+                })
+            },
+        ))
     }
 
     /// The message can stand on an older page that only the app holds.
@@ -328,7 +334,7 @@ impl BackendClient {
             Some(message) => Some(message),
             None => {
                 let before = position.saturating_add(1);
-                let page = self.older_messages(credentials, project, before).await?;
+                let (_, page) = self.older_messages(credentials, project, before).await?;
                 let mut messages = page.messages.into_iter();
                 messages.find(|message| message.position == position)
             }
@@ -336,35 +342,6 @@ impl BackendClient {
         message
             .filter(|message| !message.deleted)
             .ok_or_else(|| Error::Text(text!("This message is unavailable.")))
-    }
-
-    /// Reads messages from before those that a person sees. `refreshed` says that the project
-    /// itself has news too.
-    async fn read_older(
-        &self,
-        credentials: &Credentials,
-        project: Uuid,
-        before: u64,
-        refreshed: bool,
-    ) -> Result<Done> {
-        // A slow history read can overlap another sync or a departure. Build the
-        // live snapshot from the current cache only once that read has settled.
-        let page = self.older_messages(credentials, project, before).await;
-        let mut events = Vec::new();
-        if refreshed {
-            let shown = content::project_shown(credentials, project).await?;
-            if page.is_err() {
-                self.emit_as(credentials, shown);
-            } else {
-                events.push(shown.into());
-            }
-        }
-        let answer = Answered::With(Reply::Acted {
-            item_id: None,
-            issues: None,
-            content: Some(page?),
-        });
-        Ok(Done { events, answer })
     }
 }
 

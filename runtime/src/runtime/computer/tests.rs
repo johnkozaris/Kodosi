@@ -246,7 +246,6 @@ async fn the_browser_uses_the_owners_sign_ins_only_while_the_session_is_private(
         let reply = BackendReply {
             generation,
             user_id: runtime.network.identity().map(|identity| identity.user_id),
-            events: Vec::new(),
             answer: crate::network::Answered::Done,
         };
         runtime.network_completed(&scope, &command, true, generation, Ok(reply));

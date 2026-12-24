@@ -5,7 +5,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use kodosi_runtime::{CommandEnvelope, EventBody, protocol, text};
+use kodosi_runtime::{CommandEnvelope, EventBody, WAITING_COMMANDS, protocol, text};
 use serde_json::{Value, json};
 use tokio::time::Instant;
 
@@ -14,8 +14,6 @@ use super::{
     callbacks::{State, lock},
     instance::{Done, Instance},
 };
-
-const MAX_PENDING: usize = 256;
 
 fn late() -> text::Text {
     text!("No answer arrived in time, and Kodosi did not send the request again.")
@@ -59,7 +57,7 @@ impl Pending {
         if requests.contains_key(&id) {
             return Err(KODOSI_FFI_DESER_FAILED);
         }
-        if requests.len() >= MAX_PENDING {
+        if requests.len() >= WAITING_COMMANDS {
             return Err(KODOSI_FFI_BUSY);
         }
         send(envelope)?;

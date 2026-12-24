@@ -72,7 +72,7 @@ mod worktree;
 
 pub use config::{Config, HostKind};
 pub use protocol::{Command, CommandEnvelope, Event, EventBody};
-pub use runtime::{RuntimeHandle, start};
+pub use runtime::{RuntimeHandle, WAITING_COMMANDS, start};
 #[cfg(feature = "phone")]
 pub use runtime::{TalkInput, TalkLine};
 

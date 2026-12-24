@@ -50,7 +50,23 @@ impl RuntimeHandle {
         self.step(move |runtime| runtime.talk_input(input))
     }
 
+    /// Hands over a command, or says at once that the runtime has no room for it.
     pub fn try_send(&self, command: CommandEnvelope) -> Result<()> {
+        self.step(self.doing(command)?)
+    }
+
+    /// Hands over a command as soon as the runtime has room for it.
+    pub async fn send(&self, command: CommandEnvelope) -> Result<()> {
+        let step = self.doing(command)?;
+        let handed = self.steps.send(Box::new(step)).await;
+        handed.map_err(|_| Error::Stopped)
+    }
+
+    /// The step that does this command for the client of this handle.
+    fn doing(
+        &self,
+        command: CommandEnvelope,
+    ) -> Result<impl FnOnce(&mut Runtime) + Send + 'static> {
         command.command.validate()?;
         if matches!(
             command.command,
@@ -61,7 +77,7 @@ impl RuntimeHandle {
             ));
         }
         let client = self.client.0.clone();
-        self.step(move |runtime| {
+        Ok(move |runtime: &mut Runtime| {
             if !client.is_gone() {
                 runtime.clients.know(&client);
                 runtime.command(&command, client);
@@ -265,7 +281,9 @@ impl RuntimeHandle {
     }
 }
 
-pub(super) const COMMAND_CAPACITY: usize = 128;
+/// How many commands wait for the runtime at most. An app with many sessions asks about all of
+/// them at once when it starts.
+pub const WAITING_COMMANDS: usize = 1024;
 
 impl Runtime {
     fn subscribe(&mut self, session: Uuid, reply: oneshot::Sender<Result<Subscription>>) {

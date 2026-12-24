@@ -33,6 +33,12 @@ impl BackendClient {
     }
 }
 
+/// What the engine was told until now.
+pub(super) fn heard(events: &mut mpsc::UnboundedReceiver<BackendEvent>) -> Vec<NetworkEvent> {
+    let told = std::iter::from_fn(|| events.try_recv().ok());
+    told.map(|told| told.event).collect()
+}
+
 pub(super) fn fixture() -> (tempfile::TempDir, BackendClient) {
     client("http://127.0.0.1:1")
 }
@@ -113,13 +119,17 @@ async fn a_saved_sign_in_that_the_server_refuses_is_renewed_and_never_blocks_a_n
     assert_eq!(asked[3], "GET /api/me");
 
     server.answers([refused(), (200, renewed), refused()]);
-    let reply = network
+    let mut events = network.events();
+    network
         .command("auth.login.start", json!({"browser":"app"}))
         .await
         .unwrap();
     assert!(matches!(
-        reply.events[..],
-        [NetworkEvent::Account(AccountNews::Page { code: None, .. })]
+        heard(&mut events)[..],
+        [
+            ..,
+            NetworkEvent::Account(AccountNews::Page { code: None, .. })
+        ]
     ));
 }
 
@@ -307,9 +317,7 @@ async fn approved_at(
 }
 
 fn received(events: &mut mpsc::UnboundedReceiver<BackendEvent>) -> Vec<Value> {
-    std::iter::from_fn(|| events.try_recv().ok())
-        .map(|event| event.event.told())
-        .collect()
+    heard(events).iter().map(NetworkEvent::told).collect()
 }
 
 fn asked(
@@ -603,7 +611,7 @@ async fn a_deletion_confirmed_in_the_browser_ends_the_account_on_this_computer()
         .await
         .unwrap();
     assert!(matches!(
-        &reply.events[0],
+        &events.recv().await.unwrap().event,
         NetworkEvent::Account(AccountNews::DeletionPage(shown)) if *shown == page
     ));
     assert!(matches!(reply.answer, Answered::Later));
@@ -698,11 +706,13 @@ async fn an_app_sign_in_takes_only_the_answer_of_its_own_page() {
     });
     server.answers([(200, discovery)]);
     let (_root, network) = client(address);
-    let reply = network
+    let mut events = network.events();
+    network
         .command("auth.login.start", json!({"browser":"app"}))
         .await
         .unwrap();
-    let NetworkEvent::Account(AccountNews::Page { address: page, .. }) = &reply.events[0] else {
+    let heard = heard(&mut events);
+    let Some(NetworkEvent::Account(AccountNews::Page { address: page, .. })) = heard.last() else {
         panic!("no page to show");
     };
     let page = reqwest::Url::parse(page).unwrap();

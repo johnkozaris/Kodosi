@@ -345,15 +345,12 @@ impl BackendClient {
                 .await
         };
         match refreshed {
-            Err(error) if retried(&error) => return Err(error),
-            Err(error) => tracing::debug!(%error, "the project waits for its next change"),
-            Ok(event) => {
-                if let Some(event) = event {
-                    self.emit_as(admitted, event);
-                }
+            Err(error) if !retried(&error) => {
+                tracing::debug!(%error, "the project waits for its next change");
+                Ok(())
             }
+            refreshed => refreshed,
         }
-        Ok(())
     }
 
     async fn refresh_projects(

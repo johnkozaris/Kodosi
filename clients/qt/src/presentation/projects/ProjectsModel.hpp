@@ -11,7 +11,6 @@
 #include <QVariantMap>
 
 #include <functional>
-#include <optional>
 
 namespace kodosi {
 class AccountModel;
@@ -99,12 +98,8 @@ signals:
 private:
     struct Membership {
         QVariantMap content;
-        /// The older page that is on its way, and the messages before it that changed meanwhile.
-        struct Earlier {
-            quint64 before = 0;
-            QVariantMap replacements;
-        };
-        std::optional<Earlier> earlier;
+        /// Waits for older messages. Those that were asked for in an earlier membership would leave a gap here.
+        bool readsEarlier = false;
     };
 
     CommandSink& m_commands;
@@ -131,8 +126,8 @@ private:
     [[nodiscard]] static QString idOf(const QVariant& entry);
     /// What someone does in a project, for a command that says so.
     [[nodiscard]] static QString kindOf(const QJsonObject& fields);
-    /// Two states of a project as one. A page of earlier messages never replaces what is newer.
-    [[nodiscard]] static QVariantMap merged(const QVariantMap& previous, QVariantMap next, bool earlier);
+    /// The content of a project with this news in it. The runtime tells the news in their order, so what comes last is right.
+    [[nodiscard]] static QVariantMap with(const QVariantMap& content, QVariantMap news);
     QString ask(QLatin1StringView type, QJsonObject fields, CommandSink::Answered answered);
     /// Changes the project that is open.
     void change(QLatin1StringView type, QJsonObject fields = {}, std::function<void(const QString& projectId)> done = {});
@@ -142,7 +137,7 @@ private:
     void loadIssues(const QString& repository);
     void applyCatalog(const QJsonObject& event);
     void applyNews(const QJsonArray& news);
-    void applyContent(const QVariantMap& content, bool earlier);
+    void take(const QVariantMap& news);
     void retire(const QString& id);
     void clearSelection();
     void refreshSessions();

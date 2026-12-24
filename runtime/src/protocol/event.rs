@@ -116,6 +116,12 @@ pub enum EventBody {
     },
     #[serde(rename = "project.snapshot")]
     ProjectSnapshot { content: crate::projects::Snapshot },
+    /// Older messages of a project, for the one who asked for them.
+    #[serde(rename = "project.earlier")]
+    ProjectEarlier {
+        request_id: String,
+        content: crate::projects::Snapshot,
+    },
     #[serde(rename = "projects.snapshot")]
     ProjectsSnapshot {
         projects: Vec<ProjectEntry>,

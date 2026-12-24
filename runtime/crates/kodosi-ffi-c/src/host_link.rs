@@ -13,7 +13,7 @@ use std::{
 use bytes::Bytes;
 use kodosi_runtime::text;
 use kodosi_runtime::{
-    CommandEnvelope, Config, Error,
+    CommandEnvelope, Config, Error, WAITING_COMMANDS,
     local_host::{self, FromHost, TerminalFrame},
     protocol::ClientKind,
     terminal,
@@ -38,7 +38,6 @@ use super::{
     video,
 };
 
-const COMMAND_QUEUE: usize = 128;
 const TERMINAL_QUEUE: usize = 64;
 const VIDEO_QUEUE: usize = 4;
 const RECONNECT_FIRST: Duration = Duration::from_millis(250);
@@ -93,7 +92,7 @@ struct Unacknowledged {
 impl Link {
     pub(super) async fn open(config: &Config) -> Result<(Self, Runner), Error> {
         let client = local_host::connect_or_start(&config.data_root, ClientKind::App).await?;
-        let (queue, receiver) = mpsc::channel(COMMAND_QUEUE);
+        let (queue, receiver) = mpsc::channel(WAITING_COMMANDS);
         let link = Self {
             queue: Arc::new(Mutex::new(queue)),
             pending: Arc::default(),
@@ -234,7 +233,7 @@ impl Runner {
             }
             link.pending.fail_all(state, &lost());
             client = reconnect(&link.root).await;
-            let (sender, receiver) = mpsc::channel(COMMAND_QUEUE);
+            let (sender, receiver) = mpsc::channel(WAITING_COMMANDS);
             *lock(&link.queue) = sender;
             queue = receiver;
         }

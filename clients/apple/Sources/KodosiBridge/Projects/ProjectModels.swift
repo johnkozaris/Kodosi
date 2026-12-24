@@ -2,41 +2,29 @@ import Foundation
 
 public struct ProjectSnapshot: Decodable {
     public let projectId: String
-    public var messages: [ProjectMessage]
-    var replacements: [ProjectMessage]
-    private var sequence: UInt64
-    public var clearedPosition: UInt64
-    public var tasks: [ProjectTask]
-    public private(set) var repositories: [ProjectRepository]
-    public var hasOlder: Bool
-    public var historyTrimmed: Bool
+    public private(set) var messages: [ProjectMessage]
+    /// Messages from before these that changed.
+    private var replacements: [ProjectMessage]
+    private let clearedPosition: UInt64
+    public let tasks: [ProjectTask]
+    public let repositories: [ProjectRepository]
+    public private(set) var hasOlder: Bool
+    public private(set) var historyTrimmed: Bool
 }
 
 extension ProjectSnapshot {
-    mutating func merge(_ previous: ProjectSnapshot, pending: [String: ProjectMessage]? = nil) {
-        if previous.sequence > sequence {
-            sequence = previous.sequence
-            repositories = previous.repositories
-        }
-        hasOlder = previous.hasOlder && hasOlder
-        historyTrimmed = previous.historyTrimmed || historyTrimmed
-        clearedPosition = max(previous.clearedPosition, clearedPosition)
-        var messages = Dictionary(previous.messages.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
-        for message in self.messages where messages[message.id]?.deleted != true {
+    /// The project with this news in it. The runtime tells the news in their order, so what comes last is right.
+    func with(_ news: ProjectSnapshot) -> ProjectSnapshot {
+        var next = news
+        var messages = Dictionary((messages + news.messages).map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+        for message in news.replacements where messages[message.id] != nil {
             messages[message.id] = message
         }
-        for message in previous.replacements + replacements where messages[message.id] != nil {
-            messages[message.id] = message
-        }
-        if let pending {
-            for (id, message) in pending where messages[id] != nil { messages[id] = message }
-        }
-        self.messages = messages.values.filter { $0.position > clearedPosition }.sorted { $0.position < $1.position }
-        var tasks = Dictionary(previous.tasks.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
-        for task in self.tasks where tasks[task.id].map({ $0.version <= task.version }) ?? true {
-            tasks[task.id] = task
-        }
-        self.tasks = tasks.values.sorted { $0.id < $1.id }
+        next.messages = messages.values.filter { $0.position > news.clearedPosition }.sorted { $0.position < $1.position }
+        next.replacements = []
+        next.hasOlder = hasOlder && news.hasOlder
+        next.historyTrimmed = historyTrimmed || news.historyTrimmed
+        return next
     }
 }
 

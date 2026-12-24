@@ -10,7 +10,7 @@ use super::{
     account,
     arguments::SESSION,
     friends,
-    link::{Cli, Context, only, referred, said},
+    link::{Cli, Context, EARLIER, only, referred, said},
     print_json,
     render::{rows, short, text, titled},
     sessions, this_session,
@@ -647,13 +647,16 @@ async fn content(cli: &mut Cli, project: &str, before: Option<u64>) -> Result<Sn
     Ok(serde_json::from_value(read["content"].take())?)
 }
 
-/// What came back, with the content of the project as it is now.
+/// What came back, with the older messages that it asked for or else the project as it is now.
 async fn call(cli: &mut Cli, project: &str, action: Action) -> Result<Value> {
+    let shown = match action {
+        Action::Read { before: Some(_) } => EARLIER,
+        _ => project,
+    };
     let command = json!({"type":"project.act","projectId":project,"action":action});
     let done = command["action"]["type"].clone();
     let mut result = cli.request(command).await?;
     result["action"] = done;
-    let known = || &cli.context.latest(project)["content"];
-    let content = result.get("content").unwrap_or_else(known);
+    let content = &cli.context.latest(shown)["content"];
     Ok(json!({"content":content,"issues":result["issues"],"result":result}))
 }

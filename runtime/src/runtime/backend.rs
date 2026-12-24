@@ -12,18 +12,12 @@ use crate::{
 
 impl Runtime {
     pub(super) fn network_event(&mut self, reported: BackendEvent) {
-        if let NetworkEvent::App(answer) = &reported.event
-            && let Some(request) = answer.request_id()
-        {
-            let problem = match answer {
-                EventBody::CommandError { message, .. } => Some(message.clone()),
-                _ => None,
-            };
-            self.sign_in.answered(request, problem);
-            self.tell_account();
-            self.emit(answer.clone());
-            return;
-        }
+        let event = match reported.event {
+            NetworkEvent::App(said) if said.request_id().is_some() => {
+                return self.tell_who_asked(said);
+            }
+            event => event,
+        };
         if reported.generation != self.network.generation()
             || reported.user_id != self.network.identity().map(|identity| identity.user_id)
         {
@@ -34,7 +28,7 @@ impl Runtime {
         }
         self.dosi_account(false);
         self.notes_account();
-        match reported.event {
+        match event {
             NetworkEvent::App(event) => self.app_event(event),
             NetworkEvent::Account(news) => {
                 self.sign_in.hear(news, self.is_trusted());
@@ -55,6 +49,19 @@ impl Runtime {
             NetworkEvent::Notes(sequence) => self.notes.project_changed(sequence),
             NetworkEvent::Speech => self.speech_refresh(),
         }
+    }
+
+    /// What only the one who asked hears, also when another person signed in meanwhile.
+    fn tell_who_asked(&mut self, said: EventBody) {
+        if let Some(request) = said.request_id().filter(|_| said.is_answer()) {
+            let problem = match &said {
+                EventBody::CommandError { message, .. } => Some(message.clone()),
+                _ => None,
+            };
+            self.sign_in.answered(request, problem);
+            self.tell_account();
+        }
+        self.emit(said);
     }
 
     fn hear_projects(&mut self, mut list: EventBody, marked: BTreeSet<String>) {
@@ -105,15 +112,11 @@ impl Runtime {
         }
     }
 
-    fn network_reply(&mut self, reply: BackendReply) -> Answered {
-        for event in reply.events {
-            self.network_event(BackendEvent {
-                generation: reply.generation,
-                user_id: reply.user_id.clone(),
-                event,
-            });
+    /// Hears what the network told so far. An answer comes after the news of what it did.
+    fn catch_up_with_network(&mut self) {
+        while let Ok(told) = self.told.try_recv() {
+            self.network_event(told);
         }
-        reply.answer
     }
 }
 
@@ -194,8 +197,8 @@ impl Runtime {
                         == self.network.identity().map(|identity| identity.user_id) =>
             {
                 self.apply_metadata(command);
-                let answer = self.network_reply(reply);
-                let reply = match answer {
+                self.catch_up_with_network();
+                let reply = match reply.answer {
                     Answered::Later => return,
                     Answered::Done => None,
                     Answered::With(reply) => Some(reply),

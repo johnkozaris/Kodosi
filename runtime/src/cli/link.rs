@@ -20,6 +20,9 @@ use crate::{
     protocol::{APPROVAL_WAIT, ClientKind, answer, answer_time},
 };
 
+/// The older messages of a project that this command asked for.
+pub(super) const EARLIER: &str = "project.earlier";
+
 pub(super) struct Cli {
     client: local_host::Client,
     pub(super) context: Context,
@@ -181,7 +184,7 @@ impl Context {
             self.epoch = epoch;
             self.user = event["accountUserId"].as_str().map(str::to_owned);
         }
-        if event.get("requestId").is_none() {
+        if event.get("requestId").is_none() || kind == EARLIER {
             let place = match kind {
                 "project.snapshot" => event["content"]["projectId"].as_str().unwrap_or(kind),
                 _ => kind,

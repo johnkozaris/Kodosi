@@ -36,8 +36,12 @@ ProjectsModel::ProjectsModel(
 {
     commands.hear("projects.snapshot"_L1, this, [this](const QJsonObject& event) { applyCatalog(event); });
     commands.hear("projects.news"_L1, this, [this](const QJsonObject& event) { applyNews(event["news"_L1].toArray()); });
-    commands.hear("project.snapshot"_L1, this,
-        [this](const QJsonObject& event) { applyContent(event["content"_L1].toObject().toVariantMap(), false); });
+    commands.hear("project.snapshot"_L1, this, [this](const QJsonObject& event) { take(event["content"_L1].toObject().toVariantMap()); });
+    commands.hear("project.earlier"_L1, this, [this](const QJsonObject& event) {
+        const auto earlier = event["content"_L1].toObject().toVariantMap();
+        if (m_memberships.value(earlier.value(u"projectId"_s).toString()).readsEarlier)
+            take(earlier);
+    });
     commands.hear("project.show"_L1, this, [this](const QJsonObject& event) {
         if (const auto id = event["projectId"_L1].toString(); !id.isEmpty()) {
             m_windows.answerShowRequest();

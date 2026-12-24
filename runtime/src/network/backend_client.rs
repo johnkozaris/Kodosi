@@ -201,7 +201,8 @@ impl BackendClient {
         self.inner.owner.subscribe()
     }
 
-    /// What the server tells, for the engine. It hears each message once and in its order, also after it was busy.
+    /// What the server tells, and what the commands of a person changed there, for the engine. It
+    /// hears each message once and in the order in which it was told, also after it was busy.
     pub(crate) fn events(&self) -> mpsc::UnboundedReceiver<BackendEvent> {
         let (sender, receiver) = mpsc::unbounded_channel();
         *self.teller() = Some(sender);

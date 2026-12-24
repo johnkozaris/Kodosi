@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, time::Duration};
 use futures_util::stream::{self, StreamExt as _};
 use uuid::Uuid;
 
-use super::{actions::apply_linked_issue, content};
+use super::actions::apply_linked_issue;
 use crate::{
     network::{
         Error, Result,
@@ -53,8 +53,7 @@ impl BackendClient {
                     .await?;
                 if written.is_some() {
                     this.sync_project(&credentials, project, written).await?;
-                    let shown = content::project_shown(&credentials, project).await?;
-                    this.emit_as(&credentials, shown);
+                    this.show_project(&credentials, project).await?;
                 }
                 Ok::<_, Error>(())
             };

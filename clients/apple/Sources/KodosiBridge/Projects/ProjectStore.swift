@@ -24,8 +24,8 @@ public final class ProjectStore {
     /// Rejoining the same project starts a new membership. Earlier reads belong to the old one.
     private final class Membership {
         var detailLoad: UUID?
-        /// Deletions can reach the live stream before the page they belong to.
-        var pagingDeletions: [String: ProjectMessage]?
+        /// Waits for older messages. Those that were asked for in an earlier membership would leave a gap here.
+        var readsEarlier = false
     }
 
     @ObservationIgnored private var memberships: [String: Membership] = [:]
@@ -131,7 +131,10 @@ public final class ProjectStore {
                 entries[index].newMessages = change.newMessages
             }
         case "project.snapshot":
-            try receiveSnapshot(event.value("content"))
+            try take(event.value("content"))
+        case "project.earlier":
+            let earlier: ProjectSnapshot = try event.value("content")
+            if memberships[earlier.projectId]?.readsEarlier == true { take(earlier) }
         default:
             break
         }
@@ -187,26 +190,14 @@ public final class ProjectStore {
         guard !state.loading else { return }
         state.loading = true
         state.readFailure = nil
-        if before != nil { member.pagingDeletions = [:] }
+        member.readsEarlier = before != nil
         defer {
-            member.pagingDeletions = nil
+            member.readsEarlier = false
             if memberships[projectId] === member { state.loading = false }
         }
         do {
-            let reply = try await act(projectId, ProjectAction.read(before: before))
-            guard memberships[projectId] === member else { return }
-            if before != nil {
-                let page: ProjectSnapshot = try reply.value("content")
-                // A history page adds earlier messages. Keep the current repositories and live replacements.
-                if var current = snapshots[projectId] {
-                    current.merge(page, pending: member.pagingDeletions)
-                    snapshots[projectId] = current
-                } else {
-                    snapshots[projectId] = page
-                }
-            } else if snapshots[projectId] == nil {
-                throw RuntimeError.unavailable
-            }
+            try await act(projectId, ProjectAction.read(before: before))
+            if snapshots[projectId] == nil { throw RuntimeError.unavailable }
         } catch is CancellationError {
             return
         } catch {
@@ -283,30 +274,26 @@ public final class ProjectStore {
         onDeparture(projects)
     }
 
-    private func receiveSnapshot(_ received: ProjectSnapshot) {
-        var next = received
-        let projectId = next.projectId
-        guard let member = membership(projectId) else { return }
-        for change in received.replacements {
-            member.pagingDeletions?[change.id] = change
-        }
+    private func take(_ news: ProjectSnapshot) {
+        let projectId = news.projectId
+        guard membership(projectId) != nil else { return }
         let state = view(projectId)
-        if let post = state.pendingPost, received.messages.contains(where: { $0.id == post.id && isOwn($0) }) {
+        if let post = state.pendingPost, news.messages.contains(where: { $0.id == post.id && isOwn($0) }) {
             state.confirmPost(post.id)
         }
-        if let previous = snapshots[projectId] {
-            next.merge(previous)
-            if previous.tasks.map(\.version) != next.tasks.map(\.version), !state.shown.contains(.tasks) {
-                state.fresh.insert(.tasks)
-            }
-            if previous.repositories.map(\.id) != next.repositories.map(\.id) {
-                let current = Set(next.repositories.map(\.id))
-                state.issues = state.issues.filter { current.contains($0.key) }
-                if let filter = state.repositoryFilter, !current.contains(filter) { state.repositoryFilter = nil }
-                if !state.shown.contains(.repositories) { state.fresh.insert(.repositories) }
-            }
+        guard let previous = snapshots[projectId] else {
+            snapshots[projectId] = news
+            return
         }
-        next.replacements = []
-        snapshots[projectId] = next
+        snapshots[projectId] = previous.with(news)
+        if previous.tasks.map(\.version) != news.tasks.map(\.version), !state.shown.contains(.tasks) {
+            state.fresh.insert(.tasks)
+        }
+        if previous.repositories.map(\.id) != news.repositories.map(\.id) {
+            let current = Set(news.repositories.map(\.id))
+            state.issues = state.issues.filter { current.contains($0.key) }
+            if let filter = state.repositoryFilter, !current.contains(filter) { state.repositoryFilter = nil }
+            if !state.shown.contains(.repositories) { state.fresh.insert(.repositories) }
+        }
     }
 }

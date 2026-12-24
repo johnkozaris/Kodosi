@@ -12,7 +12,7 @@ use crate::{
     agents::{AgentChoice, AgentsShown},
     canvas::{CanvasAnswer, ScreenAccess},
     dosi::{DosiFileText, DosiFound, DosiLive, DosiPage},
-    projects::{Issue, Snapshot},
+    projects::Issue,
     provider::{ConversationListPage, ConversationPage, ProviderInfo},
     text::Text,
 };
@@ -86,9 +86,6 @@ pub enum Reply {
         item_id: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         issues: Option<Vec<Issue>>,
-        /// Older messages, when the person asked for them.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        content: Option<Snapshot>,
     },
     #[serde(rename = "canvas.request")]
     CanvasAnswer { answer: CanvasAnswer },
