@@ -20,20 +20,26 @@ fun testChatStore(sink: CommandSink, scope: CoroutineScope): ChatStore {
     return ChatStore(sink, TestWords, DocumentLinks(sink, scope), scope)
 }
 
-/** The engine's rule for unsent words in short: words come after a space, and what was sent leaves from the front. */
+/**
+ * A stand-in for the engine's rule for unsent words, because these tests run without the engine. It is not the rule.
+ * It puts the pieces in their order with a mark between them and takes sent words from the front. How words really
+ * join is the engine's to say, and the engine's own tests say it, so no test here can depend on it.
+ */
 internal fun testDraftRule(draft: ByteArray, action: ByteArray): ByteArray {
     val text = RuntimeJson.parseToJsonElement(draft.decodeToString()).jsonObject.string("text")
     val step = RuntimeJson.parseToJsonElement(action.decodeToString()).jsonObject
     val words = ((step["kept"] ?: step["draft"])?.jsonObject ?: step).string("text")
     if (words.isEmpty()) return draft
     val next = when (step.string("type")) {
-        "append" -> listOf(text, words).filter(String::isNotEmpty).joinToString(" ")
-        "join" -> listOf(words, text).filter(String::isNotEmpty).joinToString(" ")
-        "returned" -> listOf(words, text).filter(String::isNotEmpty).joinToString("\n")
-        else -> text.removePrefix(words).trimStart()
+        "append", "line" -> pieces(text, words)
+        "join", "returned" -> pieces(words, text)
+        else -> text.removePrefix(words)
     }
     return fields("text" to next, "literal" to next.startsWith("/")).toString().encodeToByteArray()
 }
+
+/** Words in their order, as the stand-in leaves them in a draft. */
+internal fun pieces(vararg words: String): String = words.filter(String::isNotEmpty).joinToString("|")
 
 fun event(json: String): RuntimeEvent = RuntimeEvent.parse(json.encodeToByteArray())
 

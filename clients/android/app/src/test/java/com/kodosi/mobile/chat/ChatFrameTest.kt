@@ -8,6 +8,7 @@ import com.kodosi.mobile.runtime.SentCommands
 import com.kodosi.mobile.runtime.answer
 import com.kodosi.mobile.runtime.event
 import com.kodosi.mobile.runtime.flag
+import com.kodosi.mobile.runtime.pieces
 import com.kodosi.mobile.runtime.refusal
 import com.kodosi.mobile.runtime.string
 import com.kodosi.mobile.runtime.testChatStore
@@ -64,19 +65,20 @@ class ChatFrameTest {
         chat.write("from Notes")
         assertTrue(sent.types.isEmpty())
         chat.show("one", first, """"text":"/plan\n  later","literal":true""")
-        assertEquals("/plan\n  later from Notes", chat.draft.words.text.toString())
+        assertEquals(pieces("/plan\n  later", "from Notes"), chat.draft.words.text.toString())
         assertTrue(chat.draft.literal)
-        assertEquals(first to "/plan\n  later from Notes", saved())
+        assertEquals(first to pieces("/plan\n  later", "from Notes"), saved())
 
         // An answer that nobody waits for any more joins the message too, also when the provider rebuilds the chat.
         chat.show("one", first, asking = true)
         chat.field().setTextAndPlaceCursorAtEnd("Unfinished answer")
         chat.show("rebuilt", first)
-        assertEquals("/plan\n  later from Notes Unfinished answer", chat.draft.words.text.toString())
+        val joined = pieces("/plan\n  later", "from Notes", "Unfinished answer")
+        assertEquals(joined, chat.draft.words.text.toString())
 
         // A new conversation without a key starts empty and keeps what is written until its key comes.
         chat.show("new", null)
-        assertEquals(first to "/plan\n  later from Notes Unfinished answer", saved())
+        assertEquals(first to joined, saved())
         assertTrue(chat.draft.words.text.isEmpty())
         chat.draft.words.setTextAndPlaceCursorAtEnd("/compact")
         chat.show("new", second, """"text":""""")
@@ -101,7 +103,7 @@ class ChatFrameTest {
         chat.show("reconnected", first)
         assertTrue(!chat.submit(target))
         chat.keep("more", target)
-        assertEquals("Write more", chat.draft.words.text.toString())
+        assertEquals(pieces("Write", "more"), chat.draft.words.text.toString())
 
         val resumed = checkNotNull(chat.view.value.target)
         chat.show("two", second)
@@ -305,7 +307,7 @@ class ChatFrameTest {
         chat.draft.words.edit { append(" and") }
         sent.reply("chat.send")
         testScheduler.runCurrent()
-        assertEquals("and", chat.draft.words.text.toString())
+        assertEquals("and", chat.draft.words.text.toString().trim())
     }
 
     @Test
@@ -314,7 +316,7 @@ class ChatFrameTest {
         val chat = store.chat("session")
         chat.draft.words.setTextAndPlaceCursorAtEnd("Review")
         chat.write("the selected passage")
-        assertEquals("Review the selected passage", chat.draft.words.text.toString())
+        assertEquals(pieces("Review", "the selected passage"), chat.draft.words.text.toString())
         assertTrue(chat.focusDraft)
         store.reset()
         chat.write("Late text")
@@ -497,7 +499,8 @@ class ChatFrameTest {
         show(true)
         chat.field().setTextAndPlaceCursorAtEnd("Run the linter first")
         show(false)
-        assertEquals("Use the staging database Run the linter first", chat.draft.words.text.toString())
+        val both = pieces("Use the staging database", "Run the linter first")
+        assertEquals(both, chat.draft.words.text.toString())
 
         chat.draft.words.clearText()
         show(true)
