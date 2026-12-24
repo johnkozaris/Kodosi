@@ -35,7 +35,7 @@ impl LocalActor {
                 Err(error) => {
                     // The program and the picture of its screen have two sizes now.
                     tracing::warn!(id = %self.id, %error, "the terminal did not follow its program's size");
-                    self.ends = Some(text!("The terminal could not apply its new size."));
+                    self.ending.reason = Some(text!("The terminal could not apply its new size."));
                     return Err(error);
                 }
             }

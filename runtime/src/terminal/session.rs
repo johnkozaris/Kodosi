@@ -350,27 +350,47 @@ struct LocalActor {
     reader: PtyReader,
     steps: mpsc::Receiver<Step>,
     host: mpsc::Receiver<HostRequest>,
-    cancellation: CancellationToken,
-    completed: watch::Sender<Completion>,
-    /// Why the session ends after this turn.
-    ends: Option<Text>,
-    ended: Option<Done>,
+    ending: Ending,
     screen: Screen,
     controllers: Views<Controller>,
     typing: Typing,
     program: Program,
-    next_program_check: Instant,
     record: Record,
     viewers: crate::canvas::Viewers,
-    canvas: CanvasHandle,
-    canvas_state: watch::Receiver<Canvas>,
-    canvas_due: bool,
-    screen_state: watch::Receiver<ScreenState>,
-    chat: ChatHandle,
-    chat_linked: watch::Receiver<Option<ChatAgent>>,
-    runs: Option<AgentRuns>,
+    beside: Beside,
+    linked: Linked,
     host_look: watch::Receiver<TerminalLook>,
-    files: PathBuf,
+    kept: Kept,
+}
+
+/// How the session ends: who stops it, why, and who waits to hear that it is over.
+struct Ending {
+    cancellation: CancellationToken,
+    completed: watch::Sender<Completion>,
+    /// Why the session ends after this turn.
+    reason: Option<Text>,
+    done: Option<Done>,
+}
+
+/// What lies beside the terminal: its canvas and the screen of its computer.
+struct Beside {
+    canvas: CanvasHandle,
+    state: watch::Receiver<Canvas>,
+    /// The canvas changed since the record told it last.
+    due: bool,
+    screen: watch::Receiver<ScreenState>,
+}
+
+/// The chat of the agent in the session: which agent is linked, and what it ran with last.
+struct Linked {
+    chat: ChatHandle,
+    agent: watch::Receiver<Option<ChatAgent>>,
+    runs: Option<AgentRuns>,
+}
+
+/// The files that people send into the session: where they lie, and the saving that still runs.
+struct Kept {
+    folder: PathBuf,
     saving: JoinSet<()>,
 }
 
@@ -386,8 +406,7 @@ impl LocalActor {
         if let Err(error) = self.screen.refresh().await {
             tracing::warn!(id = %self.id, %error, "terminal view refresh failed; it will be tried again");
         }
-        if Instant::now() >= self.next_program_check {
-            self.next_program_check = Instant::now() + PROGRAM_CHECK;
+        if self.program.check_due() {
             self.observe_foreground();
         }
         self.follow_look().await;
@@ -468,15 +487,15 @@ impl LocalActor {
         let mut upkeep = Instant::now() + BUSY_UPKEEP;
         let mut host_open = true;
         let reason = loop {
-            if let Some(reason) = self.ends.take() {
+            if let Some(reason) = self.ending.reason.take() {
                 break reason;
             }
-            if self.cancellation.is_cancelled() {
+            if self.ending.cancellation.is_cancelled() {
                 break text!("The session stopped.");
             }
             let input = self.typing.next(&self.pty, self.reader.write_in_flight());
             let kept_up = tokio::select! {
-                () = self.cancellation.cancelled() => break text!("The session stopped."),
+                () = self.ending.cancellation.cancelled() => break text!("The session stopped."),
                 step = self.steps.recv() => match step {
                     Some(step) => { step(&mut self).await; false }
                     None => break text!("Kodosi stopped."),
@@ -488,11 +507,11 @@ impl LocalActor {
                     }
                     false
                 },
-                Some(_) = self.saving.join_next(), if !self.saving.is_empty() => false,
+                Some(_) = self.kept.saving.join_next(), if !self.kept.saving.is_empty() => false,
                 () = self.screen.views.stirred() => false,
-                Ok(()) = self.canvas_state.changed() => { self.canvas_due = true; self.publish_view(); false }
-                Ok(()) = self.screen_state.changed() => false,
-                Ok(()) = self.chat_linked.changed() => { self.publish_view(); false }
+                Ok(()) = self.beside.state.changed() => { self.beside.due = true; self.publish_view(); false }
+                Ok(()) = self.beside.screen.changed() => false,
+                Ok(()) = self.linked.agent.changed() => { self.publish_view(); false }
                 Ok(()) = self.host_look.changed() => { self.follow_look().await; false }
                 () = self.record.changed() => false,
                 transfer = self.reader.transfer(&mut buffer, input.as_deref()) => match transfer {
@@ -515,17 +534,17 @@ impl LocalActor {
             } else if self.busy() {
                 now + BUSY_UPKEEP
             } else {
-                self.next_program_check
+                self.program.next_check()
             };
         };
-        self.cancellation.cancel();
+        self.ending.cancellation.cancel();
         self.steps.close();
         self.host.close();
         self.typing.clear();
         while self.steps.try_recv().is_ok() {}
         while self.host.try_recv().is_ok() {}
         let completion = self.terminate(&mut buffer).await;
-        if let Some(ended) = self.ended.take() {
+        if let Some(ended) = self.ending.done.take() {
             ended(completion.clone().map_err(Error::Text));
         }
         let deadline = Instant::now() + Duration::from_secs(2);
@@ -551,8 +570,8 @@ impl LocalActor {
         self.screen.close(reason.clone());
         drop(self.screen);
         drop(self.pty);
-        self.saving.abort_all();
-        self.completed.send_replace(Some(completion));
+        self.kept.saving.abort_all();
+        self.ending.completed.send_replace(Some(completion));
         self.record.end(reason).await;
     }
 }

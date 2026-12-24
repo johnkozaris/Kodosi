@@ -200,7 +200,7 @@ impl LocalActor {
     }
 
     pub(super) fn face(&self) -> Option<TerminalFace> {
-        let face = self.chat_linked.borrow().as_ref()?.face;
+        let face = self.linked.agent.borrow().as_ref()?.face;
         Some(if face == TerminalFace::Chat && self.program.signs_in() {
             TerminalFace::Terminal
         } else {
@@ -212,12 +212,13 @@ impl LocalActor {
         let face = self.face();
         self.record.tell(|record| &mut record.face, face);
         let (helpers, runs) = self
-            .chat_linked
+            .linked
+            .agent
             .borrow()
             .as_ref()
             .map_or((0, None), |agent| (agent.helpers, agent.runs.clone()));
         self.record.tell(|record| &mut record.helpers, helpers);
-        if self.runs != runs {
+        if self.linked.runs != runs {
             if let Some(runs) = &runs {
                 self.record.change(|record| {
                     let same = record.program.as_deref() == Some(runs.agent.name());
@@ -228,13 +229,13 @@ impl LocalActor {
                     same
                 });
             }
-            self.runs = runs;
+            self.linked.runs = runs;
         }
     }
 
     fn tell_canvas(&mut self) {
-        if std::mem::take(&mut self.canvas_due) {
-            let canvas = self.canvas.current().map(Box::new);
+        if std::mem::take(&mut self.beside.due) {
+            let canvas = self.beside.canvas.current().map(Box::new);
             self.record.tell(|record| &mut record.canvas, canvas);
         }
     }
@@ -246,7 +247,7 @@ impl LocalActor {
         self.tell_context();
         self.tell_canvas();
         self.tell_chat();
-        let available = self.screen_state.borrow().is_available();
+        let available = self.beside.screen.borrow().is_available();
         self.record
             .tell(|record| &mut record.screen_available, available);
         let title = self.program.title();
@@ -270,7 +271,7 @@ impl LocalActor {
 
     /// Sends a new face or canvas view at once. Everything else waits for the next upkeep.
     pub(super) fn publish_view(&mut self) {
-        let view = SessionView::new(self.face(), Some(&self.canvas_state.borrow()));
+        let view = SessionView::new(self.face(), Some(&self.beside.state.borrow()));
         if view != self.record.read().view() {
             self.tell_canvas();
             self.tell_chat();

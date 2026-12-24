@@ -249,7 +249,7 @@ async fn a_full_queue_does_not_forget_who_views_the_terminal() {
         })
     ));
     assert_eq!(actor.record.read().connected_users, ["ana"]);
-    actor.cancellation.cancel();
+    actor.ending.cancellation.cancel();
     drop(heard);
     actor.run().await;
 }
@@ -276,7 +276,7 @@ async fn a_cancelled_connection_cannot_keep_the_owner_out_of_its_canvas() {
     lifetime.cancel();
     assert!(connect(views));
     assert!(views.owns(id));
-    actor.cancellation.cancel();
+    actor.ending.cancellation.cancel();
     actor.run().await;
 }
 
@@ -322,7 +322,7 @@ async fn revoked_pending_input_is_discarded_before_a_real_pty_write() {
     .await
     .expect("allowed output");
     assert!(!captured.windows(7).any(|slice| slice == b"REVOKED"));
-    actor.cancellation.cancel();
+    actor.ending.cancellation.cancel();
     actor.run().await;
 }
 

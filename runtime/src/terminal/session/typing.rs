@@ -328,7 +328,7 @@ impl LocalActor {
             tracing::warn!(id = %self.id, %error, "the start line was not typed");
         } else {
             self.expect_agent(start.quiet);
-            self.next_program_check = Instant::now() + PROGRAM_STARTS;
+            self.program.check_soon();
         }
         self.typing.queue.extend(start.early);
     }

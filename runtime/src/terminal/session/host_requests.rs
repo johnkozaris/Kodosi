@@ -98,9 +98,9 @@ impl LocalActor {
         }
         match (file, to) {
             (file, FileUse::Paste) => {
-                let folder = self.files.clone();
+                let folder = self.kept.folder.clone();
                 // An upload never types. Only the final paste control can touch the PTY.
-                self.saving.spawn_blocking(move || {
+                self.kept.saving.spawn_blocking(move || {
                     if authorization.is_cancelled() || reply.is_closed() {
                         return;
                     }
@@ -149,7 +149,7 @@ impl LocalActor {
             self.viewers.open(connection_id, key, name, reply);
             return;
         }
-        let (chat, person) = (self.chat.clone(), self.viewers.person(connection_id));
+        let (chat, person) = (self.linked.chat.clone(), self.viewers.person(connection_id));
         tokio::spawn(async move {
             drop(reply.send(chat.attach(person, name).await));
         });
@@ -171,7 +171,10 @@ impl LocalActor {
         let viewer = Controller::Remote(connection_id);
         let result = match control {
             TerminalControl::Paste { names, text } => {
-                let paths = names.iter().map(|name| self.files.join(name)).collect();
+                let paths = names
+                    .iter()
+                    .map(|name| self.kept.folder.join(name))
+                    .collect();
                 let done = |result| {
                     drop(reply.send(match result {
                         Err(Error::Refused(words)) => Ok(json!({"refused": words})),
@@ -209,8 +212,8 @@ impl LocalActor {
             }
             TerminalControl::Interrupt => self.interrupt(),
             TerminalControl::Close => {
-                self.ends = Some(text!("The session was closed."));
-                self.ended = Some(tells(reply));
+                self.ending.reason = Some(text!("The session was closed."));
+                self.ending.done = Some(tells(reply));
                 return;
             }
             TerminalControl::Canvas { request } => {

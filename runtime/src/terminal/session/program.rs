@@ -9,7 +9,6 @@ struct QuietAgent {
     shell_waited: bool,
 }
 
-#[derive(Default)]
 pub(super) struct Program {
     status: ProgramStatusRecords,
     /// The process group that the status comes from.
@@ -22,9 +21,42 @@ pub(super) struct Program {
     /// may name another one.
     folder: Option<PathBuf>,
     quiet: Option<QuietAgent>,
+    /// When the session looks at the program in front again.
+    next_check: Instant,
 }
 
 impl Program {
+    pub(super) fn new() -> Self {
+        Self {
+            status: ProgramStatusRecords::default(),
+            reporter: None,
+            rested: false,
+            contexts: Contexts::default(),
+            title: None,
+            folder: None,
+            quiet: None,
+            next_check: Instant::now() + PROGRAM_CHECK,
+        }
+    }
+
+    /// Whether it is time to look at the program in front. The next look is a moment later.
+    pub(super) fn check_due(&mut self) -> bool {
+        let due = Instant::now() >= self.next_check;
+        if due {
+            self.next_check = Instant::now() + PROGRAM_CHECK;
+        }
+        due
+    }
+
+    pub(super) fn next_check(&self) -> Instant {
+        self.next_check
+    }
+
+    /// An agent was started just now, so the next look comes soon.
+    pub(super) fn check_soon(&mut self) {
+        self.next_check = Instant::now() + PROGRAM_STARTS;
+    }
+
     fn status(&self) -> Option<ProgramStatus> {
         self.status.summary()
     }
@@ -230,7 +262,7 @@ impl LocalActor {
 
     pub(super) fn set_working_directory(&mut self, path: PathBuf) {
         if self.record.moved_to(&path) {
-            self.canvas.moved_to(path);
+            self.beside.canvas.moved_to(path);
         }
     }
 }
