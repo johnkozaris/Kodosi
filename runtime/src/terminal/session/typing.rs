@@ -23,7 +23,8 @@ use crate::{
     terminal::{TYPING, mailbox::reserve, someone_typing},
 };
 
-/// Hears once what became of input: all of it was written, or why not.
+/// Hears once what became of input: all of it was written, or why not. Once its writer left, it is
+/// enough that it began.
 pub(super) type Done = Box<dyn FnOnce(Result<()>) + Send>;
 
 /// A message that lies in the composer of an agent. Only its sender gives it its Enter.
