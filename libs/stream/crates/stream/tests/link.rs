@@ -54,6 +54,20 @@ struct Made {
     bytes: usize,
 }
 
+impl Made {
+    fn picture(self) -> Encoded {
+        Encoded {
+            codec: Codec::H264,
+            kind: self.kind,
+            size: [320, 200],
+            mark: self.mark,
+            region: None,
+            detail: None,
+            data: Bytes::from(vec![0; self.bytes]),
+        }
+    }
+}
+
 #[derive(Default, PartialEq, Eq, Clone, Copy, Debug)]
 enum Holds {
     #[default]
@@ -96,6 +110,17 @@ impl Picture {
     }
 }
 
+fn watched(start: Instant) -> (Flow, Arc<Pictures>) {
+    let mut flow = Flow::new(vec![Codec::H264]);
+    let pictures = Arc::new(Pictures::default());
+    let viewing = Viewing {
+        decoders: Vec::new(),
+        anchors: true,
+    };
+    flow.watch(VIEWER, viewing, &pictures, false, start);
+    (flow, pictures)
+}
+
 #[derive(Default)]
 struct Encoder {
     newest: u32,
@@ -106,6 +131,14 @@ struct Encoder {
 }
 
 impl Encoder {
+    /// Its first picture is a key frame.
+    fn new() -> Self {
+        Self {
+            repair: Some(FrameKind::Key),
+            ..Self::default()
+        }
+    }
+
     fn hear(&mut self, commands: Vec<EncoderCommand>) {
         for command in commands {
             match command {
@@ -189,22 +222,13 @@ fn run(case: Case, loss: f64, seed: u64, stall: Option<Duration>) -> Outcome {
     let one_way = case.rtt / 2;
     let (pacing, transported) = ((case.capacity * 1.25) as u64, (case.capacity * 0.7) as u64);
     let mut random = Random(0x9e37_79b9_7f4a_7c15 ^ seed.wrapping_mul(0x2545_f491_4f6c_dd1d));
-    let mut flow = Flow::new(vec![Codec::H264]);
-    let pictures = Arc::new(Pictures::default());
-    let viewing = Viewing {
-        decoders: Vec::new(),
-        anchors: true,
-    };
-    flow.watch(VIEWER, viewing, &pictures, false, start);
+    let (mut flow, pictures) = watched(start);
     let rate = Receipt::Rate {
         bitrate: transported,
     };
     flow.receipt(VIEWER, rate, start);
     flow.start(Some(VIEWER), start);
-    let mut encoder = Encoder {
-        repair: Some(FrameKind::Key),
-        ..Encoder::default()
-    };
+    let mut encoder = Encoder::new();
     let mut packer = Packer::new(1);
     let mut unpacker = Unpacker::new(1);
     let mut made: HashMap<u32, Made> = HashMap::new();
@@ -251,16 +275,7 @@ fn run(case: Case, loss: f64, seed: u64, stall: Option<Duration>) -> Outcome {
                 changes.push((now, id));
                 shown.push(None);
             }
-            let picture = Encoded {
-                codec: Codec::H264,
-                kind: frame.kind,
-                size: [320, 200],
-                mark: frame.mark,
-                region: None,
-                detail: None,
-                data: Bytes::from(vec![0; frame.bytes]),
-            };
-            flow.frame(picture, now);
+            flow.frame(frame.picture(), now);
             encoder.hear(flow.commands(Some(VIEWER), now));
             assert_eq!(flow.latest(), id);
             while let Some(message) = pictures.take() {
@@ -453,4 +468,107 @@ fn the_viewer_has_a_picture_again_soon_after_whole_new_screens_and_lost_frames()
         }
     }
     assert!(faults.is_empty(), "{}", faults.join("\n"));
+}
+
+/// A viewer without a datagram lane. An ordered channel carries its pictures, and nothing but their
+/// receipts shows how fast it is.
+struct Relayed {
+    flow: Flow,
+    pictures: Arc<Pictures>,
+    encoder: Encoder,
+    now: Instant,
+    way: Duration,
+    free_at: Instant,
+    receipts: VecDeque<(Instant, u32)>,
+}
+
+impl Relayed {
+    fn new() -> Self {
+        let now = Instant::now();
+        let (mut flow, pictures) = watched(now);
+        flow.start(Some(VIEWER), now);
+        Self {
+            flow,
+            pictures,
+            encoder: Encoder::new(),
+            now,
+            way: Duration::from_millis(60),
+            free_at: now,
+            receipts: VecDeque::new(),
+        }
+    }
+
+    fn says(&mut self, receipt: Receipt) {
+        self.flow.receipt(VIEWER, receipt, self.now);
+        self.hear();
+    }
+
+    fn hear(&mut self) {
+        let commands = self.flow.commands(Some(VIEWER), self.now);
+        self.encoder.hear(commands);
+    }
+
+    fn bitrate(&self) -> f64 {
+        self.flow.settings(Some(VIEWER), self.now).bitrate.into()
+    }
+
+    /// Something moves for ten seconds, and the link carries so many bits in each. The pictures use
+    /// the whole bitrate, or have a size of their own. Says how long the last one was on its way.
+    fn watches(&mut self, capacity: f64, size: Option<usize>) -> Duration {
+        let mut last = Duration::ZERO;
+        for step in 0..600 {
+            self.now += Duration::from_secs(1) / 60;
+            while let Some((_, frame)) = self.receipts.pop_front_if(|(due, _)| *due <= self.now) {
+                self.says(Receipt::Ack { frame });
+            }
+            if step % 6 == 0 {
+                assert_eq!(self.flow.tick(self.now), Vec::<String>::new());
+                self.hear();
+            }
+            let bytes = size.unwrap_or((self.bitrate() / 8.0 / 60.0) as usize);
+            if let Some((_, made)) = self.encoder.frame(Some(bytes), bytes) {
+                self.flow.frame(made.picture(), self.now);
+                self.hear();
+            }
+            while let Some(message) = self.pictures.take() {
+                if let Some(id) = media::frame_id(&message) {
+                    let crossing = Duration::from_secs_f64(message.len() as f64 * 8.0 / capacity);
+                    self.free_at = self.free_at.max(self.now) + crossing;
+                    self.receipts.push_back((self.free_at + self.way, id));
+                    last = self.free_at + self.way - self.now;
+                }
+            }
+        }
+        last
+    }
+
+    fn follows(&mut self, capacity: f64) {
+        let last = self.watches(capacity, None);
+        let share = self.bitrate() / capacity;
+        assert!((0.4..1.3).contains(&share), "{capacity}: {share}");
+        assert!(last < Duration::from_millis(250), "{capacity}: {last:?}");
+    }
+}
+
+#[test]
+fn without_a_lane_the_bitrate_follows_the_link() {
+    let mut viewer = Relayed::new();
+    for capacity in [1e6, 10e6, 3e6] {
+        viewer.follows(capacity);
+    }
+    // Small pictures say nothing about the link, also when their way gets longer.
+    let bitrate = viewer.bitrate();
+    viewer.way *= 3;
+    viewer.watches(3e6, Some(200));
+    assert_eq!(viewer.bitrate(), bitrate);
+}
+
+#[test]
+fn a_lane_names_the_bitrate_alone_until_it_ends() {
+    let mut viewer = Relayed::new();
+    viewer.says(Receipt::Rate { bitrate: 3_000_000 });
+    viewer.watches(1e6, None);
+    assert_eq!(viewer.bitrate(), 3e6);
+    viewer.says(Receipt::Rate { bitrate: 0 });
+    viewer.follows(1e6);
 }

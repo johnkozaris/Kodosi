@@ -508,8 +508,11 @@ older ones, so a slow viewer gets less and holds up nobody.
 
 One [flow](../libs/stream/crates/stream/src/flow.rs) per encoder follows which pictures each viewer
 has. From the receipts it derives what the next picture may refer to, who needs a key frame and
-every command to the encoder. The rate is what the network measured for the viewer in control, or
-else for the slowest one.
+every command to the encoder. The rate is what the network carries for the viewer in control, or
+else for the slowest one. A datagram lane measures that. A viewer without one gets its pictures over
+an ordered channel through the server: at first, where UDP is blocked, and always for a window of
+another computer. For it the flow [reads the speed](../libs/stream/crates/stream/src/flow/speed.rs)
+from the receipts. While pictures come later and later, the link is full and carries what came.
 
 When a viewer requests exact color, the sender tracks stationary areas separately from motion.
 On a Mac, Metal compares screen captures and leased browser surfaces during conversion.

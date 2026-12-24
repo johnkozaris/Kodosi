@@ -6,13 +6,18 @@ use std::{
 
 use bytes::Bytes;
 
-use super::KEY_EVERY;
+use super::{
+    KEY_EVERY,
+    speed::{FIRST_BITRATE, Speed},
+};
 use crate::{Codec, FrameKind, Viewing, pace::crossing, pictures::Pictures, precedes};
 
 const WAITING_MOST: usize = 2 * 1024 * 1024;
 const WAITING_DRAINED: usize = 256 * 1024;
 /// So long after its time a picture should have been taken, with the way there and back.
 const LATE: Duration = Duration::from_millis(750);
+/// The same after the shortest way, as long as nobody knows what the link carries.
+const LATE_AT_FIRST: Duration = Duration::from_millis(100);
 /// Who stays in step for this long has a good link again.
 const STEADY: Duration = Duration::from_secs(10);
 const MOST_FALLS: u32 = 3;
@@ -38,6 +43,8 @@ pub(super) struct Sent {
     id: u32,
     kind: FrameKind,
     bytes: usize,
+    /// When it left, if no transport measures the link.
+    left: Option<Instant>,
     /// When it should be there, without the way.
     due: Instant,
 }
@@ -46,8 +53,10 @@ pub(super) struct Seat {
     pub(super) viewing: Viewing,
     pub(super) pictures: Arc<Pictures>,
     pub(super) local: bool,
-    /// What the network carries for it, once its transport said so.
-    pub(super) rate: Option<u32>,
+    /// What the network carries for it, while its transport says so.
+    pub(super) named: Option<u32>,
+    /// The same while none does.
+    pub(super) speed: Speed,
     pub(super) holds: Holds,
     falls: u32,
     /// Until then it gets no key frame that others pay for.
@@ -69,7 +78,8 @@ impl Seat {
             viewing,
             pictures,
             local,
-            rate: None,
+            named: None,
+            speed: Speed::new(now),
             holds: Holds::Joining,
             falls: 0,
             key_after: None,
@@ -84,9 +94,19 @@ impl Seat {
         self.pictures.retire();
         let (viewing, pictures) = (self.viewing.clone(), Arc::clone(&self.pictures));
         *self = Self {
-            rate: self.rate,
+            named: self.named,
+            speed: self.speed,
             ..Self::new(viewing, pictures, self.local, self.said_at)
         };
+    }
+
+    /// What the network carries for it. A local viewer needs no network.
+    pub(super) fn rate(&self) -> Option<u32> {
+        (!self.local).then(|| self.known().unwrap_or(FIRST_BITRATE))
+    }
+
+    fn known(&self) -> Option<u32> {
+        self.named.or(self.speed.bitrate)
     }
 
     pub(super) fn deliver(&self, codec: Codec, message: Bytes) -> bool {
@@ -109,7 +129,10 @@ impl Seat {
     }
 
     fn behind(&self, now: Instant) -> bool {
-        self.full() || self.overdue(now) > LATE
+        // A link that nobody knows can hold seconds of pictures before the first of them is that late.
+        let first = self.speed.way().filter(|_| self.known().is_none());
+        let late = first.map_or(LATE, |way| LATE.min(way + LATE_AT_FIRST));
+        self.full() || self.overdue(now) > late
     }
 
     pub(super) fn keeps_up(&self, now: Instant) -> bool {
@@ -162,6 +185,7 @@ impl Seat {
             id,
             kind,
             bytes,
+            left: (!self.local && self.named.is_none()).then_some(now),
             due: start + crossing(bytes, bitrate.into()),
         });
     }
@@ -209,6 +233,11 @@ impl Seat {
             missed.push(sent);
         }
         let taken = self.sent.pop_front_if(|sent| sent.id == frame);
+        if let Some(sent) = &taken
+            && let Some(left) = sent.left
+        {
+            self.speed.took(sent.bytes, left, now);
+        }
         self.miss(&missed, taken.as_ref(), 0, now)
     }
 
