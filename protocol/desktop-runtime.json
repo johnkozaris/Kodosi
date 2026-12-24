@@ -498,8 +498,8 @@
   },
   "everyCommand": {"accountEpoch":"u64","accountUserId":"string | null","computer?":"string | null"},
   "everyEvent": {"accountEpoch":"u64","accountUserId":"string | null"},
-  "ffiAbiVersion": 20,
-  "protocolVersion": 168,
+  "ffiAbiVersion": 21,
+  "protocolVersion": 169,
   "terminal": {"rawInputMaxBytes":1048576},
   "types": {
     "AccountDeletion": {"page?":"string | null"},

@@ -115,7 +115,7 @@ class RuntimeBridge : public TerminalChannel, public VideoWatcher {
     Q_OBJECT
 public:
     using Started = std::expected<void, StartFailure>;
-    static constexpr std::uint32_t protocolVersion = 168;
+    static constexpr std::uint32_t protocolVersion = 169;
 
     explicit RuntimeBridge(QObject* parent = nullptr);
     RuntimeBridge(TerminalEventSink& terminalSink, QObject* parent = nullptr);

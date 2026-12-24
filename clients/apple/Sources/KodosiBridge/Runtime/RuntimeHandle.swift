@@ -45,9 +45,9 @@ public final class RuntimeHandle: Sendable {
         return UnsafeMutableRawPointer(bitPattern: address).map(body)
     }
 
-    public static let expectedFFIABIVersion: Int32 = 20
+    public static let expectedFFIABIVersion: Int32 = 21
 
-    public static let expectedProtocolVersion: UInt32 = 168
+    public static let expectedProtocolVersion: UInt32 = 169
 
     public enum StartOutcome: Equatable {
         case started
