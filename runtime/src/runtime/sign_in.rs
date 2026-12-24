@@ -233,6 +233,7 @@ impl SignIn {
             state.code.clone_from(&entering.code);
         } else if let SavedSignIn::Waits(why) = known.saved {
             state.step = AccountStep::Restoring;
+            state.waits_for = why;
             state.message = why.map(|why| waiting_for(why, known.store, known.folder.as_deref()));
         } else if known.person.is_none() {
             state.step = AccountStep::SignedOut;

@@ -8,7 +8,7 @@ use super::{
 };
 use crate::{
     Result,
-    protocol::{AccountState, AccountStep, CredentialStore},
+    protocol::{AccountState, AccountStep, CredentialStore, Waits},
 };
 
 pub(super) async fn run(action: &AuthAction, cli: &mut Cli) -> Result<()> {
@@ -45,9 +45,9 @@ pub(super) fn shown(context: &Context) -> String {
     if account.device_id.is_none() || account.step == AccountStep::Restoring {
         let nobody = "Not signed in. Sessions on this computer work without an account.\nSign in to use them from your other devices and to share them: kodosi auth login";
         return match (account.step, said) {
-            (AccountStep::Restoring, said) => {
-                said.unwrap_or_else(|| "Kodosi signs you in.".to_owned())
-            }
+            (AccountStep::Restoring, said) => closed_keychain(&account)
+                .or(said)
+                .unwrap_or_else(|| "Kodosi signs you in.".to_owned()),
             (_, Some(said)) => format!("{said}\n{nobody}"),
             (_, None) => nobody.to_owned(),
         };
@@ -61,6 +61,23 @@ pub(super) fn shown(context: &Context) -> String {
     lines.extend(kept(&account));
     lines.extend(untrusted(&account));
     lines.join("\n")
+}
+
+/// A keychain that holds the sign-in and does not open. At a prompt, often over ssh, no new try opens it, so the
+/// person hears what does.
+fn closed_keychain(account: &AccountState) -> Option<String> {
+    let closed = account.waits_for == Some(Waits::Keys)
+        && account.credential_store == Some(CredentialStore::Keychain);
+    let keychain = if cfg!(target_os = "linux") {
+        "keychain"
+    } else {
+        "Keychain"
+    };
+    closed.then(|| {
+        format!(
+            "Kodosi cannot open the {keychain}, where it keeps your sign-in.\nUnlock the {keychain}, or open Kodosi in your desktop session."
+        )
+    })
 }
 
 /// Why this device is not approved, and how it gets there.
