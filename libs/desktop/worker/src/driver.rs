@@ -4,29 +4,25 @@ use std::{
     time::{Duration, Instant},
 };
 
-use base64::{
-    Engine as _,
-    engine::{Simd, general_purpose::PAD},
-};
 use cua_driver_contract::{ActionDeliveryMode, ActionEffect, ActionRoute};
 use cua_driver_sdk::{
     ConfiguredDriverOptions, CuaDriver, CuaDriverSession, RuntimeAuthorizationOptions,
     SessionPermissionMode::Bounded, ToolResult, TrustedSessionOptions,
 };
 use desktop::{
-    Action, Command, Effect, Failure, Image, MAX_CONTROLS, MAX_REPLY, Observation, Open, Operation,
-    Outcome, Point, Rect, Window, is_toggle,
+    Action, Command, Effect, Failure, Image, MAX_CONTROLS, Observation, Open, Operation, Outcome,
+    Point, Window, is_toggle,
 };
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 
 #[cfg(target_os = "macos")]
 mod activity;
+mod capture;
 mod controls;
 
-use controls::{Element, Projection, Surface, checked, matches_value, project, rect, unique};
+use capture::{Capture, IMAGE_EDGE};
+use controls::{Element, Projection, Surface, checked, matches_value, project, unique};
 
-const IMAGE_EDGE: u32 = 2048;
 const VERIFY_FOR: Duration = Duration::from_millis(750);
 
 #[derive(Clone, Copy)]
@@ -36,24 +32,56 @@ enum Input {
     Pixels,
 }
 
-struct Capture {
-    view: String,
-    width: u32,
-    height: u32,
-    id: String,
-    bounds: Rect,
-    at: Instant,
-    digest: [u8; 32],
+/// How the driver is asked for an action, and what the control has to say afterwards.
+struct Request {
+    name: &'static str,
+    args: Value,
+    expected: Option<String>,
 }
 
-impl Capture {
-    fn matches(&self, fresh: &Self) -> bool {
-        self.view == fresh.view
-            && self.at.elapsed() <= Duration::from_secs(30)
-            && self.width == fresh.width
-            && self.height == fresh.height
-            && self.bounds == fresh.bounds
-            && self.digest == fresh.digest
+impl Request {
+    fn of(change: Action, element: &Element, expect: Option<String>) -> Result<Self, Failure> {
+        let mut args = json!({"element_token": element.token});
+        let mut expected = expect;
+        let name = match change {
+            Action::Click { .. } => "click",
+            Action::Set { value } => {
+                expected.get_or_insert_with(|| value.clone());
+                if is_toggle(&element.control.role) {
+                    if checked(&value).is_none()
+                        || element.control.value.as_deref().and_then(checked).is_none()
+                    {
+                        return Err(Failure::Unsupported);
+                    }
+                    "click"
+                } else {
+                    args["value"] = json!(value);
+                    "set_value"
+                }
+            }
+            Action::Type { text } => {
+                args["text"] = json!(text);
+                "type_text"
+            }
+            Action::Press { key } => {
+                args["key"] = json!(key);
+                "press_key"
+            }
+            Action::Scroll { direction, amount } => {
+                args["direction"] = json!(direction);
+                args["amount"] = json!(amount);
+                "scroll"
+            }
+            Action::Point { .. } => return Err(Failure::Refused),
+        };
+        if !cfg!(target_os = "macos") || name != "set_value" {
+            args["delivery_mode"] = json!("background");
+        }
+        Ok(Self {
+            name,
+            args,
+            expected,
+        })
     }
 }
 
@@ -275,61 +303,10 @@ impl Driver {
         }
         let Projection { elements, surface } = projection;
         let image = if image {
-            if surface.protected
-                || body["screenshot_composited"] == true
-                || body["screenshot_frame_valid"] == false
-                || body["screenshot_file_path"].is_string()
-                || body["frame_suppressed"] == true
-                || body["truncated"] == true
-                || body["observations_truncated"] == true
-                || body["truncation_reason"].is_string()
-                || body["on_current_space"] == false
-                || result.degraded
-                || result.images.len() != 1
-            {
+            if surface.protected || result.degraded || !capture::is_whole(&body) {
                 return Err(Failure::Refused);
             }
-            let picture = result
-                .images
-                .into_iter()
-                .next()
-                .ok_or(Failure::Unsupported)?;
-            if picture.data_base64.len() > MAX_REPLY / 2 || picture.mime_type != "image/png" {
-                return Err(Failure::Refused);
-            }
-            let dimension = |name: &str| {
-                body[name]
-                    .as_u64()
-                    .and_then(|n| u32::try_from(n).ok())
-                    .filter(|n| (1..=IMAGE_EDGE).contains(n))
-                    .ok_or(Failure::Unsupported)
-            };
-            let width = dimension("screenshot_width")?;
-            let height = dimension("screenshot_height")?;
-            let bytes = Simd::standard(PAD)
-                .decode(&picture.data_base64)
-                .map_err(|_| Failure::Refused)?;
-            if !bytes.starts_with(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR")
-                || bytes.get(16..20) != Some(&width.to_be_bytes())
-                || bytes.get(20..24) != Some(&height.to_be_bytes())
-                || !bytes.ends_with(b"\0\0\0\0IEND\xaeB`\x82")
-            {
-                return Err(Failure::Refused);
-            }
-            let bounds = rect(&body["window_bounds"]).ok_or(Failure::Unsupported)?;
-            let id = body["capture_id"]
-                .as_str()
-                .filter(|id| !id.is_empty())
-                .ok_or(Failure::Unsupported)?;
-            let capture = Capture {
-                view: view.clone(),
-                width,
-                height,
-                bounds,
-                id: id.to_owned(),
-                at: self.image.as_ref().map_or_else(Instant::now, |old| old.at),
-                digest: Sha256::digest(bytes).into(),
-            };
+            let (capture, image) = Capture::read(&body, result.images, &view, self.image.as_ref())?;
             if self
                 .image
                 .as_ref()
@@ -338,12 +315,7 @@ impl Driver {
                 return Err(Failure::StaleView);
             }
             self.image = Some(capture);
-            Some(Image {
-                width,
-                height,
-                mime: picture.mime_type,
-                data: picture.data_base64,
-            })
+            Some(image)
         } else {
             None
         };
@@ -452,20 +424,7 @@ impl Driver {
         if let Action::Set { value } = &change
             && matches_value(&before.control, value)
         {
-            let view = self.read(self.query.clone(), false).await?;
-            let current = self.current(reference).ok_or(Failure::StaleView)?;
-            if current.control.enabled == Some(false)
-                || !matches_value(&current.control, value)
-                || expect
-                    .as_deref()
-                    .is_some_and(|e| !matches_value(&current.control, e))
-            {
-                return Err(Failure::StaleView);
-            }
-            return Ok(Outcome::Applied {
-                effect: Effect::Unchanged,
-                observation: Some(self.observation(view)),
-            });
+            return self.unchanged(reference, value, expect.as_deref()).await;
         }
         if !self.directed {
             let input = match before.control.role.as_str() {
@@ -479,42 +438,11 @@ impl Driver {
         }
         self.image = None;
         let current = self.identified(reference)?;
-        let mut args = json!({"element_token": current.token});
-        let mut expected = expect;
-        let name = match change {
-            Action::Click { .. } => "click",
-            Action::Set { value } => {
-                expected.get_or_insert_with(|| value.clone());
-                if is_toggle(&current.control.role) {
-                    if checked(&value).is_none()
-                        || current.control.value.as_deref().and_then(checked).is_none()
-                    {
-                        return Err(Failure::Unsupported);
-                    }
-                    "click"
-                } else {
-                    args["value"] = json!(value);
-                    "set_value"
-                }
-            }
-            Action::Type { text } => {
-                args["text"] = json!(text);
-                "type_text"
-            }
-            Action::Press { key } => {
-                args["key"] = json!(key);
-                "press_key"
-            }
-            Action::Scroll { direction, amount } => {
-                args["direction"] = json!(direction);
-                args["amount"] = json!(amount);
-                "scroll"
-            }
-            Action::Point { .. } => return Err(Failure::Refused),
-        };
-        if !cfg!(target_os = "macos") || name != "set_value" {
-            args["delivery_mode"] = json!("background");
-        }
+        let Request {
+            name,
+            args,
+            expected,
+        } = Request::of(change, current, expect)?;
         let effect = self
             .dispatch(name, args)
             .await
@@ -533,6 +461,27 @@ impl Driver {
                 observation: Some(observation),
             })
         }
+    }
+
+    /// The control has the value already. A fresh look has to say the same.
+    async fn unchanged(
+        &mut self,
+        reference: &str,
+        value: &str,
+        expect: Option<&str>,
+    ) -> Result<Outcome, Failure> {
+        let view = self.read(self.query.clone(), false).await?;
+        let current = self.current(reference).ok_or(Failure::StaleView)?;
+        if current.control.enabled == Some(false)
+            || !matches_value(&current.control, value)
+            || expect.is_some_and(|e| !matches_value(&current.control, e))
+        {
+            return Err(Failure::StaleView);
+        }
+        Ok(Outcome::Applied {
+            effect: Effect::Unchanged,
+            observation: Some(self.observation(view)),
+        })
     }
 
     async fn after(&mut self) -> Result<Observation, Failure> {
@@ -583,11 +532,7 @@ impl Driver {
     ) -> Result<Outcome, Failure> {
         let basis = self.image.as_ref().ok_or(Failure::StaleView)?;
         let within = |point: Point| point.x < basis.width && point.y < basis.height;
-        if basis.view != view
-            || !within(at)
-            || !end.is_none_or(within)
-            || basis.at.elapsed() > Duration::from_secs(30)
-        {
+        if basis.view != view || !within(at) || !end.is_none_or(within) || basis.is_old() {
             return Err(Failure::StaleView);
         }
         self.prepare(Input::Pixels).await?;
