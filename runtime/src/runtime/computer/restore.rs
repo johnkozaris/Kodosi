@@ -40,7 +40,7 @@ const RESTORED: &[u8] = b"\x1b]8;;\x1b\\\x1b[0m\r\n\x1b[2mRestored\x1b[0m\r\n";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(in crate::runtime) struct Saved {
+pub(super) struct Saved {
     pub id: Uuid,
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -89,7 +89,7 @@ fn fingerprint(sessions: &[Saved]) -> serde_json::Result<String> {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(in crate::runtime) struct Sharing {
+pub(super) struct Sharing {
     pub owner: String,
     #[serde(rename = "room", default, skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,

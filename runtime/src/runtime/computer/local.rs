@@ -24,7 +24,7 @@ use crate::{
 };
 
 /// What this computer knows of one of its sessions. Its entry is put together from this.
-pub(in crate::runtime) struct Local {
+pub(super) struct Local {
     pub(super) terminal: TerminalSession,
     /// What it last said itself.
     pub(super) record: TerminalMetadata,

@@ -11,7 +11,7 @@ use crate::{
 mod transcript;
 use transcript::{Ended, Listening};
 
-pub(in crate::runtime) struct Active {
+pub(super) struct Active {
     app: Uuid,
     target: Option<MeetingTarget>,
     canvas: CanvasHandle,

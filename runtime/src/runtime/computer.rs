@@ -32,13 +32,13 @@ mod dosi;
 mod dosi_canvas;
 mod local;
 mod look;
-pub(super) mod meeting;
-pub(super) mod messages;
-pub(super) mod power;
+mod meeting;
+mod messages;
+mod power;
 mod providers;
 mod publish;
 mod restart;
-pub(super) mod restore;
+mod restore;
 mod terminal;
 mod wake;
 

@@ -13,7 +13,7 @@ const ASK_AGAIN: Duration = Duration::from_secs(10);
 const ASK_AGAIN_KNOWN: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Default)]
-pub(in crate::runtime) struct Conversation {
+pub(in crate::runtime::computer) struct Conversation {
     /// The last line that named a conversation, also for a moment after its agent ended.
     line: Option<AgentLine>,
     listing: Option<AgentLine>,

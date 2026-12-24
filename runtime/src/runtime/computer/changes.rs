@@ -20,7 +20,7 @@ use crate::{
 pub(super) const SPACING: Duration = Duration::from_millis(1500);
 
 #[derive(Debug, Default)]
-pub(in crate::runtime) struct AgentChanges {
+pub(super) struct AgentChanges {
     waiting: HashMap<Uuid, VecDeque<(String, AgentSettings)>>,
     typing: HashMap<Uuid, AgentSettings>,
     typed: HashMap<Uuid, Instant>,
