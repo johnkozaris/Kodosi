@@ -1,6 +1,6 @@
 import type { Attribute } from "keycloakify/login/KcContext";
 import { BadgeCheck } from "lucide-react";
-import { type KeyboardEvent, lazy, useRef, useState } from "react";
+import { type KeyboardEvent, lazy, type ReactNode, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { WideButton } from "../../parts/button";
@@ -189,10 +189,8 @@ function Steps({ kcContext, attributes }: { kcContext: Joins; attributes: Attrib
   const change = (name: string, value: string) => setValues((now) => ({ ...now, [name]: value }));
 
   const handle = values.username ?? "";
-  const handleBreaks = !!username && breaksPattern(username, handle);
   const name = [values.firstName, values.lastName].filter((part) => part?.trim()).join(" ");
   const invalid = (field: string) => found?.field === field;
-  const isConfirmed = (attribute: Attribute) => attribute.name === "email" && !!confirmed;
 
   const finishing = (
     <>
@@ -256,102 +254,32 @@ function Steps({ kcContext, attributes }: { kcContext: Joins; attributes: Attrib
         }}
       >
         {username && (
-          <div data-step="handle" className={step === "handle" ? "resolve" : "hidden"}>
-            <div className="flex items-center gap-3 py-4 pr-2.5 pl-4">
-              <Avatar name={handle} size={44} />
-              <label className="flex min-w-0 flex-1 items-baseline gap-px">
-                <span
-                  aria-hidden
-                  className="font-mono text-[21px] leading-[30px] font-medium text-ink-muted"
-                >
-                  @
-                </span>
-                <input
-                  ref={(input) =>
-                    input?.setCustomValidity(handleBreaks ? patternWords(username) : "")
-                  }
-                  id="username"
-                  name="username"
-                  className="handle-input"
-                  aria-label={say("kdsUsername")}
-                  aria-invalid={invalid("username") || handleBreaks}
-                  aria-describedby={handleBreaks ? "handle-rule" : undefined}
-                  placeholder={say("kdsHandleSample")}
-                  value={handle}
-                  onChange={(event) =>
-                    change("username", event.target.value.replace(/^@+|\s+/g, "").toLowerCase())
-                  }
-                  onKeyDown={enter}
-                  autoFocus={step === "handle"}
-                  autoComplete="username"
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  required
-                  minLength={Number(username.validators.length?.min ?? 0) || undefined}
-                  maxLength={Number(username.validators.length?.max ?? 0) || undefined}
-                />
-              </label>
-              {last !== "handle" && <Go type="button" label={say("kdsContinue")} onClick={next} />}
-            </div>
-            <div aria-live="polite">
-              {handleBreaks && (
-                <p
-                  id="handle-rule"
-                  className={cn(rule, "resolve px-[18px] py-2.5 text-footnote text-caution")}
-                >
-                  {patternWords(username)}
-                </p>
-              )}
-            </div>
+          <HandleStep
+            attribute={username}
+            value={handle}
+            shown={step === "handle"}
+            invalid={invalid("username")}
+            onChange={(value) => change("username", value)}
+            onKeyDown={enter}
+            onNext={last === "handle" ? undefined : next}
+          >
             {last === "handle" && finishing}
-          </div>
+          </HandleStep>
         )}
         {details.length > 0 && (
-          <div data-step="details" className={step === "details" ? "resolve" : "hidden"}>
-            {details.map((attribute, i) => {
-              const { name: field, required, annotations } = attribute;
-              const fixed = isConfirmed(attribute);
-              const readOnly = attribute.readOnly || fixed;
-              const optional = !required && !readOnly && !values[field];
-              const arrow = last !== "details" && i === details.length - 1;
-              return (
-                <TextRow
-                  key={field}
-                  id={field}
-                  name={field}
-                  label={fieldLabel(field) ?? sayKey(attribute.displayName ?? field)}
-                  type={annotations.inputType?.replace("html5-", "") ?? "text"}
-                  value={values[field]}
-                  onChange={(event) => change(field, event.target.value)}
-                  onKeyDown={enter}
-                  readOnly={readOnly}
-                  tabIndex={fixed ? -1 : undefined}
-                  required={required}
-                  autoComplete={attribute.autocomplete}
-                  autoFocus={
-                    step === "details" && i === details.findIndex((one) => !isConfirmed(one))
-                  }
-                  invalid={invalid(field)}
-                  end={
-                    (fixed || optional || arrow) && (
-                      <>
-                        {fixed && <BadgeCheck className="size-[18px] text-ready" />}
-                        {optional && (
-                          <span className="pr-2 text-caption text-ink-faint">
-                            {say("kdsOptional")}
-                          </span>
-                        )}
-                        {arrow && <Go type="button" label={say("kdsContinue")} onClick={next} />}
-                      </>
-                    )
-                  }
-                />
-              );
-            })}
+          <DetailsStep
+            attributes={details}
+            values={values}
+            confirmed={confirmed}
+            shown={step === "details"}
+            invalid={invalid}
+            onChange={change}
+            onKeyDown={enter}
+            onNext={last === "details" ? undefined : next}
+          >
             {kcContext.pageId === "update-email.ftl" && <SignOutOthers shown />}
             {last === "details" && finishing}
-          </div>
+          </DetailsStep>
         )}
         {language && (
           <input
@@ -377,5 +305,145 @@ function Steps({ kcContext, attributes }: { kcContext: Joins; attributes: Attrib
         )}
       </form>
     </Stage>
+  );
+}
+
+/** What the steps before the last one share. Without `onNext` the step is the last one. */
+type StepParts = {
+  shown: boolean;
+  onKeyDown: (event: KeyboardEvent) => void;
+  onNext: (() => void) | undefined;
+  children: ReactNode;
+};
+
+function HandleStep({
+  attribute,
+  value,
+  shown,
+  invalid,
+  onChange,
+  onKeyDown,
+  onNext,
+  children,
+}: StepParts & {
+  attribute: Attribute;
+  value: string;
+  invalid: boolean;
+  onChange: (value: string) => void;
+}) {
+  const breaks = breaksPattern(attribute, value);
+  // Once the page refused the name, it says the rule below the card.
+  const warns = breaks && !invalid;
+  const { length } = attribute.validators;
+  return (
+    <div data-step="handle" className={shown ? "resolve" : "hidden"}>
+      <div className="flex items-center gap-3 py-4 pr-2.5 pl-4">
+        <Avatar name={value} size={44} />
+        <label className="flex min-w-0 flex-1 items-baseline gap-px">
+          <span
+            aria-hidden
+            className="font-mono text-[21px] leading-[30px] font-medium text-ink-muted"
+          >
+            @
+          </span>
+          <input
+            ref={(input) => input?.setCustomValidity(breaks ? patternWords(attribute) : "")}
+            id="username"
+            name="username"
+            className="handle-input"
+            aria-label={say("kdsUsername")}
+            aria-invalid={invalid || breaks}
+            aria-describedby={warns ? "handle-rule" : undefined}
+            placeholder={say("kdsHandleSample")}
+            value={value}
+            onChange={(event) => onChange(event.target.value.replace(/^@+|\s+/g, "").toLowerCase())}
+            onKeyDown={onKeyDown}
+            autoFocus={shown}
+            autoComplete="username"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            required
+            minLength={Number(length?.min ?? 0) || undefined}
+            maxLength={Number(length?.max ?? 0) || undefined}
+          />
+        </label>
+        {onNext && <Go type="button" label={say("kdsContinue")} onClick={onNext} />}
+      </div>
+      <div aria-live="polite">
+        {warns && (
+          <p
+            id="handle-rule"
+            className={cn(rule, "resolve px-[18px] py-2.5 text-footnote text-caution")}
+          >
+            {patternWords(attribute)}
+          </p>
+        )}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function DetailsStep({
+  attributes,
+  values,
+  confirmed,
+  shown,
+  invalid,
+  onChange,
+  onKeyDown,
+  onNext,
+  children,
+}: StepParts & {
+  attributes: Attribute[];
+  values: Record<string, string>;
+  /** The address that the person proved with a code. */
+  confirmed: string | undefined;
+  invalid: (field: string) => boolean;
+  onChange: (field: string, value: string) => void;
+}) {
+  const isConfirmed = ({ name }: Attribute) => name === "email" && !!confirmed;
+  const first = attributes.findIndex((one) => !isConfirmed(one));
+  return (
+    <div data-step="details" className={shown ? "resolve" : "hidden"}>
+      {attributes.map((attribute, i) => {
+        const { name, required, annotations } = attribute;
+        const fixed = isConfirmed(attribute);
+        const readOnly = attribute.readOnly || fixed;
+        const optional = !required && !readOnly && !values[name];
+        const arrow = i === attributes.length - 1 ? onNext : undefined;
+        return (
+          <TextRow
+            key={name}
+            id={name}
+            name={name}
+            label={fieldLabel(name) ?? sayKey(attribute.displayName ?? name)}
+            type={annotations.inputType?.replace("html5-", "") ?? "text"}
+            value={values[name]}
+            onChange={(event) => onChange(name, event.target.value)}
+            onKeyDown={onKeyDown}
+            readOnly={readOnly}
+            tabIndex={fixed ? -1 : undefined}
+            required={required}
+            autoComplete={attribute.autocomplete}
+            autoFocus={shown && i === first}
+            invalid={invalid(name)}
+            end={
+              (fixed || optional || arrow) && (
+                <>
+                  {fixed && <BadgeCheck className="size-[18px] text-ready" />}
+                  {optional && (
+                    <span className="pr-2 text-caption text-ink-faint">{say("kdsOptional")}</span>
+                  )}
+                  {arrow && <Go type="button" label={say("kdsContinue")} onClick={arrow} />}
+                </>
+              )
+            }
+          />
+        );
+      })}
+      {children}
+    </div>
   );
 }
