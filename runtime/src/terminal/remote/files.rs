@@ -5,6 +5,7 @@ use std::collections::VecDeque;
 use futures_util::future::BoxFuture;
 use tokio::time::Instant;
 
+use super::reconnecting;
 use crate::{
     Error,
     network::{FileUse, RECONNECT_WAIT},
@@ -89,22 +90,17 @@ impl Files {
         }
     }
 
-    /// The file whose turn it is. `carries` says whether the connection and the screen are there
-    /// for it. While they are not, the files wait for a while, counted from `lost_since` if the
-    /// connection is lost, and then all are refused with this reason.
-    pub(super) fn next(
-        &mut self,
-        carries: bool,
-        lost_since: Option<Instant>,
-        reason: &Text,
-    ) -> Option<Outgoing> {
+    /// The file whose turn it is, if the connection and the screen are there to carry it. While
+    /// they are not, the files wait for a while, counted from when the connection was lost, and
+    /// then their senders hear that it is not back.
+    pub(super) fn next(&mut self, carries: bool, lost_since: Option<Instant>) -> Option<Outgoing> {
         let due = self.due.take();
         if self.sending.is_some() || self.waiting.is_empty() {
             return None;
         }
         let now = Instant::now();
         if due.is_some_and(|due| now >= due) {
-            self.refuse(None, reason);
+            self.refuse(None, &reconnecting());
             return None;
         }
         if !carries {

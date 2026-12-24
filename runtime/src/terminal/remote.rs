@@ -397,8 +397,7 @@ impl RemoteActor {
             Link::Lost(since) => Some(since),
             _ => None,
         };
-        let next = self.files.next(carries, lost_since, &reconnecting());
-        let Some(file) = next else {
+        let Some(file) = self.files.next(carries, lost_since) else {
             return;
         };
         let result = Box::pin(self.host.send_file(file.file.clone(), file.to));
