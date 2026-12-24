@@ -18,22 +18,16 @@ internal sealed record PushRecord(Guid OwnerId, Guid SessionId, SessionStatus St
 internal sealed partial class SessionAlerts(ConnectionDirectory directory, TimeProvider clock, ILogger<SessionAlerts> logger)
 {
     internal static readonly TimeSpan Delay = PeoplePresent.Grace;
-    internal static readonly TimeSpan SoundSpacing = TimeSpan.FromSeconds(30);
-    internal static readonly TimeSpan Hour = TimeSpan.FromHours(1);
-    internal static readonly TimeSpan Remembered = TimeSpan.FromDays(1);
-    internal const int MostEachHour = 120;
     internal const int MostListed = 32;
-    internal const int MostRemembered = 65_536;
+    private static readonly TimeSpan Late = TimeSpan.FromHours(1);
+    private static readonly TimeSpan Remembered = TimeSpan.FromDays(1);
     private readonly Lock sync = new();
     private readonly Dictionary<Guid, Waiting> waiting = [];
-    private readonly Dictionary<Guid, Dictionary<Guid, Pushed>> pushed = [];
-    private readonly Dictionary<Guid, Queue<DateTimeOffset>> sent = [];
-    private readonly Dictionary<Guid, DateTimeOffset> sounded = [];
-    private readonly Dictionary<Guid, PushRecord?> unsaved = [];
+    private readonly PushedSessions pushed = new();
+    private readonly PushRate rate = new();
     private readonly Dictionary<Guid, Guid> unconfirmed = [];
     private readonly HashSet<Guid> withdrawals = [];
     private readonly Dictionary<Guid, Dispatch?> queued = [];
-    private int remembered;
     private DateTimeOffset forgetsFrom = DateTimeOffset.MinValue;
 
     public void Follow()
@@ -55,10 +49,10 @@ internal sealed partial class SessionAlerts(ConnectionDirectory directory, TimeP
         {
             waiting.Remove(report.SessionId, out var waited);
             unconfirmed.Remove(report.SessionId);
-            var push = pushed.GetValueOrDefault(report.OwnerId)?.GetValueOrDefault(report.SessionId);
+            var push = pushed.Of(report.OwnerId, report.SessionId);
             if (push is not null && !Holds(status, push))
             {
-                Forget(report.OwnerId, report.SessionId);
+                pushed.Forget(report.OwnerId, report.SessionId);
                 withdrawals.Add(report.OwnerId);
                 push = null;
             }
@@ -83,7 +77,7 @@ internal sealed partial class SessionAlerts(ConnectionDirectory directory, TimeP
     private void WaitIfBlocked(Guid ownerId, Guid sessionId, SessionStatus status, DateTimeOffset due)
     {
         if (waiting.Count < ConnectionDirectory.MaximumHostedSessions && status.State == "blocked"
-            && pushed.GetValueOrDefault(ownerId)?.GetValueOrDefault(sessionId) is not { Status.State: "blocked" })
+            && pushed.Of(ownerId, sessionId) is not { Status.State: "blocked" })
             waiting.TryAdd(sessionId, new Waiting(ownerId, status, due, "the person became away"));
     }
 
@@ -96,15 +90,12 @@ internal sealed partial class SessionAlerts(ConnectionDirectory directory, TimeP
                 var push = new Pushed(record.Status, record.At);
                 if (directory.Live(record.SessionId) is (true, { } reported) && !Holds(reported, push))
                 {
-                    unsaved[record.SessionId] = null;
+                    pushed.Erase(record.SessionId);
                     withdrawals.Add(record.OwnerId);
                     continue;
                 }
                 if (waiting.GetValueOrDefault(record.SessionId) is { } wait && Holds(wait.Status, push)) waiting.Remove(record.SessionId);
-                if (!pushed.TryGetValue(record.OwnerId, out var sessions)) pushed[record.OwnerId] = sessions = [];
-                if (!sessions.TryAdd(record.SessionId, push)) continue;
-                remembered++;
-                unconfirmed[record.SessionId] = record.OwnerId;
+                if (pushed.Add(record.OwnerId, record.SessionId, push)) unconfirmed[record.SessionId] = record.OwnerId;
             }
             forgetsFrom = clock.GetUtcNow() + PeoplePresent.Lease;
         }
@@ -112,18 +103,12 @@ internal sealed partial class SessionAlerts(ConnectionDirectory directory, TimeP
 
     public Dictionary<Guid, PushRecord?> TakeUnsaved()
     {
-        lock (sync)
-        {
-            Dictionary<Guid, PushRecord?> taken = new(unsaved);
-            unsaved.Clear();
-            return taken;
-        }
+        lock (sync) return pushed.TakeUnsaved();
     }
 
     public void SaveLater(IReadOnlyDictionary<Guid, PushRecord?> records)
     {
-        lock (sync)
-            foreach (var (sessionId, record) in records) unsaved.TryAdd(sessionId, record);
+        lock (sync) pushed.SaveLater(records);
     }
 
     public void QueueDue(Func<PushWork, bool> enqueue)
@@ -138,7 +123,7 @@ internal sealed partial class SessionAlerts(ConnectionDirectory directory, TimeP
             foreach (var (sessionId, wait) in waiting)
             {
                 if (wait.Due > now) continue;
-                if (now - wait.Due >= Hour || !directory.Away(wait.OwnerId))
+                if (now - wait.Due >= Late || !directory.Away(wait.OwnerId))
                 {
                     waiting.Remove(sessionId);
                     continue;
@@ -171,7 +156,7 @@ internal sealed partial class SessionAlerts(ConnectionDirectory directory, TimeP
                 var id = alert.SessionId;
                 if (!batch.Reached.Contains(id))
                 {
-                    Forget(owner, id);
+                    pushed.Forget(owner, id);
                     if (batch.Cancelled.Contains(id))
                     {
                         if (directory.Away(owner) && directory.Live(id) is (true, { Attention: true } status))
@@ -186,11 +171,8 @@ internal sealed partial class SessionAlerts(ConnectionDirectory directory, TimeP
                     removed = true;
                     continue;
                 }
-                if (pushed.GetValueOrDefault(owner)?.GetValueOrDefault(id) is { } push)
-                    unsaved[id] = new PushRecord(owner, id, push.Status, push.At);
-                if (!sent.TryGetValue(owner, out var times)) sent[owner] = times = new Queue<DateTimeOffset>();
-                times.Enqueue(batch.At);
-                if (alert.Sound) sounded[owner] = batch.At;
+                pushed.Save(owner, id);
+                rate.Sent(owner, batch.At, alert.Sound);
             }
             if (removed && (batch.Withdraw || batch.Reached.Count > 0)) withdrawals.Add(owner);
         }
@@ -206,23 +188,23 @@ internal sealed partial class SessionAlerts(ConnectionDirectory directory, TimeP
             var withdraw = withdrawals.Remove(ownerId);
             List<PushAlert> alerts = [];
             var capped = false;
-            var available = Available(ownerId, now);
-            var quiet = sounded.TryGetValue(ownerId, out var last) && now - last < SoundSpacing;
+            var available = rate.Left(ownerId, now);
+            var quiet = rate.Quiet(ownerId, now);
             foreach (var id in work.Sessions)
             {
                 if (!waiting.TryGetValue(id, out var wait) || wait.OwnerId != ownerId || wait.Due > now) continue;
                 waiting.Remove(id);
-                if (capped || !hasDevices || now - wait.Due >= Hour || !Current(ownerId, id, wait.Status)) continue;
+                if (capped || !hasDevices || now - wait.Due >= Late || !Current(ownerId, id, wait.Status)) continue;
                 if (alerts.Count >= available)
                 {
-                    Capped(logger, ownerId, MostEachHour);
+                    Capped(logger, ownerId, PushRate.MostEachHour);
                     capped = true;
                     continue;
                 }
                 var sound = !quiet && wait.Status.State == "blocked";
                 quiet |= sound;
                 Decided(logger, ownerId, id, wait.Status.State, sound, wait.Reason);
-                Remember(ownerId, id, new Pushed(wait.Status, now));
+                pushed.Replace(ownerId, id, new Pushed(wait.Status, now));
                 alerts.Add(new PushAlert(id, wait.Status, sound, 0, wait.Retried));
             }
             if (alerts.Count == 0 && !withdraw) return [];
@@ -244,7 +226,7 @@ internal sealed partial class SessionAlerts(ConnectionDirectory directory, TimeP
             {
                 if (batch?.Cancelled.Contains(alert.SessionId) == true) return null;
                 if (!Current(notice.OwnerId, alert.SessionId, alert.Status)
-                    || pushed.GetValueOrDefault(notice.OwnerId)?.ContainsKey(alert.SessionId) != true)
+                    || pushed.Of(notice.OwnerId, alert.SessionId) is null)
                 {
                     batch?.Cancelled.Add(alert.SessionId);
                     return null;
@@ -278,16 +260,9 @@ internal sealed partial class SessionAlerts(ConnectionDirectory directory, TimeP
         }
     }
 
-    private int Available(Guid ownerId, DateTimeOffset now)
-    {
-        if (!sent.TryGetValue(ownerId, out var times)) return MostEachHour;
-        while (times.TryPeek(out var oldest) && now - oldest >= Hour) times.Dequeue();
-        return MostEachHour - times.Count;
-    }
-
     private IEnumerable<KeyValuePair<Guid, Pushed>> Visible(Guid ownerId)
     {
-        if (!pushed.TryGetValue(ownerId, out var sessions)) return [];
+        var sessions = pushed.Of(ownerId);
         var batch = queued.GetValueOrDefault(ownerId);
         if (batch is null || batch.Cancelled.Count == 0) return sessions;
         return sessions.Where(x => !batch.Cancelled.Contains(x.Key) || batch.Reached.Contains(x.Key));
@@ -299,50 +274,24 @@ internal sealed partial class SessionAlerts(ConnectionDirectory directory, TimeP
         Visible(ownerId).OrderByDescending(x => x.Value.At).ThenByDescending(x => x.Value.Status.State == "blocked").ThenBy(x => x.Key)
             .Take(MostListed).Select(x => new PushedSession(x.Key, x.Value.Status)).ToList();
 
-    private void Remember(Guid ownerId, Guid sessionId, Pushed push)
-    {
-        if (!pushed.TryGetValue(ownerId, out var sessions)) pushed[ownerId] = sessions = [];
-        if (sessions.TryAdd(sessionId, push)) remembered++;
-        else sessions[sessionId] = push;
-        if (remembered <= MostRemembered) return;
-        var oldest = pushed.SelectMany(owner => owner.Value.Select(session => (Owner: owner.Key, Session: session.Key, session.Value.At)))
-            .MinBy(x => x.At);
-        Forget(oldest.Owner, oldest.Session);
-    }
-
-    private void Forget(Guid ownerId, Guid sessionId)
-    {
-        if (!pushed.TryGetValue(ownerId, out var sessions) || !sessions.Remove(sessionId)) return;
-        unsaved[sessionId] = null;
-        remembered--;
-        if (sessions.Count == 0) pushed.Remove(ownerId);
-    }
-
     private void ForgetOld(DateTimeOffset now)
     {
         if (now >= forgetsFrom)
         {
             ConfirmRestored();
-            foreach (var (owner, sessions) in pushed)
-                foreach (var (id, session) in sessions)
-                    if (now - session.At >= Remembered && !StillWaits(id, session)) Forget(owner, id);
+            foreach (var (ownerId, sessionId, push) in pushed.All)
+                if (now - push.At >= Remembered && !StillWaits(sessionId, push)) pushed.Forget(ownerId, sessionId);
         }
-        foreach (var (ownerId, times) in sent)
-        {
-            while (times.TryPeek(out var oldest) && now - oldest >= Hour) times.Dequeue();
-            if (times.Count == 0) sent.Remove(ownerId);
-        }
-        foreach (var (ownerId, at) in sounded)
-            if (now - at >= SoundSpacing) sounded.Remove(ownerId);
+        rate.ForgetOld(now);
     }
 
     private void ConfirmRestored()
     {
         if (unconfirmed.Count == 0) return;
         foreach (var (sessionId, ownerId) in unconfirmed)
-            if (directory.Live(sessionId) is (true, var status) && pushed.GetValueOrDefault(ownerId)?.GetValueOrDefault(sessionId) is { } push && !Holds(status, push))
+            if (directory.Live(sessionId) is (true, var status) && pushed.Of(ownerId, sessionId) is { } push && !Holds(status, push))
             {
-                Forget(ownerId, sessionId);
+                pushed.Forget(ownerId, sessionId);
                 withdrawals.Add(ownerId);
             }
         unconfirmed.Clear();
@@ -361,8 +310,6 @@ internal sealed partial class SessionAlerts(ConnectionDirectory directory, TimeP
     }
 
     private sealed record Waiting(Guid OwnerId, SessionStatus Status, DateTimeOffset Due, string Reason, bool Retried = false);
-
-    private sealed record Pushed(SessionStatus Status, DateTimeOffset At);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Account {Account} gets a push for session {Session}, state {State}, sound {Sound}, because {Reason}")]
     private static partial void Decided(ILogger logger, Guid account, Guid session, string? state, bool sound, string reason);

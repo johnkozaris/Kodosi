@@ -180,7 +180,7 @@ public sealed class SessionAlertTests
     public async Task APersonGetsAtMostAHundredAndTwentyPushesAnHourAndWithdrawalsDoNotCount()
     {
         await using var computer = Connect("computer", hosts: true);
-        var sessions = Enumerable.Range(0, SessionAlerts.MostEachHour + 1).Select(_ => Hosted(computer)).ToArray();
+        var sessions = Enumerable.Range(0, PushRate.MostEachHour + 1).Select(_ => Hosted(computer)).ToArray();
         int Wait(IEnumerable<Session> some)
         {
             var pushed = 0;
@@ -192,11 +192,11 @@ public sealed class SessionAlertTests
             }
             return pushed;
         }
-        var half = SessionAlerts.MostEachHour / 2;
+        var half = PushRate.MostEachHour / 2;
         Assert.Equal(half, Wait(sessions[..half]));
         Assert.Equal(half, Wait(sessions[half..^1]));
         Assert.Equal(0, Wait(sessions[^1..]));
-        clock.Advance(SessionAlerts.Hour);
+        clock.Advance(PushRate.Hour);
         Assert.Equal(1, Wait(sessions[^1..]));
     }
 }
