@@ -89,11 +89,13 @@ impl PendingWrite {
 
     /// Whether its writer left before it began. What began goes in whole.
     pub(super) fn is_cancelled(&self) -> bool {
-        self.offset == 0
-            && self
-                .authorization
-                .as_ref()
-                .is_some_and(CancellationToken::is_cancelled)
+        self.offset == 0 && self.writer_left()
+    }
+
+    fn writer_left(&self) -> bool {
+        self.authorization
+            .as_ref()
+            .is_some_and(CancellationToken::is_cancelled)
     }
 
     /// Who hears what became of it.
@@ -317,11 +319,16 @@ impl Typing {
         }
     }
 
+    /// Lets go of input whose writer left before it began. For what began the writer hears now that
+    /// it goes in: a program can take long to read it, and who comes back types on after it.
     pub(super) fn drop_cancelled(&mut self, in_flight: bool) {
         let mut index = 0;
-        self.queue.retain(|write| {
+        self.queue.retain_mut(|write| {
             let keep = (in_flight && index == 0) || !write.is_cancelled();
             index += 1;
+            if keep && write.writer_left() {
+                write.finish(Ok(()));
+            }
             keep
         });
         if let Some(start) = &mut self.start {
@@ -423,5 +430,34 @@ fn clear_line_keys(shell: &Path) -> &'static str {
         "\x03"
     } else {
         "\x05\x15"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_writer_that_left_hears_at_once_that_what_began_goes_in() {
+        for (written, in_flight) in [(1, false), (0, true)] {
+            let budget = Arc::new(Semaphore::new(16));
+            let mut typing = Typing::new(Uuid::nil(), Path::new("zsh"), budget);
+            let writer = CancellationToken::new();
+            let (heard, hears) = std::sync::mpsc::channel();
+            for words in ["began", "waits"] {
+                let heard = heard.clone();
+                let done: Done =
+                    Box::new(move |result| heard.send((words, result.is_ok())).unwrap());
+                let write = typing.awaited(words.into(), writer.clone(), done);
+                typing.add_keys(write.unwrap());
+            }
+            typing.wrote(written);
+            typing.drop_cancelled(in_flight);
+            assert!(hears.try_recv().is_err(), "it is still there");
+            writer.cancel();
+            typing.drop_cancelled(in_flight);
+            let answers: Vec<_> = hears.try_iter().collect();
+            assert_eq!(answers, [("began", true), ("waits", false)]);
+        }
     }
 }

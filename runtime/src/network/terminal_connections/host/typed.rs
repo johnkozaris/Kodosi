@@ -20,8 +20,7 @@ type Free = Option<(u64, Instant)>;
 
 impl Lines {
     /// Gives the line of a device to a new connection, as soon as the one before is done with it:
-    /// its last words went in or never will. A program can take its time to read them. Who goes on
-    /// before that types them twice.
+    /// it is sure which of its last words go in. Who goes on before that types them twice.
     async fn take(self: Arc<Self>, device: String, line: Uuid) -> Carried {
         let replaced = CancellationToken::new();
         let has = self.hand_over((device, line), replaced.clone());
@@ -246,16 +245,13 @@ mod tests {
         assert_eq!(offset, 8, "a refused word did not go in");
         assert_eq!(has(&mut connect("tablet")).await, 0);
 
-        let (slow, answer) = oneshot::channel();
-        next.sent(4, answer);
+        let (answer, taken) = oneshot::channel();
+        next.sent(4, taken);
         drop(next);
         let mut last = connect("laptop");
         let early = tokio::time::timeout(Duration::from_mins(1), has(&mut last)).await;
-        assert!(
-            early.is_err(),
-            "a program that reads slowly still takes them"
-        );
-        slow.send(Ok(Value::Null)).unwrap();
+        assert!(early.is_err(), "nobody knows yet whether they go in");
+        answer.send(Ok(Value::Null)).unwrap();
         assert_eq!(has(&mut last).await, 12);
     }
 
