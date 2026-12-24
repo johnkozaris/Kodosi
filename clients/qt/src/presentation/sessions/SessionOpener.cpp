@@ -149,19 +149,19 @@ void SessionOpener::openNotified(const QString& id, const QString& activationTok
 
 void SessionOpener::showNotified()
 {
-    if (!m_notified || !m_sessions.complete())
+    if (!m_notified)
         return;
     if (m_notified->until.hasExpired()) {
         m_notified.reset();
         return;
     }
     const auto id = m_notified->sessionId;
-    const bool listShown = std::exchange(m_notified->listShown, true);
     for (const auto& candidate : { id, m_sessions.ownRestart(id) }) {
         if (const auto* session = m_sessions.session(candidate); session && session->canOpen && activate(candidate))
             return;
     }
-    if (listShown)
+    // Only a complete list says that the session is not there, and without the server no list is complete.
+    if (!m_sessions.complete() || std::exchange(m_notified->listShown, true))
         return;
     m_workbench.setPage(WorkbenchModel::Sessions);
     m_workbench.setSidebarOpen(true);
