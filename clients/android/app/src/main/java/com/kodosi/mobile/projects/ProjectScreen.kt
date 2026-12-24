@@ -1,16 +1,14 @@
 package com.kodosi.mobile.projects
 
 import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,89 +16,58 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
-import com.kodosi.mobile.chat.MentionTarget
-import com.kodosi.mobile.chat.PersonWords
-import com.kodosi.mobile.people.BlockDialog
-import com.kodosi.mobile.people.Person
-import com.kodosi.mobile.people.ReportDialog
-import com.kodosi.mobile.people.rememberViewers
-import com.kodosi.mobile.sessions.AgentKind
-import com.kodosi.mobile.sessions.RuntimeSession
-import com.kodosi.mobile.sessions.SessionCard
 import com.kodosi.mobile.ui.ActionIcon
-import com.kodosi.mobile.ui.AgentMark
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.AvatarStack
-import com.kodosi.mobile.ui.ConfirmDialog
 import com.kodosi.mobile.ui.DockItem
 import com.kodosi.mobile.ui.EmptyState
 import com.kodosi.mobile.ui.ErrorNote
 import com.kodosi.mobile.ui.Fading
-import com.kodosi.mobile.ui.KodosiColors
-import com.kodosi.mobile.ui.KodosiMenu
 import com.kodosi.mobile.ui.KodosiTextButton
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
-import com.kodosi.mobile.ui.LatestKey
-import com.kodosi.mobile.ui.Loading
-import com.kodosi.mobile.ui.MenuKey
-import com.kodosi.mobile.ui.MessageComposer
-import com.kodosi.mobile.ui.OfflineNote
 import com.kodosi.mobile.ui.OneLine
 import com.kodosi.mobile.ui.PageHeader
-import com.kodosi.mobile.ui.PersonAvatar
 import com.kodosi.mobile.ui.ProjectMark
 import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.SectionDock
 import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.Unfolding
-import com.kodosi.mobile.ui.emptyRow
 import com.kodosi.mobile.ui.fade
-import com.kodosi.mobile.ui.loadingRow
-import com.kodosi.mobile.ui.moving
-import com.kodosi.mobile.ui.personTint
 import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.rememberLoading
-import com.kodosi.mobile.ui.rememberWork
 import com.kodosi.mobile.ui.tint
-import kotlinx.coroutines.launch
 
+/** The pages of a project, in the order of its dock. What there is to know about the project opens over them. */
+private enum class ProjectPage(@param:StringRes val title: Int, val symbol: AppSymbol) {
+    CHAT(R.string.chat, AppSymbol.CHATS),
+    TASKS(R.string.tasks, AppSymbol.TASKS),
+    SESSIONS(R.string.sessions, AppSymbol.TERMINAL),
+    REPOSITORIES(R.string.repositories, AppSymbol.REPOSITORY)
+}
+
+/** A project: one page at a time, or on a wide screen its chat with another page beside it. */
 @Composable
 fun ProjectScreen(
     model: AppModel,
@@ -110,102 +77,70 @@ fun ProjectScreen(
     start: (String) -> Unit
 ) {
     val projects by model.projects.state.collectAsStateWithLifecycle()
+    val account by model.account.state.collectAsStateWithLifecycle()
     val project = model.projects.project(projectId)
     val snapshot = projects.snapshots[projectId]
-    val account by model.account.state.collectAsStateWithLifecycle()
     val members = projects.details[projectId]?.members
-    var section by rememberSaveable(projectId) { mutableIntStateOf(0) }
-    var wideSection by rememberSaveable(projectId) { mutableIntStateOf(2) }
-    var beforeInfo by rememberSaveable(projectId) { mutableIntStateOf(0) }
+    var page by rememberSaveable(projectId) { mutableStateOf(ProjectPage.CHAT) }
+    var beside by rememberSaveable(projectId) { mutableStateOf(ProjectPage.SESSIONS) }
+    var info by rememberSaveable(projectId) { mutableStateOf(false) }
     val reading = key(projectId) { rememberLoading { model.projects.read(projectId) } }
     LaunchedEffect(projectId, projects.listsRead) { model.runAction { model.projects.open(projectId) } }
-    BackHandler(section == 4) { section = beforeInfo }
+    BackHandler(info) { info = false }
+    val draw: @Composable (ProjectPage) -> Unit = { shown ->
+        when (shown) {
+            ProjectPage.CHAT -> ProjectConversation(
+                model,
+                projectId,
+                snapshot,
+                members.orEmpty(),
+                reading,
+                terminal
+            )
+
+            ProjectPage.TASKS -> ProjectTasks(model, projectId, snapshot, reading.busy)
+
+            ProjectPage.SESSIONS -> ProjectSessions(model, projectId, terminal, start)
+
+            ProjectPage.REPOSITORIES -> ProjectRepositories(model, projectId, snapshot, reading.busy)
+        }
+    }
+    val waiting: (ProjectPage) -> Int = { shown ->
+        when (shown) {
+            ProjectPage.CHAT -> project?.newMessages ?: 0
+            ProjectPage.TASKS -> snapshot?.tasks?.count { !it.closed } ?: 0
+            ProjectPage.SESSIONS, ProjectPage.REPOSITORIES -> 0
+        }
+    }
     Column(Modifier.fillMaxSize().imePadding()) {
-        PageHeader(project?.name ?: stringResource(R.string.projects), {
-            if (section == 4) section = beforeInfo else back()
-        }, titleContent = {
-            SpacedRow(9.dp) {
-                ProjectMark(projectId, 28.dp)
-                Column {
-                    Crossfade(
-                        project?.name ?: stringResource(R.string.projects),
-                        animationSpec = fade(),
-                        label = "name"
-                    ) {
-                        OneLine(it, KodosiType.headline, KodosiTheme.colors.ink)
-                    }
-                    val membersShown by animateFloatAsState(if (members != null) 1f else 0f, fade(), label = "members")
-                    SpacedRow(4.dp, Modifier.graphicsLayer { alpha = membersShown }) {
-                        AppIcon(AppSymbol.LOCK, Modifier.size(9.dp), tint = KodosiTheme.colors.inkFaint, solid = true)
-                        Text(
-                            members?.let { pluralStringResource(R.plurals.member_count, it.size, it.size) }.orEmpty(),
-                            style = KodosiType.caption,
-                            color = KodosiTheme.colors.inkFaint
-                        )
-                    }
-                }
-            }
-        }, actions = {
-            if (section != 4) {
-                AvatarStack(
-                    members.orEmpty().map { it.person },
-                    22.dp,
-                    ring = KodosiTheme.colors.ground,
-                    own = account.userId
-                )
-                ActionIcon(AppSymbol.INFO, R.string.project_info, {
-                    beforeInfo = section
-                    section = 4
-                })
-            }
-        })
+        ProjectHeader(
+            projectId,
+            project?.name ?: stringResource(R.string.projects),
+            members,
+            account.userId,
+            back = { if (info) info = false else back() },
+            info = { info = true }.takeUnless { info }
+        )
         if (project == null && projects.loaded) {
             EmptyState(stringResource(R.string.project_unavailable))
             return@Column
         }
-        val sections = listOf(
-            DockItem(stringResource(R.string.chat), AppSymbol.CHATS, project?.newMessages ?: 0),
-            DockItem(stringResource(R.string.tasks), AppSymbol.TASKS, snapshot?.tasks?.count { !it.closed } ?: 0),
-            DockItem(stringResource(R.string.sessions), AppSymbol.TERMINAL),
-            DockItem(stringResource(R.string.repositories), AppSymbol.REPOSITORY)
-        )
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val wide = maxWidth >= 720.dp && section != 4
-            val chatWidth = (maxWidth * 0.42f).coerceIn(340.dp, 480.dp)
-            if (wide) {
-                Row(
-                    Modifier.fillMaxSize().padding(end = 12.dp, bottom = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        SectionDock(sections.drop(1), wideSection - 1) { wideSection = it + 1 }
-                        Fading(wideSection, Modifier.weight(1f)) { shown ->
-                            ProjectWork(model, projectId, snapshot, shown, reading.busy, terminal, start)
-                        }
-                    }
-                    val shape = RoundedCornerShape(Radius.xl)
-                    Column(
-                        Modifier.width(chatWidth).fillMaxHeight()
-                            .raised(KodosiTheme.colors, shape, fill = KodosiTheme.colors.sheet)
-                            .clip(shape)
-                    ) {
-                        ProjectChat(model, projectId, snapshot, members.orEmpty(), reading, terminal)
-                    }
+            if (maxWidth >= 720.dp && !info) {
+                ChatBeside((maxWidth * 0.42f).coerceIn(340.dp, 480.dp), chat = { draw(ProjectPage.CHAT) }) {
+                    PageDock(ProjectPage.entries - ProjectPage.CHAT, beside, waiting) { beside = it }
+                    Fading(beside, Modifier.weight(1f)) { draw(it) }
                 }
             } else {
                 Column(Modifier.fillMaxSize()) {
-                    Unfolding(section != 4) {
-                        SectionDock(sections, if (section == 4) beforeInfo else section) {
-                            section = it
-                            if (it in 1..3) wideSection = it
+                    Unfolding(!info) {
+                        PageDock(ProjectPage.entries, page, waiting) {
+                            page = it
+                            if (it != ProjectPage.CHAT) beside = it
                         }
                     }
-                    Fading(section, Modifier.weight(1f)) { shown ->
-                        when (shown) {
-                            0 -> ProjectChat(model, projectId, snapshot, members.orEmpty(), reading, terminal)
-                            4 -> ProjectInfo(model, projectId, back)
-                            else -> ProjectWork(model, projectId, snapshot, shown, reading.busy, terminal, start)
-                        }
+                    Fading(page.takeUnless { info }, Modifier.weight(1f)) { shown ->
+                        if (shown == null) ProjectInfo(model, projectId, back) else draw(shown)
                     }
                 }
             }
@@ -219,341 +154,74 @@ fun ProjectScreen(
     }
 }
 
+/** The project's mark and name, how many people are in it, and the way to what there is to know about it. */
 @Composable
-private fun ProjectChat(
-    model: AppModel,
+private fun ProjectHeader(
     projectId: String,
-    snapshot: ProjectSnapshot?,
-    members: List<ProjectMember>,
-    reading: Loading<Unit>,
-    terminal: (String) -> Unit
+    name: String,
+    members: List<ProjectMember>?,
+    own: String?,
+    back: () -> Unit,
+    info: (() -> Unit)?
 ) {
-    val colors = KodosiTheme.colors
-    val scope = rememberCoroutineScope()
-    val account by model.account.state.collectAsStateWithLifecycle()
-    val catalog by model.sessions.state.collectAsStateWithLifecycle()
-    val sessions = catalog.sessions.filter { it.projectId == projectId }
-    val targets = remember(members, sessions, account.userId, colors) {
-        mentionTargets(members, sessions, account.userId, colors)
-    }
-    var blocking by remember { mutableStateOf<Person?>(null) }
-    var reporting by remember { mutableStateOf<Person?>(null) }
-    val draft = remember(projectId, account.userId) { model.projects.draft(projectId) }
-    val pending = draft.pending
-    var earlier by remember { mutableStateOf(false) }
-    val scroll = rememberLazyListState()
-    val messages = snapshot?.messages.orEmpty()
-    val displayed = remember(messages, pending) { if (pending == null) messages else messages + pending }
-    LaunchedEffect(pending?.id) {
-        if (pending != null) scroll.scrollToItem(0)
-    }
-    val following by remember { computedStateOf { !scroll.canScrollBackward } }
-    LifecycleResumeEffect(projectId, following) {
-        if (following) model.screen.project = projectId
-        onPauseOrDispose { model.screen.project = null }
-    }
-    Column(Modifier.fillMaxSize().background(colors.sheet)) {
-        LazyColumn(
-            state = scroll,
-            reverseLayout = true,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            items(displayed.asReversed(), key = { it.id }) { message ->
-                val itemMotion = Modifier.moving(this)
-                if (message.deleted) {
-                    DeletedMessage(message.isOwn(account.userId), itemMotion)
-                } else {
-                    MessageRow(
-                        model,
-                        projectId,
-                        message,
-                        message.id == pending?.id,
-                        message.isOwn(account.userId),
-                        message.deletable(account.userId),
-                        members.firstOrNull { it.userId == message.authorId && it.userId != account.userId }?.person,
-                        targets,
-                        { reporting = it },
-                        { blocking = it },
-                        terminal,
-                        itemMotion
-                    )
-                }
-            }
-            item {
-                if (snapshot?.hasOlder == true) {
-                    KodosiTextButton(stringResource(R.string.load_older), enabled = !earlier) {
-                        earlier = true
-                        scope.launch {
-                            model.runAction { model.projects.read(projectId, messages.firstOrNull()?.position) }
-                            earlier = false
-                        }
-                    }
-                } else if (snapshot?.historyTrimmed == true && messages.isNotEmpty()) {
-                    Text(
-                        stringResource(R.string.history_trimmed),
-                        style = KodosiType.footnote,
-                        color = colors.inkFaint
-                    )
-                }
-            }
-            loadingRow(reading.busy && snapshot == null)
-            emptyRow(!reading.busy && reading.failure == null && displayed.isEmpty()) {
-                EmptyState(stringResource(R.string.no_messages))
-            }
-        }
-        val new = model.projects.project(projectId)?.newMessages ?: 0
-        LatestKey({ !following }, Modifier.align(Alignment.CenterHorizontally), new) { scroll.animateScrollToItem(0) }
-        Unfolding(draft.failure) { ErrorNote(it, Modifier.padding(horizontal = 12.dp)) }
-        MessageComposer(
-            draft.words,
-            busy = pending != null,
-            send = { model.projects.post(projectId) }
-        )
-    }
-    blocking?.let { BlockDialog(model, it, close = { blocking = null }) }
-    reporting?.let { ReportDialog(model, it) { reporting = null } }
-}
-
-private fun mentionTargets(
-    members: List<ProjectMember>,
-    sessions: List<RuntimeSession>,
-    userId: String?,
-    colors: KodosiColors
-): List<MentionTarget> = members.map { member ->
-    val ink = if (member.userId == userId) colors.accentStrong else lerp(personTint(member.userId), colors.ink, 0.25f)
-    MentionTarget(listOf(member.name, member.handle), ink)
-} + sessions.map { session ->
-    val ink = if (session.agent.isAgent) lerp(session.agent.tint(), colors.ink, 0.2f) else colors.accentStrong
-    MentionTarget(listOf(session.name), ink, session.id)
-}
-
-@Composable
-private fun DeletedMessage(own: Boolean, modifier: Modifier = Modifier) {
-    Text(
-        stringResource(R.string.message_deleted),
-        modifier.fillMaxWidth().padding(start = if (own) 48.dp else 32.dp),
-        style = KodosiType.footnote,
-        color = KodosiTheme.colors.inkFaint,
-        fontStyle = FontStyle.Italic,
-        textAlign = if (own) TextAlign.End else TextAlign.Start
-    )
-}
-
-@Composable
-private fun MessageRow(
-    model: AppModel,
-    projectId: String,
-    message: ProjectMessage,
-    pending: Boolean,
-    own: Boolean,
-    deletable: Boolean,
-    author: Person?,
-    targets: List<MentionTarget>,
-    report: (Person) -> Unit,
-    block: (Person) -> Unit,
-    terminal: (String) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colors = KodosiTheme.colors
-    var deleting by remember { mutableStateOf(false) }
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-        if (own) {
-            Spacer(Modifier.width(48.dp))
-        } else {
-            if (message.agent != null) {
-                AgentMark(AgentKind.named(message.agent), 24.dp)
-            } else {
-                PersonAvatar(message.authorName, message.authorId, 24.dp)
-            }
-            Spacer(Modifier.width(8.dp))
-        }
-        Column(
-            Modifier.weight(1f),
-            horizontalAlignment = if (own) Alignment.End else Alignment.Start,
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            if (!own) {
-                Text(
-                    message.agent?.let { "$it \u00b7 ${message.authorName}" } ?: message.authorName,
-                    style = KodosiType.caption,
-                    color = colors.inkMuted
-                )
-            }
-            val shape = RoundedCornerShape(
-                topStart = 14.dp,
-                topEnd = 14.dp,
-                bottomStart = if (own) 14.dp else 4.dp,
-                bottomEnd = if (own) 4.dp else 14.dp
-            )
-            val fill = if (own) colors.lifted else colors.raised
-            SelectionContainer {
-                PersonWords(
-                    message.text,
-                    targets,
-                    fill,
-                    Modifier.widthIn(max = 640.dp).raised(colors, shape, fill = fill)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    terminal
-                )
-            }
-            SpacedRow(4.dp) {
-                Text(projectTime(message.createdAt), style = KodosiType.caption, color = colors.inkFaint)
-                if (pending) {
-                    AppIcon(
-                        AppSymbol.CLOCK,
-                        Modifier.padding(18.dp).size(12.dp),
-                        stringResource(R.string.chat_waiting),
-                        colors.inkFaint
-                    )
-                } else {
-                    MenuKey(AppSymbol.MORE, R.string.more, face = 22.dp) {
-                        Item(stringResource(R.string.create_task)) {
-                            model.act { model.projects.createTask(projectId, message) }
-                        }
-                        message.terminalId?.let { id -> Item(stringResource(R.string.sessions)) { terminal(id) } }
-                        if (deletable) {
-                            Item(stringResource(R.string.delete_message), danger = true) { deleting = true }
-                        }
-                        author?.let { person ->
-                            Item(stringResource(R.string.report_person, person.name), danger = true) { report(person) }
-                            Item(stringResource(R.string.block), danger = true) { block(person) }
-                        }
-                    }
-                }
-            }
-        }
-        if (!own) Spacer(Modifier.width(12.dp))
-    }
-    if (deleting) {
-        ConfirmDialog(
-            stringResource(R.string.delete_message_title),
-            stringResource(R.string.delete_message_notice),
-            stringResource(R.string.delete_message),
-            { deleting = false },
-            destructive = true
-        ) { model.act { model.projects.delete(projectId, message) } }
-    }
-}
-
-@Composable
-private fun ProjectWork(
-    model: AppModel,
-    projectId: String,
-    snapshot: ProjectSnapshot?,
-    section: Int,
-    loading: Boolean,
-    terminal: (String) -> Unit,
-    start: (String) -> Unit
-) {
-    when (section) {
-        1 -> ProjectTasks(model, projectId, snapshot, loading)
-        2 -> ProjectSessions(model, projectId, terminal, start)
-        3 -> ProjectRepositories(model, projectId, snapshot, loading)
-    }
-}
-
-@Composable
-private fun ProjectSessions(model: AppModel, projectId: String, terminal: (String) -> Unit, start: (String) -> Unit) {
-    val catalog by model.sessions.state.collectAsStateWithLifecycle()
-    val account by model.account.state.collectAsStateWithLifecycle()
-    val preferences by model.preferences.state.collectAsStateWithLifecycle()
-    val projects by model.projects.state.collectAsStateWithLifecycle()
-    val people by model.people.state.collectAsStateWithLifecycle()
-    val viewers = rememberViewers(model)
-    var choosing by remember { mutableStateOf(false) }
-    val work = rememberWork()
-    val sessions = catalog.sessions.filter { it.projectId == projectId }
-    val friendOnly = projects.details[projectId]?.members.orEmpty().filter { it.friendOnlyTerminals > 0 }
-    val mine = catalog.sessions.filter {
-        it.isOwner && it.projectId != projectId && it.status != RuntimeSession.Status.CLOSING && !it.hidden
-    }
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        item(key = "actions") {
+    PageHeader(name, back, titleContent = {
+        SpacedRow(9.dp) {
+            ProjectMark(projectId, 28.dp)
             Column {
-                FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
-                    KodosiTextButton(stringResource(R.string.new_session)) { start(projectId) }
-                    if (mine.isNotEmpty()) {
-                        Box {
-                            KodosiTextButton(
-                                stringResource(R.string.add_my_session),
-                                enabled = account.online && !work.busy
-                            ) {
-                                choosing = true
-                            }
-                            KodosiMenu(choosing, { choosing = false }) {
-                                mine.forEach { session ->
-                                    Item(
-                                        session.name,
-                                        detail = session.projectName?.let { stringResource(R.string.in_project, it) }
-                                            ?: session.hostLabel,
-                                        leading = {
-                                            AgentMark(session.agent, 24.dp, account = session.programAccount)
-                                        }
-                                    ) { work.start { model.sessions.attach(session, projectId) } }
-                                }
-                            }
-                        }
-                    }
+                Crossfade(name, animationSpec = fade(), label = "name") {
+                    OneLine(it, KodosiType.headline, KodosiTheme.colors.ink)
                 }
-                Unfolding(work.failure) {
-                    ErrorNote(it, Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite })
-                }
-                Unfolding(!account.online && mine.isNotEmpty()) {
-                    OfflineNote(model.account::retryConnection, Modifier.fillMaxWidth())
-                }
+                MemberCount(members?.size)
             }
         }
-        items(friendOnly, key = { "friendOnly-${it.userId}" }) { member ->
-            FriendOnlyNote(
-                member.name,
-                asked = people.outgoing.any { it.userId == member.userId },
-                add = { model.act { model.people.act("friends.befriend", member.handle) } },
-                modifier = Modifier.moving(this).fillMaxWidth().padding(vertical = 5.dp)
-            )
+    }, actions = {
+        if (info != null) {
+            AvatarStack(members.orEmpty().map { it.person }, 22.dp, ring = KodosiTheme.colors.ground, own = own)
+            ActionIcon(AppSymbol.INFO, R.string.project_info, info)
         }
-        items(sessions, key = { it.id }) { session ->
-            SessionCard(
-                session,
-                preferences.summaryFirst,
-                viewers(session),
-                onClick = { terminal(session.id) },
-                inProject = true,
-                modifier = Modifier.moving(this).padding(vertical = 5.dp)
-            )
-        }
-        emptyRow(sessions.isEmpty()) {
-            EmptyState(
-                stringResource(R.string.no_sessions_yet),
-                stringResource(R.string.project_sessions_caption),
-                AppSymbol.TERMINAL
-            )
-        }
-    }
+    })
 }
 
 @Composable
-private fun FriendOnlyNote(name: String, asked: Boolean, add: () -> Unit, modifier: Modifier = Modifier) {
-    val colors = KodosiTheme.colors
-    SpacedRow(
-        10.dp,
-        modifier
-            .clip(RoundedCornerShape(Radius.md))
-            .background(colors.raised)
-            .padding(start = 14.dp, end = if (asked) 14.dp else 4.dp)
-    ) {
-        AppIcon(AppSymbol.FRIENDS, tint = colors.inkMuted)
+private fun MemberCount(count: Int?) {
+    val shown by animateFloatAsState(if (count != null) 1f else 0f, fade(), label = "members")
+    SpacedRow(4.dp, Modifier.graphicsLayer { alpha = shown }) {
+        AppIcon(AppSymbol.LOCK, Modifier.size(9.dp), tint = KodosiTheme.colors.inkFaint, solid = true)
         Text(
-            stringResource(R.string.friend_only_sessions, name),
-            Modifier.weight(1f).padding(vertical = 12.dp),
-            style = KodosiType.footnote,
-            color = colors.ink
+            count?.let { pluralStringResource(R.plurals.member_count, it, it) }.orEmpty(),
+            style = KodosiType.caption,
+            color = KodosiTheme.colors.inkFaint
         )
-        if (asked) {
-            Text(stringResource(R.string.request_sent), style = KodosiType.footnote, color = colors.inkMuted)
-        } else {
-            KodosiTextButton(stringResource(R.string.add_friend), onClick = add)
-        }
+    }
+}
+
+/** The dock with [pages], each with how much waits in it. */
+@Composable
+private fun PageDock(
+    pages: List<ProjectPage>,
+    shown: ProjectPage,
+    waiting: (ProjectPage) -> Int,
+    show: (ProjectPage) -> Unit
+) {
+    SectionDock(
+        pages.map { DockItem(stringResource(it.title), it.symbol, waiting(it)) },
+        pages.indexOf(shown)
+    ) { show(pages[it]) }
+}
+
+/** A wide screen: the chat on a sheet of its own, and the other page beside it. */
+@Composable
+private fun ChatBeside(width: Dp, chat: @Composable () -> Unit, page: @Composable ColumnScope.() -> Unit) {
+    val sheet = RoundedCornerShape(Radius.xl)
+    Row(
+        Modifier.fillMaxSize().padding(end = 12.dp, bottom = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Column(Modifier.weight(1f), content = page)
+        Column(
+            Modifier.width(width).fillMaxHeight()
+                .raised(KodosiTheme.colors, sheet, fill = KodosiTheme.colors.sheet)
+                .clip(sheet)
+        ) { chat() }
     }
 }
