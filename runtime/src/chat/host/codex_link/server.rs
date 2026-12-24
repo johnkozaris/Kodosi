@@ -9,7 +9,9 @@ use std::{
 #[cfg(target_os = "macos")]
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
-use super::{END, NAME, START, address};
+#[cfg(unix)]
+use super::NAME;
+use super::{END, START, address};
 
 const START_STEP: Duration = Duration::from_millis(10);
 

@@ -32,6 +32,7 @@ use crate::{
     terminal::{Picture, TerminalFace},
     text::Text,
 };
+#[cfg(unix)]
 pub(super) use asks::unanswered;
 use settings::{changes, invalid_choice};
 use tools::{ASK_QUESTION, command_line, content_text, described, news, pictures_of};
