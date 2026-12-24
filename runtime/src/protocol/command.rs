@@ -1070,6 +1070,18 @@ fn validated_command<'de, D: Deserializer<'de>>(
     Ok(command)
 }
 
+impl CommandEnvelope {
+    /// Why a command that reads well was not taken: the words of the check that it did not pass.
+    pub fn refusal(command: &serde_json::Value) -> Option<crate::text::Text> {
+        let mut fields = command.as_object()?.clone();
+        fields.retain(|name, _| {
+            !matches!(name.as_str(), "accountUserId" | "accountEpoch" | "computer")
+        });
+        let command = Command::deserialize(serde_json::Value::Object(fields)).ok()?;
+        Some(command.validate().err()?.text())
+    }
+}
+
 impl Command {
     /// Why neither the `kodosi` command nor another device may send this, if so.
     pub(crate) fn only_from_the_app(&self) -> Option<&'static str> {

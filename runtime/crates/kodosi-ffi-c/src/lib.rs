@@ -419,20 +419,23 @@ pub unsafe extern "C" fn kodosi_send_command(
         };
         let answer = serde_json::from_slice(bytes)
             .ok()
-            .and_then(|command| refusal(&command, &error.to_string()))
+            .and_then(|command| refusal(&command, &error))
             .ok_or(KODOSI_FFI_DESER_FAILED)?;
         instance.state.event(answer);
         Ok(())
     })
 }
 
-fn refusal(command: &Value, message: &str) -> Option<Value> {
+/// The answer to a command that was not taken. A check says why in its own words, which a person can
+/// read. A command that cannot be read at all is a fault of the app.
+fn refusal(command: &Value, error: &serde_json::Error) -> Option<Value> {
     let field = |name| command.get(name).and_then(Value::as_str);
     let (request, operation) = (field("requestId")?, field("type")?);
     if !protocol::answers(operation) {
         return None;
     }
-    let message = text::Text::plain(message.to_owned());
+    let message =
+        CommandEnvelope::refusal(command).unwrap_or_else(|| text::Text::plain(error.to_string()));
     let mut refusal = json!(EventBody::failed(request, operation, message, None));
     for scope in ["accountUserId", "accountEpoch"] {
         refusal[scope] = command[scope].clone();
