@@ -103,7 +103,6 @@ impl SignIn {
                     code: None,
                 });
             }
-            Command::FinishLogin { .. } => self.finishes(),
             Command::CancelLogin { .. } | Command::Logout { .. } => self.entering = None,
             Command::LinkDevice { code: None, .. } => self.tries(request, AccountStep::Asking),
             Command::LinkDevice { .. } => self.tries(request, AccountStep::Joining),
@@ -401,6 +400,29 @@ mod tests {
         });
         let said = state.message.map(|message| message.to_string());
         (state.step, said, state.done)
+    }
+
+    #[test]
+    fn a_refused_last_step_leaves_the_sign_in_on_its_page() {
+        let mut sign_in = SignIn::default();
+        let step = |sign_in: &SignIn| seen(sign_in, false).0;
+        asks(&mut sign_in, "auth.login.start", "a", json!({}));
+        let page = AccountNews::Page {
+            address: "https://sign-in.test/".to_owned(),
+            code: None,
+        };
+        sign_in.hear(page, false);
+        let answer = json!({"url":"com.kodosi:/auth?code=other"});
+        asks(&mut sign_in, "auth.login.finish", "b", answer);
+        let refusal = Text::plain("This answer does not belong to the sign-in.");
+        sign_in.answered("b", Some(refusal));
+        assert_eq!(
+            step(&sign_in),
+            AccountStep::Browser,
+            "the person can still finish or cancel"
+        );
+        sign_in.hear(AccountNews::Finishing, false);
+        assert_eq!(step(&sign_in), AccountStep::Finishing);
     }
 
     #[test]

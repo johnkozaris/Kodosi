@@ -365,7 +365,11 @@ impl BackendClient {
             (page, signing_in.cancel.clone())
         };
         if tokio::time::Instant::now() > page.until {
-            return Err(took_too_long());
+            // The try is over. Whoever began it hears so, and the page does not wait for an answer.
+            let error = took_too_long();
+            let over = EventBody::failed(&page.request, "auth.login.start", error.text(), None);
+            self.emit_now(over);
+            return Err(error);
         }
         let this = self.clone();
         tokio::spawn(async move {
