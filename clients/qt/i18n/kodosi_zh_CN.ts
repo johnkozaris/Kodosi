@@ -5409,10 +5409,6 @@
         <translation>%1：已用 %2%</translation>
     </message>
     <message>
-        <source>Default</source>
-        <translation>默认</translation>
-    </message>
-    <message>
         <source>%1d %2h</source>
         <translation>%1天%2小时</translation>
     </message>
@@ -5785,34 +5781,6 @@
 </context>
 <context>
     <name>kodosi::Session</name>
-    <message>
-        <source>In the container %1</source>
-        <translation>在容器 %1 中</translation>
-    </message>
-    <message>
-        <source>In the virtual machine %1</source>
-        <translation>在虚拟机 %1 中</translation>
-    </message>
-    <message>
-        <source>On %1</source>
-        <translation>在 %1 上</translation>
-    </message>
-    <message>
-        <source>No access</source>
-        <translation>无权访问</translation>
-    </message>
-    <message>
-        <source>%1 is offline</source>
-        <translation>%1 已离线</translation>
-    </message>
-    <message>
-        <source>This computer</source>
-        <translation>这台电脑</translation>
-    </message>
-    <message>
-        <source>Remote computer</source>
-        <translation>远程电脑</translation>
-    </message>
     <message>
         <source>Needs your approval</source>
         <translation>需要你的批准</translation>

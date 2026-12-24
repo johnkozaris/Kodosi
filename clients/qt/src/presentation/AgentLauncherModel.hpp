@@ -68,7 +68,6 @@ public:
     Q_INVOKABLE void listFolders(const QString& path = {}, bool browse = false);
     Q_INVOKABLE void closeFolders();
 
-    Q_INVOKABLE [[nodiscard]] QString accountTitle(const QString& name, const QString& program) const;
     Q_INVOKABLE [[nodiscard]] QVariant headline(const QVariantMap& usage, const QString& model) const;
     Q_INVOKABLE [[nodiscard]] QString resetIn(const QVariantMap& limit, double now) const;
     Q_INVOKABLE [[nodiscard]] QString timeToReset(const QVariantMap& limit, double now) const;

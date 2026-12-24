@@ -638,5 +638,20 @@
 "the sessions": "すべてのセッション",
 "the projects": "すべてのプロジェクト",
 "{question}: {answer}": "{question}：{answer}",
-"{first}, {second}": "{first}, {second}"
+"{first}, {second}": "{first}, {second}",
+"Offline": "オフライン",
+"Straight connection": "直接接続",
+"On {place}": "{place} 上",
+"In the container {place}": "コンテナ {place} 内",
+"In the virtual machine {place}": "仮想マシン {place} 内",
+"This Mac": "この Mac",
+"This computer": "このコンピュータ",
+"Remote computer": "リモートコンピュータ",
+"No access": "アクセス権なし",
+"{computer} is offline": "{computer} はオフラインです",
+"Not connected": "未接続",
+"Running": "実行中",
+"Reconnecting": "再接続中",
+"Closing": "終了中",
+"Default": "デフォルト"
 }

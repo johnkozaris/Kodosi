@@ -5438,10 +5438,6 @@
         <translation>%1: %2% σε χρήση</translation>
     </message>
     <message>
-        <source>Default</source>
-        <translation>Προεπιλογή</translation>
-    </message>
-    <message>
         <source>%1d %2h</source>
         <translation>%1 η %2 ώ</translation>
     </message>
@@ -5819,34 +5815,6 @@
 </context>
 <context>
     <name>kodosi::Session</name>
-    <message>
-        <source>In the container %1</source>
-        <translation>Στο container %1</translation>
-    </message>
-    <message>
-        <source>In the virtual machine %1</source>
-        <translation>Στην εικονική μηχανή %1</translation>
-    </message>
-    <message>
-        <source>On %1</source>
-        <translation>Στο %1</translation>
-    </message>
-    <message>
-        <source>No access</source>
-        <translation>Χωρίς πρόσβαση</translation>
-    </message>
-    <message>
-        <source>%1 is offline</source>
-        <translation>%1: εκτός σύνδεσης</translation>
-    </message>
-    <message>
-        <source>This computer</source>
-        <translation>Αυτός ο υπολογιστής</translation>
-    </message>
-    <message>
-        <source>Remote computer</source>
-        <translation>Απομακρυσμένος υπολογιστής</translation>
-    </message>
     <message>
         <source>Needs your approval</source>
         <translation>Χρειάζεται την έγκρισή σας</translation>

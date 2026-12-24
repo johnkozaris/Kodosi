@@ -156,7 +156,7 @@ struct SessionTileHeader: View {
 
     @ContentBuilder
     private var status: some View {
-        if session.unreachable(online: deps.account.online), session.isConnected {
+        if session.unreachable, session.isConnected {
             Text("Offline").appTextStyle(.caption).foregroundStyle(theme.colors.caution).lineLimit(1)
                 .accessibilityIdentifier("\(stageId).unreachable")
             Button("Try again") { deps.account.retryConnection() }

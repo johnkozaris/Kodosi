@@ -14,7 +14,7 @@ QtObject {
     readonly property string label: info ? Models.Agents.label(agent) : ""
 
     readonly property var account: plan?.account ?? null
-    readonly property string accountTitle: account ? launcher.accountTitle(account.name, info.program) : ""
+    readonly property string accountTitle: account?.title ?? ""
     readonly property string accountKey: account ? account.folder || account.command : ""
     readonly property color accountTint: account ? Identity.accountTint(agent, info.accounts.findIndex(entry => entry.name === account.name))
         : Identity.kindTint(agent)

@@ -196,7 +196,7 @@ private slots:
     void aLinkOnTheCanvasOfAnotherComputerOpensNoAddressOfThatComputerHere()
     {
         Fixture f;
-        f.commands.list({ test::session(1, true, { { u"hostName"_s, u"studio"_s } }) });
+        f.commands.list({ test::session(1, true, { { u"hostLabel"_s, u"studio"_s } }) });
         QSignalSpy refused(&f.links, &kodosi::Links::refused);
         QSignalSpy asked(&f.links, &kodosi::Links::asked);
         for (const auto& address : { u"http://localhost:3000/"_s, u"file:///home/ana/plan.md"_s }) {

@@ -126,6 +126,11 @@ struct AppModelTests {
             "id": id, "incarnationId": "\(id)-1", "kind": "remote", "program": "claude",
             "programStatus": ["state": "working"], "working": true, "name": id, "isOwner": true, "status": "running",
             "attention": false, "needsYou": false, "hidden": false, "connectionState": "connected", "sharedWith": [], "shownFace": "terminal",
+            // What the engine says of a running session that this phone reaches.
+            "isConnected": true, "canOpen": true, "canControl": true, "canClose": true, "offersContinue": false,
+            "canSwitchFace": false, "showsChat": false, "showsChatProgress": false, "waitsForConnection": false,
+            "hostOffline": false, "unreachable": false, "isTroubled": false, "hasPrivateDesktop": true,
+            "hostLabel": "Studio", "statusLabel": "Running",
         ]
     }
 }

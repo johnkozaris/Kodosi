@@ -114,8 +114,6 @@ public struct RuntimeSession: Decodable, Equatable, Identifiable, Sendable {
     public let isOwner: Bool
     public let status: Status
     public let connectionState: Connection
-    public let stalled: Bool?
-    public let direct: Bool?
     public let showsScreen: Bool?
     public let message: String?
     public let projectId: String?
@@ -124,7 +122,6 @@ public struct RuntimeSession: Decodable, Equatable, Identifiable, Sendable {
     public let joined: SessionJoin?
     public let sharedWith: [String]
     public let restoredFrom: String?
-    private let stopped: Bool?
     public let changes: BranchChanges?
     public let attention: Bool
     private let unread: Bool?
@@ -133,6 +130,32 @@ public struct RuntimeSession: Decodable, Equatable, Identifiable, Sendable {
     public let needsYou: Bool
     public let hidden: Bool
     private let dosi: Bool?
+
+    // What a person can do with the session and how it reads. The engine works these out.
+    public let isConnected: Bool
+    public let canOpen: Bool
+    public let canControl: Bool
+    public let canClose: Bool
+    public let offersContinue: Bool
+    /// Whether there is a chat and a terminal to switch between. A chat that is shown can always be left.
+    public let canSwitchFace: Bool
+    public let showsChat: Bool
+    public let showsChatProgress: Bool
+    public let waitsForConnection: Bool
+    public let hostOffline: Bool
+    /// This device has no connection, so nobody here knows how the session is.
+    public let unreachable: Bool
+    public let isTroubled: Bool
+    /// Only this person uses it, so an agent may work with the windows of its computer.
+    public let hasPrivateDesktop: Bool
+    public let hostLabel: String
+    public let statusLabel: String
+    /// What stands under its name about its computer and the way there.
+    public let hostLine: String?
+    public let placeLabel: String?
+    public let folderName: String?
+    /// What its agent does, when that is worth the first line.
+    public let summary: String?
 
     public var isDosi: Bool {
         dosi == true
@@ -170,96 +193,11 @@ public struct RuntimeSession: Decodable, Equatable, Identifiable, Sendable {
         context?.root == true
     }
 
-    public var isTroubled: Bool {
-        connectionState == .blocked || status == .offline || (connectionState == .offline && message != nil)
-    }
-
-    public var folderName: String? {
-        workingDir.map(HostPath.folderName)
-    }
-
-    public var isConnected: Bool {
-        connectionState == .local || connectionState == .connected
-    }
-
-    public var showsChat: Bool {
-        isConnected && shownFace == .chat
-    }
-
-    public var showsChatProgress: Bool {
-        shownFace == .chat && (startingChat == true || status == .closing)
-    }
-
-    /// Whether there is a chat and a terminal to switch between. A chat that is shown can always be left.
-    public var canSwitchFace: Bool {
-        face != nil || shownFace == .chat
-    }
-
-    public var canControl: Bool {
-        isConnected && status == .running
-    }
-
-    public var offersContinue: Bool {
-        stopped == true && canControl && !working
-    }
-
-    public var waitsForConnection: Bool {
-        kind == .remote && isConnected && (status == .reconnecting || stalled == true)
-    }
-
-    public var hostOffline: Bool {
-        kind == .remote && status == .offline
-    }
-
-    public func unreachable(online: Bool) -> Bool {
-        kind == .remote && !online && connectionState != .blocked
-    }
-
-    public var canClose: Bool {
-        canControl || hostOffline
-    }
-
-    public var canOpen: Bool {
-        status != .closing && connectionState != .blocked
-    }
-
     public var localDirectory: String? {
         kind == .local ? workingDir : nil
     }
 
-    public var hostLabel: String {
-        kind == .local ? String(localized: "This Mac", bundle: .module)
-            : hostName ?? ownerName ?? String(localized: "Remote computer", bundle: .module)
-    }
-
     public var otherComputer: String? {
         kind == .local ? nil : hostLabel
-    }
-
-    public var pathLabel: String? {
-        direct == true ? String(localized: "Straight connection", bundle: .module) : nil
-    }
-
-    public var statusLabel: String {
-        switch (connectionState, status) {
-        case (.blocked, _): String(localized: "No access", bundle: .module)
-        case (_, .offline): String(localized: "\(hostLabel) is offline", bundle: .module)
-        case (.offline, _): String(localized: "Not connected", bundle: .module)
-        case (.connecting, _): String(localized: "Connecting", bundle: .module)
-        case (_, .running): String(localized: "Running", bundle: .module)
-        case (_, .reconnecting): String(localized: "Reconnecting", bundle: .module)
-        case (_, .closing): String(localized: "Closing", bundle: .module)
-        }
-    }
-
-    public func statusLabel(online: Bool) -> String {
-        unreachable(online: online) ? String(localized: "Offline", bundle: .module) : statusLabel
-    }
-
-    public func hostState(online: Bool) -> String? {
-        if status == .offline || unreachable(online: online) {
-            return statusLabel(online: online)
-        }
-        return isConnected ? pathLabel : message ?? statusLabel
     }
 }

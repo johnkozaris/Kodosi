@@ -431,7 +431,6 @@ fun FriendScreen(model: AppModel, id: String, back: () -> Unit, terminal: (Strin
             items(shared, key = { it.id }) { session ->
                 SessionCard(
                     session,
-                    account.online,
                     preferences.summaryFirst,
                     viewers(session),
                     onClick = { terminal(session.id) },

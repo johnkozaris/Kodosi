@@ -638,5 +638,20 @@
 "the sessions": "所有会话",
 "the projects": "所有项目",
 "{question}: {answer}": "{question}：{answer}",
-"{first}, {second}": "{first}, {second}"
+"{first}, {second}": "{first}, {second}",
+"Offline": "离线",
+"Straight connection": "直接连接",
+"On {place}": "在 {place} 上",
+"In the container {place}": "在容器 {place} 中",
+"In the virtual machine {place}": "在虚拟机 {place} 中",
+"This Mac": "这台 Mac",
+"This computer": "这台电脑",
+"Remote computer": "远程电脑",
+"No access": "无权访问",
+"{computer} is offline": "{computer} 已离线",
+"Not connected": "未连接",
+"Running": "运行中",
+"Reconnecting": "正在重新连接",
+"Closing": "正在关闭",
+"Default": "默认"
 }

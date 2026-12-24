@@ -3,11 +3,15 @@
 use std::collections::BTreeSet;
 
 use crate::{
-    protocol::{ConnectionState, Joined, SessionEntry, SessionKind, SessionSign, SessionStatus},
-    terminal::{
-        BlockedKind, ProgramState, ProgramStatus, TerminalMetadata, Waiting, title_spins,
-        title_words,
+    protocol::{
+        ConnectionState, Joined, SessionEntry, SessionKind, SessionShown, SessionSign,
+        SessionStatus,
     },
+    terminal::{
+        BlockedKind, PlaceKind, ProgramState, ProgramStatus, TerminalFace, TerminalMetadata,
+        Waiting, folder_name, title_spins, title_words,
+    },
+    text::Text,
 };
 
 /// Puts what a session says about itself into an entry that tells already where the session is.
@@ -75,6 +79,113 @@ pub(super) fn sign(entry: &SessionEntry) -> Option<SessionSign> {
         Some(Waiting::Done) => Some(SessionSign::Done),
         Some(Waiting::Error) => Some(SessionSign::Failed),
         None => Some(SessionSign::Changed),
+    }
+}
+
+/// What a person can do with the session now and how it reads, once all else of its entry is known.
+/// `online` says whether this device reaches the server.
+pub(super) fn shown(entry: &SessionEntry, online: bool) -> SessionShown {
+    let remote = entry.kind == SessionKind::Remote;
+    let blocked = entry.connection_state == ConnectionState::Blocked;
+    let offline = entry.status == SessionStatus::Offline;
+    let closing = entry.status == SessionStatus::Closing;
+    let connected = connected(entry);
+    let running = entry.status == SessionStatus::Running;
+    let can_control = connected && running;
+    let chat = entry.shown_face == TerminalFace::Chat;
+    let unreachable = remote && !online && !blocked;
+    let cut_off = entry.connection_state == ConnectionState::Offline;
+    let troubled = blocked || offline || (cut_off && entry.message.is_some());
+    let host_label = host_label(entry);
+    let status_label = if unreachable {
+        text!("Offline")
+    } else {
+        status_label(entry, &host_label)
+    };
+    let host_line = if offline || unreachable {
+        Some(status_label.clone())
+    } else if connected {
+        entry.direct.then(|| text!("Straight connection"))
+    } else {
+        Some(
+            entry
+                .message
+                .clone()
+                .unwrap_or_else(|| status_label.clone()),
+        )
+    };
+    // A session that is listed but not open here still says what its agent does.
+    let agent = entry.program.as_deref();
+    let reports = running
+        && !troubled
+        && entry.connection_state != ConnectionState::Connecting
+        && agent.is_some_and(crate::agents::is_agent_name);
+    SessionShown {
+        is_connected: connected,
+        can_open: !closing && !blocked,
+        can_control,
+        can_close: can_control || (remote && offline),
+        offers_continue: entry.stopped && can_control && !entry.working,
+        can_switch_face: entry.face.is_some() || chat,
+        shows_chat: connected && chat,
+        shows_chat_progress: chat && (entry.starting_chat || closing),
+        waits_for_connection: remote
+            && connected
+            && (entry.status == SessionStatus::Reconnecting || entry.stalled),
+        host_offline: remote && offline,
+        unreachable,
+        is_troubled: troubled,
+        has_private_desktop: entry.is_owner
+            && can_control
+            && !entry.stalled
+            && entry.shared_with.is_empty()
+            && entry.project_id.is_none(),
+        host_label: Some(host_label),
+        status_label: Some(status_label),
+        host_line,
+        place_label: entry.context.as_ref().and_then(|context| {
+            let place = context.place.as_ref()?;
+            let name = place.name.as_str();
+            Some(match place.kind {
+                PlaceKind::Remote => text!("On {place}", place = name),
+                PlaceKind::Container => text!("In the container {place}", place = name),
+                PlaceKind::Vm => text!("In the virtual machine {place}", place = name),
+            })
+        }),
+        folder_name: entry
+            .working_dir
+            .as_deref()
+            .map(folder_name)
+            .map(str::to_owned),
+        summary: entry.activity.clone().filter(|_| reports),
+    }
+}
+
+/// The computer that the session runs on, as a person calls it.
+fn host_label(entry: &SessionEntry) -> Text {
+    if entry.kind == SessionKind::Local {
+        return if cfg!(target_os = "macos") {
+            text!("This Mac")
+        } else {
+            text!("This computer")
+        };
+    }
+    let name = entry.host_name.as_deref().or(entry.owner_name.as_deref());
+    name.map_or_else(
+        || text!("Remote computer"),
+        |name| Text::plain(name.to_owned()),
+    )
+}
+
+fn status_label(entry: &SessionEntry, host: &Text) -> Text {
+    match (entry.connection_state, entry.status) {
+        (ConnectionState::Blocked, _) => text!("No access"),
+        (_, SessionStatus::Offline) => text!("{computer} is offline", computer = host),
+        (ConnectionState::Offline, _) => text!("Not connected"),
+        (ConnectionState::Connecting, _) => text!("Connecting"),
+        (_, SessionStatus::Running) => text!("Running"),
+        (_, SessionStatus::Reconnecting) => text!("Reconnecting"),
+        (_, SessionStatus::Closing) => text!("Closing"),
     }
 }
 

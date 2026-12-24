@@ -5409,10 +5409,6 @@
         <translation>%1：%2% 使用</translation>
     </message>
     <message>
-        <source>Default</source>
-        <translation>デフォルト</translation>
-    </message>
-    <message>
         <source>%1d %2h</source>
         <translation>%1日%2時間</translation>
     </message>
@@ -5785,34 +5781,6 @@
 </context>
 <context>
     <name>kodosi::Session</name>
-    <message>
-        <source>In the container %1</source>
-        <translation>コンテナ %1 内</translation>
-    </message>
-    <message>
-        <source>In the virtual machine %1</source>
-        <translation>仮想マシン %1 内</translation>
-    </message>
-    <message>
-        <source>On %1</source>
-        <translation>%1 上</translation>
-    </message>
-    <message>
-        <source>No access</source>
-        <translation>アクセス権なし</translation>
-    </message>
-    <message>
-        <source>%1 is offline</source>
-        <translation>%1 はオフラインです</translation>
-    </message>
-    <message>
-        <source>This computer</source>
-        <translation>このコンピュータ</translation>
-    </message>
-    <message>
-        <source>Remote computer</source>
-        <translation>リモートコンピュータ</translation>
-    </message>
     <message>
         <source>Needs your approval</source>
         <translation>承認が必要</translation>

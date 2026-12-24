@@ -56,6 +56,10 @@ impl Runtime {
         let mut canvases = there
             .map(|remote| self.remote_entry(remote))
             .chain(self.own_dosi_canvas())
+            .map(|mut entry| {
+                entry.shown = super::entry::shown(&entry, self.online);
+                entry
+            })
             .collect::<Vec<_>>();
         canvases.sort_by_cached_key(|entry| {
             (

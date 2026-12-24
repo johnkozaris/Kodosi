@@ -78,7 +78,7 @@ StageModel::StageModel(QSettings& settings, SessionCatalogModel& sessions, Canva
 bool StageModel::show(const QString& id)
 {
     const auto* session = m_sessions.session(id);
-    if (!session || !session->canOpen())
+    if (!session || !session->canOpen)
         return false;
     m_listed.reset();
     const auto effects = step(showing(id));

@@ -68,7 +68,7 @@ bool SessionOpener::show(const QString& id)
     m_notified.reset();
     emit asked();
     const auto* session = m_sessions.session(id);
-    if (!session || !session->canOpen()) {
+    if (!session || !session->canOpen) {
         m_commands.report(session && !session->message.isEmpty() ? session->message : tr("This session is no longer available."));
         return false;
     }
@@ -158,7 +158,7 @@ void SessionOpener::showNotified()
     const auto id = m_notified->sessionId;
     const bool listShown = std::exchange(m_notified->listShown, true);
     for (const auto& candidate : { id, m_sessions.ownRestart(id) }) {
-        if (const auto* session = m_sessions.session(candidate); session && session->canOpen() && activate(candidate))
+        if (const auto* session = m_sessions.session(candidate); session && session->canOpen && activate(candidate))
             return;
     }
     if (listShown)

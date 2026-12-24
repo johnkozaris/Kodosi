@@ -34,6 +34,8 @@ func runtimeSession(_ id: String = "01992e43-53db-7040-8e02-f6ebf4149b28", kind:
 func sessionFields(_ id: String, kind: String = "remote", connection: String = "offline", ownerUserId: String? = nil,
                    hostDeviceId: String? = nil) -> [String: JSONValue]
 {
+    // What the engine says a person can do with a session in this state.
+    let reached = connection == "connected" || connection == "local"
     var fields: [String: JSONValue] = [
         "id": .string(id), "incarnationId": .string("01992e43-53db-7040-8e02-f6ebf4149b29"),
         "kind": .string(kind), "name": .string("Terminal"), "workingDir": .string("/remote/project"),
@@ -41,6 +43,12 @@ func sessionFields(_ id: String, kind: String = "remote", connection: String = "
         "hidden": .bool(false), "working": .bool(false),
         "connectionState": .string(connection),
         "sharedWith": .array([]), "shownFace": .string("terminal"),
+        "isConnected": .bool(reached), "canOpen": .bool(true), "canControl": .bool(reached), "canClose": .bool(reached),
+        "offersContinue": .bool(false), "canSwitchFace": .bool(false), "showsChat": .bool(false),
+        "showsChatProgress": .bool(false), "waitsForConnection": .bool(false), "hostOffline": .bool(false),
+        "unreachable": .bool(false), "isTroubled": .bool(false), "hasPrivateDesktop": .bool(reached),
+        "hostLabel": .string("Studio"), "statusLabel": .string(reached ? "Running" : "Not connected"),
+        "folderName": .string("project"),
     ]
     fields["ownerUserId"] = ownerUserId.map(JSONValue.string)
     fields["hostDeviceId"] = hostDeviceId.map(JSONValue.string)

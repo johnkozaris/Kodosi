@@ -94,6 +94,54 @@ pub struct SessionEntry {
     pub changes: Option<crate::worktree::WorktreeChanges>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub dosi: bool,
+    #[serde(flatten)]
+    pub shown: SessionShown,
+}
+
+/// What a person can do with a session now and how it reads. The engine works it out once, and every
+/// app shows it as it is.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SessionShown {
+    /// Its terminal or chat is there to look at.
+    pub is_connected: bool,
+    pub can_open: bool,
+    /// It takes typing, answers and changes.
+    pub can_control: bool,
+    pub can_close: bool,
+    /// Its agent stopped and can go on.
+    pub offers_continue: bool,
+    /// There is a chat and a terminal to switch between.
+    pub can_switch_face: bool,
+    pub shows_chat: bool,
+    /// The chat is shown, but it is not there yet or goes away with the session.
+    pub shows_chat_progress: bool,
+    /// The view is open and waits for the session's computer.
+    pub waits_for_connection: bool,
+    /// Its computer is offline.
+    pub host_offline: bool,
+    /// This device has no connection, so nobody here knows how the session is.
+    pub unreachable: bool,
+    pub is_troubled: bool,
+    /// Only this person uses it, so an agent may work with the windows of its computer.
+    pub has_private_desktop: bool,
+    /// The computer that it runs on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_label: Option<Text>,
+    /// How it is, in a word or two.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status_label: Option<Text>,
+    /// What stands under its name about its computer and the way there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_line: Option<Text>,
+    /// The container or machine inside its computer where its program runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place_label: Option<Text>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder_name: Option<String>,
+    /// What its agent does, when that is worth the first line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
 }
 
 /// Who came to look at a session last, while this device looked on.

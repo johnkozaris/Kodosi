@@ -356,7 +356,7 @@ struct SidebarSessionRow: View {
         .animation(theme.motion.hover, value: hovered)
         .animation(theme.motion.snappy, value: session.sign)
         .animation(theme.motion.snappy, value: session.workingHelpers > 0)
-        .help(session.isConnected && !session.isTroubled ? (staged ? "" : String(localized: "Minimized")) : session.statusLabel(online: deps.account.online))
+        .help(session.isConnected && !session.isTroubled ? (staged ? "" : String(localized: "Minimized")) : session.statusLabel)
         .contextMenu { menu }
         .sessionDrag(session, fromSidebar: true)
         .asksToClose(session, $closing) { Task { await deps.close(session) } }

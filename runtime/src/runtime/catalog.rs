@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 use super::{
     Runtime,
-    entry::{calls, reachable, reads_title, reported_by_host, sign},
+    entry::{calls, reachable, reads_title, reported_by_host, shown, sign},
     groups,
 };
 use crate::{
@@ -191,6 +191,7 @@ impl Runtime {
             entry.needs_you =
                 entry.waiting == Some(Waiting::Blocked) && calls(entry) && reachable(entry);
             self.faces.present(user, entry);
+            entry.shown = shown(entry, self.online);
         }
         let computers = groups::computers(&sessions, &self.order.ranks(user));
         let folders = computers.iter().flat_map(|computer| &computer.folders);

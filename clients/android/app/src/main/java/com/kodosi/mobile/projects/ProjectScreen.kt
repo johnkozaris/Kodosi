@@ -487,7 +487,7 @@ private fun ProjectSessions(model: AppModel, projectId: String, terminal: (Strin
                                     Item(
                                         session.name,
                                         detail = session.projectName?.let { stringResource(R.string.in_project, it) }
-                                            ?: session.hostName ?: stringResource(R.string.remote_computer),
+                                            ?: session.hostLabel,
                                         leading = {
                                             AgentMark(session.agent, 24.dp, account = session.programAccount)
                                         }
@@ -516,7 +516,6 @@ private fun ProjectSessions(model: AppModel, projectId: String, terminal: (Strin
         items(sessions, key = { it.id }) { session ->
             SessionCard(
                 session,
-                account.online,
                 preferences.summaryFirst,
                 viewers(session),
                 onClick = { terminal(session.id) },

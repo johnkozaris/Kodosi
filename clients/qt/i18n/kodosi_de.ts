@@ -5438,10 +5438,6 @@
         <translation>%1: %2 % genutzt</translation>
     </message>
     <message>
-        <source>Default</source>
-        <translation>Standard</translation>
-    </message>
-    <message>
         <source>%1d %2h</source>
         <translation>%1d %2h</translation>
     </message>
@@ -5819,34 +5815,6 @@
 </context>
 <context>
     <name>kodosi::Session</name>
-    <message>
-        <source>In the container %1</source>
-        <translation>Im Container %1</translation>
-    </message>
-    <message>
-        <source>In the virtual machine %1</source>
-        <translation>In der virtuellen Maschine %1</translation>
-    </message>
-    <message>
-        <source>On %1</source>
-        <translation>Auf %1</translation>
-    </message>
-    <message>
-        <source>No access</source>
-        <translation>Kein Zugriff</translation>
-    </message>
-    <message>
-        <source>%1 is offline</source>
-        <translation>%1 ist offline</translation>
-    </message>
-    <message>
-        <source>This computer</source>
-        <translation>Dieser Computer</translation>
-    </message>
-    <message>
-        <source>Remote computer</source>
-        <translation>Entfernter Computer</translation>
-    </message>
     <message>
         <source>Needs your approval</source>
         <translation>Braucht deine Freigabe</translation>

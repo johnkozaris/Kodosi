@@ -130,7 +130,7 @@ struct DosiSettingsView: View {
                     MenuPicker(title: "Account", selection: Binding(get: { setup.account }, set: { account in pick { $0.account = account } }),
                                values: [nil] + (info?.accounts.map(\.name) ?? []).filter { $0 != "default" },
                                label: { name in
-                                   name.flatMap { name in info?.accounts.first { $0.name == name }?.title(program: info?.program ?? agent) }
+                                   name.flatMap { name in info?.accounts.first { $0.name == name }?.title }
                                        ?? String(localized: "Default")
                                }, identifier: "settings.dosi.account")
                 }

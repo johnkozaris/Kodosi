@@ -506,7 +506,7 @@ struct AgentLauncher: View {
 private extension AgentLauncher {
     func accountKey(_ info: AgentInfo) -> some View {
         let account = plan.account
-        let fallback = account?.title(program: info.program) ?? String(localized: "Account")
+        let fallback = account?.title ?? String(localized: "Account")
         let singleDefault = info.accounts.count <= 1 && (account == nil || account?.name == info.program || account?.name == "default")
         let title = singleDefault ? String(localized: "Account") : fallback
         let initial = String((account?.identity ?? title).prefix(1))

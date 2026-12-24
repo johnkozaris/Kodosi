@@ -638,5 +638,20 @@
 "the sessions": "las sesiones",
 "the projects": "los proyectos",
 "{question}: {answer}": "{question}: {answer}",
-"{first}, {second}": "{first}, {second}"
+"{first}, {second}": "{first}, {second}",
+"Offline": "Sin conexión",
+"Straight connection": "Conexión directa",
+"On {place}": "En {place}",
+"In the container {place}": "En el contenedor {place}",
+"In the virtual machine {place}": "En la máquina virtual {place}",
+"This Mac": "Este Mac",
+"This computer": "Este ordenador",
+"Remote computer": "Ordenador remoto",
+"No access": "Sin acceso",
+"{computer} is offline": "{computer} está sin conexión",
+"Not connected": "Sin conexión",
+"Running": "En ejecución",
+"Reconnecting": "Reconectando",
+"Closing": "Cerrando",
+"Default": "Predeterminado"
 }

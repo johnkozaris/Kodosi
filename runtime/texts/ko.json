@@ -638,5 +638,20 @@
 "the sessions": "모든 세션",
 "the projects": "모든 프로젝트",
 "{question}: {answer}": "{question}: {answer}",
-"{first}, {second}": "{first}, {second}"
+"{first}, {second}": "{first}, {second}",
+"Offline": "오프라인",
+"Straight connection": "직접 연결",
+"On {place}": "{place}에서",
+"In the container {place}": "컨테이너 {place} 안",
+"In the virtual machine {place}": "가상 머신 {place} 안",
+"This Mac": "이 Mac",
+"This computer": "이 컴퓨터",
+"Remote computer": "원격 컴퓨터",
+"No access": "접근 권한 없음",
+"{computer} is offline": "{computer} 오프라인",
+"Not connected": "연결 안 됨",
+"Running": "실행 중",
+"Reconnecting": "다시 연결 중",
+"Closing": "닫는 중",
+"Default": "기본값"
 }

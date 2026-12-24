@@ -15,9 +15,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 
-internal val RuntimeSession.hasPrivateDesktop: Boolean
-    get() = isOwner && canControl && !stalled && sharedWith.isEmpty() && projectId == null
-
 internal val RuntimeSession.hasDesktopRun: Boolean
     get() = hasPrivateDesktop && canvas?.desktopRevision != null
 

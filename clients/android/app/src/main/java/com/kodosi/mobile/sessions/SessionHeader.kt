@@ -115,7 +115,6 @@ private sealed interface HeaderLine {
 @Composable
 internal fun SessionHeader(
     session: RuntimeSession,
-    online: Boolean,
     retryConnection: () -> Unit,
     back: () -> Unit,
     rename: () -> Unit,
@@ -155,10 +154,10 @@ internal fun SessionHeader(
                 }
                 NameSign(session.sign) { sign -> StatusSign(sign, 13.dp) }
             }
-            val line = if (session.unreachable(online)) {
-                captionOf(session, online).let { (words, color) -> HeaderLine.Caption(words, color) }
+            val line = if (session.unreachable) {
+                captionOf(session).let { (words, color) -> HeaderLine.Caption(words, color) }
             } else {
-                val host = session.hostName ?: stringResource(R.string.remote_computer)
+                val host = session.hostLabel
                 HeaderLine.Place(
                     if (session.direct) "$host · ${stringResource(R.string.straight_connection)}" else host,
                     session.folderName,
@@ -188,7 +187,7 @@ internal fun SessionHeader(
             }
         }
         session.changes?.let { changes -> BranchChangesKey(changes, showChanges) }
-        if (session.isConnected && session.unreachable(online)) {
+        if (session.isConnected && session.unreachable) {
             KodosiButton(stringResource(R.string.try_again), onClick = retryConnection, kind = ButtonKind.GHOST)
         }
     }

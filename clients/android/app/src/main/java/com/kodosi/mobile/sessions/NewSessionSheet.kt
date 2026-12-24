@@ -502,11 +502,10 @@ private fun AgentOptions(
     fun choose(next: AgentPick) = model.act { launcher.choose(next) }
     if (agent.accounts.size > 1 || (agent.addsAccounts && agent.accounts.isNotEmpty())) {
         val account = agent.accounts.indexOfFirst { it.name == pick.account }.coerceAtLeast(0)
-        val own = stringResource(R.string.default_value)
         MenuPicker(
             stringResource(R.string.account),
-            agent.accounts[account].title(agent.agent) ?: own,
-            agent.accounts.map { it.name to (it.title(agent.agent) ?: own) },
+            agent.accounts[account].title,
+            agent.accounts.map { it.name to it.title },
             leading = { AgentMark(agent.kind, 28.dp, account = account) },
             enabled = enabled,
             subtitle = agent.accounts[account].identity ?: stringResource(R.string.account_signs_in_later)

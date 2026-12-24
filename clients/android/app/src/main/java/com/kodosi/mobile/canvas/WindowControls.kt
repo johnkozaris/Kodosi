@@ -51,7 +51,7 @@ internal fun WindowControls(model: AppModel, session: RuntimeSession, microphone
     val failure by control.failure.collectAsStateWithLifecycle()
     val current by control.state.collectAsStateWithLifecycle()
     val watching by control.watching.collectAsStateWithLifecycle()
-    val host = session.hostName ?: stringResource(R.string.remote_computer)
+    val host = session.hostLabel
     if (!watching) failure?.let { WindowFailure(it, control) }
     val state = current ?: return
     val run = state.run ?: return

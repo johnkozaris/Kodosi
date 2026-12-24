@@ -96,7 +96,7 @@ extension AppModel {
             return .dosi(conversation: dosi.snapshot?.conversation?.id)
         case let .session(chosen, _):
             guard let session = reviewedSession(chosen) else { return changed }
-            if session.hostOffline || session.unreachable(online: account.online) { return .unavailable(session.statusLabel(online: account.online)) }
+            if session.hostOffline || session.unreachable { return .unavailable(session.statusLabel) }
             guard session.canControl, !session.waitsForConnection, session.startingChat != true,
                   visits.watchingSessionId == session.id else { return connecting }
             if session.needsUser { return waiting }

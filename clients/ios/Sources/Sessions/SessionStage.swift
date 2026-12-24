@@ -112,7 +112,7 @@ struct SessionStage: View {
     private func notes(on session: RuntimeSession?) -> some View {
         let waits = session.map(waitsForConnection) ?? false
         return VStack(spacing: 8) {
-            if let session, session.isConnected, session.unreachable(online: model.account.online) {
+            if let session, session.isConnected, session.unreachable {
                 HStack(spacing: 10) {
                     Text("Offline").appTextStyle(.footnote).foregroundStyle(theme.colors.caution)
                     Button("Try again", action: model.account.retryConnection)

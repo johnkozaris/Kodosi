@@ -33,7 +33,6 @@
     <string name="key_tab">Tab</string>
     <string name="key_up">上矢印</string>
     <string name="keyboard">キーボード</string>
-    <string name="no_access">アクセス権なし</string>
     <string name="no_other_device">ほかにデバイスがありません</string>
     <string name="not_connected">未接続</string>
     <string name="nothing_matches">一致するものがありません。</string>

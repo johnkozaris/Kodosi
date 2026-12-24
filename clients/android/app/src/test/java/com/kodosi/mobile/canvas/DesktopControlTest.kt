@@ -30,7 +30,10 @@ class DesktopControlTest {
         isOwner = true,
         status = RuntimeSession.Status.RUNNING,
         connectionState = RuntimeSession.Connection.CONNECTED,
-        isWorking = false
+        isWorking = false,
+        isConnected = true,
+        canControl = true,
+        hasPrivateDesktop = true
     )
     private val computer = DesktopState.Computer("target", "Computer")
     private val idle = RuntimeJson.decodeFromString<DesktopState>(
@@ -76,7 +79,7 @@ class DesktopControlTest {
         val active = session.copy(canvas = Canvas(desktopRevision = 1))
         val control = store.desktop(active)
         testScheduler.runCurrent()
-        store.observe(listOf(active.copy(sharedWith = listOf("friend"))))
+        store.observe(listOf(active.copy(sharedWith = listOf("friend"), hasPrivateDesktop = false)))
         reply(human)
         assertNull(control.state.value)
         assertFalse(control.watching.value)
@@ -117,7 +120,7 @@ class DesktopControlTest {
             runCatching { control.liveRequest(grant, "liveRead") }
         }
         assertEquals(fields("do" to "liveRead", "run" to "run", "generation" to 2), lastIntent())
-        store.observe(listOf(session.copy(sharedWith = listOf("friend"))))
+        store.observe(listOf(session.copy(sharedWith = listOf("friend"), hasPrivateDesktop = false)))
         reply(voice.copy(controls = listOf(DesktopState.Control("ref", "Play", "button"))))
         assertTrue(reading.await().exceptionOrNull() is CancellationException)
         assertNull(control.takeover.value)

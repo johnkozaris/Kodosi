@@ -135,6 +135,8 @@ pub struct AccountInfo {
 #[serde(rename_all = "camelCase")]
 pub struct AgentAccount {
     pub name: String,
+    /// Its name as a person reads it, without the agent's name in front.
+    pub title: crate::text::Text,
     pub command: String,
     pub identity: Option<String>,
     pub folder: Option<String>,

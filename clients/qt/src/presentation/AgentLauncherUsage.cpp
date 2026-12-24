@@ -88,16 +88,6 @@ QVariant AgentLauncherModel::nearestLimit(const QVariantList& limits, const QStr
     return nearest;
 }
 
-QString AgentLauncherModel::accountTitle(const QString& name, const QString& program) const
-{
-    if (name == program)
-        return tr("Default");
-    const bool prefixed = name.size() > program.size() + 1 && name.startsWith(program)
-        && (name.at(program.size()) == u'-' || name.at(program.size()) == u'_');
-    const auto base = prefixed ? name.sliced(program.size() + 1) : name;
-    return base.left(1).toUpper() + base.mid(1);
-}
-
 bool AgentLauncherModel::usageAvailable() const
 {
     return std::ranges::any_of(m_agents, [](const QVariant& value) {
@@ -149,7 +139,7 @@ QVariantList AgentLauncherModel::usageSections() const
             const auto name = account.value(u"name"_s).toString();
             const auto folder = account.value(u"folder"_s).toString();
             rows.append(QVariantMap { { u"name"_s, name },
-                { u"title"_s, accountTitle(name, info.value(u"program"_s).toString()) },
+                { u"title"_s, account.value(u"title"_s).toString() },
                 { u"key"_s, folder.isEmpty() ? account.value(u"command"_s) : folder },
                 { u"identity"_s, account.value(u"identity"_s).toString() }, { u"usage"_s, usage }, { u"pending"_s, pending },
                 { u"place"_s, place } });

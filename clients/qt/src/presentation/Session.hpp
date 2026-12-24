@@ -39,12 +39,17 @@ public:
     QJsonObject canvas;
     /// What the runtime says of it.
     QJsonObject entry;
-    bool stalled = false;
     bool isOwner = false;
     bool attention = false;
     bool unread = false;
     bool hidden = false;
     bool dosi = false;
+    /// What a person can do with it, as the runtime says: open it, type in it, and let an agent work with its windows.
+    bool canOpen = false;
+    bool canControl = false;
+    bool hasPrivateDesktop = false;
+    /// The computer that it runs on, as a person calls it.
+    QString hostLabel;
     /// What the views show of it.
     QVariantMap fields;
 
@@ -54,14 +59,10 @@ public:
     [[nodiscard]] bool blocked() const;
     [[nodiscard]] bool closing() const;
     [[nodiscard]] bool away() const;
-    /// The app can open it.
-    [[nodiscard]] bool canOpen() const { return !blocked() && !closing(); }
     /// It runs on another computer that this one can connect to.
     [[nodiscard]] bool connectable() const { return !local() && !blocked() && live(); }
     /// Its terminal reaches this computer.
     [[nodiscard]] bool connected() const;
-    [[nodiscard]] bool canType() const;
-    [[nodiscard]] QString computer() const;
 
     /// What a sign says in words.
     [[nodiscard]] static QString signLabel(const QString& form);

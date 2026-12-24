@@ -81,6 +81,8 @@ impl Runtime {
         if online != self.online {
             self.online = online;
             self.emit(self.connection_event());
+            // Each session says whether this device reaches it.
+            self.publish_catalog();
             self.publish_power();
             self.notes_account();
         }

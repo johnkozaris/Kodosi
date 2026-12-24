@@ -5409,10 +5409,6 @@
         <translation>%1: %2% 사용</translation>
     </message>
     <message>
-        <source>Default</source>
-        <translation>기본값</translation>
-    </message>
-    <message>
         <source>%1d %2h</source>
         <translation>%1일 %2시간</translation>
     </message>
@@ -5785,34 +5781,6 @@
 </context>
 <context>
     <name>kodosi::Session</name>
-    <message>
-        <source>In the container %1</source>
-        <translation>컨테이너 %1 안</translation>
-    </message>
-    <message>
-        <source>In the virtual machine %1</source>
-        <translation>가상 머신 %1 안</translation>
-    </message>
-    <message>
-        <source>On %1</source>
-        <translation>%1에서</translation>
-    </message>
-    <message>
-        <source>No access</source>
-        <translation>접근 권한 없음</translation>
-    </message>
-    <message>
-        <source>%1 is offline</source>
-        <translation>%1 오프라인</translation>
-    </message>
-    <message>
-        <source>This computer</source>
-        <translation>이 컴퓨터</translation>
-    </message>
-    <message>
-        <source>Remote computer</source>
-        <translation>원격 컴퓨터</translation>
-    </message>
     <message>
         <source>Needs your approval</source>
         <translation>승인 필요</translation>

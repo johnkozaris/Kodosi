@@ -41,7 +41,7 @@ struct SessionDetailsView: View {
             }
             if let current {
                 ListGroup {
-                    ListRow(current.hostLabel, subtitle: current.hostState(online: deps.account.online),
+                    ListRow(current.hostLabel, subtitle: current.hostLine,
                             symbol: .computer(deps.hostSystem(current.hostDeviceId)), tint: TileTint.graphite)
                     if let place = current.place, let label = current.placeLabel {
                         ListRow(label, subtitle: current.runsAsRoot ? String(localized: "As root") : nil,

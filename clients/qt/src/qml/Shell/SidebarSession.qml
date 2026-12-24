@@ -20,8 +20,8 @@ KKey {
     readonly property var session: Models.Sessions.of(sessionId).fields
     readonly property bool staged: Models.Stage.staged.indexOf(sessionId) >= 0
     readonly property var viewers: Identity.viewers(session)
-    readonly property bool connected: session.connectionState === "local" || session.connectionState === "connected"
-    readonly property bool unreachable: Identity.unreachable(session) && (session.away === true || !connected)
+    readonly property bool connected: session.connected === true
+    readonly property bool unreachable: session.unreachable === true && (session.away === true || !connected)
     readonly property string detail: unreachable || session.away ? qsTr("Offline")
         : session.activity || (connected ? "" : session.message || session.trouble || "")
     readonly property string summary: Models.DesktopSettings.summaryFirst && !unreachable ? session.summary || "" : ""

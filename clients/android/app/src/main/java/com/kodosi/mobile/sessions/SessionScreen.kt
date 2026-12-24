@@ -130,7 +130,6 @@ private fun rememberTerminalDesk(sessionId: String): TerminalDesk {
 fun SessionScreen(
     model: AppModel,
     sessionId: String,
-    online: Boolean,
     foreground: LifecycleOwner?,
     back: () -> Unit,
     addFriend: () -> Unit,
@@ -194,7 +193,6 @@ fun SessionScreen(
             SessionTopRow(
                 model,
                 session,
-                online,
                 chatting,
                 composes = typing && !landscape && !composing && !chatShown && held == null,
                 leave = if (composing && !chatShown) closeComposer else back,
@@ -226,7 +224,6 @@ fun SessionScreen(
                 session,
                 connection,
                 desk,
-                online,
                 held,
                 composing,
                 typing,
@@ -309,7 +306,6 @@ private fun TakeKeys(
 private fun SessionTopRow(
     model: AppModel,
     session: RuntimeSession,
-    online: Boolean,
     chatting: Boolean,
     composes: Boolean,
     leave: () -> Unit,
@@ -328,7 +324,6 @@ private fun SessionTopRow(
         Box(Modifier.weight(1f)) {
             SessionHeader(
                 session,
-                online,
                 model.account::retryConnection,
                 leave,
                 rename = rename,
@@ -364,7 +359,6 @@ private fun ColumnScope.SessionTerminal(
     session: RuntimeSession,
     connection: TerminalConnection,
     desk: TerminalDesk,
-    online: Boolean,
     held: InterruptedTyping?,
     composing: Boolean,
     typing: Boolean,
@@ -378,9 +372,9 @@ private fun ColumnScope.SessionTerminal(
     val keyboard = LocalSoftwareKeyboardController.current
     val look = shownLook(session.look)
     val rendered = state == TerminalConnection.State.Rendered
-    val live = session.canControl && !session.waitsForConnection && !session.unreachable(online) &&
+    val live = session.canControl && !session.waitsForConnection && !session.unreachable &&
         !keptScreen && rendered
-    TerminalBox(model, session, connection, desk, online, state, keptScreen, look, Modifier.weight(1f), canvas)
+    TerminalBox(model, session, connection, desk, state, keptScreen, look, Modifier.weight(1f), canvas)
     WindowControls(model, session)
     when {
         held != null -> InterruptedInput(connection, held, live)
@@ -406,7 +400,6 @@ private fun TerminalBox(
     session: RuntimeSession,
     connection: TerminalConnection,
     desk: TerminalDesk,
-    online: Boolean,
     state: TerminalConnection.State,
     keptScreen: Boolean,
     look: TerminalLook,
@@ -458,7 +451,7 @@ private fun TerminalBox(
         }
         KodosiTheme(dark = look == TerminalLook.DARK) {
             val power = session.hostDeviceId?.let { account.power[it] }
-            val cover = coverOf(session, online, state, openResults[session.id], power, keptScreen)
+            val cover = coverOf(session, state, openResults[session.id], power, keptScreen)
             val leaving = LocalNavAnimatedContentScope.current.transition.targetState == EnterExitState.PostExit
             val kept = remember(leaving) { cover }
             val shown = if (leaving) kept else cover
@@ -473,7 +466,7 @@ private fun TerminalBox(
             val waiting = shown == Cover.KeptScreen ||
                 (session.waitsForConnection && state == TerminalConnection.State.Rendered)
             val notice = Modifier.align(Alignment.TopCenter).padding(10.dp)
-            ReconnectingNotice(waiting && !session.unreachable(online), notice)
+            ReconnectingNotice(waiting && !session.unreachable, notice)
         }
     }
 }

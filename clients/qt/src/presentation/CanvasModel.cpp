@@ -24,8 +24,7 @@ const auto screenItem = u"screen"_s;
 
 quint64 windowRevision(const Session& session)
 {
-    const bool own = session.isOwner && session.projectId.isEmpty() && session.sharedWith.isEmpty();
-    return own && session.canType() && !session.stalled ? static_cast<quint64>(session.canvas["desktopRevision"_L1].toInteger()) : 0;
+    return session.hasPrivateDesktop ? static_cast<quint64>(session.canvas["desktopRevision"_L1].toInteger()) : 0;
 }
 
 /// What the runtime's canvas view reads of a canvas.
@@ -333,7 +332,7 @@ QString CanvasModel::shownAt(const QString& sessionId, const QString& link) cons
 void CanvasModel::follow(const QString& sessionId, const QUrl& link)
 {
     const auto* session = m_sessions.session(sessionId);
-    m_links.follow(link.toString(QUrl::FullyEncoded), session && !session->local() ? session->computer() : QString {}, true);
+    m_links.follow(link.toString(QUrl::FullyEncoded), session && !session->local() ? session->hostLabel : QString {}, true);
 }
 
 QString CanvasModel::question(const QString& sessionId, const QString& key, const QString& words) const

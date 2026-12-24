@@ -638,5 +638,20 @@
 "the sessions": "συνεδρίες",
 "the projects": "έργα",
 "{question}: {answer}": "{question}: {answer}",
-"{first}, {second}": "{first}, {second}"
+"{first}, {second}": "{first}, {second}",
+"Offline": "Εκτός σύνδεσης",
+"Straight connection": "Απευθείας σύνδεση",
+"On {place}": "Στο {place}",
+"In the container {place}": "Στο container {place}",
+"In the virtual machine {place}": "Στην εικονική μηχανή {place}",
+"This Mac": "Αυτό το Mac",
+"This computer": "Αυτός ο υπολογιστής",
+"Remote computer": "Απομακρυσμένος υπολογιστής",
+"No access": "Χωρίς πρόσβαση",
+"{computer} is offline": "{computer}: εκτός σύνδεσης",
+"Not connected": "Χωρίς σύνδεση",
+"Running": "Σε λειτουργία",
+"Reconnecting": "Γίνεται επανασύνδεση",
+"Closing": "Κλείσιμο",
+"Default": "Προεπιλογή"
 }

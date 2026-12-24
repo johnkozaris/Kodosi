@@ -109,7 +109,7 @@ private struct UsageAccountRow: View {
     }
 
     var body: some View {
-        let title = account.title(program: info.program)
+        let title = account.title
         let periods = grouped ? windows.filter { limit in windows.first { $0.minutes == limit.minutes } == limit } : []
         Button(action: start) {
             VStack(spacing: 4) {

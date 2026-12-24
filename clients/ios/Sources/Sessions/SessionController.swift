@@ -103,7 +103,7 @@ final class SessionController {
         guard chatting, let session else { return false }
         if session.isConnected { return true }
         return store.chats.chat(sessionId).loaded && !session.hostOffline && session.connectionState != .blocked
-            && !session.unreachable(online: account.online) && openFailure == nil
+            && !session.unreachable && openFailure == nil
     }
 
     var covered: Bool {

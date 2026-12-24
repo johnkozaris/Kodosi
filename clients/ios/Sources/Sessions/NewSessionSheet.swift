@@ -302,11 +302,11 @@ private struct AgentRows: View {
 
     private var accountRow: some View {
         let account = plan.account
-        let title = account?.title(program: agent.program) ?? ""
+        let title = account?.title ?? ""
         return ChoiceRow(
             title: String(localized: "Account"), subtitle: account?.identity ?? String(localized: "Signs in when it starts"),
             value: title, values: agent.accounts.map(\.name), selection: account?.name ?? "",
-            label: { name in agent.accounts.first { $0.name == name }?.title(program: agent.program) ?? name },
+            label: { name in agent.accounts.first { $0.name == name }?.title ?? name },
             choose: { name in draft.choose { $0.account = name } },
             leading: {
                 PersonAvatar(name: title, key: account?.signIn, size: 28,

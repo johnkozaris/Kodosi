@@ -24,12 +24,14 @@ inline QJsonObject with(QJsonObject object, const QJsonObject& more)
     return object;
 }
 
+/// A running session that this computer reaches, with what the runtime says a person can do with it.
 inline QJsonObject session(int value, bool remote = false, const QJsonObject& more = {})
 {
     return with({ { u"id"_s, id(value) }, { u"incarnationId"_s, id(value + 100) }, { u"name"_s, u"Terminal"_s },
                     { u"kind"_s, remote ? u"remote"_s : u"local"_s }, { u"workingDir"_s, u"/repo"_s }, { u"isOwner"_s, true },
                     { u"status"_s, u"running"_s }, { u"connectionState"_s, remote ? u"connected"_s : u"local"_s },
-                    { u"sharedWith"_s, QJsonArray {} } },
+                    { u"sharedWith"_s, QJsonArray {} }, { u"isConnected"_s, true }, { u"canOpen"_s, true },
+                    { u"canControl"_s, true }, { u"canClose"_s, true } },
         more);
 }
 

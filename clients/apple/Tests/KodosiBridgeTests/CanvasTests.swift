@@ -32,6 +32,11 @@ func canvasTerminal(canvas: JSONValue?, remote: Bool = false, overrides: [String
         "kind": remote ? "remote" : "local", "name": "checkout", "program": "claude",
         "isOwner": true, "status": "running", "attention": false, "needsYou": false, "hidden": false, "working": false,
         "connectionState": remote ? "connected" : "local", "sharedWith": [], "shownFace": "terminal", "canvas": canvas,
+        // What the engine says of a running session that this device reaches.
+        "isConnected": true, "canOpen": true, "canControl": true, "canClose": true, "offersContinue": false,
+        "canSwitchFace": false, "showsChat": false, "showsChatProgress": false, "waitsForConnection": false,
+        "hostOffline": false, "unreachable": false, "isTroubled": false, "hasPrivateDesktop": true,
+        "hostLabel": "Studio", "statusLabel": "Running",
     ]
     for (key, value) in overrides {
         fields[key] = value

@@ -40,7 +40,7 @@ struct SessionSharingSheet: View {
                     }
                 }
                 ListGroup {
-                    ListRow(session.hostLabel, subtitle: session.hostState(online: model.account.online), symbol: .computer(model.power.system(of: session.hostDeviceId)),
+                    ListRow(session.hostLabel, subtitle: session.hostLine, symbol: .computer(model.power.system(of: session.hostDeviceId)),
                             tint: TileTint.graphite)
                     if let path = session.workingDir {
                         ListRow(HostPath.folderName(path), subtitle: path, monoSubtitle: true, symbol: .folder, tint: TileTint.amber)

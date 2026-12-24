@@ -48,6 +48,8 @@ public struct AgentInfo: Decodable, Equatable, Identifiable, Sendable {
 
 public struct AgentAccount: Decodable, Equatable, Identifiable, Sendable {
     public var name: String
+    /// Its name as a person reads it. The engine says it.
+    public var title: String
     public var command: String
     public var identity: String?
     public var folder: String?
@@ -61,15 +63,6 @@ public struct AgentAccount: Decodable, Equatable, Identifiable, Sendable {
 
     public var signIn: String {
         folder ?? command
-    }
-
-    public func title(program: String) -> String {
-        guard name != program else { return String(localized: "Default", bundle: .module) }
-        var base = Substring(name)
-        if base.count > program.count + 1, base.hasPrefix(program), ["-", "_"].contains(base.dropFirst(program.count).first) {
-            base = base.dropFirst(program.count + 1)
-        }
-        return base.prefix(1).uppercased() + base.dropFirst()
     }
 }
 

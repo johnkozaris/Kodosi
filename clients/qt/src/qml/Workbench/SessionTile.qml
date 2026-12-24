@@ -28,12 +28,12 @@ Item {
     readonly property bool closing: session.status === "closing"
     readonly property bool away: session.away === true && !session.noAccess
     readonly property var power: away ? Models.Devices.power[session.hostDeviceId || ""] || ({}) : ({})
-    readonly property bool unreachable: Identity.unreachable(session)
+    readonly property bool unreachable: session.unreachable === true
     readonly property bool remoteConnected: session.kind === "remote" && session.connectionState === "connected"
-    readonly property bool waitsForConnection: remoteConnected && (session.status === "reconnecting" || session.stalled === true)
+    readonly property bool waitsForConnection: session.waitsForConnection === true
     readonly property string shownFace: session.shownFace || "terminal"
-    final readonly property bool chatting: shownFace === "chat" && (session.kind === "local" || session.connectionState === "connected")
-    readonly property bool chatPending: chatting && (session.startingChat === true || closing)
+    final readonly property bool chatting: session.showsChat === true
+    readonly property bool chatPending: chatting && session.showsChatProgress === true
     readonly property bool chatWritable: (chatView.item as SessionChatView)?.chat?.canCompose === true
     /// Why no terminal is shown. The first reason that holds counts.
     readonly property string absence: session.noAccess ? "noAccess" : closing ? "closing" : terminalError.length > 0 ? "failed"

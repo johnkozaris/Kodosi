@@ -3,10 +3,6 @@ import Foundation
 import Observation
 
 public extension RuntimeSession {
-    var hasPrivateDesktop: Bool {
-        isOwner && canControl && stalled != true && sharedWith.isEmpty && projectId == nil
-    }
-
     var hasDesktopRun: Bool { hasPrivateDesktop && canvas?.desktopRevision != nil }
 }
 

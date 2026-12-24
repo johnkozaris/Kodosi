@@ -51,7 +51,7 @@ struct AgentDefaults: View {
 
     private func account(_ plan: LaunchPlan) -> some View {
         let account = plan.account
-        let title = account?.title(program: info.program) ?? ""
+        let title = account?.title ?? ""
         return ListRow(title: String(localized: "Account"), subtitle: account?.identity ?? String(localized: "Signs in when it starts")) {
             AccountMark(
                 initial: String(title.prefix(1)), key: account?.signIn ?? "", signedIn: account?.identity != nil, size: 28,

@@ -46,7 +46,7 @@ extension PickerRow {
 
     static func accounts(of info: AgentInfo, plan: LaunchPlan? = nil, current: String? = nil, pick: @escaping (String) -> Void) -> [PickerRow] {
         info.accounts.enumerated().map { place, account in
-            let title = account.title(program: info.program)
+            let title = account.title
             return PickerRow(
                 id: account.name, title: title, subtitle: account.identity ?? String(localized: "Signs in when it starts"),
                 icon: .account(initial: String(title.prefix(1)), key: account.signIn, signedIn: account.identity != nil, tint: info.kind.tint(account: place)),

@@ -18,9 +18,9 @@ public extension RuntimeSession {
         AgentKind(program: program)
     }
 
+    /// The agent's words in the first line, when the person asked for that and they are worth it.
     func leadingSummary(_ summaryFirst: Bool) -> String? {
-        guard summaryFirst, agent.isAgent, !isTroubled, connectionState != .connecting, status == .running else { return nil }
-        return activity
+        summaryFirst ? summary : nil
     }
 
     var projectSharingLabel: String? {
@@ -33,18 +33,10 @@ public extension RuntimeSession {
         if let projectSharingLabel { return projectSharingLabel }
         return sharedWith.isEmpty ? String(localized: "Only you and your devices", bundle: .module) : sharedWith.map(personName).joined(separator: ", ")
     }
-
-    var placeLabel: String? {
-        guard let place else { return nil }
-        return switch place.kind {
-        case .remote: String(localized: "On \(place.name)", bundle: .module)
-        case .container: String(localized: "In the container \(place.name)", bundle: .module)
-        case .vm: String(localized: "In the virtual machine \(place.name)", bundle: .module)
-        }
-    }
 }
 
 public extension SessionSign {
+    /// What the mark says to someone who cannot see it. The mark stands in many places beside the session list.
     var label: String {
         switch self {
         case .changed: String(localized: "New activity", bundle: .module)

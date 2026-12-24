@@ -16,7 +16,7 @@ PickerKey {
 
     function rows(): var {
         const rows = (info?.accounts ?? []).map((entry, place) => {
-            const title = launcher.accountTitle(entry.name, info.program)
+            const title = entry.title
             return { id: entry.name, kind: "choice", title: title, subtitle: entry.identity || qsTr("Signs in when it starts"),
                 icon: "account", initial: title.charAt(0), key: entry.folder || entry.command, signedIn: !!entry.identity,
                 tint: Identity.accountTint(choice.agent, place), usage: choice.usageOf(entry), loadsUsage: entry.usagePending === true,

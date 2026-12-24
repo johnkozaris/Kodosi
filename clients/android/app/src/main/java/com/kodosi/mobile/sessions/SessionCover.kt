@@ -32,7 +32,6 @@ internal enum class CoverAction { CONNECT, RECONNECT, RETRY, WAKE, WAKING }
 @Composable
 internal fun coverOf(
     session: RuntimeSession,
-    online: Boolean,
     state: TerminalConnection.State,
     opened: OpenResult?,
     power: ComputerPower?,
@@ -47,9 +46,9 @@ internal fun coverOf(
     return when {
         !session.isConnected -> when {
             session.connectionState == RuntimeSession.Connection.BLOCKED ->
-                Cover.Card(statusLabel(session), session.message, working = false, action = null)
+                Cover.Card(session.statusLabel, session.message, working = false, action = null)
 
-            session.unreachable(online) -> Cover.Card(
+            session.unreachable -> Cover.Card(
                 stringResource(R.string.offline),
                 stringResource(R.string.session_opens_when_connection_back),
                 working = false,
@@ -57,7 +56,7 @@ internal fun coverOf(
             )
 
             session.status == RuntimeSession.Status.OFFLINE -> Cover.Card(
-                statusLabel(session),
+                session.statusLabel,
                 power?.problem ?: stringResource(R.string.session_opens_when_back),
                 working = power?.waking == true,
                 action = when {
@@ -69,7 +68,7 @@ internal fun coverOf(
 
             session.connectionState == RuntimeSession.Connection.OFFLINE &&
                 (opened != null || session.message != null || !session.canOpen) -> Cover.Card(
-                statusLabel(session),
+                session.statusLabel,
                 opened?.failure ?: session.message,
                 working = false,
                 action = if (session.canOpen) CoverAction.CONNECT else null
@@ -78,7 +77,7 @@ internal fun coverOf(
             else -> connecting
         }
 
-        session.unreachable(online) && state !is TerminalConnection.State.Closed -> null
+        session.unreachable && state !is TerminalConnection.State.Closed -> null
 
         else -> when (state) {
             TerminalConnection.State.Rendered -> null

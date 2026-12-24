@@ -45,6 +45,7 @@ fn accounts(home: &Path, facts: &Facts, agent: Agent) -> Vec<AgentAccount> {
     let Some((usual, variable)) = agent.known().home else {
         return vec![AgentAccount {
             name: program.to_owned(),
+            title: title(program, program),
             command: program.to_owned(),
             identity: None,
             folder: None,
@@ -88,10 +89,33 @@ fn account(agent: Agent, home: &Path, name: &str, command: &str, folder: &Path) 
     });
     AgentAccount {
         name: name.to_owned(),
+        title: title(name, agent.program()),
         command: command.to_owned(),
         identity,
         folder: Some(tilde(folder, home)),
     }
+}
+
+/// What a person reads for an account: "Default" for the one the agent has by itself, else its own
+/// name without the agent's name in front.
+fn title(name: &str, program: &str) -> Text {
+    if name == program || name == "default" {
+        return text!("Default");
+    }
+    let own = name
+        .strip_prefix(program)
+        .and_then(|rest| rest.strip_prefix(['-', '_']))
+        .filter(|rest| !rest.is_empty())
+        .unwrap_or(name);
+    let mut letters = own.chars();
+    let first = letters.next().map(char::to_uppercase);
+    Text::plain(
+        first
+            .into_iter()
+            .flatten()
+            .chain(letters)
+            .collect::<String>(),
+    )
 }
 
 impl AgentCatalog {

@@ -63,7 +63,7 @@ bool TerminalSurfaceController::bind(TerminalView* view, const QString& sessionI
         binding->sessionId = sessionId;
         binding->runtimeIncarnationId = session ? session->incarnationId : QString {};
     }
-    view->setCanType(session && session->canType());
+    view->setCanType(session && session->canControl);
     tryAttach(*binding);
     return true;
 }
@@ -161,7 +161,7 @@ void TerminalSurfaceController::reconcile()
             gone.push_back(binding);
             continue;
         }
-        binding.view->setCanType(session->canType());
+        binding.view->setCanType(session->canControl);
         const auto connected = !session->connectable() || session->connected();
         if (std::exchange(binding.runtimeConnected, connected) != connected) {
             binding.retryPending = false;

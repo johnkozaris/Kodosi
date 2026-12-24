@@ -331,7 +331,6 @@ private fun PlacePages(
                 SessionScreen(
                     model,
                     page.id,
-                    account.online,
                     foreground.takeIf { pages.top == page },
                     { pages.leave(page) },
                     addFriend = {

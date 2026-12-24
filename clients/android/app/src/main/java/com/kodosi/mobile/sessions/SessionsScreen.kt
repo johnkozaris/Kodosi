@@ -176,7 +176,6 @@ fun SessionsScreen(
                     items(folder.sessionIds.mapNotNull(byId::get), key = { it.id }) { session ->
                         SessionCard(
                             session,
-                            online,
                             summaryFirst,
                             viewers(session),
                             showsFolder = false,
@@ -288,7 +287,6 @@ private fun ComputerHeader(
 @Composable
 fun SessionCard(
     session: RuntimeSession,
-    online: Boolean,
     summaryFirst: Boolean,
     viewers: List<Person>,
     onClick: () -> Unit,
@@ -320,9 +318,9 @@ fun SessionCard(
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                val (title, detail) = session.cardLines(online, summaryFirst)
+                val (title, detail) = session.cardLines(summaryFirst)
                 OneLine(title, KodosiType.subhead, if (session.canOpen) colors.ink else colors.inkMuted)
-                SessionCaption(session, online, detail, showsFolder)
+                SessionCaption(session, detail, showsFolder)
             }
             Spacer(Modifier.width(8.dp))
             SpacedRow(8.dp) {
@@ -343,11 +341,11 @@ fun SessionCard(
 
 internal enum class CaptionState { OFFLINE, TROUBLED, RECONNECTING, CLOSING, NOTICE }
 
-internal fun RuntimeSession.captionState(online: Boolean): CaptionState? {
+internal fun RuntimeSession.captionState(): CaptionState? {
     val troubled = isTroubled || connectionState == RuntimeSession.Connection.CONNECTING
     val reconnecting = status == RuntimeSession.Status.RECONNECTING
     val closing = status == RuntimeSession.Status.CLOSING
-    val cutOff = unreachable(online) && (isConnected || troubled || reconnecting || closing)
+    val cutOff = unreachable && (isConnected || troubled || reconnecting || closing)
     return when {
         hostOffline || cutOff -> CaptionState.OFFLINE
         troubled -> CaptionState.TROUBLED
@@ -358,65 +356,38 @@ internal fun RuntimeSession.captionState(online: Boolean): CaptionState? {
     }
 }
 
-internal fun RuntimeSession.cardLines(online: Boolean, summaryFirst: Boolean): Pair<String, String?> {
-    val summary = activity?.takeIf { summaryFirst && agent.isAgent && captionState(online) == null }
-    return if (summary != null) summary to name else name to activity
+internal fun RuntimeSession.cardLines(summaryFirst: Boolean): Pair<String, String?> {
+    val first = summary?.takeIf { summaryFirst && captionState() == null }
+    return if (first != null) first to name else name to activity
 }
 
 @Composable
-fun SessionCaption(
-    session: RuntimeSession,
-    online: Boolean,
-    detail: String? = session.activity,
-    showsFolder: Boolean = true
-) {
-    val (words, color) = captionOf(session, online, detail, showsFolder)
+fun SessionCaption(session: RuntimeSession, detail: String? = session.activity, showsFolder: Boolean = true) {
+    val (words, color) = captionOf(session, detail, showsFolder)
     OneLine(words, KodosiType.footnote, color)
 }
 
 @Composable
 fun captionOf(
     session: RuntimeSession,
-    online: Boolean,
     detail: String? = session.activity,
     showsFolder: Boolean = true
 ): Pair<String, Color> {
     val colors = KodosiTheme.colors
-    return when (session.captionState(online)) {
+    return when (session.captionState()) {
         CaptionState.OFFLINE -> stringResource(R.string.offline) to colors.caution
 
-        CaptionState.TROUBLED -> statusLabel(session) to if (session.isTroubled) colors.caution else colors.inkFaint
+        CaptionState.TROUBLED -> session.statusLabel to if (session.isTroubled) colors.caution else colors.inkFaint
 
         CaptionState.RECONNECTING -> stringResource(R.string.reconnecting) to colors.caution
 
-        CaptionState.CLOSING -> statusLabel(session) to colors.inkFaint
+        CaptionState.CLOSING -> session.statusLabel to colors.inkFaint
 
         CaptionState.NOTICE -> session.message.orEmpty() to colors.caution
 
         null -> (detail ?: session.folderName.takeIf { showsFolder } ?: agentLabel(session.agent)) to
             if (detail == null) colors.inkFaint else colors.inkMuted
     }
-}
-
-@Composable
-fun statusLabel(session: RuntimeSession): String = when {
-    session.connectionState == RuntimeSession.Connection.BLOCKED -> stringResource(R.string.no_access)
-
-    session.status == RuntimeSession.Status.OFFLINE ->
-        stringResource(
-            R.string.host_offline,
-            session.hostName ?: session.ownerName ?: stringResource(R.string.remote_computer)
-        )
-
-    session.connectionState == RuntimeSession.Connection.OFFLINE -> stringResource(R.string.not_connected)
-
-    session.connectionState == RuntimeSession.Connection.CONNECTING -> stringResource(R.string.connecting)
-
-    session.status == RuntimeSession.Status.RUNNING -> stringResource(R.string.running)
-
-    session.status == RuntimeSession.Status.RECONNECTING -> stringResource(R.string.reconnecting)
-
-    else -> stringResource(R.string.closing)
 }
 
 @Composable

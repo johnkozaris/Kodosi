@@ -30,7 +30,7 @@ public struct SessionCover: Equatable {
     public static func of(
         _ session: RuntimeSession, in app: AppCore, opening: Bool = false, failure: String? = nil, render: LiveTerminal.State? = nil,
     ) -> SessionCover? {
-        let unreachable = session.unreachable(online: app.account.online)
+        let unreachable = session.unreachable
         let power = session.hostDeviceId.flatMap { app.power.computers[$0] }
         switch session.connectionState {
         case .blocked:

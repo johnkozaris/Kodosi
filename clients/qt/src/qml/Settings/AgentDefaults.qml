@@ -60,7 +60,7 @@ ListGroup {
 
             Accessible.name: qsTr("Account")
             values: (root.info?.accounts ?? []).map(entry => ({ value: entry.name,
-                label: Models.Launcher.accountTitle(entry.name, root.info.program) }))
+                label: entry.title }))
             current: root.choice.account?.name ?? ""
             onPicked: value => root.choice.pick("account", value)
         }

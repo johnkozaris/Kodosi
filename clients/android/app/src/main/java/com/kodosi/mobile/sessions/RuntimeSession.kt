@@ -31,7 +31,6 @@ data class RuntimeSession(
     val isOwner: Boolean = false,
     val status: Status,
     val connectionState: Connection,
-    val stalled: Boolean = false,
     val direct: Boolean = false,
     val showsScreen: Boolean = false,
     @SerialName("working")
@@ -58,6 +57,23 @@ data class RuntimeSession(
     val helpers: Int = 0,
     val look: TerminalLook = TerminalLook.DARK,
     val stopped: Boolean = false,
+    // What a person can do with the session and how it reads. The engine works these out.
+    val isConnected: Boolean = false,
+    val canOpen: Boolean = false,
+    val canControl: Boolean = false,
+    val offersContinue: Boolean = false,
+    val waitsForConnection: Boolean = false,
+    val hostOffline: Boolean = false,
+    /** This device has no connection, so nobody here knows how the session is. */
+    val unreachable: Boolean = false,
+    val isTroubled: Boolean = false,
+    /** Only this person uses it, so an agent may work with the windows of its computer. */
+    val hasPrivateDesktop: Boolean = false,
+    val hostLabel: String = "",
+    val statusLabel: String = "",
+    val folderName: String? = null,
+    /** What its agent does, when that is worth the first line. */
+    val summary: String? = null,
     val changes: BranchChanges? = null,
     val dosi: Boolean = false
 ) {
@@ -73,28 +89,13 @@ data class RuntimeSession(
     @Serializable
     enum class Connection { LOCAL, CONNECTING, CONNECTED, OFFLINE, BLOCKED }
 
-    val isConnected: Boolean get() = connectionState == Connection.LOCAL || connectionState == Connection.CONNECTED
-    val canControl: Boolean get() = isConnected && status == Status.RUNNING
     val asks: Boolean get() = if (dosi) isConnected else canControl && agent.isAgent
-
-    val offersContinue: Boolean get() = stopped && canControl && !isWorking
-    val waitsForConnection: Boolean
-        get() = kind == Kind.REMOTE && isConnected && (status == Status.RECONNECTING || stalled)
     val isShared: Boolean get() = projectId != null || (isOwner && sharedWith.isNotEmpty())
-    val canOpen: Boolean get() = status != Status.CLOSING && connectionState != Connection.BLOCKED
-    val hostOffline: Boolean get() = kind == Kind.REMOTE && status == Status.OFFLINE
-    val isTroubled: Boolean
-        get() = connectionState == Connection.BLOCKED || status == Status.OFFLINE ||
-            (connectionState == Connection.OFFLINE && message != null)
-
-    fun unreachable(online: Boolean): Boolean = !online && kind == Kind.REMOTE && connectionState != Connection.BLOCKED
 
     val needsUser: Boolean get() = waiting == Waiting.BLOCKED
     val unseen: Boolean get() = attention || unread
 
     val agent: AgentKind get() = AgentKind.of(program)
-
-    val folderName: String? get() = workingDir?.let(::lastName)
 }
 
 fun lastName(path: String): String =
