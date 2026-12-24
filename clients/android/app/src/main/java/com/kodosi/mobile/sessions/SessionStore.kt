@@ -1,8 +1,6 @@
 package com.kodosi.mobile.sessions
 
-import androidx.compose.foundation.layout.size
 import com.kodosi.mobile.runtime.CommandSink
-import com.kodosi.mobile.runtime.InvalidEvent
 import com.kodosi.mobile.runtime.RuntimeEvent
 import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.runtime.ScreenReport
@@ -119,9 +117,6 @@ class SessionStore(private val commands: CommandSink, private val screen: Screen
     fun receive(event: RuntimeEvent) {
         if (event.type != "sessions.snapshot") return
         val received = event.value<List<RuntimeSession>>("sessions")
-        if (received.distinctBy { it.id }.size != received.size) {
-            throw InvalidEvent("a terminal list repeats a terminal")
-        }
         val known = state.value.sessions.associateBy(RuntimeSession::id)
         val kept = received.map { session -> known[session.id]?.takeIf { it == session } ?: session }
         val complete = event.value<Boolean>("complete")

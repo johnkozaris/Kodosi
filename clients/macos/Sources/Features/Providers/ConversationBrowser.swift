@@ -42,7 +42,7 @@ final class ConversationBrowser {
         }
         let fields: JSONValue = [
             "provider": .string(provider.rawValue), "workingDirectory": directory.isEmpty ? nil : .string(directory),
-            "cursor": nextCursor.map(JSONValue.string), "limit": .int(50), "maxBytes": .int(131_072),
+            "cursor": nextCursor.map(JSONValue.string),
         ]
         message = nil
         task = Task { [weak self, commands] in
@@ -90,7 +90,6 @@ final class ConversationBrowser {
         let fields: JSONValue = [
             "provider": .string(selected.provider.rawValue), "workingDirectory": .string(selected.workingDirectory),
             "nativeConversationId": .string(selected.nativeConversationId), "beforeByte": end.map(JSONValue.uint),
-            "limit": .int(50), "maxBytes": .int(131_072),
         ]
         readTask = Task { [weak self, commands] in
             defer { if !Task.isCancelled { self?.readTask = nil } }

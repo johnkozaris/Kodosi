@@ -13014,58 +13014,6 @@
         }
       }
     },
-    "Dosi has a question" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dosi hat eine Frage"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Το Dosi έχει μια ερώτηση"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dosi tiene una pregunta"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dosi a une question"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dosi ha una domanda"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dosi から質問があります"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dosi가 물어볼 게 있어요"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dosi 有个问题"
-          }
-        }
-      }
-    },
     "Dosi listens to a call" : {
       "localizations" : {
         "de" : {
@@ -19276,58 +19224,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kodosi 会对你的会话和项目进行端到端加密。由你已信任的设备将密钥交给这台 %@。"
-          }
-        }
-      }
-    },
-    "Kodosi got a session list it cannot read." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kodosi hat eine Session-Liste erhalten, die es nicht lesen kann."
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Το Kodosi έλαβε μια λίστα συνεδριών που δεν μπορεί να διαβάσει."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kodosi ha recibido una lista de sesiones que no puede leer."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kodosi a reçu une liste de sessions qu'il ne peut pas lire."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kodosi ha ricevuto un elenco di sessioni che non riesce a leggere."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kodosi が読み取れないセッション一覧を受け取りました。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kodosi가 읽을 수 없는 세션 목록을 받았어요."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kodosi 收到了无法读取的会话列表。"
           }
         }
       }

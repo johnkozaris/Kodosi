@@ -145,9 +145,6 @@ public final class SessionStore {
 
     private func receive(_ list: SessionList) throws {
         let (sessions, before) = (list.sessions, entries)
-        guard Set(sessions.map(\.id)).count == sessions.count else {
-            throw RuntimeError.invalidResponse(String(localized: "Kodosi got a session list it cannot read."))
-        }
         if sessions != before { entries = sessions }
         keep(\.computers, arrangement.map(list.computers.arranged) ?? list.computers)
         keep(\.complete, list.complete)

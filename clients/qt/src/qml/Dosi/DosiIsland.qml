@@ -42,7 +42,7 @@ KKey {
                 y: -height / 2 - 2
                 visible: face.questions > 0
                 size: 9
-                session: ({ sign: "question", signLabel: qsTr("Dosi has a question") })
+                session: ({ sign: "question", signLabel: Models.Dosi.status.line })
             }
             NewDot {
                 x: parent.width - width / 2 + 1

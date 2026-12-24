@@ -229,11 +229,10 @@ bool DesktopFileIntegration::openWebUrl(const QString& value)
     const QUrl url(value, QUrl::StrictMode);
     const bool local = url.scheme() == "http"_L1
         && (url.host() == "127.0.0.1"_L1 || url.host() == "localhost"_L1 || url.host() == "::1"_L1);
+    // The engine checks the address before it sends it. This is the app's own door to the browser.
     if (value.size() > 4096 || !url.isValid() || (url.scheme() != "https"_L1 && !local)
-        || url.host().isEmpty() || !url.userInfo().isEmpty()) {
-        emit failed(tr("The sign-in address is invalid."));
+        || url.host().isEmpty() || !url.userInfo().isEmpty())
         return false;
-    }
     if (QDesktopServices::openUrl(url))
         return true;
     emit failed(tr("The browser could not open the sign-in address."));

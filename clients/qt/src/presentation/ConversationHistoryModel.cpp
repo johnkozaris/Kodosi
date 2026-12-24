@@ -40,7 +40,7 @@ void ConversationHistoryModel::reset()
 
 void ConversationHistoryModel::discover()
 {
-    QJsonObject fields { { u"limit"_s, 50 }, { u"maxBytes"_s, 262144 } };
+    QJsonObject fields;
     if (!m_cursor.isEmpty())
         fields.insert("cursor"_L1, m_cursor);
     request("provider.discoverConversations"_L1, m_provider, m_directory, fields,
@@ -68,7 +68,7 @@ void ConversationHistoryModel::append(const QJsonObject& page)
     if (m_conversations.size() > mostConversations || (m_conversations.size() == mostConversations && hasMore())) {
         m_conversations.resize(mostConversations);
         m_cursor.clear();
-        m_error = tr("The conversation list reached its display limit.");
+        m_error = tr("The list shows the first 1,000 conversations. Choose a folder to narrow it.");
     }
     emit conversationsChanged();
 }
@@ -90,7 +90,7 @@ void ConversationHistoryModel::preview(const QVariantMap& conversation)
 
 void ConversationHistoryModel::readPage(qsizetype page)
 {
-    QJsonObject fields { { u"nativeConversationId"_s, idOf(m_selected) }, { u"limit"_s, 50 }, { u"maxBytes"_s, 131072 } };
+    QJsonObject fields { { u"nativeConversationId"_s, idOf(m_selected) } };
     if (page > 0)
         fields.insert("beforeByte"_L1, m_boundaries.at(page - 1));
     request("provider.readConversation"_L1, m_provider, m_selected.value(u"workingDirectory"_s).toString(), fields,

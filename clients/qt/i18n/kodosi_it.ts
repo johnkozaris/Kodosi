@@ -2041,13 +2041,6 @@
     </message>
 </context>
 <context>
-    <name>DosiIsland</name>
-    <message>
-        <source>Dosi has a question</source>
-        <translation>Dosi ha una domanda</translation>
-    </message>
-</context>
-<context>
     <name>DosiKeys</name>
     <message>
         <source>Answer</source>
@@ -5639,8 +5632,8 @@
 <context>
     <name>kodosi::ConversationHistoryModel</name>
     <message>
-        <source>The conversation list reached its display limit.</source>
-        <translation>L&apos;elenco delle conversazioni ha raggiunto il limite di visualizzazione.</translation>
+        <source>The list shows the first 1,000 conversations. Choose a folder to narrow it.</source>
+        <translation>L&apos;elenco mostra le prime 1.000 conversazioni. Scegli una cartella per restringerlo.</translation>
     </message>
 </context>
 <context>
@@ -5688,10 +5681,6 @@
     <message>
         <source>Kodosi could not save the copy.</source>
         <translation>Kodosi non è riuscito a salvare la copia.</translation>
-    </message>
-    <message>
-        <source>The sign-in address is invalid.</source>
-        <translation>L&apos;indirizzo di accesso non è valido.</translation>
     </message>
     <message>
         <source>The browser could not open the sign-in address.</source>
