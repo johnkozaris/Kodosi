@@ -16,7 +16,7 @@ use crate::chat::{
     },
     items::ChatBody,
     questions::{AskAlways, AskBody, ChatAnswer, ChatQuestion, PlanChoice},
-    steps::{ChatTool, ToolDetail, ToolState},
+    steps::{ChatTool, ToolDetail, ToolKind, ToolState},
 };
 
 fn plan_choice(action: &str) -> Option<PlanChoice> {
@@ -162,7 +162,13 @@ impl Copilot {
         yes.extend(lasting.map(|hears| (ChatAnswer::Always, Reply::Hears(hears))));
         let shell = text(request, "kind") == "shell";
         let command = request["fullCommandText"].as_str().filter(|_| shell);
-        let Some(body) = AskBody::permission(tool, command, &request["args"], always, helper)
+        // Only for a command it is more than the kind of the request in other words.
+        let reason = match tool.kind {
+            ToolKind::Command => text(request, "intention"),
+            _ => "",
+        };
+        let Some(body) =
+            AskBody::permission(tool, command, &request["args"], always, helper, reason)
         else {
             // Copilot handles requests the extension leaves unanswered.
             return;

@@ -26,6 +26,9 @@ pub enum AskBody {
         always: Option<AskAlways>,
         #[serde(default, skip_serializing_if = "String::is_empty")]
         helper: String,
+        /// Why the agent wants it, in its own words.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        reason: String,
     },
     Question {
         questions: Vec<ChatQuestion>,

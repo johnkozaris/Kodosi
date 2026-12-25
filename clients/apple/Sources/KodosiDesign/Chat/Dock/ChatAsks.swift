@@ -29,8 +29,8 @@ struct ChatAskCard: View {
                 Button(action: showTerminal) { Text("Answer in terminal", bundle: .module) }
                     .buttonStyle(.kodosi(.primary, size: .small))
                     .accessibilityIdentifier("chat.ask.terminal")
-            case let .permission(tool, always, helper):
-                ChatPermission(chat: chat, ask: ask, agent: agent, tool: tool, always: always, helper: helper)
+            case let .permission(tool, always, helper, reason):
+                ChatPermission(chat: chat, ask: ask, agent: agent, tool: tool, always: always, helper: helper, reason: reason)
             case let .question(questions):
                 ChatQuestions(chat: chat, ask: ask, agent: agent, questions: questions)
             case let .plan(text, choices):
@@ -85,6 +85,7 @@ private struct ChatPermission: View {
     let tool: ChatTool
     let always: AskAlways?
     let helper: String
+    let reason: String
 
     var body: some View {
         ViewThatFits(in: .vertical) {
@@ -109,6 +110,11 @@ private struct ChatPermission: View {
             if !helper.isEmpty {
                 Label { Text(verbatim: helper) } icon: { Image(icon: .agents) }
                     .appTextStyle(.caption).fontWeight(.regular).foregroundStyle(theme.colors.inkFaint).lineLimit(1)
+            }
+            if !reason.isEmpty {
+                Text(verbatim: reason).appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
             }
             if case let .command(text, _, _)? = tool.detail {
                 CodeTile(text: text, most: command)

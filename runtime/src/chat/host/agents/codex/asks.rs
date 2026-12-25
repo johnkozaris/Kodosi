@@ -1,6 +1,6 @@
 use serde_json::{Map, Value, json};
 
-use super::{Codex, IMPLEMENT};
+use super::{Codex, IMPLEMENT, tools::plain};
 use crate::chat::{
     facts::ChatMode,
     host::{
@@ -56,7 +56,7 @@ impl Codex {
             return;
         }
         let command = match text(event, "m") {
-            "item/commandExecution/requestApproval" => Some(text(params, "command")),
+            "item/commandExecution/requestApproval" => Some(plain(text(params, "command"))),
             "item/fileChange/requestApproval" => None,
             "item/tool/requestUserInput" => return questions(chat, &ask, params, at),
             "item/permissions/requestApproval" | "mcpServer/elicitation/request" => {
@@ -81,6 +81,7 @@ impl Codex {
         let Some(tool) = chat.tool(&item).cloned() else {
             return terminal_question(chat, &ask);
         };
+        let command = command.as_deref();
         let (always, offer) = match command {
             Some(command) => command_offer(offered.unwrap_or_default(), command),
             None => {
@@ -90,7 +91,9 @@ impl Codex {
             }
         }
         .unzip();
-        let Some(body) = AskBody::permission(tool, command, params, always, String::new()) else {
+        let reason = text(params, "reason");
+        let Some(body) = AskBody::permission(tool, command, params, always, String::new(), reason)
+        else {
             return terminal_question(chat, &ask);
         };
         let hears = |decision| Reply::Hears(json!({"decision": decision}));

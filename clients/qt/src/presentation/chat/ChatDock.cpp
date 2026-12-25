@@ -30,7 +30,8 @@ QVariantMap permission(const QJsonObject& values)
     return { { u"icon"_s, ChatWords::icon(text(tool, "kind")) }, { u"name"_s, name }, { u"title"_s, target.isEmpty() ? name : target },
         { u"command"_s, text(detail, "command") }, { u"lines"_s, lines },
         { u"always"_s, rule ? text(always, "text") : ChatWords::mode(text(always, "mode")) }, { u"alwaysCode"_s, rule },
-        { u"sessionOnly"_s, always.value(u"session"_s).toBool() }, { u"helper"_s, text(values, "helper") } };
+        { u"sessionOnly"_s, always.value(u"session"_s).toBool() }, { u"helper"_s, text(values, "helper") },
+        { u"reason"_s, text(values, "reason") } };
 }
 
 QVariantMap questions(const QJsonObject& values)
