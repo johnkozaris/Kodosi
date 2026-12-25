@@ -14,11 +14,11 @@ flowchart LR
 
 ## Hosts, viewers, and clients
 
-Each computer runs one Kodosi host, built from the Rust runtime. The host owns that computer's
-sessions and their shells, its device identity and keys, and its part in projects. The desktop
-apps and the `kodosi` command are equal clients of the host over a local connection: whichever
-starts first starts the host, every client sees each change at once, and a client that falls behind
-takes a fresh snapshot instead of stalling.
+Each computer runs one Kodosi host, built from the Rust runtime. The host owns that computer's sessions and
+their shells, its device identity and keys, and its part in projects. The desktop apps and the `kodosi`
+command are clients of the host over a local connection: whichever starts first starts the host, every
+client sees each change, and a client that falls behind takes a fresh snapshot instead of stalling. Some
+things only an app may do, such as letting somebody in.
 
 The iPhone, iPad, and Android apps embed the runtime's phone build, which hosts no sessions. It
 closes its connections soon after the app leaves the screen and relies on push notifications until
@@ -30,14 +30,14 @@ Pages draw a store's state and keep only what belongs to the page itself. What a
 on when they leave the page, and its answer is handled where it was asked. `Pages` knows where the
 person is, `Home` draws the places, and `ui/` holds one of each control.
 
-The Mac and the iPhone app share [clients/apple](../clients/apple). `KodosiBridge` holds the stores, each of
-which hears its own events. `KodosiDesign` holds the controls, the chat, the canvas and Dosi's thread.
-`KodosiTerminalSessions` keeps a terminal's screen, typing and focus in one place, and a new run of a
-session gets a new terminal. `KodosiApp` holds `AppCore` and what both apps know and do alike: starting a
-session, projects, account and devices, people, notices, and what stands in place of a session. Each window
-puts the core and its shared stores into the environment in one place, and a view takes the store that it
-shows, or the app when it needs more. The apps add their windows and pages. An answer is handled where the
-question was asked, and a page shows beside it what runs and what failed.
+The Mac and the iPhone app share [clients/apple](../clients/apple). `KodosiBridge` holds most of the stores,
+and `AppCore` gives each event to the one that it belongs to. `KodosiDesign` holds the controls, the chat,
+the canvas and Dosi's thread. `KodosiTerminalSessions` keeps a terminal's screen, typing and focus in one
+place, and a new run of a session gets a new terminal. `KodosiApp` holds `AppCore` and what both apps know
+and do alike: starting a session, projects, account and devices, people, notices, and what stands in place
+of a session. Each window puts the core and its shared stores into the environment in one place, and a view
+takes the store that it shows, or the app when it needs more. The apps add their windows and pages. An
+answer is handled where the question was asked, and a page shows beside it what runs and what failed.
 
 The Linux and Windows app has one line to the runtime, its `CommandSink`. An answer goes to the code
 that asked, once, and a question fails by itself when its answer was lost or the account changed. Each
@@ -49,9 +49,9 @@ differently. The folders say which files belong to a part of the build.
 What a person types at a session that they picked, before it has the keyboard, waits for it. It goes in as a
 whole or not at all, and the end of a line whose start came too early does not go in either, because half a
 command could still run ([TypeAhead.swift](../clients/apple/Sources/KodosiApp/Sessions/TypeAhead.swift),
-[TypeAhead.cpp](../clients/qt/src/presentation/sessions/TypeAhead.cpp)). The same is true of a line that the person
-types while a session takes no keys because its connection is gone. On Android such a line waits until the person
-has read it again.
+[TypeAhead.cpp](../clients/qt/src/presentation/sessions/TypeAhead.cpp)). The same is true of a line that the
+person types while a session takes no keys because its connection is gone. On Android such a line waits
+until the person has read it again.
 
 Clients draw what the runtime decides. Rules that must behave the same in every app, such as the
 layout of the main stage, what a device shows of a session's canvas, the view a session opens in, why
@@ -65,58 +65,59 @@ agent type and reported state, never terminal text.
 
 ### Inside the runtime
 
-Everything that changes belongs to one task: the runtime itself, each session, each canvas, each
-connection. A task owns its state alone. Others hand it steps, which run one at a time in the order
-they arrive. Work that takes time runs beside the task and comes back to it as a step, so what
-follows from the work stands where the work starts ([steps.rs](../runtime/src/steps.rs)). The
-identity of what was asked travels with the work, and an answer for something that was replaced
-meanwhile goes nowhere.
+The runtime, each session, each canvas, each chat and each connection is one task that owns its state alone.
+Others hand it steps, which run one at a time, those of one line in the order they arrive. The sign-in,
+window control and the launcher answer many at once, so each of them is a shared object with a lock. Work
+that takes time runs beside the task and comes back to it as a step, so what follows from the work stands
+where the work starts ([steps.rs](../runtime/src/steps.rs)). The identity of what was asked travels with the
+work, and an answer for something that was replaced meanwhile goes nowhere.
 
-The runtime is made of parts ([runtime.rs](../runtime/src/runtime.rs) names them all). A part is one type
-in a file of its own, with private data and the rules about it: who uses the runtime, what they have open,
-the views of sessions elsewhere, the requests that change access. It never calls the runtime. It answers
-with what follows, and the runtime does that: it takes what comes in, lets the parts change, and tells who
-has to know. The parts stand by subject: the [sessions](../runtime/src/runtime/sessions), the
-[person](../runtime/src/runtime/person) who is signed in and what is theirs, who may do what
-([sharing](../runtime/src/runtime/sharing)), and the documents, chats and videos that an app has open
-([pipes](../runtime/src/runtime/pipes)). [commands.rs](../runtime/src/runtime/commands.rs) is the one table of
-what each command does.
+The runtime is made of parts ([runtime.rs](../runtime/src/runtime.rs) names those that both builds have,
+`computer.rs` and `phone.rs` beside it the others). A part is one type in a file of its own, with private
+data and the rules about it: who uses the runtime, what they have open, the views of sessions elsewhere, the
+requests that change access. It never calls the runtime. It answers with what follows, and the runtime does
+that: it takes what comes in, lets the parts change, and tells who has to know. The parts stand by subject:
+the [sessions](../runtime/src/runtime/sessions), the [person](../runtime/src/runtime/person) who is signed
+in and what is theirs, who may do what ([sharing](../runtime/src/runtime/sharing)), and the documents, chats
+and videos that an app has open ([pipes](../runtime/src/runtime/pipes)). Every command starts in
+[commands.rs](../runtime/src/runtime/commands.rs), which does it or passes it to the table of the computer,
+the phone or the server.
 
-There are two builds. `host` is a computer: it runs sessions, agents and the canvas, and serves the
-apps and commands on it. `phone` only views other computers, and talks with Dosi. What only one of
-them has stands in [computer](../runtime/src/runtime/computer) or
-[phone](../runtime/src/runtime/phone); everything else is the same code. Each build keeps it in one
-value, `Here`. Only the files of its own folder can name what is in it: its tools, the table of its
-sessions and its parts. The rest of the runtime asks through functions that both builds have. A
-session has one interface
-([terminal.rs](../runtime/src/terminal.rs)), wherever it runs. What this device knows of a
-session on another computer comes from three sources: the server's list, what the session said last,
-and the view that follows it. For a session here there are two: what it said last, and what this computer
-decided about it, such as its name and who else has it. Its entry in the list is stored nowhere. It is put
-together from them each time, in one way for both ([entry.rs](../runtime/src/runtime/sessions/entry.rs)).
+There are two builds. `host` is a computer: it runs sessions, agents and the canvas, and serves the apps and
+commands on it. `phone` only views other computers, and talks with Dosi. What only one of them has stands in
+[computer](../runtime/src/runtime/computer) or [phone](../runtime/src/runtime/phone), and outside the
+runtime's own folder in a folder `host`; everything else is the same code. Each build keeps it in one value,
+`Here`. Only the files of its own folder can name what is in it: its tools, the table of its sessions and
+its parts. The rest of the runtime asks through functions that both builds have. A session has one interface
+([terminal.rs](../runtime/src/terminal.rs)), wherever it runs. What this device knows of a session on
+another computer comes from three sources: the server's list, what the session said last, and the view that
+follows it. For a session here there are two: what it said last, and what this computer decided about it,
+such as its name and who else has it. Its entry in the list is stored nowhere. It is put together from them
+each time, in one way for both ([entry.rs](../runtime/src/runtime/sessions/entry.rs)).
 
-Clients send commands and hear events. Both are typed in the runtime
-([protocol](../runtime/src/protocol)), and their contract file is written from these types. A command
-waits until the runtime has room for it, and ends in one of three ways: it worked, it worked and
-brought something back, or it failed with words for the person and what the failure means. News go to
-every client, an answer only to the one who asked. What the server tells, and what a command changed
-there, comes to the runtime in one line and in its order, and an answer comes after the news of what
-it did ([backend.rs](../runtime/src/runtime/backend.rs)). So a client takes the news as they come and
-has no rule for which of two states is newer.
+Clients send commands and hear events. Both are typed in the runtime ([protocol](../runtime/src/protocol)),
+and their contract file is written from these types. A command that finds no room is refused at once as
+busy, and one that was taken waits for its turn. It ends in one of three ways: it worked, it worked and
+brought something back, or it failed with words for the person and what the failure means. What an app only
+tells, such as what is on its screen or that a person is at the keyboard of a session, has no answer. News
+go to every client, an answer only to the one who asked, a question about access only to the apps, and the
+frames of a document or a picture only to who opened it. What the server tells, and what a command changed
+there, comes to the runtime in one line and in its order, and an answer comes after the news of what it did
+([backend.rs](../runtime/src/runtime/backend.rs)). So a client takes the news as they come. Only where a
+state carries a number, as a controlled window does, the client drops the older one.
 
-What belongs to a sign-in is one object
-([account.rs](../runtime/src/network/backend_client/account.rs)): its pass, whether this device is
-approved, the identities and projects that it read, the sessions that it shares and the views that
-it opened. A sign-out ends this object and puts a new one in its place, so what still runs for the
-old account writes into an object that nobody reads. Only what this device trusts stays, saved for
-each account: the identities of people and the signed friend list.
+What belongs to a sign-in is one object ([account.rs](../runtime/src/network/backend_client/account.rs)):
+its pass, the identities and projects that it read, the sessions that it shares and the views that it
+opened. A sign-out ends this object and puts a new one in its place, so what still runs for the old account
+writes into an object that nobody reads. Only what this device trusts stays, saved for each account: its own
+keys, the identities of people, the signed friend list and the devices that are blocked.
 
-The pass ([pass.rs](../runtime/src/network/backend_client/pass.rs)) holds the tokens, and nothing else
-does. Every question to the server goes through it. It is renewed before it ends, and when the server
-refuses it the question goes out once more with a new one. Whoever hears that the sign-in is over (the
-sign-in service renews it no more, the account is deleted or banned) says so to the pass, and one loop
-ends it. After a sign-in that ended by itself, the same person finds the sessions shared as before. After
-a sign-out they are shared with nobody.
+The pass ([pass.rs](../runtime/src/network/backend_client/pass.rs)) holds the tokens, and nothing else does.
+Every question to the server that needs the sign-in goes through it. It is renewed before it ends, and when
+the server refuses it the question goes out once more with a new one. Whoever hears that the sign-in is over
+(the sign-in service renews it no more, the account is deleted or banned) says so to the pass, and one loop
+ends it. After a sign-in that ended by itself, the same person finds the sessions shared as before. After a
+sign-out they are shared with nobody.
 
 Where a sign-in is, step by step, is one value that the runtime works out and tells whole
 ([sign_in.rs](../runtime/src/runtime/person/sign_in.rs)): the page to open, the code to show, what this device
@@ -139,45 +140,47 @@ the ordered channel as QUIC datagrams, so a lost packet delays only its own fram
 congestion controller that keeps queues short.
 
 What a person types into a session of another computer is one line for each view
-([typing.rs](../runtime/src/network/terminal_connections/typing.rs)). It outlives the connection: a new
-one asks the session how far it has the line and sends what follows, so a short loss of the network costs
-no words and repeats none. All that is typed waits there and nowhere else, so it goes in as a whole or not at
-all. The first second of a loss does not show at all. Then the session says that it reconnects, and the
-person can type on. After ten seconds typing ends, words that still wait do not go in any more, and the
-person hears so. The first word that waits decides that for all of them, by a clock that also counts the time
-that the device slept. What the person types on without a pause belongs to the words before it and does not
-go in either. A stale view never controls a session that replaced the one it knew. A terminal takes the size
-of the view that a person used last, a person's typing takes priority over the `kodosi` command, and terminal
-traffic goes ahead of canvas traffic.
+([typing.rs](../runtime/src/network/terminal_connections/typing.rs)). It outlives the connection: a new one
+asks the session how far it has the line and sends what follows, so a short loss of the network costs no
+words and repeats none. All that the runtime took waits there, so it goes in as a whole or not at all. An
+app keeps only what the runtime had no room for yet. The first second of a loss does not show at all. Then
+the session says that it reconnects, and the person can type on. After ten seconds typing ends, words that
+still wait do not go in any more, and the person hears so. The first word that waits decides that for all of
+them, by a clock that also counts the time that the device slept. What the person types on without a pause
+belongs to the words before it and does not go in either. A stale view never controls a session that
+replaced the one it knew. A terminal takes the size of the view that a person used last, a person's typing
+takes priority over the `kodosi` command, and terminal traffic goes ahead of canvas traffic.
 
-The runtime puts the list of sessions together
-([catalog.rs](../runtime/src/runtime/sessions/catalog.rs)), and the apps draw it as it comes: the computers and
-their folders ([groups.rs](../runtime/src/runtime/sessions/groups.rs)), the order that the person gave them
-([order.rs](../runtime/src/runtime/sessions/order.rs)), a name for each computer that no other one of the same
-person has, and the sign that each session carries. The list also says whether a session is missing. It
-is complete once the server named all sessions on the connection that this device has now. No app asks
-for a list by itself: with each new connection the runtime reads the sessions, friends, devices and
-projects anew, after that the server tells every change, and an app that starts gets the last of each.
-A new session, or one that closes, shows at once. The rest goes out at most four times a second. The
-title of an agent at work changes many times a second, so for a title the runtime does not even put the
-list together more often than that.
+The runtime puts the list of sessions together ([catalog.rs](../runtime/src/runtime/sessions/catalog.rs)),
+and the apps draw it as it comes: the computers and their folders
+([groups.rs](../runtime/src/runtime/sessions/groups.rs)), the order that the person gave them
+([order.rs](../runtime/src/runtime/sessions/order.rs)), a name for each computer that no other one of the
+same person has, and the sign that each session carries. The list also says whether a session is missing. It
+is complete once the server named all sessions on the connection that this device has now. No app asks for a
+list by itself: with each new connection the runtime reads the sessions, friends, devices and projects anew,
+after that the server tells every change, and an app that starts gets the last of each. A session that is
+new, closes, moved or came back shows at once. The rest waits up to a quarter of a second, or goes along
+with one of those. The title of an agent at work changes many times a second, so for a title the runtime
+does not even put the list together more often than that.
 
 An app says what it has on its screen: the sessions, the conversation with Dosi, the project whose chat
 shows down to its end, and whether the person has the app before them. From that the runtime alone knows
-what the person has seen, so an app keeps no marks and no counts of its own.
+what the person has seen of the sessions, the conversations and the project chats. What is new on a canvas,
+and among the tasks and repositories of a project, each app marks for itself.
 
 The host saves its list of sessions as it changes and their screens when it stops, so after a restart
-sessions come back with their screens and the commands that resume their agents. After a crash they
-come back with empty screens. An agent that an update interrupted continues by itself; after any
-other stop it waits for a person. Desktop apps install an update only when the host says that a
-restart would lose nothing.
+sessions come back with their screens and the commands that resume their agents. After a crash they come
+back with empty screens. An agent that an update interrupted continues by itself if the host is back within
+ten minutes; after any other stop it waits for a person. Desktop apps install an update by themselves only
+when the host says that a restart would lose nothing. A person can restart at any time.
 
 ### Status and notifications
 
-A session's status comes from its program's own reports. The host sends only the agent type and the
-status to the backend, which passes them to everyone with access. Each device reports whether its
-person is present, so Kodosi notifies once, on the device in use, and sends a push notification only
-while every device is idle. Opening the session on any device clears the notification everywhere.
+A session's status comes from its program's own reports. The host sends the agent type and the status to the
+backend, with the kind of wait, the number of helpers and, for the owner, the number of the agent's account.
+The backend passes them to everyone with access. Each device reports whether its person is present, so
+Kodosi notifies once, on the device in use, and sends a push notification only while every device is idle.
+Opening the session on any device clears the notification everywhere.
 
 A terminal keeps one record of what it says about itself: its program and settings, title, folder,
 status, canvas and viewers. The host reads this record for its own list of sessions, and the same
@@ -185,29 +188,32 @@ record goes to viewers on other devices. The terminal only says that the record 
 
 ### Remote host calls
 
-A device can open the same kind of encrypted channel to the host of another computer of the same
-person: to list, install, and update its agents, list its folders, start sessions, change sharing,
-follow what its Dosi writes while it answers, and put the computer to sleep. The host accepts these
-calls only from the person's own approved devices. A wake signal must come from the sleeping
-computer's own network, so each computer learns while awake how it wakes, and the person's devices
-ask one of their awake computers on that network to send it.
+A device can open the same kind of encrypted channel to the host of another computer of the same person: to
+list, install, and update its agents, list its folders, start sessions, change sharing, follow what its Dosi
+writes while it answers, and put the computer to sleep. The host accepts these calls only from the person's
+own approved devices. A wake signal must come from the sleeping computer's own network, so each computer
+learns while awake how it wakes. A device on that network sends the signal itself, and asks all awake
+computers of the person to do the same.
 
 ## Agents and chat
 
-Kodosi works with agents only through their own CLIs and their extension or server interfaces. It
-types an agent's command into a shell, gives it a short note and the `kodosi` skills, and leaves
-execution, permissions, settings, and conversations with the provider. Whatever Kodosi changes in an
-agent's own folders while it runs, it restores when it stops.
+Kodosi works with agents through their own CLIs and their extension or server interfaces, and reads some
+files that they keep, such as saved conversations. It types an agent's command into a shell, gives it a
+short note and the `kodosi` skills, and leaves execution, permissions, settings, and conversations with the
+provider. Whatever Kodosi changes in an agent's own folders while it runs, it restores when it stops. One
+line stays: the leave that lets Copilot load Kodosi's extension in a folder without a question.
 
 What a computer knows about an agent stands in one description for each agent
-([known](../runtime/src/agents/host/known)): how it is installed and updated, the words that start it
-in each mode and how to read them back, the lines that change it while it runs, how it comes back to a
-conversation, its models, its plan, how it gets the note, and what it needs in its own folders before
-it starts. The [launcher](../runtime/src/agents/host/launch.rs) is the only part that asks the agents'
-programs and the shell. It keeps each answer until the answer is old or the program changed, and
-everybody who asks at the same time gets the same one. A new agent is one more description, beside its
-names in `Agent` and what it lets change in `AgentLive`. Each app adds its name, its sign and color, and one
-sentence on what Auto means for it.
+([known](../runtime/src/agents/host/known)): how it is installed and updated, the words that start it in
+each mode and how to read them back, the lines that change it while it runs, how it comes back to a
+conversation, its models, its plan, how it gets the note, and what it needs in its own folders before it
+starts. The [launcher](../runtime/src/agents/host/launch.rs) is the only part that asks the agents' programs
+and the shell for them. The chat, Dosi and Decisions start such programs for their own work. The launcher
+keeps each answer until the answer is old or the program changed, and everybody who asks at the same time
+gets the same one. A new agent is one more description, beside its names in `Agent` and what it lets change
+in `AgentLive`. Each app adds its name, its sign and color, and one sentence on what Auto means for it. An
+agent with a chat also needs an adapter, a program with another name than its command a rule in
+[kodosi-pty](../runtime/crates/kodosi-pty/src/lib.rs), and the server its name for push notifications.
 
 An app gets all of it with one question to the computer that has the agents, be it its own or another
 one: `agents.read` ([look](../runtime/src/agents/host/look.rs)). The question says what the open pages
@@ -219,12 +225,14 @@ agents, and draws the last answer. A choice shows at once and stands until that 
 Copilot's quiet settings belong to the line that starts it. The task of the terminal keeps them until
 that agent ends, and the last one that lets go restores them.
 
-The chat is a second view of a session. Each supported agent reports structured events through its
-native interface (a plugin, an extension, an app server, or the Agent Client Protocol), and
-messages, answers, and stops go back the same way. Kodosi never reads the terminal screen or types
-keystrokes for the chat, and keeps no copy of a conversation: when a chat links again, the agent's
-interface reads the agent's own record back. Pictures and files travel with messages and stay on the
-session's computer, and pictures lose their metadata before they leave a device.
+The chat is a second view of a session. Each supported agent reports structured events through its native
+interface (a plugin, an extension, an app server, or the Agent Client Protocol), and messages, answers, and
+stops go back the same way. Kodosi never reads the terminal screen for the chat and keeps no copy of a
+conversation: when a chat links again, the agent's interface reads the agent's own record back. Pictures and
+files travel with messages and stay on the session's computer, and pictures lose their metadata before they
+leave a device. Kodosi types for the chat in two cases only. Claude names whoever submits a prompt as its
+author, so the plugin puts the words of a person into Claude's own prompt box and the terminal gives the
+Enter. And a new model for Codex is a line in its terminal.
 
 One task owns the chat of a session. The agent's link, the people who look at it, and the runtime
 hand it steps, which run in the order they arrive. An adapter for each agent only translates. A
@@ -245,18 +253,18 @@ separate reply, not a replacement for the message draft. If the question is stil
 reconnecting, the person checks the answer before sending again. The client never retries it
 on its own.
 
-What a person wrote and has not sent has one owner, the runtime of that device. It keeps the words
-for each conversation, each project, Dosi and the first prompt of a new session. A client shows them
-in a text field and hands over every change. The runtime also has the rules: how dictated words join
-the ones that are there, what stays after a send, and when a slash is no command. The device keeps
-up to 32 drafts and 128 KiB of text and quotes in total. An edit above 64 KiB leaves the previous
-saved copy in place.
+What a person wrote for somebody else and has not sent has one owner, the runtime of that device. It keeps
+the words for each conversation, each project, Dosi and the first prompt of a new session. A client shows
+them in a text field and hands over every change. The runtime also has the rules: how dictated words join
+the ones that are there, what stays after a send, and when a slash is no command. The device keeps up to 32
+drafts and 128 KiB of text and quotes in total. An edit above 64 KiB leaves the previous saved copy in
+place.
 
-A message on its way waits in the runtime until the chat says that it has it. If the connection
-falls, the message goes out again over the next one. Its number comes from its words, its files and
-the turn in which it was written, so a second try, also after a restart of the app, is the same
-message, and the host takes it once. The turn ends when a message arrived. Only after a minute
-without a connection does the person hear that it did not go out.
+A message on its way waits in the runtime until the chat says that it has it. If the connection falls, the
+message goes out again over the next one. Its number comes from its words, its files and the turn in which
+it was written, so a second try, also after a restart of the app, is the same message, and the host takes it
+once. The turn ends when a message arrived or the person emptied the draft. Only after a minute without a
+connection, or longer with large files, does the person hear that it did not go out.
 
 Words from agents and people can come from anyone, so the runtime reads them into the blocks and
 runs that clients draw, finds links, paths, and mentions in them, and bounds what a client gets.
@@ -517,14 +525,14 @@ reference once, within eight seconds.
 
 ### Video streams
 
-The screen helper and browser engine use [the same encoders and flow control](../libs/stream/).
-A stream uses HEVC while every viewer can decode it in hardware and H.264 otherwise. The
-viewer's runtime orders frames. The native app decodes and displays them.
+The screen helper and browser engine use [the same encoders and flow control](../libs/stream/). A stream
+uses HEVC while the computer can encode it and every viewer can decode it in hardware, and H.264 otherwise.
+The viewer's runtime orders frames. The native app decodes and displays them.
 
-One worker owns each screen, app window or browser window. Viewers, the helper process and the app
-hand it steps, and it takes one after the other. A viewer joins through a
-[pipe](../libs/stream/crates/stream/src/pipe.rs) that ends in a mailbox. There newer news replace
-older ones, so a slow viewer gets less and holds up nobody.
+One worker owns the screen of a computer and shows one display or one app window at a time. Each browser
+window has its own. Viewers, the helper process and the app hand it steps, and it takes one after the other.
+A viewer joins through a [pipe](../libs/stream/crates/stream/src/pipe.rs) that ends in a mailbox. There
+newer news replace older ones, so a slow viewer gets less and holds up nobody.
 
 One [flow](../libs/stream/crates/stream/src/flow.rs) per encoder follows which pictures each viewer
 has. From the receipts it derives what the next picture may refer to, who needs a key frame and
@@ -577,11 +585,11 @@ it. A receiver keeps the last complete page visible while waiting for missing bl
 changes the ranges, not the blocks; a block can be retired only when no saved revision,
 pending merge or unanswered write still needs it.
 
-The notebook belongs to the device, not to the sign-in. The runtime keeps one open whatever the
-sign-in does and gives the apps a name for it, which each page sends back with what it writes, so a
-page never writes into a notebook that opened after it. On one device each account has a notebook
-of its own, which syncs only while that account is approved there, and the notebook that no account
-owns merges into the first account that syncs there.
+The notebook belongs to the device, not to the sign-in. The runtime keeps one open whatever the sign-in does
+and gives the apps a name for it, which each page sends back with what it writes, so a page never writes
+into a notebook that opened after it. On one device each account has a notebook of its own, which syncs only
+while that account is approved there. The notebook that no account owns merges into the first account that
+syncs there; on a phone the notebook opens with that account.
 
 ## Projects
 
@@ -605,7 +613,8 @@ The runtime, clients, and backend share the schemas in [protocol/](../protocol/)
 header; change them together. The backend advertises the versions that it supports, so an outdated
 app asks to be updated and a newer one says that the server needs an upgrade.
 
-A field of a command or of a message from another computer says its limits where it is declared, with
-[these rules](../runtime/src/protocol/check.rs). What several fields owe each other stands in
-[validate.rs](../runtime/src/protocol/validate.rs). A rule for something that a person types, such as a name,
-refuses in words for that person, and an app shows them as they are instead of checking by itself.
+A field of a command or of a message from another computer says its limits where it is declared, with [these
+rules](../runtime/src/protocol/check.rs). What several fields owe each other, and a few limits that need
+more than one line, stand in [validate.rs](../runtime/src/protocol/validate.rs). A rule for something that a
+person types, such as a name, refuses in words for that person, and an app shows them as they are instead of
+checking by itself.
