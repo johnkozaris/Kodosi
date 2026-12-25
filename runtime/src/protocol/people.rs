@@ -203,6 +203,9 @@ pub struct ProjectEntry {
     /// How many messages of others the person did not see.
     #[serde(default)]
     pub new_messages: u32,
+    /// Everybody in it, by their user names.
+    #[serde(default)]
+    pub members: Vec<ProjectMemberEntry>,
 }
 
 /// What is new in a project now.
@@ -232,6 +235,7 @@ pub struct ProjectMemberEntry {
     pub handle: String,
     pub display_name: String,
     pub is_owner: bool,
+    /// How many of their sessions in the project this person does not get, because the two are no friends.
     #[serde(default)]
     pub friend_only_terminals: u32,
 }

@@ -71,12 +71,18 @@ public sealed class ProjectTests(PostgresFixture postgres)
         }
         await StartAsync("Build");
         var deploy = await StartAsync("Deploy");
-        async Task<string> FriendOnlyAsync(TestUser person) =>
-            JsonSerializer.SerializeToElement(await store.Projects.OpenAsync(project, person.User.Id, ct), TestJson.Options).GetProperty("friendOnly").GetRawText();
+        async Task<int> FriendOnlyAsync(TestUser person)
+        {
+            var listed = JsonSerializer.SerializeToElement(await store.Projects.ListAsync(person.User.Id, ct), TestJson.Options).GetProperty("projects");
+            var members = Assert.Single(listed.EnumerateArray()).GetProperty("members").EnumerateArray().ToList();
+            Assert.Equal(3, members.Count);
+            Assert.All(members, x => Assert.True(x.GetProperty("friendOnlyTerminals").GetInt32() == 0 || x.GetProperty("userId").GetGuid() == ben.User.Id));
+            return members.Sum(x => x.GetProperty("friendOnlyTerminals").GetInt32());
+        }
 
-        Assert.Equal($$"""[{"userId":"{{ben.User.Id}}","terminals":2}]""", await FriendOnlyAsync(cara));
-        Assert.Equal("[]", await FriendOnlyAsync(ana));
-        Assert.Equal("[]", await FriendOnlyAsync(ben));
+        Assert.Equal(2, await FriendOnlyAsync(cara));
+        Assert.Equal(0, await FriendOnlyAsync(ana));
+        Assert.Equal(0, await FriendOnlyAsync(ben));
         Assert.Empty(await store.Sessions.ListAsync(cara.User.Id, cara.Device.Id, ct));
 
         var socket = new CapturingSocket();
@@ -85,8 +91,7 @@ public sealed class ProjectTests(PostgresFixture postgres)
         async Task<int> HeardAsync()
         {
             Assert.Equal(project, (await socket.ChangedAsync("projects")).GetProperty("projectId").GetGuid());
-            return JsonSerializer.SerializeToElement(await store.Projects.OpenAsync(project, cara.User.Id, ct), TestJson.Options)
-                .GetProperty("friendOnly").EnumerateArray().Sum(x => x.GetProperty("terminals").GetInt32());
+            return await FriendOnlyAsync(cara);
         }
         var review = await StartAsync("Review");
         Assert.Equal(3, await HeardAsync());

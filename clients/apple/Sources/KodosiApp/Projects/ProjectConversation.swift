@@ -25,7 +25,7 @@ public struct ProjectConversation: View {
 
     public var body: some View {
         let targets = ProjectMentions.targets(
-            members: projects.details[projectId]?.members ?? [],
+            members: projects.members(of: projectId),
             sessions: sessions.inProject(projectId),
             userId: projects.userId,
         )

@@ -7,7 +7,7 @@ struct ProjectConversationView: View {
     @Environment(AppDependencies.self) private var deps
     @Environment(\.theme) private var theme
     let projectId: String
-    let detail: ProjectDetail
+    let project: ProjectEntry
     let state: ProjectViewState
     let workspace: ProjectWorkspace
     @State private var copied = false
@@ -76,7 +76,7 @@ struct ProjectConversationView: View {
 
     private var steps: [ProjectWelcome.Step] {
         [
-            .init(title: "Invite people", symbol: .personAdd, tint: TileTint.blue, done: detail.members.count > 1) {
+            .init(title: "Invite people", symbol: .personAdd, tint: TileTint.blue, done: project.members.count > 1) {
                 workspace.peopleVisible = true
             },
             .init(title: "Add a session", symbol: .terminal, tint: TileTint.graphite, done: deps.sessions.ofProject[projectId] != nil) {

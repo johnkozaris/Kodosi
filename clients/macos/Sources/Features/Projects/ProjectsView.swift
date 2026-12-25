@@ -8,12 +8,10 @@ struct ProjectsView: View {
     var body: some View {
         if let projectId = deps.workbench.selectedProjectId {
             Group {
-                if let detail = deps.projects.details[projectId] {
-                    ProjectView(detail: detail, state: deps.projects.view(projectId), workspace: deps.workbench.workspace(of: projectId))
+                if let project = deps.projects.project(projectId) {
+                    ProjectView(project: project, state: deps.projects.view(projectId), workspace: deps.workbench.workspace(of: projectId))
                         .id(projectId)
                         .transition(.opacity)
-                } else if let failure = deps.projects.detailFailures[projectId] {
-                    ProjectRecovery(message: failure) { Task { await deps.projects.open(projectId) } }
                 } else {
                     ProjectSkeleton()
                 }

@@ -10,7 +10,9 @@ data class Project(
     val ownerUserId: String,
     val unread: Boolean = false,
     /** How many messages of others the person did not see. */
-    val newMessages: Int = 0
+    val newMessages: Int = 0,
+    /** Everybody in it, by their user names. */
+    val members: List<ProjectMember> = emptyList()
 )
 
 @Serializable
@@ -25,6 +27,7 @@ data class ProjectMember(
     val handle: String,
     val displayName: String,
     val isOwner: Boolean = false,
+    /** How many of their sessions in the project this person does not get, because the two are no friends. */
     val friendOnlyTerminals: Int = 0
 ) {
     val name: String get() = displayName.ifBlank { handle }
@@ -92,18 +95,11 @@ data class ProjectSnapshot(
     }
 }
 
-data class ProjectDetail(val project: Project, val members: List<ProjectMember>)
-
 data class ProjectsState(
     val projects: List<Project> = emptyList(),
     val invitations: List<ProjectInvitation> = emptyList(),
-    val listsRead: Int = 0,
-    val projectsTruncated: Boolean = false,
-    val invitationsTruncated: Boolean = false,
-    val snapshots: Map<String, ProjectSnapshot> = emptyMap(),
-    val details: Map<String, ProjectDetail> = emptyMap()
+    val loaded: Boolean = false,
+    val snapshots: Map<String, ProjectSnapshot> = emptyMap()
 ) {
-    val loaded: Boolean get() = listsRead > 0
-    val truncated: Boolean get() = projectsTruncated || invitationsTruncated
     val badge: Int get() = invitations.size + projects.count { it.unread }
 }

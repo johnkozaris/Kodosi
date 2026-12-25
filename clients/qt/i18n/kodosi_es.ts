@@ -91,8 +91,8 @@
         <translation>Eliminar cuenta</translation>
     </message>
     <message>
-        <source>Kodosi deletes your devices, friends and sharing. What you wrote in other projects stays there.</source>
-        <translation>Kodosi elimina tus dispositivos y amigos, y deja de compartir tus sesiones. Lo que hayas escrito en otros proyectos se queda allí.</translation>
+        <source>Kodosi deletes your devices, friends and sharing. What you wrote in other people&apos;s projects stays there, with your name.</source>
+        <translation>Kodosi elimina tus dispositivos y amigos, y deja de compartir tus sesiones. Lo que hayas escrito en proyectos de otras personas se queda allí, con tu nombre.</translation>
     </message>
     <message>
         <source>These projects close for everyone in them: %1.</source>

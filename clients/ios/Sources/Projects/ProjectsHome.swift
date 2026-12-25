@@ -48,7 +48,6 @@ struct ProjectsHome: View {
             .sharedBackgroundVisibility(.hidden)
         }
         .pageSearch($query, prompt: Text("Find a project"))
-        .task(id: projects.entries.map(\.id)) { await projects.prefetchDetails() }
         .sheet(isPresented: $showsNewProject, onDismiss: openCreated) {
             ProjectCreateSheet { created = $0 }
         }
@@ -102,12 +101,6 @@ struct ProjectsHome: View {
             .buttonStyle(PressScaleStyle(scale: 0.98))
             .accessibilityIdentifier("projects.slot.new")
             .cardRow(top: 6, bottom: 6)
-        }
-        if projects.listTruncated {
-            Text("Some projects are not shown.")
-                .appTextStyle(.caption).fontWeight(.regular)
-                .foregroundStyle(theme.colors.inkFaint)
-                .cardRow()
         }
     }
 

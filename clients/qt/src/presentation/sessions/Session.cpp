@@ -60,6 +60,7 @@ QVariantMap shownFields(const Session& session)
         { u"added"_s, changes["added"_L1].toInteger(-1) }, { u"removed"_s, changes["removed"_L1].toInteger(-1) },
         { u"canControl"_s, session.canControl }, { u"canClose"_s, flag("canClose"_L1) },
         { u"canLeave"_s, flag("canLeave"_L1) }, { u"canAsk"_s, flag("canAsk"_L1) },
+        { u"canMention"_s, flag("canMention"_L1) },
         { u"showsScreen"_s, flag("showsScreen"_L1) }, { u"hasDesktopRun"_s, desktop && session.hasPrivateDesktop },
         { u"canvas"_s, canvas.isEmpty() ? QVariant {} : QVariant(canvas) } };
 }

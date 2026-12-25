@@ -5,7 +5,7 @@ import SwiftUI
 struct ProjectView: View {
     @Environment(AppDependencies.self) private var deps
     @Environment(\.theme) private var theme
-    let detail: ProjectDetail
+    let project: ProjectEntry
     let state: ProjectViewState
     @Bindable var workspace: ProjectWorkspace
     @State private var dragStart: CGFloat?
@@ -13,7 +13,7 @@ struct ProjectView: View {
     @State private var dropping = false
 
     private var projectId: String {
-        detail.project.id
+        project.id
     }
 
     var body: some View {
@@ -21,7 +21,7 @@ struct ProjectView: View {
             let narrow = geometry.size.width < 720
             let width = min(max(workspace.conversationWidth, 300), max(300, min(540, geometry.size.width - 380)))
             VStack(spacing: 0) {
-                ProjectHeader(detail: detail, state: state, workspace: workspace, narrow: narrow) { section in
+                ProjectHeader(project: project, state: state, workspace: workspace, narrow: narrow) { section in
                     workspace.shownSection = section
                     deps.workbench.keyboard.stopWriting(in: .project)
                     if narrow {
@@ -32,7 +32,7 @@ struct ProjectView: View {
                     if !(narrow && workspace.conversationVisible) {
                         ProjectContentView(projectId: projectId, state: state, workspace: workspace)
                             .overlay {
-                                DropSlot(radius: Radius.xl, shown: dropping, label: String(localized: "Share with project \(detail.project.name)"))
+                                DropSlot(radius: Radius.xl, shown: dropping, label: String(localized: "Share with project \(project.name)"))
                                     .padding(6)
                             }
                             .projectDrop(projectId, deps: deps, targeted: $dropping)
@@ -41,7 +41,7 @@ struct ProjectView: View {
                             .transaction(value: workspace.conversationVisible) { $0.animation = nil }
                     }
                     if workspace.conversationVisible {
-                        ProjectConversationView(projectId: projectId, detail: detail, state: state, workspace: workspace)
+                        ProjectConversationView(projectId: projectId, project: project, state: state, workspace: workspace)
                             .frame(width: narrow ? nil : width)
                             .overlay(alignment: .leading) {
                                 if !narrow {
@@ -78,7 +78,7 @@ struct ProjectView: View {
 struct ProjectHeader: View {
     @Environment(AppDependencies.self) private var deps
     @Environment(\.theme) private var theme
-    let detail: ProjectDetail
+    let project: ProjectEntry
     let state: ProjectViewState
     @Bindable var workspace: ProjectWorkspace
     let narrow: Bool
@@ -89,7 +89,7 @@ struct ProjectHeader: View {
     @FocusState private var nameFocused: Bool
 
     private var projectId: String {
-        detail.project.id
+        project.id
     }
 
     private var isOwner: Bool {
@@ -121,10 +121,10 @@ struct ProjectHeader: View {
                         }
                         .accessibilityIdentifier("project.name.input")
                 } else {
-                    Text(detail.project.name).appTextStyle(.headline).foregroundStyle(theme.colors.ink).lineLimit(1)
+                    Text(project.name).appTextStyle(.headline).foregroundStyle(theme.colors.ink).lineLimit(1)
                         .contentTransition(.interpolate)
                 }
-                ProjectFacts(people: detail.members.count, sessions: sessions)
+                ProjectFacts(people: project.members.count, sessions: sessions)
                     .help("Kodosi encrypts everything in this project end to end.")
             }
             .layoutPriority(1)
@@ -140,7 +140,7 @@ struct ProjectHeader: View {
                 }
             }
             Button { workspace.peopleVisible.toggle() } label: {
-                AvatarStack(people: detail.members.map { member in
+                AvatarStack(people: project.members.map { member in
                     AvatarStack.Person(id: member.userId, name: member.personName,
                                        isSelf: member.userId == deps.account.userId)
                 }, size: 24, limit: 4, ring: theme.colors.surface)
@@ -148,7 +148,7 @@ struct ProjectHeader: View {
             .buttonStyle(PressScaleStyle()).help("People").accessibilityLabel(Text("Project members"))
             .accessibilityIdentifier("project.people")
             .kodosiPopover(isPresented: $workspace.peopleVisible, arrowEdge: .bottom) {
-                ProjectPeoplePopover(detail: detail, workspace: workspace)
+                ProjectPeoplePopover(project: project, workspace: workspace)
             }
             if workspace.conversationVisible {
                 IconButton(title: "Hide conversation", symbol: .chats.fill,
@@ -168,7 +168,7 @@ struct ProjectHeader: View {
                 VStack(alignment: .leading, spacing: 2) {
                     if isOwner {
                         PanelMenuRow(Text("Rename"), icon: .edit, identifier: "project.options.rename") {
-                            name = detail.project.name; workspace.renaming = true
+                            name = project.name; workspace.renaming = true
                         }
                     }
                     PanelMenuRow(Text("Refresh"), icon: .refresh, identifier: "project.options.refresh") {
@@ -194,10 +194,10 @@ struct ProjectHeader: View {
         .padding(.leading, 16).padding(.trailing, 10).frame(height: Metrics.headerHeight)
         .animation(theme.motion.snappy, value: deps.projects.newMessages(in: projectId))
         .animation(theme.motion.soft, value: workspace.conversationVisible)
-        .confirmationDialog("Delete \(detail.project.name)?", isPresented: $confirmDelete, titleVisibility: .visible) {
+        .confirmationDialog("Delete \(project.name)?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete project", role: .destructive) { run { try await $0.delete(projectId) } }
         } message: { Text("Kodosi deletes the chat and tasks for everyone. The sessions keep running.") }
-        .confirmationDialog("Leave \(detail.project.name)?", isPresented: $confirmLeave, titleVisibility: .visible) {
+        .confirmationDialog("Leave \(project.name)?", isPresented: $confirmLeave, titleVisibility: .visible) {
             Button("Leave project", role: .destructive) { run { try await $0.leave(projectId) } }
         } message: { Text("You lose its sessions and conversation until someone invites you again.") }
     }
@@ -252,23 +252,23 @@ struct ProjectPeoplePopover: View {
     @Environment(AppDependencies.self) private var deps
     @Environment(\.theme) private var theme
     @Environment(\.personActions) private var personActions
-    let detail: ProjectDetail
+    let project: ProjectEntry
     let workspace: ProjectWorkspace
     @State private var invited: Set<String> = []
 
     private var isOwner: Bool {
-        deps.projects.isOwner(of: detail.project.id)
+        deps.projects.isOwner(of: project.id)
     }
 
     private var candidates: [FriendEntry] {
-        deps.projects.invitable(deps.people.friends, to: detail.project.id)
+        deps.projects.invitable(deps.people.friends, to: project.id)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("In this project").appTextStyle(.caption).foregroundStyle(theme.colors.inkFaint).padding(.leading, 8)
-                ForEach(detail.members, id: \.userId) { member in memberRow(member) }
+                ForEach(project.members, id: \.userId) { member in memberRow(member) }
             }
             if isOwner {
                 VStack(alignment: .leading, spacing: 2) {
@@ -340,7 +340,7 @@ struct ProjectPeoplePopover: View {
         invited.insert(friend.userId)
         deps.commands.attempt { [projects = deps.projects] in
             do {
-                try await projects.invite(friend.userId, to: detail.project.id)
+                try await projects.invite(friend.userId, to: project.id)
             } catch {
                 invited.remove(friend.userId)
                 throw error
@@ -349,7 +349,7 @@ struct ProjectPeoplePopover: View {
     }
 
     private func remove(_ member: ProjectMemberEntry) {
-        deps.commands.attempt { [projects = deps.projects] in try await projects.remove(member, from: detail.project.id) }
+        deps.commands.attempt { [projects = deps.projects] in try await projects.remove(member, from: project.id) }
     }
 }
 

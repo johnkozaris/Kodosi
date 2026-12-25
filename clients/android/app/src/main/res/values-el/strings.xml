@@ -141,7 +141,6 @@
     <string name="project_unavailable">Αυτό το έργο δεν είναι πλέον διαθέσιμο.</string>
     <string name="projects_empty_title">Τα έργα σας</string>
     <string name="projects_empty_message">Συνομιλία, εργασίες και συνεδρίες, μαζί.</string>
-    <string name="projects_truncated">Ορισμένα έργα δεν εμφανίζονται.</string>
     <string name="invitations">Προσκλήσεις</string>
     <string name="accept">Αποδοχή</string>
     <string name="decline">Απόρριψη</string>
@@ -304,7 +303,7 @@
     <string name="support">Υποστήριξη</string>
     <string name="delete_account">Διαγραφή του λογαριασμού μου…</string>
     <string name="delete_account_title">Διαγραφή του λογαριασμού σας στο Kodosi;</string>
-    <string name="delete_account_message">Το Kodosi διαγράφει τις συσκευές και τους φίλους σας και σταματά ό,τι μοιράζεστε. Ό,τι γράψατε σε άλλα έργα μένει εκεί.</string>
+    <string name="delete_account_message">Το Kodosi διαγράφει τις συσκευές και τους φίλους σας και σταματά ό,τι μοιράζεστε. Ό,τι γράψατε σε έργα άλλων μένει εκεί, με το όνομά σας.</string>
     <string name="delete_account_projects">Αυτά τα έργα κλείνουν για όλους όσους είναι μέσα: %1$s.</string>
     <string name="delete_account_notes">Οι σημειώσεις σας μένουν σε αυτή τη συσκευή.</string>
     <string name="delete_account_sessions">Οι συνεδρίες στους υπολογιστές σας συνεχίζουν να τρέχουν. Δεν μπορείτε να το αναιρέσετε.</string>

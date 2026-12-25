@@ -21,14 +21,6 @@ impl UnreadMarks {
         self.marked.contains(id)
     }
 
-    pub(in crate::runtime) fn keep_unlisted(
-        &self,
-        present: &BTreeSet<String>,
-        marked: &mut BTreeSet<String>,
-    ) {
-        marked.extend(self.marked.difference(present).cloned());
-    }
-
     pub(in crate::runtime) fn listed(
         &mut self,
         marked: BTreeSet<String>,

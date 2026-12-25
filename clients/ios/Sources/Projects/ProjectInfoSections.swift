@@ -11,20 +11,10 @@ struct ProjectMembersSection: View {
     let remove: (ProjectMemberEntry) -> Void
 
     var body: some View {
-        let members = projects.details[projectId]?.members
-        ListGroup(title: "\(members.map { Counted.people($0.count) } ?? String(localized: "People"))") {
-            if let members {
-                ForEach(members) { member in
-                    row(member)
-                }
-            } else {
-                HStack(spacing: 10) {
-                    Spinner(size: 14)
-                    Text("Loading people")
-                        .appTextStyle(.footnote)
-                        .foregroundStyle(theme.colors.inkMuted)
-                }
-                .padding(14)
+        let members = projects.members(of: projectId)
+        ListGroup(title: "\(Counted.people(members.count))") {
+            ForEach(members) { member in
+                row(member)
             }
         }
     }

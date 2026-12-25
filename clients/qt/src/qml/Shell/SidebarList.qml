@@ -159,13 +159,6 @@ Flickable {
                 }
             }
         }
-        Caption {
-            width: parent.width
-            leftPadding: 10
-            visible: !root.projectsFolded && Models.Projects.catalogTruncated
-            text: qsTr("Some projects are not shown.")
-            wraps: true
-        }
         Item { width: 1; height: 14 }
         Repeater {
             model: Math.max(1, root.groups.length)

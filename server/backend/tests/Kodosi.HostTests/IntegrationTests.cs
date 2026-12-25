@@ -233,7 +233,7 @@ public sealed class IntegrationTests(PostgresFixture postgres)
         var id = Guid.CreateVersion7(); var incarnation = Guid.CreateVersion7(); var path = $"/api/sessions/{id}";
         await CallAsync(owner, HttpMethod.Post, "/api/sessions", new { id, incarnationId = incarnation, name = "Shell", hostDeviceId = owner.Fixture.DeviceId, hostName = "Host", projectId = (Guid?)null });
         Assert.Empty((await CallAsync(friend, HttpMethod.Get, "/api/sessions")).EnumerateArray());
-        Assert.Equal(project, (await CallAsync(friend, HttpMethod.Get, $"/api/projects/{project}")).GetProperty("project").GetProperty("id").GetGuid());
+        Assert.Equal(2, (await CallAsync(friend, HttpMethod.Get, $"/api/projects/{project}")).GetProperty("members").GetArrayLength());
         var otherSession = await Assert.ThrowsAnyAsync<Exception>(() => app.ConnectAsync(owner with { Session = friend.Session }));
         Assert.False(otherSession is OperationCanceledException, "The server gave no answer.");
         using var host = await app.ConnectAsync(owner);

@@ -61,7 +61,8 @@ fun ProjectSessions(model: AppModel, projectId: String, terminal: (String) -> Un
     var choosing by remember { mutableStateOf(false) }
     val work = rememberWork()
     val sessions = catalog.sessions.filter { it.projectId == projectId }
-    val friendOnly = projects.details[projectId]?.members.orEmpty().filter { it.friendOnlyTerminals > 0 }
+    val members = projects.projects.firstOrNull { it.id == projectId }?.members.orEmpty()
+    val friendOnly = members.filter { it.friendOnlyTerminals > 0 }
     val mine = catalog.sessions.filter {
         it.isOwner && it.projectId != projectId && it.status != RuntimeSession.Status.CLOSING && !it.hidden
     }

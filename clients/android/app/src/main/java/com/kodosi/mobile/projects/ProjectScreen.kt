@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -80,12 +79,11 @@ fun ProjectScreen(
     val account by model.account.state.collectAsStateWithLifecycle()
     val project = model.projects.project(projectId)
     val snapshot = projects.snapshots[projectId]
-    val members = projects.details[projectId]?.members
+    val members = project?.members
     var page by rememberSaveable(projectId) { mutableStateOf(ProjectPage.CHAT) }
     var beside by rememberSaveable(projectId) { mutableStateOf(ProjectPage.SESSIONS) }
     var info by rememberSaveable(projectId) { mutableStateOf(false) }
     val reading = key(projectId) { rememberLoading { model.projects.read(projectId) } }
-    LaunchedEffect(projectId, projects.listsRead) { model.runAction { model.projects.open(projectId) } }
     BackHandler(info) { info = false }
     val draw: @Composable (ProjectPage) -> Unit = { shown ->
         when (shown) {

@@ -44,7 +44,7 @@ func sessionFields(_ id: String, kind: String = "remote", connection: String = "
         "connectionState": .string(connection),
         "sharedWith": .array([]), "shownFace": .string("terminal"),
         "isConnected": .bool(reached), "canOpen": .bool(true), "canControl": .bool(reached), "canClose": .bool(reached),
-        "canLeave": .bool(false), "canAsk": .bool(false),
+        "canLeave": .bool(false), "canAsk": .bool(false), "canMention": .bool(false),
         "offersContinue": .bool(false), "canSwitchFace": .bool(false), "showsChat": .bool(false),
         "showsChatProgress": .bool(false), "waitsForConnection": .bool(false), "hostOffline": .bool(false),
         "unreachable": .bool(false), "isTroubled": .bool(false), "hasPrivateDesktop": .bool(reached),

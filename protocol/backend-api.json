@@ -57,7 +57,7 @@
     "friendshipGrantsSessions": false,
     "projectMembershipGrantsSessions": true,
     "projects": "the current members of the project to which the terminal was shared who are accepted friends of its owner, including later members; the end of the friendship ends the access",
-    "friendOnly": "GET /api/projects/{id} gives as friendOnly the userId of each other member whose running sessions in the project, other than those that wait to close, the caller cannot use because the two are not friends, with the count of those sessions as terminals and nothing else of them"
+    "friendOnly": "GET /api/projects and GET /api/projects/{id} give each member as friendOnlyTerminals the count of their running sessions in the project, other than those that wait to close, that the caller cannot use because the two are not friends, and nothing else of them"
   },
   "sessionPublication": {
     "identity": [

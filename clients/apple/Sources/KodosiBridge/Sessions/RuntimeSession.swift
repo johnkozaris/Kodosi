@@ -146,6 +146,8 @@ public struct RuntimeSession: Decodable, Equatable, Identifiable, Sendable {
     public let canLeave: Bool
     /// Its agent, or Dosi, takes a question about what is on the canvas.
     public let canAsk: Bool
+    /// A person can name it to Dosi: its agent works there, and Dosi reaches it.
+    public let canMention: Bool
     public let offersContinue: Bool
     /// Whether there is a chat and a terminal to switch between. A chat that is shown can always be left.
     public let canSwitchFace: Bool

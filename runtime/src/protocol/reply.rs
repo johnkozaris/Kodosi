@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     Befriended, BrowserSource, ChatDraft, EventBody, FolderList, Meeting, MeetingReport,
-    ProjectEntry, ProjectMemberEntry, RepositoryList, SessionDetail, WakeDetails, WakeSignal,
+    RepositoryList, SessionDetail, WakeDetails, WakeSignal,
 };
 use crate::{
     Error, Result,
@@ -74,11 +74,6 @@ pub enum Reply {
         /// Left out when the one who asked has this version.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         details: Option<Vec<SessionDetail>>,
-    },
-    #[serde(rename = "project.open")]
-    Project {
-        project: ProjectEntry,
-        members: Vec<ProjectMemberEntry>,
     },
     #[serde(rename = "project.act")]
     Acted {

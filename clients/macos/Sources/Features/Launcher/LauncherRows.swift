@@ -9,7 +9,7 @@ extension PickerRow {
     static func projects(_ deps: AppDependencies, current: String?, pick: @escaping (String?) -> Void) -> [PickerRow] {
         let userId = deps.projects.userId
         return deps.projects.entries.map { entry in
-            let others = (deps.projects.details[entry.id]?.members ?? []).filter { $0.userId != userId }
+            let others = entry.members.filter { $0.userId != userId }
             let subtitle: String? = if !others.isEmpty {
                 String(localized: "Shared with \(others.map(\.personName).formatted(.list(type: .and)))")
             } else if let userId, entry.ownerUserId != userId {

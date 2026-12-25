@@ -68,6 +68,8 @@ data class RuntimeSession(
     val canLeave: Boolean = false,
     /** Its agent, or Dosi, takes a question about what is on the canvas. */
     val canAsk: Boolean = false,
+    /** A person can name it to Dosi: its agent works there, and Dosi reaches it. */
+    val canMention: Boolean = false,
     val offersContinue: Boolean = false,
     val waitsForConnection: Boolean = false,
     val hostOffline: Boolean = false,

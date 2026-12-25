@@ -657,11 +657,6 @@ pub enum Command {
         request_id: String,
         project_id: String,
     },
-    #[serde(rename = "project.open")]
-    OpenProject {
-        request_id: String,
-        project_id: String,
-    },
     #[serde(rename = "project.unread")]
     MarkProject {
         request_id: String,

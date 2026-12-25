@@ -17,10 +17,8 @@ Item {
         id: names
 
         editor: field
-        targets: names.query.length === 0 ? [] : Identity.sessions(Models.Sessions.ids).filter(session => !session.stopped
-            && session.status === "running" && !session.noAccess
-            && Models.Agents.knows(session.program || "")).map(session => ({ id: session.id,
-                name: session.name, detail: session.hostLabel, program: session.program, kind: "terminal" }))
+        targets: names.query.length === 0 ? [] : Identity.sessions(Models.Sessions.ids).filter(session => session.canMention)
+            .map(session => ({ id: session.id, name: session.name, detail: session.hostLabel, program: session.program, kind: "terminal" }))
         offers: root.focused && Models.Dosi.status.questions === 0
     }
 

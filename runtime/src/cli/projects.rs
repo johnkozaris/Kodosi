@@ -345,13 +345,17 @@ async fn answer(cli: &mut Cli, operation: &str, reference: &str) -> Result<Value
 }
 
 async fn show_context(cli: &mut Cli, project: &str) -> Result<()> {
-    let command = json!({"type":"project.open","projectId":project});
-    let event = cli.request(command).await?;
+    refresh(cli).await?;
     let snapshot = content(cli, project, None).await?;
+    let mut listed = rows(cli.context.latest(PROJECTS), "projects")
+        .find(|listed| listed["id"] == *project)
+        .cloned()
+        .ok_or(Error::NotFound)?;
+    let members = listed["members"].take();
     let sessions = cli.context.sessions();
     let sessions = sessions.filter(|session| session["projectId"] == *project);
     print_json(&json!({
-        "project":event["project"],"members":event["members"],"sessions":sessions.collect::<Vec<_>>(),
+        "project":listed,"members":members,"sessions":sessions.collect::<Vec<_>>(),
         "currentSessionId":this_session(),"tasks":snapshot.tasks,
         "repositories":snapshot.repositories,"sequence":snapshot.sequence
     }))

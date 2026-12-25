@@ -373,7 +373,7 @@ impl BackendClient {
                 return Err(error);
             }
         };
-        let (listed, complete) = (catalog.ids(), catalog.is_whole());
+        let listed = catalog.ids();
         self.emit_as(admitted, catalog.event());
         let whole = scope == Scope::All;
         let scope = match scope {
@@ -392,12 +392,10 @@ impl BackendClient {
             waiting.content.remove(&project);
         }
         if whole {
-            if complete {
-                let _operation = self.inner.operations.read().await;
-                admitted.check()?;
-                let credentials = self.credentials()?;
-                self.drop_recovery_project_key(&credentials).await;
-            }
+            let _operation = self.inner.operations.read().await;
+            admitted.check()?;
+            let credentials = self.credentials()?;
+            self.drop_recovery_project_key(&credentials).await;
             waiting.content.clear();
         }
         Ok(())

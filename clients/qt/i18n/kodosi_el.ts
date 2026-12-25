@@ -91,8 +91,8 @@
         <translation>Διαγραφή λογαριασμού</translation>
     </message>
     <message>
-        <source>Kodosi deletes your devices, friends and sharing. What you wrote in other projects stays there.</source>
-        <translation>Το Kodosi διαγράφει τις συσκευές και τους φίλους σας και σταματά ό,τι μοιράζεστε. Ό,τι γράψατε σε άλλα έργα μένει εκεί.</translation>
+        <source>Kodosi deletes your devices, friends and sharing. What you wrote in other people&apos;s projects stays there, with your name.</source>
+        <translation>Το Kodosi διαγράφει τις συσκευές και τους φίλους σας και σταματά ό,τι μοιράζεστε. Ό,τι γράψατε σε έργα άλλων μένει εκεί, με το όνομά σας.</translation>
     </message>
     <message>
         <source>These projects close for everyone in them: %1.</source>

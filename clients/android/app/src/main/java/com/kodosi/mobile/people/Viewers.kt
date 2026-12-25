@@ -16,8 +16,8 @@ fun rememberViewers(model: AppModel): (RuntimeSession) -> List<Person> {
     val projects by model.projects.state.collectAsStateWithLifecycle()
     val account by model.account.state.collectAsStateWithLifecycle()
     val stranger = stringResource(R.string.someone)
-    return remember(people.friends, projects.details, account.userId, stranger) {
-        val known = projects.details.values.flatMap { it.members }.map { it.person } + people.friends
+    return remember(people.friends, projects.projects, account.userId, stranger) {
+        val known = projects.projects.flatMap { it.members }.map { it.person } + people.friends
         val byId = known.associateBy { it.userId }
         fun(session: RuntimeSession): List<Person> =
             session.connectedUsers.filter { it != account.userId }.map { byId[it] ?: Person(it, "", stranger) }

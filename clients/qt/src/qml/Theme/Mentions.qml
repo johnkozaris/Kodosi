@@ -103,8 +103,9 @@ QtObject {
         const after = field.text.slice(field.cursorPosition)
         const gap = query.length > 0 || before.length === 0 || /\s$/.test(before) ? "" : " "
         const words = before + gap + "@" + target.name
-        field.text = words + (/^\s/.test(after) ? "" : " ") + after
-        field.cursorPosition = words.length + 1
+        const spaced = after.length === 0 || wordCharacter(after[0])
+        field.text = words + (spaced ? " " : "") + after
+        field.cursorPosition = words.length + (spaced || /^\s/.test(after) ? 1 : 0)
         field.forceActiveFocus()
     }
 

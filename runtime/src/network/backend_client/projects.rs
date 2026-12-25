@@ -18,7 +18,7 @@ use crate::{
         self, Payload, crypto as project_crypto,
         crypto::{Secret, SignedState, VerifiedState},
     },
-    protocol::ProjectInvitationEntry,
+    protocol::{ProjectInvitationEntry, ProjectMemberEntry},
 };
 
 const MEMBER_CHECK: Duration = Duration::from_mins(5);
@@ -116,8 +116,6 @@ pub(crate) struct ProjectMember {
 pub(super) struct Catalog {
     projects: Vec<Listed>,
     invitations: Vec<ProjectInvitationEntry>,
-    projects_truncated: bool,
-    invitations_truncated: bool,
     dosi: Option<Uuid>,
     notes: Option<Uuid>,
     speech: Option<Uuid>,
@@ -130,6 +128,8 @@ struct Listed {
     owner_user_id: String,
     #[serde(default)]
     marked_unread: bool,
+    #[serde(default)]
+    members: Vec<ProjectMemberEntry>,
 }
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Head {

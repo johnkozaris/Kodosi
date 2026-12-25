@@ -48,9 +48,10 @@ public sealed partial class ProjectService(KodosiDbContext db, ConnectionDirecto
     {
         var joined = ProjectMembership.ProjectsOf(db, userId);
         var listed = await VisibleProjects.Where(x => joined.Contains(x.Id))
-            .OrderBy(x => x.Name).ThenBy(x => x.Id).Take(Limits.MaxVisibleProjects + 1)
+            .OrderBy(x => x.Name).ThenBy(x => x.Id)
             .Select(x => new { x.Id, x.Name, x.OwnerUserId, MarkedUnread = db.UnreadConversations.Any(u => u.ProjectId == x.Id && u.UserId == userId) })
             .ToListAsync(ct);
+        var members = await MembersAsync([.. listed.Select(x => x.Id)], userId, ct);
         var hidden = await db.Projects.AsNoTracking().Where(x => x.OwnerUserId == userId && (x.Dosi || x.Notes || x.Speech))
             .Select(x => new { x.Id, x.Dosi, x.Notes, x.Speech }).ToListAsync(ct);
         var invitations = await (from i in db.ProjectInvitations.AsNoTracking()
@@ -58,13 +59,11 @@ public sealed partial class ProjectService(KodosiDbContext db, ConnectionDirecto
                                  join u in db.Users on i.InviterUserId equals u.Id
                                  where i.UserId == userId
                                  orderby i.CreatedAt descending
-                                 select new { i.Id, i.ProjectId, projectName = project.Name, inviterUserId = i.InviterUserId, inviterName = u.DisplayName, i.CreatedAt }).Take(Limits.MaxPendingProjectInvitations + 1).ToListAsync(ct);
+                                 select new { i.Id, i.ProjectId, projectName = project.Name, inviterUserId = i.InviterUserId, inviterName = u.DisplayName, i.CreatedAt }).ToListAsync(ct);
         return new
         {
-            projects = listed.Take(Limits.MaxVisibleProjects).ToArray(),
-            invitations = invitations.Take(Limits.MaxPendingProjectInvitations).ToArray(),
-            projectsTruncated = listed.Count > Limits.MaxVisibleProjects,
-            invitationsTruncated = invitations.Count > Limits.MaxPendingProjectInvitations,
+            projects = listed.Select(x => new { x.Id, x.Name, x.OwnerUserId, x.MarkedUnread, members = members[x.Id] }),
+            invitations,
             dosi = hidden.SingleOrDefault(x => x.Dosi)?.Id,
             notes = hidden.SingleOrDefault(x => x.Notes)?.Id,
             speech = hidden.SingleOrDefault(x => x.Speech)?.Id
@@ -73,19 +72,29 @@ public sealed partial class ProjectService(KodosiDbContext db, ConnectionDirecto
 
     public async Task<object> OpenAsync(Guid id, Guid userId, CancellationToken ct)
     {
-        var project = await RequireMemberAsync(id, userId, ct);
-        var people = ProjectMembership.PeopleOf(db, id);
-        var members = await db.Users.AsNoTracking().Where(u => people.Contains(u.Id))
-            .OrderBy(u => u.Handle).Select(u => new { userId = u.Id, u.Handle, u.DisplayName, isOwner = u.Id == project.OwnerUserId }).ToListAsync(ct);
-        return new { project = new { project.Id, project.Name, project.OwnerUserId }, members, friendOnly = await FriendOnlyAsync(id, userId, ct) };
+        await RequireMemberAsync(id, userId, ct);
+        return new { members = (await MembersAsync([id], userId, ct))[id] };
     }
 
-    private async Task<object> FriendOnlyAsync(Guid id, Guid userId, CancellationToken ct)
+    /// <summary>The people of these projects, each with the sessions that this person does not get because they are no friends.</summary>
+    private async Task<ILookup<Guid, object>> MembersAsync(List<Guid> projects, Guid userId, CancellationToken ct)
     {
         var friends = FriendService.FriendsOf(db, userId);
-        return await SessionsOf(id)
-            .Where(x => x.CloseSignature == null && x.OwnerUserId != userId && !friends.Contains(x.OwnerUserId))
-            .GroupBy(x => x.OwnerUserId).Select(group => new { userId = group.Key, terminals = group.Count() }).ToListAsync(ct);
+        var friendOnly = await db.Sessions
+            .Where(x => x.ProjectId != null && projects.Contains(x.ProjectId.Value) && !x.Ended
+                && x.CloseSignature == null && x.OwnerUserId != userId && !friends.Contains(x.OwnerUserId))
+            .GroupBy(x => new { ProjectId = x.ProjectId!.Value, x.OwnerUserId }).Select(group => new { group.Key, Count = group.Count() })
+            .ToDictionaryAsync(x => (x.Key.ProjectId, x.Key.OwnerUserId), x => x.Count, ct);
+        var people = ProjectMembership.People(db).Where(x => projects.Contains(x.ProjectId)).Select(x => new { x.ProjectId, x.UserId }).Distinct();
+        var members = await (from person in people
+                             join user in db.Users on person.UserId equals user.Id
+                             join project in db.Projects on person.ProjectId equals project.Id
+                             orderby user.Handle
+                             select new { person.ProjectId, userId = user.Id, user.Handle, user.DisplayName, isOwner = user.Id == project.OwnerUserId }).ToListAsync(ct);
+        return members.ToLookup(x => x.ProjectId, object (x) => new
+        {
+            x.userId, x.Handle, x.DisplayName, x.isOwner, friendOnlyTerminals = friendOnly.GetValueOrDefault((x.ProjectId, x.userId))
+        });
     }
 
     internal async Task NotifyFriendOnlyAsync(Guid? id, IEnumerable<Guid> people, CancellationToken ct)

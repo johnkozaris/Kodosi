@@ -3,7 +3,6 @@
 use std::collections::BTreeSet;
 
 use reqwest::Method;
-use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -15,25 +14,8 @@ use crate::{
         backend_client::{BackendClient, Marked, named, unsupported},
         http::Credentials,
     },
-    protocol::{ProjectEntry, ProjectMemberEntry, Reply},
+    protocol::ProjectEntry,
 };
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Detail {
-    project: ProjectEntry,
-    members: Vec<ProjectMemberEntry>,
-    #[serde(default)]
-    friend_only: Vec<FriendOnly>,
-}
-
-/// The sessions that a member shares with this person only as a friend.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct FriendOnly {
-    user_id: String,
-    terminals: u32,
-}
 
 impl Catalog {
     pub(in super::super) fn event(self) -> NetworkEvent {
@@ -49,22 +31,16 @@ impl Catalog {
                 owner_user_id: project.owner_user_id,
                 unread: false,
                 new_messages: 0,
+                members: project.members,
             }
         });
         NetworkEvent::Projects {
             list: EventBody::ProjectsSnapshot {
                 projects: projects.collect(),
                 invitations: self.invitations,
-                projects_truncated: self.projects_truncated,
-                invitations_truncated: self.invitations_truncated,
             },
             marked,
         }
-    }
-
-    /// Whether the list names all projects.
-    pub(in super::super) const fn is_whole(&self) -> bool {
-        !self.projects_truncated
     }
 
     pub(in super::super) fn ids(&self) -> BTreeSet<Uuid> {
@@ -81,22 +57,6 @@ impl BackendClient {
         let mut catalog: Catalog = credentials.device().get("api/projects").await?;
         self.learn_hidden(&credentials, &mut catalog).await;
         Ok(catalog)
-    }
-
-    /// What the settings of a project show.
-    pub(in super::super) async fn open_project(&self, project: Uuid) -> Result<Reply> {
-        let path = format!("api/projects/{project}");
-        let detail: Detail = self.credentials()?.device().get(&path).await?;
-        let mut members = detail.members;
-        for alone in detail.friend_only {
-            for member in &mut members {
-                if member.user_id == alone.user_id {
-                    member.friend_only_terminals = alone.terminals;
-                }
-            }
-        }
-        let project = detail.project;
-        Ok(Reply::Project { project, members })
     }
 
     pub(in super::super) async fn change_project(&self, command: &Command) -> Result<()> {

@@ -101,10 +101,10 @@ internal object ChatMentionMatch {
             val caret = selection.end
             val typed = query(asCharSequence(), caret) ?: return@edit
             val start = caret - typed.length - 1
-            val space = peer != null && (caret == length || !asCharSequence()[caret].isWhitespace())
-            val insertion = peer?.let { "@${it.name}" + if (space) " " else "" }.orEmpty()
+            val next = asCharSequence().getOrNull(caret)
+            val insertion = peer?.let { "@${it.name}" + if (next == null || next.inWord) " " else "" }.orEmpty()
             replace(start, caret, insertion)
-            selection = TextRange(start + insertion.length + if (peer != null && !space) 1 else 0)
+            selection = TextRange(start + insertion.length + if (peer != null && next?.isWhitespace() == true) 1 else 0)
         }
     }
 

@@ -125,15 +125,6 @@ fun ProjectsScreen(model: AppModel, back: (() -> Unit)?, open: (String) -> Unit)
                     markUnread = { model.projects.markUnread(project.id, it) }
                 ) { open(project.id) }
             }
-            if (state.truncated) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Text(
-                        stringResource(R.string.projects_truncated),
-                        color = KodosiTheme.colors.inkMuted,
-                        modifier = Modifier.padding(16.dp)
-                    )
-                }
-            }
         }
     }
     if (creating) NewProjectDialog(model, { creating = false }, open)

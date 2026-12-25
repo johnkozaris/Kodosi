@@ -83,23 +83,24 @@ void ProjectsModel::applyCatalog(const QJsonObject& event)
 {
     m_projects = event["projects"_L1].toArray().toVariantList();
     m_invitations = event["invitations"_L1].toArray().toVariantList();
-    const bool truncated = event["projectsTruncated"_L1].toBool();
-    m_catalogTruncated = truncated || event["invitationsTruncated"_L1].toBool();
     m_listed = true;
     QSet<QString> present;
     for (const auto& project : std::as_const(m_projects)) {
         present.insert(idOf(project));
         m_memberships.tryEmplace(idOf(project));
     }
-    if (!truncated) {
-        for (const auto& id : m_memberships.keys()) {
-            if (!present.contains(id))
-                retire(id);
-        }
+    for (const auto& id : m_memberships.keys()) {
+        if (!present.contains(id))
+            retire(id);
     }
     emit catalogChanged();
-    if (!m_selectedId.isEmpty())
-        open(truncated || present.contains(m_selectedId) ? m_selectedId : QString {});
+    if (m_selectedId.isEmpty())
+        return;
+    const auto selected = std::ranges::find(m_projects, m_selectedId, idOf);
+    if (selected == m_projects.end())
+        return open({});
+    m_selected = selected->toMap();
+    emit selectionChanged();
 }
 
 void ProjectsModel::applyNews(const QJsonArray& news)
@@ -123,7 +124,6 @@ void ProjectsModel::applyNews(const QJsonArray& news)
 void ProjectsModel::clearSelection()
 {
     m_selected.clear();
-    m_members.clear();
     m_issuesByRepository.clear();
     emit issuesChanged();
     m_commands.forget(this, "repositories.list"_L1);
@@ -157,8 +157,8 @@ void ProjectsModel::open(const QString& id)
         emit contentChanged();
     emit selectionChanged();
     followReading();
-    m_commands.forget(this, [&id](const QString& type, const QJsonObject& fields) {
-        return type == "project.open"_L1 || (kindOf(fields) == "issues"_L1 && fields["projectId"_L1] != id);
+    m_commands.forget(this, [&id](const QString&, const QJsonObject& fields) {
+        return kindOf(fields) == "issues"_L1 && fields["projectId"_L1] != id;
     });
     emit busyChanged();
     if (id.isEmpty()) {
@@ -167,19 +167,8 @@ void ProjectsModel::open(const QString& id)
         return;
     }
     message()->open({ { u"in"_s, u"project"_s }, { u"projectId"_s, id } });
-    ask("project.open"_L1, { { u"projectId"_s, id } }, [this, id](const CommandSink::Answer& answer) {
-        if (answer) {
-            // A project opened directly can be outside the visible portion of a truncated list.
-            m_memberships.tryEmplace(id);
-            m_selected = answer->value("project"_L1).toObject().toVariantMap();
-            m_members = answer->value("members"_L1).toArray().toVariantList();
-            emit selectionChanged();
-            act({ { u"type"_s, u"read"_s } });
-        } else if (!answer.error().renewed()) {
-            m_commands.report(answer.error());
-            open({});
-        }
-    });
+    if (changed)
+        act({ { u"type"_s, u"read"_s } });
 }
 
 void ProjectsModel::refreshSessions()
@@ -314,7 +303,6 @@ void ProjectsModel::reset()
 {
     m_projects.clear();
     m_invitations.clear();
-    m_catalogTruncated = false;
     m_listed = false;
     m_selectedId.clear();
     m_sessionIds.clear();

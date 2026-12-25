@@ -274,9 +274,6 @@ impl BackendClient {
             | Command::AttachSession { .. } => self.change_session(command).await?,
 
             Command::ListProjects { .. } => self.project_list().await?.event().into(),
-            Command::OpenProject { project_id, .. } => {
-                Done::with(self.open_project(named(project_id)?).await?)
-            }
             Command::ActInProject {
                 request_id,
                 project_id,

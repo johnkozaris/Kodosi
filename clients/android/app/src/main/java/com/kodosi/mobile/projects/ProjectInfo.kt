@@ -33,7 +33,6 @@ fun ProjectInfo(model: AppModel, projectId: String, left: () -> Unit) {
     val state by model.projects.state.collectAsStateWithLifecycle()
     val account by model.account.state.collectAsStateWithLifecycle()
     val people by model.people.state.collectAsStateWithLifecycle()
-    val detail = state.details[projectId]
     val project = model.projects.project(projectId)
     val owner = project != null && project.ownerUserId == account.userId
     var renaming by remember { mutableStateOf(false) }
@@ -44,7 +43,7 @@ fun ProjectInfo(model: AppModel, projectId: String, left: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         if (owner) item { KodosiTextButton(stringResource(R.string.rename)) { renaming = true } }
         item { SectionTitle(stringResource(R.string.members)) }
-        items(detail?.members.orEmpty(), key = { it.userId }) { member ->
+        items(project?.members.orEmpty(), key = { it.userId }) { member ->
             ListLine(
                 member.name,
                 subtitle = if (member.isOwner) stringResource(R.string.owner) else "@${member.handle}",
@@ -64,7 +63,7 @@ fun ProjectInfo(model: AppModel, projectId: String, left: () -> Unit) {
             }
         }
         val invitable = if (owner) {
-            people.friends.filter { friend -> detail?.members?.none { it.userId == friend.userId } == true }
+            people.friends.filter { friend -> project.members.none { it.userId == friend.userId } }
         } else {
             emptyList()
         }

@@ -143,6 +143,8 @@ public struct ProjectEntry: Decodable, Equatable, Identifiable, Sendable {
     public internal(set) var unread: Bool
     /// How many messages of others the person did not see.
     public internal(set) var newMessages: Int
+    /// Everybody in it, by their user names.
+    public let members: [ProjectMemberEntry]
 }
 
 struct ProjectNews: Decodable {
@@ -156,6 +158,7 @@ public struct ProjectMemberEntry: Person, Decodable, Equatable, Sendable {
     public let handle: String
     public let displayName: String
     public let isOwner: Bool
+    /// How many of their sessions in the project this person does not get, because the two are no friends.
     public let friendOnlyTerminals: Int
 
     public func listedName(you userId: String?) -> String {
@@ -168,14 +171,4 @@ public struct ProjectInvitationEntry: Decodable, Equatable, Identifiable, Sendab
     public let projectId: String
     public let projectName: String
     public let inviterName: String
-}
-
-public struct ProjectDetail: Decodable, Equatable {
-    public let project: ProjectEntry
-    public let members: [ProjectMemberEntry]
-
-    public init(project: ProjectEntry, members: [ProjectMemberEntry]) {
-        self.project = project
-        self.members = members
-    }
 }

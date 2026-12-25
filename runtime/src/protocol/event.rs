@@ -126,10 +126,6 @@ pub enum EventBody {
     ProjectsSnapshot {
         projects: Vec<ProjectEntry>,
         invitations: Vec<ProjectInvitationEntry>,
-        #[serde(default)]
-        projects_truncated: bool,
-        #[serde(default)]
-        invitations_truncated: bool,
     },
     /// The projects in the list with more or less that is new.
     #[serde(rename = "projects.news")]

@@ -24,11 +24,10 @@ class ProjectsModel final : public QObject {
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged FINAL)
     Q_PROPERTY(QVariantList projects READ projects NOTIFY catalogChanged FINAL)
     Q_PROPERTY(QVariantList invitations MEMBER m_invitations NOTIFY catalogChanged FINAL)
-    Q_PROPERTY(bool catalogTruncated MEMBER m_catalogTruncated NOTIFY catalogChanged FINAL)
     Q_PROPERTY(QStringList unreadProjects READ unreadProjects NOTIFY catalogChanged FINAL)
     Q_PROPERTY(QString selectedProjectId READ selectedProjectId NOTIFY selectionChanged FINAL)
     Q_PROPERTY(QVariantMap selectedProject MEMBER m_selected NOTIFY selectionChanged FINAL)
-    Q_PROPERTY(QVariantList members MEMBER m_members NOTIFY selectionChanged FINAL)
+    Q_PROPERTY(QVariantList members READ members NOTIFY selectionChanged FINAL)
     Q_PROPERTY(QStringList sessionIds MEMBER m_sessionIds NOTIFY selectionChanged FINAL)
     Q_PROPERTY(QVariantMap content READ content NOTIFY contentChanged FINAL)
     Q_PROPERTY(QVariantList messages READ messages NOTIFY messagesChanged FINAL)
@@ -50,6 +49,7 @@ public:
     /// The project whose conversation shows down to its end.
     [[nodiscard]] QString readingId() const { return m_reading; }
     [[nodiscard]] QStringList sessionIds() const { return m_sessionIds; }
+    [[nodiscard]] QVariantList members() const { return m_selected.value(QStringLiteral("members")).toList(); }
     [[nodiscard]] QVariantMap content() const { return m_memberships.value(m_selectedId).content; }
     [[nodiscard]] QVariantList messages() const { return m_messages; }
     [[nodiscard]] UnsentWords* message() const { return m_unsent.value(m_selectedId); }
@@ -109,11 +109,9 @@ private:
     AccountModel& m_account;
     QVariantList m_projects;
     QVariantList m_invitations;
-    bool m_catalogTruncated = false;
     bool m_listed = false;
     QString m_selectedId;
     QVariantMap m_selected;
-    QVariantList m_members;
     QStringList m_sessionIds;
     QVariantList m_messages;
     QVariantMap m_issuesByRepository;

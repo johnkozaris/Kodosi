@@ -57,7 +57,7 @@ private func sessionEntry(
         "attention": false, "needsYou": false, "hidden": false, "connectionState": "connected", "sharedWith": [], "shownFace": "terminal", "hostName": host, "hostDeviceId": "device-\(host)",
         "ownerUserId": owner ? "user-1" : "user-2", "ownerName": owner ? "Me" : "Maria",
         // What the engine says of a running session that this phone reaches.
-        "isConnected": true, "canOpen": true, "canControl": true, "canClose": true, "canLeave": false, "canAsk": true, "offersContinue": false,
+        "isConnected": true, "canOpen": true, "canControl": true, "canClose": true, "canLeave": false, "canAsk": true, "canMention": true, "offersContinue": false,
         "canSwitchFace": false, "showsChat": false, "showsChatProgress": false, "waitsForConnection": false,
         "hostOffline": false, "unreachable": false, "isTroubled": false, "hasPrivateDesktop": true,
         "hostLabel": host, "statusLabel": "Running",

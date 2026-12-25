@@ -185,7 +185,6 @@
       "project.invite": {"projectId":"string","requestId":"string","userId":"string"},
       "project.leave": {"projectId":"string","requestId":"string"},
       "project.list": {"requestId":"string"},
-      "project.open": {"projectId":"string","requestId":"string"},
       "project.removeMember": {"projectId":"string","requestId":"string","userId":"string"},
       "project.rename": {"name":"string","projectId":"string","requestId":"string"},
       "project.show": {"projectId":"string","requestId":"string"},
@@ -412,7 +411,6 @@
           "power.signal": {"signal":"WakeSignal"},
           "power.tested": {"wake":"WakeDetails"},
           "project.act": {"issues?":"[Issue] | null","itemId?":"string | null"},
-          "project.open": {"members":"[ProjectMemberEntry]","project":"ProjectEntry"},
           "provider.discoverConversations": {"result":"ConversationListPage"},
           "provider.inspect": {"result":"ProviderInfo"},
           "provider.readConversation": {"result":"ConversationPage"},
@@ -455,12 +453,7 @@
       "project.show": {"projectId":"string"},
       "project.snapshot": {"content":"Snapshot"},
       "projects.news": {"news":"[ProjectNews]"},
-      "projects.snapshot": {
-        "invitations": "[ProjectInvitationEntry]",
-        "invitationsTruncated": "boolean",
-        "projects": "[ProjectEntry]",
-        "projectsTruncated": "boolean"
-      },
+      "projects.snapshot": {"invitations":"[ProjectInvitationEntry]","projects":"[ProjectEntry]"},
       "session.file": {
         "message?": "string | null",
         "name": "string",
@@ -1250,7 +1243,14 @@
       "state": "ProgramState",
       "title?": "string | null"
     },
-    "ProjectEntry": {"id":"string","name":"string","newMessages":"u32","ownerUserId":"string","unread":"boolean"},
+    "ProjectEntry": {
+      "id": "string",
+      "members": "[ProjectMemberEntry]",
+      "name": "string",
+      "newMessages": "u32",
+      "ownerUserId": "string",
+      "unread": "boolean"
+    },
     "ProjectInvitationEntry": {
       "createdAt": "string",
       "id": "string",
@@ -1317,6 +1317,7 @@
       "canClose": "boolean",
       "canControl": "boolean",
       "canLeave": "boolean",
+      "canMention": "boolean",
       "canOpen": "boolean",
       "canSwitchFace": "boolean",
       "canvas?": "Canvas | null",
@@ -1401,6 +1402,7 @@
       "canClose": "boolean",
       "canControl": "boolean",
       "canLeave": "boolean",
+      "canMention": "boolean",
       "canOpen": "boolean",
       "canSwitchFace": "boolean",
       "condition?": "SessionCondition | null",

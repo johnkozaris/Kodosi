@@ -116,7 +116,7 @@ ColumnLayout {
         sourceComponent: Question {
             destructive: true
             title: qsTr("Delete your Kodosi account?")
-            message: [qsTr("Kodosi deletes your devices, friends and sharing. What you wrote in other projects stays there.")]
+            message: [qsTr("Kodosi deletes your devices, friends and sharing. What you wrote in other people's projects stays there, with your name.")]
                 .concat(root.ownedProjects.length > 0
                     ? [qsTr("These projects close for everyone in them: %1.").arg(root.ownedProjects.join(", "))]
                     : [])

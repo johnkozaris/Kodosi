@@ -141,7 +141,6 @@
     <string name="project_unavailable">Ce projet n\'est plus disponible.</string>
     <string name="projects_empty_title">Vos projets</string>
     <string name="projects_empty_message">Un chat, des tâches et des sessions, ensemble.</string>
-    <string name="projects_truncated">Certains projets ne sont pas affichés.</string>
     <string name="invitations">Invitations</string>
     <string name="accept">Accepter</string>
     <string name="decline">Refuser</string>
@@ -304,7 +303,7 @@
     <string name="support">Assistance</string>
     <string name="delete_account">Supprimer mon compte…</string>
     <string name="delete_account_title">Supprimer votre compte Kodosi ?</string>
-    <string name="delete_account_message">Kodosi supprime vos appareils, vos amis et vos partages. Ce que vous avez écrit dans d\'autres projets y reste.</string>
+    <string name="delete_account_message">Kodosi supprime vos appareils, vos amis et vos partages. Ce que vous avez écrit dans les projets des autres y reste, avec votre nom.</string>
     <string name="delete_account_projects">Ces projets se ferment pour tous leurs membres : %1$s.</string>
     <string name="delete_account_notes">Vos notes restent sur cet appareil.</string>
     <string name="delete_account_sessions">Les sessions de vos ordinateurs continuent de fonctionner. Cette action est irréversible.</string>

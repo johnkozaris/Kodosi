@@ -65,13 +65,8 @@ impl Runtime {
     }
 
     fn hear_projects(&mut self, mut list: EventBody, marked: BTreeSet<String>) {
-        if let EventBody::ProjectsSnapshot {
-            projects,
-            projects_truncated,
-            ..
-        } = &mut list
-        {
-            self.take_project_marks(projects, *projects_truncated, marked);
+        if let EventBody::ProjectsSnapshot { projects, .. } = &mut list {
+            self.take_project_marks(projects, marked);
             for project in projects {
                 self.projects.note(project);
             }

@@ -91,8 +91,8 @@
         <translation>删除账号</translation>
     </message>
     <message>
-        <source>Kodosi deletes your devices, friends and sharing. What you wrote in other projects stays there.</source>
-        <translation>Kodosi 会删除你的设备和好友，并停止所有共享。你在其他项目中写的内容会保留。</translation>
+        <source>Kodosi deletes your devices, friends and sharing. What you wrote in other people&apos;s projects stays there, with your name.</source>
+        <translation>Kodosi 会删除你的设备和好友，并停止所有共享。你在他人项目中写的内容会保留，并显示你的名字。</translation>
     </message>
     <message>
         <source>These projects close for everyone in them: %1.</source>

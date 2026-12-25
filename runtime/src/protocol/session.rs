@@ -113,6 +113,8 @@ pub struct SessionShown {
     pub can_leave: bool,
     /// Its agent, or Dosi, takes a question about what is on the canvas.
     pub can_ask: bool,
+    /// A person can name it to Dosi: its agent works there, and Dosi reaches it.
+    pub can_mention: bool,
     /// Its agent stopped and can go on.
     pub offers_continue: bool,
     /// There is a chat and a terminal to switch between.

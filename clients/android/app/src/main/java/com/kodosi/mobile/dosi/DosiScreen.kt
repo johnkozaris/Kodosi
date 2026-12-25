@@ -421,7 +421,5 @@ private fun DosiMentions(model: AppModel, draft: TextFieldState) {
     }
 }
 
-internal fun RuntimeSession.dosiMention(): ChatPeer? {
-    if (hidden || dosi || stopped || status != RuntimeSession.Status.RUNNING || !canOpen || !agent.isAgent) return null
-    return ChatPeer(id, name, program.orEmpty(), hostName.orEmpty())
-}
+internal fun RuntimeSession.dosiMention(): ChatPeer? =
+    if (canMention) ChatPeer(id, name, program.orEmpty(), hostName.orEmpty()) else null

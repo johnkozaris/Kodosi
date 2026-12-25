@@ -59,11 +59,8 @@ struct ProjectScreen: View {
         if leaving {
             return .leaving
         }
-        if projects.departed.contains(projectId) {
-            return .departed
-        }
         if projects.project(projectId) == nil {
-            return projects.detailFailures[projectId].map(ContentKind.failed) ?? .loading
+            return projects.listed ? .departed : .loading
         }
         let drawsSnapshot = wide || screen.section != .sessions
         let state = projects.view(projectId)
@@ -88,7 +85,7 @@ struct ProjectScreen: View {
                 }
                 .transition(.opacity)
             case let .failed(failure):
-                ProjectRecovery(message: failure) { Task { await projects.open(projectId) } }
+                ProjectRecovery(message: failure) { Task { await projects.read(projectId) } }
                     .transition(.opacity)
             case .loading:
                 ProjectSkeleton()
@@ -151,7 +148,7 @@ struct ProjectScreen: View {
             screen.shownSection = section
         }
         let invite = ProjectWelcome.Step(
-            title: "Invite people", symbol: .personAdd, tint: TileTint.blue, done: (projects.details[projectId]?.members.count ?? 0) > 1,
+            title: "Invite people", symbol: .personAdd, tint: TileTint.blue, done: projects.members(of: projectId).count > 1,
         ) { screen.showsInfo = true }
         return (projects.isOwner(of: projectId) ? [invite] : []) + [
             .init(title: "Add a session", symbol: .terminal, tint: TileTint.graphite,
@@ -216,7 +213,7 @@ struct ProjectScreen: View {
     }
 
     private var members: [AvatarStack.Person] {
-        (projects.details[projectId]?.members ?? []).map { member in
+        projects.members(of: projectId).map { member in
             AvatarStack.Person(id: member.userId, name: member.personName, isSelf: member.userId == projects.userId)
         }
     }
@@ -244,7 +241,6 @@ private struct ProjectHeader: View {
     let project: ProjectEntry
 
     var body: some View {
-        let people = model.projects.details[project.id]?.members.count
         let sessions = model.sessions.ofProject[project.id]?.count ?? 0
         HStack(spacing: 9) {
             ProjectSigil(key: project.id, size: 28)
@@ -253,7 +249,7 @@ private struct ProjectHeader: View {
                     .appTextStyle(.headline)
                     .foregroundStyle(theme.colors.ink)
                     .lineLimit(1)
-                ProjectFacts(people: people, sessions: sessions)
+                ProjectFacts(people: project.members.count, sessions: sessions)
             }
         }
         .accessibilityElement(children: .combine)

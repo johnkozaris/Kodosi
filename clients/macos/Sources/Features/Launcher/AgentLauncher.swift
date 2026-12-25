@@ -86,7 +86,7 @@ struct AgentLauncher: View {
     }
 
     private var sharedMembers: [ProjectMemberEntry] {
-        guard let project = new.project, let members = deps.projects.details[project]?.members else { return [] }
+        guard let project = new.project, let members = deps.projects.project(project)?.members else { return [] }
         let eligible = deps.people.eligibleFriendIds
         return members.filter { eligible.contains($0.userId) }
     }
@@ -124,11 +124,6 @@ struct AgentLauncher: View {
         .onDisappear {
             new.leave()
             pickingFolder?.cancel()
-        }
-        .task(id: new.project) {
-            if let project = new.project, deps.projects.details[project] == nil {
-                try? await deps.projects.loadDetail(project)
-            }
         }
         .task(id: subject) {
             if available { await launcher.look(models: choice.agent, plan: choice.agent) }
@@ -464,8 +459,6 @@ struct AgentLauncher: View {
         guard menu != kind else { return closeMenu() }
         if kind == .account {
             launcher.lookAgain()
-        } else if kind == .project {
-            Task { await deps.projects.prefetchDetails() }
         }
         withAnimation(theme.motion.snappy) { menu = kind }
     }

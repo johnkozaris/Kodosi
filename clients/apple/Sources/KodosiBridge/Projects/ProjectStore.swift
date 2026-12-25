@@ -7,20 +7,14 @@ public final class ProjectStore {
     private struct Listed: Decodable {
         let projects: [ProjectEntry]
         let invitations: [ProjectInvitationEntry]
-        let projectsTruncated: Bool
-        let invitationsTruncated: Bool
     }
 
     public private(set) var entries: [ProjectEntry] = []
     public private(set) var invitations: [ProjectInvitationEntry] = []
-    public private(set) var listTruncated = false
     public private(set) var listed = false
     public private(set) var userId: String?
     public private(set) var snapshots: [String: ProjectSnapshot] = [:]
-    public private(set) var details: [String: ProjectDetail] = [:]
-    public private(set) var detailFailures: [String: String] = [:]
     public private(set) var departed: Set<String> = []
-    public var visibleProjectId: String?
     /// The project whose conversation shows down to its end.
     public private(set) var reading: String?
 
@@ -30,7 +24,6 @@ public final class ProjectStore {
     @ObservationIgnored private var views: [String: ProjectViewState] = [:]
     /// Rejoining the same project starts a new membership. Earlier reads belong to the old one.
     private final class Membership {
-        var detailLoad: UUID?
         /// Waits for older messages. Those that were asked for in an earlier membership would leave a gap here.
         var readsEarlier = false
     }
@@ -45,13 +38,9 @@ public final class ProjectStore {
         self.userId = userId
         entries = []
         invitations = []
-        listTruncated = false
         listed = false
         snapshots = [:]
-        details = [:]
-        detailFailures = [:]
         departed = []
-        visibleProjectId = nil
         reading = nil
         views = [:]
         memberships = [:]
@@ -69,7 +58,7 @@ public final class ProjectStore {
     }
 
     public func project(_ projectId: String) -> ProjectEntry? {
-        entries.first { $0.id == projectId } ?? details[projectId]?.project
+        entries.first { $0.id == projectId }
     }
 
     public func newMessages(in projectId: String) -> Int {
@@ -89,16 +78,20 @@ public final class ProjectStore {
         !message.deleted && message.authorId == userId
     }
 
+    public func members(of projectId: String) -> [ProjectMemberEntry] {
+        project(projectId)?.members ?? []
+    }
+
     public func member(_ userId: String, in projectId: String) -> ProjectMemberEntry? {
-        details[projectId]?.members.first { $0.userId == userId }
+        project(projectId)?.members.first { $0.userId == userId }
     }
 
     public func member(_ userId: String) -> ProjectMemberEntry? {
-        details.values.lazy.flatMap(\.members).first { $0.userId == userId }
+        entries.lazy.flatMap(\.members).first { $0.userId == userId }
     }
 
     public func friendOnly(in projectId: String) -> [ProjectMemberEntry] {
-        (details[projectId]?.members ?? []).filter { $0.friendOnlyTerminals > 0 }
+        members(of: projectId).filter { $0.friendOnlyTerminals > 0 }
     }
 
     public func otherAuthor(of message: ProjectMessage, in projectId: String) -> ProjectMemberEntry? {
@@ -106,7 +99,7 @@ public final class ProjectStore {
     }
 
     public func invitable(_ friends: [FriendEntry], to projectId: String) -> [FriendEntry] {
-        let members = Set((details[projectId]?.members ?? []).map(\.userId))
+        let members = Set(members(of: projectId).map(\.userId))
         return friends.filter { !members.contains($0.userId) }
     }
 
@@ -151,46 +144,6 @@ public final class ProjectStore {
         _ = try? await commands.request("project.list")
     }
 
-    public func open(_ projectId: String) async {
-        async let detail: Void = openDetail(projectId)
-        async let messages: Void = read(projectId)
-        _ = await (detail, messages)
-    }
-
-    public func loadDetail(_ projectId: String) async throws {
-        guard let member = membership(projectId) else { return }
-        let load = UUID()
-        member.detailLoad = load
-        detailFailures[projectId] = nil
-        defer {
-            if member.detailLoad == load { member.detailLoad = nil }
-        }
-        do {
-            let reply = try await commands.request("project.open", ["projectId": .string(projectId)])
-            guard memberships[projectId] === member, member.detailLoad == load else { return }
-            let opened = try reply.decoded(as: ProjectDetail.self)
-            let listed = entries.first { $0.id == projectId }
-            details[projectId] = ProjectDetail(project: listed ?? opened.project, members: opened.members)
-        } catch {
-            if memberships[projectId] === member, member.detailLoad == load, !(error is CancellationError) {
-                detailFailures[projectId] = error.localizedDescription
-            }
-            throw error
-        }
-    }
-
-    public func prefetchDetails() async {
-        for project in entries.prefix(24)
-            where details[project.id] == nil && detailFailures[project.id] == nil && memberships[project.id]?.detailLoad == nil
-        {
-            do {
-                try await loadDetail(project.id)
-            } catch {
-                return
-            }
-        }
-    }
-
     public func read(_ projectId: String, before: UInt64? = nil) async {
         guard let member = membership(projectId) else { return }
         let state = view(projectId)
@@ -230,29 +183,16 @@ public final class ProjectStore {
         return reply
     }
 
-    private func openDetail(_ projectId: String) async {
-        try? await loadDetail(projectId)
-    }
-
     private func receiveList(_ event: RuntimeEvent) throws {
         let list = try event.decoded(as: Listed.self)
         let present = Set(list.projects.map(\.id))
         entries = list.projects
         invitations = list.invitations
         listed = true
-        listTruncated = list.projectsTruncated || list.invitationsTruncated
         departed.subtract(present)
-        if !list.projectsTruncated {
-            forget(Set(memberships.keys).subtracting(present))
-        }
-        for project in list.projects {
-            if memberships[project.id] == nil { memberships[project.id] = Membership() }
-            if let detail = details[project.id], detail.project != project {
-                details[project.id] = ProjectDetail(project: project, members: detail.members)
-            }
-        }
-        if let visible = visibleProjectId, !departed.contains(visible), list.projectsTruncated || present.contains(visible) {
-            Task { try? await loadDetail(visible) }
+        forget(Set(memberships.keys).subtracting(present))
+        for id in present where memberships[id] == nil {
+            memberships[id] = Membership()
         }
     }
 
@@ -262,8 +202,6 @@ public final class ProjectStore {
         for project in projects {
             snapshots[project] = nil
             memberships[project] = nil
-            details[project] = nil
-            detailFailures[project] = nil
             if let state = views[project] {
                 state.loading = false
                 state.readFailure = nil

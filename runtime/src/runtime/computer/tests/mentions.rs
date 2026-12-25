@@ -184,9 +184,8 @@ async fn a_working_agent_gets_the_project_message_that_names_its_terminal_unless
         "@Build before leaving the project",
     )]));
     approve(&mut runtime).await;
-    runtime.take_project_marks(&[], true, BTreeSet::new());
     assert_eq!(runtime.here.mentions.waiting(id).len(), 1);
-    runtime.take_project_marks(&[], false, BTreeSet::new());
+    runtime.take_project_marks(&[], BTreeSet::new());
     assert!(!runtime.here.mentions.waits());
     runtime.note_mentions(&snapshot(vec![post(
         9,

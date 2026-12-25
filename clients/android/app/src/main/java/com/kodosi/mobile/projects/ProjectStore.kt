@@ -38,28 +38,20 @@ class ProjectStore(private val commands: CommandSink, private val scope: Corouti
         memberships.clear()
     }
 
-    fun project(id: String): Project? =
-        state.value.projects.firstOrNull { it.id == id } ?: state.value.details[id]?.project
+    fun project(id: String): Project? = state.value.projects.firstOrNull { it.id == id }
 
     fun receive(event: RuntimeEvent) {
         when (event.type) {
             "projects.snapshot" -> {
                 val projects = event.value<List<Project>>("projects")
                 val invitations = event.value<List<ProjectInvitation>>("invitations")
-                val truncated = event.bool("projectsTruncated") == true
-                val removed = !truncated && memberships.keys.retainAll(projects.map { it.id }.toSet())
+                val removed = memberships.keys.retainAll(projects.map { it.id }.toSet())
                 for (project in projects) {
                     if (project.id !in memberships) memberships[project.id] = Membership()
                 }
                 state.update {
                     val retained = if (removed) it.keepMemberships() else it
-                    retained.copy(
-                        projects = projects,
-                        invitations = invitations,
-                        listsRead = it.listsRead + 1,
-                        projectsTruncated = truncated,
-                        invitationsTruncated = event.bool("invitationsTruncated") == true
-                    )
+                    retained.copy(projects = projects, invitations = invitations, loaded = true)
                 }
             }
 
@@ -84,14 +76,10 @@ class ProjectStore(private val commands: CommandSink, private val scope: Corouti
         }
     }
 
-    private fun ProjectsState.keepMemberships() = copy(
-        snapshots = snapshots.filterKeys(memberships::containsKey),
-        details = details.filterKeys(memberships::containsKey)
-    )
+    private fun ProjectsState.keepMemberships() = copy(snapshots = snapshots.filterKeys(memberships::containsKey))
 
     private fun membership(id: String): Membership? {
-        val catalog = state.value
-        if (catalog.loaded && !catalog.projectsTruncated) return memberships[id]
+        if (state.value.loaded) return memberships[id]
         return memberships.getOrPut(id) { Membership() }
     }
 
@@ -109,14 +97,6 @@ class ProjectStore(private val commands: CommandSink, private val scope: Corouti
     }
 
     fun refresh() = commands.perform("project.list")
-
-    suspend fun open(id: String) {
-        val membership = membership(id) ?: return
-        val reply = commands.request("project.open", fields("projectId" to id))
-        if (memberships[id] !== membership) return
-        val detail = ProjectDetail(reply.value("project"), reply.value("members"))
-        state.update { it.copy(details = it.details + (id to detail)) }
-    }
 
     suspend fun read(id: String, before: Long? = null) {
         val membership = membership(id) ?: return
@@ -157,7 +137,7 @@ class ProjectStore(private val commands: CommandSink, private val scope: Corouti
         if (draft.pending != null || draft.words.text.isBlank()) return
         val text = draft.unsent.lend().trim()
         val request = UuidV7.generate()
-        val name = state.value.details[id]?.members?.firstOrNull { it.userId == author }?.name ?: author
+        val name = project(id)?.members?.firstOrNull { it.userId == author }?.name ?: author
         draft.begin(ProjectMessage(request, 0, author, name, text = text, createdAt = Instant.now().toString()))
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {

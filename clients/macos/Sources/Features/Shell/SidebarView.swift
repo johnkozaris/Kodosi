@@ -202,11 +202,6 @@ struct SidebarView: View {
                     SidebarProjectRow(project: project, selected: selection == .project(project.id), pill: pill)
                         .transition(AnyTransition.rise)
                 }
-                if deps.projects.listTruncated {
-                    Text("Some projects are not shown.").appTextStyle(.caption)
-                        .foregroundStyle(theme.colors.inkFaint).padding(.horizontal, 10).padding(.top, 2)
-                        .transition(AnyTransition.rise)
-                }
             }
         }
     }

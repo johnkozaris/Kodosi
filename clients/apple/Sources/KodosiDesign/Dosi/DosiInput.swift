@@ -31,7 +31,7 @@ public struct DosiInput: View {
 
     private var sessions: [ProjectMention] {
         place.sessions().compactMap { session in
-            guard !session.hidden, session.status == .running, session.agent.isAgent else { return nil }
+            guard session.canMention else { return nil }
             return ProjectMention(id: session.id, name: session.name, detail: session.hostLabel, kind: .terminal(session.agent))
         }
     }

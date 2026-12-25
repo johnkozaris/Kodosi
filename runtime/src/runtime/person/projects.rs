@@ -112,16 +112,14 @@ impl Runtime {
     pub(in crate::runtime) fn take_project_marks(
         &mut self,
         projects: &[ProjectEntry],
-        truncated: bool,
-        mut marked: BTreeSet<String>,
+        marked: BTreeSet<String>,
     ) {
-        let present = projects.iter().map(|project| project.id.clone()).collect();
-        if truncated {
-            self.projects.marks.keep_unlisted(&present, &mut marked);
-        } else {
-            self.projects.news.retain(|id, _| present.contains(id));
-            self.here.projects_listed(&present);
-        }
+        let present = projects
+            .iter()
+            .map(|project| project.id.clone())
+            .collect::<BTreeSet<_>>();
+        self.projects.news.retain(|id, _| present.contains(id));
+        self.here.projects_listed(&present);
         let looked = self.looked_projects();
         self.projects.marks.listed(marked, &looked);
     }

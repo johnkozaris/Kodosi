@@ -91,8 +91,8 @@
         <translation>계정 삭제</translation>
     </message>
     <message>
-        <source>Kodosi deletes your devices, friends and sharing. What you wrote in other projects stays there.</source>
-        <translation>Kodosi가 내 기기, 친구, 공유를 삭제해요. 다른 프로젝트에 쓴 글은 그대로 남아요.</translation>
+        <source>Kodosi deletes your devices, friends and sharing. What you wrote in other people&apos;s projects stays there, with your name.</source>
+        <translation>Kodosi가 내 기기, 친구, 공유를 삭제해요. 다른 사람의 프로젝트에 쓴 글은 내 이름과 함께 남아요.</translation>
     </message>
     <message>
         <source>These projects close for everyone in them: %1.</source>

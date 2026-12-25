@@ -141,7 +141,6 @@
     <string name="project_unavailable">이 프로젝트는 더 이상 사용할 수 없습니다.</string>
     <string name="projects_empty_title">내 프로젝트</string>
     <string name="projects_empty_message">채팅, 작업, 세션을 한곳에서.</string>
-    <string name="projects_truncated">일부 프로젝트는 표시되지 않아요.</string>
     <string name="invitations">초대</string>
     <string name="accept">수락</string>
     <string name="decline">거절</string>
@@ -304,7 +303,7 @@
     <string name="support">지원</string>
     <string name="delete_account">내 계정 삭제…</string>
     <string name="delete_account_title">Kodosi 계정을 삭제할까요?</string>
-    <string name="delete_account_message">Kodosi가 내 기기, 친구, 공유를 삭제해요. 다른 프로젝트에 쓴 글은 그대로 남아요.</string>
+    <string name="delete_account_message">Kodosi가 내 기기, 친구, 공유를 삭제해요. 다른 사람의 프로젝트에 쓴 글은 내 이름과 함께 남아요.</string>
     <string name="delete_account_projects">다음 프로젝트는 모든 참여자에게 닫혀요: %1$s.</string>
     <string name="delete_account_notes">노트는 이 기기에 남아요.</string>
     <string name="delete_account_sessions">컴퓨터의 세션은 계속 실행돼요. 되돌릴 수 없어요.</string>

@@ -18,7 +18,7 @@ import org.junit.Test
 
 class ProjectStoreTest {
     @Test
-    fun aPartialListKeepsTheChatButLeavingRetiresOldReadsEvenAfterRejoining() = runTest {
+    fun leavingRetiresOldReadsEvenAfterRejoining() = runTest {
         val sent = SentCommands()
         val projects = ProjectStore(sent.sink, backgroundScope)
         val team = """{"id":"team","name":"Team","ownerUserId":"owner"}"""
@@ -27,22 +27,16 @@ class ProjectStoreTest {
         projects.receive(joined)
         projects.receive(event("project.snapshot", history))
         projects.draft("team").words.setTextAndPlaceCursorAtEnd("Keep me")
-        launch { projects.open("team") }
         launch { projects.read("team", 9) }
         testScheduler.runCurrent()
 
-        val empty = """"projects":[],"invitations":[]"""
-        projects.receive(event("projects.snapshot", """$empty,"projectsTruncated":true"""))
-        assertTrue("team" in projects.state.value.snapshots)
-        projects.receive(event("projects.snapshot", """$empty,"invitationsTruncated":true"""))
+        projects.receive(event("projects.snapshot", """"projects":[],"invitations":[]"""))
         projects.receive(event("project.snapshot", history))
         projects.receive(joined)
-        projects.receive(sent.reply("project.open", """"project":$team,"members":[]"""))
         projects.receive(event("project.earlier", history))
         sent.reply("project.act", "")
         testScheduler.runCurrent()
         assertNull(projects.state.value.snapshots["team"])
-        assertNull(projects.state.value.details["team"])
         assertEquals("Keep me", projects.draft("team").words.text.toString())
     }
 

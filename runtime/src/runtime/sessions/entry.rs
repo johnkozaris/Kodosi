@@ -152,6 +152,7 @@ pub(in crate::runtime) fn shown(entry: &SessionEntry, online: bool) -> SessionSh
         } else {
             can_control && has_agent
         },
+        can_mention: has_agent && running && !blocked && !entry.hidden && !entry.stopped,
         offers_continue: entry.stopped && can_control && !entry.working,
         can_switch_face: entry.face.is_some() || chat,
         shows_chat: connected && chat,
