@@ -35,11 +35,7 @@ struct BrowserSuggestions: View {
                     }
                 }
                 .buttonStyle(.plain)
-                .onHover { inside in
-                    if inside {
-                        choice = index
-                    }
-                }
+                .onPointing { choice = index }
                 .accessibilityAddTraits(index == choice ? .isSelected : [])
                 .accessibilityIdentifier("canvas.browser.suggestion.\(index)")
             }
