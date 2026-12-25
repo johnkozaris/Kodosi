@@ -9,7 +9,7 @@ use super::{
 use crate::chat::{
     facts::ChatNow,
     host::{
-        MOST_OUTPUT, MOST_STEPS, MOST_TARGET,
+        MOST_CALLS, MOST_OUTPUT, MOST_TARGET,
         agent::{list, mcp_text, text, words},
         cut::{ends_of, start_of},
         pictures,
@@ -140,7 +140,7 @@ impl Copilot {
         let Some(picture) = pictures::of(event).filter(|picture| !picture.name.is_empty()) else {
             return;
         };
-        for slot in list(event, "slots").take(MOST_STEPS) {
+        for slot in list(event, "slots") {
             let call = text(slot, "call");
             if let Some(item) = self.picture_rows.get(call).or_else(|| self.items.get(call))
                 && let Some(index) = slot["index"].as_u64().and_then(|n| usize::try_from(n).ok())
@@ -166,9 +166,6 @@ impl Copilot {
             if state == ToolState::Done {
                 Self::finish_search(chat, &mut self.now, item, state);
             }
-            return;
-        }
-        if turn.searches.len() >= MOST_STEPS {
             return;
         }
         let tool = ChatTool::new("web_search", ToolKind::Web, state);
@@ -230,7 +227,7 @@ impl Copilot {
             return;
         }
         if kind == "tool.execution_start"
-            && self.helpers.values().map(|h| h.calls.len()).sum::<usize>() >= MOST_STEPS
+            && self.helpers.values().map(|h| h.calls.len()).sum::<usize>() >= MOST_CALLS
         {
             return;
         }

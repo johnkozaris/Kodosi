@@ -6,7 +6,7 @@ use super::{Claude, NO_CONTENT, Writing};
 use crate::chat::{
     facts::ChatNow,
     host::{
-        MOST_DIALOGUE, MOST_OUTPUT,
+        MOST_OUTPUT,
         agent::{Agent, answer, list, number, reasoning, said_in, sources, text},
         cut::start_of,
         state::Chat,
@@ -89,9 +89,6 @@ impl Claude {
                         answer(more, true)
                     },
                 );
-                if self.writing.len() >= MOST_DIALOGUE {
-                    self.writing.pop_front();
-                }
                 self.writing.push_back(Writing {
                     block,
                     item,
