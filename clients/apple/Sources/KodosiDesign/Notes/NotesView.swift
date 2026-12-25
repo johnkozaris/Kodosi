@@ -1,11 +1,9 @@
-#if os(macOS)
-    import AppKit
-#else
-    import UIKit
-#endif
 import KodosiBridge
 import SwiftUI
 import WebKit
+#if os(iOS)
+    import UIKit
+#endif
 
 struct NotesActions {
     let openChat: @MainActor (String?, NotesDraft?) -> Bool
@@ -152,53 +150,6 @@ public struct NotesGround: View {
                 popover.permittedArrowDirections = .up
             }
             presenter.present(controller, animated: true)
-        }
-    }
-#endif
-
-#if os(macOS)
-    private struct NotesKeyboard: NSViewRepresentable {
-        let given: Bool
-
-        func makeNSView(context _: Context) -> Probe {
-            Probe()
-        }
-
-        func updateNSView(_ probe: Probe, context _: Context) {
-            probe.give(given)
-        }
-
-        final class Probe: NSView {
-            private var given = false
-
-            func give(_ given: Bool) {
-                guard given != self.given else { return }
-                self.given = given
-                settleSoon()
-            }
-
-            override func hitTest(_: NSPoint) -> NSView? {
-                nil
-            }
-
-            override func viewDidMoveToWindow() {
-                super.viewDidMoveToWindow()
-                settleSoon()
-            }
-
-            private func settleSoon() {
-                Task { [weak self] in
-                    await Task.yield()
-                    self?.settle()
-                }
-            }
-
-            private func settle() {
-                guard given, let window, let page = window.contentView?.notesWebView,
-                      (window.firstResponder as? NSView)?.isDescendant(of: page) != true
-                else { return }
-                window.makeFirstResponder(page)
-            }
         }
     }
 #endif
