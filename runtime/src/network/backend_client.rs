@@ -1203,7 +1203,11 @@ impl BackendClient {
             .http
             .device(method, &path, &credentials, body)
             .await?;
-        if let (Some(project), Some(signed)) = (project, signed) {
+        // The server also says yes when the person is invited or in the project already, and then it
+        // does not keep these keys. So this device reads the newest ones, as the others do.
+        if operation != "project.invite"
+            && let (Some(project), Some(signed)) = (project, signed)
+        {
             self.apply_own_state(&credentials, project, &signed).await?;
         }
         Ok(())
