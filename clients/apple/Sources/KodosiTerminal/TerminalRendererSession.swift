@@ -119,13 +119,6 @@ public final class TerminalRendererSession: ObservableObject {
             mountedViews.remove(view)
         }
 
-        /// Someone else works in the terminal now. The keyboard comes back when the person clicks in it.
-        public func giveUpKeyboard() {
-            for view in mountedViews.allObjects {
-                view.giveUpKeyboard()
-            }
-        }
-
         func evictLeftView() {
             guard let view = takeLeftView() else { return }
             view.tearDownSurface()

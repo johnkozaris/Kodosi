@@ -32,7 +32,6 @@
         var allowsInput = true
         private var accessibilityViewportText = ""
         private var isReadOnlySelectionDrag = false
-        private var runtimeRejectedFocus = false
         var clipboardQuestion: TerminalClipboardQuestion?
         private var keyOfferedToMenu: NSEvent?
 
@@ -40,7 +39,6 @@
             super.viewDidMoveToWindow()
             guard requestedFocus,
                   takesFocus,
-                  canSynchronizeRequestedFocus,
                   allowsFocus,
                   let window,
                   window.firstResponder !== self
@@ -49,9 +47,7 @@
         }
 
         override public func becomeFirstResponder() -> Bool {
-            guard allowsFocus else { return false }
-            runtimeRejectedFocus = false
-            return super.becomeFirstResponder()
+            allowsFocus && super.becomeFirstResponder()
         }
 
         func presentClipboardQuestion(sessionName: String, question: TerminalClipboardQuestion) {
@@ -69,21 +65,9 @@
             }
         }
 
-        func giveUpKeyboard() {
-            runtimeRejectedFocus = true
-            if window?.firstResponder === self {
-                window?.makeFirstResponder(nil)
-            }
-        }
-
         func resetDetachedState() {
             requestedFocus = false
             isReadOnlySelectionDrag = false
-            runtimeRejectedFocus = false
-        }
-
-        var canSynchronizeRequestedFocus: Bool {
-            !runtimeRejectedFocus
         }
 
         override public func accessibilityValue() -> Any? {
@@ -441,7 +425,7 @@
                 else {
                     return
                 }
-                if shouldFocus, view.takesFocus, view.canSynchronizeRequestedFocus {
+                if shouldFocus, view.takesFocus {
                     if window.firstResponder !== view {
                         window.makeFirstResponder(view)
                     } else {

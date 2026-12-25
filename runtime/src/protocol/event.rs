@@ -6,8 +6,8 @@ use uuid::Uuid;
 
 use super::{
     AccountState, ApprovalOutcome, BlockedEntry, Command, ComputerPower, Cue, DeviceEntry,
-    DeviceLinkOutcome, DeviceLinkRequest, DeviceReset, ErrorCause, FileState, FocusResult,
-    FriendEntry, FriendRequestEntry, KeepAwake, MeetingAction, MeetingTarget, ProjectEntry,
+    DeviceLinkOutcome, DeviceLinkRequest, DeviceReset, ErrorCause, FileState, FriendEntry,
+    FriendRequestEntry, KeepAwake, MeetingAction, MeetingTarget, ProjectEntry,
     ProjectInvitationEntry, ProjectNews, Reply, ResizeResult, SessionComputer, SessionEntry, Talk,
     is_final,
 };
@@ -242,51 +242,27 @@ pub enum EventBody {
     },
 }
 
+/// What a view hears about the size that it asked for. Nothing else that it tells has an answer.
 pub fn control_answer(command: &Command, result: Result<()>) -> Option<Value> {
-    let reason = result.err().map(|error| error.to_string());
-    let applied = reason.is_none();
-    let (kind, value) = match command {
-        Command::Resize {
-            session_id,
-            identity,
-        } => (
-            if applied {
-                "term.resizeApplied"
-            } else {
-                "term.resizeRejected"
-            },
-            serde_json::to_value(ResizeResult {
-                session_id: session_id.clone(),
-                runtime_incarnation_id: identity.expected_runtime_incarnation_id.clone(),
-                identity: identity.clone(),
-                reason,
-            }),
-        ),
-        Command::Focus {
-            request_id,
-            session_id,
-            expected_runtime_incarnation_id,
-            subscription_id,
-            subscription_generation,
-            ..
-        } => (
-            if applied {
-                "term.focusApplied"
-            } else {
-                "term.focusRejected"
-            },
-            serde_json::to_value(FocusResult {
-                session_id: session_id.clone(),
-                request_id: request_id.clone(),
-                runtime_incarnation_id: expected_runtime_incarnation_id.clone(),
-                subscription_id: subscription_id.clone(),
-                subscription_generation: *subscription_generation,
-                reason,
-            }),
-        ),
-        _ => return None,
+    let Command::Resize {
+        session_id,
+        identity,
+    } = command
+    else {
+        return None;
     };
-    let mut value = value.ok()?;
+    let kind = if result.is_ok() {
+        "term.resizeApplied"
+    } else {
+        "term.resizeRejected"
+    };
+    let answer = ResizeResult {
+        session_id: session_id.clone(),
+        runtime_incarnation_id: identity.expected_runtime_incarnation_id.clone(),
+        identity: identity.clone(),
+        reason: result.err().map(|error| error.to_string()),
+    };
+    let mut value = serde_json::to_value(answer).ok()?;
     value["type"] = json!(kind);
     Some(value)
 }

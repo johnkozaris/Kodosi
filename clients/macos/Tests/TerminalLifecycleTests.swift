@@ -20,33 +20,26 @@ import Testing
     terminals.release(session.id)
 }
 
-@Test func `a terminal that the runtime refuses twice gives up the keyboard until the person works in it`() throws {
+@Test func `the runtime hears who works in a terminal, and a keyboard that came back by itself claims nothing`() throws {
     let defaults = try #require(EphemeralUserDefaults(prefix: "TerminalFocus"))
     let settings = DesktopSettings(defaults: defaults).terminalSettings
-    var focuses: [JSONValue] = []
+    var told: [JSONValue] = []
     let commands = CommandSink()
     commands.transport { data in
-        if let command = try? JSONDecoder().decode(JSONValue.self, from: data), command["type"] == "session.focus" { focuses.append(command) }
+        if let command = try? JSONDecoder().decode(JSONValue.self, from: data) { told.append(command) }
         return 0
     }
     let terminals = LiveTerminals(runtime: RuntimeHandle(), commands: commands, style: { KodosiTerminalStyle.make(settings: settings, look: $0) })
     let session = try runtimeSession(kind: "local", connection: "local")
     terminals.reconcile(with: [session])
     let terminal = terminals.terminal(of: session.id)
-    let view = UUID()
-    func answer(_ accepted: Bool) throws {
-        try terminal.receive(.focus(request: #require(focuses.last?["requestId"]?.stringValue), accepted: accepted))
-    }
-    terminal.focus(by: view, returning: true)
-    terminal.act()
-    try answer(true)
-    #expect(focuses.map { $0["returning"] } == [true, nil])
-    try answer(false)
-    try answer(false)
-    #expect(focuses.count == 3)
-    terminal.focus(by: view, returning: true)
-    #expect(focuses.count == 3)
-    terminal.focus(by: view)
-    #expect(focuses.count == 4)
+    let (first, second) = (UUID(), UUID())
+    terminal.focus(by: first, returning: true)
+    terminal.focus(by: second, returning: true)
+    terminal.focus(by: first)
+    terminal.unfocus(by: first)
+    terminal.unfocus(by: second)
+    #expect(told.map { $0["type"] } == ["session.focus", "session.focus", "session.blur"])
+    #expect(told.map { $0["returning"] } == [true, nil, nil])
     terminals.release(session.id)
 }

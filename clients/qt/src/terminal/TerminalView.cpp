@@ -285,19 +285,6 @@ void TerminalView::takeEvents()
                     tellFocus(!m_focusMovedHere);
                     catchUpLater();
                 },
-                [&](TerminalFocusOutcome& outcome) {
-                    if (outcome.requestId != terminal->focusRequest)
-                        return;
-                    terminal->focusRequest.clear();
-                    terminal->focused = outcome.applied;
-                    if (outcome.applied) {
-                        m_focusMovedHere = false;
-                        terminal->focusRefused = false;
-                    } else if (!std::exchange(terminal->focusRefused, true)) {
-                        // Asks once more, and then not before the person does something here.
-                        catchUpLater();
-                    }
-                },
                 [&](TerminalResizeOutcome& outcome) {
                     if (outcome.requestId == terminal->sizeRequest && !outcome.applied)
                         terminal->grid.reset();
@@ -507,15 +494,14 @@ void TerminalView::tellFocus(bool returning)
 void TerminalView::sendFocus(Attachment& terminal, bool focused)
 {
     const auto& subscription = terminal.surface.subscription;
-    const auto request = CommandSink::newId();
-    QJsonObject fields { { u"requestId"_s, request }, { u"sessionId"_s, subscription.sessionId },
+    QJsonObject fields { { u"requestId"_s, CommandSink::newId() }, { u"sessionId"_s, subscription.sessionId },
         { u"expectedRuntimeIncarnationId"_s, terminal.incarnationId }, { u"subscriptionId"_s, subscription.subscriptionId },
         { u"subscriptionGeneration"_s, static_cast<qint64>(subscription.generation) } };
     if (terminal.returning && focused)
         fields.insert("returning"_L1, true);
     if (const auto sent = terminal.runtime.send(focused ? "session.focus"_L1 : "session.blur"_L1, fields)) {
         terminal.focused = focused;
-        terminal.focusRequest = focused ? request : QString {};
+        m_focusMovedHere = false;
     } else {
         notTaken(sent.error());
     }

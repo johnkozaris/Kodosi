@@ -164,7 +164,6 @@ final class SessionController {
         terminal.connection.allowInput(canType, by: surfaceId)
         guard canType else { return terminal.unfocus(by: surfaceId) }
         terminal.focus(by: surfaceId, returning: !acted)
-        if acted { terminal.act() }
         acted = false
     }
 

@@ -115,11 +115,17 @@ class TerminalConnection(
         if (!session.canControl) typing.end()
         if (!keepsScreenOf(session)) dropScreen()
         if (link == null && shown && session.isConnected) connect(session)
-        if (shown && acceptsFocus && session.canControl && link?.restored == true && focus.isIdle) focus.ask()
+        if (shown && acceptsFocus && session.canControl && link?.restored == true && !focus.held) takeKeyboard()
     }
 
     fun act() {
-        if (focus.act()) focus.ask() else refresh()
+        focus.act()
+        if (focus.held) takeKeyboard() else refresh()
+    }
+
+    private fun takeKeyboard() {
+        focus.take()
+        if (focus.held) size.settle()
     }
 
     fun setViewport(next: Viewport) = size.fit(next)
@@ -341,10 +347,6 @@ class TerminalConnection(
                 // The app's streams end in the background, and such a terminal connects again when it shows.
                 state.value = if (shown) State.Closed(fields.string("reason")) else State.Connecting
             }
-
-            "term.focusApplied" -> if (focus.applied(fields.string("requestId"))) size.settle()
-
-            "term.focusRejected" -> focus.rejected(fields.string("requestId"))
 
             "term.resizeRejected" -> size.forget()
         }

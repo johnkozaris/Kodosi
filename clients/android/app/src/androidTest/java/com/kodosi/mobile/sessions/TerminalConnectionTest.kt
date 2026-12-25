@@ -101,12 +101,12 @@ class TerminalConnectionTest {
     @Test
     fun clipboardConsentAppliesOnceToTheSameFocusedTerminal() = runBlocking {
         Fixture().use { fixture ->
-            val link = fixture.live()
-            link.onControl(applied(withTimeout(5_000) { fixture.focuses.receive() }))
+            fixture.live()
+            withTimeout(5_000) { fixture.focuses.receive() }
             val request = requireNotNull(fixture.connection.clipboardReader())
             fixture.connection.inputFocus(false)
             fixture.connection.inputFocus(true)
-            link.onControl(applied(withTimeout(5_000) { fixture.focuses.receive() }))
+            withTimeout(5_000) { fixture.focuses.receive() }
             assertFalse(request("stale"))
             val replaced = requireNotNull(fixture.connection.clipboardReader())
             val current = requireNotNull(fixture.connection.clipboardReader())
@@ -323,23 +323,15 @@ class TerminalConnectionTest {
         KeyEvent(0, 0, KeyEvent.ACTION_DOWN, code, 0, 0, -1, 0, flags, InputDevice.SOURCE_KEYBOARD)
     )
 
-    private fun applied(focus: Focus) =
-        """{"type":"term.focusApplied","requestId":"${focus.requestId}"}""".encodeToByteArray()
-
-    private class Focus(command: JsonObject) {
-        val requestId = (command["requestId"] as JsonPrimitive).content
-        val returning = (command["returning"] as? JsonPrimitive)?.content == "true"
-    }
-
     private class Fixture : AutoCloseable {
         val runtime = InputRuntime()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-        val focuses = Channel<Focus>(Channel.UNLIMITED)
+        val focuses = Channel<Unit>(Channel.UNLIMITED)
         private val words = Words(InstrumentationRegistry.getInstrumentation().targetContext::getString)
         val commands = CommandSink(words).apply {
             transport = { bytes ->
                 val command = RuntimeJson.parseToJsonElement(bytes.decodeToString()) as JsonObject
-                if ((command["type"] as JsonPrimitive).content == "session.focus") focuses.trySend(Focus(command))
+                if ((command["type"] as JsonPrimitive).content == "session.focus") focuses.trySend(Unit)
                 Ffi.OK
             }
         }

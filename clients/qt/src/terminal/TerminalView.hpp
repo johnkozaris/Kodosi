@@ -131,8 +131,6 @@ private:
 
         bool focused = false;
         bool returning = false;
-        QString focusRequest = {};
-        bool focusRefused = false;
         std::optional<ViewGrid> grid = {};
         QString sizeRequest = {};
         std::deque<QByteArray> input = {};

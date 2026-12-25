@@ -73,12 +73,6 @@ public final class LiveTerminal {
 
     /// The views of this terminal that have the keyboard.
     @ObservationIgnored private var focused: Set<UUID> = []
-    @ObservationIgnored private var focusRequest: (id: String, returning: Bool)?
-    /// The keyboard came back by itself, so the size of the view does not count more than another person's.
-    @ObservationIgnored private var focusReturns = false
-    @ObservationIgnored private var focusRefused = false
-    /// The runtime gave the terminal to someone else, until the person works in it again.
-    @ObservationIgnored private var focusLost = false
 
     var session: String {
         connection.subscription.session
@@ -171,8 +165,6 @@ public final class LiveTerminal {
                 reflow.cancel()
                 sizeNote = reason ?? sizeNote
             }
-        case let .focus(request, accepted):
-            focusAnswered(request, accepted: accepted)
         case .bell:
             beep()
         case .size, .other:
@@ -266,66 +258,23 @@ public extension LiveTerminal {
         if let viewport = renderer.currentViewport { fit(viewport, on: renderer.nativeSurfaceGeneration) }
     }
 
-    /// A view of this terminal has the keyboard. `returning` says that it came back without the person doing anything here.
+    /// A view of this terminal has the keyboard. `returning` says that it came back without the person doing anything here, so the
+    /// size of the view does not count more than another person's.
     func focus(by view: UUID, returning: Bool = false) {
-        guard connection.isOpen, !returning || !focusLost else { return }
-        focusLost = false
-        let first = focused.isEmpty
+        let told = !focused.isEmpty
         focused.insert(view)
-        guard first else { return }
-        focusReturns = returning
-        focusRefused = false
-        askFocus()
-    }
-
-    /// The person works in this terminal now.
-    func act() {
-        guard !focused.isEmpty else { return }
-        focusReturns = false
-        if focusRequest == nil { askFocus() }
+        if !told || !returning { tell("session.focus", returning: returning) }
     }
 
     func unfocus(by view: UUID) {
-        guard focused.remove(view) != nil, focused.isEmpty else { return }
-        focusRequest = nil
-        sendFocus("session.blur", request: UUIDv7.generate())
+        if focused.remove(view) != nil, focused.isEmpty { tell("session.blur") }
     }
 
-    private func askFocus() {
-        let request = UUIDv7.generate()
-        focusRequest = (request, focusReturns)
-        if !sendFocus("session.focus", request: request, returning: focusReturns) { loseFocus() }
-    }
-
-    @discardableResult
-    private func sendFocus(_ command: String, request: String, returning: Bool = false) -> Bool {
+    private func tell(_ command: String, returning: Bool = false) {
         let subscription = connection.subscription
-        return CommandSink.didAcceptSynchronously(commands.send(command, [
+        _ = commands.send(command, [
             "sessionId": .string(session), "subscriptionId": .string(subscription.id), "subscriptionGeneration": .uint(subscription.generation),
-            "requestId": .string(request), "expectedRuntimeIncarnationId": .string(incarnation), "returning": returning ? true : nil,
-        ]))
-    }
-
-    private func focusAnswered(_ request: String, accepted: Bool) {
-        guard let asked = focusRequest, asked.id == request else { return }
-        focusRequest = nil
-        if accepted {
-            focusRefused = false
-            if asked.returning, !focusReturns { askFocus() }
-        } else if focusRefused {
-            loseFocus()
-        } else {
-            focusRefused = true
-            askFocus()
-        }
-    }
-
-    private func loseFocus() {
-        focused = []
-        focusRequest = nil
-        focusLost = true
-        #if os(macOS)
-            renderer.giveUpKeyboard()
-        #endif
+            "requestId": .string(UUIDv7.generate()), "expectedRuntimeIncarnationId": .string(incarnation), "returning": returning ? true : nil,
+        ])
     }
 }

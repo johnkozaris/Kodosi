@@ -190,8 +190,6 @@ private slots:
         QVERIFY(registry.registerSurface({ subscription, sequence }, [&](const kodosi::TerminalEvent& event) {
             if (const auto* next = std::get_if<GhosttyTerminalKernel::Frame>(&event))
                 frame = *next;
-            else if (const auto* focus = std::get_if<kodosi::TerminalFocusOutcome>(&event))
-                heard.append(focus->requestId + (focus->applied ? u" applied"_s : u" refused"_s));
             else if (const auto* size = std::get_if<kodosi::TerminalResizeOutcome>(&event))
                 heard.append(size->requestId + (size->applied ? u" applied"_s : u" refused"_s));
             else if (const auto* closed = std::get_if<kodosi::TerminalClosed>(&event))
@@ -204,13 +202,12 @@ private slots:
         const auto say = [&](const QByteArray& json) { registry.receiveControl({ .subscription = subscription, .json = json }); };
         say(R"({"type":"term.resize","rows":4,"cols":24,"cellWidthPixels":9,"cellHeightPixels":18,"atSequence":9007199254740993})");
         QVERIFY(frame && frame->rows == 4 && frame->columns == 24);
-        say(R"({"type":"term.focusApplied","sessionId":"session","requestId":"focus","runtimeIncarnationId":"run"})");
         say(R"({"type":"term.resizeApplied","sessionId":"session","requestId":"size","expectedRuntimeIncarnationId":"run",
             "subscriptionId":"one","subscriptionGeneration":4,"surfaceGeneration":9007199254740993,"cols":24,"rows":4,
             "widthPixels":216,"heightPixels":72,"cellWidthPixels":9,"cellHeightPixels":18})");
         say(R"({"type":"term.later","sessionId":"session"})");
         say(R"({"type":"term.closed","reason":"ended","finalSequence":9007199254740993})");
-        QCOMPARE(heard, (QStringList { u"focus applied"_s, u"size applied"_s, u"ended"_s }));
+        QCOMPARE(heard, (QStringList { u"size applied"_s, u"ended"_s }));
     }
 
     void aPersonWithoutControlChangesNothing()

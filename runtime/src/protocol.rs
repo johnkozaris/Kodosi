@@ -315,17 +315,6 @@ pub struct RepositoryList {
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct FocusResult {
-    pub session_id: String,
-    pub request_id: String,
-    pub runtime_incarnation_id: String,
-    pub subscription_id: String,
-    pub subscription_generation: u64,
-    pub reason: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ResizeResult {
     pub session_id: String,
     pub runtime_incarnation_id: String,

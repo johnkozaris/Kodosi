@@ -8,6 +8,7 @@ use tokio::{
     sync::{OwnedSemaphorePermit, oneshot},
     time::Instant,
 };
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{reconnecting, screen::Screen};
@@ -29,8 +30,6 @@ pub(super) struct Queued {
     pub(super) reply: Option<Reply<Value>>,
     /// The room that its input takes until it goes.
     pub(super) budget: Option<OwnedSemaphorePermit>,
-    /// The view was focused all the time, only its app was away.
-    pub(super) returning: bool,
     /// Its answer comes when the input arrived, not when it went out.
     pub(super) confirm: bool,
     /// Its input, which waits on the line of typing.
@@ -44,7 +43,6 @@ impl Queued {
             control,
             reply: None,
             budget: None,
-            returning: false,
             confirm: false,
             words: None,
         }
@@ -176,11 +174,6 @@ impl Controls {
                     self.queue.extend(self.claim(view));
                 }
             }
-            (Some(view), &TerminalControl::Focus { focused }) => {
-                let returning = queued.returning;
-                self.queue.push_back(queued);
-                return self.focus(view, focused, returning, lost);
-            }
             (_, TerminalControl::Paste { .. }) if lost => {
                 return queued.refuse(Error::Text(reconnecting()));
             }
@@ -223,7 +216,17 @@ impl Controls {
         self.queue.push_back(queued);
     }
 
-    fn focus(&mut self, view: Uuid, focused: bool, returning: bool, lost: bool) {
+    /// A view has the keyboard, or no longer. It is `returning` when it had it all the time and only
+    /// its app was away.
+    pub(super) fn focus(
+        &mut self,
+        view: Uuid,
+        lifetime: &CancellationToken,
+        focused: bool,
+        returning: bool,
+        lost: bool,
+    ) {
+        self.views.entry(view, lifetime).focused = focused;
         if !focused {
             if lost {
                 self.returning.insert(view);
@@ -287,8 +290,7 @@ impl Controls {
                 continue;
             }
             match self.prepare(&mut queued, screen) {
-                Ok(Some(after)) => return self.send(queued, after, host),
-                Ok(None) => queued.answer(Ok(Value::Null)),
+                Ok(after) => return self.send(queued, after, host),
                 Err(error) => queued.answer(Err(error)),
             }
         }
@@ -323,22 +325,13 @@ impl Controls {
         }
     }
 
-    /// What will follow from a control, or nothing when the other computer need not hear it.
-    fn prepare(&mut self, queued: &mut Queued, screen: &Screen) -> Result<Option<After>> {
+    /// What will follow from a control.
+    fn prepare(&mut self, queued: &mut Queued, screen: &Screen) -> Result<After> {
         let lifetime = match queued.view {
             Some(view) => Some((view, screen.views().authorization(view)?)),
             None => None,
         };
-        Ok(Some(match &mut queued.control {
-            TerminalControl::Focus { focused } => {
-                let (view, lifetime) = lifetime.ok_or(Error::Stale)?;
-                self.views.entry(view, &lifetime).focused = *focused;
-                *focused = self.views.focused();
-                if *focused == self.focused {
-                    return Ok(None);
-                }
-                After::Focused(*focused)
-            }
+        Ok(match &mut queued.control {
             TerminalControl::Resize { size, claim } => {
                 let (view, lifetime) = lifetime.ok_or(Error::Stale)?;
                 self.views.entry(view, &lifetime).wanted = Some(*size);
@@ -348,7 +341,7 @@ impl Controls {
                 After::Sized(view)
             }
             _ => After::Nothing,
-        }))
+        })
     }
 
     fn send(&mut self, queued: Queued, after: After, host: &RemoteControl) {

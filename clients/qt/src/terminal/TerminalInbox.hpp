@@ -14,10 +14,6 @@ struct TerminalOutput { };
 struct TerminalConnected {
     std::int32_t result;
 };
-struct TerminalFocusOutcome {
-    bool applied;
-    QString requestId;
-};
 struct TerminalResizeOutcome {
     bool applied;
     QString requestId;
@@ -28,7 +24,7 @@ struct TerminalClosed {
 
 /// What a view hears about its terminal, on the threads of the runtime.
 using TerminalEvent = std::variant<GhosttyTerminalKernel::Frame, GhosttyTerminalKernel::Failure, TerminalOutput, TerminalConnected,
-    TerminalFocusOutcome, TerminalResizeOutcome, TerminalClipboardOperations, TerminalClosed>;
+    TerminalResizeOutcome, TerminalClipboardOperations, TerminalClosed>;
 
 /// Keeps what the threads of the runtime tell a view until the view takes it.
 class TerminalInbox final {

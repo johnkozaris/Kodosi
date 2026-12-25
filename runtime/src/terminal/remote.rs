@@ -1,6 +1,6 @@
 //! A session on another computer, as this device follows it.
 
-use std::{collections::VecDeque, path::PathBuf, pin::Pin, sync::Arc};
+use std::{collections::VecDeque, future::ready, path::PathBuf, pin::Pin, sync::Arc};
 
 use bytes::Bytes;
 use futures_util::{StreamExt as _, future::BoxFuture, stream::FuturesUnordered};
@@ -191,11 +191,20 @@ impl Terminal for RemoteTerminal {
         })
     }
 
+    /// Holds also while the connection is away. The other computer hears it once it is back.
     fn focus(&self, view: Uuid, focused: bool, returning: bool) -> Answer<()> {
-        done(self.control(Queued {
-            returning,
-            ..Queued::new(Some(view), TerminalControl::Focus { focused })
-        }))
+        self.mailbox.ask(move |reply| {
+            Box::new(move |actor| {
+                let lost = actor.link.is_lost();
+                let lifetime = actor.screen.views().authorization(view);
+                drop(reply.send(lifetime.map(|lifetime| {
+                    actor
+                        .controls
+                        .focus(view, &lifetime, focused, returning, lost);
+                })));
+                Box::pin(ready(Ok(())))
+            })
+        })
     }
 
     fn resize(&self, view: Uuid, size: ViewSize, claim: bool) -> Answer<()> {
@@ -511,11 +520,7 @@ impl RemoteActor {
     }
 
     async fn take_control(&mut self, queued: Queued) -> Result<()> {
-        let quiet = matches!(
-            queued.control,
-            TerminalControl::Resize { .. } | TerminalControl::Focus { .. }
-        );
-        if !quiet {
+        if !matches!(queued.control, TerminalControl::Resize { .. }) {
             self.wake().await;
         }
         let typing = &self.connection.typing;
