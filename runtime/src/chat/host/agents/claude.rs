@@ -57,6 +57,8 @@ pub(super) struct Claude {
     compacting: bool,
     /// Claude answers next that its conversation has a new name. The name stands above the chat.
     renaming: bool,
+    /// The item with the signs of the last `/context`, until Claude wrote them as a table.
+    context: Option<String>,
     handed: VecDeque<Handed>,
     sent: u64,
     changing: Option<HashMap<String, String>>,

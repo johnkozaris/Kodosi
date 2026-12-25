@@ -70,6 +70,9 @@ impl Claude {
                 ("command", "text") if helper.is_empty() => {
                     self.answered(chat, text(block, "text"), at);
                 }
+                ("context", "text") if helper.is_empty() => {
+                    self.context_table(chat, text(block, "text"), at);
+                }
                 ("response", "text" | "thinking") if helper.is_empty() => {
                     self.written(chat, block, at)
                 }

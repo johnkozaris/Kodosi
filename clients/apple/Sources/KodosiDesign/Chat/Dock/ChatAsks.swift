@@ -73,9 +73,11 @@ private struct AnswerKey: View {
 
     var body: some View {
         Button { chat.answer(ask, answer) } label: {
-            label.lineLimit(nil).fixedSize(horizontal: false, vertical: true).frame(maxWidth: wide ? .infinity : nil)
+            label.lineLimit(nil).padding(.vertical, 5).frame(maxWidth: wide ? .infinity : nil)
         }
         .buttonStyle(.kodosi(kind, size: .small))
+        // A key that gives way lets the card measure less than its words need, and their last line is cut.
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
