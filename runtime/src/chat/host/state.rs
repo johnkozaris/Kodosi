@@ -109,6 +109,12 @@ impl Chat {
         &self.items
     }
 
+    /// Whether nobody has said anything in it.
+    pub(super) fn is_silent(&self) -> bool {
+        let mut items = self.items.iter();
+        items.all(|item| matches!(item.body, ChatBody::Note { .. }))
+    }
+
     /// The items of the turn that runs, or that ran last, from its end.
     pub(super) fn this_turn(&self) -> impl Iterator<Item = &ChatItem> {
         let items = self.items.iter().rev();

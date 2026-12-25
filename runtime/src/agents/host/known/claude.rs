@@ -14,7 +14,7 @@ use crate::{
             usage::{SESSION_MINUTES, WEEK_MINUTES, limit, moment, scope_name},
         },
     },
-    provider::{claude_background, claude_shown},
+    provider::{claude_background, claude_keeps, claude_shown},
 };
 
 const QUIET: &str = r#"{"viewMode":"focus","tui":"fullscreen","showThinkingSummaries":false,"spinnerTipsEnabled":false,"showTurnDuration":false,"prefersReducedMotion":true,"feedbackSurveyRate":0,"promptSuggestionEnabled":false}"#;
@@ -116,6 +116,7 @@ pub(super) static KNOWN: Known = Known {
         word: "attach",
         session: claude_background,
     }),
+    keeps: claude_keeps,
     chat: Chat::Linked,
     questions: &["Switch model?", "Change effort level?"],
     model_named: alias,

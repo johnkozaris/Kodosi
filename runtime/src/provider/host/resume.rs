@@ -64,6 +64,13 @@ pub(crate) fn claude_shown(state_root: &Path, group: u32) -> Option<String> {
     })
 }
 
+/// Whether Claude Code wrote this conversation down.
+pub(crate) fn claude_keeps(state_root: &Path, id: &str) -> bool {
+    let record = format!("{id}.jsonl");
+    let projects = storage::transcript_root(state_root, Provider::Claude);
+    storage::listed(&projects).any(|project| project.path().join(&record).is_file())
+}
+
 /// The session in the background that goes on with a conversation of Claude Code.
 pub(crate) fn claude_background(
     state_root: &Path,

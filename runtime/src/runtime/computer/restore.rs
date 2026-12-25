@@ -467,6 +467,7 @@ impl Here {
                 group: shown.group,
                 folder,
                 conversation: terminal.chat.conversation().await,
+                silent: terminal.chat.is_silent().await,
                 app_conversation: terminal.chat.app_conversation().await,
                 changed,
                 quiet_settings: terminal.quiet_settings().await.unwrap_or_default(),
