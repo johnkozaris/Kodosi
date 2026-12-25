@@ -116,10 +116,7 @@ function shaped(event, assets) {
       data[field] = brief(raw[field])
     }
   }
-  if (event.type === 'assistant.message' && !event.agentId && Array.isArray(raw.citations?.sources)) {
-    data.sources = raw.citations.sources.slice(0, 64).filter(source => typeof source?.url === 'string' && source.url.length <= 2048)
-      .slice(0, 16).map(({ url, title }) => ({ url, title: display(title, 400) }))
-  }
+  if (event.type === 'assistant.message' && !event.agentId) data.sources = sourcesOf(raw.citations?.sources)
   if (event.type === 'user.message' && Array.isArray(event.data && event.data.attachments)) {
     data.attachments = event.data.attachments.slice(0, 16).map(attached => {
       const { type, path, mimeType } = attached || {}
@@ -140,6 +137,7 @@ function shaped(event, assets) {
     }
     const exitCode = raw.shellExecution?.exitCode
     if (Number.isSafeInteger(exitCode)) data.shellExecution = { exitCode }
+    data.sources = sourcesOf(pagesOf(result?.content))
     if (result) {
       data.result = {}
       for (const key of ['content', 'detailedContent']) {
@@ -151,6 +149,22 @@ function shaped(event, assets) {
     within(data.pictures)
   }
   return { type: event.type, data, id: event.id, agent: event.agentId, at: Date.parse(event.timestamp) || undefined }
+}
+
+function sourcesOf(pages) {
+  if (!Array.isArray(pages)) return undefined
+  return pages.slice(0, 64).filter(page => typeof page?.url === 'string' && page.url.length <= 2048)
+    .slice(0, 16).map(({ url, title }) => ({ url, title: display(title, 400) }))
+}
+
+// The pages that Copilot's own search of the web found.
+function pagesOf(content) {
+  if (typeof content !== 'string' || !content.startsWith('{"search_result_groups":')) return undefined
+  try {
+    return JSON.parse(content).search_result_groups.flatMap(group => group.items ?? [])
+  } catch {
+    return undefined
+  }
 }
 
 function bytesOf(blob, assets) {

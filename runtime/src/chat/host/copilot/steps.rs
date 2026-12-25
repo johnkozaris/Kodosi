@@ -10,7 +10,7 @@ use crate::chat::{
     facts::ChatNow,
     host::{
         MOST_OUTPUT, MOST_STEPS, MOST_TARGET,
-        agent::{list, mcp_text, text, words},
+        agent::{list, mcp_text, sources, text, words},
         cut::{ends_of, start_of},
         pictures,
         places::Places,
@@ -126,6 +126,7 @@ impl Copilot {
                 }
             }
         });
+        chat.set_sources(&item, at, sources(list(data, "sources")));
         if !for_person.is_empty() {
             let shown = ChatBody::Pictures {
                 pictures: for_person,

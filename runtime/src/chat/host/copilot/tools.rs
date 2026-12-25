@@ -22,6 +22,8 @@ pub(super) fn described(data: &Value, places: &Places) -> ChatTool {
     let file = || places.file(text(arguments, "path"));
     let mut picture_target = String::new();
     let (kind, target, detail) = match name {
+        // Copilot searches the web with a server of its own.
+        "web_search" => (ToolKind::Web, text(arguments, "query").to_owned(), None),
         _ if server.is_some() || !text(data, "mcpToolName").is_empty() => {
             let tool = words(data, "mcpToolName")
                 .unwrap_or_else(|| start_of(name, MOST_TARGET).to_owned());
@@ -71,7 +73,6 @@ pub(super) fn described(data: &Value, places: &Places) -> ChatTool {
             (kind, names, None)
         }
         "web_fetch" => (ToolKind::Web, text(arguments, "url").to_owned(), None),
-        "web_search" => (ToolKind::Web, text(arguments, "query").to_owned(), None),
         "task" => (
             ToolKind::Agent,
             words(arguments, "description")
