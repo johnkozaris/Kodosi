@@ -220,11 +220,11 @@ fn status_label(entry: &SessionEntry, host: &Text) -> Text {
     match (entry.connection_state, entry.status) {
         (ConnectionState::Blocked, _) => text!("No access"),
         (_, SessionStatus::Offline) => text!("{computer} is offline", computer = host),
+        (_, SessionStatus::Closing) => text!("Closing"),
         (ConnectionState::Offline, _) => text!("Not connected"),
         (ConnectionState::Connecting, _) => text!("Connecting"),
         (_, SessionStatus::Running) => text!("Running"),
         (_, SessionStatus::Reconnecting) => text!("Reconnecting"),
-        (_, SessionStatus::Closing) => text!("Closing"),
     }
 }
 
