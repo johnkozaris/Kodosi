@@ -8,27 +8,13 @@ struct LicensesView: View {
     var body: some View {
         ScrollView {
             Group {
-                if let files {
-                    if files.isEmpty {
-                        EmptyState(title: "No notices in this copy", message: "This copy of Kodosi has no license files.") {
-                            IconTile(symbol: .doc, tint: TileTint.graphite, size: 52)
-                        }
-                        .accessibilityIdentifier("settings.licenses.empty")
-                    } else {
-                        ListGroup(footer: "Kodosi uses this open-source software.") {
-                            ForEach(files) { file in
-                                NavigationLink {
-                                    LicenseTextView(file: file)
-                                } label: {
-                                    ListRow(file.title, subtitle: file.folder, symbol: .doc, tint: TileTint.graphite) {
-                                        Disclosure()
-                                    }
-                                }
-                                .buttonStyle(ListRowButtonStyle())
-                                .accessibilityIdentifier("settings.licenses.\(file.url.lastPathComponent)")
-                            }
-                        }
+                if let files, !files.isEmpty {
+                    list(files)
+                } else if files != nil {
+                    EmptyState(title: "No notices in this copy", message: "This copy of Kodosi has no license files.") {
+                        IconTile(symbol: .doc, tint: TileTint.graphite, size: 52)
                     }
+                    .accessibilityIdentifier("settings.licenses.empty")
                 } else {
                     Spinner(size: 22)
                         .frame(maxWidth: .infinity)
@@ -45,6 +31,22 @@ struct LicensesView: View {
             files = await LicenseShelf.files(in: LicenseShelf.bundledFolder)
         }
     }
+
+    private func list(_ files: [LicenseFile]) -> some View {
+        ListGroup(footer: "Kodosi uses this open-source software.") {
+            ForEach(files) { file in
+                NavigationLink {
+                    LicenseTextView(file: file)
+                } label: {
+                    ListRow(file.title, subtitle: file.folder, symbol: .doc, tint: TileTint.graphite) {
+                        Disclosure()
+                    }
+                }
+                .buttonStyle(ListRowButtonStyle())
+                .accessibilityIdentifier("settings.licenses.\(file.url.lastPathComponent)")
+            }
+        }
+    }
 }
 
 struct LicenseTextView: View {
@@ -58,20 +60,7 @@ struct LicenseTextView: View {
             Group {
                 if let blocks {
                     LazyVStack(alignment: .leading, spacing: 14) {
-                        ForEach(blocks) { block in
-                            switch block.kind {
-                            case let .heading(title):
-                                Text(verbatim: title)
-                                    .appTextStyle(.headline)
-                                    .foregroundStyle(theme.colors.ink)
-                                    .padding(.top, 6)
-                            case let .text(text):
-                                Text(text)
-                                    .appTextStyle(.footnote)
-                                    .foregroundStyle(theme.colors.ink)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                        }
+                        ForEach(blocks) { block in words(of: block) }
                     }
                     .textSelection(.enabled)
                     .transition(.opacity)
@@ -93,6 +82,22 @@ struct LicenseTextView: View {
         .task {
             blocks = await LicenseShelf.blocks(of: file)
             failed = blocks == nil
+        }
+    }
+
+    @ContentBuilder
+    private func words(of block: LicenseBlock) -> some View {
+        switch block.kind {
+        case let .heading(title):
+            Text(verbatim: title)
+                .appTextStyle(.headline)
+                .foregroundStyle(theme.colors.ink)
+                .padding(.top, 6)
+        case let .text(text):
+            Text(text)
+                .appTextStyle(.footnote)
+                .foregroundStyle(theme.colors.ink)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }

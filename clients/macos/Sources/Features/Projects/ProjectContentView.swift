@@ -54,85 +54,90 @@ private struct ProjectSessions: View {
     var body: some View {
         let sessions = sessions
         let current = sessions.first { $0.id == workspace.selectedTerminal && deps.stage.staged.contains($0.id) }
-        let friendOnly = deps.projects.friendOnly(in: projectId)
         VStack(spacing: 0) {
-            if !friendOnly.isEmpty {
-                VStack(spacing: 6) {
-                    ForEach(friendOnly) { member in
-                        FriendOnlyNote(name: member.personName, asked: deps.people.outgoing.contains { $0.userId == member.userId }) {
-                            befriend(member)
-                        }
-                    }
-                }
-                .frame(maxWidth: 560).frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 8).padding(.bottom, 8)
-            }
+            friendNotes
             if !sessions.isEmpty {
-                HStack(spacing: 0) {
-                    ViewThatFits(in: .horizontal) {
-                        tabs(sessions, current: current)
-                        ScrollView(.horizontal) { tabs(sessions, current: current) }.scrollIndicators(.never)
-                    }
-                    .wellCapsule()
-                    .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 8).padding(.bottom, 8)
-                .animation(theme.motion.spring, value: sessions.map(\.id))
+                tabBar(sessions, current: current)
             }
             if let current {
                 pair(current)
             } else if sessions.isEmpty {
-                EmptyState(title: "No sessions here yet", message: "Add one. Your friends in the project get full control.") {
-                    SessionGhost()
-                } actions: {
-                    Button { deps.openLauncher(projectId: projectId) } label: { Label("New session", icon: .add) }
-                        .buttonStyle(.kodosi(.primary)).accessibilityIdentifier("project.terminal.new")
-                    if !mine.isEmpty {
-                        Menu {
-                            ForEach(mine) { session in Button(session.name) { share(session) } }
-                        } label: { Text("Share one of mine") }
-                            .menuStyle(.button).buttonStyle(.kodosi(.secondary)).fixedSize()
-                            .accessibilityIdentifier("project.terminal.share")
-                    }
-                }
+                empty
             } else {
-                SteadyScrollView(page: .top) {
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text("Open a session").appTextStyle(.title).foregroundStyle(theme.colors.ink)
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 230, maximum: 320), spacing: 12)], alignment: .leading, spacing: 12) {
-                            ForEach(sessions) { session in
-                                SessionCard(session: session, rested: session.canOpen ? .awake : .asleep) {
-                                    open(session)
-                                } detail: {
-                                    HStack(spacing: 4) {
-                                        Image(icon: .computer(deps.hostSystem(session.hostDeviceId))).font(scaled: 9, weight: .medium)
-                                        SessionLine(session) {
-                                            SessionActivityText(session: session, fallback: session.hostLabel,
-                                                                naming: session.leadingSummary(summaryFirst) != nil)
-                                        }
-                                    }
-                                } accessory: {
-                                    if session.workingHelpers > 0 {
-                                        HelperMarks(session: session).transition(AnyTransition.pop)
-                                    }
-                                    if let sign = session.sign {
-                                        StatusSign(form: sign, size: 13).transition(AnyTransition.pop)
-                                    }
-                                    if !session.isOwner, let owner = session.ownerName {
-                                        PersonAvatar(name: owner, key: session.ownerUserId, size: 20)
-                                    }
-                                }
-                                .contextMenu { removeButton(session) }
-                                .accessibilityIdentifier("project.terminal.card.\(AccessibilityIdentifier.token(session.id))")
-                            }
-                        }
-                    }
-                    .padding(24).frame(maxWidth: .infinity, alignment: .leading)
-                }
+                cards(sessions)
             }
         }
         .coordinateSpace(.named(Self.space))
+    }
+
+    @ContentBuilder
+    private var friendNotes: some View {
+        let friendOnly = deps.projects.friendOnly(in: projectId)
+        if !friendOnly.isEmpty {
+            VStack(spacing: 6) {
+                ForEach(friendOnly) { member in
+                    FriendOnlyNote(name: member.personName, asked: deps.people.outgoing.contains { $0.userId == member.userId }) {
+                        befriend(member)
+                    }
+                }
+            }
+            .frame(maxWidth: 560).frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 8).padding(.bottom, 8)
+        }
+    }
+
+    private var empty: some View {
+        EmptyState(title: "No sessions here yet", message: "Add one. Your friends in the project get full control.") {
+            SessionGhost()
+        } actions: {
+            Button { deps.openLauncher(projectId: projectId) } label: { Label("New session", icon: .add) }
+                .buttonStyle(.kodosi(.primary)).accessibilityIdentifier("project.terminal.new")
+            if !mine.isEmpty {
+                Menu {
+                    ForEach(mine) { session in Button(session.name) { share(session) } }
+                } label: { Text("Share one of mine") }
+                    .menuStyle(.button).buttonStyle(.kodosi(.secondary)).fixedSize()
+                    .accessibilityIdentifier("project.terminal.share")
+            }
+        }
+    }
+
+    private func cards(_ sessions: [RuntimeSession]) -> some View {
+        SteadyScrollView(page: .top) {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Open a session").appTextStyle(.title).foregroundStyle(theme.colors.ink)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 230, maximum: 320), spacing: 12)], alignment: .leading, spacing: 12) {
+                    ForEach(sessions) { session in card(session) }
+                }
+            }
+            .padding(24).frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func card(_ session: RuntimeSession) -> some View {
+        SessionCard(session: session, rested: session.canOpen ? .awake : .asleep) {
+            open(session)
+        } detail: {
+            HStack(spacing: 4) {
+                Image(icon: .computer(deps.hostSystem(session.hostDeviceId))).font(scaled: 9, weight: .medium)
+                SessionLine(session) {
+                    SessionActivityText(session: session, fallback: session.hostLabel,
+                                        naming: session.leadingSummary(summaryFirst) != nil)
+                }
+            }
+        } accessory: {
+            if session.workingHelpers > 0 {
+                HelperMarks(session: session).transition(AnyTransition.pop)
+            }
+            if let sign = session.sign {
+                StatusSign(form: sign, size: 13).transition(AnyTransition.pop)
+            }
+            if !session.isOwner, let owner = session.ownerName {
+                PersonAvatar(name: owner, key: session.ownerUserId, size: 20)
+            }
+        }
+        .contextMenu { removeButton(session) }
+        .accessibilityIdentifier("project.terminal.card.\(AccessibilityIdentifier.token(session.id))")
     }
 
     @ContentBuilder
@@ -152,6 +157,20 @@ private struct ProjectSessions: View {
         .padding([.horizontal, .bottom], 6)
         .environment(\.tileRadius, Radius.xl)
         .environment(\.canvasPlace, place)
+    }
+
+    private func tabBar(_ sessions: [RuntimeSession], current: RuntimeSession?) -> some View {
+        HStack(spacing: 0) {
+            ViewThatFits(in: .horizontal) {
+                tabs(sessions, current: current)
+                ScrollView(.horizontal) { tabs(sessions, current: current) }.scrollIndicators(.never)
+            }
+            .wellCapsule()
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 8).padding(.bottom, 8)
+        .animation(theme.motion.spring, value: sessions.map(\.id))
     }
 
     private func tabs(_ sessions: [RuntimeSession], current: RuntimeSession?) -> some View {

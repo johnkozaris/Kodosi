@@ -28,28 +28,7 @@ struct PeopleView: View {
                     }.arrive()
                     addCapsule.arrive(delay: 0.04)
                     if !deps.people.incoming.isEmpty || !deps.people.outgoing.isEmpty {
-                        VStack(alignment: .leading, spacing: 10) {
-                            ForEach(deps.people.incoming) { request in
-                                FriendRequestCard(request: request, busy: deps.people.isBusy(request.handle),
-                                                  identifier: "people.request.\(request.handle)")
-                                {
-                                    deps.people.decline(request)
-                                } accept: {
-                                    deps.people.accept(request)
-                                } block: {
-                                    personActions.block(request)
-                                } report: {
-                                    personActions.report(request)
-                                }
-                                .transition(AnyTransition.rise)
-                            }
-                            ForEach(deps.people.outgoing) { request in
-                                OutgoingRequestCard(request: request, identifier: "people.request.cancel.\(request.handle)") {
-                                    deps.people.cancel(request)
-                                }
-                                .transition(AnyTransition.rise)
-                            }
-                        }
+                        requests
                     }
                     if deps.people.friends.isEmpty {
                         EmptyState(title: "No friends yet", message: "Send your invite, or paste theirs above.") {
@@ -57,21 +36,10 @@ struct PeopleView: View {
                         } actions: { EmptyView() }
                             .frame(height: 260)
                     } else {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 260, maximum: 360), spacing: 14, alignment: .top)], alignment: .leading, spacing: 14) {
-                            ForEach(deps.people.friends.enumerated(), id: \.element.id) { index, friend in
-                                FriendItem(friend: friend) { pendingRemoval = friend }
-                                    .arrive(delay: 0.04 * Double(min(index, 8) + 2))
-                            }
-                        }
+                        friends
                     }
                     if !deps.people.blocked.isEmpty {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("Blocked").appTextStyle(.subhead).foregroundStyle(theme.colors.inkMuted).padding(.leading, 4)
-                            ForEach(deps.people.blocked) { person in
-                                BlockedCard(person: person, identifier: "people.unblock.\(person.handle)") { deps.people.unblock(person) }
-                                    .transition(AnyTransition.rise)
-                            }
-                        }
+                        blocked
                     }
                 }
                 .padding(.horizontal, 36).padding(.top, 54).padding(.bottom, 36)
@@ -85,6 +53,46 @@ struct PeopleView: View {
             .modifier(ShowsFriend())
             .asksBeforeRemoving($pendingRemoval)
             .turns($copied, to: false, after: .seconds(2))
+        }
+    }
+
+    private var requests: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(deps.people.incoming) { request in
+                FriendRequestCard(request: request, busy: deps.people.isBusy(request.handle), identifier: "people.request.\(request.handle)") {
+                    deps.people.decline(request)
+                } accept: {
+                    deps.people.accept(request)
+                } block: {
+                    personActions.block(request)
+                } report: {
+                    personActions.report(request)
+                }
+                .transition(AnyTransition.rise)
+            }
+            ForEach(deps.people.outgoing) { request in
+                OutgoingRequestCard(request: request, identifier: "people.request.cancel.\(request.handle)") { deps.people.cancel(request) }
+                    .transition(AnyTransition.rise)
+            }
+        }
+    }
+
+    private var friends: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 260, maximum: 360), spacing: 14, alignment: .top)], alignment: .leading, spacing: 14) {
+            ForEach(deps.people.friends.enumerated(), id: \.element.id) { index, friend in
+                FriendItem(friend: friend) { pendingRemoval = friend }
+                    .arrive(delay: 0.04 * Double(min(index, 8) + 2))
+            }
+        }
+    }
+
+    private var blocked: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Blocked").appTextStyle(.subhead).foregroundStyle(theme.colors.inkMuted).padding(.leading, 4)
+            ForEach(deps.people.blocked) { person in
+                BlockedCard(person: person, identifier: "people.unblock.\(person.handle)") { deps.people.unblock(person) }
+                    .transition(AnyTransition.rise)
+            }
         }
     }
 
