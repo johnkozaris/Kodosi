@@ -33,7 +33,7 @@ struct ModelPicker: View {
                 PickerList(rows: rows, identifier: "\(identifier).models", width: 310, close: close)
             }
             if !efforts.isEmpty {
-                hairline
+                Hairline()
                 ChoiceBar(
                     title: String(localized: "Effort"), identifier: "\(identifier).effort",
                     options: own(String(localized: "Model's own level")) + efforts.enumerated().map { index, level in
@@ -43,7 +43,7 @@ struct ModelPicker: View {
                 ) { choose(.effort($0)) }
             }
             if !contexts.isEmpty {
-                hairline
+                Hairline()
                 ChoiceBar(
                     title: String(localized: "Context window"), identifier: "\(identifier).context",
                     options: own(String(localized: "Model's own window")) + contexts.map {
@@ -53,7 +53,7 @@ struct ModelPicker: View {
                 ) { choose(.context($0)) }
             }
             if let fast {
-                hairline
+                Hairline()
                 Toggle(isOn: Binding(get: { fast }, set: { choose(.fast($0)) })) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Fast mode").appTextStyle(.caption).foregroundStyle(theme.colors.inkFaint)
@@ -70,10 +70,6 @@ struct ModelPicker: View {
 
     private func own(_ detail: String) -> [ChoiceBar<String?>.Option] {
         auto ? [.init(id: Self.own, value: nil, label: String(localized: "Auto"), detail: detail)] : []
-    }
-
-    private var hairline: some View {
-        Rectangle().fill(theme.colors.hairline.opacity(0.6)).frame(height: 0.5)
     }
 
     private var rows: [PickerRow] {

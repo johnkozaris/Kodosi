@@ -17,8 +17,7 @@ struct ProseCode: View {
                 CopyKey(text: ink?.code(at: row) ?? text, identifier: "chat.code.copy", size: 22)
             }
             .padding(.leading, 10).padding(.trailing, 4).controlHeight(28, holdsWords: false)
-            Rectangle().fill(theme.colors.hairline.opacity(theme.isDark ? 0.35 : 0.45)).frame(height: 0.5)
-                .accessibilityHidden(true)
+            Hairline(theme.isDark ? 0.35 : 0.45)
             if ink == nil, TextChunks.exceeds(text, lines: 40, bytes: 3200) {
                 let capped = TextChunks.cappedHead(text, maxBytes: Self.maxCodeBytes)
                 let chunks = TextChunks.split(capped.text)
