@@ -201,8 +201,8 @@ struct PickerList: View {
             }
         }
         .contentShape(Rectangle())
-        .onHover { inside in
-            if inside, row.pick != nil, highlighted != row.id {
+        .onPointing {
+            if row.pick != nil, highlighted != row.id {
                 withAnimation(theme.motion.snappy) { highlighted = row.id }
             }
         }

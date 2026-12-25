@@ -263,15 +263,17 @@ FocusScope {
                 name: root.subfolders ? "chevron-right" : "check"
                 color: root.subfolders ? KodosiTheme.inkFaint : KodosiTheme.accentStrong
             }
-            MouseArea {
-                anchors.fill: parent
+            PointerGoes {
                 enabled: !row.note
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onEntered: {
+                onPointed: {
                     root.hovering = true
                     root.highlighted = row.modelData.id
                 }
+            }
+            MouseArea {
+                anchors.fill: parent
+                enabled: !row.note
+                cursorShape: Qt.PointingHandCursor
                 onClicked: root.picked(row.modelData.id)
             }
         }
