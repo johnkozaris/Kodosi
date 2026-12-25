@@ -1,10 +1,5 @@
 import QuartzCore
 import SwiftUI
-#if os(macOS)
-    import AppKit
-#else
-    import UIKit
-#endif
 
 struct LayerArt<Setup: Hashable>: View {
     let setup: Setup
@@ -77,11 +72,10 @@ extension CAFrameRateRange {
     static let loop = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
 }
 
-private struct LayerHost<Setup: Hashable> {
+private struct LayerHost<Setup: Hashable>: LayerRepresentable {
     let setup: Setup
     let draw: @MainActor (Setup, LayerCanvas) -> Void
 
-    @MainActor
     func update(_ view: LayerHostView, _ environment: EnvironmentValues) {
         view.update(setup) { layer, size, scale in
             draw(setup, LayerCanvas(layer: layer, size: size, scale: scale, environment: environment))
@@ -89,51 +83,15 @@ private struct LayerHost<Setup: Hashable> {
     }
 }
 
-#if os(macOS)
-    private typealias LayerPlatformView = NSView
-
-    extension LayerHost: NSViewRepresentable {
-        func makeNSView(context _: Context) -> LayerHostView { LayerHostView() }
-
-        func updateNSView(_ view: LayerHostView, context: Context) {
-            update(view, context.environment)
-        }
-    }
-#else
-    private typealias LayerPlatformView = UIView
-
-    extension LayerHost: UIViewRepresentable {
-        func makeUIView(context _: Context) -> LayerHostView { LayerHostView() }
-
-        func updateUIView(_ view: LayerHostView, context: Context) {
-            update(view, context.environment)
-        }
-    }
-#endif
-
-private final class LayerHostView: LayerPlatformView {
+private final class LayerHostView: LayerView {
     private let content = CALayer()
     private var setup: AnyHashable?
     private var drawing: ((CALayer, CGSize, CGFloat) -> Void)?
-    private var drawn: CGSize?
+    private var drawn: LayerView.Surface?
 
-    override init(frame: CGRect) {
+    required init(frame: CGRect) {
         super.init(frame: frame)
-        #if os(macOS)
-            wantsLayer = true
-            layer?.addSublayer(content)
-        #else
-            isUserInteractionEnabled = false
-            layer.addSublayer(content)
-            registerForTraitChanges([UITraitDisplayScale.self]) { (view: LayerHostView, _: UITraitCollection) in
-                view.redraw()
-            }
-        #endif
-    }
-
-    @available(*, unavailable)
-    required init?(coder _: NSCoder) {
-        fatalError("init(coder:) is not available")
+        host?.addSublayer(content)
     }
 
     func update(_ setup: AnyHashable, draw: @escaping (CALayer, CGSize, CGFloat) -> Void) {
@@ -143,44 +101,18 @@ private final class LayerHostView: LayerPlatformView {
         redraw()
     }
 
-    #if os(macOS)
-        override var isFlipped: Bool { true }
-        override func hitTest(_: NSPoint) -> NSView? { nil }
-
-        override func layout() {
-            super.layout()
-            if drawn != bounds.size { redraw() }
-        }
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            redraw()
-        }
-
-        override func viewDidChangeBackingProperties() {
-            super.viewDidChangeBackingProperties()
-            redraw()
-        }
-    #else
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            if drawn != bounds.size { redraw() }
-        }
-
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            redraw()
-        }
-    #endif
+    override func surfaceChanged() {
+        if surface != drawn { redraw() }
+    }
 
     private func redraw() {
-        guard window != nil else {
+        let surface = surface
+        drawn = surface
+        guard surface.live else {
             content.sublayers = nil
-            drawn = nil
             return
         }
-        guard let drawing, bounds.width > 0, bounds.height > 0 else { return }
-        drawn = bounds.size
+        guard let drawing, surface.size.width > 0, surface.size.height > 0 else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         content.frame = bounds
@@ -188,11 +120,7 @@ private final class LayerHostView: LayerPlatformView {
         content.removeAllAnimations()
         content.masksToBounds = false
         content.cornerRadius = 0
-        #if os(macOS)
-            drawing(content, bounds.size, window?.backingScaleFactor ?? 1)
-        #else
-            drawing(content, bounds.size, traitCollection.displayScale)
-        #endif
+        drawing(content, surface.size, surface.scale)
         CATransaction.commit()
     }
 }
