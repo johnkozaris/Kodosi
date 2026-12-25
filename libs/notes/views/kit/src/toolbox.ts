@@ -1,6 +1,6 @@
 import type { Color, Paper, Stroke } from "@notes/contract";
 import { say } from "@notes/words";
-import { button, icon, iconButton, label, make, pickerHeading } from "./dom";
+import { button, icon, iconButton, isOpen, label, make, pickerHeading, popover } from "./dom";
 import type { Nib } from "./ink";
 import {
   type Choice,
@@ -18,7 +18,8 @@ import {
 } from "./pens";
 
 interface Hooks {
-  readonly artwork: HTMLButtonElement;
+  /** The key that asks agents. */
+  readonly agents: HTMLButtonElement;
   changed(): void;
   /** The tools went into the corner, or came back from it. */
   toggled(): void;
@@ -134,9 +135,19 @@ function picker(key: HTMLButtonElement, menu: HTMLElement | undefined): void {
 export class Toolbox {
   readonly root = make("div", "tools");
   readonly toggle = button("tool tools-toggle");
-  readonly choices = make("div", "choices");
-  readonly shapePopover = make("div", "popover shape-popover");
-  readonly paperPopover = make("div", "popover paper-popover");
+  readonly choices = popover("nib-choices", "", () => this.drawChoices(), "choices");
+  readonly shapes = popover(
+    "shape-choices",
+    say("Shape"),
+    () => this.drawShapes(),
+    "shape-popover",
+  );
+  readonly papers = popover(
+    "paper-choices",
+    say("Paper template"),
+    () => this.drawPapers(),
+    "paper-popover",
+  );
 
   private mode: Mode = "pen";
   private activeShape: (typeof SHAPES)[number] = SHAPES[0];
@@ -169,30 +180,8 @@ export class Toolbox {
     this.root.setAttribute("role", "toolbar");
     this.root.setAttribute("aria-label", say("Pens"));
 
-    this.choices.id = "nib-choices";
-    this.choices.popover = "auto";
-    this.choices.setAttribute("role", "dialog");
     picker(this.adjust, this.choices);
-    this.choices.addEventListener("beforetoggle", (event) => {
-      if (event.newState === "open") this.drawChoices();
-    });
-
-    this.shapePopover.id = "shape-choices";
-    this.shapePopover.popover = "auto";
-    this.shapePopover.setAttribute("role", "dialog");
-    this.shapePopover.setAttribute("aria-label", say("Shape"));
-    this.shapePopover.addEventListener("beforetoggle", (event) => {
-      if (event.newState === "open") this.drawShapePopover();
-    });
-
-    this.paperPopover.id = "paper-choices";
-    this.paperPopover.popover = "auto";
-    this.paperPopover.setAttribute("role", "dialog");
-    this.paperPopover.setAttribute("aria-label", say("Paper template"));
-    this.paperPopover.addEventListener("beforetoggle", (event) => {
-      if (event.newState === "open") this.drawPaperPopover();
-    });
-    this.paperBtn.setAttribute("popovertarget", this.paperPopover.id);
+    picker(this.paperBtn, this.papers);
 
     for (const mode of MODES) {
       const key =
@@ -246,14 +235,14 @@ export class Toolbox {
       this.returnKey.setAttribute("aria-pressed", String(this.once));
     });
     this.body.append(make("span", "sep"), this.paperBtn);
-    this.body.append(hooks.artwork);
+    this.body.append(hooks.agents);
     this.body.append(make("span", "sep"), this.undoKey, this.redoKey);
 
     this.undoKey.addEventListener("click", () => hooks.undo());
     this.redoKey.addEventListener("click", () => hooks.redo());
     this.tuckedUndo.addEventListener("click", () => hooks.undo());
     const ask = iconButton("tool", "ask", say("AI agents"));
-    ask.addEventListener("click", () => hooks.artwork.click());
+    ask.addEventListener("click", () => hooks.agents.click());
     const tucked = make("div", "tools-tuck");
     tucked.append(ask, this.tuckedUndo);
     this.body.id = "drawing-tools";
@@ -293,7 +282,7 @@ export class Toolbox {
     if (paper === this.activePaper) return;
     this.activePaper = paper;
     this.paperBtn.classList.toggle("active", paper !== undefined);
-    if (this.paperPopover.matches(":popover-open")) this.drawPaperPopover();
+    if (isOpen(this.papers)) this.drawPapers();
   }
 
   show(): void {
@@ -307,9 +296,8 @@ export class Toolbox {
   }
 
   hide(): void {
-    for (const p of [this.choices, this.shapePopover, this.paperPopover]) {
-      if (p.matches(":popover-open")) p.hidePopover();
-    }
+    for (const menu of [this.choices, this.shapes, this.papers])
+      if (isOpen(menu)) menu.hidePopover();
     this.root.hidden = true;
     this.toggle.hidden = true;
   }
@@ -351,7 +339,7 @@ export class Toolbox {
       const active = mode === this.mode;
       key.setAttribute("aria-pressed", String(active));
       if (mode === "shape") {
-        picker(key, active ? this.shapePopover : undefined);
+        picker(key, active ? this.shapes : undefined);
       } else if (mode !== "eraser" && mode !== "lasso") {
         picker(key, active ? this.choices : undefined);
       }
@@ -384,7 +372,7 @@ export class Toolbox {
     });
   }
 
-  private drawShapePopover(): void {
+  private drawShapes(): void {
     const row = make("div", "shape-row");
     for (const shape of SHAPES) {
       const name = shape.name();
@@ -396,15 +384,15 @@ export class Toolbox {
         const key = this.keys.get("shape")!;
         key.replaceChildren(icon(shape.icon));
         label(key, name);
-        this.shapePopover.hidePopover();
+        this.shapes.hidePopover();
         this.select("shape");
       });
       row.append(btn);
     }
-    this.shapePopover.replaceChildren(pickerHeading(this.shapePopover), row);
+    this.shapes.replaceChildren(pickerHeading(this.shapes), row);
   }
 
-  private drawPaperPopover(): void {
+  private drawPapers(): void {
     const list = make("div", "paper-grid-list");
     for (const paper of PAPERS) {
       const btn = button("paper-choice");
@@ -414,12 +402,12 @@ export class Toolbox {
       btn.append(sample, make("span", "", paperName(paper)));
       btn.setAttribute("aria-pressed", String(paper === this.activePaper));
       btn.addEventListener("click", () => {
-        this.paperPopover.hidePopover();
+        this.papers.hidePopover();
         this.hooks.paperChanged(paper);
       });
       list.append(btn);
     }
-    this.paperPopover.replaceChildren(pickerHeading(this.paperPopover), list);
+    this.papers.replaceChildren(pickerHeading(this.papers), list);
   }
 
   private drawChoices(): void {

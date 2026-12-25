@@ -1,6 +1,7 @@
 import type { Artwork } from "@notes/contract";
 import { say } from "@notes/words";
 import { button, icon, isOpen, label, make, pickerHeading, popover } from "./dom";
+import { isSketch } from "./pencil";
 import { type Asking, QuestionForm, type QuestionHooks } from "./question";
 
 interface Hooks extends QuestionHooks {
@@ -14,14 +15,10 @@ interface Hooks extends QuestionHooks {
   ask(asking: Asking, sketch: string | undefined): void;
 }
 
-export function isSketch(name: string): boolean {
-  return /\.ink\.svg$/i.test(name);
-}
-
 /** Where the person asks an agent about the note, and takes in what an agent drew. */
-export class Gallery {
-  readonly root = popover("notes-gallery", say("AI agents"), () => void this.open(), "gallery");
-  readonly trigger = button("tool gallery-btn");
+export class Agents {
+  readonly root = popover("notes-agents", say("AI agents"), () => void this.open(), "agents");
+  readonly trigger = button("tool agents-btn");
   private readonly form: QuestionForm;
   private readonly list = make("div", "target-list");
   private readonly hooks: Hooks;
@@ -45,7 +42,7 @@ export class Gallery {
     const badge = icon("agent");
     badge.setAttribute("viewBox", "4 4 16 16");
     mark.append(icon("brand"), badge);
-    this.trigger.append(mark, make("span", "gallery-label", name));
+    this.trigger.append(mark, make("span", "agents-label", name));
     this.trigger.setAttribute("popovertarget", this.root.id);
     this.trigger.setAttribute("aria-haspopup", "dialog");
     this.trigger.addEventListener("pointerdown", (event) => {

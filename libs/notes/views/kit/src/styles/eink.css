@@ -47,7 +47,6 @@
 :root[data-paper="on"] .tools,
 :root[data-paper="on"] .answer,
 :root[data-paper="on"] .popover,
-:root[data-paper="on"] .choices,
 :root[data-paper="on"] .lasso-actions,
 :root[data-paper="on"] .ctx-menu {
   border: 1.5px solid var(--ink);
@@ -94,7 +93,7 @@
   }
 
   :root[data-paper="on"] .tool[aria-pressed="true"],
-  :root[data-paper="on"] .gallery-btn[aria-expanded="true"] {
+  :root[data-paper="on"] .agents-btn[aria-expanded="true"] {
     background: var(--ink);
     color: var(--on-accent);
   }

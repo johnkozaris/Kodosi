@@ -2,9 +2,8 @@ import type { Asked } from "@notes/contract";
 import { say } from "@notes/words";
 import { base64ToBytes } from "./attachments";
 import { button, icon, iconButton, make } from "./dom";
-import { isSketch } from "./gallery";
 import { sheet } from "./ink";
-import { readSketch, type Sketch } from "./pencil";
+import { isSketch, readSketch, type Sketch } from "./pencil";
 
 /** What an agent drew for an answer. */
 export interface Drawn {

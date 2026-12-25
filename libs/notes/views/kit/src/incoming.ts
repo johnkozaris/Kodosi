@@ -15,10 +15,9 @@ import {
 } from "./attachments";
 import type { Book } from "./book";
 import type { Editor } from "./editor";
-import { isSketch } from "./gallery";
 import { parseImportedMarkdown } from "./lines";
 import { blankPage } from "./list";
-import { readSketch } from "./pencil";
+import { isSketch, readSketch } from "./pencil";
 
 interface ImportedMarkdown {
   readonly name: string;
@@ -201,7 +200,9 @@ export class Incoming {
         this.hooks.tell(say("Could not attach {name}", { name }));
       }
     }
-    return this.place(leaf, () => this.editor.append({ by, text, sketch: drawn?.sketch, file }));
+    return this.place(leaf, () =>
+      this.editor.inserts.answer({ by, text, sketch: drawn?.sketch, file }),
+    );
   }
 
   private keep({ id, meta, data }: PreparedAttachment): void {
@@ -215,8 +216,8 @@ export class Incoming {
       return;
     }
     void this.place(this.editor.leaf, () => {
-      if (surface) this.editor.illustrate(surface, sketch);
-      else this.editor.insertSketch(sketch);
+      if (surface) this.editor.inserts.illustrate(surface, sketch);
+      else this.editor.inserts.sketch(sketch);
     });
   }
 
@@ -231,7 +232,7 @@ export class Incoming {
     this.keep(picked);
     await this.place(leaf, () => {
       if (here) {
-        this.editor.insertAttachment(id, meta, surface);
+        this.editor.inserts.file(id, meta, surface);
         return;
       }
       const { text, ink, files } = this.book.body(leaf);

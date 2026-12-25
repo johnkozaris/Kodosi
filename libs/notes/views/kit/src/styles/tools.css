@@ -183,7 +183,7 @@
 }
 
 .tool[aria-pressed="true"],
-.gallery-btn[aria-expanded="true"] {
+.agents-btn[aria-expanded="true"] {
   border: 1px solid transparent;
   background: var(--lifted-plate);
   box-shadow: var(--shade-low);

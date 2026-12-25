@@ -322,13 +322,13 @@ export class Typing {
     const does = (): (() => void) | undefined => {
       switch (event.key.toLowerCase()) {
         case "b":
-          return () => this.editor.applyInline("bold");
+          return () => this.editor.inserts.format("bold");
         case "i":
-          return () => this.editor.applyInline("italic");
+          return () => this.editor.inserts.format("italic");
         case "e":
-          return () => this.editor.applyInline("code");
+          return () => this.editor.inserts.format("code");
         case "x":
-          return shift ? () => this.editor.applyInline("strike") : undefined;
+          return shift ? () => this.editor.inserts.format("strike") : undefined;
         case "z":
           return () => (shift ? this.editor.redo(true) : this.editor.undo(true));
         case "y":

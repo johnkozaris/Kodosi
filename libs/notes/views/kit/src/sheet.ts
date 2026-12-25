@@ -6,33 +6,30 @@ import {
   type ToView,
 } from "@notes/contract";
 import { say } from "@notes/words";
+import { Agents } from "./agents";
 import { Answers } from "./answers";
 import { Book } from "./book";
-import { type ContextAction, ContextMenu } from "./contextmenu";
+import { SelectionBubble } from "./bubble";
 import { dayOf, formatFullDateTime, formatShortTime } from "./dates";
-import { button, composingKey, dropZone, isOpen, leave, make } from "./dom";
+import { composingKey, dropZone, isOpen, leave, make } from "./dom";
 import { Editor } from "./editor";
-import { Gallery } from "./gallery";
+import type { InsertAction } from "./formats";
 import { Handover, type InkHost } from "./handover";
 import { Head } from "./head";
 import { Incoming, noRoom, type Source } from "./incoming";
+import { Layout } from "./layout";
 import { blocks, countWords } from "./lines";
 import { blankPage } from "./list";
 import { Margin } from "./margin";
+import { NoteMenu } from "./notemenu";
 import { Outgoing, type Sink } from "./outgoing";
 import { Said } from "./said";
 import { type SharePayload, SharePopover } from "./share";
 import { type RailMode, Sidebar } from "./sidebar";
+import { SlashMenu } from "./slash";
 import { listenForTaps } from "./taps";
 import { Soon } from "./time";
-import {
-  BLOCKS,
-  EditorChrome,
-  type InlineFormat,
-  type InsertAction,
-  SelectionBubble,
-  SlashMenu,
-} from "./toolbar";
+import { EditorChrome } from "./toolbar";
 import { Toolbox } from "./toolbox";
 import { Week } from "./week";
 
@@ -51,11 +48,6 @@ const TURN: KeyframeAnimationOptions = {
   easing: "cubic-bezier(.23, 1, .32, 1)",
 };
 
-function narrowLayout(penPaper: boolean): boolean {
-  const em = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
-  return window.innerWidth < Math.max(680, (penPaper ? 33 : 37) * em);
-}
-
 export class Sheet {
   private readonly book: Book;
   private readonly editor: Editor;
@@ -65,9 +57,10 @@ export class Sheet {
   private readonly bubble: SelectionBubble;
   private readonly slash: SlashMenu;
   private readonly sharePopover: SharePopover;
-  private readonly gallery: Gallery;
+  private readonly agents: Agents;
   private readonly answers: Answers;
-  private readonly contextMenu = new ContextMenu(() => this.overlayChanged());
+  private readonly noteMenu: NoteMenu;
+  private readonly layout: Layout;
   private readonly popovers: readonly HTMLElement[];
   private covered = false;
   private readonly week: Week;
@@ -75,7 +68,6 @@ export class Sheet {
   readonly pen: Handover | undefined;
 
   private readonly shell = make("div", "shell");
-  private readonly dismissSidebar = button("dismiss-sidebar");
   private readonly paper = make("main", "paper");
   private readonly scroll = make("div", "scroll");
   private readonly sheetInner = make("div", "sheet-inner");
@@ -97,15 +89,7 @@ export class Sheet {
   private turning: Animation | undefined;
   private turnedAt = -Infinity;
   private wantsFocus = false;
-  private sidebarCollapsed = false;
-  private userCollapsedSidebar = false;
-  private narrow: boolean;
-  private formatOpen = false;
-  private drawMode = false;
-  private toolsAtBottom = false;
-  private stylusSeen = false;
   private targets: readonly Target[] = [];
-  private rightClickSelection = "";
   private midnight: ReturnType<typeof setTimeout> | undefined;
   private readonly around = new Soon(() => this.drawAround());
 
@@ -113,8 +97,6 @@ export class Sheet {
 
   constructor(host: Host, post: (message: ToNotes) => void) {
     this.host = host;
-    this.narrow = narrowLayout(this.penPaper);
-    this.sidebarCollapsed = this.overlaySidebar;
 
     this.book = new Book(post, {
       opened: (replaced) => this.opened(replaced),
@@ -126,7 +108,7 @@ export class Sheet {
       targets: (targets) => {
         this.targets = targets;
         this.sharePopover.refresh();
-        this.gallery.refresh();
+        this.agents.refresh();
       },
       asked: (asks) => this.answers.take(asks),
       searched: (query, leaves) => this.sidebar.searchResult(query, leaves),
@@ -179,29 +161,25 @@ export class Sheet {
     });
 
     this.sidebar = new Sidebar(this.book, {
-      close: () => this.setSidebarCollapsed(true),
+      close: () => this.layout.setSidebarCollapsed(true),
       modeChanged: (mode) => this.switchMode(mode),
       picked: (leaf) => this.selectLeaf(leaf, this.fine.matches),
       created: () => this.createNote(),
       removed: (leaf) => void this.removePage(leaf),
       importMarkdown: () => this.incoming.pickNotes(),
       droppedMarkdown: (files) => this.incoming.addNotes(files),
-      contextMenu: (leaf, x, y, source) => this.openListMenu(leaf, x, y, source),
+      contextMenu: (leaf, x, y, source) => this.noteMenu.onNote(leaf, { x, y, source }),
       queryChanged: (query) => this.editor.setSearchQuery(query),
     });
 
     this.chrome = new EditorChrome(
       {
-        toggleSidebar: () => this.setSidebarCollapsed(!this.sidebarCollapsed),
+        toggleSidebar: () => this.toggleSidebar(),
         newNote: () => this.createNote(),
-        toggleFormatBar: () => this.setFormatOpen(!this.formatOpen),
-        toggleDrawMode: () => this.setDrawMode(!this.drawMode),
-        toolsAtBottom: () =>
-          this.penPaper && !this.narrow && !this.formatOpen ? this.toolsAtBottom : undefined,
-        moveTools: () => {
-          this.toolsAtBottom = !this.toolsAtBottom;
-          this.syncLayout();
-        },
+        toggleFormatBar: () => this.toggleFormatBar(),
+        toggleDrawMode: () => this.layout.setDrawMode(!this.layout.drawMode),
+        toolsAtBottom: () => this.layout.toolsAtBottom,
+        moveTools: () => this.layout.moveTools(),
         attachFile: () => this.incoming.pickFiles(),
         togglePin: () => this.book.pin(this.leaf),
         togglePromptMode: () =>
@@ -209,12 +187,12 @@ export class Sheet {
         deleteNote: () => void this.removePage(this.leaf),
       },
       (action) => this.runBlockAction(action, false),
-      (fmt) => this.editor.applyInline(fmt),
+      (fmt) => this.editor.inserts.format(fmt),
     );
 
     this.bubble = new SelectionBubble(
       (fmt) => {
-        this.editor.applyInline(fmt);
+        this.editor.inserts.format(fmt);
         this.bubble.hide();
       },
       () => {
@@ -246,17 +224,27 @@ export class Sheet {
       ...(host.share && { systemShare: host.share }),
     });
 
+    this.noteMenu = new NoteMenu({
+      book: this.book,
+      editor: this.editor,
+      outgoing: this.outgoing,
+      targets: () => (host.openChat ? this.targets : undefined),
+      insert: (action) => this.runBlockAction(action, false),
+      remove: (leaf) => void this.removePage(leaf),
+      changed: () => this.overlayChanged(),
+    });
+
     this.week = new Week({ picked: (day) => this.selectLeaf(`day:${day}`, this.fine.matches) });
 
-    this.gallery = new Gallery({
+    this.agents = new Agents({
       drawing: () => {
-        const surface = this.editor.artworkTarget();
+        const surface = this.editor.inserts.surface;
         return { surface, sketched: !!(surface && this.editor.inks[surface]?.sketch) };
       },
       pictures: () => this.book.pictures(),
       picture: (id) => this.book.picture(id),
       place: (surface, item, data) => this.incoming.fromCanvas(surface, item, data),
-      remove: (surface) => this.editor.illustrate(surface, undefined),
+      remove: (surface) => this.editor.inserts.illustrate(surface, undefined),
       words: () => this.outgoing.selection || this.outgoing.note().plainText,
       ink: () => {
         const selection = this.editor.hand.selectedStrokes();
@@ -291,7 +279,7 @@ export class Sheet {
       replaces: (sketch) =>
         this.editor.writable && this.editor.inks[sketch]
           ? (drawn) => {
-              this.editor.illustrate(sketch, drawn);
+              this.editor.inserts.illustrate(sketch, drawn);
               this.pen?.refresh();
             }
           : undefined,
@@ -302,7 +290,7 @@ export class Sheet {
       changed: () => this.pen?.update(),
     });
     this.toolbox = new Toolbox({
-      artwork: this.gallery.trigger,
+      agents: this.agents.trigger,
       changed: () => {
         this.editor.hand.mode = this.toolbox.doing;
         this.editor.hand.shapeKind = this.toolbox.shape;
@@ -311,7 +299,7 @@ export class Sheet {
         this.pen?.update();
       },
       toggled: () => {
-        this.syncLayout();
+        this.layout.sync();
         this.pen?.refresh();
       },
       selection: () => this.editor.hand.selectedStrokes(),
@@ -337,14 +325,34 @@ export class Sheet {
       this.sidebar.filterPopover,
       this.sidebar.categoryPopover,
       this.sharePopover.root,
-      this.gallery.root,
+      this.agents.root,
       this.chrome.morePopover,
       this.chrome.infoPopover,
       this.head.categoryPopover,
       this.toolbox.choices,
-      this.toolbox.shapePopover,
-      this.toolbox.paperPopover,
+      this.toolbox.shapes,
+      this.toolbox.papers,
     ];
+    this.layout = new Layout({
+      ink: host.ink,
+      shell: this.shell,
+      sidebar: this.sidebar.root,
+      paper: this.paper,
+      scroll: this.scroll,
+      sheet: this.sheetInner,
+      week: this.week.root,
+      head: this.head,
+      chrome: this.chrome,
+      toolbox: this.toolbox,
+      editor: this.editor,
+      reshaped: () => {
+        if (this.layout.narrow) return;
+        this.mode = this.isDay ? "calendar" : "notes";
+        this.drawSidebar();
+      },
+      listed: () => this.drawSidebar(),
+      changed: () => this.overlayChanged(),
+    });
     this.build();
     this.pen = host.ink
       ? new Handover(host.ink, {
@@ -355,12 +363,7 @@ export class Sheet {
           covered: () => this.covered,
         })
       : undefined;
-    if (this.pen || this.touch.matches) this.chrome.useFingerTool();
-    if (this.pen) {
-      this.stylusSeen = true;
-      this.toolbox.show();
-    }
-    this.syncLayout();
+    this.layout.sync();
     this.draw(`day:${this.today}`);
   }
 
@@ -380,7 +383,7 @@ export class Sheet {
     this.shell.inert = false;
     document.documentElement.dataset.shown = "";
     this.overlayChanged();
-    this.wantsFocus = this.fine.matches && !this.penFirst;
+    this.wantsFocus = this.fine.matches && !this.layout.penFirst;
     this.said.open();
     this.draw(leaf);
   }
@@ -399,8 +402,8 @@ export class Sheet {
 
   hide(): void {
     this.cancelPen();
-    if (this.penFirst && this.formatOpen) this.setFormatOpen(false);
-    this.contextMenu.hide();
+    this.layout.backToPen();
+    this.noteMenu.hide();
     this.openPicker?.hidePopover();
     this.editor.finish();
     leave(document.body);
@@ -417,15 +420,10 @@ export class Sheet {
 
   private overlayChanged(): void {
     const picker = this.openPicker;
-    this.scroll.inert = this.penPaper && !!picker;
+    this.scroll.inert = this.layout.penPaper && !!picker;
     const covered =
       !this.shell.inert &&
-      !!(
-        picker ||
-        this.contextMenu.open ||
-        this.paper.inert ||
-        document.querySelector(".lightbox")
-      );
+      !!(picker || this.noteMenu.open || this.paper.inert || document.querySelector(".lightbox"));
     if (covered !== this.covered) {
       this.covered = covered;
       this.host.overlay?.(covered);
@@ -437,9 +435,9 @@ export class Sheet {
     const picker = this.openPicker;
     const picture = document.querySelector<HTMLElement>(".lightbox");
     if (picker) picker.hidePopover();
-    else if (this.contextMenu.open) this.contextMenu.hide();
+    else if (this.noteMenu.open) this.noteMenu.hide();
     else if (picture) picture.click();
-    else if (this.paper.inert) this.setSidebarCollapsed(true);
+    else if (this.paper.inert) this.layout.setSidebarCollapsed(true);
   }
 
   private build(): void {
@@ -474,32 +472,26 @@ export class Sheet {
       this.said.root,
     );
 
-    this.dismissSidebar.setAttribute("aria-label", say("Close"));
-    this.dismissSidebar.addEventListener("click", () => this.setSidebarCollapsed(true));
-    this.shell.append(this.sidebar.root, this.dismissSidebar, this.paper);
+    this.shell.append(this.sidebar.root, this.layout.dismissSidebar, this.paper);
     this.shell.inert = true;
 
     for (const popover of this.popovers)
       popover.addEventListener("toggle", () => this.overlayChanged());
-    document.body.append(
-      this.shell,
-      ...this.incoming.fields,
-      ...this.popovers,
-      this.contextMenu.root,
-    );
+    document.body.append(this.shell, ...this.incoming.fields, ...this.popovers, this.noteMenu.root);
 
-    this.scroll.addEventListener("scroll", () => this.contextMenu.hide(), { passive: true });
+    this.scroll.addEventListener("scroll", () => this.noteMenu.hide(), { passive: true });
     this.scroll.addEventListener(
       "pointerdown",
       (event) => {
-        if (event.button === 2) this.rightClickSelection = this.outgoing.selection;
+        if (event.button === 2) this.noteMenu.pressed();
       },
       true,
     );
     this.scroll.addEventListener("contextmenu", (event) => {
       event.preventDefault();
       if (this.editor.input === "handwriting" && event.pointerType === "touch") return;
-      this.openPageMenu(event.clientX, event.clientY);
+      this.bubble.hide();
+      this.noteMenu.onPage(event.clientX, event.clientY);
     });
     document.addEventListener("paste", (event) => this.onPaste(event));
     document.addEventListener("visibilitychange", () => this.checkDay());
@@ -523,27 +515,9 @@ export class Sheet {
 
     document.addEventListener("keydown", (event) => this.onGlobalKey(event));
 
-    for (const sign of ["pointerover", "pointerdown"] as const) {
-      document.addEventListener(
-        sign,
-        (event) => {
-          const root = document.documentElement;
-          if (event.pointerType === "pen") {
-            root.dataset.pen = "";
-            this.stylusSeen = true;
-            if (this.editor.input !== "keyboard" && !(this.touch.matches && this.formatOpen))
-              this.toolbox.show();
-          } else if (event.pointerType === "touch" && !this.drawMode) {
-            delete root.dataset.pen;
-          }
-        },
-        true,
-      );
-    }
-
     listenForTaps((fingers) => {
       if (
-        this.penFirst ||
+        this.layout.penFirst ||
         this.paper.inert ||
         this.scroll.inert ||
         this.toolbox.root.hidden ||
@@ -575,11 +549,11 @@ export class Sheet {
     n: () => this.createNote(),
     f: () => {
       if (this.mode !== "notes") this.switchMode("notes");
-      if (this.sidebarCollapsed) this.setSidebarCollapsed(false);
+      if (this.layout.sidebarCollapsed) this.layout.setSidebarCollapsed(false);
       this.sidebar.focusSearch();
     },
-    F: () => this.setFormatOpen(!this.formatOpen),
-    "\\": () => this.setSidebarCollapsed(!this.sidebarCollapsed),
+    F: () => this.toggleFormatBar(),
+    "\\": () => this.toggleSidebar(),
     D: () => this.selectLeaf(`day:${this.today}`, true),
   };
 
@@ -595,122 +569,27 @@ export class Sheet {
 
   /** Goes back by one step. Says no when there is none, or when what is open does it itself. */
   private back(): boolean {
+    const { layout } = this;
     if (this.openPicker || document.querySelector(".lightbox")) return false;
-    if (this.overlaySidebar && !this.sidebarCollapsed) this.setSidebarCollapsed(true);
+    if (layout.overlaySidebar && !layout.sidebarCollapsed) layout.setSidebarCollapsed(true);
     else if (this.editor.hand.unchoose()) return true;
-    else if (this.drawMode) this.setDrawMode(false);
-    else if (this.formatOpen) this.setFormatOpen(false);
+    else if (layout.drawMode) layout.setDrawMode(false);
+    else if (layout.formatOpen) layout.setFormatOpen(false);
     else if (this.host.close) this.host.close();
     else return false;
     return true;
   }
 
-  private get penPaper(): boolean {
-    return !!this.host.ink && document.documentElement.dataset.paper === "on";
-  }
-
-  private get penFirst(): boolean {
-    return this.penPaper || this.host.ink?.penFirst === true;
-  }
-
-  private get overlaySidebar(): boolean {
-    return this.narrow || this.penPaper;
-  }
-
   onResize(): void {
-    const narrow = narrowLayout(this.penPaper);
-    if (narrow !== this.narrow) {
-      if (!narrow) this.mode = this.isDay ? "calendar" : "notes";
-      this.narrow = narrow;
-      this.sidebarCollapsed = this.overlaySidebar || this.userCollapsedSidebar;
-      this.shell.dataset.resizing = "true";
-      requestAnimationFrame(() => {
-        delete this.shell.dataset.resizing;
-      });
-    }
-    this.syncLayout();
+    this.layout.resize();
   }
 
-  private syncLayout(): void {
-    this.syncInput();
-    const narrow = this.narrow;
-    const tablet = !narrow && this.penPaper;
-    const tucked =
-      this.toolbox.collapsed &&
-      !this.toolbox.root.hidden &&
-      (tablet || this.drawMode || this.editor.input === "handwriting");
-    this.shell.toggleAttribute("data-pen-tablet", tablet);
-    this.shell.toggleAttribute("data-tucked", tucked);
-    if (tablet && this.head.root.parentElement === this.sheetInner) {
-      this.chrome.inlineHeading(this.head.root);
-    } else if (!tablet && this.head.root.parentElement !== this.sheetInner) {
-      this.sheetInner.prepend(this.head.root);
-    }
-    if (!tucked && (tablet || narrow || this.touch.matches))
-      this.chrome.inlineToggle(this.toolbox.toggle);
-    else if (this.toolbox.toggle.parentElement !== this.toolbox.root)
-      this.toolbox.root.append(this.toolbox.toggle);
-    const bottom = tablet && this.toolsAtBottom;
-    const anchor = bottom ? this.week.root : this.scroll;
-    if (this.toolbox.root.nextElementSibling !== anchor) anchor.before(this.toolbox.root);
-    this.toolbox.root.toggleAttribute("data-bottom", bottom);
-    this.shell.dataset.narrow = String(narrow);
-    this.shell.dataset.sidebar = this.sidebarCollapsed ? "closed" : "open";
-    if (!this.sidebarCollapsed && this.sidebar.root.inert) this.drawSidebar();
-    this.sidebar.root.inert = this.sidebarCollapsed;
-    this.dismissSidebar.hidden = !tablet || this.sidebarCollapsed;
-    this.paper.inert = this.overlaySidebar && !this.sidebarCollapsed;
-    this.chrome.setSidebarCollapsed(this.sidebarCollapsed);
-    this.chrome.setBackTitle(this.mode);
-    this.overlayChanged();
+  private toggleSidebar(): void {
+    this.layout.setSidebarCollapsed(!this.layout.sidebarCollapsed);
   }
 
-  private setSidebarCollapsed(collapsed: boolean): void {
-    this.sidebarCollapsed = collapsed;
-    if (!this.overlaySidebar) this.userCollapsedSidebar = collapsed;
-    this.syncLayout();
-  }
-
-  private setFormatOpen(open: boolean): void {
-    if (open && (this.penFirst || this.touch.matches) && this.drawMode) this.setDrawMode(false);
-    this.formatOpen = open;
-    this.chrome.setFormatOpen(open);
-    this.syncInput();
-    if (!this.penFirst && this.touch.matches) {
-      if (open) this.toolbox.hide();
-      else if (this.stylusSeen) this.toolbox.show();
-    }
-    if (open && this.penFirst) this.editor.focusEnd();
-    if (open) this.chrome.setActiveKind(this.editor.activeKind());
-  }
-
-  private syncInput(): void {
-    const input = this.penFirst ? (this.formatOpen ? "keyboard" : "handwriting") : "mixed";
-    if (input === this.editor.input) return;
-    this.shell.toggleAttribute("data-handwriting", input === "handwriting");
-    this.chrome.useKeyboard(this.penFirst);
-    this.head.editable = input !== "handwriting";
-    this.editor.input = input;
-    if (input === "keyboard") this.toolbox.hide();
-    else this.toolbox.show();
-    this.pen?.update();
-  }
-
-  private setDrawMode(on: boolean): void {
-    if (on && (this.penFirst || this.touch.matches) && this.formatOpen) this.setFormatOpen(false);
-    this.drawMode = on;
-    this.editor.hand.drawWithPointer = on;
-    this.chrome.setDrawMode(on);
-    document.documentElement.toggleAttribute("data-draw", on);
-    if (on) {
-      const active = document.activeElement;
-      if (this.touch.matches && active instanceof HTMLElement && active.isContentEditable)
-        active.blur();
-      this.toolbox.expand();
-    } else if (!this.stylusSeen) {
-      this.toolbox.hide();
-    }
-    this.pen?.update();
+  private toggleFormatBar(): void {
+    this.layout.setFormatOpen(!this.layout.formatOpen);
   }
 
   /** The page that shows. */
@@ -732,7 +611,8 @@ export class Sheet {
 
   private drawSidebar(): void {
     const { mode, today, leaf } = this;
-    if (!this.sidebarCollapsed) this.sidebar.draw({ mode, today, leaf });
+    this.chrome.setBackTitle(mode);
+    if (!this.layout.sidebarCollapsed) this.sidebar.draw({ mode, today, leaf });
   }
 
   private switchMode(next: RailMode): void {
@@ -740,7 +620,7 @@ export class Sheet {
     this.mode = next;
     const calendar = next === "calendar";
     const [first] = this.book.pages;
-    if (this.overlaySidebar || calendar === this.isDay) this.drawSidebar();
+    if (this.layout.overlaySidebar || calendar === this.isDay) this.drawSidebar();
     else if (calendar) this.selectLeaf(this.lastDayLeaf);
     else if (this.book.page(this.lastNoteLeaf)) this.selectLeaf(this.lastNoteLeaf);
     else if (first) this.selectLeaf(`page:${first.id}`);
@@ -749,7 +629,7 @@ export class Sheet {
 
   private opened(replaced: boolean): void {
     if (replaced) {
-      this.contextMenu.hide(false);
+      this.noteMenu.hide(false);
       this.openPicker?.hidePopover();
       this.said.quiet();
     }
@@ -783,8 +663,8 @@ export class Sheet {
   private draw(leaf = this.leaf): void {
     const { leaf: left } = this;
     const turned = leaf !== left;
-    if (turned && this.penFirst && this.formatOpen) this.setFormatOpen(false);
-    if (turned && this.penPaper) this.positions.set(left, this.scroll.scrollTop);
+    if (turned) this.layout.backToPen();
+    if (turned && this.layout.penPaper) this.positions.set(left, this.scroll.scrollTop);
     const writable = this.book.has(leaf);
     const page = this.book.page(leaf);
     const day = leaf.slice(4);
@@ -808,7 +688,6 @@ export class Sheet {
       this.scroll.scrollTop = place;
       this.positions.delete(leaf);
     }
-    this.chrome.setBackTitle(this.mode);
     this.updateMeta();
     this.dress();
     this.settled();
@@ -828,7 +707,7 @@ export class Sheet {
 
   /** Begins a page that was turned at its top. */
   private turn(moves: boolean): void {
-    this.gallery.root.hidePopover();
+    this.agents.root.hidePopover();
     this.editor.writing.resetRunway();
     this.answers.show(this.leaf);
     this.pen?.refresh();
@@ -909,8 +788,8 @@ export class Sheet {
 
   private selectLeaf(leaf: string, focus = false): void {
     const { leaf: left } = this;
-    if (leaf !== left) this.wantsFocus = focus && !this.penFirst;
-    if (this.overlaySidebar) this.setSidebarCollapsed(true);
+    if (leaf !== left) this.wantsFocus = focus && !this.layout.penFirst;
+    if (this.layout.overlaySidebar) this.layout.setSidebarCollapsed(true);
     this.goTo(leaf);
     if (leaf !== left) this.sweep(left);
   }
@@ -935,7 +814,7 @@ export class Sheet {
     const page = blankPage({ category: this.sidebar.activeCategory });
     if (!this.add(page)) return;
     this.selectLeaf(`page:${page.id}`, true);
-    if (!this.penFirst) requestAnimationFrame(() => this.head.focusName());
+    if (!this.layout.penFirst) requestAnimationFrame(() => this.head.focusName());
   }
 
   private async removePage(leaf: string): Promise<void> {
@@ -992,13 +871,13 @@ export class Sheet {
 
   private runBlockAction(action: InsertAction, stripSlash: boolean): void {
     if (action === "file" || action === "ink") {
-      if (stripSlash) this.editor.applyBlock(action, true);
+      if (stripSlash) this.editor.inserts.block(action, true);
       if (action === "file") this.incoming.pickFiles();
-      else this.setDrawMode(true);
+      else this.layout.setDrawMode(true);
       return;
     }
-    if (this.editor.input === "handwriting") this.setFormatOpen(true);
-    this.editor.applyBlock(action, stripSlash);
+    if (this.editor.input === "handwriting") this.layout.setFormatOpen(true);
+    this.editor.inserts.block(action, stripSlash);
     this.chrome.setActiveKind(this.editor.activeKind());
   }
 
@@ -1007,98 +886,6 @@ export class Sheet {
     this.chrome.setActiveKind(this.editor.activeKind());
     const chosen = caret.selectedText().trim() !== "";
     this.bubble.position(chosen ? caret.selectionRect() : undefined, this.paper);
-  }
-
-  /** A menu that sends a note, or what is chosen on it, to an agent, and does more with it. */
-  private openMenu(
-    at: { x: number; y: number; source?: HTMLElement | undefined },
-    heading: string,
-    read: () => SharePayload | Promise<SharePayload | undefined>,
-    actions: readonly ContextAction[],
-  ): void {
-    this.contextMenu.show({
-      ...at,
-      heading,
-      targets: this.host.openChat && this.targets,
-      onSend: async (target, immediate) => {
-        const payload = await read();
-        if (payload) await this.outgoing.send(target, payload, immediate);
-      },
-      actions,
-    });
-  }
-
-  private openPageMenu(x: number, y: number): void {
-    const chosen = this.outgoing.selection || this.rightClickSelection;
-    this.rightClickSelection = "";
-    this.bubble.hide();
-    const payload = chosen ? this.outgoing.selected(chosen) : this.outgoing.note();
-    const copy = (label: string): ContextAction => ({
-      icon: "copy",
-      label,
-      run: () => void this.outgoing.copy(payload.text),
-    });
-    const inline = (label: string, format: InlineFormat): ContextAction => ({
-      icon: format === "code" ? "code" : "format",
-      label,
-      run: () => this.editor.applyInline(format),
-    });
-    const block = (action: InsertAction): ContextAction => ({
-      icon: BLOCKS[action].icon,
-      label: BLOCKS[action].title(),
-      run: () => this.runBlockAction(action, false),
-    });
-    this.openMenu(
-      { x, y },
-      chosen ? say("Send selection to agent") : say("Send note to agent"),
-      () => payload,
-      chosen
-        ? [
-            copy(say("Copy")),
-            inline(say("Bold"), "bold"),
-            inline(say("Italic"), "italic"),
-            inline(say("Inline code"), "code"),
-          ]
-        : [
-            copy(say("Copy as Markdown")),
-            ...(["open", "table", "code", "ink", "file"] as const).map(block),
-          ],
-    );
-  }
-
-  private openListMenu(leaf: string, x: number, y: number, source?: HTMLElement): void {
-    const page = this.book.page(leaf);
-    this.book.has(leaf);
-    const actions: ContextAction[] = [
-      {
-        icon: "copy",
-        label: say("Copy as Markdown"),
-        run: async () => {
-          const note = await this.outgoing.read(leaf);
-          if (note) await this.outgoing.copy(note.text);
-        },
-      },
-    ];
-    if (page)
-      actions.push(
-        {
-          icon: "pin",
-          label: page.pinned ? say("Unpin note") : say("Pin note"),
-          run: () => this.book.pin(leaf),
-        },
-        {
-          icon: "trash",
-          label: say("Remove note"),
-          danger: true,
-          run: () => void this.removePage(leaf),
-        },
-      );
-    this.openMenu(
-      { x, y, source },
-      say("Send note to agent"),
-      () => this.outgoing.read(leaf),
-      actions,
-    );
   }
 
   private placeWeekArrows(): void {

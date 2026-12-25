@@ -88,3 +88,8 @@ export function pencil(height = 640, seed = 4591) {
 
   return { line, path, polygon, random, svg };
 }
+
+/** Whether a file is a drawing that goes on the paper of the notes. */
+export function isSketch(name: string): boolean {
+  return /\.ink\.svg$/i.test(name);
+}

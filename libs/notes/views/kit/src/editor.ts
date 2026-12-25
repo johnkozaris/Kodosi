@@ -1,14 +1,13 @@
-import type { Body, FileMeta, Kind, Paper } from "@notes/contract";
+import type { Body, Kind, Paper } from "@notes/contract";
 import { type BlockHooks, Blocks } from "./blocks";
 import { Caret, type Selected } from "./caret";
 import { arrange, leave, make } from "./dom";
-import { NEW_DRAWING } from "./drawing";
 import { Hand, type HandHooks } from "./hand";
-import { PAGE, sameSketch, WIDE } from "./ink";
+import { PAGE, WIDE } from "./ink";
 import { renderInline } from "./inline";
+import { Inserts } from "./inserts";
 import {
   BLANK,
-  insertBlock,
   isTextLine,
   type Line,
   type LineKind,
@@ -16,15 +15,11 @@ import {
   type Place,
   parse,
   print,
-  setLineKind,
   split,
   toggled,
   words,
 } from "./lines";
 import { alike, canonicalPage, type Inks, type Page } from "./page";
-import type { Sketch } from "./pencil";
-import { printTable } from "./table";
-import type { InlineFormat, InsertAction } from "./toolbar";
 import { Typing, type TypingHooks } from "./typing";
 import { reanchor, Writing } from "./writing";
 
@@ -50,14 +45,6 @@ interface Look {
   readonly day: string;
 }
 
-/** What an agent answered, with what it drew. */
-interface Section {
-  readonly by: string;
-  readonly text: string;
-  readonly sketch?: Sketch | undefined;
-  readonly file?: { readonly id: string; readonly meta: FileMeta } | undefined;
-}
-
 interface Turn extends Partial<Page> {
   readonly lines: readonly Line[];
   readonly caret?: Place | undefined;
@@ -80,6 +67,7 @@ export class Editor {
   readonly blocks: Blocks;
   readonly hand: Hand;
   readonly typing: Typing;
+  readonly inserts = new Inserts(this);
   private look: Look = { name: "", kind: "notes", hint: "", writable: false, day: "" };
   private searchQuery = "";
   private readonly hooks: Hooks;
@@ -205,118 +193,6 @@ export class Editor {
     return line === undefined ? undefined : this.lines[line]?.kind;
   }
 
-  applyInline(fmt: InlineFormat): void {
-    if (!this.writable) return;
-    const sel = this.caret.selected();
-    if (!sel) return;
-    const markers: Record<InlineFormat, string> = {
-      bold: "**",
-      italic: "*",
-      strike: "~~",
-      code: "`",
-    };
-    const m = markers[fmt];
-    const { from, to } = sel;
-    const line = this.lines[from.line];
-    if (from.line !== to.line || !line || !isTextLine(line)) return;
-    const before = line.text.slice(0, from.at);
-    const chosen = line.text.slice(from.at, to.at);
-    const after = line.text.slice(to.at);
-
-    let nextText: string;
-    let nextAt: number;
-    if (chosen.startsWith(m) && chosen.endsWith(m) && chosen.length >= m.length * 2) {
-      const inner = chosen.slice(m.length, -m.length);
-      nextText = before + inner + after;
-      nextAt = from.at + inner.length;
-    } else if (before.endsWith(m) && after.startsWith(m)) {
-      nextText = before.slice(0, -m.length) + chosen + after.slice(m.length);
-      nextAt = from.at - m.length + chosen.length;
-    } else {
-      nextText = `${before}${m}${chosen}${m}${after}`;
-      nextAt = chosen ? to.at + m.length * 2 : from.at + m.length;
-    }
-    this.apply({
-      lines: this.lines.with(from.line, { ...line, text: nextText }),
-      caret: { line: from.line, at: nextAt },
-    });
-  }
-
-  applyBlock(action: InsertAction, stripSlash = false): void {
-    if (!this.writable) return;
-    const sel = this.caret.selected();
-    const index = sel?.to.line ?? this.caret.lineInHand() ?? Math.max(0, this.lines.length - 1);
-    const target = this.lines[index];
-    const lines =
-      stripSlash && target?.kind === "text" && target.text.startsWith("/")
-        ? this.lines.with(index, BLANK)
-        : this.lines;
-
-    if (action === "file") {
-      if (lines !== this.lines) this.apply({ lines, caret: { line: index, at: 0 } });
-      return;
-    }
-
-    if (action === "table") {
-      const cells = Array.from({ length: 3 }, () => ["", "", ""]);
-      const rows = printTable(cells).map((text): Line => ({ kind: "table", text }));
-      const change = insertBlock(lines, index, ...rows);
-      this.apply({ lines: change.lines });
-      const table = this.lineAt(change.caret.line - 1);
-      requestAnimationFrame(() => table?.querySelector("th")?.focus());
-      return;
-    }
-
-    if (action === "ink") {
-      this.insertDrawing(lines, index);
-      return;
-    }
-
-    if (action === "timestamp") {
-      const stamp = new Intl.DateTimeFormat(undefined, {
-        dateStyle: "medium",
-        timeStyle: "short",
-      }).format(new Date());
-      const cur = lines[index];
-      if (cur && isTextLine(cur)) {
-        const at = stripSlash ? 0 : (sel?.to.at ?? cur.text.length);
-        const text = cur.text.slice(0, at) + stamp + cur.text.slice(at);
-        this.apply({
-          lines: lines.with(index, { ...cur, text }),
-          caret: { line: index, at: at + stamp.length },
-        });
-      }
-      return;
-    }
-
-    const change = setLineKind(lines, index, action, this.tasks);
-    if (change.lines === this.lines) return;
-    const code = change.lines[index]?.kind === "code";
-    this.apply(code ? { lines: change.lines } : change);
-    if (code) this.focusCode(index);
-  }
-
-  insertSketch(sketch?: Sketch): void {
-    if (this.writable) this.insertDrawing(this.lines, this.caret.lineInHand(), sketch);
-  }
-
-  artworkTarget(): string | undefined {
-    const line = this.lines[this.caret.current() ?? -1];
-    if (line) return line.kind === "ink" ? line.text : undefined;
-    const view = this.scroller?.getBoundingClientRect();
-    return view && this.blocks.drawingIn(view);
-  }
-
-  illustrate(id: string, sketch: Sketch | undefined): void {
-    const ink = this.inks[id];
-    if (!this.writable || !ink || this.hand.busy) return;
-    const height = Math.max(ink.height, sketch?.height ?? 0);
-    if (height === ink.height && sameSketch(ink.sketch, sketch?.paths)) return;
-    const { sketch: _old, ...paper } = ink;
-    const next = sketch ? { ...paper, height, sketch: sketch.paths } : paper;
-    this.apply({ lines: this.lines, inks: { ...this.inks, [id]: next } });
-  }
-
   setPaper(paper: Paper | undefined): void {
     if (!this.writable || this.activePaper() === paper) return;
     this.remember();
@@ -345,60 +221,6 @@ export class Editor {
       if (moved !== page) inks = { ...inks, [PAGE]: moved };
     }
     this.page = canonicalPage(lines, inks, files);
-  }
-
-  private insertDrawing(base: readonly Line[], at = base.length - 1, sketch?: Sketch): void {
-    const id = crypto.randomUUID().slice(0, 8);
-    const { lines, caret } = insertBlock(base, at, { kind: "ink", text: id });
-    const ink = {
-      height: sketch?.height ?? NEW_DRAWING,
-      strokes: [],
-      ...(sketch && { sketch: sketch.paths }),
-    };
-    this.apply({ lines, inks: { ...this.inks, [id]: ink } });
-    this.lineAt(caret.line - 1)?.scrollIntoView({ block: "nearest" });
-  }
-
-  insertAttachment(id: string, meta: FileMeta, surface?: string): void {
-    if (!this.writable) return;
-    const at = surface
-      ? this.lines.findIndex((line) => line.kind === "ink" && line.text === surface)
-      : (this.caret.lineInHand() ?? this.lines.length - 1);
-    if (at < 0) return;
-    const file: Line = { kind: "file", text: id };
-    const drawing = surface && this.inks[surface];
-    // An empty drawing makes room for the picture that was meant for it.
-    const blank = drawing && !drawing.strokes.length && !drawing.sketch;
-    const { lines, caret } = blank
-      ? { lines: this.lines.with(at, file), caret: { line: at + 1, at: 0 } }
-      : insertBlock(this.lines, at, file);
-    const line = Math.min(caret.line, lines.length - 1);
-    this.apply({ lines, caret: { line, at: 0 }, files: { ...this.files, [id]: meta } });
-  }
-
-  /** Adds an answer below all that is on the page, also the handwriting, as one step. */
-  append({ by, text, sketch, file }: Section): void {
-    if (!this.writable || this.hand.busy) return;
-    const covered = Math.max(0, this.writing.bottomPx - this.root.offsetHeight);
-    const written = covered > 0 || this.lines.some((line) => !isTextLine(line) || line.text.trim());
-    const lineHeight = Number.parseFloat(getComputedStyle(this.root).lineHeight);
-    const space = Array<Line>(1 + Math.ceil(covered / lineHeight)).fill(BLANK);
-    const lines: Line[] = written ? [...this.lines, ...space, { kind: "hr", text: "" }] : [];
-    const start = lines.length;
-    lines.push({ kind: "h3", text: by }, ...(text ? parse(text, this.tasks) : []));
-    let { inks, files } = this;
-    if (sketch) {
-      const id = crypto.randomUUID().slice(0, 8);
-      const height = Math.max(sketch.height, NEW_DRAWING);
-      lines.push({ kind: "ink", text: id });
-      inks = { ...inks, [id]: { height, strokes: [], sketch: sketch.paths } };
-    }
-    if (file) {
-      lines.push({ kind: "file", text: file.id });
-      files = { ...files, [file.id]: file.meta };
-    }
-    this.apply({ lines: [...lines, BLANK], inks, files });
-    this.lineAt(start)?.scrollIntoView({ block: "nearest" });
   }
 
   /** Shows a page. The one that shows already keeps the caret, and what is under way. */
