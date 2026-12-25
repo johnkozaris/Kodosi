@@ -222,28 +222,26 @@ private struct ChatSettingRow: View {
         @FocusState private var focused: Bool
 
         var body: some View {
-            ScrollViewReader { proxy in
-                SteadyScrollView(upTo: 352) {
-                    VStack(alignment: .leading, spacing: 1) {
-                        ForEach(setting.options.enumerated(), id: \.offset) { index, option in
-                            Button { pick(option) } label: {
-                                MenuRow(title: option, selected: option == setting.value, highlighted: index == highlighted)
-                            }
-                            .buttonStyle(.plain)
-                            .onHover { inside in
-                                if inside {
-                                    highlighted = index
-                                }
-                            }
-                            .id(index)
-                            .accessibilityIdentifier("chat.setting.\(setting.key).option.\(index)")
+            SteadyScrollView(upTo: 352) {
+                VStack(alignment: .leading, spacing: 1) {
+                    ForEach(setting.options.enumerated(), id: \.offset) { index, option in
+                        Button { pick(option) } label: {
+                            MenuRow(title: option, selected: option == setting.value, highlighted: index == highlighted)
                         }
+                        .buttonStyle(.plain)
+                        .onHover { inside in
+                            if inside {
+                                highlighted = index
+                            }
+                        }
+                        .id(index)
+                        .accessibilityIdentifier("chat.setting.\(setting.key).option.\(index)")
                     }
-                    .padding(6)
                 }
-                .frame(minWidth: 180)
-                .onChange(of: highlighted) { _, index in proxy.scrollTo(index) }
+                .padding(6)
             }
+            .frame(minWidth: 180)
+            .keepsInSight(highlighted, first: 0)
             .focusable()
             .focused($focused)
             .focusEffectDisabled()

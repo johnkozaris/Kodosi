@@ -39,29 +39,23 @@ struct ChatCommandList: View {
     let selected: String?
     @Binding var picked: String?
     let choose: (ChatCommand) -> Void
-    @State private var fromHover = false
+    /// The one that the pointer chose. It is under the pointer, so the list stays where it is.
+    @State private var pointed: String?
 
     private static let rowHeight: CGFloat = 30
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ComposerChoices {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(commands) { command in
-                        row(command, picked: command.id == selected)
-                    }
-                }
-                .animation(fromHover ? theme.motion.snappy : nil, value: selected)
-                .padding(4)
-            }
-            .onChange(of: selected) { _, selected in
-                if fromHover {
-                    fromHover = false
-                } else if let selected {
-                    proxy.scrollTo(selected)
+        let byPointer = selected == pointed
+        ComposerChoices {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(commands) { command in
+                    row(command, picked: command.id == selected)
                 }
             }
+            .animation(byPointer ? theme.motion.snappy : nil, value: selected)
+            .padding(4)
         }
+        .keepsInSight(byPointer ? nil : selected, first: commands.first?.id)
         .raised(Radius.lg, fill: theme.colors.raised)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Commands", bundle: .module))
@@ -105,7 +99,7 @@ struct ChatCommandList: View {
         .buttonStyle(.plain)
         .onPointing {
             if !picked {
-                fromHover = true
+                pointed = command.id
                 self.picked = command.id
             }
         }

@@ -72,30 +72,24 @@ struct CommandPalette: View {
     }
 
     private func list(_ results: [Item]) -> some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 1) {
-                    ForEach(results.enumerated(), id: \.element.id) { position, item in
-                        if position == 0 || results[position - 1].group != item.group {
-                            Text(item.group).appTextStyle(.caption).foregroundStyle(theme.colors.inkFaint)
-                                .padding(.horizontal, 12).padding(.top, position == 0 ? 0 : 12).padding(.bottom, 4)
-                        }
-                        Button { index = position; run(results) } label: { row(item, highlighted: position == index) }
-                            .buttonStyle(.plain).id(item.id)
-                            .accessibilityIdentifier("palette.item.\(AccessibilityIdentifier.token(item.id))")
+        ScrollView {
+            VStack(alignment: .leading, spacing: 1) {
+                ForEach(results.enumerated(), id: \.element.id) { position, item in
+                    if position == 0 || results[position - 1].group != item.group {
+                        Text(item.group).appTextStyle(.caption).foregroundStyle(theme.colors.inkFaint)
+                            .padding(.horizontal, 12).padding(.top, position == 0 ? 0 : 12).padding(.bottom, 4)
                     }
-                }
-                .padding(.horizontal, 10).padding(.bottom, 10)
-            }
-            .scrollIndicators(.never)
-            .frame(maxHeight: 380)
-            .fixedSize(horizontal: false, vertical: true)
-            .onChange(of: index) { _, value in
-                if results.indices.contains(value) {
-                    proxy.scrollTo(results[value].id)
+                    Button { index = position; run(results) } label: { row(item, highlighted: position == index) }
+                        .buttonStyle(.plain).id(item.id)
+                        .accessibilityIdentifier("palette.item.\(AccessibilityIdentifier.token(item.id))")
                 }
             }
+            .padding(.horizontal, 10).padding(.bottom, 10)
         }
+        .scrollIndicators(.never)
+        .frame(maxHeight: 380)
+        .fixedSize(horizontal: false, vertical: true)
+        .keepsInSight(results.indices.contains(index) ? results[index].id : nil, first: results.first?.id)
     }
 
     private func row(_ item: Item, highlighted: Bool) -> some View {

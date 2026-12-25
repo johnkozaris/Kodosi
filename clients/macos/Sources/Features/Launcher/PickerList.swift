@@ -67,30 +67,24 @@ struct PickerList: View {
             if filters {
                 filterField.padding(.horizontal, 8).padding(.top, 8)
             }
-            ScrollViewReader { proxy in
-                ScrollView(.vertical) {
-                    VStack(spacing: 2) {
-                        ForEach(matches, id: \.id) { row in
-                            item(row)
-                                .id(row.id)
-                        }
-                        if matches.isEmpty {
-                            Text(rows.isEmpty && subfolders ? String(localized: "No subfolders") : String(localized: "Nothing matches"))
-                                .appTextStyle(.footnote).foregroundStyle(theme.colors.inkFaint)
-                                .frame(maxWidth: .infinity, minHeight: rowHeight)
-                        }
+            ScrollView(.vertical) {
+                VStack(spacing: 2) {
+                    ForEach(matches, id: \.id) { row in
+                        item(row)
+                            .id(row.id)
                     }
-                    .padding(6)
-                }
-                .scrollIndicators(matches.count > Self.visibleRows ? .automatic : .never)
-                .scrollDisabled(matches.count <= Self.visibleRows)
-                .frame(height: CGFloat(min(max(subfolders ? rows.count : matches.count, 1), Self.visibleRows)) * (rowHeight + 2) + 10)
-                .onChange(of: highlighted) { _, id in
-                    if let id {
-                        proxy.scrollTo(id)
+                    if matches.isEmpty {
+                        Text(rows.isEmpty && subfolders ? String(localized: "No subfolders") : String(localized: "Nothing matches"))
+                            .appTextStyle(.footnote).foregroundStyle(theme.colors.inkFaint)
+                            .frame(maxWidth: .infinity, minHeight: rowHeight)
                     }
                 }
+                .padding(6)
             }
+            .scrollIndicators(matches.count > Self.visibleRows ? .automatic : .never)
+            .scrollDisabled(matches.count <= Self.visibleRows)
+            .frame(height: CGFloat(min(max(subfolders ? rows.count : matches.count, 1), Self.visibleRows)) * (rowHeight + 2) + 10)
+            .keepsInSight(highlighted, first: matches.first?.id)
         }
         .frame(width: width)
         .focusable()

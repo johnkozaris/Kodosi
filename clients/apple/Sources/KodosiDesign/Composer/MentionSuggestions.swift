@@ -36,23 +36,19 @@ public struct MentionSuggestions: View {
     }
 
     public var body: some View {
-        ScrollViewReader { proxy in
-            ComposerChoices {
-                VStack(spacing: 1) {
-                    ForEach(suggestions) { target in
-                        Button { pick(target) } label: { row(target, highlighted: target.id == highlighted?.id) }
-                            .buttonStyle(PressScaleStyle(scale: 0.98))
-                            .modifier(HandOffChoice(target: target, pick: pick, handOff: handOff))
-                            .accessibilityIdentifier("\(identifier).\(AccessibilityIdentifier.token(target.id))")
-                    }
+        ComposerChoices {
+            VStack(spacing: 1) {
+                ForEach(suggestions) { target in
+                    Button { pick(target) } label: { row(target, highlighted: target.id == highlighted?.id) }
+                        .buttonStyle(PressScaleStyle(scale: 0.98))
+                        .modifier(HandOffChoice(target: target, pick: pick, handOff: handOff))
+                        .accessibilityIdentifier("\(identifier).\(AccessibilityIdentifier.token(target.id))")
                 }
-                .animation(theme.motion.snappy, value: highlighted?.id)
-                .padding(5)
             }
-            .onChange(of: highlighted?.id) { _, id in
-                if let id { proxy.scrollTo(id) }
-            }
+            .animation(theme.motion.snappy, value: highlighted?.id)
+            .padding(5)
         }
+        .keepsInSight(highlighted?.id, first: suggestions.first?.id)
         .raised(Radius.lg, fill: theme.colors.lifted, elevation: .lifted)
         .transition(.scale(scale: 0.96, anchor: .bottomLeading).combined(with: .opacity))
     }
