@@ -2,13 +2,15 @@
 
 use std::sync::Arc;
 
-use super::relay;
+use super::{command::is_command, cut::ends_of, relay};
 use crate::{
     agents::Agent,
     chat::{
+        MOST_MESSAGE,
         facts::ChatPeer,
-        items::{ChatFile, ChatMention, ChatPicture, ChatRelay},
+        items::{ChatBody, ChatFile, ChatMention, ChatPerson, ChatPicture, ChatRelay},
     },
+    files::MOST_MESSAGE_FILES,
 };
 
 const NAMED: &str = "[Kodosi] @";
@@ -73,7 +75,7 @@ impl From<String> for Message {
 impl Message {
     pub(super) fn naming(words: String, peers: &[Peer]) -> Self {
         let named = named(&words, peers);
-        if named.is_empty() || super::agent::is_command(&words) {
+        if named.is_empty() || is_command(&words) {
             return words.into();
         }
         let lines = named
@@ -147,6 +149,29 @@ impl Message {
             None => (words.to_owned(), None),
         };
         heard
+    }
+}
+
+/// What a person said, as the chat shows it.
+pub(super) fn person(said: &str, by: Option<ChatPerson>) -> ChatBody {
+    pictured(said, by, Vec::new())
+}
+
+pub(super) fn pictured(said: &str, by: Option<ChatPerson>, pictures: Vec<ChatPicture>) -> ChatBody {
+    let heard = Message::heard(said, by.is_none());
+    ChatBody::Person {
+        text: ends_of(&heard.words, MOST_MESSAGE),
+        by,
+        relay: heard.relay,
+        mentions: heard.mentions,
+        handoff: heard.handoff,
+        pictures: heard
+            .pictures
+            .into_iter()
+            .chain(pictures)
+            .take(MOST_MESSAGE_FILES)
+            .collect(),
+        files: heard.files.into_iter().take(MOST_MESSAGE_FILES).collect(),
     }
 }
 
