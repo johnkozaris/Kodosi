@@ -222,7 +222,7 @@ pub(crate) enum Notice {
     Elsewhere(Elsewhere),
 }
 pub(crate) fn decode_b64(value: &Value, field: &str, limit: usize) -> Result<Vec<u8>> {
-    crate::identity::pins::decode(text(value, field)?, limit)
+    crate::identity::crypto::decode(text(value, field)?, limit)
 }
 
 #[cfg(any(feature = "host", test))]

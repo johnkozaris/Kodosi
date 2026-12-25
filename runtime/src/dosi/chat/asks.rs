@@ -8,7 +8,7 @@ use crate::{
     Error, Result,
     dosi::{
         DosiBody, DosiComputer, DosiItem, DosiRecord, DosiVoice,
-        conversation::{self, Ask, Asked, Conversation},
+        conversation::{Ask, Asked, Conversation},
         outbox::Failed,
     },
 };
@@ -97,7 +97,7 @@ impl Chat {
             for failed in earlier.chain(retired.answers) {
                 let notice = DosiItem {
                     id: Uuid::now_v7().to_string(),
-                    at: conversation::now(),
+                    at: crate::clock::now_signed_ms(),
                     ..failed.notice
                 };
                 failures.push(self.out.give_back(current, failed.item, notice));
@@ -165,7 +165,7 @@ impl Chat {
         let item = DosiItem {
             id: Uuid::now_v7().to_string(),
             turn: turn.clone(),
-            at: conversation::now(),
+            at: crate::clock::now_signed_ms(),
             body: DosiBody::Person {
                 text: text.trim().to_owned(),
                 attachments,
@@ -264,7 +264,7 @@ impl Chat {
             item: DosiItem {
                 id: Uuid::now_v7().to_string(),
                 turn: item.to_owned(),
-                at: conversation::now(),
+                at: crate::clock::now_signed_ms(),
                 body: DosiBody::Person {
                     text: choices.join("\n"),
                     attachments: Vec::new(),

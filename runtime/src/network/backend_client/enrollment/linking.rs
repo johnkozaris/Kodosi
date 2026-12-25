@@ -17,11 +17,11 @@ use crate::{
     EventBody,
     identity::{
         ML_DSA_65_PUBLIC_KEY_LEN,
+        crypto::decode,
         link_code::{
             LinkIdentity, LinkKey, LinkSecret, NONCE_LEN, PROOF_LEN, ScannedLink, new_code,
             scanned_link, typed_code,
         },
-        pins::decode,
         qr_code,
     },
     network::{

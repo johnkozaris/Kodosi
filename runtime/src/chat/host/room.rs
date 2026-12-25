@@ -103,7 +103,7 @@ impl Room {
                 .filter_map(|limit| limit.resets_at_ms)
                 .min()
                 .and_then(|ms| {
-                    let left = ms.saturating_sub(crate::identity::now_ms());
+                    let left = ms.saturating_sub(crate::clock::now_ms());
                     Instant::now().checked_add(Duration::from_millis(left))
                 });
             tokio::select! {
@@ -114,7 +114,7 @@ impl Room {
                 () = let_go(self.link.as_mut()) => {}
                 () = at(silent) => self.lose(),
                 () = at(reset) => {
-                    let now = crate::identity::now_ms();
+                    let now = crate::clock::now_ms();
                     self.chat.change_facts(|facts| facts.limits.retain(|limit| limit.active_at(now)));
                 }
                 () = at(text_due) => self.text_due = None,
@@ -272,7 +272,7 @@ impl Room {
             let is_shown = |body: &ChatBody| matches!(body, ChatBody::CanvasFile { key: shown, .. } if *shown == key);
             if !self.chat.items().iter().any(|item| is_shown(&item.body)) {
                 let file = ChatBody::CanvasFile { key, name };
-                self.chat.push(crate::identity::now_ms(), file);
+                self.chat.push(crate::clock::now_ms(), file);
             }
         }
     }

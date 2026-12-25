@@ -12,15 +12,11 @@ use serde::{Deserialize, Serialize};
 use tokio::task::JoinSet;
 use uuid::Uuid;
 
-use super::{
-    Here, MAX_JOBS, Runtime,
-    local::Local,
-    restart,
-    saver::{SaveState, Saver, read_json},
-};
+use super::{Here, MAX_JOBS, Runtime, local::Local, restart};
 use crate::{
     Command,
     agents::{Agent, AgentLine, Front, only_shows},
+    saver::{SaveState, Saver, read_json},
     text::Text,
     worktree::Worktree,
 };
@@ -174,7 +170,7 @@ impl Restore {
         let written = fingerprint(&self.requested)
             .and_then(|manifest| {
                 serde_json::to_vec(&Updating {
-                    at: crate::identity::now_ms(),
+                    at: crate::clock::now_ms(),
                     manifest,
                 })
             })
@@ -195,7 +191,7 @@ impl Restore {
         Some(
             if self
                 .updated_at
-                .is_some_and(|at| came_back(at, crate::identity::now_ms()))
+                .is_some_and(|at| came_back(at, crate::clock::now_ms()))
             {
                 Unfinished::Continue
             } else {

@@ -7,7 +7,7 @@ use std::{
 
 use crate::{
     agents::{self, Agent, Launcher},
-    dosi::{AGENTS, DosiAgent},
+    dosi::DosiAgent,
 };
 
 pub(crate) type Answer<T> = futures_util::future::BoxFuture<'static, T>;
@@ -37,7 +37,7 @@ impl Runners for Installed {
 }
 
 pub(super) fn installed(catalog: &agents::AgentCatalog) -> Vec<DosiAgent> {
-    AGENTS
+    Agent::FOR_DOSI
         .into_iter()
         .map(|agent| DosiAgent {
             agent,

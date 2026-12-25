@@ -238,3 +238,17 @@ pub(crate) fn unconfirmed() -> Error {
 pub(crate) fn untrusted(reason: impl Into<std::borrow::Cow<'static, str>>) -> Error {
     Error::Trust(Text::plain(reason))
 }
+
+pub(crate) fn hosted_elsewhere() -> Text {
+    text!("Only the computer that hosts this session can change it.")
+}
+
+pub(crate) fn shared_with_project() -> Text {
+    text!(
+        "This session is shared with its project. Remove it from the project to share it with friends."
+    )
+}
+
+pub(crate) fn sharing_changed() -> Text {
+    text!("The sharing of this session changed. Open sharing again before you save.")
+}

@@ -11,7 +11,7 @@ use super::{
     terminal_connections,
 };
 use crate::network::{
-    HostRequest, LocalPublication, NetworkEvent, PublicationOutput, PublishedStatus,
+    self, HostRequest, LocalPublication, NetworkEvent, PublicationOutput, PublishedStatus,
     SessionSharing,
     terminal_connections::{Publication, Sharing},
 };
@@ -216,7 +216,7 @@ impl BackendClient {
         let publication = credentials
             .account
             .publication(id)
-            .ok_or_else(|| Error::Text(crate::runtime::hosted_elsewhere()))?;
+            .ok_or_else(|| Error::Text(network::hosted_elsewhere()))?;
         let mut pending = publication.pending_revocations.lock().await;
         let mut sharing = publication.sharing.write().await;
         let current = sharing.reported.clone();
@@ -225,7 +225,7 @@ impl BackendClient {
             return Err(Error::Stale);
         }
         if info.project_id.is_some() || current.project_id.is_some() {
-            return Err(Error::Text(crate::runtime::shared_with_project()));
+            return Err(Error::Text(network::shared_with_project()));
         }
         if reviewed != info.shared_with
             || !info
@@ -233,7 +233,7 @@ impl BackendClient {
                 .iter()
                 .all(|user| current.shared_with.contains(user))
         {
-            return Err(Error::Text(crate::runtime::sharing_changed()));
+            return Err(Error::Text(network::sharing_changed()));
         }
 
         // Revoke locally before sending. Only a confirmed write can add anyone.

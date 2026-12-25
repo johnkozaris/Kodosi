@@ -8,14 +8,13 @@ use uuid::Uuid;
 use super::{Lookups, ProjectMember, RecipientKey, Standing, hidden::Hidden, project_key_proof};
 use crate::{
     identity::{
-        self,
+        self, crypto,
         keys::PROJECT_PUBLIC_BYTES,
         pins::{IdentityBundle, Pins, VerifiedIdentity},
     },
     network::{
         Error, Result,
         backend_client::{BackendClient, named},
-        crypto,
         http::Credentials,
         invalid,
     },
@@ -204,7 +203,7 @@ impl BackendClient {
                 let Some(device) = identity.devices.get(&key.device_id) else {
                     continue;
                 };
-                let public = identity::pins::decode(&key.public_key, PROJECT_PUBLIC_BYTES)?;
+                let public = crypto::decode(&key.public_key, PROJECT_PUBLIC_BYTES)?;
                 if public.len() != PROJECT_PUBLIC_BYTES {
                     continue;
                 }

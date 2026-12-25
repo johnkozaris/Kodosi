@@ -26,7 +26,7 @@ use super::{
     agent::ask_name,
     antigravity::{Antigravity, FORM, SIGN_IN, can_reopen, cannot_reopen, is_signed_out},
 };
-use crate::{identity::now_ms, text::Text};
+use crate::{clock::now_ms, text::Text};
 use link::Link;
 use server::Server;
 

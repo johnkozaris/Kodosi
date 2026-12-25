@@ -201,7 +201,7 @@ impl Client {
                 if !response.status().is_success() {
                     return Err(failure(response.status().as_u16(), ""));
                 }
-                let bytes = crate::identity::oidc::read_bounded(response, MAX_RESPONSE).await;
+                let bytes = crate::network::read_bounded(response, MAX_RESPONSE).await;
                 let bytes = bytes.map_err(|_| unavailable())?;
                 serde_json::from_slice::<Models>(&bytes).map_err(|_| unavailable())
             }

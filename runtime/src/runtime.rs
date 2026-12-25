@@ -39,7 +39,6 @@ mod person;
 #[cfg(feature = "phone")]
 mod phone;
 mod pipes;
-pub(crate) mod saver;
 mod sessions;
 mod sharing;
 
@@ -47,9 +46,7 @@ mod sharing;
 mod tests;
 
 pub use handle::RuntimeHandle;
-pub(crate) use sharing::{Origin, sharing_changed};
-#[cfg(feature = "host")]
-pub(crate) use sharing::{hosted_elsewhere, shared_with_project};
+pub(crate) use sharing::Origin;
 
 const MAX_SESSIONS: usize = 64;
 const MAX_JOBS: usize = 64;
@@ -189,7 +186,7 @@ impl Runtime {
         Self {
             scope: Scope {
                 user: None,
-                epoch: crate::identity::now_ms(),
+                epoch: crate::clock::now_ms(),
                 network_generation: parts.network.generation(),
             },
             network: parts.network,

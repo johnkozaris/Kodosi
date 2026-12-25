@@ -178,7 +178,7 @@ async fn models(cli: &Cli<'_>) -> AgentModels {
 
 async fn plan(process: &mut Process) -> Result<Vec<UsageLimit>, String> {
     let reply = process.line().await?;
-    let now = crate::identity::now_ms();
+    let now = crate::clock::now_ms();
     let plan = antigravity_plan(&reply, now, now);
     Ok(plan.map_or_default(|plan| plan.reading().limits))
 }

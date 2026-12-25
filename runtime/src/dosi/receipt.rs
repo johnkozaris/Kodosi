@@ -2,13 +2,17 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use super::{DosiAction, DosiTarget, DosiTargetKind};
+use super::DosiTarget;
+use crate::{
+    deeds::{Deed, DeedTarget},
+    paths,
+};
 
 const MAX_TEXT: usize = 400;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Receipt {
-    pub action: DosiAction,
+    pub action: Deed,
     pub target: Option<DosiTarget>,
     pub text: Option<String>,
 }
@@ -19,8 +23,8 @@ pub(crate) enum Shown {
 }
 
 pub(super) fn of(folder: &Path, name: &str, input: &Value) -> Shown {
-    use DosiAction as Action;
-    use DosiTargetKind as Kind;
+    use Deed as Action;
+    use DeedTarget as Kind;
     let field = |key: &str| input[key].as_str().map(str::to_owned);
     let path = || field("file_path").or_else(|| field("path"));
     let mut text = None;
@@ -81,7 +85,7 @@ fn tool_name(name: &str) -> String {
     }
 }
 
-pub(crate) fn target(kind: DosiTargetKind, value: &str) -> DosiTarget {
+pub(crate) fn target(kind: DeedTarget, value: &str) -> DosiTarget {
     DosiTarget {
         kind,
         value: short(value),
@@ -99,11 +103,9 @@ fn short(text: &str) -> String {
 
 pub(super) fn command_receipt(folder: &Path, command: &str, description: Option<String>) -> Shown {
     let words = words(command);
-    let start = words.iter().position(|word| {
-        word.rsplit(['/', '\\'])
-            .next()
-            .is_some_and(|name| name == "kodosi" || name == "kodosi.exe")
-    });
+    let start = words
+        .iter()
+        .position(|word| matches!(paths::name(word), "kodosi" | "kodosi.exe"));
     if let Some(start) = start
         && words[..start].iter().all(|word| is_assignment(word))
         && let Some(shown) = crate::cli::receipt::of(folder, &words[start + 1..])
@@ -111,8 +113,8 @@ pub(super) fn command_receipt(folder: &Path, command: &str, description: Option<
         return shown;
     }
     Shown::Receipt(Receipt {
-        action: DosiAction::Run,
-        target: Some(target(DosiTargetKind::Command, command.trim())),
+        action: Deed::Run,
+        target: Some(target(DeedTarget::Command, command.trim())),
         text: description.map(|text| short(&text)),
     })
 }
@@ -127,8 +129,8 @@ fn is_assignment(word: &str) -> bool {
 }
 
 pub(crate) fn simple(
-    action: DosiAction,
-    kind: DosiTargetKind,
+    action: Deed,
+    kind: DeedTarget,
     value: Option<&str>,
     text: Option<String>,
 ) -> Shown {
@@ -195,10 +197,7 @@ pub(super) fn unwrap_shell(command: &str) -> String {
     match words.as_slice() {
         [shell, flag, inner]
             if matches!(flag.as_str(), "-c" | "-lc")
-                && shell
-                    .rsplit('/')
-                    .next()
-                    .is_some_and(|name| matches!(name, "sh" | "bash" | "zsh" | "fish")) =>
+                && matches!(paths::name(shell), "sh" | "bash" | "zsh" | "fish") =>
         {
             inner.clone()
         }

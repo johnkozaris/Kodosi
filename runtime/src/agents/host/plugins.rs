@@ -303,6 +303,6 @@ impl Launcher {
 pub(super) fn read_json(file: &Path) -> Option<Value> {
     const MOST_BYTES: usize = 1024 * 1024;
     let is_file = fs::metadata(file).ok()?.is_file();
-    let read = is_file.then(|| crate::runtime::saver::read_json(file, MOST_BYTES));
+    let read = is_file.then(|| crate::saver::read_json(file, MOST_BYTES));
     read?.ok()
 }

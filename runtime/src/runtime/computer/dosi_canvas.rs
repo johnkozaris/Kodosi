@@ -8,11 +8,12 @@ use std::{
 use tokio::sync::{broadcast, mpsc, watch};
 use uuid::Uuid;
 
-use super::{Runtime, saver::Saver};
+use super::Runtime;
 use crate::{
     canvas::{Canvas, CanvasHandle, Place, SavedCanvas},
     network::{HostRequest, LocalPublication, PublishedFrame, PublishedStatus},
     protocol::SessionEntry,
+    saver::Saver,
     terminal::{SessionChange, TerminalLook},
 };
 

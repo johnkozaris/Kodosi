@@ -222,7 +222,7 @@ fn a_key_state_that_breaks_one_rule_of_the_project_history_is_refused() {
         !takes(&renumbered, project, Some(&verified)),
         "a key state under another version than its author signed is refused"
     );
-    let an_hour_ahead = crate::identity::now_ms() + 60 * 60_000;
+    let an_hour_ahead = crate::clock::now_ms() + 60 * 60_000;
     let breaks: [(&str, &dyn Fn(&mut State)); 7] = [
         ("names another owner", &|state| {
             state.owner_user_id.clone_from(&bob.user_id);

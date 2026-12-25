@@ -119,7 +119,7 @@ fn folder(
     let repository = sessions.iter().any(|entry| entry.repository_dir.is_some());
     sessions.sort_by_key(|entry| (ranks.session(&entry.id, &id), entry.id.as_str()));
     SessionFolder {
-        name: directory.map(|path| crate::terminal::folder_name(path).to_owned()),
+        name: directory.map(|path| crate::paths::name(path).to_owned()),
         directory: directory.map(str::to_owned),
         repository,
         like,

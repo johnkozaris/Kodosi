@@ -14,14 +14,15 @@ use crate::{
 };
 
 mod backend_client;
-pub(crate) mod crypto;
 mod error;
 #[cfg(test)]
 pub(crate) mod fake_backend;
 mod http;
 mod pace;
+mod proofs;
 mod remote;
 mod terminal_connections;
+mod web;
 mod wire;
 
 #[cfg(test)]
@@ -38,7 +39,9 @@ pub(crate) use backend_client::{
     SavedSignIn, SignIn, Waits, shareable,
 };
 pub use error::Error;
-pub(crate) use error::{Result, invalid, unconfirmed, untrusted};
+pub(crate) use error::{
+    Result, hosted_elsewhere, invalid, shared_with_project, sharing_changed, unconfirmed, untrusted,
+};
 pub(crate) use pace::{Backoff, Moment, stagger};
 #[cfg(test)]
 pub(crate) use remote::test_remote_connection;
@@ -53,6 +56,7 @@ pub(crate) use terminal_connections::{
     CONTROL_TIMEOUT, Carried, CheckpointCut, LATE, RECONNECT_WAIT, STABLE_CONNECTION,
     TerminalControl, TypingLine, Words, is_too_old,
 };
+pub(crate) use web::{read_bounded, validate_url};
 pub(crate) use wire::{Elsewhere, End as TerminalEnd, FileUse, TerminalNotice};
 
 #[derive(Clone)]

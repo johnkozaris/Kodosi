@@ -5,11 +5,12 @@ use std::{io, path::Path, sync::Arc, time::Duration};
 use serde::{Deserialize, Serialize};
 use tokio::{sync::watch, time::Instant};
 
-use super::{Here, Runtime, saver::Saver};
+use super::{Here, Runtime};
 use crate::{
     Command, Error, Result,
     network::Moment,
     protocol::{KeepAwake, SessionEntry, SessionKind, WakeTest},
+    saver::Saver,
 };
 
 const AFTER_WORK: Duration = Duration::from_mins(5);

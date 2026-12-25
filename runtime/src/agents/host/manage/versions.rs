@@ -65,7 +65,7 @@ pub(super) async fn newest(agent: Agent, now: &Current) -> Option<String> {
 pub(in crate::agents::host) async fn page(web: &Client, url: &str) -> Option<String> {
     let response = web.get(url).send().await;
     let response = response.and_then(Response::error_for_status).ok()?;
-    let bytes = crate::identity::oidc::read_bounded(response, MOST_BYTES).await;
+    let bytes = crate::network::read_bounded(response, MOST_BYTES).await;
     String::from_utf8(bytes.ok()?).ok()
 }
 

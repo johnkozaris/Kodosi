@@ -260,7 +260,7 @@ impl Chat {
         }
         self.asks.reply(open, meaning.hears);
         if let Some(words) = meaning.said {
-            self.push(crate::identity::now_ms(), person(words, Some(by.clone())));
+            self.push(crate::clock::now_ms(), person(words, Some(by.clone())));
         }
         Some(true)
     }

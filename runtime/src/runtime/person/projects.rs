@@ -8,12 +8,13 @@ use std::{
 use tokio::time::Instant;
 use uuid::Uuid;
 
-use crate::runtime::{Runtime, saver::Saver, sessions::unread::UnreadMarks};
 use crate::{
     EventBody,
     network::Marked,
     projects::Snapshot,
     protocol::{ProjectEntry, ProjectNews},
+    runtime::{Runtime, sessions::unread::UnreadMarks},
+    saver::Saver,
 };
 
 /// How far each account has seen its projects, by the position of a message.

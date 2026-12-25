@@ -211,7 +211,7 @@ pub(crate) fn keep_within(folders: &[std::path::PathBuf], most: u64, kept: &std:
 #[cfg(feature = "host")]
 pub(crate) fn pictures_root(data_root: &std::path::Path) -> std::path::PathBuf {
     #[cfg(unix)]
-    if let Ok(folder) = kodosi_os::ipc::private_dir(&crate::local_host::namespace(data_root)) {
+    if let Ok(folder) = kodosi_os::ipc::private_dir(&crate::config::namespace(data_root)) {
         return folder.join("pictures");
     }
     data_root.join("pictures")

@@ -985,6 +985,8 @@
     },
     "CredentialStore": "'keychain' | 'protectedFile' | 'privateFile'",
     "Cue": "'sound' | 'banner' | 'list'",
+    "Deed": "'look' | 'read' | 'type' | 'press' | 'start' | 'interrupt' | 'close' | 'show' | 'wait' | 'post' | 'run' | 'write' | 'edit' | 'search' | 'fetch' | 'plan' | 'delegate' | 'other'",
+    "DeedTarget": "'terminal' | 'terminals' | 'project' | 'projects' | 'agent' | 'file' | 'url' | 'query' | 'command' | 'tool'",
     "DesktopActivity": "'inspect' | 'point' | 'click' | 'set' | 'type' | 'press' | 'scroll' | 'drag' | 'wait'",
     "DesktopIntent": {
       "by do": {
@@ -1065,7 +1067,6 @@
     "DeviceReset": {"deviceLabel":"string","ready":"boolean","readyAtMs":"i64","resetId":"string"},
     "Direction": "'up' | 'down' | 'left' | 'right'",
     "DocumentView": "'docx' | 'xlsx' | 'pptx' | 'pdf' | 'text'",
-    "DosiAction": "'look' | 'read' | 'type' | 'press' | 'start' | 'interrupt' | 'close' | 'show' | 'wait' | 'post' | 'run' | 'write' | 'edit' | 'search' | 'fetch' | 'plan' | 'delegate' | 'other'",
     "DosiAgent": {"agent":"Agent","installed":"boolean"},
     "DosiAsk": {"cancellation?":"string | null","computer":{"device":"string","name":"string"},"item":"string"},
     "DosiAttachment": {"name":"string","sha256":"string"},
@@ -1084,7 +1085,7 @@
         "reasoning": {"live":"boolean","seconds":"u32 | null","text":"string"},
         "text": {"emotion?":"Emotion | null","live":"boolean","text":"string"},
         "tool": {
-          "action": "DosiAction",
+          "action": "Deed",
           "output": "string | null",
           "status": "DosiToolStatus",
           "target": "DosiTarget | null",
@@ -1143,8 +1144,7 @@
       "workingOn?": "string | null",
       "worksHere": "boolean"
     },
-    "DosiTarget": {"canvas?":"CanvasTarget | null","kind":"DosiTargetKind","value":"string"},
-    "DosiTargetKind": "'terminal' | 'terminals' | 'project' | 'projects' | 'agent' | 'file' | 'url' | 'query' | 'command' | 'tool'",
+    "DosiTarget": {"canvas?":"CanvasTarget | null","kind":"DeedTarget","value":"string"},
     "DosiTone": "'stopped' | 'failed' | 'signIn' | 'fresh' | 'unsent'",
     "DosiToolStatus": "'running' | 'done' | 'failed'",
     "DosiVoice": "'local' | 'soniox'",

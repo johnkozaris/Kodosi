@@ -37,7 +37,7 @@ impl Drop for Cache {
 pub(super) fn target<'a>(paths: impl IntoIterator<Item = &'a str>) -> String {
     let names = paths
         .into_iter()
-        .filter_map(|path| path.rsplit(['/', '\\']).next())
+        .map(crate::paths::name)
         .filter(|name| {
             crate::canvas::kind_of(Path::new(name)) == Some(crate::canvas::CanvasKind::Picture)
         })

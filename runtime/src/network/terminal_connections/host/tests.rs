@@ -557,17 +557,15 @@ fn owner_on_a_laptop(
 }
 
 async fn asks_to_close(publication: &Publication, user: &str, device: &str, signer: &DeviceKeys) {
-    use crate::network::{crypto, wire::CloseRequest};
+    use crate::{
+        identity::crypto,
+        network::{proofs, wire::CloseRequest},
+    };
     use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
     let dto = &mut publication.sharing.write().await.reported;
-    let preimage = crypto::terminal_close_preimage(
-        &dto.owner_user_id,
-        dto.id,
-        dto.incarnation_id,
-        user,
-        device,
-    )
-    .unwrap();
+    let preimage =
+        proofs::terminal_close(&dto.owner_user_id, dto.id, dto.incarnation_id, user, device)
+            .unwrap();
     dto.close_request = Some(CloseRequest {
         user_id: user.to_owned(),
         device_id: device.to_owned(),

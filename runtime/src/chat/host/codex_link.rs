@@ -188,7 +188,7 @@ impl Reports {
             .await
             .unwrap_or_default();
         }
-        event["t"] = crate::identity::now_ms().into();
+        event["t"] = crate::clock::now_ms().into();
         self.batch += 1;
         let link = self.link.clone();
         self.room.hear(link, self.batch, vec![event], None).await

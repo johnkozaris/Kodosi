@@ -68,7 +68,7 @@ pub(super) struct Remote {
 impl Remote {
     /// How long the turn still counts as running if nobody hears of it again.
     fn left(&self) -> Option<Duration> {
-        let silent = u64::try_from(conversation::now() - self.last).unwrap_or_default();
+        let silent = u64::try_from(crate::clock::now_signed_ms() - self.last).unwrap_or_default();
         let left = REMOTE_LIFE.checked_sub(Duration::from_millis(silent))?;
         let left = match self.stopping {
             Some(stopping) => left.min(REMOTE_STOP.checked_sub(stopping.elapsed())?),
@@ -110,7 +110,7 @@ pub(crate) struct Chat {
 impl DosiItem {
     fn canvas_origin(&mut self, device: Option<&str>) {
         if let DosiBody::Tool {
-            action: super::DosiAction::Show,
+            action: crate::deeds::Deed::Show,
             target: Some(target),
             ..
         } = &mut self.body
@@ -124,7 +124,7 @@ impl DosiItem {
         Self {
             id: Uuid::now_v7().to_string(),
             turn: turn.to_owned(),
-            at: conversation::now(),
+            at: crate::clock::now_signed_ms(),
             body: DosiBody::Notice {
                 tone: super::DosiTone::Unsent,
                 text: Some(conversation::clip(&reason.to_string(), 2000)),
@@ -283,7 +283,7 @@ impl Chat {
         let Some(floor) = self.marks.floor().filter(|floor| *floor >= id.as_str()) else {
             return id;
         };
-        let after = conversation::time_of(floor).unwrap_or_else(conversation::now) + 1;
+        let after = conversation::time_of(floor).unwrap_or_else(crate::clock::now_signed_ms) + 1;
         let after = u64::try_from(after).unwrap_or_default();
         Uuid::new_v7(uuid::Timestamp::from_unix(
             uuid::NoContext,

@@ -264,7 +264,7 @@ pub(super) fn sources<'a>(entries: impl Iterator<Item = &'a Value>) -> Vec<ChatS
             continue;
         }
         let title = text(entry, "title").trim();
-        let label = if title.is_empty() || title.chars().any(crate::links::is_hidden) {
+        let label = if title.is_empty() || title.chars().any(crate::text::is_hidden) {
             url.host_str().unwrap_or_default()
         } else {
             title

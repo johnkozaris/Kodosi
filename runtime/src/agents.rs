@@ -35,6 +35,9 @@ impl Agent {
         Self::Antigravity,
     ];
 
+    /// The ones that Dosi can run on.
+    pub const FOR_DOSI: [Self; 3] = [Self::Claude, Self::Codex, Self::Copilot];
+
     /// Its name in Kodosi, its program, and its name for people.
     const fn names(self) -> [&'static str; 3] {
         match self {

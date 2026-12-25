@@ -4,7 +4,7 @@
 use super::rig::*;
 use crate::{
     agents::{AgentChoiceChange, AgentPick},
-    dosi::{DosiAttachment, attachments, conversation, engine::TurnTime, store::Store},
+    dosi::{DosiAttachment, attachments, engine::TurnTime, store::Store},
     terminal::SentFile,
 };
 
@@ -335,7 +335,7 @@ async fn messages_after_a_night_share_one_fresh_conversation_of_the_agent() {
     studio.send("Keep this from last night");
     studio.idle().await;
     let (first_launch, first_input) = (studio.file("arguments"), studio.file("input"));
-    let yesterday = conversation::now() - 3 * 24 * 60 * 60 * 1000;
+    let yesterday = crate::clock::now_signed_ms() - 3 * 24 * 60 * 60 * 1000;
     let store = Store::open(&studio.base.join("data"));
     let mut saved = store.load();
     saved.conversations[0].last_turn = Some(TurnTime::began(yesterday));
@@ -428,7 +428,7 @@ async fn a_request_outlasts_many_turns_elsewhere_and_a_restart() {
             turn: Uuid::now_v7().to_string(),
             open: true,
             computer: "Laptop".to_owned(),
-            at: conversation::now() - 3_600_000,
+            at: crate::clock::now_signed_ms() - 3_600_000,
         };
         net.lock().write(laptop, turn);
     }

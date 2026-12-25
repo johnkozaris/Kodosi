@@ -186,7 +186,7 @@ impl Antigravity {
         let limits = self.plan.as_ref().zip(model).and_then(|(plan, option)| {
             let current = text(option, "currentValue");
             let choice = choices(option).find(|choice| text(choice, "value") == current)?;
-            Some(plan.for_model(choice["name"].as_str()?, crate::identity::now_ms()))
+            Some(plan.for_model(choice["name"].as_str()?, crate::clock::now_ms()))
         });
         chat.change_facts(|facts| {
             if let Some(model) = model.and_then(|option| words(option, "currentValue")) {

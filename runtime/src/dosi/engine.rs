@@ -12,11 +12,9 @@ use tokio::time::Instant;
 use uuid::Uuid;
 
 use super::{
-    AGENTS, DosiAgent, DosiAttachment, DosiBody, DosiComputer, DosiFile, DosiFound, DosiItem,
-    DosiLive, DosiLiveItem, DosiQueued, DosiSnapshot, DosiState, DosiStatus, DosiVoice, PerFile,
-    attachments,
+    DosiAgent, DosiAttachment, DosiBody, DosiComputer, DosiFile, DosiFound, DosiItem, DosiLive,
+    DosiLiveItem, DosiQueued, DosiSnapshot, DosiState, DosiStatus, DosiVoice, PerFile, attachments,
     chat::{Account, Chat, Heard},
-    conversation,
     status::Work,
 };
 use crate::{
@@ -242,7 +240,7 @@ impl Engine {
             .setup
             .agent
             .filter(|agent| installed(*agent))
-            .or_else(|| AGENTS.into_iter().find(|agent| installed(*agent)))
+            .or_else(|| Agent::FOR_DOSI.into_iter().find(|agent| installed(*agent)))
     }
 
     fn account(&self, agent: Agent) -> String {
@@ -286,7 +284,9 @@ impl Engine {
         DosiSnapshot {
             setup: AgentChoice {
                 agent: self.agent(),
-                picks: AGENTS.map(|agent| self.saved.setup.pick(agent)).to_vec(),
+                picks: Agent::FOR_DOSI
+                    .map(|agent| self.saved.setup.pick(agent))
+                    .to_vec(),
             },
             agents: self.agents.clone(),
             instructions_edited: self.files.instructions.text.is_some(),
@@ -566,7 +566,7 @@ impl Engine {
                 return Err(Error::Invalid("Dosi has no terminal to open.".to_owned()));
             }
         };
-        if agent.is_some_and(|agent| !AGENTS.contains(&agent)) {
+        if agent.is_some_and(|agent| !Agent::FOR_DOSI.contains(&agent)) {
             return Err(Error::Refused(text!("Dosi cannot run on that agent.")));
         }
         let used = |engine: &Self| engine.agent().map(|agent| engine.saved.setup.pick(agent));
@@ -615,7 +615,7 @@ impl Engine {
     }
 
     pub(crate) fn check_fresh(&mut self) -> bool {
-        self.retire_at(conversation::now())
+        self.retire_at(crate::clock::now_signed_ms())
     }
 
     /// After a night or a long silence the next turn starts a new conversation of the agent.

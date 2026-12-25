@@ -255,7 +255,7 @@ impl SessionDetail {
     pub(crate) fn of(entry: &SessionEntry) -> Self {
         let folder = |folder: &Option<String>| {
             let folder = folder.clone();
-            folder.filter(|folder| crate::terminal::is_valid_folder(folder))
+            folder.filter(|folder| crate::paths::is_folder(folder))
         };
         let words = entry.activity.as_deref();
         Self {
@@ -272,11 +272,11 @@ impl SessionDetail {
             && self
                 .working_dir
                 .as_deref()
-                .is_none_or(crate::terminal::is_valid_folder)
+                .is_none_or(crate::paths::is_folder)
             && self
                 .repository_dir
                 .as_deref()
-                .is_none_or(crate::terminal::is_valid_folder)
+                .is_none_or(crate::paths::is_folder)
             && self
                 .summary
                 .as_deref()

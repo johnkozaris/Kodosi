@@ -11,10 +11,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::{BROWSER_PIPE, CanvasOpen, SCREEN_PIPE};
-use crate::{
-    links::{is_hidden, written_out},
-    text::{Arg, language},
-};
+use crate::text::{Arg, is_hidden, language, written_out};
 
 const MOST_QUOTED: usize = 600;
 

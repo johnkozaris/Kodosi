@@ -8,7 +8,7 @@ use reqwest::{Client, Url};
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize as _, Zeroizing};
 
-use crate::network::{Error, Result, invalid};
+use crate::network::{Error, Result, invalid, read_bounded, validate_url};
 
 const MAX_REPLY: usize = 256 * 1024;
 const DISCOVERY_LIFE: Duration = Duration::from_hours(1);
@@ -122,11 +122,11 @@ pub(crate) struct Tokens {
 impl Tokens {
     /// Whether the access token ends so soon that a request with it can come too late.
     pub(crate) fn ends_soon(&self) -> bool {
-        self.expires_at <= super::now_ms() + 60_000
+        self.expires_at <= crate::clock::now_ms() + 60_000
     }
 
     pub(crate) fn ended(&self) -> bool {
-        self.expires_at <= super::now_ms()
+        self.expires_at <= crate::clock::now_ms()
     }
 }
 
@@ -429,48 +429,8 @@ fn tokens(bytes: &[u8], previous_refresh: Option<&str>) -> Result<Tokens> {
             .refresh_token
             .take()
             .or_else(|| previous_refresh.map(str::to_owned)),
-        expires_at: super::now_ms().saturating_add(reply.expires_in.saturating_mul(1000)),
+        expires_at: crate::clock::now_ms().saturating_add(reply.expires_in.saturating_mul(1000)),
     })
-}
-
-pub(crate) fn validate_url(url: &Url) -> Result<()> {
-    if !url.username().is_empty() || url.password().is_some() || url.fragment().is_some() {
-        return Err(invalid(
-            "Connection URL must not contain credentials or fragments.",
-        ));
-    }
-    if url.scheme() == "https" {
-        return Ok(());
-    }
-    let loopback = url.host_str().is_some_and(|host| {
-        host == "localhost"
-            || host
-                .parse::<std::net::IpAddr>()
-                .is_ok_and(|ip| ip.is_loopback())
-    });
-    if url.scheme() == "http" && loopback {
-        return Ok(());
-    }
-    Err(invalid(
-        "Connections require HTTPS except for a local development server.",
-    ))
-}
-
-pub(crate) async fn read_bounded(mut response: reqwest::Response, max: usize) -> Result<Vec<u8>> {
-    if response
-        .content_length()
-        .is_some_and(|len| len > max as u64)
-    {
-        return Err(invalid("Server response exceeds its size limit."));
-    }
-    let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await? {
-        if bytes.len().saturating_add(chunk.len()) > max {
-            return Err(invalid("Server response exceeds its size limit."));
-        }
-        bytes.extend_from_slice(&chunk);
-    }
-    Ok(bytes)
 }
 
 #[cfg(test)]
@@ -694,7 +654,7 @@ mod tests {
         let refreshed = tokens(reply, Some("retained-refresh")).unwrap();
         assert_eq!(refreshed.access_token, "new-access");
         assert_eq!(refreshed.refresh_token.as_deref(), Some("retained-refresh"));
-        assert!(refreshed.expires_at > super::super::now_ms());
+        assert!(refreshed.expires_at > crate::clock::now_ms());
     }
 
     #[test]

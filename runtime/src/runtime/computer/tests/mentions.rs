@@ -52,7 +52,7 @@ proptest::proptest! {
             relay::message_line(&sender, &text),
             relay::mention_line(&[mention]).unwrap(),
         ] {
-            assert!(!line.chars().any(crate::links::is_hidden));
+            assert!(!line.chars().any(crate::text::is_hidden));
             assert!(line.contains("start") && line.contains("finish"));
         }
     }

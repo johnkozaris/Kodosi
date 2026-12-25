@@ -9,8 +9,7 @@ use crate::{
         questions::ChatQuestion,
         steps::{ChatStep, ChatTool, ToolDetail, ToolKind, ToolState},
     },
-    deeds::step,
-    dosi::DosiAction,
+    deeds::{Deed, step},
     text::Text,
 };
 
@@ -50,17 +49,17 @@ impl ToolDetail {
 }
 
 impl ToolKind {
-    const fn action(self) -> DosiAction {
+    const fn action(self) -> Deed {
         match self {
-            Self::Command => DosiAction::Run,
-            Self::Read => DosiAction::Read,
-            Self::Edit => DosiAction::Edit,
-            Self::Write => DosiAction::Write,
-            Self::Search => DosiAction::Search,
-            Self::Web => DosiAction::Fetch,
-            Self::Agent => DosiAction::Delegate,
-            Self::Plan => DosiAction::Plan,
-            Self::Skill | Self::Question | Self::Other => DosiAction::Other,
+            Self::Command => Deed::Run,
+            Self::Read => Deed::Read,
+            Self::Edit => Deed::Edit,
+            Self::Write => Deed::Write,
+            Self::Search => Deed::Search,
+            Self::Web => Deed::Fetch,
+            Self::Agent => Deed::Delegate,
+            Self::Plan => Deed::Plan,
+            Self::Skill | Self::Question | Self::Other => Deed::Other,
         }
     }
 }

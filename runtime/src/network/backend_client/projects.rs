@@ -10,10 +10,10 @@ use uuid::Uuid;
 
 use crate::{
     identity::{
-        self,
+        self, crypto,
         pins::{IdentityBundle, VerifiedIdentity},
     },
-    network::{Error, Result, crypto},
+    network::{Error, Result},
     projects::{
         self, Payload, crypto as project_crypto,
         crypto::{Secret, SignedState, VerifiedState},

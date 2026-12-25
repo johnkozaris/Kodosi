@@ -166,23 +166,16 @@ fn with_lines(said: &str, start: &str, paths: &[String]) -> String {
     }
 }
 
-fn name_in(path: &str) -> String {
-    path.rsplit(['/', '\\'])
-        .next()
-        .unwrap_or_default()
-        .to_owned()
-}
-
 pub(super) fn picture(path: &str) -> ChatPicture {
     ChatPicture {
-        name: name_in(path),
+        name: crate::paths::name(path).to_owned(),
         ..ChatPicture::default()
     }
 }
 
 pub(super) fn file(path: &str) -> ChatFile {
     ChatFile {
-        name: name_in(path),
+        name: crate::paths::name(path).to_owned(),
     }
 }
 

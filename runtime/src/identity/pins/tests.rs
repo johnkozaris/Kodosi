@@ -1,4 +1,6 @@
 use super::*;
+use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
+
 use crate::identity::{
     device_cert::{build_cert_for, build_self_cert},
     keys::DeviceKeys,

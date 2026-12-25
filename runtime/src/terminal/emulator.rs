@@ -11,7 +11,7 @@ use std::{
 
 use super::{
     status::{BlockedKind, ProgramState, ProgramStatusReport},
-    types::{CellPixels, Checkpoint, TerminalLook, TerminalSize, is_valid_folder, snapshot_limits},
+    types::{CellPixels, Checkpoint, TerminalLook, TerminalSize, snapshot_limits},
 };
 use crate::{Error, Result};
 use ghostty_vt::{
@@ -374,7 +374,7 @@ fn parse_cwd(raw: &[u8]) -> Option<PathBuf> {
     } else {
         PathBuf::from(text.strip_circumfix('"', '"').unwrap_or(text))
     };
-    (path.is_absolute() && path.to_str().is_some_and(is_valid_folder)).then_some(path)
+    (path.is_absolute() && path.to_str().is_some_and(crate::paths::is_folder)).then_some(path)
 }
 
 fn percent_decode(encoded: &[u8]) -> Option<Vec<u8>> {

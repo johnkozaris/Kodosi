@@ -29,10 +29,10 @@ use super::{
         read_frame, read_json, read_took, write_checkpoint, write_data, write_frame, write_json,
         write_shown,
     },
-    local_sessions, namespace,
+    local_sessions,
 };
 use crate::{
-    CommandEnvelope, Error, Event, EventBody, Result, RuntimeHandle, protocol::ClientKind,
+    CommandEnvelope, Error, Event, EventBody, Result, RuntimeHandle, config, protocol::ClientKind,
     terminal, text::Text,
 };
 
@@ -109,15 +109,15 @@ impl Door {
     }
 }
 
-pub(super) fn root_identity(root: &Path) -> String {
-    crate::hex::sha256_hex(root.as_os_str().as_encoded_bytes())
-}
 pub(super) fn endpoint(root: &Path) -> Result<kodosi_os::ipc::Endpoint> {
     role_endpoint(root, "host")
 }
 
 pub(super) fn role_endpoint(root: &Path, role: &str) -> Result<kodosi_os::ipc::Endpoint> {
-    Ok(kodosi_os::ipc::Endpoint::new(&namespace(root), role)?)
+    Ok(kodosi_os::ipc::Endpoint::new(
+        &config::namespace(root),
+        role,
+    )?)
 }
 
 pub(super) fn lock_root(root: &Path) -> Result<File> {
@@ -173,7 +173,7 @@ pub async fn serve(
     let mut door = Door::open(&root, "host", MAX_CONNECTIONS).await?;
     let clients = Arc::new(clients);
     Ok(LocalServer::start(|stop| async move {
-        let identity = root_identity(&root);
+        let identity = config::root_identity(&root);
         let mut connections = JoinSet::new();
         loop {
             let (stream, place) = tokio::select! {

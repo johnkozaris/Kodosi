@@ -22,10 +22,6 @@ pub(super) struct Active {
     incomplete: bool,
 }
 
-fn now() -> i64 {
-    i64::try_from(crate::identity::now_ms()).unwrap_or(i64::MAX)
-}
-
 fn save_error(error: std::io::Error) -> Error {
     Error::Text(text!(
         "Could not save the entire transcript. {error}",
@@ -173,7 +169,7 @@ impl Runtime {
         let listening = Listening::start(
             &folder,
             source,
-            now(),
+            crate::clock::now_signed_ms(),
             *utc_offset_minutes,
             *notes,
             *room,
@@ -226,7 +222,7 @@ impl Runtime {
             .filter(|a| a.app == app && a.listening.is(call))
         {
             let saved = active.listening.hear(side, words, until);
-            if active.listening.is_over(now()) {
+            if active.listening.is_over(crate::clock::now_signed_ms()) {
                 self.finish_meeting(true);
             }
             saved.map_err(save_error)?;

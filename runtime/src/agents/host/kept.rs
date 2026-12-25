@@ -19,7 +19,7 @@ pub(super) struct News(Arc<watch::Sender<u64>>);
 
 impl Default for News {
     fn default() -> Self {
-        Self(Arc::new(watch::Sender::new(crate::identity::now_ms())))
+        Self(Arc::new(watch::Sender::new(crate::clock::now_ms())))
     }
 }
 

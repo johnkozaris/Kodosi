@@ -3,7 +3,7 @@
 use uuid::Uuid;
 
 use crate::{
-    Command, Error, Result,
+    Command, Error, Result, network,
     protocol::{SessionEntry, same_participants},
     runtime::Runtime,
 };
@@ -16,14 +16,14 @@ impl Runtime {
                 expected_user_ids, ..
             } => {
                 if !self.here.hosts(&id) {
-                    return Err(Error::Refused(hosted_elsewhere()));
+                    return Err(Error::Refused(network::hosted_elsewhere()));
                 }
                 let session = self.require_owner(id)?;
                 if session.project_id.is_some() {
-                    return Err(Error::Refused(shared_with_project()));
+                    return Err(Error::Refused(network::shared_with_project()));
                 }
                 if !same_participants(&session.shared_with, expected_user_ids) {
-                    return Err(Error::Refused(sharing_changed()));
+                    return Err(Error::Refused(network::sharing_changed()));
                 }
                 self.require_publication(id)?;
             }
@@ -36,7 +36,7 @@ impl Runtime {
                 if session.project_id != *expected_project_id
                     || !same_participants(&session.shared_with, expected_user_ids)
                 {
-                    return Err(Error::Refused(sharing_changed()));
+                    return Err(Error::Refused(network::sharing_changed()));
                 }
                 self.require_publication(id)?;
             }
@@ -66,18 +66,4 @@ impl Runtime {
         self.owned_terminal(id)
             .ok_or_else(|| Error::Refused(text!("Only the owner can change this session.")))
     }
-}
-
-pub(crate) fn hosted_elsewhere() -> crate::text::Text {
-    text!("Only the computer that hosts this session can change it.")
-}
-
-pub(crate) fn shared_with_project() -> crate::text::Text {
-    text!(
-        "This session is shared with its project. Remove it from the project to share it with friends."
-    )
-}
-
-pub(crate) fn sharing_changed() -> crate::text::Text {
-    text!("The sharing of this session changed. Open sharing again before you save.")
 }

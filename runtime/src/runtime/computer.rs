@@ -11,7 +11,7 @@ use tokio::sync::{oneshot, watch};
 use uuid::Uuid;
 
 use super::{
-    Client, MAX_JOBS, MAX_SESSIONS, Origin, Runtime, RuntimeHandle, saver,
+    Client, MAX_JOBS, MAX_SESSIONS, Origin, Runtime, RuntimeHandle,
     sessions::{entry, target},
 };
 use crate::{

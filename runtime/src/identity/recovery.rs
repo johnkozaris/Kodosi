@@ -7,8 +7,8 @@ use aws_lc_rs::{
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use super::{keys::ProjectKeyPair, pins::Root};
-use crate::network::{Error, Result, crypto, invalid};
+use super::{crypto, keys::ProjectKeyPair, pins::Root};
+use crate::network::{Error, Result, invalid};
 
 const DOMAIN: &[u8] = b"kodosi-recovery-v1";
 const ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";

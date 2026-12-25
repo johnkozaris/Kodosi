@@ -3,7 +3,8 @@ use uuid::Uuid;
 
 use super::{Hidden, Item, PAGE_LIMIT, Payload, ProjectCache};
 use crate::{
-    network::{Error, Result, backend_client::BackendClient, crypto, http::Credentials},
+    identity::crypto,
+    network::{Error, Result, backend_client::BackendClient, http::Credentials},
     protocol::NOTE_ITEM_BYTES,
 };
 

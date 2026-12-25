@@ -12,13 +12,14 @@ use crate::{
     hex::sha256_hex,
     identity::{
         ML_DSA_65_SIGNATURE_LEN,
+        crypto::{self, decode},
         keys::{
             AGREEMENT_BYTES, DeviceKeys, PROJECT_KEM_PUBLIC_BYTES, PROJECT_PUBLIC_BYTES,
             ProjectKeyPair,
         },
-        pins::{IdentityBundle, Pins, Root, VerifiedIdentity, decode},
+        pins::{IdentityBundle, Pins, Root, VerifiedIdentity},
     },
-    network::{Result, crypto, invalid},
+    network::{Result, invalid},
 };
 
 pub(crate) type Secret = Zeroizing<[u8; 32]>;
@@ -192,7 +193,7 @@ pub(crate) fn verify_state(
         || state.members.is_empty()
         || state.members.len() > crate::protocol::PROJECT_PEOPLE_MOST
         || !state.members.contains_key(owner)
-        || state.created_at_ms > crate::identity::now_ms().saturating_add(300_000)
+        || state.created_at_ms > crate::clock::now_ms().saturating_add(300_000)
         || state.recipients.is_empty()
         || state.recipients.len() > crate::protocol::PROJECT_RECIPIENTS_MOST
     {

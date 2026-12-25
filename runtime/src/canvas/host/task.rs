@@ -179,7 +179,7 @@ impl Task {
             .into_iter()
             .flatten()
             .map(|mark| mark.at + 1)
-            .fold(crate::identity::now_ms(), u64::max);
+            .fold(crate::clock::now_ms(), u64::max);
         CanvasOpen { key, at }
     }
 

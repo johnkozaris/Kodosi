@@ -169,7 +169,7 @@ async fn api_with_token(
         .headers()
         .get("x-ratelimit-remaining")
         .is_some_and(|remaining| remaining.as_bytes() == b"0");
-    let bytes = crate::identity::oidc::read_bounded(response, 2 * 1024 * 1024).await?;
+    let bytes = crate::network::read_bounded(response, 2 * 1024 * 1024).await?;
     if !status.is_success() {
         return Err(Error::Text(match status.as_u16() {
             403 | 429 if limited => text!(

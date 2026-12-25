@@ -10,14 +10,15 @@ use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use serde::{Deserialize, Serialize};
 
 use super::{
+    crypto::{self, decode},
     device_cert::DeviceCertificate,
-    pins::{Root, decode},
+    pins::Root,
     storage::kept,
     wire_codec::ML_DSA_65_SIGNATURE_LEN,
 };
 use crate::{
     hex::{hash_from_hex, hex, sha256_hex},
-    network::{Error, Result, crypto, invalid, untrusted},
+    network::{Error, Result, invalid, untrusted},
 };
 use kodosi_os::fs::write_private;
 
