@@ -170,7 +170,7 @@ fn shown(entry: &SessionEntry, online: bool) -> SessionShown {
         waits_for_connection: remote
             && connected
             && !unreachable
-            && (entry.status == SessionStatus::Reconnecting || entry.stalled),
+            && (reconnecting || entry.stalled),
         host_offline: remote && offline,
         unreachable,
         is_troubled: troubled,
