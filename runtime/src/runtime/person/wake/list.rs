@@ -40,7 +40,7 @@ impl Runtime {
                 continue;
             }
             let online = self.online && self.wakes.is_online(&device.device_id);
-            let label = Text::plain(device.label.clone());
+            let label = Text::verbatim(device.label.clone());
             match self.known(&device.device_id) {
                 Some(known) => {
                     computers.push(self.known_computer(device, label, known, online, connected));
@@ -141,7 +141,7 @@ fn kind(system: ComputerSystem, away: Option<Away>) -> Text {
         ComputerSystem::Linux => "Linux",
     };
     match away {
-        None => Text::plain(system.to_owned()),
+        None => Text::verbatim(system),
         Some(Away::Asleep) => text!("{system} · Asleep", system = system),
         Some(Away::Offline) => text!("{system} · Offline", system = system),
     }

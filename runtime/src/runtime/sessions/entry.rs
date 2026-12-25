@@ -177,10 +177,7 @@ fn host_label(entry: &SessionEntry) -> Text {
         return this_computer();
     }
     let name = entry.host_name.as_deref().or(entry.owner_name.as_deref());
-    name.map_or_else(
-        || text!("Remote computer"),
-        |name| Text::plain(name.to_owned()),
-    )
+    name.map_or_else(|| text!("Remote computer"), Text::verbatim)
 }
 
 fn status_label(entry: &SessionEntry, host: &Text) -> Text {
