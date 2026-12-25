@@ -24,7 +24,7 @@ use super::{
     state::{Chat, Doing},
 };
 use crate::{
-    agents::AgentSettings,
+    agents::{AgentSettings, Permissions},
     chat::{
         facts::{ChatCommand, ChatContext, ChatControl, ChatFacts, ChatMode, ChatNow},
         items::{ChatBody, ChatNote, ChatPerson, TurnEnd},
@@ -535,6 +535,13 @@ impl Agent for Codex {
         AgentSettings {
             model: facts.model.clone(),
             effort: facts.effort.clone(),
+            // Its line does not tell them once it came back to a conversation.
+            permissions: match facts.mode {
+                Some(ChatMode::Ask) => Some(Permissions::Ask),
+                Some(ChatMode::Auto) => Some(Permissions::Auto),
+                Some(ChatMode::Unrestricted) => Some(Permissions::Unrestricted),
+                _ => None,
+            },
             ..AgentSettings::default()
         }
     }

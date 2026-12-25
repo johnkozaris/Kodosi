@@ -121,7 +121,8 @@ pub(super) trait Agent: Send {
         SessionFace::Terminal
     }
 
-    /// The model, the effort and the size of the context that it runs with, as far as it says so.
+    /// The model, the effort, the size of the context and the permissions that it runs with, as far
+    /// as it says so.
     fn runs(&self, _facts: &ChatFacts) -> AgentSettings {
         AgentSettings::default()
     }
