@@ -201,7 +201,7 @@ impl Pipes {
             None => Some(message),
         };
         if let Some(frame) = frame {
-            open.pending = frame.into();
+            open.pending = pipe::outgoing(frame, open.video);
         } else {
             self.open.rotate_left(index + 1);
         }

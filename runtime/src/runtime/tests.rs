@@ -214,14 +214,18 @@ pub(in crate::runtime) async fn pipe_opened(
     }
 }
 
-pub(in crate::runtime) async fn pipe_part(
+pub(in crate::runtime) async fn pipe_message(
     requests: &mut mpsc::Receiver<crate::network::TestRemoteRequest>,
-) -> Bytes {
+) -> Vec<u8> {
+    let mut message = Vec::new();
     loop {
-        if let crate::network::TestRemoteRequest::PipeData { part, .. } =
+        if let crate::network::TestRemoteRequest::PipeData { more, part, .. } =
             requests.recv().await.unwrap()
         {
-            return part;
+            message.extend_from_slice(&part);
+            if !more {
+                return crate::network::test_pipe_message(message).unwrap();
+            }
         }
     }
 }

@@ -33,8 +33,6 @@ const PASTE_LIMIT: usize = 64 * 1024;
 const WORD_LIMIT: usize = 4 * 1024;
 const HEADER: usize = 7;
 const OUTPUT_HEADER: usize = HEADER + 9;
-#[cfg(feature = "host")]
-const PACK_FROM: usize = 256;
 const UNPACKED_OUTPUT_LIMIT: usize = RAW_BATCH_LIMIT * (4 + RAW_CHUNK_LIMIT);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -569,7 +567,7 @@ fn encode_output(first_sequence: u64, chunks: &[Bytes]) -> Result<Vec<u8>> {
         plain.extend_from_slice(chunk);
     }
     #[cfg(feature = "host")]
-    if size >= PACK_FROM {
+    if size >= packing::PACK_FROM {
         let limit = (plain.len() - 1) & !padding_mask(plain.len() - 1);
         let mut packed = vec![0; limit.min(FRAME_LIMIT)];
         if let Some(used) =

@@ -115,6 +115,9 @@ public struct ChatDraftFiles: View {
                 }
             }
             .padding(.top, 10).padding(.horizontal, 10).padding(.trailing, 6)
+            .animation(theme.motion.snappy, value: attachments.pictures.map(\.id))
+            .animation(theme.motion.snappy, value: attachments.files.map(\.id))
+            .animation(theme.motion.snappy, value: attachments.preparing)
         }
         .scrollIndicators(.hidden)
     }

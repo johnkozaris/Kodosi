@@ -80,12 +80,15 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
         let tasks = chat.tasks.contains { $0.state != .done } ? chat.tasks : []
         let helpers = chat.workingHelpers
         let waiting = chat.queued.filter { !$0.starting }
+        // What comes above the box brings its own animation, and the box stays where it is. On the Mac the dock is a page of its
+        // own that grows at its top, so a layout that moves would lift the box first and let it slide down again.
         VStack(alignment: .leading, spacing: 8) {
             if !tasks.isEmpty || !helpers.isEmpty || !waiting.isEmpty {
                 HeightLimit(ask == nil ? 220 : 88, minimum: Self.activityMinimum) {
                     ChatDockActivity(chat: chat, agent: agent, tasks: tasks, helpers: helpers, waiting: waiting, showTerminal: showTerminal)
                         .id(ObjectIdentifier(chat))
                 }
+                .transition(rise)
             }
             question(ask)
             problems
@@ -93,16 +96,6 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
         }
         .padding(.horizontal, 10).padding(.top, 4).padding(.bottom, 8)
         .chatColumn()
-        .animation(theme.motion.spring, value: tasks.isEmpty)
-        .animation(theme.motion.spring, value: helpers.map(\.id))
-        .animation(theme.motion.spring, value: waiting.map(\.id))
-        .animation(theme.motion.spring, value: ask?.id)
-        .animation(theme.motion.fade, value: chat.state)
-        .animation(theme.motion.fade, value: chat.failure)
-        .animation(theme.motion.fade, value: chat.attachments.refusal)
-        .animation(theme.motion.snappy, value: chat.attachments.pictures.map(\.id))
-        .animation(theme.motion.snappy, value: chat.attachments.files.map(\.id))
-        .animation(theme.motion.snappy, value: chat.attachments.preparing)
         .onChange(of: chat.draft) { _, _ in picked = nil }
         .task(id: writes ? ObjectIdentifier(chat) : nil) {
             guard writes else { return }
@@ -134,6 +127,9 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
         #endif
     }
 
+    private var rise: AnyTransition { AnyTransition.rise.animation(theme.motion.spring) }
+    private var fade: AnyTransition { .opacity.animation(theme.motion.fade) }
+
     /// What the agent asks, or what comes next when it asks nothing.
     @ContentBuilder
     private func question(_ ask: ChatAsk?) -> some View {
@@ -141,17 +137,17 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
             if !inline {
                 HeightLimit(questionLimit, minimum: Self.questionMinimum) {
                     ChatAskCard(chat: chat, ask: ask, agent: agent, showTerminal: showTerminal)
-                        .id(ask.id).transition(AnyTransition.rise)
                         .disabled(!chat.canWrite)
                 }
+                .id(ask.id).transition(rise)
             }
         } else if chat.pendingAnswers > 0 {
-            ProgressCaption(text: String(localized: "Waiting for \(agent.label)", bundle: .module))
+            ProgressCaption(text: String(localized: "Waiting for \(agent.label)", bundle: .module)).transition(fade)
         } else if let goOn, !chat.working {
             Button(action: goOn) { Text("Continue", bundle: .module) }
                 .buttonStyle(.kodosi(.secondary, size: .small))
                 .accessibilityIdentifier("chat.continue")
-                .transition(AnyTransition.rise)
+                .transition(rise)
         }
     }
 
@@ -165,6 +161,7 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
                         .buttonStyle(.kodosi(.secondary, size: .small))
                 }
             }
+            .transition(fade)
         } else if chat.unconfirmedAnswer != nil {
             ChatDockFailure(text: chat.linked
                 ? Text("Your answer was not confirmed. Check before sending again.", bundle: .module)
@@ -182,7 +179,7 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
                 .appTextStyle(.footnote).foregroundStyle(theme.colors.inkFaint)
                 .frame(maxWidth: .infinity).padding(.vertical, 10)
                 .accessibilityIdentifier("chat.away")
-                .transition(.opacity)
+                .transition(fade)
         } else {
             let commands = offered
             let found = commands.isEmpty ? mentions.found(in: chat.draft, focused: focus.isFocused, targets: peers) : []
@@ -197,10 +194,11 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
                     )
                     .transition(AnyTransition.rise.animation(theme.motion.snappy))
                 }
-                ChatTalkArea(talk: talk, chat: chat, stop: stopTalking, edit: edit) { composer }
+                ChatTalkArea(talk: talk, chat: chat, stop: stopTalking, edit: edit) { composer.geometryGroup() }
                     .layoutPriority(1)
             }
             .layoutPriority(1)
+            .transition(fade)
         }
     }
 
@@ -225,7 +223,7 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
                 .padding(.horizontal, 8).padding(.top, 7)
             }
             if chat.answering == nil, !chat.attachments.isEmpty {
-                ChatDraftFiles(chat.attachments, identifier: "chat").transition(AnyTransition.rise)
+                ChatDraftFiles(chat.attachments, identifier: "chat").transition(rise)
             }
             #if os(iOS)
                 let layout = inline ? AnyLayout(HStackLayout(alignment: .bottom, spacing: 4)) : AnyLayout(VStackLayout(spacing: 0))
@@ -468,7 +466,7 @@ private struct ChatDockFailure: View {
             text.appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted).lineLimit(2)
         }
         .padding(.leading, 6)
-        .transition(.opacity)
+        .transition(.opacity.animation(theme.motion.fade))
     }
 }
 
