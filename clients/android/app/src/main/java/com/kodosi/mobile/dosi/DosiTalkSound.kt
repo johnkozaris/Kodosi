@@ -20,7 +20,8 @@ import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.setValue
-import com.kodosi.mobile.runtime.Ffi
+import com.kodosi.mobile.BuildConfig.KODOSI_MICROPHONE_RATE
+import com.kodosi.mobile.BuildConfig.KODOSI_VOICE_RATE
 import com.kodosi.mobile.runtime.RuntimeHandle
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.thread
@@ -39,7 +40,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 private const val TAG = "Kodosi"
 
-private const val HEARD_SAMPLES = Ffi.TALK_MICROPHONE_RATE / 50
+private const val HEARD_SAMPLES = KODOSI_MICROPHONE_RATE / 50
 
 private const val PLAYING_MILLIS = 5L
 
@@ -106,12 +107,12 @@ internal class DosiTalkSound(
         audio.mode = AudioManager.MODE_IN_COMMUNICATION
         check(route())
         val heardFormat = AudioFormat.Builder()
-            .setSampleRate(Ffi.TALK_MICROPHONE_RATE)
+            .setSampleRate(KODOSI_MICROPHONE_RATE)
             .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
             .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
             .build()
         val saidFormat = AudioFormat.Builder()
-            .setSampleRate(Ffi.TALK_VOICE_RATE)
+            .setSampleRate(KODOSI_VOICE_RATE)
             .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
             .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
             .build()
@@ -121,7 +122,7 @@ internal class DosiTalkSound(
             .setBufferSizeInBytes(
                 maxOf(
                     AudioRecord.getMinBufferSize(
-                        Ffi.TALK_MICROPHONE_RATE,
+                        KODOSI_MICROPHONE_RATE,
                         AudioFormat.CHANNEL_IN_MONO,
                         AudioFormat.ENCODING_PCM_16BIT
                     ),
@@ -138,18 +139,18 @@ internal class DosiTalkSound(
             .setBufferSizeInBytes(
                 maxOf(
                     AudioTrack.getMinBufferSize(
-                        Ffi.TALK_VOICE_RATE,
+                        KODOSI_VOICE_RATE,
                         AudioFormat.CHANNEL_OUT_MONO,
                         AudioFormat.ENCODING_PCM_FLOAT
                     ),
-                    Ffi.TALK_VOICE_RATE / 4 * Float.SIZE_BYTES
+                    KODOSI_VOICE_RATE / 4 * Float.SIZE_BYTES
                 )
             )
             .build()
         loudspeaker = track
         check(track.state == AudioTrack.STATE_INITIALIZED)
         // By itself the system waits for a full buffer before the first sound.
-        track.startThresholdInFrames = Ffi.TALK_VOICE_RATE / 50
+        track.startThresholdInFrames = KODOSI_VOICE_RATE / 50
         if (AcousticEchoCanceler.isAvailable()) {
             echo = AcousticEchoCanceler.create(record.audioSessionId)?.also { it.enabled = true }
         }
@@ -387,7 +388,7 @@ internal class DosiTalkSound(
         if (!track.getTimestamp(stamp)) return taken
         val age = System.nanoTime() - stamp.nanoTime
         if (age !in 0..FRESH_NANOS || stamp.framePosition > taken) return taken
-        return minOf(taken, stamp.framePosition + age * Ffi.TALK_VOICE_RATE / NANOS_IN_SECOND)
+        return minOf(taken, stamp.framePosition + age * KODOSI_VOICE_RATE / NANOS_IN_SECOND)
     }
 
     internal companion object {

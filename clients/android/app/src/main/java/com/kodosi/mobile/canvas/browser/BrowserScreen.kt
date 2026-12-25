@@ -136,7 +136,7 @@ fun BrowserScreen(
     val tabs = remember(feedTabs, browser.tabs) {
         feedTabs.map { BrowserTab(it.id, it.title, it.address, it.active) }.ifEmpty { browser.tabs }
     }
-    val awake = browser.state == "awake" && browser.problem == null && !offline &&
+    val awake = browser.state == CanvasBrowser.State.AWAKE && browser.problem == null && !offline &&
         failure == null && window != null
     val connected = awake && window?.selection != null
     LaunchedEffect(feed, connected) {
@@ -157,7 +157,7 @@ fun BrowserScreen(
             feed.show(false)
         }
     }
-    val waking = browser.state == "asleep" && browser.problem == null && !offline
+    val waking = browser.state == CanvasBrowser.State.ASLEEP && browser.problem == null && !offline
     LaunchedEffect(waking) {
         if (waking) quietly { model.canvas.wakeOnce(session) }
     }
@@ -443,7 +443,7 @@ private fun BrowserPage(
     val shows = VideoShows.of(instead, live = live && picture, kept = picture || still != null)
     val retry = {
         feed.retry()
-        if (browser.state == "asleep") model.act { model.canvas.wake(session) }
+        if (browser.state == CanvasBrowser.State.ASLEEP) model.act { model.canvas.wake(session) }
     }
     Box(modifier.fillMaxWidth().clipToBounds().background(DarkColors.terminal)) {
         key(feed) {

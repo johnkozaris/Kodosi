@@ -1,7 +1,4 @@
-use kodosi_runtime::{
-    chat::{DraftAction, joined},
-    protocol::ChatDraft,
-};
+use kodosi_runtime::chat::{ChatDraft, DraftAction, joined};
 
 use crate::KODOSI_FFI_DESER_FAILED;
 use crate::instance::{answered, payload};

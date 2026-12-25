@@ -418,7 +418,6 @@ impl Live {
 }
 
 fn command_as_control(input: Input) -> Input {
-    const CONTROL_KEY_CODE: u32 = 0x11;
     let swap = |modifiers: u8| {
         if modifiers & META == 0 {
             modifiers
@@ -432,28 +431,18 @@ fn command_as_control(input: Input) -> Input {
             key,
             code,
             text,
-            key_code,
             modifiers,
         } => {
-            let (key, code, key_code) = match code.as_str() {
-                "MetaLeft" => (
-                    "Control".to_owned(),
-                    "ControlLeft".to_owned(),
-                    CONTROL_KEY_CODE,
-                ),
-                "MetaRight" => (
-                    "Control".to_owned(),
-                    "ControlRight".to_owned(),
-                    CONTROL_KEY_CODE,
-                ),
-                _ => (key, code, key_code),
+            let (key, code) = match code.as_str() {
+                "MetaLeft" => ("Control".to_owned(), "ControlLeft".to_owned()),
+                "MetaRight" => ("Control".to_owned(), "ControlRight".to_owned()),
+                _ => (key, code),
             };
             Input::Key {
                 action,
                 key,
                 code,
                 text,
-                key_code,
                 modifiers: swap(modifiers),
             }
         }

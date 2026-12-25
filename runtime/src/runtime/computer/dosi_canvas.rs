@@ -5,16 +5,16 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use tokio::sync::{broadcast, mpsc, watch};
+use tokio::sync::{mpsc, watch};
 use uuid::Uuid;
 
 use super::Runtime;
 use crate::{
-    canvas::{Canvas, CanvasHandle, Place, SavedCanvas},
-    network::{HostRequest, LocalPublication, PublishedFrame, PublishedStatus},
+    canvas::{CanvasHandle, SavedCanvas},
+    network::{LocalPublication, ToPublish},
     protocol::SessionEntry,
     saver::Saver,
-    terminal::{SessionChange, TerminalLook},
+    terminal::{CanvasOnly, SessionChange, TerminalLook},
 };
 
 pub(super) const NAME: &str = "Dosi";
@@ -29,12 +29,10 @@ pub(super) struct DosiCanvas {
 
 struct Open {
     id: Uuid,
-    place: Place,
+    place: CanvasOnly,
     folder: PathBuf,
     /// The name of this computer. The list of sessions needs it at every change, and asking for it takes a moment.
     computer: String,
-    /// What it shows, as the apps last heard.
-    shows: Option<Canvas>,
     published: bool,
 }
 
@@ -97,7 +95,8 @@ impl DosiCanvas {
             host_device_id: device,
             host_name: Some(open.computer.clone()),
             working_dir: Some(open.folder.to_string_lossy().into_owned()),
-            canvas: open.shows.clone(),
+            canvas: open.place.canvas.current(),
+            window: open.place.canvas.desktop.window(),
             look,
             ..SessionEntry::default()
         })
@@ -109,17 +108,10 @@ impl DosiCanvas {
         (!open.published).then_some(open.id)
     }
 
-    pub(super) fn publication(
-        &self,
-    ) -> Option<(
-        LocalPublication,
-        mpsc::Sender<HostRequest>,
-        broadcast::Receiver<PublishedFrame>,
-        PublishedStatus,
-    )> {
+    pub(super) fn publication(&self) -> Option<ToPublish> {
         let open = self.open.as_ref()?;
-        Some((
-            LocalPublication {
+        Some(ToPublish {
+            session: LocalPublication {
                 session_id: open.id,
                 incarnation_id: open.place.incarnation_id,
                 name: NAME.to_owned(),
@@ -129,10 +121,10 @@ impl DosiCanvas {
                 restored_from: None,
                 dosi: true,
             },
-            open.place.host_requests.clone(),
-            open.place.output(),
-            watch::Sender::default().subscribe(),
-        ))
+            requests: open.place.host_requests.clone(),
+            output: open.place.output(),
+            status: watch::Sender::default().subscribe(),
+        })
     }
 
     /// The server lists this run of the canvas now. False if it is another one that it lists.
@@ -160,13 +152,12 @@ impl DosiCanvas {
         changes: mpsc::Sender<SessionChange>,
     ) {
         canvas.restore(self.shown.clone(), id);
-        let place = Place::open(id, folder.clone(), canvas, changes);
+        let place = CanvasOnly::open(id, folder.clone(), canvas, changes);
         self.open = Some(Box::new(Open {
             id,
             place,
             folder,
             computer: crate::network::host_label(),
-            shows: None,
             published: false,
         }));
     }
@@ -176,18 +167,6 @@ impl DosiCanvas {
         let open = self.open.take()?;
         tokio::spawn(open.place.close(true));
         Some((open.id, open.published))
-    }
-
-    /// Takes over what the canvas shows now, if a session with this id means Dosi's. Says whether
-    /// the apps have something new to hear.
-    fn sync(&mut self, id: Uuid) -> Option<bool> {
-        let open = self.open.as_mut().filter(|open| open.id == id)?;
-        let shown = open.place.canvas.saved();
-        let current = open.place.canvas.current();
-        let news = open.shows != current;
-        open.shows = current;
-        self.keep(shown);
-        Some(news)
     }
 
     fn keep(&mut self, shown: SavedCanvas) {
@@ -266,13 +245,14 @@ impl Runtime {
         self.tell_dosi_canvases();
     }
 
+    /// Takes over what the canvas shows now, if a session with this id means Dosi's.
     pub(super) fn sync_dosi_canvas(&mut self, id: Uuid) -> bool {
-        let Some(news) = self.here.dosi_canvas.sync(id) else {
+        let canvas = &mut self.here.dosi_canvas;
+        let Some(shown) = canvas.canvas_of(id).map(CanvasHandle::saved) else {
             return false;
         };
-        if news {
-            self.tell_dosi_canvases();
-        }
+        canvas.keep(shown);
+        self.tell_dosi_canvases();
         true
     }
 

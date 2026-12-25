@@ -32,11 +32,11 @@ public struct DesktopStrip: View {
     public var body: some View {
         let control = tools.control
         VStack(spacing: 0) {
-            if let state = control.state, state.run != nil, !control.watching, control.takeover == nil {
+            if let state = control.state, !control.watching, control.takeover == nil {
                 DesktopActions(tools: tools, state: state).padding(.horizontal, 8).padding(.vertical, 4)
                     .raised(Radius.sm, fill: theme.colors.raised)
             }
-            if let failure = control.failure, !control.watching, control.state?.run != nil {
+            if let failure = control.failure, !control.watching, control.state != nil {
                 Text(verbatim: failure).appTextStyle(.footnote).foregroundStyle(theme.colors.caution)
             }
         }
@@ -213,8 +213,8 @@ public struct DesktopPointer: View {
     }
 
     public var body: some View {
-        let pointing = marker.action == "point"
-        let click = marker.action == "click" || marker.action == "set"
+        let pointing = marker.action == .point
+        let click = marker.action == .click || marker.action == .set
         GeometryReader { area in
             CanvasPointer(target: frame, viewport: area.size, pointing: pointing, clicks: click ? marker.step : 0,
                           verified: marker.verified)

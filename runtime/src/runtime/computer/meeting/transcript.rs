@@ -11,7 +11,8 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::{
-    protocol::{ListenSide, ListenWord, Meeting},
+    protocol::Meeting,
+    speech::{ListenSide, ListenWord},
     text::language,
 };
 

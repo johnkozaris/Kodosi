@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::text::Text;
+use crate::{identity::storage::CredentialStore, text::Text};
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -102,14 +102,6 @@ pub struct AccountDeletion {
     /// The page where the person confirms it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page: Option<String>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub enum CredentialStore {
-    Keychain,
-    ProtectedFile,
-    PrivateFile,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]

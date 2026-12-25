@@ -1,5 +1,6 @@
 package com.kodosi.mobile.runtime
 
+import com.kodosi.mobile.BuildConfig.KODOSI_FFI_OK
 import com.kodosi.mobile.canvas.CanvasStore
 import com.kodosi.mobile.chat.ChatStore
 import com.kodosi.mobile.chat.UnsentWords
@@ -56,11 +57,15 @@ fun refusal(requestId: String, operation: String, message: String, cause: String
     """"requestId":"$requestId","operation":"$operation","message":"$message","cause":${cause?.let { "\"$it\"" }}"""
 )
 
-class SentCommands(var result: Int = Ffi.OK) {
+class SentCommands(var result: Int = KODOSI_FFI_OK) {
     val commands = mutableListOf<JsonObject>()
     val sink = CommandSink(TestWords).also { sink ->
         sink.transport = { bytes ->
             commands += RuntimeJson.parseToJsonElement(bytes.decodeToString()).jsonObject
+            result
+        }
+        sink.frames = { pipe, frame ->
+            commands += fields("type" to "frame", "pipe" to pipe, "data" to frame.decodeToString())
             result
         }
     }
@@ -71,6 +76,10 @@ class SentCommands(var result: Int = Ffi.OK) {
 
     fun reply(operation: String, fields: String = ""): RuntimeEvent =
         answer(last(operation).string("requestId"), operation, fields).also(sink::receive)
+
+    /** Nobody knows whether the last one worked. */
+    fun lose(operation: String) =
+        sink.receive(refusal(last(operation).string("requestId"), operation, "No answer arrived in time.", "timedOut"))
 }
 
 fun JsonObject.string(key: String): String = (this[key] as JsonPrimitive).content

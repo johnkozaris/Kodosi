@@ -20,7 +20,7 @@ public final class CanvasStore {
         let arrived: String?
     }
 
-    private struct Observed: Equatable {
+    struct Observed: Equatable {
         let canvas: Canvas?
         let connected: Bool
     }
@@ -39,39 +39,13 @@ public final class CanvasStore {
         }
     }
 
-    private struct Stored: Hashable {
-        let session: String
-        let key: String
-        let preview: Bool
-        var revision: UInt64
-    }
-
-    private struct Reading {
-        let task: Task<(UInt64, Data), any Error>
-        var readers = 1
-    }
-
-    private struct Answer: Decodable {
-        let answer: String
-        let key: String?
-        let revision: UInt64?
-        let offset: UInt64?
-        let total: UInt64?
-        let data: String?
-    }
-
-    private static let mostStoredBytes = 64 * 1024 * 1024
-    private static let mostStoredFiles = 64
-
     let commands: CommandSink
     let links: PipeLinks
+    public let files: CanvasFiles
     private var drawn: [String: Drawn] = [:]
     @ObservationIgnored private var views: [String: RuleState<Step>] = [:]
     @ObservationIgnored private var observed: [String: Observed] = [:]
-    private var reads: [Stored: Double] = [:]
     private let started: UInt64
-    @ObservationIgnored private var stored: [(key: Stored, data: Data)] = []
-    @ObservationIgnored private var reading: [Stored: Reading] = [:]
     @ObservationIgnored private var feeds: [String: BrowserFeed] = [:]
     @ObservationIgnored private var screens: [String: ScreenFeed] = [:]
     private var desktops: [String: DesktopControl] = [:]
@@ -101,6 +75,7 @@ public final class CanvasStore {
     {
         self.commands = commands
         self.links = links ?? PipeLinks(commands: commands)
+        files = CanvasFiles(commands: commands)
         self.started = started
         #if os(iOS)
             followHeat()
@@ -134,7 +109,7 @@ public final class CanvasStore {
     #endif
 
     private func releaseCachedContent() {
-        stored.removeAll()
+        files.release()
         for feed in feeds.values {
             feed.still = nil
         }
@@ -203,10 +178,7 @@ public final class CanvasStore {
                 screens[id] = nil
             }
         }
-        stored.removeAll { !keeps($0.key) }
-        for (key, read) in reading where !ids.contains(key.session) {
-            read.task.cancel()
-        }
+        files.observe(observed)
     }
 
     /// The runtime's rule for a canvas view (`runtime/src/canvas/view.rs`).
@@ -244,7 +216,7 @@ public final class CanvasStore {
     }
 
     public func watchingWindow(_ session: RuntimeSession) -> Bool {
-        session.hasDesktopRun && desktop(session).watching
+        session.window != nil && desktop(session).watching
     }
 
     public func open(_ session: RuntimeSession, at section: CanvasSection? = nil) {
@@ -354,63 +326,6 @@ public final class CanvasStore {
         step(session, ["type": "shelf", "shown": .bool(shown)])
     }
 
-    public func stored(_ item: CanvasItem, in session: String) -> Data? {
-        let key = Stored(session: session, key: item.key, preview: item.hasPreview, revision: item.revision)
-        return stored.last { $0.key == key }?.data
-    }
-
-    public func read(_ key: String, in session: String) -> Double? {
-        reads.first { $0.key.session == session && $0.key.key == key }?.value
-    }
-
-    public func source(of item: CanvasItem, in session: String) async throws -> Data {
-        try await fetch(Stored(session: session, key: item.key, preview: false, revision: item.revision)).data
-    }
-
-    public func content(of item: CanvasItem, in session: String) async throws -> (revision: UInt64, data: Data) {
-        try await fetch(Stored(session: session, key: item.key, preview: item.hasPreview, revision: item.revision))
-    }
-
-    private func fetch(_ key: Stored) async throws -> (revision: UInt64, data: Data) {
-        try Task.checkCancellation()
-        if let index = stored.lastIndex(where: { $0.key == key }) {
-            let entry = stored.remove(at: index)
-            stored.append(entry)
-            return (key.revision, entry.data)
-        }
-        let task: Task<(UInt64, Data), any Error>
-        if let current = reading[key], !current.task.isCancelled {
-            task = current.task
-            reading[key]?.readers += 1
-        } else {
-            task = Task {
-                let (revision, data) = try await read(key)
-                var received = key
-                received.revision = revision
-                store(received, data)
-                return (revision, data)
-            }
-            reading[key] = Reading(task: task)
-        }
-        defer {
-            if reading[key]?.task == task {
-                reading[key] = nil
-                reads[key] = nil
-            }
-        }
-        return try await withTaskCancellationHandler {
-            let result = try await task.value
-            try Task.checkCancellation()
-            return result
-        } onCancel: {
-            Task { @MainActor in
-                guard self.reading[key]?.task == task else { return }
-                self.reading[key]?.readers -= 1
-                if self.reading[key]?.readers == 0 { task.cancel() }
-            }
-        }
-    }
-
     public func isOpening(_ session: String) -> Bool {
         drawn[session]?.opening == true
     }
@@ -441,7 +356,7 @@ public final class CanvasStore {
             return
         }
         try await open(.screen, of: session) {
-            _ = try await self.ask(session.id, ["type": "showScreen"])
+            try await self.ask(session.id, ["type": "showScreen"])
         }
     }
 
@@ -457,7 +372,7 @@ public final class CanvasStore {
     }
 
     public func act(_ act: BrowserAct, in session: String) async throws {
-        _ = try await ask(session, ["type": "act", "action": act.json])
+        try await ask(session, ["type": "act", "action": act.json])
     }
 
     public func attach(_ file: URL, in session: String) async throws {
@@ -476,11 +391,11 @@ public final class CanvasStore {
         let event = try await commands.request("canvas.attach", [
             "sessionId": .string(session), "path": .string(given.path), "page": .bool(page),
         ])
-        return try event.value("answer", as: Answer.self).key
+        return try event.value("answer", as: CanvasAnswer.self).key
     }
 
     public func remove(_ keys: [String], in session: String) async throws {
-        _ = try await ask(session, ["type": "remove", "keys": .strings(keys)])
+        try await ask(session, ["type": "remove", "keys": .strings(keys)])
     }
 
     public func removeAll(in session: String) async throws {
@@ -488,68 +403,10 @@ public final class CanvasStore {
     }
 
     public func trash(_ item: CanvasItem, in session: String) async throws {
-        _ = try await ask(session, ["type": "trash", "key": .string(item.key)])
+        try await ask(session, ["type": "trash", "key": .string(item.key)])
     }
 
-    private func ask(_ session: String, _ request: JSONValue) async throws -> Answer {
-        let event = try await commands.request("canvas.request", ["sessionId": .string(session), "request": request])
-        return try event.value("answer", as: Answer.self)
-    }
-
-    private func read(_ item: Stored) async throws -> (UInt64, Data) {
-        var revision = item.revision
-        var data = Data()
-        var total: UInt64?
-        for _ in 0 ..< 4 {
-            while total.map({ UInt64(data.count) < $0 }) ?? true {
-                let offset = UInt64(data.count)
-                let answer = try await ask(item.session, .object([
-                    "type": "read", "key": .string(item.key), "preview": .bool(item.preview),
-                    "revision": .uint(revision), "offset": .uint(offset),
-                ]))
-                try Task.checkCancellation()
-                if answer.answer == "stale", let newer = answer.revision {
-                    revision = newer
-                    data = Data()
-                    total = nil
-                    break
-                }
-                guard answer.answer == "part", answer.key == item.key, answer.revision == revision,
-                      answer.offset == offset, let size = answer.total, total == nil || total == size,
-                      let encoded = answer.data, let part = Data(base64Encoded: encoded),
-                      offset + UInt64(part.count) <= size, !part.isEmpty || size == offset
-                else { throw CanvasError.unreadable }
-                data.append(part)
-                total = size
-                reads[item] = size > 0 ? Double(data.count) / Double(size) : 1
-            }
-            if let total, UInt64(data.count) == total {
-                return (revision, data)
-            }
-        }
-        throw CanvasError.unreadable
-    }
-
-    private func keeps(_ key: Stored) -> Bool {
-        guard let session = observed[key.session] else { return false }
-        // A disconnected computer can temporarily omit its files.
-        return !session.connected || session.canvas?.items.contains {
-            $0.key == key.key && $0.revision <= key.revision && !$0.missing
-        } == true
-    }
-
-    private func store(_ key: Stored, _ data: Data) {
-        guard keeps(key), data.count <= Self.mostStoredBytes else { return }
-        if let index = stored.firstIndex(where: {
-            $0.key.session == key.session && $0.key.key == key.key && $0.key.preview == key.preview
-        }) {
-            guard stored[index].key.revision <= key.revision else { return }
-            stored.remove(at: index)
-        }
-        stored.append((key, data))
-        var bytes = stored.reduce(0) { $0 + $1.data.count }
-        while bytes > Self.mostStoredBytes || stored.count > Self.mostStoredFiles {
-            bytes -= stored.removeFirst().data.count
-        }
+    private func ask(_ session: String, _ request: JSONValue) async throws {
+        _ = try await commands.askCanvas(of: session, request)
     }
 }

@@ -2,8 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::SessionFace;
 use super::{Agent, Output, Permissions};
-use crate::terminal::TerminalFace;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -72,7 +72,7 @@ impl AgentSettings {
 
 pub(crate) fn live_of(
     program: Option<&str>,
-    face: Option<TerminalFace>,
+    face: Option<SessionFace>,
     settings: Option<&AgentSettings>,
 ) -> Option<AgentLive> {
     program
@@ -101,7 +101,7 @@ impl AgentLive {
 impl Agent {
     pub(crate) fn live_in(
         self,
-        face: Option<TerminalFace>,
+        face: Option<SessionFace>,
         permissions: Option<Permissions>,
     ) -> AgentLive {
         let mut live = self.live();
@@ -111,7 +111,7 @@ impl Agent {
                 live.context = true;
             }
             Self::Antigravity
-                if face == Some(TerminalFace::Chat)
+                if face == Some(SessionFace::Chat)
                     && permissions != Some(Permissions::Unrestricted) =>
             {
                 live.permissions = vec![Permissions::Ask, Permissions::Auto];

@@ -9,19 +9,17 @@ import kotlinx.coroutines.launch
 data class Viewport(val cols: Int, val rows: Int, val cellWidth: Int, val cellHeight: Int)
 
 /**
- * The size that the session's terminal gets from this phone. [ask] sends one, with the number of the view's size, and
- * answers false while the phone may not change it.
+ * The size that the session's terminal gets from this phone. [ask] sends one, and answers false while the phone may not
+ * change it.
  */
-internal class TerminalSize(private val scope: CoroutineScope, private val ask: (Viewport, surface: Long) -> Boolean) {
+internal class TerminalSize(private val scope: CoroutineScope, private val ask: (Viewport) -> Boolean) {
     private var viewport: Viewport? = null
     private var asked: Viewport? = null
-    private var surface = 0L
     private var settling: Job? = null
 
     fun fit(next: Viewport) {
         if (viewport == next) return
         viewport = next
-        surface++
         settle()
     }
 
@@ -31,7 +29,7 @@ internal class TerminalSize(private val scope: CoroutineScope, private val ask: 
         settling = scope.launch {
             delay(SETTLES)
             val size = viewport ?: return@launch
-            if (size != asked && ask(size, surface)) asked = size
+            if (size != asked && ask(size)) asked = size
         }
     }
 

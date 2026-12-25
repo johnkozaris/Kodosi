@@ -4,17 +4,15 @@ import QtQuick.Layouts
 import Kodosi 1.0
 import Kodosi.Models 1.0 as Models
 
+/// The tasks of a project: those that nobody took, those under way and those that are done.
 Item {
     id: root
 
     readonly property var presentation: Models.Projects.presentation
     readonly property var content: Models.Projects.content
     readonly property var repositories: content.repositories || []
-    readonly property string repositoryFilter: repositories.some(repository => repository.id === presentation.taskFilter) ? presentation.taskFilter : ""
-    readonly property var tasks: (content.tasks || []).filter(task => repositoryFilter.length === 0 || task.repositoryIds.indexOf(repositoryFilter) >= 0)
-    readonly property var chosen: presentation.taskRepositories || []
-    readonly property string issueRepository: presentation.taskIssueRepository || ""
-    readonly property bool adding: composer.activeFocus || (presentation.taskDescription || "").length > 0 || chosen.length > 0 || issueRepository.length > 0
+    readonly property string shownRepository: repositories.some(repository => repository.id === presentation.taskFilter) ? presentation.taskFilter : ""
+    readonly property var tasks: (content.tasks || []).filter(task => shownRepository.length === 0 || task.repositoryIds.indexOf(shownRepository) >= 0)
 
     function change(task: var, action: string, note: string): void {
         let value = { type: "updateTask", taskId: task.id, change: action };
@@ -22,25 +20,10 @@ Item {
             value.note = note;
         Models.Projects.act(value);
     }
-    function add(): void {
-        const title = (root.presentation.taskTitle || "").trim();
-        if (title.length === 0 || Models.Projects.busy)
-            return;
-        let action = { type: "createTask", title: title, description: (root.presentation.taskDescription || "").trim(),
-            repositoryIds: root.chosen.filter(id => root.repositories.some(repository => repository.id === id)) };
-        if (root.repositories.some(repository => repository.id === root.issueRepository))
-            action.issueRepositoryId = root.issueRepository;
-        Models.Projects.submitTask(action);
-    }
-    function toggle(id: string): void {
-        const next = root.chosen.indexOf(id) >= 0 ? root.chosen.filter(entry => entry !== id) : root.chosen.concat([id]);
-        Models.Projects.setPresentation("taskRepositories", next);
-    }
 
     component Lane: ColumnLayout {
         id: lane
 
-        required property string key
         required property string title
         required property var values
         property bool folds: false
@@ -74,224 +57,11 @@ Item {
         Repeater {
             model: lane.open ? cards : null
 
-            TaskCard {}
-        }
-    }
-
-    component TaskCard: Item {
-        id: card
-
-        required property var modelData
-        readonly property bool expanded: root.presentation.expandedTask === modelData.id
-        readonly property string note: root.presentation["note." + modelData.id] ?? modelData.note ?? ""
-        readonly property bool edited: note.trim().length > 0 && note.trim() !== (modelData.note || "").trim()
-        readonly property bool mine: !!modelData.assignedTo && modelData.assignedTo === Models.Account.userId
-        readonly property var terminal: Identity.session(modelData.terminalId || "")
-        readonly property var version: modelData.version
-        property bool ready: false
-
-        Layout.fillWidth: true
-        implicitHeight: column.implicitHeight + 24
-
-        Component.onCompleted: ready = true
-        onVersionChanged: {
-            if (ready && !KodosiTheme.reduceMotion)
-                wash.restart();
-        }
-
-        Raised {
-            anchors.fill: parent
-            radius: KodosiTheme.radiusLg
-            fill: hover.hovered && !card.expanded ? KodosiTheme.lifted : KodosiTheme.raised
-            elevation: card.expanded ? 2 : 1
-        }
-        Rectangle {
-            id: glow
-            anchors.fill: parent
-            radius: KodosiTheme.radiusLg
-            color: KodosiTheme.glowAmber
-            opacity: 0
-            visible: opacity > 0
-        }
-        SequentialAnimation {
-            id: wash
-            NumberAnimation { target: glow; property: "opacity"; to: 0.3; duration: 180; easing.type: Easing.OutQuad }
-            NumberAnimation { target: glow; property: "opacity"; to: 0; duration: 2400; easing.type: Easing.OutQuad }
-        }
-        Rectangle {
-            x: -1
-            y: 12
-            width: 3
-            height: parent.height - 24
-            radius: 1.5
-            visible: card.mine && !card.modelData.closed
-            color: KodosiTheme.accent
-        }
-        HoverHandler { id: hover }
-        ColumnLayout {
-            id: column
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.top: parent.top
-            anchors.margins: 12
-            anchors.leftMargin: 14
-            spacing: 12
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 12
-
-                KKey {
-                    id: check
-                    Layout.alignment: Qt.AlignTop
-                    implicitWidth: 22
-                    implicitHeight: 22
-                    radius: width / 2
-                    give: 0.95
-                    tip: card.modelData.closed ? qsTr("Reopen") : qsTr("Complete")
-                    enabled: !Models.Projects.busy
-                    Accessible.name: card.modelData.closed ? qsTr("Reopen %1").arg(card.modelData.title) : qsTr("Complete %1").arg(card.modelData.title)
-
-                    contentItem: Item {
-                        KIcon {
-                            anchors.centerIn: parent
-                            size: 22
-                            name: card.modelData.closed ? "done" : "circle"
-                            solid: card.modelData.closed
-                            color: card.modelData.closed ? KodosiTheme.ready : check.hovered ? KodosiTheme.accent : KodosiTheme.inkFaint
-                        }
-                    }
-                    onClicked: root.change(card.modelData, card.modelData.closed ? "reopen" : "close", "")
-                }
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 6
-
-                    PlainLabel {
-                        text: card.modelData.title
-                        color: card.modelData.closed ? KodosiTheme.inkMuted : KodosiTheme.ink
-                        font.weight: Font.Medium
-                        font.strikeout: card.modelData.closed
-                        wraps: true
-                        maximumLineCount: card.expanded ? 8 : 2
-
-                        TapHandler { onTapped: Models.Projects.setPresentation("expandedTask", card.expanded ? "" : card.modelData.id) }
-                    }
-                    Flow {
-                        Layout.fillWidth: true
-                        visible: card.modelData.repositoryIds.length > 0 || !!card.modelData.issue || card.terminal !== null
-                            || (card.modelData.closed && !!card.modelData.note)
-                        spacing: 5
-
-                        Repeater {
-                            model: root.repositories.filter(repository => card.modelData.repositoryIds.indexOf(repository.id) >= 0)
-
-                            Tag {
-                                required property var modelData
-
-                                text: modelData.name
-                                iconName: "repository"
-                            }
-                        }
-                        Tag { visible: !!card.modelData.issue; text: card.modelData.issue ? "#" + card.modelData.issue.number : ""; iconName: "issue" }
-                        Tag {
-                            visible: card.terminal !== null
-                            text: card.terminal ? card.terminal.name : ""
-                            iconName: "terminal"
-                            tone: card.terminal && card.terminal.working ? Tag.Accent : Tag.Neutral
-                        }
-                        Tag {
-                            visible: card.modelData.closed && !!card.modelData.note
-                            text: card.modelData.note || ""
-                            iconName: "quote"
-                            tone: Tag.Ready
-                        }
-                    }
-                }
-                PersonAvatar {
-                    Layout.alignment: Qt.AlignTop
-                    visible: !!card.modelData.assignedName
-                    name: card.modelData.assignedName || ""
-                    key: card.modelData.assignedTo || ""
-                    isSelf: card.mine
-                    size: 24
-                }
-                KButton {
-                    Layout.alignment: Qt.AlignTop
-                    compact: true
-                    variant: KButton.Tinted
-                    visible: !card.modelData.assignedName && !card.modelData.closed
-                    opacity: hover.hovered || card.expanded || visualFocus ? 1 : 0
-                    enabled: !Models.Projects.busy
-                    text: qsTr("Pick up")
-                    Accessible.name: qsTr("Pick up %1").arg(card.modelData.title)
-                    onClicked: root.change(card.modelData, "claim", "")
-                }
-            }
-            ColumnLayout {
-                Layout.fillWidth: true
-                Layout.leftMargin: 34
-                visible: card.expanded
-                spacing: 12
-
-                KReadOnlyText {
-                    Layout.fillWidth: true
-                    text: card.modelData.description
-                    color: KodosiTheme.inkMuted
-                    visible: text.length > 0
-                }
-                Well {
-                    Layout.fillWidth: true
-                    implicitHeight: Math.max(54, noteView.implicitHeight + 4)
-                    radius: KodosiTheme.radiusMd
-
-                    EditorScrollView {
-                        id: noteView
-                        anchors.fill: parent
-                        page: scroll
-                        editor: noteInput
-
-                        KTextArea {
-                            id: noteInput
-                            draft: card.note
-                            onEdited: words => Models.Projects.setPresentation("note." + card.modelData.id, words)
-                            placeholderText: qsTr("Result or pull request link")
-                        }
-                    }
-                }
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 8
-
-                    KButton {
-                        compact: true
-                        variant: KButton.Ghost
-                        visible: !!card.modelData.issue
-                        iconName: "open"
-                        text: card.modelData.issue ? qsTr("Open issue #%1").arg(card.modelData.issue.number) : ""
-                        onClicked: {
-                            const url = card.modelData.issue.url;
-                            if (/^https?:\/\//.test(url))
-                                Qt.openUrlExternally(url);
-                        }
-                    }
-                    KButton {
-                        compact: true
-                        variant: KButton.Ghost
-                        text: qsTr("Release")
-                        visible: !card.modelData.closed && !!card.modelData.assignedTo
-                        enabled: !Models.Projects.busy
-                        onClicked: root.change(card.modelData, "release", "")
-                    }
-                    Item { Layout.fillWidth: true }
-                    KButton {
-                        compact: true
-                        variant: KButton.Primary
-                        text: card.modelData.closed ? qsTr("Save note") : qsTr("Complete")
-                        enabled: !Models.Projects.busy && (!card.modelData.closed || card.edited)
-                        onClicked: root.change(card.modelData, "close", card.edited ? card.note : "")
-                    }
-                }
+            ProjectTaskCard {
+                id: card
+                repositories: root.repositories
+                page: scroll
+                onChanged: (action, note) => root.change(card.modelData, action, note)
             }
         }
     }
@@ -306,205 +76,10 @@ Item {
             width: Math.min(760, scroll.availableWidth - 28)
             spacing: 8
 
-            FocusScope {
-                id: composer
-                Layout.fillWidth: true
-                Layout.topMargin: 2
-                implicitHeight: fields.implicitHeight
-
-                Raised { anchors.fill: parent; radius: KodosiTheme.radiusXl; elevation: root.adding ? 2 : 1 }
-                Rectangle {
-                    anchors.fill: parent
-                    radius: KodosiTheme.radiusXl
-                    color: "transparent"
-                    border.width: 1.5
-                    border.color: KodosiTheme.alpha(KodosiTheme.accent, root.adding ? 0.5 : 0)
-
-                    Behavior on border.color { ColorAnimation { duration: KodosiTheme.motionFade } }
-                }
-                ColumnLayout {
-                    id: fields
-                    width: parent.width
-                    spacing: 0
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 42
-                        Layout.leftMargin: 14
-                        Layout.rightMargin: 8
-                        spacing: 10
-
-                        KIcon { size: KodosiTheme.scaled(14); name: "add"; color: root.adding ? KodosiTheme.accentStrong : KodosiTheme.inkFaint }
-                        LineInput {
-                            id: quick
-                            Layout.fillWidth: true
-                            focus: true
-                            text: root.presentation.taskTitle || ""
-                            placeholderText: qsTr("Add a task")
-                            font.pixelSize: KodosiTheme.fontCallout
-                            onTextEdited: Models.Projects.setPresentation("taskTitle", text)
-                            onAccepted: root.add()
-                        }
-                        KButton {
-                            compact: true
-                            variant: KButton.Ghost
-                            visible: root.repositories.length > 0
-                            iconName: "repository"
-                            text: (root.repositories.find(repository => repository.id === root.repositoryFilter) || { name: qsTr("All") }).name
-                            Accessible.name: qsTr("Show tasks for one repository")
-                            tip: Accessible.name
-                            onClicked: filterMenu.toggle()
-
-                            KeyPopup {
-                                id: filterMenu
-                                sourceComponent: KMenu {
-                                    id: filters
-
-                                    KMenuItem { text: qsTr("All repositories"); onTriggered: Models.Projects.setPresentation("taskFilter", "") }
-                                    MenuItems {
-                                        menu: filters
-                                        after: 1
-                                        model: root.repositories
-
-                                        KMenuItem {
-                                            required property var modelData
-                                            text: modelData.name
-                                            iconName: "repository"
-                                            onTriggered: Models.Projects.setPresentation("taskFilter", modelData.id)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        KButton {
-                            compact: true
-                            variant: KButton.Primary
-                            visible: quick.text.trim().length > 0
-                            working: Models.Projects.busy
-                            text: qsTr("Add")
-                            onClicked: root.add()
-                        }
-                        KIconButton {
-                            visible: quick.text.trim().length === 0
-                            size: 28
-                            glyph: "issue"
-                            open: issuePopover.opened
-                            Accessible.name: qsTr("Add issues")
-                            tip: open ? "" : Accessible.name
-                            onClicked: issuePopover.toggle()
-
-                            KeyPopup {
-                                id: issuePopover
-                                trailing: true
-                                gap: 6
-                                sourceComponent: KPopover {
-                                    width: 420
-                                    padding: 12
-                                    contentItem: Loader {
-                                        active: issuePopover.opened
-                                        sourceComponent: IssuePicker {}
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        Layout.leftMargin: 14
-                        Layout.rightMargin: 14
-                        Layout.bottomMargin: 12
-                        visible: root.adding
-                        spacing: 8
-
-                        EditorScrollView {
-                            Layout.fillWidth: true
-                            page: scroll
-                            editor: description
-
-                            KTextArea {
-                                id: description
-                                leftPadding: 0
-                                draft: root.presentation.taskDescription || ""
-                                onEdited: words => Models.Projects.setPresentation("taskDescription", words)
-                                placeholderText: qsTr("Context for whoever picks it up")
-                            }
-                        }
-                        Flow {
-                            Layout.fillWidth: true
-                            visible: root.repositories.length > 0
-                            spacing: 6
-
-                            Repeater {
-                                model: root.repositories
-
-                                KKey {
-                                    id: choice
-
-                                    required property var modelData
-                                    readonly property bool on: root.chosen.indexOf(modelData.id) >= 0
-
-                                    implicitWidth: tag.implicitWidth
-                                    implicitHeight: tag.implicitHeight
-                                    give: 0.95
-                                    underlined: true
-                                    Accessible.name: modelData.name
-                                    Accessible.checkable: true
-                                    Accessible.checked: on
-                                    contentItem: Tag {
-                                        id: tag
-                                        text: choice.modelData.name
-                                        iconName: choice.on ? "check" : "repository"
-                                        tone: choice.on ? Tag.Accent : Tag.Neutral
-                                    }
-                                    onClicked: root.toggle(modelData.id)
-                                }
-                            }
-                            KKey {
-                                id: issueChoice
-
-                                readonly property var chosenRepository: root.repositories.find(repository => repository.id === root.issueRepository) || null
-
-                                implicitWidth: issueTag.implicitWidth
-                                implicitHeight: issueTag.implicitHeight
-                                give: 0.95
-                                underlined: true
-                                Accessible.name: issueTag.text
-                                contentItem: Tag {
-                                    id: issueTag
-                                    text: issueChoice.chosenRepository ? qsTr("Issue in %1").arg(issueChoice.chosenRepository.name) : qsTr("Open as an issue")
-                                    iconName: "issue"
-                                    tone: issueChoice.chosenRepository ? Tag.Accent : Tag.Neutral
-                                }
-                                onClicked: issueMenu.toggle()
-
-                                KeyPopup {
-                                    id: issueMenu
-                                    sourceComponent: KMenu {
-                                        id: issues
-
-                                        KMenuItem {
-                                            text: qsTr("No issue")
-                                            enabled: issueChoice.chosenRepository !== null
-                                            onTriggered: Models.Projects.setPresentation("taskIssueRepository", "")
-                                        }
-                                        MenuItems {
-                                            menu: issues
-                                            after: 1
-                                            model: root.repositories
-
-                                            KMenuItem {
-                                                required property var modelData
-                                                text: modelData.name
-                                                iconName: "repository"
-                                                onTriggered: Models.Projects.setPresentation("taskIssueRepository", modelData.id)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+            ProjectTaskBox {
+                repositories: root.repositories
+                shownRepository: root.shownRepository
+                page: scroll
             }
             EmptyState {
                 Layout.fillWidth: true
@@ -515,17 +90,14 @@ Item {
                 art: IconTile { iconName: "tasks"; tint: KodosiTheme.tileTeal; size: 48 }
             }
             Lane {
-                key: "open"
                 title: qsTr("Up for grabs")
                 values: root.tasks.filter(task => !task.closed && !task.assignedTo)
             }
             Lane {
-                key: "progress"
                 title: qsTr("In progress")
                 values: root.tasks.filter(task => !task.closed && !!task.assignedTo)
             }
             Lane {
-                key: "done"
                 title: qsTr("Done")
                 folds: true
                 values: root.tasks.filter(task => task.closed)

@@ -32,7 +32,6 @@ const AGENT_ANSWER: Duration = Duration::from_secs(2);
 const MOST_BYTES: usize = super::MAX_SESSIONS * 64 * 1024;
 const SCREENS: &str = "screens";
 const SCREEN_MOST_BYTES: usize = 1024 * 1024;
-const RESTORED: &[u8] = b"\x1b]8;;\x1b\\\x1b[0m\r\n\x1b[2mRestored\x1b[0m\r\n";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -100,6 +99,8 @@ pub(super) struct Restore {
     updating: PathBuf,
     updated_at: Option<u64>,
     can_prune: bool,
+    /// Nobody has asked for the sessions of the last host yet.
+    unasked: bool,
     pending: Vec<Saved>,
     waiting: VecDeque<Saved>,
     starting: BTreeMap<Uuid, Saved>,
@@ -142,6 +143,7 @@ impl Restore {
             // A failed read prevents pruning. Leave that list untouched while
             // idle. Only an unsaved change can hold up an update.
             save_rejected: false,
+            unasked: !pending.is_empty(),
             pending,
             waiting: VecDeque::new(),
             starting: BTreeMap::new(),
@@ -204,8 +206,14 @@ impl Restore {
         std::mem::take(&mut self.pending)
     }
 
+    /// Whether sessions of the last host are still to come. Only an app asks for them.
+    pub(super) fn is_under_way(&self, app: bool) -> bool {
+        app && self.unasked || !self.waiting.is_empty() || !self.starting.is_empty()
+    }
+
     /// Lets the sessions of the last host wait for their start.
     fn queue(&mut self) {
+        self.unasked = false;
         let saved = self.take();
         if !saved.is_empty() {
             tracing::info!(
@@ -361,6 +369,34 @@ pub(super) async fn earlier_screen(file: Option<PathBuf>) -> Vec<u8> {
     reading.await.unwrap_or_default()
 }
 
+/// The line between what a terminal showed before a start and its new prompt.
+fn restored_line() -> Vec<u8> {
+    let restored = text!("Restored").in_language(crate::text::language());
+    format!("\x1b[2m{restored}\x1b[0m\r\n").into_bytes()
+}
+
+/// Every start adds that line and a prompt. Where nobody did anything since the last one they go again, so they do not pile up.
+fn take_back_idle_starts(screen: &mut Vec<u8>, line: &[u8]) {
+    let ended = |mut shown: &[u8]| {
+        while let Some(rest) = [&b"\x1b[0m"[..], b"\r\n"]
+            .iter()
+            .find_map(|end| shown.strip_suffix(*end))
+        {
+            shown = rest;
+        }
+        shown.len()
+    };
+    while let Some(at) = screen.windows(line.len()).rposition(|bytes| bytes == line) {
+        let (before, after) = (&screen[..at], &screen[at + line.len()..]);
+        let (before, after) = (&before[..ended(before)], &after[..ended(after)]);
+        if after.is_empty() || !before.ends_with(after) {
+            break;
+        }
+        let kept = before.len();
+        screen.truncate(kept);
+    }
+}
+
 fn read_screen(file: &Path) -> Vec<u8> {
     let mut screen = Vec::new();
     let read = std::fs::File::open(file).and_then(|file| {
@@ -370,7 +406,10 @@ fn read_screen(file: &Path) -> Vec<u8> {
     if read.is_err() || screen.is_empty() || screen.len() > SCREEN_MOST_BYTES {
         return Vec::new();
     }
-    screen.extend_from_slice(RESTORED);
+    let line = restored_line();
+    take_back_idle_starts(&mut screen, &line);
+    screen.extend_from_slice(b"\x1b]8;;\x1b\\\x1b[0m\r\n");
+    screen.extend_from_slice(&line);
     screen
 }
 
@@ -501,7 +540,7 @@ impl Runtime {
                 };
                 let chat = line
                     .as_ref()
-                    .filter(|_| local.record.face == Some(crate::terminal::TerminalFace::Chat))
+                    .filter(|_| local.record.face == Some(crate::agents::SessionFace::Chat))
                     .and_then(|_| local.agent());
                 let canvas = local.terminal.canvas.saved();
                 Saved {
@@ -600,6 +639,24 @@ mod tests {
             "id": Uuid::now_v7(), "name": "Build", "busy": true, "line": "agent"
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn starts_without_work_leave_no_lines_and_work_stays_on_the_screen() {
+        let line = String::from_utf8(restored_line()).unwrap();
+        let prompt = "\x1b[0m\x1b[32mana\x1b[0m site % ";
+        let worked = format!("{prompt}ls\r\n\x1b[0mshop.html\r\n{prompt}");
+        let start = format!("\r\n\x1b[0m{line}{prompt}");
+        let read = |shown: &str| {
+            let mut screen = format!("{shown}\x1b[0m").into_bytes();
+            take_back_idle_starts(&mut screen, line.as_bytes());
+            String::from_utf8(screen).unwrap()
+        };
+        assert_eq!(read(&format!("{worked}{start}{start}{start}")), worked);
+        for typed in ["make te", "ls\r\n\x1b[0mshop.html\r\n"] {
+            let shown = format!("{worked}{start}{typed}");
+            assert_eq!(read(&shown), format!("{shown}\x1b[0m"));
+        }
     }
 
     #[tokio::test]

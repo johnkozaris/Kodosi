@@ -21,6 +21,8 @@ final class StageState {
     }
 
     private(set) var staged: [String] = []
+    /// Sessions of the last start are not back.
+    private(set) var awaits = false
     private(set) var selected: String?
     private(set) var focused: String?
     private(set) var layout = Layout.single
@@ -51,7 +53,6 @@ final class StageState {
     private var account: String?
     @ObservationIgnored private var rule: RuleState<Step>
     @ObservationIgnored private var saved = Saved()
-    @ObservationIgnored private var keptShown = false
     @ObservationIgnored private var listed: JSONValue?
 
     init(defaults: UserDefaults, sessions: SessionStore, keyboard: Keyboard) {
@@ -128,11 +129,6 @@ final class StageState {
 
     func dismiss(_ id: String) {
         step(["type": "dismiss", "id": .string(id)])
-    }
-
-    func keepShown() {
-        guard !keptShown else { return }
-        step(["type": "keepShown"])
     }
 
     func setLayout(_ layout: Layout) {
@@ -220,6 +216,7 @@ final class StageState {
     private struct Step: Decodable {
         struct Shown: Decodable {
             let staged: [String]
+            let waiting: [String]
             let selected: String?
             let focused: String?
             let layout: Layout
@@ -256,7 +253,6 @@ final class StageState {
     private func step(_ asked: JSONValue, dry: Bool = false) -> [Step.Effect] {
         guard let step = rule.take(asked, by: decide, dry: dry) else { return [] }
         guard !dry else { return step.effects }
-        keptShown = asked["type"] == "keepShown"
         take(step.stage)
         for effect in step.effects where effect.type == .canvasClosed {
             effect.id.map(sessions.canvas.closeCanvas)
@@ -274,6 +270,7 @@ final class StageState {
         }
         // A view draws again only for the values that are other ones.
         if staged != next.staged { staged = next.staged }
+        if awaits == next.waiting.isEmpty { awaits.toggle() }
         if reselects { selected = next.selected }
         if focused != next.focused { focused = next.focused }
         if layout != next.layout { layout = next.layout }

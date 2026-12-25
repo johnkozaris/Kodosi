@@ -9,7 +9,7 @@ use crate::text::Text;
 #[cfg(feature = "host")]
 mod host;
 #[cfg(feature = "host")]
-pub(crate) use host::{Desktop, Listener, Session, Viewer, WindowLink};
+pub(crate) use host::{Desktop, Session, Viewer};
 
 const MOST_WORDS: usize = 512;
 const MOST_REFERENCE: usize = 96;
@@ -17,7 +17,7 @@ const MOST_REFERENCE: usize = 96;
 const FULL: u32 = 10_000;
 
 /// What came of something with a window, or why it did not happen. Agents and apps read these words.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "snake_case")]
 pub enum DesktopCode {
     Idle,
@@ -59,7 +59,6 @@ pub enum DesktopCode {
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum DesktopReply {
     Failed {
-        #[specta(type = String)]
         code: DesktopCode,
         message: Option<String>,
     },
@@ -72,9 +71,7 @@ pub enum DesktopReply {
         windows: Vec<DesktopWindow>,
     },
     Status {
-        #[specta(type = String)]
         state: DesktopCode,
-        #[specta(type = Option<String>)]
         result: Option<DesktopCode>,
     },
     Observed {
@@ -288,7 +285,7 @@ pub struct DesktopState {
     /// A person at another device can look at the window now. The device that shows it says that itself.
     #[check(that(|can| !can, "only the device that shows it says that"))]
     pub can_watch: bool,
-    #[check(at_most(crate::protocol::TERMINAL_VIEWERS_MOST + 1), words(MOST_WORDS))]
+    #[check(at_most(crate::limits::TERMINAL_VIEWERS_MOST + 1), words(MOST_WORDS))]
     pub watching: Vec<String>,
     #[check(words(MOST_WORDS))]
     pub driver: Option<String>,
@@ -312,7 +309,6 @@ pub struct DesktopState {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[check(that(Option::is_none, "a window number stays on its computer"))]
     pub local_window: Option<u32>,
-    #[specta(type = Option<String>)]
     pub result: Option<DesktopCode>,
     /// How it reads. The device that shows it says that itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -327,6 +323,17 @@ impl DesktopState {
             can_watch: self.watchable && self.run.is_some() && self.phase.has_picture(),
             words: self.says(),
             ..self
+        }
+    }
+
+    /// As it stands in the list of sessions: without what answers one question only.
+    pub(crate) fn listed(self) -> Self {
+        Self {
+            decisions: false,
+            controls: Vec::new(),
+            target: None,
+            choice: None,
+            ..self.shown()
         }
     }
 

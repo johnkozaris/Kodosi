@@ -1,5 +1,6 @@
 package com.kodosi.mobile.runtime
 
+import com.kodosi.mobile.BuildConfig.KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED
 import com.kodosi.mobile.R
 
 /** What the app itself says when something goes wrong, in the person's language. */
@@ -13,7 +14,7 @@ class Words(
     val didNotWork: String get() = text(R.string.did_not_work)
     val accountChanged: String get() = text(R.string.account_changed)
     val outcomeUnknown: String get() = text(R.string.outcome_unknown)
-    val fellBehind: String get() = refusal(Ffi.CHECKPOINT_REJECTED)
+    val fellBehind: String get() = refusal(KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED)
     val inputTooLarge: String get() = text(R.string.terminal_input_too_large)
     val storage: String get() = text(R.string.storage_failed)
     val damaged: String get() = text(R.string.runtime_damaged)

@@ -236,7 +236,7 @@ impl<T: Transport> Channel<T> {
 
     pub(super) fn version(&self) -> Result<u32> {
         if self.tls.alpn_protocol() == Some(channel_protocol().as_slice()) {
-            Ok(crate::protocol::CHANNEL_VERSION)
+            Ok(crate::limits::CHANNEL_VERSION)
         } else {
             Err(Error::ChannelVersion { peer_newer: false })
         }
@@ -435,15 +435,15 @@ fn server_config(
 }
 
 fn channel_protocol() -> Vec<u8> {
-    format!("kodosi-channel/{}", crate::protocol::CHANNEL_VERSION).into_bytes()
+    format!("kodosi-channel/{}", crate::limits::CHANNEL_VERSION).into_bytes()
 }
 
 fn direct_protocol() -> Vec<u8> {
-    format!("kodosi-direct/{}", crate::protocol::CHANNEL_VERSION).into_bytes()
+    format!("kodosi-direct/{}", crate::limits::CHANNEL_VERSION).into_bytes()
 }
 
 fn channel_protocols() -> Vec<Vec<u8>> {
-    (1..=crate::protocol::CHANNEL_VERSION)
+    (1..=crate::limits::CHANNEL_VERSION)
         .rev()
         .map(|version| format!("kodosi-channel/{version}").into_bytes())
         .collect()

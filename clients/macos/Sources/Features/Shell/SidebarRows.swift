@@ -109,7 +109,7 @@ struct SidebarFolderHeader: View {
     let folder: SessionFolder
     let directory: String
     let collapsed: Bool
-    var underCaption = false
+    let underCaption: Bool
     let toggle: () -> Void
 
     private var branches: Bool {
@@ -219,7 +219,7 @@ struct SidebarComputerHeader: View {
     @FocusState private var focused: Bool
     let computer: SessionComputer
     let collapsed: Bool
-    var first = false
+    let first: Bool
     let toggle: () -> Void
 
     private var machine: ComputerPower? {
@@ -360,6 +360,8 @@ struct SidebarSessionRow: View {
         .contextMenu { menu }
         .sessionDrag(session, fromSidebar: true)
         .asksToClose(session, $closing) { Task { await deps.close(session) } }
+        // The list scrolls to a row by this. The identity that its loop gives it is not enough.
+        .id(session.id)
     }
 
     private var label: some View {

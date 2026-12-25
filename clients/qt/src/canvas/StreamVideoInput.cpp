@@ -170,7 +170,7 @@ void StreamVideo::press(int key, const QString& typed, bool down, int modifiers)
     const bool command = modifiers & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
     QJsonObject event { { u"kind"_s, u"key"_s }, { u"action"_s, u"up"_s },
         { u"key"_s, found->named.isEmpty() ? typed : found->named }, { u"code"_s, found->code },
-        { u"keyCode"_s, found->windows }, { u"modifiers"_s, 0 } };
+        { u"modifiers"_s, 0 } };
     if (down)
         m_down.insert(key, event);
     else

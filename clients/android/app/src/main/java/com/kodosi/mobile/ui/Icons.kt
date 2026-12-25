@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kodosi.mobile.R
+import com.kodosi.mobile.account.ComputerPower
 import java.util.concurrent.ConcurrentHashMap
 
 @Composable
@@ -41,11 +42,11 @@ fun AppIcon(
     )
 }
 
-fun computerSymbol(system: String?): AppSymbol = when (system) {
-    "mac" -> AppSymbol.COMPUTER_MAC
-    "windows" -> AppSymbol.COMPUTER_WINDOWS
-    "linux" -> AppSymbol.COMPUTER_LINUX
-    else -> AppSymbol.COMPUTER
+fun computerSymbol(system: ComputerPower.System?): AppSymbol = when (system) {
+    ComputerPower.System.MAC -> AppSymbol.COMPUTER_MAC
+    ComputerPower.System.WINDOWS -> AppSymbol.COMPUTER_WINDOWS
+    ComputerPower.System.LINUX -> AppSymbol.COMPUTER_LINUX
+    null -> AppSymbol.COMPUTER
 }
 
 private val outlines = ConcurrentHashMap<String, Path>()

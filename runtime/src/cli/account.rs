@@ -8,7 +8,8 @@ use super::{
 };
 use crate::{
     Result,
-    protocol::{AccountState, AccountStep, CredentialStore, Waits},
+    identity::storage::CredentialStore,
+    protocol::{AccountState, AccountStep, Waits},
 };
 
 pub(super) async fn run(action: &AuthAction, cli: &mut Cli) -> Result<()> {

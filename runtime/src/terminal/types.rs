@@ -3,6 +3,8 @@
 use bytes::Bytes;
 use serde::{Deserialize, Serialize};
 
+use crate::agents::SessionFace;
+
 const MAX_TERMINAL_ROWS: u16 = 512;
 const MAX_TERMINAL_COLS: u16 = 1024;
 
@@ -122,31 +124,22 @@ pub(crate) struct ViewSize {
 }
 
 impl ViewSize {
-    /// `pixels` are the width and height of the view and of one cell, or all zero.
-    pub(crate) fn new(rows: u16, cols: u16, pixels: [u32; 4]) -> crate::Result<Self> {
+    pub(crate) fn new(rows: u16, cols: u16, cell: CellPixels) -> crate::Result<Self> {
         let grid = TerminalSize::new(rows, cols)
             .map_err(|error| crate::Error::Invalid(error.to_string()))?;
-        if pixels == [0; 4] {
+        if cell == CellPixels::default() {
             return Ok(Self { grid, cell: None });
         }
-        let [width, height, cell_width, cell_height] = pixels;
-        let cell = CellPixels {
-            width: cell_width,
-            height: cell_height,
+        let (Some(_), Some(_)) = cell.pty_pixels(grid) else {
+            return Err(crate::Error::Invalid(format!(
+                "invalid terminal cells of {}x{} pixels",
+                cell.width, cell.height
+            )));
         };
-        match cell.pty_pixels(grid) {
-            (Some(across), Some(down))
-                if (u32::from(across), u32::from(down)) == (width, height) =>
-            {
-                Ok(Self {
-                    grid,
-                    cell: Some(cell),
-                })
-            }
-            _ => Err(crate::Error::Invalid(format!(
-                "invalid terminal pixels {width}x{height} with {cell_width}x{cell_height} cells"
-            ))),
-        }
+        Ok(Self {
+            grid,
+            cell: Some(cell),
+        })
     }
 }
 
@@ -155,36 +148,24 @@ impl ViewSize {
 struct SentSize {
     rows: u16,
     cols: u16,
-    width_pixels: u32,
-    height_pixels: u32,
-    cell_width_pixels: u32,
-    cell_height_pixels: u32,
+    #[serde(flatten)]
+    cell: CellPixels,
 }
 
 impl TryFrom<SentSize> for ViewSize {
     type Error = crate::Error;
 
     fn try_from(sent: SentSize) -> crate::Result<Self> {
-        let pixels = [
-            sent.width_pixels,
-            sent.height_pixels,
-            sent.cell_width_pixels,
-            sent.cell_height_pixels,
-        ];
-        Self::new(sent.rows, sent.cols, pixels)
+        Self::new(sent.rows, sent.cols, sent.cell)
     }
 }
 
 impl From<ViewSize> for SentSize {
     fn from(ViewSize { grid, cell }: ViewSize) -> Self {
-        let cell = cell.unwrap_or_default();
         Self {
             rows: grid.rows,
             cols: grid.cols,
-            width_pixels: u32::from(grid.cols) * cell.width,
-            height_pixels: u32::from(grid.rows) * cell.height,
-            cell_width_pixels: cell.width,
-            cell_height_pixels: cell.height,
+            cell: cell.unwrap_or_default(),
         }
     }
 }
@@ -197,43 +178,19 @@ pub enum TerminalLook {
     Light,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "lowercase")]
-pub enum TerminalFace {
-    #[default]
-    Terminal,
-    Chat,
-}
-
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct SessionView {
-    face: Option<TerminalFace>,
+    face: Option<SessionFace>,
     canvas: crate::canvas::CanvasView,
 }
 
 impl SessionView {
-    pub(crate) fn new(face: Option<TerminalFace>, canvas: Option<&crate::canvas::Canvas>) -> Self {
+    pub(crate) fn new(face: Option<SessionFace>, canvas: Option<&crate::canvas::Canvas>) -> Self {
         Self {
             face,
             canvas: canvas.map_or_default(crate::canvas::Canvas::view),
         }
     }
-}
-
-#[cfg(feature = "host")]
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ChatAgent {
-    pub face: TerminalFace,
-    pub helpers: u8,
-    pub runs: Option<AgentRuns>,
-    pub plan: Option<std::sync::Arc<crate::agents::GroupedPlan>>,
-}
-
-#[cfg(feature = "host")]
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct AgentRuns {
-    pub agent: crate::agents::Agent,
-    pub settings: crate::agents::AgentSettings,
 }
 
 pub(crate) const fn no_helpers(helpers: &u8) -> bool {
@@ -261,10 +218,14 @@ pub struct TerminalMetadata {
     pub context: Option<super::TerminalContext>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub canvas: Option<Box<crate::canvas::Canvas>>,
+    /// Counts what changes about the window that its agent uses. Its computer tells more to the
+    /// owner only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_changes: Option<u64>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub screen_available: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub face: Option<TerminalFace>,
+    pub face: Option<SessionFace>,
     #[serde(default, skip_serializing_if = "no_helpers")]
     pub helpers: u8,
     pub look: TerminalLook,
@@ -287,7 +248,7 @@ impl TerminalMetadata {
     }
 
     pub fn is_valid(&self) -> bool {
-        self.connected_users.len() <= crate::protocol::TERMINAL_VIEWERS_MOST
+        self.connected_users.len() <= crate::limits::TERMINAL_VIEWERS_MOST
             && self
                 .connected_users
                 .iter()
@@ -323,7 +284,7 @@ impl TerminalMetadata {
             && self
                 .canvas
                 .as_deref()
-                .is_none_or(crate::protocol::check::Checked::is_valid)
+                .is_none_or(crate::check::Checked::is_valid)
     }
 }
 

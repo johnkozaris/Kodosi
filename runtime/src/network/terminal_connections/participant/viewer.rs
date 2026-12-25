@@ -15,7 +15,12 @@ use tokio_util::{
 use uuid::Uuid;
 
 use super::{
-    super::{channel::Transport, media, peers::Media, route::Path},
+    super::{
+        channel::Transport,
+        media,
+        peers::Media,
+        route::{Path, Paths},
+    },
     answers::{Answers, Reply},
     host_trusted,
     screen::{Keyframe, Receipts},
@@ -106,12 +111,8 @@ impl<T: Transport> Viewer<T> {
         commands: mpsc::Receiver<RemoteRequest>,
         updates: mpsc::Sender<RemoteUpdate>,
         finder: Finder,
+        paths: &Paths,
         typing: Arc<TypingLine>,
-        (late, path, link): (
-            watch::Receiver<bool>,
-            watch::Receiver<Path>,
-            watch::Receiver<Option<Media>>,
-        ),
         terminal: bool,
     ) -> Result<Self> {
         // A full output queue must neither lose the final receipt nor block shutdown.
@@ -135,11 +136,11 @@ impl<T: Transport> Viewer<T> {
             typing,
             sent: None,
             answers: Answers::default(),
-            late,
+            late: paths.late(),
             stalled: false,
-            path,
+            path: paths.path(),
             told_path: Path::Relay,
-            link,
+            link: paths.link(),
             pipes: BTreeMap::new(),
             finder,
             upload: None,

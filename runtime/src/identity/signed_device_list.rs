@@ -7,7 +7,7 @@ use super::wire_codec::{
     LpReader, LpWriter, MAX_SIGNED_DEVICE_LIST_BODY_LEN, Signed, check_length, decode_expiry,
     encode_expiry, validate_canonical_device_id, validate_canonical_user_id, validate_timestamps,
 };
-use crate::network::{Result, invalid};
+use crate::error::network::{Result, invalid};
 const DEVICE_LIST_V1: &[u8] = b"kodosi-device-list-v1";
 
 const DEVICE_LIST_CONTEXT: &str = "device list";

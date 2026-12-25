@@ -11,8 +11,6 @@ namespace kodosi {
 namespace {
 static_assert(static_cast<int>(VideoCodec::H264) == KODOSI_VIDEO_H264
     && static_cast<int>(VideoCodec::Hevc) == KODOSI_VIDEO_HEVC);
-constexpr int mostWaitingStates = 64;
-constexpr qsizetype mostWaitingStateBytes = 8 * 1024 * 1024;
 }
 
 void VideoStream::renew(auto change)
@@ -75,25 +73,7 @@ void VideoStream::hand(QByteArrayView message) noexcept
             emit layerReady();
         return;
     }
-    if (m_behind.load())
-        return;
-    if (const auto waiting = m_waitingStates.load(); waiting >= mostWaitingStates
-        || (waiting > 0 && m_waitingStateBytes.load() > mostWaitingStateBytes - message.size())) {
-        m_behind = true;
-        m_stateGeneration.fetch_add(1);
-        emit fellBehind();
-        return;
-    }
-    m_waitingStates.fetch_add(1);
-    m_waitingStateBytes.fetch_add(message.size());
-    emit received(m_stateGeneration.load(), message.toByteArray());
-}
-
-bool VideoStream::tookState(quint64 generation, qsizetype bytes)
-{
-    m_waitingStates.fetch_sub(1);
-    m_waitingStateBytes.fetch_sub(bytes);
-    return generation == m_stateGeneration.load();
+    emit received(m_generation.load(), message.toByteArray());
 }
 
 void VideoStream::stale(bool stale) noexcept
@@ -121,8 +101,7 @@ VideoStream::Shown VideoStream::takeShown()
 void VideoStream::forget()
 {
     m_decoder.reset();
-    m_stateGeneration.fetch_add(1);
-    m_behind = false;
+    m_generation.fetch_add(1);
     std::lock_guard lock(m_showing);
     m_shown = {};
     m_damage.reset();

@@ -137,113 +137,129 @@ internal abstract class ViewHost(
         web.webChromeClient = object : WebChromeClient() {
             override fun onPermissionRequest(request: PermissionRequest) = request.deny()
         }
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
-            val channel = "${name}Native"
-            WebViewCompat.addWebMessageListener(web, channel, setOf(ORIGIN)) { source, message, origin, main, proxy ->
-                if (!main || origin.toString() != ORIGIN || closed || stopped || source !== this@ViewHost.web) {
-                    return@addWebMessageListener
-                }
-                val value =
-                    runCatching { RuntimeJson.parseToJsonElement(message.data.orEmpty()) as? JsonObject }.getOrNull()
-                        ?: return@addWebMessageListener
-                val id = value.number("request")
-                if (id == null) {
-                    receive(value)
-                } else {
-                    // The reply proxy belongs to the frame that made this request.
-                    request(value) { json ->
-                        if (!closed && !stopped && source === this@ViewHost.web) {
-                            proxy.postMessage("[$id,$json]")
-                        }
-                    }
-                }
-            }
-        } else {
-            problem = Problem.OUTDATED
-        }
-        web.webViewClient = object : WebViewClient() {
-            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
-                val response = loader.shouldInterceptRequest(request.url).takeUnless { refused } ?: denied()
-                response.responseHeaders = headers
-                return response
-            }
+        if (!listen(web)) problem = Problem.OUTDATED
+        web.webViewClient = Client()
+    }
 
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                if (closed || stopped || view !== this@ViewHost.web) return true
-                if (request.url.toString() == start && !ready) return false
-                if (request.isForMainFrame && request.hasGesture()) scope.launch { follow(request.url.toString()) }
-                return true
-            }
+    /** Whether this is the page that shows now, and not one that ended or was replaced. */
+    private fun shows(page: WebView) = !closed && !stopped && page === web
 
-            override fun onPageFinished(view: WebView, url: String) {
-                if (url != start || closed || view !== this@ViewHost.web || problem != null || ready) return
-                val language = JsonPrimitive(AppLanguage.tag(context))
-                view.evaluateJavascript(
-                    """
-                    (() => {
-                      try {
-                        if (window.${name}Host) return true;
-                        const pending = new Map();
-                        let request = 0;
-                        ${name}Native.onmessage = ({data}) => {
-                          const [id, result] = JSON.parse(data);
-                          const resolve = pending.get(id);
-                          pending.delete(id);
-                          resolve?.(result);
-                        };
-                        const ask = (type, data) => new Promise(resolve => {
-                          pending.set(++request, resolve);
-                          ${name}Native.postMessage(JSON.stringify({type, data, request}));
-                        });
-                        const tell = (type, data) => ${name}Native.postMessage(JSON.stringify({type, data}));
-                        window.${name}Host = window.${name}View.hosted(
-                          {${options()}, theme: $theme, language: $language},
-                          frame => tell("frame", frame)
-                        );
-                        return !!window.${name}Host;
-                      } catch (_) { return false; }
-                    })()
-                    """.trimIndent()
-                ) { hosted ->
-                    if (closed || ready || view !== this@ViewHost.web || stopped) return@evaluateJavascript
-                    if (hosted != "true") {
-                        problem = Problem.UNAVAILABLE
-                        return@evaluateJavascript
-                    }
-                    ready = true
-                    stable?.cancel()
-                    stable = scope.launch {
-                        delay(60_000L)
-                        crashes = 0
-                    }
-                    booted()
-                }
-            }
-
-            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                if (view === this@ViewHost.web && request.isForMainFrame && !closed) {
-                    problem = Problem.UNAVAILABLE
-                }
-            }
-
-            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-                if (closed || stopped || view !== this@ViewHost.web) return true
-                ready = false
-                stable?.cancel()
-                unloaded()
-                (view.parent as? ViewGroup)?.removeView(view)
-                view.destroy()
-                crashes++
-                stopped = crashes > 2
-                if (!stopped) {
-                    problem = null
-                    this@ViewHost.web = createWeb()
-                    this@ViewHost.web.loadUrl(start)
-                    reloaded(crashed = true)
-                }
-                return true
+    /** Hears what the page tells and asks. An old web view cannot do that. */
+    private fun listen(web: WebView): Boolean {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return false
+        WebViewCompat.addWebMessageListener(web, "${name}Native", setOf(ORIGIN)) {
+                source,
+                message,
+                origin,
+                main,
+                proxy
+            ->
+            if (!main || origin.toString() != ORIGIN || !shows(source)) return@addWebMessageListener
+            val value =
+                runCatching { RuntimeJson.parseToJsonElement(message.data.orEmpty()) as? JsonObject }.getOrNull()
+                    ?: return@addWebMessageListener
+            val id = value.number("request")
+            if (id == null) {
+                receive(value)
+            } else {
+                // The reply proxy belongs to the frame that made this request.
+                request(value) { json -> if (shows(source)) proxy.postMessage("[$id,$json]") }
             }
         }
+        return true
+    }
+
+    private inner class Client : WebViewClient() {
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
+            val response = loader.shouldInterceptRequest(request.url).takeUnless { refused } ?: denied()
+            response.responseHeaders = headers
+            return response
+        }
+
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            if (!shows(view)) return true
+            if (request.url.toString() == start && !ready) return false
+            if (request.isForMainFrame && request.hasGesture()) scope.launch { follow(request.url.toString()) }
+            return true
+        }
+
+        override fun onPageFinished(view: WebView, url: String) {
+            if (url == start && !closed && view === web && problem == null && !ready) boot(view)
+        }
+
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+            if (view === web && request.isForMainFrame && !closed) problem = Problem.UNAVAILABLE
+        }
+
+        // A new page takes the place of one that crashed, unless that happens again and again.
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            if (!shows(view)) return true
+            drop(view)
+            crashes++
+            stopped = crashes > 2
+            if (!stopped) renew(crashed = true)
+            return true
+        }
+    }
+
+    /** Gives the page its options and the two ways to speak: to tell something, and to ask for an answer. */
+    private fun boot(view: WebView) {
+        val language = JsonPrimitive(AppLanguage.tag(context))
+        view.evaluateJavascript(
+            """
+            (() => {
+              try {
+                if (window.${name}Host) return true;
+                const pending = new Map();
+                let request = 0;
+                ${name}Native.onmessage = ({data}) => {
+                  const [id, result] = JSON.parse(data);
+                  const resolve = pending.get(id);
+                  pending.delete(id);
+                  resolve?.(result);
+                };
+                const ask = (type, data) => new Promise(resolve => {
+                  pending.set(++request, resolve);
+                  ${name}Native.postMessage(JSON.stringify({type, data, request}));
+                });
+                const tell = (type, data) => ${name}Native.postMessage(JSON.stringify({type, data}));
+                window.${name}Host = window.${name}View.hosted(
+                  {${options()}, theme: $theme, language: $language},
+                  frame => tell("frame", frame)
+                );
+                return !!window.${name}Host;
+              } catch (_) { return false; }
+            })()
+            """.trimIndent()
+        ) { hosted ->
+            if (ready || !shows(view)) return@evaluateJavascript
+            if (hosted != "true") {
+                problem = Problem.UNAVAILABLE
+                return@evaluateJavascript
+            }
+            ready = true
+            stable?.cancel()
+            stable = scope.launch {
+                delay(60_000L)
+                crashes = 0
+            }
+            booted()
+        }
+    }
+
+    private fun drop(page: WebView) {
+        ready = false
+        stable?.cancel()
+        unloaded()
+        (page.parent as? ViewGroup)?.removeView(page)
+        page.destroy()
+    }
+
+    private fun renew(crashed: Boolean) {
+        problem = null
+        web = createWeb()
+        web.loadUrl(start)
+        reloaded(crashed)
     }
 
     protected fun call(member: String, result: ValueCallback<String>? = null) {
@@ -275,19 +291,10 @@ internal abstract class ViewHost(
 
     fun retry() {
         if (closed || (!stopped && problem == null)) return
-        stable?.cancel()
-        unloaded()
-        ready = false
-        if (!stopped) {
-            (web.parent as? ViewGroup)?.removeView(web)
-            web.destroy()
-        }
+        if (!stopped) drop(web)
         crashes = 0
         stopped = false
-        problem = null
-        web = createWeb()
-        web.loadUrl(start)
-        reloaded(crashed = false)
+        renew(crashed = false)
     }
 
     open fun close() {

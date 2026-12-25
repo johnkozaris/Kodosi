@@ -8,6 +8,9 @@ public struct AccountState: Decodable, Equatable, Sendable {
         case ready
     }
 
+    /// Where this device keeps its sign-in.
+    public enum CredentialStore: String, Decodable, Sendable { case keychain, protectedFile, privateFile }
+
     public struct Deletion: Decodable, Equatable, Sendable {
         /// The page where the person confirms it.
         public let page: String?
@@ -26,7 +29,7 @@ public struct AccountState: Decodable, Equatable, Sendable {
     /// The new start that this device waits for.
     public private(set) var reset: DeviceReset?
     public private(set) var deletion: Deletion?
-    public private(set) var credentialStore: String?
+    public private(set) var credentialStore: CredentialStore?
     public private(set) var credentialFolder: String?
 
     public init() {}

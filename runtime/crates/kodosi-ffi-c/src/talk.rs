@@ -3,20 +3,15 @@ use std::{ffi::c_void, sync::Arc};
 use kodosi_runtime::{TalkInput, talk::Sound};
 
 use super::{
-    KODOSI_FFI_DESER_FAILED, KODOSI_FFI_PAYLOAD_TOO_LARGE,
+    KODOSI_FFI_DESER_FAILED,
     callbacks::{CallbackScope, UserData},
     instance::with_instance,
     links::words,
 };
 
-pub const KODOSI_TALK_MICROPHONE_RATE: u32 = 16_000;
-pub const KODOSI_TALK_VOICE_RATE: u32 = 24_000;
 pub const KODOSI_TALK_SOUND: i32 = 0;
 pub const KODOSI_TALK_SENTENCE_END: i32 = 1;
 pub const KODOSI_TALK_HUSH: i32 = 2;
-pub const KODOSI_TALK_HEAR_MAX_SAMPLES: usize = 16_000;
-
-const _: () = assert!(KODOSI_TALK_VOICE_RATE == kodosi_runtime::talk::RATE);
 
 /// The callback runs on two threads, never at the same time for one wave.
 type TalkSoundCb = Option<unsafe extern "C" fn(u64, i32, u64, *const f32, usize, *mut c_void)>;
@@ -66,9 +61,6 @@ pub unsafe extern "C" fn kodosi_talk_hear(
     count: usize,
 ) -> i32 {
     with_instance(handle, |instance| {
-        if count > KODOSI_TALK_HEAR_MAX_SAMPLES {
-            return Err(KODOSI_FFI_PAYLOAD_TOO_LARGE);
-        }
         if count == 0 {
             return Ok(());
         }

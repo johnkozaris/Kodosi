@@ -694,5 +694,10 @@
 "Typing": "Saisie en cours",
 "Scrolling": "Défilement en cours",
 "Dragging": "Glissement en cours",
-"Claude Code takes words that begin with / as a command. Put another word first.": "Claude Code prend ce qui commence par / pour une commande. Mettez un autre mot devant."
+"Claude Code takes words that begin with / as a command. Put another word first.": "Claude Code prend ce qui commence par / pour une commande. Mettez un autre mot devant.",
+"User settings": "Réglages de l'utilisateur",
+"Folder settings": "Réglages du dossier",
+"Local folder settings": "Réglages locaux du dossier",
+"Managed settings": "Réglages gérés",
+"Restored": "Restauré"
 }

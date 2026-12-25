@@ -14,7 +14,6 @@ use crate::{
 };
 
 mod backend_client;
-mod error;
 #[cfg(test)]
 pub(crate) mod fake_backend;
 mod http;
@@ -22,12 +21,15 @@ mod pace;
 mod proofs;
 mod remote;
 mod terminal_connections;
-mod web;
 mod wire;
 
 #[cfg(test)]
 mod tests;
 
+pub use crate::error::network::Error;
+pub(crate) use crate::error::network::{
+    Result, hosted_elsewhere, invalid, shared_with_project, sharing_changed, unconfirmed, untrusted,
+};
 pub(crate) use backend_client::BackendClient;
 #[cfg(test)]
 pub(crate) use backend_client::NotesServer;
@@ -37,10 +39,6 @@ pub(crate) use backend_client::host_label;
 pub(crate) use backend_client::{
     DELETION_LIFE, LINK_LIFE, Marked, NoteWrite, NotesPage, Over, ProjectMember, SIGN_IN_LIFE,
     SavedSignIn, SignIn, Waits, shareable,
-};
-pub use error::Error;
-pub(crate) use error::{
-    Result, hosted_elsewhere, invalid, shared_with_project, sharing_changed, unconfirmed, untrusted,
 };
 pub(crate) use pace::{Backoff, Moment, stagger};
 #[cfg(test)]
@@ -56,7 +54,6 @@ pub(crate) use terminal_connections::{
     CONTROL_TIMEOUT, Carried, CheckpointCut, LATE, RECONNECT_WAIT, STABLE_CONNECTION,
     TerminalControl, TypingLine, Words, is_too_old,
 };
-pub(crate) use web::{read_bounded, validate_url};
 pub(crate) use wire::{Elsewhere, End as TerminalEnd, FileUse, TerminalNotice};
 
 #[derive(Clone)]
@@ -183,6 +180,15 @@ pub(crate) struct LocalPublication {
     pub shared_with: std::collections::BTreeSet<String>,
     pub restored_from: Option<Uuid>,
     pub dosi: bool,
+}
+
+/// A session of this computer that others may reach: what it is, and the ways in and out of it.
+#[cfg(feature = "host")]
+pub(crate) struct ToPublish {
+    pub session: LocalPublication,
+    pub requests: tokio::sync::mpsc::Sender<HostRequest>,
+    pub output: PublicationOutput,
+    pub status: PublishedStatus,
 }
 
 #[expect(

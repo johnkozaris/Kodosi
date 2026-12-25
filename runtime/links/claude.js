@@ -14,6 +14,7 @@ const UNKNOWN_MS = 1000
 const MOST_WRITTEN = 64
 const CHOICES = new Set(['rewind'])
 const CHANGE_COMMANDS = new Set(['reload-plugins', 'plugin', 'skills', 'mcp'])
+const PERSONS = new Set(['AskUserQuestion', 'ExitPlanMode'])
 const moved = []
 const asked = new Map()
 const loaded = Date.now().toString(36)
@@ -326,14 +327,20 @@ async function ask($, id, signal) {
 
 // PermissionRequest omits tool_use_id. Keep identical checks in arrival
 // order within the agent that made them.
-function takeCall(e) {
+function takeCheck(e) {
   const input = JSON.stringify(e.tool_input)
-  for (const [id, check] of asked) {
+  for (const [call, check] of asked) {
     if (check.agent === e.agent_id && check.tool === e.tool_name && check.input === input) {
-      asked.delete(id)
-      return id
+      asked.delete(call)
+      return { call, reads: check.reads }
     }
   }
+}
+
+// While Claude plans, it does not hear a yes of a module, except for what only reads, for its questions
+// and for the plan. It hears a no.
+function hearsYes(e, check) {
+  return e.permission_mode !== 'plan' || check?.reads || PERSONS.has(e.tool_name)
 }
 
 export function register(on) {
@@ -474,7 +481,7 @@ export function register(on) {
     const decided = await next(e)
     if (socket && !next.signal.aborted && decided && decided.decision === 'ask' && e.tool_use_id) {
       if (asked.size >= ASKED) asked.delete(asked.keys().next().value)
-      asked.set(e.tool_use_id, { agent: e.agentId, tool: e.tool, input: JSON.stringify(e.input) })
+      asked.set(e.tool_use_id, { agent: e.agentId, tool: e.tool, input: JSON.stringify(e.input), reads: e.isReadOnly === true })
     }
     return decided
   })
@@ -483,11 +490,13 @@ export function register(on) {
     if (!socket || next.signal.aborted) return next(e)
     asks += 1
     const id = loaded + '-' + asks
+    const check = takeCheck(e)
     tell($, 'ask', {
       ask: id,
-      call: takeCall(e),
+      call: check?.call,
+      terminal: !hearsYes(e, check),
       tool: e.tool_name,
-      input: toolInput(e.tool_name, e.tool_input),
+      input: brief(e.tool_input),
       suggestions: e.permission_suggestions,
       mode: e.permission_mode,
       agent: e.agent_id,
@@ -574,7 +583,7 @@ export function register(on) {
   })
 
   on('classic.StopFailure', async ($, e, next) => {
-    tell($, 'failure', { error: brief(e.error), details: brief(e.error_details) })
+    if (!e.agent_id) tell($, 'failure', { error: brief(e.error), details: brief(e.error_details) })
     return next(e)
   })
 

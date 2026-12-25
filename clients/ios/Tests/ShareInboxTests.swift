@@ -29,7 +29,7 @@ struct ShareInboxTests {
         model.sessions.canvas.viewStep = { _, _ in nil }
         let ready: [String: Any] = ["step": "ready", "done": 3, "deviceId": "phone"]
         try give(model, "account.state", "first", 1, ready)
-        try give(model, "system.ready", nil, 2, ["protocolVersion": RuntimeHandle.expectedProtocolVersion])
+        try give(model, "system.ready", nil, 2, [:])
         try give(model, "account.state", nil, 2, ["step": "restoring", "done": 0, "message": "Kodosi could not read your saved sign-in."])
         model.resolveShares()
         #expect(try inbox.items(for: owner) == [saved])

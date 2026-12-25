@@ -125,7 +125,6 @@ private:
     void showPicture();
     void lost(const QString& pipe, const QString& reason);
     void closed(const QString& pipe, const QString& reason);
-    void fellBehind();
     void setProblem(const QString& problem);
     void input(const QJsonObject& event);
     void sendSize();

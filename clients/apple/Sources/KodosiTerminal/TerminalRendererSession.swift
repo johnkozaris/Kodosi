@@ -1,6 +1,5 @@
 import Foundation
 import GhosttyTerminal
-import KodosiKit
 import Observation
 import Synchronization
 #if os(iOS)
@@ -97,11 +96,11 @@ public final class TerminalRendererSession {
             mountedViews.anyObject == nil
         }
 
-        func mountView(_ view: TerminalRendererHostedView) {
+        func mount(_ view: TerminalRendererHostedView) {
             mountedViews.add(view)
         }
 
-        func unmountView(_ view: TerminalRendererHostedView) {
+        func unmount(_ view: TerminalRendererHostedView) {
             mountedViews.remove(view)
         }
 
@@ -145,7 +144,15 @@ public final class TerminalRendererSession {
     }
 
     #if os(iOS)
-        @ObservationIgnored weak var inputView: TerminalRendererHostedView?
+        @ObservationIgnored private weak var inputView: TerminalRendererHostedView?
+
+        func mount(_ view: TerminalRendererHostedView) {
+            inputView = view
+        }
+
+        func unmount(_ view: TerminalRendererHostedView) {
+            if inputView === view { inputView = nil }
+        }
 
         @discardableResult
         public func sendKeyPress(_ usage: UIKeyboardHIDUsage, modifiers: UIKeyModifierFlags = []) -> Bool {
@@ -222,9 +229,7 @@ public final class TerminalRendererSession {
 
     @discardableResult
     public nonisolated func restoreCheckpointSynchronously(_ snapshot: Span<UInt8>, console: Bool) -> UInt64? {
-        guard let generation = backend.restoreCheckpointSynchronously(
-            snapshot, console: console, maximumBytes: Int(KODOSI_TERMINAL_SNAPSHOT_MAX_BYTES),
-        ) else { return nil }
+        guard let generation = backend.restoreCheckpointSynchronously(snapshot, console: console) else { return nil }
         wordsChanged()
         return generation
     }

@@ -10,10 +10,10 @@ struct SpeakerTimeline {
         Double(frames.count) * Self.step
     }
 
-    mutating func add(probabilities: [Float], frameCount: Int, voices: Int, threshold: Float = 0.5) {
+    mutating func add(probabilities: [Float], frameCount: Int, voices: Int) {
         for frame in 0 ..< frameCount {
             var mask: UInt8 = 0
-            for voice in 0 ..< min(voices, 8) where probabilities[frame * voices + voice] > threshold {
+            for voice in 0 ..< min(voices, 8) where probabilities[frame * voices + voice] > 0.5 {
                 mask |= 1 << UInt8(voice)
             }
             frames.append(mask)

@@ -18,7 +18,7 @@ public struct DosiThread: View {
     let listening: Bool
     @Binding var finding: Bool
     @State private var query = ""
-    @State private var match: ChatFindSelection?
+    @State private var match: FindSelection?
     @State private var following = true
     @State private var restoringEarlier = false
     @State private var position = ScrollPosition(edge: .bottom)
@@ -47,11 +47,11 @@ public struct DosiThread: View {
         let items = place.dosi.items
         let rows = DosiRow.visible(in: place.dosi)
         let hits = finding && !query.isEmpty ? rows.flatMap { $0.matches(query, in: onScreen ? place.dosi : nil) } : []
-        let hit = ChatFindSelection(hits, query: query, keeping: match)?.hit
+        let hit = FindSelection(hits, query: query, keeping: match)?.hit
         ScrollViewReader { proxy in
             VStack(spacing: 0) {
                 if finding {
-                    ChatFindBar(query: $query, hits: hits, selection: $match, close: { finding = false })
+                    FindBar(query: $query, hits: hits, selection: $match, close: { finding = false })
                 }
                 SteadyScrollView(page: welcome ? .center : .bottom) {
                     VStack(spacing: 0) {
@@ -63,7 +63,7 @@ public struct DosiThread: View {
                     }
                     .animation(theme.motion.fade, value: welcome)
                 }
-                .environment(\.chatFindHit, hit)
+                .environment(\.findHit, hit)
                 .environment(\.lastDosiReply, items.last(where: \.isReply)?.id)
                 .environment(\.messageBox, place.dosi)
                 .followsEnd($following, position: $position, holding: $finding, marker: proxy) {
@@ -103,7 +103,7 @@ public struct DosiThread: View {
         }
     }
 
-    private func lines(_ rows: [DosiRow], hit: ChatFindHit?) -> some View {
+    private func lines(_ rows: [DosiRow], hit: FindHit?) -> some View {
         let live = place.dosi.status.turn
         // The keys of these replies stand in a line of their own below them.
         let withFooter = Set(rows.compactMap { row -> String? in

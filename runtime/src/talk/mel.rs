@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use rustfft::{Fft, FftPlanner, num_complex::Complex32};
 
-pub(super) const RATE: usize = 16_000;
+pub(super) const RATE: usize = crate::speech::MICROPHONE_RATE as usize;
 pub(super) const SAMPLES: usize = 8 * RATE;
 pub(super) const BANDS: usize = 80;
 pub(super) const FRAMES: usize = SAMPLES / HOP;

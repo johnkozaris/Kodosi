@@ -12,16 +12,6 @@ class CommandSinkTest {
     private val sink = sent.sink
 
     @Test
-    fun aRequestWhoseAnswerTheAppDroppedCannotTellAndItsLateAnswerReachesNobody() = runTest {
-        val pending = async(start = CoroutineStart.UNDISPATCHED) { runCatching { sink.request("project.create") } }
-        val requestId = sent.last("project.create").string("requestId")
-
-        sink.abandonPending()
-        assertEquals(TestWords.outcomeUnknown, pending.await().exceptionOrNull()?.message)
-        assertTrue(sink.receive(refusal(requestId, "project.create", "The name is taken.")))
-    }
-
-    @Test
     fun anotherAccountEndsTheRequestsOfTheLastOne() = runTest {
         sink.setAccount("ana", 1)
         val pending = async(start = CoroutineStart.UNDISPATCHED) { runCatching { sink.request("session.openRemote") } }

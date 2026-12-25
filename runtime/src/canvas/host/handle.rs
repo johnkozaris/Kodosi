@@ -22,11 +22,11 @@ use super::{
     engine::BrowserHost,
     files::key_of,
     render,
-    screen::{ScreenHost, ScreenState},
     show::{Show, ShowResult},
     task::Task,
     viewers::not_the_owner,
 };
+use crate::shared_screen::{ScreenHost, ScreenState};
 use crate::{
     canvas::{BrowserAct, Canvas, CanvasAnswer, CanvasRequest},
     desktop::Viewer,
@@ -413,7 +413,8 @@ impl CanvasHandle {
                 Err(not_the_owner())
             }
             (CanvasRequest::Desktop { intent }, Some(owner)) => {
-                Ok(self.desktop.owner(owner, intent).await)
+                let state = self.desktop.owner(owner, intent).await;
+                Ok(CanvasAnswer::Desktop { state })
             }
             (CanvasRequest::ShowScreen, _) => {
                 self.services.screen.offered().await?;

@@ -287,7 +287,7 @@ impl Action {
                     text(agent, 128)?;
                 }
                 if let Some(id) = terminal_id {
-                    crate::protocol::parse_id(id)?;
+                    crate::ids::parse_id(id)?;
                 }
             }
             Self::CreateTask {
@@ -306,7 +306,7 @@ impl Action {
                     .chain(terminal_id)
                     .chain(issue_repository_id)
                 {
-                    crate::protocol::parse_id(id)?;
+                    crate::ids::parse_id(id)?;
                 }
             }
             Self::UpdateTask {
@@ -315,12 +315,12 @@ impl Action {
                 terminal_id,
                 ..
             } => {
-                crate::protocol::parse_id(task_id)?;
+                crate::ids::parse_id(task_id)?;
                 if let Some(note) = note {
                     text(note, MAX_TEXT_BYTES)?;
                 }
                 if let Some(id) = terminal_id {
-                    crate::protocol::parse_id(id)?;
+                    crate::ids::parse_id(id)?;
                 }
             }
             Self::AddRepository { url, provider } => {
@@ -333,10 +333,10 @@ impl Action {
                 }
             }
             Self::Issues { repository_id } | Self::ImportIssue { repository_id, .. } => {
-                crate::protocol::parse_id(repository_id)?;
+                crate::ids::parse_id(repository_id)?;
             }
             Self::DeleteMessage { message_id } => {
-                crate::protocol::parse_id(message_id)?;
+                crate::ids::parse_id(message_id)?;
             }
             Self::Read { .. } | Self::ClearConversation | Self::TaskFromMessage { .. } => {}
         }

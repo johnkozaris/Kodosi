@@ -9,7 +9,7 @@ use super::wire_codec::{
     validate_canonical_device_id, validate_canonical_text, validate_canonical_user_id,
     validate_timestamps,
 };
-use crate::network::{Result, invalid};
+use crate::error::network::{Result, invalid};
 const DEVICE_CERT_V3: &[u8] = b"kodosi-device-cert-v3";
 
 const DEVICE_CERT_CONTEXT: &str = "device cert";

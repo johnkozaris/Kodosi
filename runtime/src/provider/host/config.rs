@@ -14,15 +14,23 @@ pub(super) fn inspect(
     directory: Option<&Path>,
     executable: Option<PathBuf>,
 ) -> ProviderInfo {
-    let mut paths = vec![("User settings", state_root.join("settings.json"), true)];
+    let mut paths = vec![(
+        text!("User settings"),
+        state_root.join("settings.json"),
+        true,
+    )];
     if let Some(directory) = directory {
         let settings = directory.join(match provider {
             Provider::Claude => ".claude",
             Provider::Copilot => ".github/copilot",
         });
-        paths.push(("Folder settings", settings.join("settings.json"), true));
         paths.push((
-            "Local folder settings",
+            text!("Folder settings"),
+            settings.join("settings.json"),
+            true,
+        ));
+        paths.push((
+            text!("Local folder settings"),
             settings.join("settings.local.json"),
             true,
         ));
@@ -30,7 +38,7 @@ pub(super) fn inspect(
     #[cfg(target_os = "macos")]
     if provider == Provider::Claude {
         paths.push((
-            "Managed settings",
+            text!("Managed settings"),
             PathBuf::from("/Library/Application Support/ClaudeCode/managed-settings.json"),
             false,
         ));
@@ -53,7 +61,7 @@ pub(super) fn inspect(
                 path
             };
             ConfigFile {
-                label: label.to_owned(),
+                label,
                 path: path.to_string_lossy().into_owned(),
                 exists,
                 editable,

@@ -7,9 +7,9 @@ use ghostty_vt::ContextSignal;
 
 use super::LocalActor;
 use crate::{
-    agents::QuietHold,
+    agents::{QuietHold, SessionFace},
     network::PublishedFrame,
-    terminal::{SessionView, TerminalFace, status::ProgramStatusRecords, title::titles_look_same},
+    terminal::{SessionView, status::ProgramStatusRecords, title::titles_look_same},
 };
 
 impl LocalActor {
@@ -129,7 +129,7 @@ impl LocalActor {
             .cloned()
             .collect::<std::collections::BTreeSet<_>>()
             .into_iter()
-            .take(crate::protocol::TERMINAL_VIEWERS_MOST)
+            .take(crate::limits::TERMINAL_VIEWERS_MOST)
             .collect()
     }
 
@@ -160,10 +160,10 @@ impl LocalActor {
         }
     }
 
-    pub(super) fn face(&self) -> Option<TerminalFace> {
+    pub(super) fn face(&self) -> Option<SessionFace> {
         let face = self.linked.agent.borrow().as_ref()?.face;
-        Some(if face == TerminalFace::Chat && self.program.signs_in() {
-            TerminalFace::Terminal
+        Some(if face == SessionFace::Chat && self.program.signs_in() {
+            SessionFace::Terminal
         } else {
             face
         })
@@ -201,6 +201,9 @@ impl LocalActor {
         self.tell_context();
         self.tell_canvas();
         self.tell_chat();
+        let changes = *self.beside.window.borrow();
+        self.record
+            .tell(|record| &mut record.window_changes, changes);
         let available = self.beside.screen.borrow().is_available();
         self.record
             .tell(|record| &mut record.screen_available, available);

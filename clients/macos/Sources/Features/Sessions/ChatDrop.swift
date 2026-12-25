@@ -53,10 +53,10 @@ private struct ChatDrop: ViewModifier {
     private func menu(_ peer: ChatPeer) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             PanelMenuHeader(verbatim: peer.name)
-            PanelMenuRow(Text("Mention"), icon: ChatSymbol.mention, identifier: "chat.drop.mention") {
+            PanelMenuRow(Text("Mention"), icon: MentionSymbol.mention, identifier: "chat.drop.mention") {
                 chat.mention(peer)
             }
-            PanelMenuRow(Text("Hand off"), icon: ChatSymbol.handOff, identifier: "chat.drop.handOff") {
+            PanelMenuRow(Text("Hand off"), icon: MentionSymbol.handOff, identifier: "chat.drop.handOff") {
                 chat.handOff(peer)
             }
         }

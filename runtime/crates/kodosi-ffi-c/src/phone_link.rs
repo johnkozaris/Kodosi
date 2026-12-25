@@ -3,7 +3,9 @@
 use std::sync::Arc;
 
 use bytes::Bytes;
-use kodosi_runtime::{CommandEnvelope, Config, Error, Event, RuntimeHandle, terminal, text};
+use kodosi_runtime::{
+    CommandEnvelope, Config, Direct, Error, Event, RuntimeHandle, terminal, text,
+};
 use tokio::sync::broadcast;
 use uuid::Uuid;
 
@@ -12,8 +14,8 @@ use super::{
     callbacks::{State, lock},
     instance::{Done, Instance, code},
     pending::Pending,
-    subscriptions::SubscriptionState,
     video,
+    views::View,
 };
 
 pub(super) struct Link {
@@ -27,7 +29,8 @@ pub(super) struct Runner {
 }
 
 pub(super) struct Connected {
-    pub(super) incarnation: Uuid,
+    session: Uuid,
+    incarnation: Uuid,
     connection: Uuid,
 }
 
@@ -57,17 +60,22 @@ impl Link {
         })
     }
 
+    pub(super) fn frame(&self, pipe: Uuid, frame: Bytes) -> Done {
+        let sent = self.runtime.try_send_frame(pipe, frame);
+        sent.map_err(|error| code(&error))
+    }
+
     pub(super) fn connect_terminal(
         &self,
         instance: &Instance,
         session: Uuid,
-        subscription: Arc<SubscriptionState>,
+        view: Arc<View>,
     ) -> Done {
         let runtime = self.runtime.clone();
         let state = Arc::clone(&instance.state);
         instance.spawn(async move {
-            connect_terminal(&runtime, &state, session, &subscription).await;
-            state.ended(session, &subscription);
+            connect_terminal(&runtime, &state, session, &view).await;
+            state.ended(&view);
         })
     }
 
@@ -108,7 +116,7 @@ impl Connected {
     pub(super) fn control(
         &self,
         instance: &Instance,
-        subscription: &Arc<SubscriptionState>,
+        view: &Arc<View>,
         envelope: CommandEnvelope,
     ) -> Done {
         let reply = instance
@@ -116,22 +124,22 @@ impl Connected {
             .runtime
             .terminal_control(envelope, self.connection);
         let state = Arc::clone(&instance.state);
-        let subscription = Arc::clone(subscription);
+        let view = Arc::clone(view);
         instance.spawn(async move {
             match reply.await {
-                Ok(Some(answer)) => state.control(&subscription, answer),
+                Ok(Some(answer)) => state.control(&view, answer),
                 Ok(None) => {}
                 Err(error) => tracing::warn!(%error, "terminal control was not applied"),
             }
         })
     }
 
-    pub(super) fn input(&self, instance: &Instance, session: Uuid, bytes: &[u8]) -> Done {
+    pub(super) fn input(&self, instance: &Instance, bytes: &[u8]) -> Done {
         instance
             .link
             .runtime
             .input(
-                session,
+                self.session,
                 self.incarnation,
                 self.connection,
                 Bytes::copy_from_slice(bytes),
@@ -156,13 +164,14 @@ impl Runner {
                     pending.deliver(&state, value);
                 }
             };
-            for event in &initial {
-                deliver(event);
-            }
             let Ok(mut direct) = runtime.direct().await else {
                 return;
             };
+            for event in &initial {
+                deliver(event);
+            }
             loop {
+                state.events.room().await;
                 tokio::select! {
                     () = state.cancel.cancelled() => break,
                     event = events.recv() => match event {
@@ -180,8 +189,9 @@ impl Runner {
                         }
                         Err(broadcast::error::RecvError::Closed) => break,
                     },
-                    event = direct.recv() => match event {
-                        Some(event) => deliver(&event),
+                    direct = direct.recv() => match direct {
+                        Some(Direct::Event(event)) => deliver(&event),
+                        Some(Direct::Frame(pipe, frame)) => state.tell(Some(pipe), frame),
                         None => break,
                     },
                 }
@@ -190,71 +200,52 @@ impl Runner {
     }
 }
 
-async fn connect_terminal(
-    runtime: &RuntimeHandle,
-    state: &State,
-    session: Uuid,
-    token: &SubscriptionState,
-) {
-    let initial = tokio::select! {
+async fn connect_terminal(runtime: &RuntimeHandle, state: &State, session: Uuid, view: &View) {
+    let subscribed = tokio::select! {
         biased;
-        () = token.cancel.cancelled() => return,
-        result = runtime.subscribe_terminal(session) => result,
+        () = view.cancel.cancelled() => return,
+        subscribed = runtime.subscribe_terminal(session) => subscribed,
     };
-    let subscriber = match initial {
-        Ok(value) => value,
+    let subscription = match subscribed {
+        Ok(subscription) => subscription,
         Err(error) => {
-            state.result(token, code(&error));
+            state.result(view, code(&error));
             return;
         }
     };
-    if !state.checkpoint(token, &subscriber.checkpoint, subscriber.next_sequence) {
-        state.result(token, KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED);
+    if !state.checkpoint(view, &subscription.checkpoint) {
+        state.result(view, KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED);
         return;
     }
-    *lock(&token.connected) = Some(Connected {
-        incarnation: subscriber.incarnation_id,
-        connection: subscriber.connection_id,
+    *lock(&view.connected) = Some(Connected {
+        session,
+        incarnation: subscription.incarnation_id,
+        connection: subscription.connection_id,
     });
-    state.result(token, KODOSI_FFI_OK);
-    stream_terminal(state, token, subscriber).await;
+    state.result(view, KODOSI_FFI_OK);
+    stream_terminal(state, view, subscription).await;
 }
 
-async fn stream_terminal(
-    state: &State,
-    token: &SubscriptionState,
-    mut subscriber: terminal::Subscription,
-) {
-    loop {
+async fn stream_terminal(state: &State, view: &View, mut subscription: terminal::Subscription) {
+    use terminal::{ControlFrame, Frame};
+    let reason = loop {
         tokio::select! {
             biased;
-            () = token.cancel.cancelled() => break,
-            () = token.refresh.notified() => subscriber.start_over(),
-            frame = subscriber.recv() => {
-                let (reason, final_sequence) = match frame {
-                    Ok(Some(terminal::Frame::Data(frame))) => {
-                        state.data(token, frame.sequence, &frame.bytes);
-                        continue;
+            () = view.cancel.cancelled() => return,
+            () = view.refresh.notified() => subscription.start_over(),
+            frame = subscription.recv() => match frame {
+                Ok(Some(Frame::Data(output))) => state.data(view, &output.bytes),
+                Ok(Some(Frame::Control(ControlFrame::Resize(resize)))) => state.resized(view, resize),
+                Ok(Some(Frame::Control(ControlFrame::Snapshot { checkpoint, .. }))) => {
+                    if !state.checkpoint(view, &checkpoint) {
+                        break text::Text::plain("the terminal snapshot could not be restored");
                     }
-                    Ok(Some(terminal::Frame::Control(terminal::ControlFrame::Resize(resize)))) => {
-                        state.resized(token, resize);
-                        continue;
-                    }
-                    Ok(Some(terminal::Frame::Control(terminal::ControlFrame::Snapshot { checkpoint, next_sequence }))) => {
-                        if state.checkpoint(token, &checkpoint, next_sequence) {
-                            continue;
-                        }
-                        (text::Text::plain("the terminal snapshot could not be restored"), subscriber.next_sequence)
-                    }
-                    Ok(Some(terminal::Frame::Control(terminal::ControlFrame::Closed { reason, final_sequence }))) => {
-                        (reason, final_sequence)
-                    }
-                    Ok(None) => (text!("The connection to the session ended."), subscriber.next_sequence),
-                    Err(error) => (error.text(), subscriber.next_sequence),
-                };
-                state.closed(token, &reason, final_sequence);
-                break;
+                }
+                Ok(Some(Frame::Control(ControlFrame::Closed { reason, .. }))) => break reason,
+                Ok(None) => break text!("The connection to the session ended."),
+                Err(error) => break error.text(),
             }
         }
-    }
+    };
+    state.closed(view, &reason);
 }

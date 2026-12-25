@@ -66,7 +66,7 @@ export function familyIn(theme: Theme | null | undefined, font: string): string 
   return `${cssString(own(theme, font) ?? font)}, Carlito, sans-serif`;
 }
 
-export function styleOf(marks: readonly Mark[], level: Level = {}, scale = 1): TextStyle {
+export function styleOf(marks: readonly Mark[], level: Level, scale: number): TextStyle {
   const style = marks.find((mark) => mark.type.name === "textStyle")?.attrs;
   const has = (name: string) => marks.some((mark) => mark.type.name === name);
   const link = (marks.find((mark) => mark.type.name === "link")?.attrs as Link | undefined) ?? null;

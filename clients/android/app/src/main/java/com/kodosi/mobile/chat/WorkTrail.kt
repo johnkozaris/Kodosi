@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -163,7 +162,6 @@ internal fun trailSummary(steps: Int, decisions: Int, thought: Boolean): String 
 }
 
 /** The keys under the header: what failed, the thoughts, the trail's own [content], and all [steps]. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TrailChips(
     trail: TrailState,
@@ -323,9 +321,9 @@ internal fun TrailStep(
     hold: () -> Unit,
     badge: @Composable () -> Unit,
     failed: Boolean = false,
-    match: String? = null,
-    reveal: Any? = null,
-    state: @Composable () -> Unit = {},
+    match: String?,
+    reveal: Any?,
+    state: @Composable () -> Unit,
     place: String = "",
     open: (() -> Unit)? = null,
     details: (@Composable () -> Unit)? = null

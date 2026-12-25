@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use super::mailbox::{Answer, MOST_WAITING_INPUT, Mailbox, Reply, refused, reserve};
 use super::{Board, SessionChange, Subscription, Terminal, Told, ViewSize};
-use crate::protocol::check::Checked as _;
+use crate::check::Checked as _;
 use crate::{
     Error, Result,
     files::SentFile,
@@ -267,7 +267,7 @@ impl Terminal for RemoteTerminal {
             } else if let Some(message) = result.get("refused") {
                 Err(Error::Refused(serde_json::from_value(message.clone())?))
             } else {
-                Err(Error::Text(crate::protocol::other_version()))
+                Err(Error::Text(crate::error::other_version()))
             }
         })
     }
@@ -299,7 +299,7 @@ impl Board for RemoteTerminal {
             serde_json::from_value(answer.await?)
                 .ok()
                 .filter(crate::canvas::CanvasAnswer::is_valid)
-                .ok_or_else(|| Error::Text(crate::protocol::other_version()))
+                .ok_or_else(|| Error::Text(crate::error::other_version()))
         })
     }
 
@@ -438,7 +438,7 @@ impl RemoteActor {
         file: Outgoing,
         result: std::result::Result<Option<String>, Text>,
     ) {
-        let result = result.and_then(|key| key.ok_or_else(crate::protocol::other_version));
+        let result = result.and_then(|key| key.ok_or_else(crate::error::other_version));
         self.tell(file.ended(&result)).await;
         file.answer(result);
     }

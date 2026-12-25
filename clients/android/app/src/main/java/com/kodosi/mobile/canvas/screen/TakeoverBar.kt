@@ -83,7 +83,7 @@ private fun TakeoverMark(live: Takeover) {
 internal fun TakeoverKey(session: RuntimeSession, control: DesktopControl, state: DesktopState, enabled: Boolean) {
     if (session.program != "copilot" && !session.dosi) return
     val ready by control.decisions.collectAsStateWithLifecycle()
-    LaunchedEffect(control, session.program, session.programAccount) { control.liveReady() }
+    LaunchedEffect(control, session.program, session.programAccount) { control.checkDecisions() }
     if (!ready) return
     MenuKey(AppSymbol.WINDOW, R.string.takeover, enabled) {
         Item(stringResource(R.string.takeover_opt_in), detail = stringResource(R.string.takeover_disclosure)) {

@@ -228,8 +228,17 @@ public struct ChatAttachKey: View {
 }
 
 public extension View {
+    /// Files that a person drops here go to a message.
     func takesFiles(_ attachments: DraftAttachments, enabled: Bool) -> some View {
-        modifier(ChatFileDropping(attachments: attachments, enabled: enabled))
+        takesFiles(attachments, words: nil, enabled: enabled)
+    }
+}
+
+extension View {
+    /// The words that a person drops here go to the draft. One place takes both: of two that lie one in the other, macOS asks
+    /// only the inner one.
+    func takesFiles(_ attachments: DraftAttachments, words: MessageDraft?, enabled: Bool) -> some View {
+        modifier(ChatFileDropping(attachments: attachments, words: words, enabled: enabled))
         #if os(macOS)
             .environment(\.composerAttachments, enabled ? attachments : nil)
         #endif
@@ -237,21 +246,59 @@ public extension View {
 }
 
 private struct ChatFileDropping: ViewModifier {
-    #if os(macOS)
-        private static let kinds: [UTType] = [.fileURL, .image]
-    #else
-        private static let kinds: [UTType] = [.data]
-    #endif
     let attachments: DraftAttachments
+    let words: MessageDraft?
     let enabled: Bool
     @State private var targeted = false
 
     func body(content: Content) -> some View {
         content
             .overlay { DropSlot(radius: Radius.lg, shown: targeted).padding(6) }
-            .onDrop(of: Self.kinds, isTargeted: Binding(get: { targeted }, set: { targeted = $0 && enabled })) { items in
-                enabled && attachments.attach(items)
-            }
+            .onDrop(
+                of: MessageDrop.files + (words == nil ? [] : MessageDrop.words),
+                delegate: MessageDrop(attachments: attachments, draft: words, enabled: enabled, targeted: $targeted),
+            )
+    }
+}
+
+private struct MessageDrop: DropDelegate {
+    #if os(macOS)
+        static let files: [UTType] = [.fileURL, .image]
+    #else
+        static let files: [UTType] = [.data]
+    #endif
+    static let words: [UTType] = [.plainText]
+
+    let attachments: DraftAttachments
+    let draft: MessageDraft?
+    let enabled: Bool
+    @Binding var targeted: Bool
+
+    func validateDrop(info _: DropInfo) -> Bool {
+        enabled
+    }
+
+    func dropEntered(info _: DropInfo) {
+        targeted = true
+    }
+
+    func dropExited(info _: DropInfo) {
+        targeted = false
+    }
+
+    /// Files first: asked for words, a text file would give what is written in it.
+    func performDrop(info: DropInfo) -> Bool {
+        targeted = false
+        return attachments.attach(info.itemProviders(for: Self.files)) || write(info.itemProviders(for: Self.words))
+    }
+
+    private func write(_ items: [NSItemProvider]) -> Bool {
+        guard let draft, items.count == 1, items[0].canLoadObject(ofClass: String.self) else { return false }
+        _ = items[0].loadObject(ofClass: String.self) { text, _ in
+            guard let text else { return }
+            Task { @MainActor in draft.write(text) }
+        }
+        return true
     }
 }
 

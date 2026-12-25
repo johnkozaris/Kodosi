@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 use super::{
     BackendClient, Credentials, Duration, Error, Result, invalid,
+    pass::Over,
     projects::Lookups,
     terminal_connections::{self, Wait},
     wire::{Change, Elsewhere, Notice, TerminalNotice},
@@ -121,7 +122,7 @@ fn ends_connection(error: &Error) -> bool {
                 ..
             }
     );
-    refused || error.over().is_some()
+    refused || Over::of(&error).is_some()
 }
 
 impl BackendClient {

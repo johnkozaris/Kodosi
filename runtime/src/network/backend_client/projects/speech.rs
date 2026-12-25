@@ -3,8 +3,8 @@ use uuid::Uuid;
 use super::{CachedProject, Hidden, Lookups, Payload, ProjectCache};
 use crate::{
     identity::{recovery::is_recovery_device, storage::kept},
+    limits::PROJECT_ITEM_BYTES,
     network::{Error, Result, backend_client::BackendClient, invalid},
-    protocol::PROJECT_ITEM_BYTES,
     speech::Settings,
 };
 

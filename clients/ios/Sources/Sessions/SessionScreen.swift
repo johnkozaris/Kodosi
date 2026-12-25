@@ -113,7 +113,7 @@ private struct SessionScreenContent: View {
                 .padding(.horizontal, controller.chatting ? 0 : compact ? 6 : 10)
                 .padding(.top, header ? 6 : 2)
                 .padding(.bottom, session == nil || controller.chatting ? 10 : 0)
-            if let session, session.hasDesktopRun {
+            if let session, session.window != nil {
                 DesktopStrip(DesktopTools(session, store: model.canvas)).padding(.horizontal, 8)
             }
             if let session, !controller.chatting {

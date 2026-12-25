@@ -12,7 +12,7 @@ struct ProjectMessageRow: View {
     let pending: Bool
     let previous: ProjectMessage?
     let next: ProjectMessage?
-    let targets: [ProjectMention]
+    let targets: [MentionTarget]
     @State private var madeTasks = 0
     @State private var confirmingDelete = false
     #if os(macOS)
@@ -44,7 +44,7 @@ struct ProjectMessageRow: View {
     var body: some View {
         VStack(spacing: 0) {
             if ProjectDates.startsDay(message, after: previous), let date {
-                ProjectDayDivider(date: date)
+                DayDivider(date: date)
             }
             Group {
                 if message.deleted {
@@ -91,7 +91,7 @@ struct ProjectMessageRow: View {
     }
 
     private var words: some View {
-        ProjectMessageText(text: message.text, targets: targets)
+        MessageText(text: message.text, targets: targets)
             .appTextStyle(.body)
             .lineSpacing(2)
             .foregroundStyle(theme.colors.ink)
@@ -105,7 +105,7 @@ struct ProjectMessageRow: View {
         HStack(spacing: 0) {
             Spacer(minLength: 56)
             #if os(macOS)
-                words.projectBubble()
+                words.bubble()
                     .overlay(alignment: .bottomLeading) {
                         if let date {
                             MessageTime(date: date, pending: pending)
@@ -118,8 +118,8 @@ struct ProjectMessageRow: View {
                     }
             #else
                 VStack(alignment: .trailing, spacing: 3) {
-                    words.projectBubble()
-                        .contentShape(.contextMenuPreview, ProjectBubble())
+                    words.bubble()
+                        .contentShape(.contextMenuPreview, BubbleShape())
                         .contextMenu { if !pending { menu } }
                     if let date, next.map({ ProjectDates.startsGroup($0, after: message) }) ?? true {
                         MessageTime(date: date, pending: pending).padding(.trailing, 4)
@@ -130,7 +130,7 @@ struct ProjectMessageRow: View {
     }
 
     private var theirs: some View {
-        let mentioned = ProjectMentions.mentionsSelf(message.text, targets: targets)
+        let mentioned = Mentions.mentionsSelf(message.text, targets: targets)
         return HStack(alignment: .top, spacing: 10) {
             ZStack(alignment: .top) {
                 if startsGroup {
@@ -262,7 +262,7 @@ struct ProjectMessageRow: View {
     #endif
 
     private func open(_ terminal: RuntimeSession) {
-        if let link = ProjectMentions.terminalLink(terminal.id) { openURL(link) }
+        if let link = Mentions.terminalLink(terminal.id) { openURL(link) }
     }
 
     private func delete() {

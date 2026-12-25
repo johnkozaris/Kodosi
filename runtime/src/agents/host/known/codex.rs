@@ -8,7 +8,7 @@ use crate::{
     agents::{
         Agent, AgentModels, Output, Permissions, UsageLimit,
         host::{
-            CONTEXT_VARIABLE, Notes,
+            CODEX_VARIABLE, CONTEXT_VARIABLE, Notes,
             accounts::read_text,
             manage::newest_release,
             models::{Cli, MOST_MODELS, every_level, model},
@@ -174,7 +174,7 @@ fn identity(_: &Path, folder: &Path) -> Option<String> {
 
 fn noted(command: &str, notes: &Notes) -> Option<String> {
     Some(if notes.codex_servers.is_some() {
-        let server = variable_word(&notes.shell, "", crate::chat::CODEX_VARIABLE);
+        let server = variable_word(&notes.shell, "", CODEX_VARIABLE);
         format!("{command} --remote {server}")
     } else {
         let note = variable_word(&notes.shell, "developer_instructions=", CONTEXT_VARIABLE);

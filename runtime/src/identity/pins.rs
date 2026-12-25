@@ -18,7 +18,7 @@ use super::{
         MAX_DEVICE_CERTIFICATE_BODY_LEN, MAX_SIGNED_DEVICE_LIST_BODY_LEN, ML_DSA_65_SIGNATURE_LEN,
     },
 };
-use crate::network::{Error, Result, invalid, untrusted};
+use crate::error::network::{Error, Result, invalid, untrusted};
 use kodosi_os::fs::write_private;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

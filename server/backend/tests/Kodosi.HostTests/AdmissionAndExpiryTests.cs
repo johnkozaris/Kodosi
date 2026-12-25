@@ -137,7 +137,7 @@ public sealed class AdmissionAndExpiryTests(PostgresFixture postgres)
         using var reader = new Kodosi.TerminalConnections.MessageReader(socket);
         try
         {
-            while (await reader.ReadAsync(Kodosi.TerminalConnections.ConnectionEndpoints.ControlBytes, deadline.Token) is not null) pongs++;
+            while (await reader.ReadAsync(Kodosi.TerminalConnections.Wire.ControlBytes, deadline.Token) is not null) pongs++;
         }
         catch (Exception error) when (error is System.Net.WebSockets.WebSocketException or IOException or ObjectDisposedException)
         {

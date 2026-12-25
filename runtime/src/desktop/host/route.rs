@@ -16,19 +16,18 @@ use uuid::Uuid;
 
 use super::{
     CALL, Desktop, Host, Session,
-    guest::{MAX_PENDING, Request, Update, WindowLink},
+    guest::{Answer, MAX_PENDING, Request, Update, WindowLink},
     run::WindowRun,
     viewer::Viewer,
 };
 use crate::{
-    canvas::CanvasAnswer,
+    check::Checked as _,
     desktop::{
         DesktopCode as Code, DesktopComputer, DesktopIntent as Intent, DesktopPhase as Phase,
         DesktopReply as Reply, DesktopState as State, DesktopTool as Tool,
     },
     network::BackendClient,
     pipe::PipeEnds,
-    protocol::check::Checked as _,
     text::Text,
 };
 
@@ -37,7 +36,7 @@ const ANSWER: Duration = Duration::from_secs(56);
 
 struct Call {
     request: Request,
-    reply: oneshot::Sender<CanvasAnswer>,
+    reply: oneshot::Sender<Answer>,
     viewer: Option<(Uuid, CancellationToken)>,
 }
 
@@ -61,7 +60,11 @@ impl Route {
         let end = CancellationToken::new();
         let link = timeout(
             CALL,
-            network.window_link(&computer.device, WindowLink::Control { run }, end.clone()),
+            network.window_link(
+                &computer.device,
+                WindowLink::Control { run }.text(),
+                end.clone(),
+            ),
         )
         .await
         .map_err(|_| Code::Offline)?
@@ -106,7 +109,7 @@ impl Route {
             .is_some_and(|holder| holder != self.seat(viewer))
     }
 
-    async fn call(&self, request: Request, viewer: Option<&Viewer>) -> Result<CanvasAnswer, Code> {
+    async fn call(&self, request: Request, viewer: Option<&Viewer>) -> Result<Answer, Code> {
         let (reply, wait) = oneshot::channel();
         let viewer = match viewer {
             Some(Viewer::Remote {
@@ -135,7 +138,7 @@ impl Route {
     pub(super) async fn tool(&self, request: &str, tool: Tool) -> Result<Reply, Code> {
         let request = request.to_owned();
         match self.call(Request::Agent { request, tool }, None).await? {
-            CanvasAnswer::DesktopTool { result } => Ok(result),
+            Answer::Agent { result } => Ok(result),
             _ => Err(Code::OutcomeUnknown),
         }
     }
@@ -144,7 +147,7 @@ impl Route {
         let seat = self.seat(viewer);
         let request = Request::Owner { seat, intent };
         match self.call(request, Some(viewer)).await? {
-            CanvasAnswer::Desktop { mut state } if viewer.live() && state.is_valid() => {
+            Answer::Owner { mut state } if viewer.live() && state.is_valid() => {
                 state.computer = Some(self.computer.clone());
                 Ok(state)
             }
@@ -169,7 +172,7 @@ impl Route {
         };
         timeout(
             CALL,
-            network.window_link(&self.computer.device, link, self.end.child_token()),
+            network.window_link(&self.computer.device, link.text(), self.end.child_token()),
         )
         .await
         .map_err(|_| unavailable())?
@@ -188,7 +191,7 @@ async fn drive(
     let mut reason = Code::TargetGone;
     let mut check = tokio::time::interval(Duration::from_secs(1));
     check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    let mut pending = HashMap::<Uuid, oneshot::Sender<CanvasAnswer>>::new();
+    let mut pending = HashMap::<Uuid, oneshot::Sender<Answer>>::new();
     let mut viewers = HashSet::new();
     let mut leaves = FuturesUnordered::new();
     // Keep draining replies while the other direction is full. Otherwise two
@@ -241,7 +244,7 @@ async fn drive(
                 if let Some((seat, lifetime)) = call.viewer {
                     if lifetime.is_cancelled() { continue; }
                     if viewers.insert(seat) {
-                        if viewers.len() > crate::protocol::TERMINAL_VIEWERS_MOST { break; }
+                        if viewers.len() > crate::limits::TERMINAL_VIEWERS_MOST { break; }
                         leaves.push(async move { lifetime.cancelled().await; seat });
                     }
                 }

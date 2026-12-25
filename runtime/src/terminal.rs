@@ -1,5 +1,7 @@
 //! A session's terminal, on this computer or on another one, behind one interface.
 
+#[cfg(feature = "host")]
+mod canvas_only;
 mod colors;
 mod context;
 #[cfg(feature = "host")]
@@ -39,8 +41,6 @@ pub use colors::{TerminalColors, scrollback_bytes};
 pub use context::{ContextPlace, PlaceKind, TerminalContext};
 pub(crate) use mailbox::{Answer, MOST_WAITING_INPUT, reserve};
 pub(crate) use remote::RemoteTerminal;
-#[cfg(feature = "host")]
-pub(crate) use session::{NewSession, TerminalSession};
 pub use status::{BlockedKind, ProgramState, ProgramStatus, Waiting};
 pub use subscribers::{ControlFrame, DataFrame, Frame, Subscription};
 pub(crate) use title::{title_spins, title_words};
@@ -48,14 +48,19 @@ pub use types::{
     CellPixels, Checkpoint, Resize, TERMINAL_CHECKPOINT_SCHEMA_VERSION,
     TERMINAL_IMAGE_STORAGE_MAX_BYTES, TERMINAL_INPUT_MAX_BYTES,
     TERMINAL_REMOTE_IMAGE_DATA_MAX_BYTES, TERMINAL_REMOTE_IMAGE_DATA_MIN_BYTES,
-    TERMINAL_SNAPSHOT_MAX_BYTES, TERMINAL_SNAPSHOT_TEXT_MAX_BYTES, TerminalFace, TerminalLook,
-    TerminalMetadata, TerminalSize,
+    TERMINAL_SNAPSHOT_MAX_BYTES, TERMINAL_SNAPSHOT_TEXT_MAX_BYTES, TerminalLook, TerminalMetadata,
+    TerminalSize,
+};
+#[cfg(feature = "host")]
+pub(crate) use {
+    canvas_only::CanvasOnly,
+    session::{NewSession, TerminalSession},
 };
 
+#[cfg(feature = "host")]
+pub(crate) use types::TERMINAL_TITLE_MAX_BYTES;
 #[cfg(test)]
 pub(crate) use types::snapshot_limits;
-#[cfg(feature = "host")]
-pub(crate) use types::{AgentRuns, ChatAgent, TERMINAL_TITLE_MAX_BYTES};
 pub(crate) use types::{SessionView, ViewSize, no_helpers};
 
 /// A session as something to reach, here or on another computer.
@@ -117,7 +122,7 @@ pub(crate) enum SessionChange {
     ChatNamed {
         pipe: Uuid,
         key: String,
-        reply: tokio::sync::oneshot::Sender<crate::protocol::ChatDraft>,
+        reply: tokio::sync::oneshot::Sender<crate::chat::ChatDraft>,
     },
 }
 
@@ -129,7 +134,7 @@ pub(crate) enum Told {
     Direct(bool),
     File {
         name: String,
-        state: crate::protocol::FileState,
+        state: crate::files::FileState,
         sent: u64,
         total: u64,
         message: Option<crate::text::Text>,

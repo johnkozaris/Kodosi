@@ -3,13 +3,14 @@
 use std::collections::BTreeSet;
 
 use crate::{
+    agents::SessionFace,
     protocol::{
         ConnectionState, Joined, SessionCondition, SessionEntry, SessionKind, SessionShown,
         SessionSign, SessionStatus,
     },
     terminal::{
-        BlockedKind, PlaceKind, ProgramState, ProgramStatus, TerminalFace, TerminalMetadata,
-        Waiting, title_spins, title_words,
+        BlockedKind, PlaceKind, ProgramState, ProgramStatus, TerminalMetadata, Waiting,
+        title_spins, title_words,
     },
     text::Text,
 };
@@ -35,7 +36,6 @@ pub(in crate::runtime) fn describe(entry: &mut SessionEntry, record: TerminalMet
     entry.shows_screen = owner && entry.kind == SessionKind::Remote && record.screen_available;
     entry.canvas = record.canvas.map(|canvas| crate::canvas::Canvas {
         screen: canvas.screen.filter(|_| owner),
-        desktop_revision: canvas.desktop_revision.filter(|_| owner),
         ..*canvas
     });
     entry.face = record.face;
@@ -82,9 +82,16 @@ pub(in crate::runtime) fn sign(entry: &SessionEntry) -> Option<SessionSign> {
     }
 }
 
-/// What a person can do with the session now and how it reads, once all else of its entry is known.
-/// `online` says whether this device reaches the server.
-pub(in crate::runtime) fn shown(entry: &SessionEntry, online: bool) -> SessionShown {
+/// Adds what a person can do with the session now and how it reads, once all else of its entry is
+/// known. `online` says whether this device reaches the server.
+pub(in crate::runtime) fn show(entry: &mut SessionEntry, online: bool) {
+    entry.shown = shown(entry, online);
+    if !entry.shown.has_private_desktop {
+        entry.window = None;
+    }
+}
+
+fn shown(entry: &SessionEntry, online: bool) -> SessionShown {
     let remote = entry.kind == SessionKind::Remote;
     let blocked = entry.connection_state == ConnectionState::Blocked;
     let offline = entry.status == SessionStatus::Offline;
@@ -92,7 +99,7 @@ pub(in crate::runtime) fn shown(entry: &SessionEntry, online: bool) -> SessionSh
     let connected = connected(entry);
     let running = entry.status == SessionStatus::Running;
     let can_control = connected && running;
-    let chat = entry.shown_face == TerminalFace::Chat;
+    let chat = entry.shown_face == SessionFace::Chat;
     let unreachable = remote && !online && !blocked;
     let cut_off = entry.connection_state == ConnectionState::Offline;
     let troubled = blocked || offline || (cut_off && entry.message.is_some());

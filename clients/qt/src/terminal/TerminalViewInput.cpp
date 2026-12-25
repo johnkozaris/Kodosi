@@ -23,9 +23,6 @@ using namespace Qt::StringLiterals;
 namespace kodosi {
 namespace {
 
-constexpr qsizetype mostWaitingBytes = 1024 * 1024;
-constexpr std::size_t mostWaitingParts = 1024;
-
 std::optional<TerminalScroll> historyScroll(const QKeyEvent& event, int page)
 {
     using enum TerminalScroll::By;
@@ -118,7 +115,7 @@ bool TerminalView::pressKey(QKeyEvent& event)
             && copySelection(QClipboard::Clipboard))
             return true;
         if (const auto scroll = historyScroll(event, m_frame->rows)) {
-            show(m_terminal->kernel->scroll(*scroll));
+            show(m_terminal->feed->kernel.scroll(*scroll));
             return true;
         }
         if (!pastes(event))
@@ -145,7 +142,7 @@ bool TerminalView::pressKey(QKeyEvent& event)
     const bool types = !text.isEmpty() && !event.modifiers().testAnyFlags(Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)
         && std::ranges::none_of(text, [](QChar character) { return character.category() == QChar::Other_Control; });
     if (types)
-        enqueueInput(text.toUtf8());
+        sendInput(text.toUtf8());
     return types;
 }
 
@@ -170,8 +167,8 @@ bool TerminalView::sendKey(const QKeyEvent& event, TerminalKeyAction action)
         const QChar character(static_cast<char16_t>(key->character));
         text = event.modifiers().testFlag(Qt::ShiftModifier) ? character.toUpper() : character;
     }
-    if (auto encoded = m_terminal->kernel->encodeKey({ .key = *key, .action = action, .text = text, .modifiers = event.modifiers() }))
-        enqueueInput(std::move(*encoded));
+    if (const auto encoded = m_terminal->feed->kernel.encodeKey({ .key = *key, .action = action, .text = text, .modifiers = event.modifiers() }))
+        sendInput(*encoded);
     else
         refuse(encoded.error());
     return true;
@@ -182,7 +179,7 @@ void TerminalView::inputMethodEvent(QInputMethodEvent* event)
     event->setAccepted(takesInput());
     if (!event->isAccepted())
         return;
-    enqueueInput(event->commitString().toUtf8());
+    sendInput(event->commitString().toUtf8());
     if (std::exchange(m_preedit, event->preeditString()) != event->preeditString())
         update();
 }
@@ -207,58 +204,17 @@ QVariant TerminalView::inputMethodQuery(Qt::InputMethodQuery query) const
     }
 }
 
-bool TerminalView::roomForInput(qsizetype bytes)
-{
-    if (bytes <= mostWaitingBytes - m_terminal->inputBytes && m_terminal->input.size() < mostWaitingParts)
-        return true;
-    emit operationError(tr("That paste is too large, so Kodosi did not send it."));
-    return false;
-}
-
-bool TerminalView::enqueueInput(QByteArray bytes)
+bool TerminalView::sendInput(const QByteArray& bytes)
 {
     const auto terminal = m_terminal;
-    if (!takesInput() || bytes.isEmpty() || !roomForInput(bytes.size())
-        || !show(terminal->kernel->scroll({ TerminalScroll::By::ToBottom })) || m_terminal != terminal)
+    if (!takesInput() || bytes.isEmpty() || !show(terminal->feed->kernel.scroll({ TerminalScroll::By::ToBottom })) || m_terminal != terminal)
         return false;
-    terminal->inputBytes += bytes.size();
-    terminal->input.push_back(std::move(bytes));
-    sendInput();
-    return true;
-}
-
-void TerminalView::sendInput()
-{
-    auto& terminal = *m_terminal;
-    auto& input = terminal.input;
-    if (terminal.inputWaits || !takesInput())
-        return;
-    for (int sent = 0; sent < 64 && !input.empty(); ++sent) {
-        const auto result = terminal.runtime.sendTerminalInput(terminal.surface.subscription, terminal.incarnationId, input.front());
-        if (!result && result.error().code == KODOSI_FFI_BUSY) {
-            terminal.inputWaits = true;
-            return notTaken(result.error());
-        }
-        if (!result) {
-            clearInput();
-            emit operationError(result.error().message);
-            return;
-        }
-        terminal.inputBytes -= input.front().size();
-        input.pop_front();
-    }
-    if (!input.empty())
-        m_catchUp.start(0);
-}
-
-void TerminalView::clearInput()
-{
-    ++m_inputGeneration;
-    if (!m_terminal)
-        return;
-    m_terminal->input.clear();
-    m_terminal->inputBytes = 0;
-    m_terminal->inputWaits = false;
+    const auto sent = terminal->runtime.sendTerminalInput(terminal->feed->view, bytes);
+    if (!sent && sent.error().code == KODOSI_FFI_PAYLOAD_TOO_LARGE)
+        emit operationError(tr("That paste is too large, so Kodosi did not send it."));
+    else if (!sent)
+        emit operationError(sent.error().message);
+    return sent.has_value();
 }
 
 /// The clipboard of another program can take a while, and the app goes on meanwhile. Nothing when the view has no
@@ -284,11 +240,10 @@ void TerminalView::paste(QClipboard::Mode mode)
         emit filesPasted(files);
     } else if (text.isEmpty()) {
         pastePicture(*mime);
-    } else if (roomForInput(text.size())) {
-        if (auto encoded = m_terminal->kernel->encodePaste(text))
-            enqueueInput(std::move(*encoded));
-        else
-            refuse(encoded.error());
+    } else if (const auto encoded = m_terminal->feed->kernel.encodePaste(text)) {
+        sendInput(*encoded);
+    } else {
+        refuse(encoded.error());
     }
 }
 
@@ -373,19 +328,19 @@ void TerminalView::answerClipboardRead(bool allowed)
     if (!read)
         return;
     const auto target = inputTarget();
-    auto text = allowed ? QGuiApplication::clipboard()->text(clipboardMode(read->selection)).toUtf8().toBase64() : QByteArray {};
+    const auto text = allowed ? QGuiApplication::clipboard()->text(clipboardMode(read->selection)).toUtf8().toBase64() : QByteArray {};
     if (!target() || !m_terminal)
         return;
-    if (!text.isEmpty() && !roomForInput(read->answerPrefix.size() + text.size() + read->answerTerminator.size()))
-        text.clear();
-    enqueueInput(read->answerPrefix + text + read->answerTerminator);
+    // The program waits for an answer, also when the clipboard is too large.
+    if (!sendInput(read->answerPrefix + text + read->answerTerminator) && !text.isEmpty())
+        sendInput(read->answerPrefix + read->answerTerminator);
 }
 
 bool TerminalView::copySelection(QClipboard::Mode mode)
 {
     if (!m_terminal)
         return false;
-    const auto text = m_terminal->kernel->selectedText();
+    const auto text = m_terminal->feed->kernel.selectedText();
     if (!text)
         refuse(text.error());
     else if (!text->isEmpty())

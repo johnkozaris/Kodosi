@@ -6,10 +6,7 @@ use uuid::Uuid;
 
 use crate::runtime::Runtime;
 use crate::{
-    Command, Error, Result,
-    canvas::CanvasAnswer,
-    protocol::{Reply, parse_id},
-    terminal::Board,
+    Command, Error, Result, canvas::CanvasAnswer, ids::parse_id, protocol::Reply, terminal::Board,
 };
 
 impl Runtime {
@@ -41,6 +38,9 @@ impl Runtime {
         self.spawn_for(command, answer, |runtime, command, answer| {
             if let Some(Ok(id)) = command.session_id().map(Uuid::parse_str) {
                 runtime.hear_terminal(id);
+                if let CanvasAnswer::Desktop { state } = &answer {
+                    runtime.window_answered(id, state);
+                }
             }
             runtime.reply(command, reply(command, answer)?);
             Ok(())

@@ -213,12 +213,32 @@ void DosiModel::ask(const QString& words)
     emit asked();
 }
 
+bool DosiModel::asksForSettings()
+{
+    if (m_status.value(u"state"_s) != u"unavailable"_s)
+        return false;
+    m_workbench.showSettings(WorkbenchModel::Dosi);
+    return true;
+}
+
+void DosiModel::openConversation()
+{
+    if (!asksForSettings())
+        m_workbench.openDosi();
+}
+
+void DosiModel::toggleConversation()
+{
+    if (!asksForSettings())
+        m_workbench.toggleDosi();
+}
+
 QJsonObject DosiModel::context() const
 {
     QJsonObject shown;
     QString terminal;
     if (m_workbench.page() == WorkbenchModel::Sessions) {
-        terminal = m_stage.selected();
+        terminal = m_stage.front();
     } else if (const auto project = m_projects.selectedProjectId();
         m_workbench.page() == WorkbenchModel::Projects && !project.isEmpty()) {
         shown.insert("project"_L1, project);

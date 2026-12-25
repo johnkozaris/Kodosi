@@ -126,8 +126,6 @@ pub enum Input {
         #[serde(default)]
         text: Option<String>,
         #[serde(default)]
-        key_code: u32,
-        #[serde(default)]
         modifiers: u8,
     },
     Text {
@@ -206,7 +204,8 @@ pub struct Pressed {
     button: MouseButton,
     clicks: u8,
     at: (f64, f64),
-    keys: Vec<(String, String, u32)>,
+    /// By their names and their places on the keyboard.
+    keys: Vec<(String, String)>,
 }
 
 impl Pressed {
@@ -250,19 +249,15 @@ impl Pressed {
                 self.at = (*x, *y);
             }
             Input::Key {
-                action,
-                key,
-                code,
-                key_code,
-                ..
+                action, key, code, ..
             } => {
-                if let Some(index) = self.keys.iter().position(|(_, held, _)| held == code) {
+                if let Some(index) = self.keys.iter().position(|(_, held)| held == code) {
                     self.keys.remove(index);
                 } else if *action == KeyAction::Up || self.keys.len() == MOST_HELD_KEYS {
                     return false;
                 }
                 if *action == KeyAction::Down {
-                    self.keys.push((key.clone(), code.clone(), *key_code));
+                    self.keys.push((key.clone(), code.clone()));
                 }
             }
             Input::Text { .. } => {}
@@ -282,18 +277,13 @@ impl Pressed {
             delta_y: 0.0,
             modifiers: 0,
         });
-        let keys = self
-            .keys
-            .into_iter()
-            .rev()
-            .map(|(key, code, key_code)| Input::Key {
-                action: KeyAction::Up,
-                key,
-                code,
-                text: None,
-                key_code,
-                modifiers: 0,
-            });
+        let keys = self.keys.into_iter().rev().map(|(key, code)| Input::Key {
+            action: KeyAction::Up,
+            key,
+            code,
+            text: None,
+            modifiers: 0,
+        });
         button.into_iter().chain(keys)
     }
 }

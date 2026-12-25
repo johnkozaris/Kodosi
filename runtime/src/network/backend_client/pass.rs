@@ -26,6 +26,16 @@ pub(crate) enum Over {
 }
 
 impl Over {
+    /// The one that an error tells of, if it does.
+    pub(super) const fn of(error: &Error) -> Option<Self> {
+        match error {
+            Error::SignedOut => Some(Self::Ended),
+            Error::AccountDeleted => Some(Self::Deleted),
+            Error::AccountBanned => Some(Self::Banned),
+            _ => None,
+        }
+    }
+
     /// Why the person is signed out.
     pub(crate) fn text(self) -> Text {
         match self {
@@ -195,7 +205,7 @@ impl Pass {
 
     /// Whoever hears that the sign-in is over says it here. The part that keeps the sign-in ends it.
     pub(super) fn heard(&self, error: &Error) {
-        if let Some(over) = error.over() {
+        if let Some(over) = Over::of(error) {
             self.end(over);
         }
     }

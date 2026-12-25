@@ -42,8 +42,9 @@ struct CommandPalette: View {
                 HStack(spacing: 10) {
                     Image(icon: .search).font(scaled: 13, weight: .semibold).foregroundStyle(theme.colors.inkMuted)
                     TextField("Go to a session, a project or a person", text: $query)
-                        .textFieldStyle(.plain).appTextStyle(.body).focused($focused)
-                        .onSubmit { run(results) }
+                        .textFieldStyle(.plain).appTextStyle(.body).startsFocused($focused)
+                        // The list of the last drawing can be older than the last letter.
+                        .onSubmit { run(items) }
                         .onKeyPress(.downArrow) { move(1, in: results); return .handled }
                         .onKeyPress(.upArrow) { move(-1, in: results); return .handled }
                         .onKeyPress(.escape) { close(); return .handled }
@@ -64,7 +65,6 @@ struct CommandPalette: View {
             .raised(Radius.sheet, fill: theme.colors.surface, elevation: .floating)
             .padding(.top, 96)
         }
-        .onAppear { focused = true }
         .onChange(of: query) { _, _ in index = 0 }
         .onExitCommand(perform: close)
         .accessibilityAddTraits(.isModal)

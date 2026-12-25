@@ -30,8 +30,6 @@ use asks::helper_call;
 
 pub(crate) use steps::tool_succeeded;
 
-pub(crate) const HISTORY: &str = include_str!("../../../links/copilot-history.mjs");
-pub(crate) const EXTENSION: &str = include_str!("../../../links/copilot.mjs");
 const MOST_HELPERS: usize = 256;
 const MOST_REQUESTS: usize = 8;
 const MOST_CHANGES: usize = 16;

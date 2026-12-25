@@ -2,6 +2,8 @@
 #include "canvas/BrowserSound.hpp"
 #include "presentation/canvas/CanvasModel.hpp"
 
+#include <kodosi_runtime.h>
+
 #include <QAudioSink>
 #include <QClipboard>
 #include <QGuiApplication>
@@ -124,7 +126,7 @@ void BrowserVideo::play(quint32 stream)
     if (!m_listener || m_listener->sound->stream != stream || m_listener->output)
         return;
     QAudioFormat format;
-    format.setSampleRate(48000);
+    format.setSampleRate(KODOSI_VIDEO_SOUND_RATE);
     format.setChannelCount(2);
     format.setSampleFormat(QAudioFormat::Int16);
     auto& output = m_listener->output;

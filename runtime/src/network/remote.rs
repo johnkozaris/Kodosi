@@ -9,10 +9,9 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{
-    CONTROL_TIMEOUT, Error, FileUse, RemoteSession, Result, TerminalControl, TerminalEnd,
-    error::unconfirmed,
-    invalid,
+    CONTROL_TIMEOUT, Error, FileUse, RemoteSession, Result, TerminalControl, TerminalEnd, invalid,
     terminal_connections::{self, Carried, RemoteRequest, TypingLine},
+    unconfirmed,
 };
 use crate::{terminal::Resize, text::Text};
 
@@ -121,8 +120,10 @@ impl RemoteControl {
         }
         Ok(terminal_connections::open_pipe(
             self.commands.clone(),
-            self.cancellation.clone(),
-            (pipe, key, name),
+            &self.cancellation,
+            pipe,
+            key,
+            name,
         ))
     }
 

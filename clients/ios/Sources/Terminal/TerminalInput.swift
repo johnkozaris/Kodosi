@@ -58,7 +58,7 @@ struct TerminalKeyboard {
         hardware = connected
     }
 
-    mutating func terminalFocused(_ focused: Bool, allowed: Bool = true) {
+    mutating func terminalFocused(_ focused: Bool, allowed: Bool) {
         if typing, !focused, allowed, !writing {
             wanted = false
         }
@@ -69,7 +69,7 @@ struct TerminalKeyboard {
         typing = false
     }
 
-    mutating func composerClosed(locked: Bool = false) {
+    mutating func composerClosed(locked: Bool) {
         writing = locked
     }
 }

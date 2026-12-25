@@ -36,6 +36,7 @@ import androidx.core.content.FileProvider
 import androidx.core.graphics.createBitmap
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.kodosi.mobile.R
+import com.kodosi.mobile.canvas.CanvasItem
 import com.kodosi.mobile.ui.EmptyState
 import com.kodosi.mobile.ui.KodosiTextButton
 import com.kodosi.mobile.ui.LocalLinkOpener
@@ -139,7 +140,7 @@ private fun Page(
 }
 
 @Composable
-fun NativeFile(content: ByteArray, name: String, kind: String, modifier: Modifier) {
+fun NativeFile(content: ByteArray, name: String, kind: CanvasItem.Kind, modifier: Modifier) {
     val context = LocalContext.current
     var file by remember(content, name) { mutableStateOf<File?>(null) }
     var failed by remember(content, name) { mutableStateOf(false) }
@@ -166,7 +167,7 @@ fun NativeFile(content: ByteArray, name: String, kind: String, modifier: Modifie
         return
     }
     val current = file ?: return
-    if (kind == "pdf") {
+    if (kind == CanvasItem.Kind.PDF) {
         PdfPages(current, modifier)
     } else {
         var refused by remember(current) { mutableStateOf(false) }

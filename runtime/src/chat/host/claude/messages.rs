@@ -13,7 +13,7 @@ use crate::{
             pictures,
             state::Chat,
         },
-        items::{ChatGiven, ChatPicture},
+        items::ChatPicture,
     },
     text::without_escapes,
 };
@@ -90,7 +90,6 @@ impl Claude {
                 Receipt::View
             };
             chat.queue.in_terminal(&handed.queued);
-            chat.give(&handed.queued, ChatGiven::Turn);
         }
     }
 

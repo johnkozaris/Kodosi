@@ -3,7 +3,9 @@
 use super::aloud::{self, Piece};
 use crate::prose::{self, Body, Run};
 
+/// The first words of an answer do not wait for the whole sentence, once there are this many signs.
 const FIRST_CLAUSE: usize = 40;
+const FIRST_CLAUSE_MULTILINGUAL: usize = 16;
 const LIST_MARK_DIGITS: usize = 3;
 const SHORT_FORMS: [&str; 22] = [
     "mr.", "mrs.", "ms.", "dr.", "st.", "jr.", "sr.", "inc.", "ltd.", "co.", "ph.d.", "m.d.",
@@ -42,11 +44,7 @@ impl Spoken {
         }
         let mut sentences = self.sentences.feed(&visible);
         if sentences.is_empty() && !self.said_any {
-            sentences.extend(self.sentences.first_clause(if self.sentences.multilingual {
-                16
-            } else {
-                FIRST_CLAUSE
-            }));
+            sentences.extend(self.sentences.first_clause());
         }
         self.lines(&sentences)
     }
@@ -277,16 +275,17 @@ impl Sentences {
             .collect()
     }
 
-    fn first_clause(&mut self, shortest: usize) -> Option<Sentence> {
+    fn first_clause(&mut self) -> Option<Sentence> {
+        let shortest = if self.multilingual {
+            FIRST_CLAUSE_MULTILINGUAL
+        } else {
+            FIRST_CLAUSE
+        };
         let signs: Vec<char> = self.waiting.chars().collect();
-        let at = (shortest..signs.len().saturating_sub(1)).find(|&at| {
-            (self.multilingual && signs[at] == '，')
-                || signs[at] == ','
-                    && signs[at + 1].is_whitespace()
-                    && !at
-                        .checked_sub(1)
-                        .and_then(|before| signs.get(before))
-                        .is_some_and(char::is_ascii_digit)
+        let at = (shortest..signs.len().saturating_sub(1)).find(|&at| match signs[at] {
+            '，' => self.multilingual,
+            ',' => signs[at + 1].is_whitespace() && !signs[at - 1].is_ascii_digit(),
+            _ => false,
         })?;
         let clause = self.sentence(&signs[..=at]);
         self.starts_line = false;

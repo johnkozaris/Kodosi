@@ -27,6 +27,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
+import com.kodosi.mobile.account.ComputerPower
 import com.kodosi.mobile.terminal.TerminalView
 import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AgentMark
@@ -89,7 +90,7 @@ internal fun SessionActions(
                 enabled = session.canControl && view.canPaste,
                 choose = view::pasteClipboard
             )
-            Item(stringResource(R.string.select_text), choose = view::selectAll)
+            Item(stringResource(R.string.select_text), choose = view.selection::all)
         }
     }
 }
@@ -102,7 +103,7 @@ private fun <T : Any> NameSign(value: T?, content: @Composable (T) -> Unit) = Po
 private sealed interface HeaderLine {
     data class Notice(val words: String) : HeaderLine
 
-    data class Place(val host: String, val folder: String?, val system: String?) : HeaderLine
+    data class Place(val host: String, val folder: String?, val system: ComputerPower.System?) : HeaderLine
 }
 
 @Composable
@@ -112,7 +113,7 @@ internal fun SessionHeader(
     back: () -> Unit,
     rename: () -> Unit,
     showChanges: () -> Unit,
-    system: String?
+    system: ComputerPower.System?
 ) {
     val colors = KodosiTheme.colors
     Row(

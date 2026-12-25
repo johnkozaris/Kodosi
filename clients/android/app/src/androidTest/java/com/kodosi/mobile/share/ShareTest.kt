@@ -12,6 +12,7 @@ import androidx.core.net.toUri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.kodosi.mobile.AppModel
+import com.kodosi.mobile.BuildConfig.KODOSI_FFI_OK
 import com.kodosi.mobile.account.AccountState
 import com.kodosi.mobile.account.ComputerPower
 import com.kodosi.mobile.account.Device
@@ -22,7 +23,6 @@ import com.kodosi.mobile.dosi.DosiComputer
 import com.kodosi.mobile.dosi.DosiStore
 import com.kodosi.mobile.notes.sendFromNotes
 import com.kodosi.mobile.runtime.CommandSink
-import com.kodosi.mobile.runtime.Ffi
 import com.kodosi.mobile.runtime.RuntimeEvent
 import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.runtime.Words
@@ -267,7 +267,7 @@ class ShareTest {
         commands.transport = { bytes ->
             val command = RuntimeJson.parseToJsonElement(bytes.decodeToString()).jsonObject
             if (command.string("type") == "dosi.send") seen += command
-            Ffi.OK
+            KODOSI_FFI_OK
         }
         commands.setAccount("owner", 1)
         fun reply(refused: Boolean = false) {

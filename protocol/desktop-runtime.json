@@ -43,7 +43,6 @@
       "app.look": {"look":"TerminalLook","requestId":"string"},
       "app.network": {"requestId":"string"},
       "app.presence": {"requestId":"string","state":"Presence"},
-      "app.resync": {"requestId":"string"},
       "app.shows": {
         "dosi": "boolean",
         "onScreen": "boolean",
@@ -169,7 +168,6 @@
       "notes.send": {"frame":"string","notebook":"u64","requestId":"string"},
       "pipe.close": {"pipe":"string","requestId":"string"},
       "pipe.open": {"key":"string","pipe":"string","requestId":"string","sessionId":"string"},
-      "pipe.send": {"data":"string","more":"boolean","pipe":"string","requestId":"string"},
       "power.describe": {"requestId":"string"},
       "power.keepAwake": {"keepAwake":"KeepAwake","requestId":"string"},
       "power.signal": {"requestId":"string","sleeper":"WakeDetailsInput"},
@@ -223,13 +221,7 @@
         "requestId": "string",
         "sessionId": "string"
       },
-      "session.blur": {
-        "expectedRuntimeIncarnationId": "string",
-        "requestId": "string",
-        "sessionId": "string",
-        "subscriptionGeneration": "u64",
-        "subscriptionId": "string"
-      },
+      "session.blur": {"expectedRuntimeIncarnationId":"string","requestId":"string","sessionId":"string","view":"u64"},
       "session.changes": {"expectedRuntimeIncarnationId":"string","requestId":"string","sessionId":"string"},
       "session.close": {"expectedRuntimeIncarnationId":"string","requestId":"string","sessionId":"string"},
       "session.continue": {"expectedRuntimeIncarnationId":"string","requestId":"string","sessionId":"string"},
@@ -249,14 +241,13 @@
       },
       "session.details": {"after?":"u64 | null","requestId":"string"},
       "session.disconnect": {"requestId":"string","sessionId":"string"},
-      "session.face": {"face":"TerminalFace","requestId":"string","sessionId":"string"},
+      "session.face": {"face":"SessionFace","requestId":"string","sessionId":"string"},
       "session.focus": {
         "expectedRuntimeIncarnationId": "string",
         "requestId": "string",
         "returning?": "boolean",
         "sessionId": "string",
-        "subscriptionGeneration": "u64",
-        "subscriptionId": "string"
+        "view": "u64"
       },
       "session.hide": {"expectedRuntimeIncarnationId":"string","requestId":"string","sessionId":"string"},
       "session.input": {
@@ -299,14 +290,10 @@
         "cellWidthPixels": "u32",
         "cols": "u16",
         "expectedRuntimeIncarnationId": "string",
-        "heightPixels": "u32",
         "requestId": "string",
         "rows": "u16",
         "sessionId": "string",
-        "subscriptionGeneration": "u64",
-        "subscriptionId": "string",
-        "surfaceGeneration": "u64",
-        "widthPixels": "u32"
+        "view": "u64"
       },
       "session.restore": {"requestId":"string"},
       "session.run": {
@@ -446,7 +433,6 @@
       "notes.frame": {"frame":"string"},
       "notes.state": {"notebook?":"u64 | null"},
       "pipe.closed": {"pipe":"string"},
-      "pipe.frame": {"data":"string","more":"boolean","pipe":"string","sequence":"u64"},
       "pipe.lost": {"message?":"string | null","pipe":"string"},
       "pipe.opened": {"pipe":"string"},
       "power.state": {"computers":"[ComputerPower]","keepAwake?":"KeepAwake | null"},
@@ -480,7 +466,7 @@
       "sharing.waiting": {"message":"string","operation":"string","requestId":"string"},
       "speech.frame": {"frame":"Frame","stream":"string"},
       "speech.state": {"configured":"boolean","enabled":"boolean","region":"Region","revision":"u64","voice":"string"},
-      "system.ready": {"awaySeconds":"u64","host?":"'foreground' | 'background' | null","protocolVersion":"u32"},
+      "system.ready": {"awaySeconds":"u64","host?":"'foreground' | 'background' | null"},
       "system.restart": {"quiet":"boolean","stops":"u32"},
       "system.updateRequired": {},
       "talk.finish": {"last":"boolean"},
@@ -492,9 +478,7 @@
   },
   "everyCommand": {"accountEpoch":"u64","accountUserId":"string | null","computer?":"string | null"},
   "everyEvent": {"accountEpoch":"u64","accountUserId":"string | null"},
-  "ffiAbiVersion": 22,
   "protocolVersion": 174,
-  "terminal": {"rawInputMaxBytes":1048576},
   "types": {
     "AccountDeletion": {"page?":"string | null"},
     "AccountInfo": {
@@ -684,14 +668,24 @@
     "BrowserHighlight": {"agent":"string","at":"u64","height":"u32","width":"u32","x":"u32","y":"u32"},
     "BrowserSource": {"browser":"string","name":"string","protected":"boolean"},
     "BrowserState": "'starting' | 'awake' | 'asleep'",
+    "BrowserStatus": {
+      "adblock": "boolean",
+      "crossSiteCookies": "boolean",
+      "engine?": "string | null",
+      "excludedHosts": "[string]",
+      "formPredictions": "boolean",
+      "getting?": "u8 | null",
+      "sites": "u64",
+      "sources": "[BrowserSource]"
+    },
     "BrowserTab": {"active":"boolean","id":"string","title":"string","url":"string"},
     "Canvas": {
       "browser?": "CanvasBrowser | null",
       "change?": "CanvasOpen | null",
-      "desktopRevision?": "u64 | null",
       "home?": "string",
       "items?": "[CanvasItem]",
       "open?": "CanvasOpen | null",
+      "restored?": "u64 | null",
       "screen?": "CanvasScreen | null"
     },
     "CanvasAnswer": {
@@ -700,16 +694,8 @@
         "desktop": {"state":"DesktopState"},
         "desktopTool": {"result":"DesktopReply"},
         "done": {},
-        "part": {
-          "data": "string",
-          "key": "string",
-          "kind": "CanvasKind",
-          "name": "string",
-          "offset": "u64",
-          "revision": "u64",
-          "total": "u64"
-        },
-        "stale": {"key":"string","revision":"u64"},
+        "part": {"data":"string","total":"u64"},
+        "stale": {"revision":"u64"},
         "text": {"code":"i32","text":"string"}
       }
     },
@@ -988,6 +974,7 @@
     "Deed": "'look' | 'read' | 'type' | 'press' | 'start' | 'interrupt' | 'close' | 'show' | 'wait' | 'post' | 'run' | 'write' | 'edit' | 'search' | 'fetch' | 'plan' | 'delegate' | 'other'",
     "DeedTarget": "'terminal' | 'terminals' | 'project' | 'projects' | 'agent' | 'file' | 'url' | 'query' | 'command' | 'tool'",
     "DesktopActivity": "'inspect' | 'point' | 'click' | 'set' | 'type' | 'press' | 'scroll' | 'drag' | 'wait'",
+    "DesktopCode": "'idle' | 'active' | 'switch' | 'observed' | 'pointed' | 'verified' | 'unchanged' | 'not_observed' | 'sent' | 'interrupted' | 'obstructed' | 'released' | 'stopped' | 'busy' | 'user_busy' | 'paused' | 'refused' | 'stale_view' | 'outcome_unknown' | 'no_window' | 'window_not_found' | 'ambiguous_window' | 'window_identity_unavailable' | 'target_gone' | 'offline' | 'sharing_off' | 'unsupported' | 'permission_required' | 'recording_required' | 'accessibility_required' | 'locked' | 'asleep' | 'another_account'",
     "DesktopIntent": {
       "by do": {
         "liveAct": {"generation":"u64","reference":"string","run":"string"},
@@ -1015,13 +1002,13 @@
     "DesktopReply": {
       "by kind": {
         "applied": {"delivery":"string","effect":"Effect","observation":"Observation | null"},
-        "failed": {"code":"string","message":"string | null"},
+        "failed": {"code":"DesktopCode","message":"string | null"},
         "observed": {"observation":"Observation"},
         "spaces": {
           "computer": {"orNull":{"device":"string","name":"string"}},
           "computers": [{"device":"string","name":"string"}]
         },
-        "status": {"result":"string | null","state":"string"},
+        "status": {"result":"DesktopCode | null","state":"DesktopCode"},
         "windows": {"computer":{"orNull":{"device":"string","name":"string"}},"windows":"[DesktopWindow]"}
       }
     },
@@ -1040,7 +1027,7 @@
       "marker": "DesktopMarker | null",
       "mine": "boolean",
       "phase": "DesktopPhase",
-      "result": "string | null",
+      "result": "DesktopCode | null",
       "revision": "u64 | null",
       "run": "string | null",
       "target?": "string | null",
@@ -1297,19 +1284,6 @@
     },
     "RepositoryChoice": {"folder":"string | null","name":"string","private":"boolean","provider":"string","url":"string"},
     "RepositoryList": {"github":"GitHubState","repositories":"[RepositoryChoice]"},
-    "ResizeIdentity": {
-      "cellHeightPixels": "u32",
-      "cellWidthPixels": "u32",
-      "cols": "u16",
-      "expectedRuntimeIncarnationId": "string",
-      "heightPixels": "u32",
-      "requestId": "string",
-      "rows": "u16",
-      "subscriptionGeneration": "u64",
-      "subscriptionId": "string",
-      "surfaceGeneration": "u64",
-      "widthPixels": "u32"
-    },
     "ScreenAccess": {"input":"boolean","screen":"boolean"},
     "ScreenShown": {"by kind":{"screen":{},"window":{"words":"string"}}},
     "SessionComputer": {
@@ -1347,7 +1321,7 @@
       "context?": "TerminalContext | null",
       "direct?": "boolean",
       "dosi?": "boolean",
-      "face?": "TerminalFace | null",
+      "face?": "SessionFace | null",
       "folderName?": "string | null",
       "hasPrivateDesktop": "boolean",
       "helpers?": "u8",
@@ -1387,7 +1361,7 @@
       "repositoryDir?": "string | null",
       "restoredFrom?": "string | null",
       "sharedWith": "[string]",
-      "shownFace": "TerminalFace",
+      "shownFace": "SessionFace",
       "showsChat": "boolean",
       "showsChatProgress": "boolean",
       "showsScreen?": "boolean",
@@ -1402,9 +1376,11 @@
       "unread": "boolean",
       "waiting?": "Waiting | null",
       "waitsForConnection": "boolean",
+      "window?": "DesktopState | null",
       "working": "boolean",
       "workingDir?": "string | null"
     },
+    "SessionFace": "'terminal' | 'chat'",
     "SessionFolder": {
       "directory?": "string | null",
       "id": "string",
@@ -1482,7 +1458,6 @@
     "TaskChange": "'claim' | 'release' | 'close' | 'reopen'",
     "TaskState": "'pending' | 'working' | 'done'",
     "TerminalContext": {"place?":"ContextPlace | null","root":"boolean"},
-    "TerminalFace": "'terminal' | 'chat'",
     "TerminalLook": "'dark' | 'light'",
     "ToolDetail": {
       "by kind": {
@@ -1548,11 +1523,8 @@
   "video": {
     "acknowledgements": "the runtime acknowledges each frame of the pipe in arrival order: a frame that the decoder cannot take when it arrives, a frame handed to the app when on_video_frame returns; it asks for a keyframe after failed and kodosi_video_restart, and once a second while it waits and frames keep coming",
     "calls": "after kodosi_video_watch the runtime calls on_video_message, on_video_detail, on_video_sound and on_video_frame of the pipe in pipe order, on a thread of that pipe and never two at once, and on_video_frame only with frames that the decoder can take; the app waits for a slow decoder up to about a second and returns failed only when the decoder cannot go on",
-    "codecs": {"h264":0,"hevc":1},
     "connection": "a desktop app watches each pipe on its own local connection whose hello names the pipe: the host sends 0 and JSON, 1 and a frame, 3 and browser audio, 8 and an original-color tile, or 2 with the flag of on_video_stale (1 or 0); the app answers each video frame with 3 (taken) or 4 (failed) and sends 5 when its decoder starts over",
     "detail": "on_video_detail receives a borrowed binary Selkies still update (8). A reset or clear applies to the immediately following video frame. A partially superseded tile has local kind 3: after the tile rectangle, a big-endian u16 count and that many tile-relative (x,y,width,height) u16 rectangles restrict the following PNG to unchanged pixels. The runtime returns tile receipts separately. The app acknowledges video only.",
-    "kinds": {"anchor":2,"delta":0,"key":1},
-    "results": {"failed":1,"taken":0},
     "stale": "on_video_stale says true when the picture is not the stream's newest any more, because a repair took longer than a moment or the stream went silent, so the app rests it; false when it is the newest again without a frame; the next on_video_frame ends a rest too"
   }
 }

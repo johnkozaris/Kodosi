@@ -2,7 +2,8 @@ package com.kodosi.mobile.chat
 
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import com.kodosi.mobile.runtime.Ffi
+import com.kodosi.mobile.BuildConfig.KODOSI_FFI_BUSY
+import com.kodosi.mobile.BuildConfig.KODOSI_FFI_OK
 import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.runtime.SentCommands
 import com.kodosi.mobile.runtime.answer
@@ -13,7 +14,6 @@ import com.kodosi.mobile.runtime.refusal
 import com.kodosi.mobile.runtime.string
 import com.kodosi.mobile.runtime.testChatStore
 import com.kodosi.mobile.talk.HeardWords
-import java.util.Base64
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -36,10 +36,8 @@ class ChatFrameTest {
         return chat
     }
 
-    private fun SentCommands.action(): JsonObject {
-        val bytes = Base64.getDecoder().decode(last("pipe.send").string("data"))
-        return RuntimeJson.parseToJsonElement(bytes.decodeToString()).jsonObject
-    }
+    private fun SentCommands.action(): JsonObject =
+        RuntimeJson.parseToJsonElement(last("frame").string("data")).jsonObject
 
     /** Shows a conversation the way the runtime does: its unsent message comes first. */
     private fun SessionChat.show(destination: String, key: String?, draft: String? = null, asking: Boolean = false) {
@@ -295,7 +293,7 @@ class ChatFrameTest {
         chat.show("one", null)
         chat.write("/review spoken")
         assertTrue(chat.submit(ChatTarget("one")))
-        sent.sink.abandonPending()
+        sent.lose("chat.send")
         testScheduler.runCurrent()
         assertEquals("/review spoken", chat.draft.words.text.toString())
         assertTrue(chat.submit(ChatTarget("one")))
@@ -431,7 +429,7 @@ class ChatFrameTest {
         reply("Do not write")
         show()
         assertEquals("Wait", chat.field().text.toString())
-        assertEquals(2, sent.types.count { it == "pipe.send" })
+        assertEquals(2, sent.types.count { it == "frame" })
         assertTrue(chat.submit(chat.view.value.target))
         assertEquals("Do not write", chat.field().text.toString())
         assertTrue(chat.submit(chat.view.value.target))
@@ -448,7 +446,7 @@ class ChatFrameTest {
         reply("For this conversation")
         show(destination = "two", first = "Publish")
         assertTrue(chat.field().text.isEmpty())
-        assertEquals(6, sent.types.count { it == "pipe.send" })
+        assertEquals(6, sent.types.count { it == "frame" })
 
         val closed = """{"update":{"revision":2,"changes":[{"change":"asks","asks":[]}]}}""".encodeToByteArray()
         for (edited in listOf(null, "For review", "My changes")) {
@@ -463,7 +461,7 @@ class ChatFrameTest {
             chat.receive(closed)
             assertEquals(if (edited == "My changes") edited else "", chat.draft.words.text.toString())
         }
-        assertEquals(9, sent.types.count { it == "pipe.send" })
+        assertEquals(9, sent.types.count { it == "frame" })
 
         show()
         reply("Check")
@@ -475,7 +473,7 @@ class ChatFrameTest {
         chat.field().setTextAndPlaceCursorAtEnd("Edit")
         chat.receive(rejected)
         assertEquals("Edit", chat.field().text.toString())
-        assertEquals(11, sent.types.count { it == "pipe.send" })
+        assertEquals(11, sent.types.count { it == "frame" })
         assertTrue(chat.submit(chat.view.value.target))
         assertNull(chat.view.value.question)
     }
@@ -506,9 +504,9 @@ class ChatFrameTest {
         chat.draft.words.clearText()
         show(true)
         chat.field().setTextAndPlaceCursorAtEnd("Never sent")
-        sent.result = Ffi.BUSY
+        sent.result = KODOSI_FFI_BUSY
         assertTrue(!chat.submit(chat.view.value.target))
-        sent.result = Ffi.OK
+        sent.result = KODOSI_FFI_OK
         show(false)
         assertEquals("Never sent", chat.draft.words.text.toString())
     }

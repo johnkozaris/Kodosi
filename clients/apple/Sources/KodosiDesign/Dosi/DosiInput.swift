@@ -29,10 +29,10 @@ public struct DosiInput: View {
         private static let lines = 6
     #endif
 
-    private var sessions: [ProjectMention] {
+    private var sessions: [MentionTarget] {
         place.sessions().compactMap { session in
             guard session.canMention else { return nil }
-            return ProjectMention(id: session.id, name: session.name, detail: session.hostLabel, kind: .terminal(session.agent))
+            return MentionTarget(id: session.id, name: session.name, detail: session.hostLabel, kind: .terminal(session.agent))
         }
     }
 
@@ -40,7 +40,7 @@ public struct DosiInput: View {
         let found = mentions.found(in: text, focused: focus.isFocused, targets: sessions)
         ComposerStack(spacing: 3) {
             if !found.isEmpty {
-                ProjectMentionSuggestions(suggestions: found, highlighted: mentions.current(in: found), identifier: "dosi.mention") {
+                MentionSuggestions(suggestions: found, highlighted: mentions.current(in: found), identifier: "dosi.mention") {
                     mentions.pick($0, in: &text)
                     focus.take()
                 }

@@ -11,7 +11,6 @@ import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.runtime.SentCommands
 import com.kodosi.mobile.runtime.event
 import com.kodosi.mobile.runtime.string
-import java.util.Base64
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -168,8 +167,7 @@ class StreamInputTest {
         runCurrent()
     }
 
-    private fun inputs(sent: SentCommands) = sent.commands.filter { it.string("type") == "pipe.send" }.mapNotNull {
-        val bytes = Base64.getDecoder().decode(it.string("data"))
-        RuntimeJson.parseToJsonElement(bytes.decodeToString(startIndex = 1)).jsonObject["input"]?.jsonObject
+    private fun inputs(sent: SentCommands) = sent.commands.filter { it.string("type") == "frame" }.mapNotNull {
+        RuntimeJson.parseToJsonElement(it.string("data").drop(1)).jsonObject["input"]?.jsonObject
     }
 }

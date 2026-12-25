@@ -91,7 +91,7 @@ Item {
             goTo: () => Ask.palette(),
             newProject: () => Ask.newProject(),
             sidebar: () => Models.Workbench.sidebarOpen = !Models.Workbench.sidebarOpen,
-            dosi: () => Models.Dosi.status.state === "unavailable" ? Models.Workbench.showSettings(Models.Workbench.Dosi) : Models.Workbench.toggleDosi(),
+            dosi: () => Models.Dosi.toggleConversation(),
             stopDosi: () => Models.Dosi.stop(),
             notes: () => Ask.notes(),
             machines: () => Ask.machines(""),

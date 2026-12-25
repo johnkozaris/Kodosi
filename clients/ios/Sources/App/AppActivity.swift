@@ -94,7 +94,7 @@ final class AppActivity {
                         guard !Task.isCancelled else { return }
                         self?.reported = state
                         break
-                    } catch RuntimeError.rejected(Int32(KODOSI_FFI_BUSY)), RuntimeError.timedOut, RuntimeError.fellBehind, RuntimeError.unavailable {
+                    } catch RuntimeError.rejected(Int32(KODOSI_FFI_BUSY)), RuntimeError.timedOut, RuntimeError.unavailable {
                         try? await Task.sleep(for: delay)
                         delay = min(delay * 2, .seconds(2))
                     } catch {

@@ -34,13 +34,23 @@ final class NoopUpdateDriver: AppUpdateDriver {
 
 @Observable
 final class AppUpdater {
+    /// An update that installs when the app quits.
+    private struct Ready {
+        let critical: Bool
+        let install: () -> Void
+    }
+
+    /// A restart that is on its way. A modal can open while the installer is sending its quit event, and AppKit can reject
+    /// it without calling applicationShouldTerminate. So the restart has a limit.
+    private struct Restart {
+        let quietly: Bool
+        let limit: Task<Void, Never>
+    }
+
     private(set) var started = false
-    private(set) var waiting = false
-    private(set) var critical = false
+    private var ready: Ready?
     private var installing = false
-    private var request: Task<Void, Never>?
-    var restarting: Bool { installing || request != nil }
-    private(set) var restartingQuietly = false
+    private var underWay: Restart?
     var quiet = false {
         didSet { restartIfQuiet() }
     }
@@ -55,11 +65,15 @@ final class AppUpdater {
 
     let configured: Bool
 
+    var waiting: Bool { ready != nil }
+    var critical: Bool { ready?.critical == true }
+    var restarting: Bool { installing || underWay != nil }
+    var restartingQuietly: Bool { underWay?.quietly == true }
+
     var canAct: Bool {
-        started && request == nil && (!installing || waiting)
+        started && underWay == nil && (!installing || waiting)
     }
 
-    @ObservationIgnored private var install: (() -> Void)?
     @ObservationIgnored private let driver: any AppUpdateDriver
     @ObservationIgnored private let locallyQuiet: () -> Bool
 
@@ -106,26 +120,22 @@ final class AppUpdater {
 
     private func restart(quietly: Bool) {
         guard canAct else { return }
-        guard let install else { return driver.check() }
-        restartingQuietly = quietly
-        // A modal can open while the installer is sending its quit event.
-        // AppKit can reject it without calling applicationShouldTerminate.
-        request = Task { [weak self] in
+        guard let ready else { return driver.check() }
+        underWay = Restart(quietly: quietly, limit: Task { [weak self] in
             try? await Task.sleep(for: .seconds(30))
             guard !Task.isCancelled else { return }
             self?.restartCancelled()
-        }
-        install()
+        })
+        ready.install()
     }
 
     func terminationRequested() {
-        request?.cancel()
+        underWay?.limit.cancel()
     }
 
     func restartCancelled() {
         terminationRequested()
-        request = nil
-        restartingQuietly = false
+        underWay = nil
     }
 
     var canRestartQuietly: Bool {
@@ -133,10 +143,8 @@ final class AppUpdater {
     }
 
     private func updateAborted() {
-        install = nil
+        ready = nil
         installing = false
-        waiting = false
-        critical = false
         restartCancelled()
     }
 
@@ -146,9 +154,7 @@ final class AppUpdater {
     }
 
     private func willInstallOnQuit(critical: Bool, install: @escaping () -> Void) {
-        self.install = install
-        self.critical = critical
-        waiting = true
+        ready = Ready(critical: critical, install: install)
         restartIfQuiet()
     }
 }

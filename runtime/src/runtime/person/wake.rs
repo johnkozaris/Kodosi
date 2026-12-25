@@ -18,7 +18,8 @@ use uuid::Uuid;
 use super::wake::attempt::{Attempt, FailedWake};
 use crate::{
     Command, Error, Result,
-    protocol::{ComputerPower, KeepAwake, Reply, WakeDetails, WakeTest, check::Checked as _},
+    check::Checked as _,
+    protocol::{ComputerPower, KeepAwake, Reply, WakeDetails, WakeTest},
     runtime::{MAX_JOBS, Runtime, asking::Question},
     saver::Saver,
     wake::{self, Hosts, OwnNetwork},
@@ -122,7 +123,7 @@ impl Wakes {
 
 fn details_of(reply: Option<Reply>) -> Result<WakeDetails> {
     let Some(Reply::Wakes { wake } | Reply::WakesNow { wake }) = reply else {
-        return Err(Error::Text(crate::protocol::other_version()));
+        return Err(Error::Text(crate::error::other_version()));
     };
     wake.check()?;
     Ok(wake)

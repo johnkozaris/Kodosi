@@ -372,7 +372,7 @@ impl Runtime {
         let id = self.command_session(command)?;
         self.reachable(id)?;
         self.job_capacity()?;
-        let from = from.map(crate::protocol::parse_id).transpose()?;
+        let from = from.map(crate::ids::parse_id).transpose()?;
         if from == Some(id) {
             return Err(Error::Invalid(
                 "This is your own session. Send the message to another session.".to_owned(),

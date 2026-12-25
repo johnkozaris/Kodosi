@@ -1,6 +1,8 @@
 #include "terminal/TerminalFrameReader.hpp"
 #include "terminal/GhosttyCall.hpp"
 
+#include <kodosi_vt.h>
+
 #include <algorithm>
 #include <array>
 #include <memory>
@@ -10,8 +12,6 @@ using namespace Qt::StringLiterals;
 
 namespace kodosi {
 namespace {
-
-constexpr std::size_t maximumGraphemeBytes = 4'096;
 
 using Failure = GhosttyTerminalKernel::Failure;
 using RowIteratorHandle = GhosttyHandle<GhosttyRenderStateRowIterator, ghostty_render_state_row_iterator_free>;
@@ -138,10 +138,10 @@ std::expected<TerminalCell, Failure> readCell(GhosttyRenderStateRowCells cell, c
     if (has(GHOSTTY_STYLE_FLAG_INVERSE))
         std::swap(read.foreground, read.background);
     if (has(GHOSTTY_STYLE_FLAG_FAINT))
-        read.foreground.setAlpha(160);
+        read.foreground.setAlpha(KODOSI_VT_FAINT_ALPHA);
     if (has(GHOSTTY_STYLE_FLAG_INVISIBLE))
         return read;
-    const auto utf8 = bytesOf(u"grapheme", maximumGraphemeBytes, [cell](std::uint8_t* bytes, std::size_t size, std::size_t* written) {
+    const auto utf8 = bytesOf(u"grapheme", [cell](std::uint8_t* bytes, std::size_t size, std::size_t* written) {
         GhosttyBuffer buffer { .ptr = bytes, .cap = size, .len = 0 };
         const auto result = ghostty_render_state_row_cells_get(cell, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_UTF8, &buffer);
         *written = buffer.len;
@@ -226,8 +226,6 @@ FrameRead readRows(GhosttyRenderState renderState, std::shared_ptr<TerminalFrame
             { GHOSTTY_RENDER_STATE_DATA_COLORS, &colors }, { GHOSTTY_RENDER_STATE_DATA_CURSOR, &cursor } });
     if (result != GHOSTTY_SUCCESS)
         return ghosttyFailed(u"terminal grid", result);
-    if (static_cast<qsizetype>(frame->columns) * frame->rows > maximumVisibleCells)
-        return refused(Failure::Code::ResourceLimit, u"The terminal has more cells than Kodosi can show."_s);
 
     frame->foreground = color(colors.foreground);
     frame->background = color(colors.background);

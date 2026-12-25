@@ -6,8 +6,9 @@ use uuid::Uuid;
 use crate::runtime::Runtime;
 use crate::{
     Command, Error, EventBody, Result,
+    identity::storage::CredentialStore,
     network::{AccountNews, Identity, LINK_LIFE, Over, SavedSignIn, Waits},
-    protocol::{AccountDeletion, AccountState, AccountStep, CredentialStore, DeviceReset},
+    protocol::{AccountDeletion, AccountState, AccountStep, DeviceReset},
     text::Text,
 };
 

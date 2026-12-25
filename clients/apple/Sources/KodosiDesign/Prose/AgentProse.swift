@@ -120,7 +120,6 @@ final class ProseReading {
     @ObservationIgnored private var last: (words: Words, blocks: [ProseBlock])?
     @ObservationIgnored private var pending: (words: Words, cacheable: Bool)?
     @ObservationIgnored private var worker: Task<Void, Never>?
-    @ObservationIgnored private var generation = 0
     private var readings = 0
 
     func blocks(of words: Words, cacheable: Bool) -> [ProseBlock] {
@@ -159,9 +158,8 @@ final class ProseReading {
         }
         pending = (words, cacheable)
         guard worker == nil else { return }
-        let mine = generation
         worker = Task(priority: .userInitiated) { [weak self] in
-            await self?.drain(mine)
+            await self?.drain()
         }
     }
 
@@ -175,29 +173,24 @@ final class ProseReading {
     }
 
     func stop() {
-        generation &+= 1
         pending = nil
         worker?.cancel()
         worker = nil
         live?.stop()
     }
 
-    private func drain(_ mine: Int) async {
-        defer {
-            if generation == mine {
-                worker = nil
-            }
-        }
-        while generation == mine, let next = pending {
+    private func drain() async {
+        while !Task.isCancelled, let next = pending {
             pending = nil
             let blocks = await Self.parseOffMain(next.words)
-            guard generation == mine else { return }
+            guard !Task.isCancelled else { return }
             last = (next.words, blocks)
             if next.cacheable {
                 Self.remember(next.words, blocks: blocks)
             }
             readings += 1
         }
+        if !Task.isCancelled { worker = nil }
     }
 
     private static func cached(_ words: Words) -> [ProseBlock]? {

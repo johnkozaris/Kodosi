@@ -170,7 +170,7 @@ impl Runtime {
     fn type_for_dosi(&mut self, session: &str, text: String) {
         let input = self.job_capacity().and_then(|()| {
             // The CLI resolved the name before asking. A later name match can be a different session.
-            let id = crate::protocol::parse_id(session)?;
+            let id = crate::ids::parse_id(session)?;
             Ok(self.target(id)?.send_input(Bytes::from(text.into_bytes())))
         });
         match input {

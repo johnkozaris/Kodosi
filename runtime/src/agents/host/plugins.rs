@@ -13,6 +13,8 @@ use super::{Launch, Launcher, quiet};
 use crate::{agents::Agent, skills, text::Text};
 
 pub(crate) const CONTEXT_VARIABLE: &str = "KODOSI_AGENT_CONTEXT";
+/// The server that Codex works with in a session, so that its chat can follow it.
+pub(crate) const CODEX_VARIABLE: &str = "KODOSI_CODEX_SERVER";
 const COPILOT_INSTRUCTIONS: &str = "COPILOT_CUSTOM_INSTRUCTIONS_DIRS";
 const COPILOT_SKILLS: &str = "COPILOT_SKILLS_DIRS";
 const CLAUDE_PLUGINS: &str = "CLAUDE_CODE_PLUGIN_DIRS";
@@ -102,23 +104,32 @@ pub(crate) fn write_notes(folder: &Path) -> io::Result<()> {
         (NOTE, &format!("{note}\n")),
         ("plugin/.claude-plugin/plugin.json", &manifest),
         ("plugin/hooks/hooks.json", CLAUDE_HOOKS),
-        ("plugin/hooks/chat.mjs", crate::chat::CHAT_MODULE),
-        ("plugin/hooks/claude-rows.mjs", crate::chat::CLAUDE_ROWS),
-        ("plugin/hooks/link.js", crate::chat::CLAUDE_MODULE),
+        (
+            "plugin/hooks/chat.mjs",
+            include_str!("../../../links/chat.mjs"),
+        ),
+        (
+            "plugin/hooks/claude-rows.mjs",
+            include_str!("../../../links/claude-rows.mjs"),
+        ),
+        (
+            "plugin/hooks/link.js",
+            include_str!("../../../links/claude.js"),
+        ),
         ("cursor/.cursor-plugin/plugin.json", &manifest),
         ("cursor/rules/kodosi.mdc", &note_with("alwaysApply: true")),
         ("copilot/plugin.json", &manifest),
         (
             "copilot/extensions/kodosi/chat.mjs",
-            crate::chat::CHAT_MODULE,
+            include_str!("../../../links/chat.mjs"),
         ),
         (
             "copilot/extensions/kodosi/copilot-history.mjs",
-            crate::chat::COPILOT_HISTORY,
+            include_str!("../../../links/copilot-history.mjs"),
         ),
         (
             "copilot/extensions/kodosi/extension.mjs",
-            crate::chat::COPILOT_EXTENSION,
+            include_str!("../../../links/copilot.mjs"),
         ),
         ("antigravity/plugin.json", &manifest),
         ("antigravity/hooks.json", ANTIGRAVITY_HOOKS),

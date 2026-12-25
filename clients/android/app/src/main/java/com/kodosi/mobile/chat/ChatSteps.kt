@@ -81,7 +81,7 @@ private val ChatTool.mark: WorkMark
         ?.fold(state.mark) { mark, child -> maxOf(mark, child.state.mark) } ?: state.mark
 
 @Composable
-internal fun ChatWork(items: List<ChatItem>, trail: ChatTrail, findHit: ChatFindHit? = null, hold: () -> Unit) {
+internal fun ChatWork(items: List<ChatItem>, trail: ChatTrail, findHit: ChatFindHit?, hold: () -> Unit) {
     val colors = KodosiTheme.colors
     val parts = rememberTrail(items.first().id, hold)
     val open = TrailPart.STEPS in parts

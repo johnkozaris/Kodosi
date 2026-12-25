@@ -531,8 +531,6 @@ internal class NotesPages(
         }
     }
 
-    fun renewAfterLoss() = pages.toList().forEach(NotesPage::renew)
-
     fun reset() = turn(null)
 
     private fun turn(named: Long?) {
@@ -737,10 +735,6 @@ internal class NotesPage(
         shown = false
         unloaded()
         call("hide()")
-    }
-
-    fun renew() {
-        if (shown) call("reopen()")
     }
 
     fun leave() {

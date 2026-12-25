@@ -75,7 +75,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -> Unit, initialKey: String? = null) {
+fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -> Unit, initialKey: String?) {
     val catalog by model.sessions.state.collectAsStateWithLifecycle()
     val dosi by model.dosi.state.collectAsStateWithLifecycle()
     val views by model.canvas.drawn.collectAsStateWithLifecycle()
@@ -83,7 +83,7 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
         catalog.sessions.firstOrNull { it.id == sessionId } ?: dosi.canvases.firstOrNull { it.id == sessionId }
     val canvas = session?.canvas
     val drawn = views[sessionId] ?: CanvasDrawn()
-    val part = if (drawn.emptyFiles) "files" else drawn.current?.let(::canvasPart)
+    val part = if (drawn.emptyFiles) CanvasPart.FILES else drawn.current?.let(CanvasPart::of)
     val shownFile = canvas?.items?.firstOrNull { it.key == drawn.current }
     val shelf = shownFile != null && drawn.shelf
     val item = shownFile?.takeIf { !shelf }
@@ -93,7 +93,7 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
 
     val choose: (CanvasItem) -> Unit = { model.canvas.pick(sessionId, it.key) }
     val actions: (CanvasItem) -> Unit = { menu = CanvasMenu(it) }
-    val files = rememberCanvasFiles(model, sessionId, canvas, session?.canControl == true)
+    val files = rememberFileActions(model, sessionId, canvas, session?.canControl == true)
     var selection by remember(item?.key) { mutableStateOf<suspend () -> String?>({ null }) }
 
     fun askAbout(key: String?, words: suspend () -> String?) {
@@ -103,23 +103,25 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
             ask()
         }
     }
-    val show: (String) -> Unit = { kind ->
-        if (kind != "files") model.video.choose(sessionId, kind)
-        if (kind == "files" || canvas?.has(kind) == true) {
-            model.canvas.show(sessionId, kind)
+    val show: (CanvasPart) -> Unit = { wanted ->
+        if (wanted != CanvasPart.FILES) model.video.choose(sessionId, wanted.key)
+        if (wanted == CanvasPart.FILES || canvas?.has(wanted) == true) {
+            model.canvas.show(sessionId, wanted)
         } else {
-            model.act { model.canvas.start(sessionId, kind) }
+            model.act { model.canvas.start(sessionId, wanted) }
         }
     }
     LaunchedEffect(sessionId, initialKey) {
         if (!opening) return@LaunchedEffect
-        if (part != null && part != "files") model.video.choose(sessionId, part)
+        if (part != null && part != CanvasPart.FILES) model.video.choose(sessionId, part.key)
         opening = false
-        if (initialKey == "browser" && canvas?.browser == null && session?.canControl == true) show("browser")
+        val opensBrowser = initialKey == CanvasPart.BROWSER.key && canvas?.browser == null
+        if (opensBrowser && session?.canControl == true) show(CanvasPart.BROWSER)
     }
     CanvasWatched(model, sessionId, part, drawn.current)
     val parts = canvasParts(session, drawn, part)
-    val asks = session?.canAsk == true && (menuItem != null || (part == "browser" && canvas?.browser != null))
+    val asks =
+        session?.canAsk == true && (menuItem != null || (part == CanvasPart.BROWSER && canvas?.browser != null))
     Column(Modifier.fillMaxSize().background(KodosiTheme.colors.sheet)) {
         PageHeader(stringResource(R.string.canvas), back, titleContent = {
             if (parts.isEmpty()) {
@@ -163,7 +165,7 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
 
                     item != null -> CanvasItemView(model, sessionId, item) { selection = it }
 
-                    part == "browser" && canvas?.browser != null -> BrowserScreen(
+                    part == CanvasPart.BROWSER && canvas?.browser != null -> BrowserScreen(
                         model,
                         sessionId,
                         canvas.browser,
@@ -173,7 +175,7 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
                         ask = if (session.canAsk) ({ words -> askAbout(null) { words } }) else null
                     )
 
-                    part == "screen" && canvas?.screen != null ->
+                    part == CanvasPart.SCREEN && canvas?.screen != null ->
                         ScreenView(model, sessionId, session.hostLabel, canvas.screen.shared, session.hostOffline)
 
                     !drawn.opening -> EmptyCanvas(files.add, ofFiles = drawn.emptyFiles)
@@ -185,9 +187,9 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
 
 /** The canvas counts as looked at while it shows, and so does what is on it. */
 @Composable
-private fun CanvasWatched(model: AppModel, session: String, part: String?, current: String?) {
+private fun CanvasWatched(model: AppModel, session: String, part: CanvasPart?, current: String?) {
     SideEffect(part) {
-        if (part == "files") model.video.forget(session)
+        if (part == CanvasPart.FILES) model.video.forget(session)
     }
     DisposableEffect(session) {
         model.canvas.watch(session)
@@ -225,7 +227,7 @@ private fun EmptyCanvas(add: (() -> Unit)?, ofFiles: Boolean) {
 private suspend fun AppModel.askAbout(session: RuntimeSession, key: String?, selected: suspend () -> String?) {
     val address = session.canvas?.browser?.tabs?.firstOrNull { it.active }?.url.orEmpty()
     val question = NativeRuntime.canvasQuestion(
-        (key ?: "browser").encodeToByteArray(),
+        (key ?: CanvasPart.BROWSER.key).encodeToByteArray(),
         address.encodeToByteArray(),
         selected().orEmpty().encodeToByteArray()
     )?.decodeToString() ?: throw RuntimeFailure(words.didNotWork)
@@ -242,10 +244,10 @@ private suspend fun AppModel.askAbout(session: RuntimeSession, key: String?, sel
 private class CanvasMenu(val item: CanvasItem?)
 
 /** Files between this device and a canvas: a copy saved here, and files added from here. */
-private class CanvasFiles(val working: Boolean, val save: (CanvasItem) -> Unit, val add: (() -> Unit)?)
+private class FileActions(val working: Boolean, val save: (CanvasItem) -> Unit, val add: (() -> Unit)?)
 
 @Composable
-private fun rememberCanvasFiles(model: AppModel, sessionId: String, canvas: Canvas?, controls: Boolean): CanvasFiles {
+private fun rememberFileActions(model: AppModel, sessionId: String, canvas: Canvas?, controls: Boolean): FileActions {
     val context = LocalContext.current
     var working by remember { mutableStateOf(false) }
     var saving by rememberSaveable(sessionId) { mutableStateOf<String?>(null) }
@@ -256,7 +258,7 @@ private fun rememberCanvasFiles(model: AppModel, sessionId: String, canvas: Canv
             model.act {
                 try {
                     val file = target ?: throw RuntimeFailure(model.words.didNotWork)
-                    val data = model.canvas.source(sessionId, file)
+                    val data = model.canvas.files.source(sessionId, file)
                     withContext(Dispatchers.IO) {
                         context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(data) }
                             ?: throw RuntimeFailure(model.words.didNotWork)
@@ -284,7 +286,7 @@ private fun rememberCanvasFiles(model: AppModel, sessionId: String, canvas: Canv
             }
         }
     }
-    return CanvasFiles(
+    return FileActions(
         working,
         save = { file ->
             saving = file.key
@@ -296,19 +298,23 @@ private fun rememberCanvasFiles(model: AppModel, sessionId: String, canvas: Canv
 
 /** What the dock of a canvas offers: its files, the browser and the screen, each with its sign for something new. */
 @Composable
-private fun canvasParts(session: RuntimeSession?, drawn: CanvasDrawn, part: String?): List<Pair<String, DockItem>> {
+private fun canvasParts(
+    session: RuntimeSession?,
+    drawn: CanvasDrawn,
+    shown: CanvasPart?
+): List<Pair<CanvasPart, DockItem>> {
     val canvas = session?.canvas
-    return listOf("files", "browser", "screen").mapNotNull { kind ->
-        val held = canvas?.has(kind) == true
-        val offered = when (kind) {
-            "files" -> session != null
-            "screen" -> session?.showsScreen == true
-            else -> session?.canControl == true
+    return CanvasPart.entries.mapNotNull { part ->
+        val held = canvas?.has(part) == true
+        val offered = when (part) {
+            CanvasPart.FILES -> session != null
+            CanvasPart.BROWSER -> session?.canControl == true
+            CanvasPart.SCREEN -> session?.showsScreen == true
         }
         if (!held && !offered) return@mapNotNull null
-        val news = kind != part && drawn.fresh.any { canvasPart(it) == kind }
-        kind to when (kind) {
-            "files" -> DockItem(
+        val news = part != shown && drawn.fresh.any { CanvasPart.of(it) == part }
+        part to when (part) {
+            CanvasPart.FILES -> DockItem(
                 stringResource(R.string.files),
                 AppSymbol.STACK,
                 canvas?.items.orEmpty().size,
@@ -316,9 +322,11 @@ private fun canvasParts(session: RuntimeSession?, drawn: CanvasDrawn, part: Stri
                 news = news
             )
 
-            "browser" -> DockItem(stringResource(R.string.browser), AppSymbol.BROWSER, faint = !held, news = news)
+            CanvasPart.BROWSER ->
+                DockItem(stringResource(R.string.browser), AppSymbol.BROWSER, faint = !held, news = news)
 
-            else -> DockItem(stringResource(R.string.screen), AppSymbol.DISPLAY, faint = !held, news = news)
+            CanvasPart.SCREEN ->
+                DockItem(stringResource(R.string.screen), AppSymbol.DISPLAY, faint = !held, news = news)
         }
     }
 }
@@ -390,12 +398,12 @@ private fun CanvasFile(
     modifier: Modifier,
     selection: (suspend () -> String?) -> Unit
 ) {
-    val content = rememberLoading(item.revision) { model.canvas.content(session, item) }
+    val content = rememberLoading(item.revision) { model.canvas.files.content(session, item) }
     val bytes = content.value
     when {
-        bytes != null && item.kind == "page" -> PreviewPage(bytes, modifier, selection)
+        bytes != null && item.kind == CanvasItem.Kind.PAGE -> PreviewPage(bytes, modifier, selection)
 
-        bytes != null && item.kind == "picture" -> Picture(bytes, item.name, modifier)
+        bytes != null && item.kind == CanvasItem.Kind.PICTURE -> Picture(bytes, item.name, modifier)
 
         bytes != null -> NativeFile(bytes, item.name, item.kind, modifier)
 

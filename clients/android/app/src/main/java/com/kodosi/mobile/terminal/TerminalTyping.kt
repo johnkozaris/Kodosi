@@ -6,13 +6,11 @@ import androidx.compose.foundation.text.input.delete
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.kodosi.mobile.runtime.Ffi
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -61,10 +59,8 @@ internal interface TypingLink {
     /** The person still looks at the terminal of this link. */
     fun takesKeys(): Boolean
 
-    fun input(bytes: ByteArray): Int
-
-    /** The session did not take some bytes, so nothing after them may go in. */
-    fun fellBehind()
+    /** False when the bytes do not go in. */
+    fun input(bytes: ByteArray): Boolean
 }
 
 /** All that is typed in one terminal, on one ordered way to the session. */
@@ -105,16 +101,7 @@ internal class TerminalTyping(scope: CoroutineScope) {
 
     private suspend fun deliver(typed: Typed): Boolean {
         val link = typed.link
-        if (!link.ready()) return false
-        for (wait in BACKOFF_MS + listOf(0L)) {
-            if (run != typed.run || !link.takesKeys()) return false
-            val result = link.input(typed.bytes)
-            if (result == Ffi.OK) return true
-            if (result != Ffi.BUSY || wait == 0L) break
-            delay(wait)
-        }
-        link.fellBehind()
-        return false
+        return link.ready() && run == typed.run && link.takesKeys() && link.input(typed.bytes)
     }
 
     /** A long loss or a change of focus ends a run of keys, also on the same link. */
@@ -151,7 +138,6 @@ internal class TerminalTyping(scope: CoroutineScope) {
     }
 
     private companion object {
-        val BACKOFF_MS = listOf(5L, 10L, 20L, 40L, 80L, 160L)
         const val CAPACITY = 256
     }
 }

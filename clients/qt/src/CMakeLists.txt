@@ -96,7 +96,10 @@ target_include_directories(kodosi-scene PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(kodosi-scene PUBLIC Qt6::Quick PRIVATE Qt6::GuiPrivate)
 
 kodosi_files(files accessibility/*.[ch]pp terminal/*.[ch]pp)
-qt_add_library(kodosi-terminal-kernel STATIC ${files})
+# Android builds the same file as C.
+set(shared_terminal "${PROJECT_SOURCE_DIR}/../terminal")
+set_source_files_properties("${shared_terminal}/kodosi_vt.c" PROPERTIES LANGUAGE CXX)
+qt_add_library(kodosi-terminal-kernel STATIC ${files} "${shared_terminal}/kodosi_vt.c")
 
 kodosi_files(files canvas/*.[ch]pp)
 list(FILTER files EXCLUDE REGEX "VideoGpu")
@@ -162,7 +165,7 @@ target_link_libraries(kodosi-qml-models
         kodosi-terminal-kernel
 )
 
-target_include_directories(kodosi-terminal-kernel PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_include_directories(kodosi-terminal-kernel PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" PRIVATE "${shared_terminal}")
 
 target_link_libraries(kodosi-terminal-kernel
     PUBLIC

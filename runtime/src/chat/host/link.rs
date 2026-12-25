@@ -147,7 +147,7 @@ impl Links {
             .codex
             .as_ref()
             .and_then(|codex| codex.serve(session, &handle, pictures, stop))
-            .map(|address| (super::CODEX_VARIABLE, address));
+            .map(|address| (crate::agents::CODEX_VARIABLE, address));
         SessionChat {
             variables: self.addresses.iter().cloned().chain(codex).collect(),
             handle,

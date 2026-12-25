@@ -77,7 +77,7 @@ internal class ChatPictureSource(val chat: SessionChat, val open: (ChatPicture) 
 
 internal val LocalChatPictures = staticCompositionLocalOf<ChatPictureSource?> { null }
 
-internal data class ViewedPicture(val picture: ChatPicture, val words: String = "")
+internal data class ViewedPicture(val picture: ChatPicture, val words: String)
 
 private val ChatTool.pictureReference: Boolean
     get() = state == ChatToolState.DONE && caption != null && pictures.all { it.name.isEmpty() }

@@ -133,12 +133,16 @@ fn magic_packet(sleeper: Hardware) -> [u8; PLAIN + PASSWORD] {
     packet
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-fn hardware(text: &str, separator: char) -> Option<Hardware> {
+/// The address of a network card, as the system or another computer writes it.
+pub fn hardware(text: &str, separator: char) -> Option<Hardware> {
     let mut hardware = [0; 6];
     let mut parts = text.trim().split(separator);
     for byte in &mut hardware {
         *byte = u8::from_str_radix(parts.next()?, 16).ok()?;
     }
     (parts.next().is_none() && hardware != [0; 6]).then_some(hardware)
+}
+
+pub fn hardware_text(hardware: Hardware) -> String {
+    hardware.map(|byte| format!("{byte:02x}")).join(":")
 }

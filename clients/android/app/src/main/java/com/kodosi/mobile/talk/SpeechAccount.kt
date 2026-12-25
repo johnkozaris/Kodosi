@@ -5,9 +5,9 @@ import android.os.LocaleList
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.kodosi.mobile.BuildConfig.KODOSI_FFI_OK
 import com.kodosi.mobile.KodosiApplication
 import com.kodosi.mobile.runtime.CommandSink
-import com.kodosi.mobile.runtime.Ffi
 import com.kodosi.mobile.runtime.RuntimeEvent
 import com.kodosi.mobile.runtime.UuidV7
 import com.kodosi.mobile.runtime.fields
@@ -136,8 +136,8 @@ internal class SpeechAccount(
 
         private fun current() = user != null && commands.accountUserId == user && commands.accountEpoch == epoch
 
-        fun send(feed: JsonObject) =
-            feeding && current() && commands.send("speech.feed", fields("stream" to id, "feed" to feed)) == Ffi.OK
+        fun send(feed: JsonObject) = feeding && current() &&
+            commands.send("speech.feed", fields("stream" to id, "feed" to feed)) == KODOSI_FFI_OK
 
         fun cancel() {
             if (streams.remove(id) != null) send(fields("kind" to "cancel"))

@@ -50,12 +50,10 @@ internal class VideoDecoder(
     private val rendered: (VideoDecoder) -> Unit,
     private val refused: (VideoDecoder) -> Unit,
     private val lost: (VideoDecoder) -> Unit,
-    val detail: VideoDetail = VideoDetail {},
-    private val heat: () -> Int = { PowerManager.THERMAL_STATUS_NONE },
-    private val pace: () -> Long = { 0L },
-    private val textureBacked: Boolean = false,
-    private val decoders: (VideoCodec, IntSize) -> List<String> = ::deviceDecoders,
-    private val fullSpeed: (String) -> Map<String, Int> = { fullSpeedRequest(it) }
+    val detail: VideoDetail,
+    private val heat: () -> Int,
+    private val pace: () -> Long,
+    private val textureBacked: Boolean
 ) : AutoCloseable {
     private val thread = HandlerThread("Kodosi video decoder").apply { start() }
     private val handler = Handler(thread.looper)
@@ -132,11 +130,12 @@ internal class VideoDecoder(
 
     private fun create(stream: VideoStream) {
         val (type, size) = stream
-        val chosen = decoders(type, size).firstOrNull { failures.getOrDefault(it, 0) < TRIES } ?: throw NoDecoder()
+        val chosen =
+            deviceDecoders(type, size).firstOrNull { failures.getOrDefault(it, 0) < TRIES } ?: throw NoDecoder()
         val request = if (chosen in refusingFullSpeed || heat() >= PowerManager.THERMAL_STATUS_MODERATE) {
             emptyMap()
         } else {
-            fullSpeed(chosen)
+            fullSpeedRequest(chosen)
         }
         name = chosen
         configured = stream

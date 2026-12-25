@@ -319,7 +319,7 @@ public sealed class ConnectionDirectory
         var result = to.Relay(frame);
         if (result == Relayed.Sent) return frame.Length;
         const byte trial = 3, receipt = 4;
-        if (result is Relayed.Slow or Relayed.Busy && !pipe.IsCall && frame[ConnectionEndpoints.PipeIdBytes] is trial or receipt)
+        if (result is Relayed.Slow or Relayed.Busy && !pipe.IsCall && frame[Wire.PipeIdBytes] is trial or receipt)
             return 0;
         var message = result == Relayed.Busy
             ? "The Kodosi server is busy. Open the session again in a moment."
