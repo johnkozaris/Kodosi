@@ -273,10 +273,11 @@ public extension EmptyState where Actions == EmptyView {
 public struct SkeletonBlock: View {
     @Environment(\.theme) private var theme
     public var width: CGFloat?
-    public var height: CGFloat = 10
+    public var height: CGFloat?
     public var radius: CGFloat = 5
 
-    public init(width: CGFloat? = nil, height: CGFloat = 10, radius: CGFloat = 5) {
+    /// Without a width or a height it fills what it gets.
+    public init(width: CGFloat? = nil, height: CGFloat? = 10, radius: CGFloat = 5) {
         self.width = width
         self.height = height
         self.radius = radius
