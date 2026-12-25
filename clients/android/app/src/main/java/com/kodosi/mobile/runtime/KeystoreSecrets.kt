@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import androidx.annotation.Keep
 import java.io.IOException
 import java.security.InvalidKeyException
 import java.security.KeyStore
@@ -14,6 +15,8 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
+/** Only the runtime calls it, by the names of its functions. */
+@Keep
 @SuppressLint("UseKtx")
 internal object KeystoreSecrets {
     private const val ALIAS = "com.kodosi.mobile.credentials"

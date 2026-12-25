@@ -1,6 +1,7 @@
 package com.kodosi.mobile.runtime
 
 import android.content.Context
+import androidx.annotation.Keep
 import androidx.compose.ui.unit.IntSize
 import com.kodosi.mobile.BuildConfig.KODOSI_FFI_OK
 import com.kodosi.mobile.BuildConfig.KODOSI_FFI_RUNTIME_STOPPED
@@ -63,6 +64,7 @@ interface TerminalRuntime {
  * The bridge calls the functions that start with `on` by their name, on threads of the runtime. Only
  * [onVideoFrame] may block, and a buffer is valid only during the call.
  */
+@Keep
 class RuntimeHandle(private val video: VideoPipes) : TerminalRuntime {
     sealed interface Start {
         data object Started : Start

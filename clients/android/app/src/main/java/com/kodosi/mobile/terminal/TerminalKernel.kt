@@ -3,6 +3,7 @@ package com.kodosi.mobile.terminal
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.os.SystemClock
+import androidx.annotation.Keep
 import com.kodosi.mobile.sessions.TerminalLook
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -284,6 +285,8 @@ class TerminalKernel : AutoCloseable {
             modifiers: Int
         ): ByteArray?
 
+        /** Only the code in C calls it. */
+        @Keep
         @JvmStatic
         fun decodePng(bytes: ByteArray): Bitmap? = TerminalImage.decodePng(bytes)
 

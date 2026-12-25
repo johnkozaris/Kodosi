@@ -1,11 +1,3 @@
--keep class com.kodosi.mobile.runtime.RuntimeHandle {
-    void on*(...);
-    int on*(...);
-}
--keep class com.kodosi.mobile.runtime.KeystoreSecrets { *; }
--keepclassmembers class com.kodosi.mobile.terminal.TerminalKernel {
-    public static android.graphics.Bitmap decodePng(byte[]);
-}
 -keepclasseswithmembernames,includedescriptorclasses class * {
     native <methods>;
 }
