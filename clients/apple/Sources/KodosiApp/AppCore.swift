@@ -369,7 +369,7 @@ public extension AppCore {
     }
 
     func personName(_ id: String) -> String {
-        people.name(of: id, account: account, projects: projects) ?? String(localized: "Guest")
+        people.name(of: id, account: account, projects: projects) ?? String(localized: "Someone")
     }
 
     func viewers(of session: RuntimeSession) -> [AvatarStack.Person] {
