@@ -57,7 +57,8 @@ impl Form {
         let mut questions = Vec::new();
         let message = text(request, "message").trim();
         for &name in &keys {
-            let optional = !required.contains(&name.as_str());
+            // Who asks one thing waits for it, also when the schema of the form does not say so.
+            let optional = keys.len() > 1 && !required.contains(&name.as_str());
             let schema = &properties[name];
             let kind = Kind::read(schema)?;
             let (options, multiple) = kind.choices();
