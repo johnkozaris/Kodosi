@@ -70,7 +70,6 @@ impl BackendClient {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) async fn accept(
     network: &BackendClient,
     credentials: &Credentials,
