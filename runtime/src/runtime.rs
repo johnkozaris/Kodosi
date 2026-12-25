@@ -11,7 +11,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     Command, Config, Error, Event, Result,
-    network::{BackendClient, BackendConfig, BackendEvent},
+    network::{self, BackendClient, BackendConfig, BackendEvent},
     steps::{Jobs, Step},
     terminal::SessionChange,
 };
@@ -270,6 +270,23 @@ impl Runtime {
                 after(runtime, result);
             }
         });
+    }
+
+    /// Like `spawn_for_person`, for a question to the server. It goes out with the sign-in of now, or not
+    /// at all.
+    fn ask_server<T: Send + 'static, F>(
+        &mut self,
+        ask: impl FnOnce(BackendClient) -> F + Send + 'static,
+        after: impl FnOnce(&mut Self, network::Result<T>) + Send + 'static,
+    ) where
+        F: Future<Output = network::Result<T>> + Send,
+    {
+        let (network, generation) = (self.network.clone(), self.scope.network_generation);
+        let asking = async move {
+            (network.generation() == generation).ok_or(network::Error::Stale)?;
+            ask(network).await
+        };
+        self.spawn_for_person(asking, after);
     }
 
     /// Runs `work` for a command. `after` answers it, or a failure does.

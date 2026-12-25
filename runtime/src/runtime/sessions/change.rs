@@ -60,7 +60,7 @@ impl Runtime {
                     self.publish_catalog();
                 }
             }
-            Told::Stalled(stalled) => self.view_told(id, |view| view.stalled = stalled),
+            Told::Stalled(stalled) => self.view_told(id, |view| view.set_late(stalled)),
             Told::Direct(direct) => self.view_told(id, |view| view.direct = direct),
             Told::File {
                 name,

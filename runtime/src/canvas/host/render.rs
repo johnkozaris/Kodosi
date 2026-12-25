@@ -109,9 +109,7 @@ pub(super) async fn render(
     let browsers = host.browsers().await?;
     let mut page = browsers
         .host_page(
-            shared_profile
-                .as_deref()
-                .unwrap_or(super::browser::KEPT_PROFILE),
+            shared_profile.as_deref().unwrap_or(super::profiles::KEPT),
             shared_profile.is_some(),
             views,
             page_size(view),

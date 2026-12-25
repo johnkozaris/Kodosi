@@ -76,8 +76,8 @@ impl Views {
             return ConnectionState::Connected;
         }
         match view.phase {
-            Phase::Opening(_) => ConnectionState::Connecting,
             Phase::Blocked => ConnectionState::Blocked,
+            _ if view.connects() => ConnectionState::Connecting,
             _ => ConnectionState::Offline,
         }
     }
@@ -97,7 +97,7 @@ impl Views {
 
     /// Whether a session waits for its connection, or for an answer over it.
     pub(in crate::runtime) fn waits(&self, id: Uuid) -> bool {
-        self.get(id).is_some_and(|view| view.stalled) || self.loss(id) == Some(Loss::Felt)
+        self.get(id).is_some_and(|view| view.late.is_some()) || self.loss(id) == Some(Loss::Felt)
     }
 
     /// Whether a loss turned into the next kind since the last time.
@@ -287,8 +287,8 @@ pub(in crate::runtime) struct View {
     link: Link,
     /// Whether its session told about itself over this connection.
     heard: bool,
-    /// An answer over its connection is late.
-    pub(in crate::runtime) stalled: bool,
+    /// Since when an answer over its connection is late. A loss that follows counts from then on.
+    late: Option<Instant>,
     pub(in crate::runtime) direct: bool,
     phase: Phase,
     failures: u32,
@@ -338,7 +338,15 @@ impl View {
 
     /// Why its session does not show.
     pub(in crate::runtime) fn problem(&self) -> Option<Text> {
-        self.problem.clone()
+        self.problem.clone().filter(|_| !self.connects())
+    }
+
+    /// Whether it says that it connects. While Kodosi only tries again by itself, it goes on saying
+    /// why the try before did not work.
+    fn connects(&self) -> bool {
+        self.opening().is_some_and(|opening| {
+            self.problem.is_none() || self.failures == 0 || !opening.commands.is_empty()
+        })
     }
 
     fn session(&self) -> Option<&RemoteTerminal> {
@@ -368,10 +376,15 @@ impl View {
         turns.into_iter().find(|at| *at > now)
     }
 
+    /// Its session tells whether an answer over the connection is late.
+    pub(in crate::runtime) fn set_late(&mut self, late: bool) {
+        self.late = late.then(|| Instant::now() - LATE);
+    }
+
     fn linked(&mut self, link: Link) {
         self.link = link;
         self.heard = false;
-        self.stalled = false;
+        self.late = None;
         self.direct = false;
     }
 

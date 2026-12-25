@@ -465,9 +465,8 @@ impl Runtime {
     }
 
     pub(in crate::runtime) fn take_back_mark(&mut self, marked: crate::network::Marked) {
-        let network = self.network.clone();
-        self.spawn_for_person(
-            async move { network.mark(marked, false).await },
+        self.ask_server(
+            move |network| async move { network.mark(marked, false).await },
             move |runtime, result| match (result, marked) {
                 (Ok(()), Marked::Session(id)) => {
                     if runtime.unread.taken_back(&id.to_string()) {

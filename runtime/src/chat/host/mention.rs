@@ -17,6 +17,9 @@ const HANDED: &str = "[Kodosi] Hand-off: continue the work of @";
 const READ_IT: &str = " in a Kodosi session. Read its conversation: kodosi session read \"";
 const READ_END: &str = "\" --conversation";
 const PICTURE: &str = "[Kodosi] The person sent a picture. Read this file to see it: ";
+/// Claude attaches a picture that a message names like this, and then it does not ask to read it.
+const ATTACHED: &str = "[Kodosi] The person sent a picture: @\"";
+const ATTACHED_END: &str = "\"";
 const FILE: &str = "[Kodosi] The person sent a file: ";
 
 pub(crate) type Peers = Arc<Vec<Peer>>;
@@ -94,7 +97,7 @@ impl Message {
 
     pub(super) fn with_files(self, paths: &[String]) -> Self {
         Self {
-            said: with_lines(&self.said, FILE, paths),
+            said: with_lines(&self.said, FILE, paths, ""),
             files: paths.iter().map(|path| file(path)).collect(),
             ..self
         }
@@ -119,13 +122,14 @@ impl Message {
         loop {
             let (before, line) = words.rsplit_once('\n').unwrap_or(("", words));
             let path = |start: &str| line.strip_prefix(start).filter(|path| !path.is_empty());
+            let attached = line.strip_circumfix(ATTACHED, ATTACHED_END);
             if let Some(mention) = mention_in(line) {
                 heard.mentions.push(mention);
             } else if heard.handoff.is_none()
                 && let Some(handoff) = handoff_in(line)
             {
                 heard.handoff = Some(handoff);
-            } else if let Some(path) = path(PICTURE) {
+            } else if let Some(path) = path(PICTURE).or(attached) {
                 heard.pictures.push(picture(path));
             } else if let Some(path) = path(FILE) {
                 heard.files.push(file(path));
@@ -147,16 +151,20 @@ impl Message {
 }
 
 pub(super) fn with_pictures(said: &str, pictures: &[String]) -> String {
-    with_lines(said, PICTURE, pictures)
+    with_lines(said, PICTURE, pictures, "")
 }
 
-fn with_lines(said: &str, start: &str, paths: &[String]) -> String {
+pub(super) fn with_attached_pictures(said: &str, pictures: &[String]) -> String {
+    with_lines(said, ATTACHED, pictures, ATTACHED_END)
+}
+
+fn with_lines(said: &str, start: &str, paths: &[String], end: &str) -> String {
     if paths.is_empty() {
         return said.to_owned();
     }
     let lines = paths
         .iter()
-        .map(|path| format!("{start}{path}"))
+        .map(|path| format!("{start}{path}{end}"))
         .collect::<Vec<_>>()
         .join("\n");
     if said.is_empty() {

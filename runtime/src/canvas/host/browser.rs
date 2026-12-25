@@ -1,11 +1,6 @@
 //! The shared browser of a canvas, as the canvas's task holds it.
 
-use std::{
-    collections::HashSet,
-    path::{Path, PathBuf},
-    sync::Arc,
-    time::Duration,
-};
+use std::{collections::HashSet, path::PathBuf, sync::Arc, time::Duration};
 
 use shared_browser::{Place, State, Window, WindowEnd};
 use tokio::{
@@ -20,6 +15,7 @@ use super::{
     cut, files,
     handle::Reply,
     measure::Page,
+    profiles,
     task::Task,
 };
 use crate::{
@@ -27,8 +23,7 @@ use crate::{
         BrowserAction, BrowserHighlight, BrowserState, BrowserTab, CanvasBrowser, MOST_ID,
         MOST_TABS, MOST_TITLE, MOST_URL,
     },
-    pipe::BROWSER_PIPE,
-    pipe::Viewed,
+    pipe::{BROWSER_PIPE, Viewed},
     text::Text,
 };
 
@@ -38,8 +33,6 @@ const RESIZE_DEBOUNCE: Duration = Duration::from_millis(150);
 const MOST_KEPT_ADDRESS: usize = 4096;
 const MOST_PROBLEM_SHOWN: usize = 300;
 const FIRST_PAGE: &str = "about:blank";
-/// Renaming this orphans existing browser profiles and their sign-ins.
-pub(super) const KEPT_PROFILE: &str = "person";
 
 #[derive(Default)]
 pub(super) struct Browser {
@@ -295,7 +288,7 @@ impl Task {
             let browsers = host.browsers().await?;
             let shared = *shared.borrow();
             let place = Place {
-                profile: if shared { &window } else { KEPT_PROFILE }.to_owned(),
+                profile: if shared { &window } else { profiles::KEPT }.to_owned(),
                 window,
                 address: address.unwrap_or_else(|| FIRST_PAGE.to_owned()),
                 folder: folder.borrow().clone(),
@@ -596,44 +589,6 @@ fn active_page(tabs: &[BrowserTab]) -> Option<&str> {
 pub(super) fn page_of(address: &str) -> &str {
     let address = &address[..address.floor_char_boundary(MOST_URL)];
     address.split('#').next().unwrap_or(address)
-}
-
-pub(super) fn own_profile(data_root: &Path, id: Uuid) -> PathBuf {
-    data_root
-        .join("browser")
-        .join("profiles")
-        .join(id.to_string())
-}
-
-/// Gives the profile of a session, with what the engine cached for it, to the session that
-/// continues it.
-pub(super) fn move_profile(earlier: &Path, profile: &Path) {
-    let cache = shared_browser::profile_cache;
-    let caches = cache(earlier).zip(cache(profile));
-    let own = (earlier.to_owned(), profile.to_owned());
-    for (from, to) in std::iter::once(own).chain(caches) {
-        let there = from.symlink_metadata().is_ok_and(|found| found.is_dir());
-        if there && !to.exists() {
-            drop(std::fs::rename(&from, &to));
-        }
-    }
-}
-
-pub(super) fn left_profiles(data_root: &Path, returning: &HashSet<Uuid>) -> Vec<PathBuf> {
-    let profiles = data_root.join("browser").join("profiles");
-    let roots = std::iter::once(profiles.clone()).chain(shared_browser::profile_cache(&profiles));
-    roots
-        .flat_map(|folder| std::fs::read_dir(folder).into_iter().flatten().flatten())
-        .filter(|entry| {
-            entry.file_type().is_ok_and(|kind| kind.is_dir())
-                && entry
-                    .file_name()
-                    .to_str()
-                    .and_then(|name| Uuid::parse_str(name).ok())
-                    .is_some_and(|id| !returning.contains(&id))
-        })
-        .map(|entry| entry.path())
-        .collect()
 }
 
 impl Viewed for shared_browser::Pipe {

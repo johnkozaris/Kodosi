@@ -17,10 +17,13 @@ use super::{
     items::Items,
     state::{Chat, Doing},
 };
-use crate::chat::{
-    facts::{ChatContext, ChatCredits, ChatFacts, ChatMode, ChatNow},
-    items::{ChatBody, ChatGiven, ChatNote, ChatPerson, TurnEnd},
-    steps::ChatTool,
+use crate::{
+    agents::AgentSettings,
+    chat::{
+        facts::{ChatContext, ChatCredits, ChatFacts, ChatMode, ChatNow},
+        items::{ChatBody, ChatGiven, ChatNote, ChatPerson, TurnEnd},
+        steps::ChatTool,
+    },
 };
 
 use asks::helper_call;
@@ -438,11 +441,13 @@ impl Agent for Copilot {
         Self::NAME
     }
 
-    fn runs<'a>(&'a self, facts: &'a ChatFacts) -> Option<(&'a str, Option<&'a str>)> {
-        facts
-            .model
-            .as_deref()
-            .map(|model| (model, self.tier.as_deref()))
+    fn runs(&self, facts: &ChatFacts) -> AgentSettings {
+        AgentSettings {
+            model: facts.model.clone(),
+            effort: facts.effort.clone(),
+            context: self.tier.clone(),
+            ..AgentSettings::default()
+        }
     }
 
     fn apply(&mut self, chat: &mut Chat, event: &Value) {

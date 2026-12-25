@@ -60,6 +60,7 @@ impl AgentSettings {
         let same_model = self.model.as_ref() == Some(model);
         Self {
             model: Some(model.clone()),
+            effort: runs.effort.clone().or_else(|| self.effort.clone()),
             context: runs
                 .context
                 .clone()

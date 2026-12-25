@@ -81,7 +81,7 @@ ColumnLayout {
         }
     }
     function start(): void {
-        if (!ready || Models.SessionActions.busy)
+        if (!ready || Models.SessionActions.starting)
             return
         launchRequest = Models.SessionActions.launch(computer, directory, projectId, chosen.installed ? chosen.plan.start : ({}),
             installs ? chosen.info.install : "")
@@ -400,7 +400,7 @@ ColumnLayout {
             id: projectKey
 
             visible: root.projects.length > 0 || root.projectId.length > 0
-            enabled: !Models.SessionActions.busy
+            enabled: !Models.SessionActions.starting
             title: root.projectName
             Accessible.name: qsTr("Project")
             tip: open ? "" : Accessible.name
@@ -419,8 +419,8 @@ ColumnLayout {
             variant: KButton.Primary
             iconName: "return"
             iconTrailing: true
-            enabled: root.ready && !Models.SessionActions.busy
-            working: Models.SessionActions.busy
+            enabled: root.ready && !Models.SessionActions.starting
+            working: Models.SessionActions.starting
             text: !chosen.info ? qsTr("Open a terminal") : root.installs ? qsTr("Install %1").arg(chosen.label) : qsTr("Start %1").arg(chosen.label)
             onClicked: root.start()
         }

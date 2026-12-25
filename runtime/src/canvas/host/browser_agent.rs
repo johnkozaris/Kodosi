@@ -293,7 +293,7 @@ fn push_line(text: &mut String, line: &str) {
     text.push_str(line);
 }
 
-pub(super) async fn close_left(data_root: &Path) {
+pub(crate) async fn close_left(data_root: &Path) {
     let sockets = sockets(data_root);
     drop(tokio::task::spawn_blocking(move || std::fs::remove_dir_all(sockets)).await);
 }

@@ -109,6 +109,10 @@ pub(crate) fn write_notes(folder: &Path) -> io::Result<()> {
             include_str!("../../../links/chat.mjs"),
         ),
         (
+            "plugin/hooks/claude-rows.mjs",
+            include_str!("../../../links/claude-rows.mjs"),
+        ),
+        (
             "plugin/hooks/link.js",
             include_str!("../../../links/claude.js"),
         ),

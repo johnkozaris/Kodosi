@@ -12,8 +12,9 @@ use crate::{
     text::Text,
 };
 
+mod listening;
 mod transcript;
-use transcript::{Ended, Listening};
+use listening::{Ended, Listening};
 
 pub(super) struct Active {
     app: Uuid,

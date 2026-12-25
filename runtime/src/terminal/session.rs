@@ -472,9 +472,15 @@ impl LocalActor {
 
     async fn run(mut self) {
         let mut buffer = vec![0_u8; READ_BYTES];
+        let reason = self.live(&mut buffer).await;
+        self.end(&mut buffer, reason).await;
+    }
+
+    /// Goes on until something ends the session. Gives the reason.
+    async fn live(&mut self, buffer: &mut [u8]) -> Text {
         let mut upkeep = Instant::now() + BUSY_UPKEEP;
         let mut host_open = true;
-        let reason = loop {
+        loop {
             if let Some(reason) = self.ending.reason.take() {
                 break reason;
             }
@@ -485,7 +491,7 @@ impl LocalActor {
             let kept_up = tokio::select! {
                 () = self.ending.cancellation.cancelled() => break text!("The session stopped."),
                 step = self.steps.recv() => match step {
-                    Some(step) => { step(&mut self).await; false }
+                    Some(step) => { step(self).await; false }
                     None => break text!("Kodosi stopped."),
                 },
                 request = self.host.recv(), if host_open => {
@@ -504,10 +510,10 @@ impl LocalActor {
                 Some(press) = self.linked.keys.recv() => { self.press(press); false }
                 Ok(()) = self.host_look.changed() => { self.follow_look().await; false }
                 () = self.record.changed() => false,
-                transfer = self.reader.transfer(&mut buffer, input.as_deref()) => match transfer {
+                transfer = self.reader.transfer(buffer, input.as_deref()) => match transfer {
                     Ok(Transfer::Read(0)) => break text!("The session ended."),
                     Ok(Transfer::Read(count)) => {
-                        let count = self.reader.read_rest(&mut buffer, count).await;
+                        let count = self.reader.read_rest(buffer, count).await;
                         if let Err(error) = self.apply_output(Bytes::copy_from_slice(&buffer[..count]), true).await { break error.text(); }
                         false
                     }
@@ -526,20 +532,24 @@ impl LocalActor {
             } else {
                 self.program.next_check()
             };
-        };
+        }
+    }
+
+    /// Stops the program and shows what it still says.
+    async fn end(mut self, buffer: &mut [u8], reason: Text) {
         self.ending.cancellation.cancel();
         self.steps.close();
         self.host.close();
         self.typing.clear();
         while self.steps.try_recv().is_ok() {}
         while self.host.try_recv().is_ok() {}
-        let completion = self.terminate(&mut buffer).await;
+        let completion = self.terminate(buffer).await;
         if let Some(ended) = self.ending.done.take() {
             ended(completion.clone().map_err(Error::Text));
         }
         let deadline = Instant::now() + Duration::from_secs(2);
         loop {
-            match tokio::time::timeout_at(deadline, self.reader.read(&mut buffer)).await {
+            match tokio::time::timeout_at(deadline, self.reader.read(buffer)).await {
                 Ok(Ok(count)) if count > 0 => {
                     if self
                         .apply_output(Bytes::copy_from_slice(&buffer[..count]), false)

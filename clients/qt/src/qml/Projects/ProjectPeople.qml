@@ -113,7 +113,7 @@ KKey {
                             compact: true
                             variant: KButton.Tinted
                             text: qsTr("Invite")
-                            enabled: !Models.Projects.busy
+                            enabled: !Models.Projects.inviting
                             onClicked: Models.Projects.invite(candidate.modelData.userId)
                         }
                     }

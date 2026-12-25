@@ -190,7 +190,7 @@ Column {
                         size: 26
                         glyph: "tasks"
                         Accessible.name: qsTr("Make this a task")
-                        enabled: !Models.Projects.busy
+                        enabled: !Models.Projects.addingTask
                         onClicked: Models.Projects.act({ type: "taskFromMessage", position: root.modelData.position })
                     }
                     KIconButton {

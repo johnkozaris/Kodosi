@@ -239,22 +239,38 @@ pub(crate) fn snapshot(packed: &[u8]) -> Result<crate::terminal::Checkpoint> {
     decode_checkpoint(bytes::Bytes::from(encoded.into_boxed_slice()))
 }
 
+/// What is left of a body that is read from its front to its end.
+fn rest<'a>(body: &mut &'a [u8]) -> &'a [u8] {
+    std::mem::take(body)
+}
+
+fn within(part: &[u8], most: usize) -> Result<&[u8]> {
+    if part.len() > most {
+        return Err(invalid("Terminal data exceeds its bound."));
+    }
+    Ok(part)
+}
+
+fn flag(body: &mut impl bytes::Buf) -> Result<bool> {
+    match body.try_get_u8()? {
+        0 => Ok(false),
+        1 => Ok(true),
+        _ => Err(invalid("Terminal data has an invalid mark.")),
+    }
+}
+
 fn encode_metadata(metadata: &crate::terminal::TerminalMetadata) -> Result<Vec<u8>> {
     if !metadata.is_valid() {
         return Err(invalid("Invalid terminal metadata."));
     }
     let encoded = serde_json::to_vec(metadata)?;
-    if encoded.len() > METADATA_LIMIT {
-        return Err(invalid("Terminal metadata exceeds its bound."));
-    }
+    within(&encoded, METADATA_LIMIT)?;
     Ok(encoded)
 }
 
 fn decode_metadata(encoded: &[u8]) -> Result<crate::terminal::TerminalMetadata> {
-    if encoded.len() > METADATA_LIMIT {
-        return Err(invalid("Terminal metadata exceeds its bound."));
-    }
-    let metadata: crate::terminal::TerminalMetadata = serde_json::from_slice(encoded)?;
+    let metadata: crate::terminal::TerminalMetadata =
+        serde_json::from_slice(within(encoded, METADATA_LIMIT)?)?;
     if !metadata.is_valid() {
         return Err(invalid("Invalid terminal metadata."));
     }
@@ -283,43 +299,22 @@ fn encode_checkpoint(checkpoint: &crate::terminal::Checkpoint) -> Result<Vec<u8>
     Ok(encoded)
 }
 
-fn decode_checkpoint(encoded: bytes::Bytes) -> Result<crate::terminal::Checkpoint> {
+fn decode_checkpoint(mut encoded: bytes::Bytes) -> Result<crate::terminal::Checkpoint> {
     use crate::terminal::Checkpoint;
-    if encoded.len() < CHECKPOINT_HEADER || encoded.len() > SNAPSHOT_LIMIT {
-        return Err(invalid("Checkpoint plaintext has invalid length."));
-    }
-    let schema = u32::from_be_bytes(
-        encoded[..4]
-            .try_into()
-            .map_err(|_| invalid("Invalid schema."))?,
-    );
-    if schema != TERMINAL_CHECKPOINT_SCHEMA_VERSION {
+    use bytes::Buf as _;
+    if encoded.try_get_u32()? != TERMINAL_CHECKPOINT_SCHEMA_VERSION {
         return Err(invalid("Unsupported terminal checkpoint schema."));
     }
-    let console = match encoded[4] {
-        0 => false,
-        1 => true,
-        _ => return Err(invalid("Invalid console state.")),
-    };
-    let len = u32::from_be_bytes(
-        encoded[5..CHECKPOINT_HEADER]
-            .try_into()
-            .map_err(|_| invalid("Invalid checkpoint length."))?,
-    ) as usize;
-    if len == 0
-        || len > TERMINAL_SNAPSHOT_MAX_BYTES
-        || encoded.len() < CHECKPOINT_HEADER + len
-        || encoded.len() - CHECKPOINT_HEADER - len > METADATA_LIMIT
-    {
+    let console = flag(&mut encoded)?;
+    let length = encoded.try_get_u32()? as usize;
+    if length == 0 || length > TERMINAL_SNAPSHOT_MAX_BYTES.min(encoded.len()) {
         return Err(invalid("Checkpoint length disagrees with envelope."));
     }
-    let snapshot = encoded.slice(CHECKPOINT_HEADER..CHECKPOINT_HEADER + len);
+    let snapshot = encoded.split_to(length);
     let mut checkpoint =
         Checkpoint::new(snapshot, console).map_err(|error| invalid(error.to_string()))?;
-    if encoded.len() > CHECKPOINT_HEADER + len {
-        checkpoint.metadata = Some(Box::new(decode_metadata(
-            &encoded[CHECKPOINT_HEADER + len..],
-        )?));
+    if !encoded.is_empty() {
+        checkpoint.metadata = Some(Box::new(decode_metadata(&encoded)?));
     }
     Ok(checkpoint)
 }

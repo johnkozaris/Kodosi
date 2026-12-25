@@ -6,11 +6,11 @@ import {
   answerTo, batches, brief, commandList, display, eventQueue, mcpInput, optional, runCommands,
   MOST_PICTURE,
 } from './chat.mjs'
-import { READABLE_PICTURE, copilotHistory, pictureJournal, restoredHistory, within } from './copilot-history.mjs'
+import { READABLE_PICTURE, pictureJournal, restoredHistory, within } from './copilot-history.mjs'
 
 const STOP_MS = 5000
-const HISTORY = 2048
 const HISTORY_PART = 40
+const MOST_RECENT = 2048
 const MOST_RECENT_ASSETS = 32 * 1024 * 1024
 const MOST_MISSING = 400
 const recent = new Map()
@@ -214,7 +214,7 @@ function remember(event) {
   recent.set(asset.assetId, asset.data)
   recentSize += asset.data.length
   for (const [id, data] of recent) {
-    if (recentSize <= MOST_RECENT_ASSETS && recent.size <= HISTORY) break
+    if (recentSize <= MOST_RECENT_ASSETS && recent.size <= MOST_RECENT) break
     recent.delete(id)
     recentSize -= data.length
   }
@@ -326,7 +326,7 @@ async function restore(facts) {
   }
   const recorded = events.filter(event =>
     READ[event.type] && event.type !== 'assistant.message_delta' && event.type !== 'assistant.reasoning_delta')
-  const history = copilotHistory(recorded, HISTORY).map(event => shaped(event, assets)).filter(Boolean)
+  const history = recorded.map(event => shaped(event, assets)).filter(Boolean)
   const journal = await pictureJournal(session, sessionId, history, arriving)
   if (arriving !== early) return restore(facts)
   // The listener appends to this same array while reading the journal. From here

@@ -255,7 +255,7 @@ internal fun AgentSettingsSection(model: AppModel, session: RuntimeSession) {
     val rows = AgentRows(session.agent, models.catalog, current, waiting, !work.busy && session.canControl) { change ->
         work.start { model.sessions.act("session.agent", session, fields("change" to change.fields())) }
     }
-    ListLine(agentLabel(session.agent), leading = { AgentMark(session.agent, 24.dp, account = session.programAccount) })
+    ListLine(agentLabel(session.agent), leading = { AgentMark(session, 24.dp) })
     if (readsModels && models.loading) ProgressCaption(stringResource(R.string.loading))
     if (live.model) rows.Model(models.onOpen)
     if (live.effort) rows.Effort()

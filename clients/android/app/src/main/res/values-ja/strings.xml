@@ -191,6 +191,8 @@
     <string name="invite_matches_identity">%1$s さんから届いた招待は、この ID と一致しています。</string>
     <string name="identity_changed">相手の本人情報が変わりました</string>
     <string name="trust_identity">新しい ID を信頼</string>
+    <string name="identity_changed_trust">相手の ID が変わりました。相手から知らされた場合だけ信頼してください。</string>
+    <string name="identity_changed_invite">相手の ID が変わりました。相手からの新しい招待で確認してください。</string>
     <string name="verify_invite">相手の招待を貼り付け</string>
     <string name="remove_friend">フレンドを削除</string>
     <string name="remove_friend_message">お互いにセッションを共有しなくなり、それぞれ相手が所有するプロジェクトから退出します。相手がすでに実行したコマンドを Kodosi が元に戻すことはありません。</string>
