@@ -43,9 +43,10 @@ public sealed class ProjectTests(PostgresFixture postgres)
         await store.Friends.MutateAsync(late.User.Id, "owner", "remove", ct);
         await store.RefusedAsync(403, () => store.Projects.ResolveInvitationAsync(pending, late.Approved, true, ct));
 
-        var opened = JsonSerializer.SerializeToElement(await store.Projects.OpenAsync(project, owner.User.Id, ct), TestJson.Options);
-        Assert.Equal("Launch", opened.GetProperty("project").GetProperty("name").GetString());
-        Assert.Equal(["member", "other", "owner"], opened.GetProperty("members").EnumerateArray().Select(x => x.GetProperty("handle").GetString()));
+        var listed = JsonSerializer.SerializeToElement(await store.Projects.ListAsync(owner.User.Id, ct), TestJson.Options).GetProperty("projects");
+        var launch = Assert.Single(listed.EnumerateArray());
+        Assert.Equal("Launch", launch.GetProperty("name").GetString());
+        Assert.Equal(["member", "other", "owner"], launch.GetProperty("members").EnumerateArray().Select(x => x.GetProperty("handle").GetString()));
     }
 
     [Fact]
