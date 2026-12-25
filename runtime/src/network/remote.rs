@@ -95,10 +95,11 @@ impl RemoteControl {
             asked?;
             tokio::select! {
                 biased;
-                answer = tokio::time::timeout(within, answer) => answer
-                    .map_err(|_| Error::Text(text!("The session's computer did not confirm the operation, and Kodosi did not send it again.")))?
-                    .map_err(|_| unconfirmed()),
-                () = ended.cancelled() => Err(unconfirmed()),
+                answer = tokio::time::timeout(within, answer) => match answer {
+                    Ok(Ok(answer)) => Ok(answer),
+                    _ => Err(Error::Text(unconfirmed())),
+                },
+                () = ended.cancelled() => Err(Error::Text(unconfirmed())),
             }
         }
     }

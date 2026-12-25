@@ -202,30 +202,11 @@ impl Runtime {
         }
         let access = now.as_ref().map_or(&[][..], |spot| spot.people.as_slice());
         let label = self.project_label(project);
-        let (mut message, consent) = match self.gaining(me, target, access, facts).map(listed) {
-            Some(None) if now.is_some() => return Ok(Gate::Open),
-            Some(Some((person, true))) => (
-                text!(
-                    "{person} gets full control, and so will friends of yours who join later.",
-                    person = person.clone()
-                ),
-                trusting(person),
-            ),
-            Some(Some((people, false))) => (
-                text!(
-                    "{people} get full control, and so will friends of yours who join later.",
-                    people = people.clone()
-                ),
-                trusting(people),
-            ),
-            None | Some(None) => (
-                text!(
-                    "Members of {project} who are your friends get full control, and so will friends of yours who join later.",
-                    project = &label
-                ),
-                trusting_members(&label),
-            ),
-        };
+        let gaining = self.gaining(me, target, access, facts);
+        if now.is_some() && gaining.as_ref().is_some_and(Vec::is_empty) {
+            return Ok(Gate::Open);
+        }
+        let (mut message, consent) = in_project(gaining, &label);
         if let Some(left) = now.and_then(|spot| spot.project) {
             let leaving = text!(
                 "It leaves {project}.",
@@ -249,32 +230,12 @@ impl Runtime {
         if self.here.started_by(request) {
             return Ok(Gate::Open);
         }
+        let gaining = self.gaining(me, parse_id(project)?, &[], facts);
+        if gaining.as_ref().is_some_and(Vec::is_empty) {
+            return Ok(Gate::Open);
+        }
         let label = self.project_label(project);
-        let (message, consent) = match self.gaining(me, parse_id(project)?, &[], facts).map(listed)
-        {
-            Some(None) => return Ok(Gate::Open),
-            Some(Some((person, true))) => (
-                text!(
-                    "{person} gets full control of it, and so will friends of yours who join later.",
-                    person = person.clone()
-                ),
-                trusting(person),
-            ),
-            Some(Some((people, false))) => (
-                text!(
-                    "{people} get full control of it, and so will friends of yours who join later.",
-                    people = people.clone()
-                ),
-                trusting(people),
-            ),
-            None => (
-                text!(
-                    "Members of {project} who are your friends get full control of it, and so will friends of yours who join later.",
-                    project = &label
-                ),
-                trusting_members(&label),
-            ),
-        };
+        let (message, consent) = in_project(gaining, &label);
         Ok(Gate::ask(Question {
             title: text!("Start the new session in {project}?", project = label),
             message,
@@ -572,6 +533,31 @@ fn listed(mut names: Vec<String>) -> Option<(Arg, bool)> {
         )),
     };
     Some((list, names.len() == 1))
+}
+
+/// Who gets control of a session in the project, and what its owner agrees to. Without names all members are meant.
+fn in_project(gaining: Option<Vec<String>>, project: &str) -> (Text, Text) {
+    let Some((people, one)) = gaining.and_then(listed) else {
+        return (
+            text!(
+                "Members of {project} who are your friends get full control of it, and so will friends of yours who join later.",
+                project = project
+            ),
+            trusting_members(project),
+        );
+    };
+    let message = if one {
+        text!(
+            "{person} gets full control of it, and so will friends of yours who join later.",
+            person = people.clone()
+        )
+    } else {
+        text!(
+            "{people} get full control of it, and so will friends of yours who join later.",
+            people = people.clone()
+        )
+    };
+    (message, trusting(people))
 }
 
 fn sentences(sentence: Text, next: Text) -> Text {

@@ -18,7 +18,6 @@ use crate::{
     network::{self, RemoteSession, TerminalNotice, TerminalStatus},
     protocol::{Joined, Reply, SessionEntry, SessionKind, SessionStatus},
     terminal::{ProgramState, TerminalMetadata},
-    text::Text,
 };
 
 const STARTING: Duration = Duration::from_secs(20);
@@ -118,17 +117,12 @@ impl Remotes {
     }
 
     pub(in crate::runtime) fn offline(&self, id: Uuid) -> Error {
-        Error::Text(self.computer_is(id, false))
-    }
-
-    pub(in crate::runtime) fn computer_is(&self, id: Uuid, online: bool) -> Text {
-        let host = self.get(id).map(|remote| remote.listed.host_name.as_str());
-        match (host, online) {
-            (Some(host), true) => text!("{computer} is online.", computer = host),
-            (Some(host), false) => text!("{computer} is offline.", computer = host),
-            (None, true) => text!("Its computer is online."),
-            (None, false) => text!("Its computer is offline."),
-        }
+        self.get(id).map_or(Error::NotFound, |remote| {
+            Error::Text(text!(
+                "{computer} is offline.",
+                computer = &remote.listed.host_name
+            ))
+        })
     }
 }
 

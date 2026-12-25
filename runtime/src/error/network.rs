@@ -224,9 +224,21 @@ pub(crate) fn invalid(reason: impl Into<String>) -> Error {
     }
 }
 
-pub(crate) fn unconfirmed() -> Error {
-    Error::Text(text!(
-        "The connection closed before the session's computer confirmed the operation, and Kodosi did not send it again."
+/// Nobody knows whether the session's computer did what it was asked.
+pub(crate) fn unconfirmed() -> Text {
+    text!("The session's computer did not confirm the operation, and Kodosi did not send it again.")
+}
+
+pub(crate) fn new_identity() -> Error {
+    Error::Trust(text!(
+        "This friend has a new identity. Trust it in Friends before you share or connect."
+    ))
+}
+
+/// The device behind the session is none that its owner approved.
+pub(crate) fn foreign_host() -> Error {
+    Error::Trust(text!(
+        "The session's computer is not an approved device of its owner."
     ))
 }
 

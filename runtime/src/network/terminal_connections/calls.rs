@@ -281,9 +281,7 @@ async fn admit(
     }
     match network.device_key(credentials, None, user, device).await {
         Ok(Some(approved)) if approved == key => Ok(()),
-        Err(error) if error.unanswered() => Err(Refuse::busy(text!(
-            "The other computer could not check this device. Try again."
-        ))),
+        Err(error) if error.unanswered() => Err(Refuse::unchecked()),
         Ok(_) | Err(_) => Err(Refuse::access(text!("This device is not approved."))),
     }
 }

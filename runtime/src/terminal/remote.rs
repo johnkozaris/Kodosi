@@ -21,7 +21,7 @@ use crate::{
     files::SentFile,
     network::{
         CONTROL_TIMEOUT, FileUse, Moment, RECONNECT_WAIT, RemoteConnection, RemoteControl,
-        RemoteUpdate, TerminalControl, TerminalEnd, is_too_old,
+        RemoteUpdate, TerminalControl, TerminalEnd, is_too_old, unconfirmed,
     },
     text::Text,
 };
@@ -62,9 +62,7 @@ impl RemoteTerminal {
         let instance_id = Uuid::now_v7();
         let cancellation = CancellationToken::new();
         let (mailbox, steps) = Mailbox::new(cancellation.clone(), CONTROL_TIMEOUT, || {
-            Error::Text(text!(
-                "The session's computer did not confirm the request, and Kodosi did not send it again."
-            ))
+            Error::Text(unconfirmed())
         });
         let (hidden, hidden_seen) = watch::channel(false);
         let actor = RemoteActor {

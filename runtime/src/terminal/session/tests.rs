@@ -398,7 +398,7 @@ async fn only_a_device_of_the_owner_tells_the_host_that_the_terminal_was_seen() 
 async fn only_a_device_of_the_owner_puts_this_computers_screen_on_the_canvas_or_watches_it() {
     let (session, _changes, _root) = shell("exec /bin/cat").await;
     let (friend_view, owner_view) = connect_friend_and_owner(&session).await;
-    let not_the_owner = text!("Only the devices of this computer's owner watch its screen.");
+    let not_the_owner = text!("Only the other devices of this computer's owner watch its screen.");
     let unavailable = text!("This computer cannot share its screen.");
     for (connection_id, refusal) in [(friend_view, &not_the_owner), (owner_view, &unavailable)] {
         let (reply, shown) = oneshot::channel();

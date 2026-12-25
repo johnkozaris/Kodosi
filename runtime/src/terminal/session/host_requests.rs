@@ -219,7 +219,7 @@ impl LocalActor {
             }
             TerminalControl::Interrupt => self.interrupt(),
             TerminalControl::Close => {
-                self.ending.reason = Some(text!("The session was closed."));
+                self.ending.reason = Some(text!("The session closed."));
                 self.ending.done = Some(tells(reply));
                 return;
             }

@@ -64,6 +64,12 @@ impl Refuse {
         }
     }
 
+    pub(crate) fn unchecked() -> Self {
+        Self::busy(text!(
+            "The other computer could not check this device. Try again."
+        ))
+    }
+
     pub(crate) fn access(message: Text) -> Self {
         Self {
             code: "access".to_owned(),

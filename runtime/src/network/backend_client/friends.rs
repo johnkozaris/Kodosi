@@ -13,6 +13,7 @@ use crate::{
         pins::Root,
         recovery::is_recovery_device,
     },
+    network::new_identity,
     protocol::{FriendEntry, FriendIdentityState, FriendRequestEntry},
 };
 
@@ -274,9 +275,7 @@ impl BackendClient {
         if newly {
             self.inner.friends_changed.notify_one();
         }
-        Err(Error::Trust(text!(
-            "This friend has a new identity. Trust it in Friends before you share or connect."
-        )))
+        Err(new_identity())
     }
 
     async fn fixed_root(
@@ -524,9 +523,7 @@ pub(crate) fn shareable(
             "Ask this friend for a new invite, and verify their identity with it."
         )))
     } else {
-        Err(Error::Trust(text!(
-            "Trust the new identity of this friend in Friends before you share."
-        )))
+        Err(new_identity())
     }
 }
 

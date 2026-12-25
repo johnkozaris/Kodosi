@@ -19,7 +19,7 @@ use crate::{
 };
 
 mod refusals;
-pub(crate) use refusals::words_of;
+pub(crate) use refusals::message;
 
 pub(crate) struct Http {
     pub(crate) client: Client,
@@ -397,7 +397,7 @@ async fn read(response: reqwest::Response) -> Result<Vec<u8>> {
         let body = serde_json::from_slice::<Value>(&bytes).unwrap_or_default();
         return Err(Error::Backend {
             status: status.as_u16(),
-            message: refusals::message(status.as_u16(), &body),
+            message: message(status.as_u16(), &body),
             limit: body.get("limit").and_then(Value::as_str).map(str::to_owned),
         });
     }

@@ -6,7 +6,9 @@ use serde_json::Value;
 use tokio::{sync::oneshot, time::Instant};
 use uuid::Uuid;
 
-use crate::network::{Error, Result, invalid, terminal_connections::CONTROL_TIMEOUT, wire};
+use crate::network::{
+    Error, Result, invalid, terminal_connections::CONTROL_TIMEOUT, unconfirmed, wire,
+};
 
 const MOST_WAITING: usize = 128;
 
@@ -85,9 +87,7 @@ impl Answers {
 
     pub(super) fn expire(&mut self, now: Instant) {
         for (_, waiting) in self.0.extract_if(.., |_, waiting| waiting.deadline <= now) {
-            drop(waiting.reply.send(Err(Error::Text(text!(
-                "The session's computer did not confirm the operation, and Kodosi did not send it again."
-            )))));
+            drop(waiting.reply.send(Err(Error::Text(unconfirmed()))));
         }
     }
 
