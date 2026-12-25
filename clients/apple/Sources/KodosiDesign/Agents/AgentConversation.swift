@@ -305,7 +305,8 @@ private struct FollowsEnd: ViewModifier {
     @State private var endUpdate = EndUpdate()
     @State private var place = PagePlace()
 
-    /// Lazy layout can move off the end and back in one pass. Publish only its final position.
+    /// When a part above gets another height, the page is higher at once and moves along one step later. In between its end seems
+    /// far away, and the key "Latest" would come and go. Publish only where the page comes to rest.
     @MainActor
     private final class EndUpdate {
         private var pending: Bool?
