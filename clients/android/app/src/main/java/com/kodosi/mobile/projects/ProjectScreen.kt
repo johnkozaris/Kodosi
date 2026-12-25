@@ -76,7 +76,7 @@ fun ProjectScreen(
 ) {
     val projects by model.projects.state.collectAsStateWithLifecycle()
     val account by model.account.state.collectAsStateWithLifecycle()
-    val project = model.projects.project(projectId)
+    val project = projects.project(projectId)
     val snapshot = projects.snapshots[projectId]
     val members = project?.members
     var page by rememberSaveable(projectId) { mutableStateOf(ProjectPage.CHAT) }
@@ -89,8 +89,8 @@ fun ProjectScreen(
             ProjectPage.CHAT -> ProjectConversation(
                 model,
                 projectId,
+                project,
                 snapshot,
-                members.orEmpty(),
                 reading,
                 terminal
             )
