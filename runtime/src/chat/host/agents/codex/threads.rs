@@ -1,20 +1,36 @@
+//! The conversation of Codex that the chat shows, among the threads that are open in the same program.
+
 use std::collections::HashMap;
 
 use serde_json::{Value, json};
 
-use super::{Codex, Follows, describe, refused, settings, workers::refresh_children};
+use super::{
+    Codex,
+    facts::{describe, settings},
+    helpers::refresh_children,
+    history::HISTORY,
+};
 use crate::chat::{
     facts::ChatFacts,
     host::{
         MOST_TARGET,
-        agents::items::{Items, is_name},
+        agents::items::Items,
         json::{text, words},
         state::Chat,
     },
-    items::ChatBody,
+    items::{ChatBody, ChatNote},
 };
 
 pub(super) const MOST_THREADS: usize = 64;
+
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Follows {
+    #[default]
+    No,
+    Asked,
+    RetryAfterReply,
+    Yes,
+}
 
 /// Loaded threads include workers and can include more than one conversation.
 /// A reply arriving first says nothing about which conversation the person chose.
@@ -200,6 +216,21 @@ impl Codex {
         self.now = None;
     }
 
+    /// The person took the conversation back to an earlier turn.
+    pub(super) fn reverted(&mut self, chat: &mut Chat, thread: &str, at: u64) {
+        if let Some(turn) = self.turn.take() {
+            self.reverted_turns.extend(turn.id);
+            self.reverted_turns.extend(turn.root);
+        }
+        self.reverted_turns.extend(self.last_ended.take());
+        self.reverted_turns.retain_back(HISTORY);
+        self.keep_senders(chat);
+        self.reset_transcript(chat, thread);
+        chat.change_facts(|facts| facts.context = None);
+        chat.push(at, ChatNote::Reverted);
+        self.load_history(chat, thread, 0, None);
+    }
+
     pub(super) fn activity_changed(&mut self) {
         match self.follows {
             Follows::No => self.follow(),
@@ -243,117 +274,11 @@ impl Codex {
         self.load_history(chat, thread, 0, None);
     }
 
-    pub(super) fn plan_settings(&self, chat: &Chat) -> Option<Value> {
-        let facts = chat.facts();
-        let mask = self.plan_mode.as_ref();
-        let model = mask.and_then(|mask| words(mask, "model"));
-        let effort = mask.and_then(|mask| mask.get("reasoning_effort")).cloned();
-        Some(mode_settings(
-            "plan",
-            &model.or_else(|| facts.model.clone())?,
-            &effort.unwrap_or_else(|| json!(facts.effort)),
-        ))
-    }
-
-    /// How Codex works when it does not plan.
-    pub(super) fn default_settings(&self, chat: &Chat) -> Option<Value> {
-        let facts = chat.facts();
-        let known = self.default_mode.clone();
-        let (model, effort) =
-            known.or_else(|| Some((facts.model.clone()?, facts.effort.clone())))?;
-        Some(mode_settings("default", &model, &json!(effort)))
-    }
-
-    pub(super) fn saw_settings(&mut self, settings: &Value) {
-        if text(&settings["collaborationMode"], "mode") == "plan" {
-            return;
-        }
-        if let Some(model) = words(settings, "model") {
-            let effort = words(settings, "effort").or_else(|| words(settings, "reasoningEffort"));
-            self.default_mode = Some((model, effort));
-        }
-    }
-
     pub(super) fn is_ours(&self, params: &Value) -> bool {
         self.thread
             .as_deref()
             .is_some_and(|thread| text(params, "threadId") == thread)
     }
-
-    pub(super) fn retired(&self, id: &str) -> bool {
-        self.last_ended.as_deref() == Some(id) || self.reverted_turns.iter().any(|turn| turn == id)
-    }
-
-    pub(super) fn accepts_turn(&self, id: &str) -> bool {
-        id.is_empty()
-            || (!self.retired(id)
-                && self.turn.as_ref().is_none_or(|turn| {
-                    (turn.id.is_none() && turn.root.is_none()) || turn.includes(id)
-                }))
-    }
-
-    pub(super) fn enter_review(&mut self, root: &str) {
-        if !is_name(root) || self.retired(root) {
-            return;
-        }
-        // The root delivers results, but only its worker accepts turn/interrupt.
-        // A root turn/started can arrive before we learn this is a review.
-        let turn = self.turn.get_or_insert_default();
-        if turn.id.as_deref() == Some(root) {
-            turn.id = None;
-        } else if turn
-            .root
-            .as_deref()
-            .or(turn.id.as_deref())
-            .is_some_and(|known| known != root)
-        {
-            return;
-        }
-        turn.root = Some(root.to_owned());
-        turn.review = true;
-    }
-
-    pub(super) fn identify_turn(&mut self, turn: &Value) {
-        let active = self.turn.get_or_insert_default();
-        let waiting = active.review && active.stopped && active.id.is_none();
-        active.id = words(turn, "id");
-        if let Some(root) = words(turn, "rootTurnId") {
-            active.root = Some(root).filter(|root| Some(root) != active.id.as_ref());
-        }
-        if waiting {
-            self.interrupt();
-        }
-    }
-
-    /// Stops the turn that runs, as soon as Codex can be told which one that is.
-    pub(super) fn interrupt(&mut self) {
-        let (Some(thread), Some(turn)) = (&self.thread, &mut self.turn) else {
-            return;
-        };
-        turn.stopped = true;
-        let Some(id) = turn.id.clone() else {
-            return;
-        };
-        let params = json!({"threadId": thread, "turnId": id});
-        self.calls
-            .ask("turn/interrupt", params, move |codex, chat, at, reply| {
-                if let Err(error) = reply
-                    && let Some(turn) = &mut codex.turn
-                    && turn.stopped
-                    && turn.id.as_ref() == Some(&id)
-                {
-                    turn.stopped = false;
-                    chat.push(at, refused(error));
-                }
-            });
-    }
-}
-
-fn mode_settings(mode: &str, model: &str, effort: &Value) -> Value {
-    json!({
-        "mode": mode,
-        "settings": {"model": model, "reasoning_effort": effort, "developer_instructions": null},
-    })
 }
 
 fn is_root(thread: &Value) -> bool {

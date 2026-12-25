@@ -1,3 +1,5 @@
+//! What a call of Copilot is, in words of the chat.
+
 use serde_json::Value;
 
 use crate::chat::{
@@ -14,6 +16,11 @@ use crate::chat::{
 };
 
 pub(super) const DRAWS: &str = "image_generation";
+
+/// Whether the agent reads with it what a command printed that went on without it.
+pub(super) fn reads_shell(name: &str) -> bool {
+    matches!(name, "read_bash" | "read_powershell")
+}
 
 pub(super) fn described(data: &Value, places: &Places) -> ChatTool {
     let name = text(data, "toolName");
@@ -39,6 +46,7 @@ pub(super) fn described(data: &Value, places: &Places) -> ChatTool {
             )
         }
         "view" => (ToolKind::Read, file(), None),
+        name if reads_shell(name) => (ToolKind::Read, String::new(), None),
         "glob" | "grep" | "rg" => (
             ToolKind::Search,
             text(arguments, "pattern").to_owned(),
