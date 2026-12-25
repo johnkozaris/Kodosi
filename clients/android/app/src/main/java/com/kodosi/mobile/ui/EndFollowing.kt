@@ -58,6 +58,14 @@ internal fun rememberEndFollowing(list: LazyListState, end: Int): EndFollowing {
             .collect { atEnd -> if (atEnd) following.on = true }
     }
     LaunchedEffect(list) {
+        // Who saw the end goes on to see it in a smaller list, also after a step opened and held it.
+        var endHeight = 0
+        snapshotFlow { list.layoutInfo.viewportSize.height to list.canScrollForward }.collect { (height, behind) ->
+            if (height < endHeight) following.on = true
+            endHeight = if (behind) 0 else height
+        }
+    }
+    LaunchedEffect(list) {
         snapshotFlow { following.on && list.canScrollForward && !list.isScrollInProgress }.collect {
             if (it) list.scrollToItem(last)
         }

@@ -11,6 +11,8 @@ ListView {
     /// Where someone reads: the row at the top, and how much of it is gone. Null at the end, which the list follows.
     property var reading: null
     readonly property bool following: reading === null
+    /// The height in which the end was in sight, or 0 while it is not.
+    property real endHeight: 0
     /// Nobody sees the thread, or a search says which row it shows.
     property bool paused: false
     /// All rows that the thread opens with are there. Later ones move in.
@@ -27,6 +29,7 @@ ListView {
     function open(where: var): void {
         latest.stop();
         reading = where?.id ? where : null;
+        endHeight = 0;
         settled = false;
         Qt.callLater(settle);
     }
@@ -64,10 +67,14 @@ ListView {
             return;
         if (count > 0) {
             forceLayout();
+            // Who saw the end goes on to see it in a smaller thread, also after a step opened and held it.
+            if (height < endHeight)
+                reading = null;
             if (following)
                 positionViewAtEnd();
             else
                 showReading();
+            endHeight = atYEnd ? height : 0;
         }
         settled = filled;
     }
