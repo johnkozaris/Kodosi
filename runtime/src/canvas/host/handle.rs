@@ -28,10 +28,11 @@ use super::{
     viewers::not_the_owner,
 };
 use crate::{
-    canvas::{BROWSER_PIPE, BrowserAct, Canvas, CanvasAnswer, CanvasRequest, SCREEN_PIPE},
+    canvas::{BrowserAct, Canvas, CanvasAnswer, CanvasRequest},
     desktop::Viewer,
     files::SentFile,
     pipe::{self, PipeEnds},
+    pipe::{BROWSER_PIPE, SCREEN_PIPE},
     text::Text,
 };
 
@@ -255,7 +256,7 @@ impl CanvasHandle {
             local,
         };
         match key {
-            crate::desktop::WINDOW_PIPE => {
+            crate::pipe::WINDOW_PIPE => {
                 let owner = owner.ok_or_else(not_the_owner)?;
                 self.desktop.watch(owner, person, name).await
             }

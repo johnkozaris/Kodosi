@@ -11,7 +11,6 @@ mod host;
 #[cfg(feature = "host")]
 pub(crate) use host::{Desktop, Listener, Session, Viewer, WindowLink};
 
-pub(crate) const WINDOW_PIPE: &str = "desktop-window";
 const MOST_WORDS: usize = 512;
 const MOST_REFERENCE: usize = 96;
 /// The size of a window in the places of a mark.

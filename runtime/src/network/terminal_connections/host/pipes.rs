@@ -12,11 +12,11 @@ use uuid::Uuid;
 
 use super::{Frame, Media, PIPE_QUEUE, media};
 use crate::{
-    canvas::{BROWSER_PIPE, SCREEN_PIPE},
     network::{
         Result,
         terminal_connections::{pipe, traffic::HostRequest},
     },
+    pipe::shows_video,
 };
 
 const MOST_PIPES: usize = 16;
@@ -96,10 +96,7 @@ impl Pipes {
             incoming: pipe::Incoming::new(sender),
             output: Output::Opening(output),
             pending: Bytes::new(),
-            video: matches!(
-                key.as_str(),
-                BROWSER_PIPE | SCREEN_PIPE | crate::desktop::WINDOW_PIPE
-            ),
+            video: shows_video(&key),
             flow: None,
         };
         open.link(media, &mut self.queued);

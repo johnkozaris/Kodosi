@@ -14,7 +14,7 @@ use super::{
 };
 use crate::{
     Error, Result,
-    canvas::{BROWSER_PIPE, SCREEN_PIPE},
+    pipe::{BROWSER_PIPE, SCREEN_PIPE},
 };
 
 const NO_SESSION: &str =

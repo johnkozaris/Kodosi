@@ -15,8 +15,6 @@ pub(crate) use host::*;
 pub const MOST_ITEMS: usize = 20;
 /// What a person can send can also be shown.
 pub const MOST_FILE_BYTES: u64 = crate::files::MOST_FILE_BYTES as u64;
-pub(crate) const BROWSER_PIPE: &str = "browser";
-pub(crate) const SCREEN_PIPE: &str = "screen";
 pub const MOST_PATHS: usize = MOST_ITEMS;
 pub const MOST_ARGUMENTS: usize = 512;
 const MOST_TABS: usize = 10;

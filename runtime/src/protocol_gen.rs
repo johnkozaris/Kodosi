@@ -7,7 +7,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use kodosi_runtime::{Error, Result, protocol};
+use kodosi_runtime::{Error, Result, pipe, protocol};
 use serde_json::{Map, Value, json};
 use specta::{
     Type, Types,
@@ -505,7 +505,7 @@ fn rendered() -> Result<String> {
         "commands":shown(&commands, &names),
         "everyEvent":envelope(&event, &events, &names),
         "events":shown(&events, &names),
-        "chat":{"pipe":chat::CHAT_PIPE,"frames":shown(&frames, &names),"requests":shown(&requests, &names)},
+        "chat":{"pipe":pipe::CHAT_PIPE,"frames":shown(&frames, &names),"requests":shown(&requests, &names)},
         "video":video(),
         "terminal":{"rawInputMaxBytes":terminal::TERMINAL_INPUT_MAX_BYTES},
     });

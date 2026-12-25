@@ -11,8 +11,9 @@ use super::super::Runtime;
 use crate::{
     Command, Error, Result,
     agents::Agent,
-    chat::{CHAT_PIPE, ChatRequest, Frame},
+    chat::{ChatRequest, Frame},
     files::Attached,
+    pipe::CHAT_PIPE,
     pipe::PipeEnds,
     protocol::{message_wait, parse_id},
 };

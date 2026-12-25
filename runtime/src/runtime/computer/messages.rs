@@ -357,8 +357,8 @@ impl Runtime {
         let entry = self.entry(id)?;
         Some(relay::Place {
             id,
-            name: entry.name.clone(),
-            folder: entry.working_dir.clone(),
+            name: entry.name,
+            folder: entry.working_dir,
         })
     }
 

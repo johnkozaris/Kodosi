@@ -1094,7 +1094,7 @@ impl Command {
                 request: crate::canvas::CanvasRequest::Desktop { .. },
                 ..
             } => "Use the Kodosi app to control a window.",
-            Self::PipeOpen { key, .. } if key == crate::desktop::WINDOW_PIPE => {
+            Self::PipeOpen { key, .. } if key == crate::pipe::WINDOW_PIPE => {
                 "Use the Kodosi app to control a window."
             }
             Self::MeetingStart { .. }

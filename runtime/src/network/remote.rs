@@ -144,7 +144,7 @@ impl RemoteControl {
         }
     }
 
-    pub(crate) async fn request_checkpoint(&self) -> Result<()> {
+    pub(crate) fn request_checkpoint(&self) -> Result<()> {
         self.tell(RemoteRequest::Checkpoint)
     }
 }

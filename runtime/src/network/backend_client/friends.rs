@@ -222,7 +222,7 @@ impl BackendClient {
         }
     }
 
-    async fn relist_pending(&self, credentials: &Credentials) -> Result<bool> {
+    fn relist_pending(&self, credentials: &Credentials) -> Result<bool> {
         if std::fs::read(self.relist_marker()).ok() != Some(relist_mark(credentials)) {
             return Ok(false);
         }
@@ -395,7 +395,7 @@ impl BackendClient {
                 blocked: Vec::new(),
             });
         }
-        if self.relist_pending(&credentials).await?
+        if self.relist_pending(&credentials)?
             && let Err(error) = self.relist_friends(&credentials).await
         {
             tracing::warn!(%error, "the friends were not listed again after starting fresh");

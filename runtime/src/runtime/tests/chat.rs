@@ -15,7 +15,7 @@ async fn open_chat(runtime: &mut Runtime) -> RemoteChat {
     let changes = changes_of(runtime);
     let remote = remote_session(Uuid::now_v7(), Uuid::now_v7());
     let (view, mut requests, updates) = open_view(runtime, &remote).await;
-    let mut pipe = open_pipe(runtime, remote.id, crate::chat::CHAT_PIPE);
+    let mut pipe = open_pipe(runtime, remote.id, crate::pipe::CHAT_PIPE);
     attempt_finished(runtime).await;
     let frames = pipe_opened(&mut requests).await;
     assert_eq!(heard(&mut pipe).await.event.kind(), "pipe.opened");
@@ -376,7 +376,7 @@ async fn an_unsent_message_comes_before_its_conversation_and_only_to_the_app() {
         let mut changes = changes_of(&mut runtime);
         let remote = remote_session(Uuid::now_v7(), Uuid::now_v7());
         let (_view, mut requests, _updates) = open_view(&mut runtime, &remote).await;
-        let mut chat = open_pipe_as(&mut runtime, remote.id, crate::chat::CHAT_PIPE, origin);
+        let mut chat = open_pipe_as(&mut runtime, remote.id, crate::pipe::CHAT_PIPE, origin);
         attempt_finished(&mut runtime).await;
         let frames = pipe_opened(&mut requests).await;
         assert_eq!(heard(&mut chat).await.event.kind(), "pipe.opened");

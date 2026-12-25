@@ -262,7 +262,7 @@ impl SessionDetail {
             session_id: entry.id.clone(),
             working_dir: folder(&entry.working_dir),
             repository_dir: folder(&entry.repository_dir),
-            summary: words.and_then(|words| crate::terminal::display_text(words, Self::MOST_CHARS)),
+            summary: words.and_then(|words| crate::text::display_text(words, Self::MOST_CHARS)),
             program: entry.program.clone(),
         }
     }
@@ -280,7 +280,7 @@ impl SessionDetail {
             && self
                 .summary
                 .as_deref()
-                .is_none_or(|summary| crate::terminal::is_display_text(summary, Self::MOST_CHARS))
+                .is_none_or(|summary| crate::text::is_display_text(summary, Self::MOST_CHARS))
             && self
                 .program
                 .as_deref()

@@ -542,7 +542,7 @@ impl RemoteActor {
     /// Asks the other computer for a snapshot, if a view needs one.
     async fn ask_for_screen(&mut self) -> Result<()> {
         if self.link == Link::Open && self.screen.needs_snapshot() {
-            self.host.request_checkpoint().await?;
+            self.host.request_checkpoint()?;
             self.screen.asked();
         }
         Ok(())

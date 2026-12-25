@@ -40,7 +40,7 @@ impl TerminalContext {
             && self
                 .place
                 .as_ref()
-                .is_none_or(|place| super::status::is_display_text(&place.name, MAX_NAME_CHARS))
+                .is_none_or(|place| crate::text::is_display_text(&place.name, MAX_NAME_CHARS))
     }
 }
 
@@ -295,7 +295,7 @@ fn unescape(raw: &[u8]) -> Option<String> {
         }
     }
     let value = String::from_utf8(value).ok()?;
-    super::status::is_display_text(&value, MAX_NAME_CHARS).then_some(value)
+    crate::text::is_display_text(&value, MAX_NAME_CHARS).then_some(value)
 }
 
 #[cfg(all(test, feature = "host"))]

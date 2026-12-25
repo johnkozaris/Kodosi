@@ -10,8 +10,11 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::{BROWSER_PIPE, CanvasOpen, SCREEN_PIPE};
-use crate::text::{Arg, is_hidden, language, written_out};
+use super::CanvasOpen;
+use crate::{
+    pipe::{BROWSER_PIPE, SCREEN_PIPE},
+    text::{Arg, is_hidden, language, written_out},
+};
 
 const MOST_QUOTED: usize = 600;
 

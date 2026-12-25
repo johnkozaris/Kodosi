@@ -9,7 +9,10 @@ use uuid::Uuid;
 use super::{Client, Runtime, Scope};
 use crate::{
     Error, Result,
-    pipe::PipeEnds,
+    pipe::{
+        BROWSER_PIPE, CHAT_PIPE, MOST_PIPE_FRAME, PipeEnds, SCREEN_PIPE, WINDOW_PIPE, append_part,
+        shows_video,
+    },
     text::Text,
     video::{SHOWN_QUEUE, TOOK_QUEUE, VideoWatch},
 };
@@ -81,7 +84,7 @@ impl Pipes {
             *skipping = more;
             return Ok(());
         }
-        let failure = match crate::pipe::append_part(data, filling, crate::pipe::MOST_PIPE_FRAME) {
+        let failure = match append_part(data, filling, MOST_PIPE_FRAME) {
             Err(base64::DecodeSliceError::DecodeError(_)) => {
                 Error::Invalid("The part is not valid.".to_owned())
             }
@@ -223,13 +226,6 @@ impl Kept {
     }
 }
 
-fn shows_video(key: &str) -> bool {
-    matches!(
-        key,
-        crate::canvas::BROWSER_PIPE | crate::canvas::SCREEN_PIPE | crate::desktop::WINDOW_PIPE
-    )
-}
-
 fn retry_wait(failures: u32) -> Duration {
     match failures {
         0 => Duration::ZERO,
@@ -266,7 +262,7 @@ impl Runtime {
         tokio::spawn(
             Delivery {
                 pipe,
-                chat: (key == crate::chat::CHAT_PIPE).then(|| {
+                chat: (key == CHAT_PIPE).then(|| {
                     if self.clients.is_app(client.id) {
                         ChatReader::App(None)
                     } else {
@@ -283,7 +279,7 @@ impl Runtime {
                 lost_at: None,
                 reason: None,
                 told: false,
-                video: shows_video(key).then(|| Video::new(key == crate::canvas::BROWSER_PIPE)),
+                video: shows_video(key).then(|| Video::new(key == BROWSER_PIPE)),
             }
             .run(closed),
         );
@@ -365,10 +361,7 @@ impl Runtime {
             .and_then(|()| self.canvas_target(kept.session))
             .map(|target| {
                 let attempt = Uuid::now_v7();
-                let name = if matches!(
-                    kept.key.as_str(),
-                    crate::canvas::SCREEN_PIPE | crate::desktop::WINDOW_PIPE
-                ) {
+                let name = if matches!(kept.key.as_str(), SCREEN_PIPE | WINDOW_PIPE) {
                     crate::network::host_label()
                 } else {
                     self.shown_name()

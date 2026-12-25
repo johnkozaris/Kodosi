@@ -40,7 +40,6 @@ pub(crate) use remote::RemoteTerminal;
 #[cfg(feature = "host")]
 pub(crate) use session::{NewSession, TerminalSession};
 pub use status::{BlockedKind, ProgramState, ProgramStatus, Waiting};
-pub(crate) use status::{display_text, is_display_text};
 pub use subscribers::{ControlFrame, DataFrame, Frame, Subscription};
 pub(crate) use title::{title_spins, title_words};
 pub use types::{

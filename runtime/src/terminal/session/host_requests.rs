@@ -153,7 +153,7 @@ impl LocalActor {
         name: String,
         reply: Reply<crate::pipe::PipeEnds>,
     ) {
-        if key != crate::chat::CHAT_PIPE {
+        if key != crate::pipe::CHAT_PIPE {
             self.viewers.open(connection_id, key, name, reply);
             return;
         }

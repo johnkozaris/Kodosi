@@ -9,13 +9,14 @@ use super::{
     projects::{Arguments as InProject, ProjectAction, TaskAction},
 };
 use crate::{
-    canvas::{BROWSER_PIPE, BrowserCommand, MOST_KEY, SCREEN_PIPE, is_address},
+    canvas::{BrowserCommand, MOST_KEY, is_address},
     deeds::{Deed, DeedTarget},
     dosi::{
         CanvasTarget,
         receipt::{Receipt, Shown, simple, target},
     },
     paths,
+    pipe::{BROWSER_PIPE, SCREEN_PIPE},
 };
 
 /// The step that Dosi's conversation shows for a line of this CLI. An error in the line, such as
