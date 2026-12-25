@@ -218,7 +218,7 @@ QJsonObject DosiModel::context() const
     QJsonObject shown;
     QString terminal;
     if (m_workbench.page() == WorkbenchModel::Sessions) {
-        terminal = m_stage.selected();
+        terminal = m_stage.front();
     } else if (const auto project = m_projects.selectedProjectId();
         m_workbench.page() == WorkbenchModel::Projects && !project.isEmpty()) {
         shown.insert("project"_L1, project);

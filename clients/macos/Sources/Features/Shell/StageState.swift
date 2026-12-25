@@ -51,7 +51,6 @@ final class StageState {
     private var account: String?
     @ObservationIgnored private var rule: RuleState<Step>
     @ObservationIgnored private var saved = Saved()
-    @ObservationIgnored private var keptShown = false
     @ObservationIgnored private var listed: JSONValue?
 
     init(defaults: UserDefaults, sessions: SessionStore, keyboard: Keyboard) {
@@ -128,11 +127,6 @@ final class StageState {
 
     func dismiss(_ id: String) {
         step(["type": "dismiss", "id": .string(id)])
-    }
-
-    func keepShown() {
-        guard !keptShown else { return }
-        step(["type": "keepShown"])
     }
 
     func setLayout(_ layout: Layout) {
@@ -256,7 +250,6 @@ final class StageState {
     private func step(_ asked: JSONValue, dry: Bool = false) -> [Step.Effect] {
         guard let step = rule.take(asked, by: decide, dry: dry) else { return [] }
         guard !dry else { return step.effects }
-        keptShown = asked["type"] == "keepShown"
         take(step.stage)
         for effect in step.effects where effect.type == .canvasClosed {
             effect.id.map(sessions.canvas.closeCanvas)

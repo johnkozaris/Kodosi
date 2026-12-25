@@ -36,6 +36,8 @@ public:
 
     [[nodiscard]] QStringList staged() const { return m_staged; }
     [[nodiscard]] QString selected() const { return m_selected; }
+    /// The session that stands alone, also when it is not selected, or else the selected one.
+    [[nodiscard]] QString front() const { return m_front; }
     [[nodiscard]] Mode mode() const { return m_mode; }
     void setMode(Mode mode);
     [[nodiscard]] bool hasRoom(const QString& id) const;
@@ -88,10 +90,9 @@ private:
     QString m_account;
     /// The list that the stage followed last. Showing a session makes the next one count, also when it is the same.
     std::optional<QJsonArray> m_listed;
-    /// The stage already knows that the person uses what it shows.
-    bool m_kept = false;
     QStringList m_staged;
     QString m_selected;
+    QString m_front;
     Mode m_mode;
     QStringList m_pins;
     bool m_groupsUnreads;

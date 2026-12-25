@@ -9,7 +9,6 @@ extension AppDependencies {
             keys.typeAhead.interrupt()
             return false
         }
-        stage.keepShown()
         return handleKey(event) || keys.takes(event, covered: sheet != nil)
     }
 

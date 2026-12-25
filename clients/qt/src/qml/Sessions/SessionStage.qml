@@ -5,7 +5,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import Kodosi.Models 1.0 as Models
 
-/// The open sessions side by side, or the selected one alone.
+/// The open sessions side by side, or the one in front alone.
 Item {
     id: root
 
@@ -123,7 +123,7 @@ Item {
                             canvasOpen: pair.open
                             interactionEnabled: root.interactionEnabled && entry.modelData.shown && !pair.zoomed
                             accessibilitySuppressed: !entry.modelData.shown
-                            zoomed: root.focusMode && active
+                            zoomed: root.focusMode && entry.modelData.shown
                             Component.onCompleted: root.offerKeys()
                         }
                         Connections {
