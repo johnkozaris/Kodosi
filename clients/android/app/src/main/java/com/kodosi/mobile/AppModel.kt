@@ -52,6 +52,7 @@ import com.kodosi.mobile.sharing.SharingApprovals
 import com.kodosi.mobile.talk.MessageReader
 import com.kodosi.mobile.talk.SpeechAccount
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -485,7 +486,7 @@ class AppModel(
 
     private fun offerTalk() = DosiTalkStartActivity.offer(application, dosiTalk.available)
 
-    fun updatePush(force: Boolean = false, registered: String? = null): Long? {
+    fun updatePush(force: Boolean = false, registered: String? = null): Deferred<Boolean>? {
         val current = account.state.value
         if (!current.settled) return null
         if (!preferences.state.value.notifications) notifications.dismiss()
@@ -507,7 +508,7 @@ class AppModel(
                 }
             }.filterNotNull().first()
             if (!restored) return@withTimeoutOrNull false
-            updatePush(force = true)?.let { push.await(it) } ?: true
+            updatePush(force = true)?.await() ?: true
         } ?: false
     }
 
