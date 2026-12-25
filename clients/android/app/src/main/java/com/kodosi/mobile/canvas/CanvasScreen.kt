@@ -35,12 +35,17 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kodosi.mobile.AgentPictures
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
 import com.kodosi.mobile.SentFiles
+import com.kodosi.mobile.chat.ChatAttachments
+import com.kodosi.mobile.chat.DraftThumbnailSide
+import com.kodosi.mobile.dosi.computer
 import com.kodosi.mobile.runtime.NativeRuntime
 import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.runtime.fields
@@ -98,6 +103,82 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
     var working by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf<CanvasItem?>(null) }
     var selection by remember(item?.key) { mutableStateOf<suspend () -> String?>({ null }) }
+    var captureSnapshot by remember(item?.key, part) { mutableStateOf<suspend () -> Bitmap?>({ null }) }
+    var markupFrozen by remember(sessionId) { mutableStateOf<Pair<Bitmap, String>?>(null) }
+    var sendingMarkup by remember(sessionId) { mutableStateOf(false) }
+    val thumbSide = with(LocalDensity.current) { DraftThumbnailSide.roundToPx() }
+    val browserLabel = stringResource(R.string.browser)
+
+    fun beginMarkup() {
+        scope.launch {
+            val frozen = captureSnapshot() ?: return@launch
+            val label = item?.name ?: browserLabel
+            markupFrozen = frozen to label
+        }
+    }
+
+    fun sendMarkup(composited: Bitmap, note: String) {
+        val current = session ?: return
+        if (sendingMarkup) return
+        sendingMarkup = true
+        scope.launch {
+            try {
+                model.runAction {
+                    val address = canvas?.browser?.tabs?.firstOrNull { it.active }?.url.orEmpty()
+                    val baseQuestion = NativeRuntime.canvasQuestion(
+                        (item?.key ?: "browser").encodeToByteArray(),
+                        address.encodeToByteArray(),
+                        ByteArray(0)
+                    )?.decodeToString().orEmpty()
+                    val message = if (note.isEmpty()) baseQuestion else "$baseQuestion\n\n$note"
+                    val source = AgentPictures.file(context)
+                    val picture = try {
+                        withContext(Dispatchers.IO) {
+                            SentFiles.keep(context)
+                            source.outputStream().use { out ->
+                                composited.compress(Bitmap.CompressFormat.PNG, 100, out)
+                            }
+                        }
+                        ChatAttachments.picture(context, source, thumbSide, "markup.png")
+                    } finally {
+                        withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { source.delete() }
+                    }
+                    var kept = false
+                    try {
+                        if (current.dosi) {
+                            val computer = model.dosi.state.value.computer(model.account.state.value)
+                                ?: throw RuntimeFailure(model.words.didNotWork)
+                            model.dosi.send(message, computer, listOf(picture))
+                            markupFrozen = null
+                        } else if (current.shownFace == SessionFace.CHAT && current.face != null) {
+                            val chat = model.chats.chat(current.id)
+                            val sent = chat.sendStandalone(
+                                text = message,
+                                promptFor = current.agent.name.lowercase() to current.incarnationId,
+                                pictures = listOf(picture.file)
+                            )
+                            if (sent) {
+                                markupFrozen = null
+                            } else if (chat.attachments.add(picture)) {
+                                kept = true
+                                chat.write(message)
+                                markupFrozen = null
+                                ask()
+                            }
+                        } else {
+                            model.sessions.act("session.input", current, fields("text" to message))
+                            markupFrozen = null
+                            ask()
+                        }
+                    } finally {
+                        if (!kept) picture.discard()
+                    }
+                }
+            } finally {
+                sendingMarkup = false
+            }
+        }
+    }
 
     fun askAbout(key: String?, words: suspend () -> String?) {
         val current = session ?: return
@@ -197,142 +278,171 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
         }
     }
     val asks = session?.asks == true && (menuItem != null || (part == "browser" && canvas?.browser != null))
-    Column(Modifier.fillMaxSize().background(KodosiTheme.colors.sheet)) {
-        PageHeader(stringResource(R.string.canvas), back, titleContent = {
-            if (parts.isEmpty()) {
-                Text(stringResource(R.string.canvas), style = KodosiType.headline)
-            } else {
-                SectionDock(parts.map { it.second }, parts.indexOfFirst { it.first == part }) { show(parts[it].first) }
-            }
-        }, actions = {
-            if (menuItem != null || asks) {
-                Box {
-                    ActionIcon(AppSymbol.MORE, R.string.more, {
-                        actionItem = null
-                        menu = true
-                    }, open = menu)
-                    KodosiMenu(menu, onDismissRequest = {
-                        menu = false
-                        actionItem = null
-                    }) {
-                        if (menuItem != null && !menuItem.missing) {
-                            KodosiMenuItem(text = { Text(stringResource(R.string.save_copy)) }, onClick = {
-                                menu = false
-                                saving = menuItem
-                                export.launch(menuItem.name)
-                            })
-                        }
-                        if (asks) {
-                            KodosiMenuItem(text = { Text(stringResource(R.string.ask_about_this)) }, onClick = {
-                                menu = false
-                                val words = if (menuItem == item) selection else ({ null })
-                                askAbout(menuItem?.key, words)
-                            })
-                        }
-                        if (menuItem != null) {
-                            KodosiMenuItem(text = { Text(stringResource(R.string.remove_from_canvas)) }, onClick = {
-                                menu = false
-                                scope.launch { model.runAction { model.canvas.remove(sessionId, menuItem.key) } }
-                            })
-                            if ((canvas?.items?.size ?: 0) > 1) {
-                                KodosiMenuItem(text = {
-                                    Text(stringResource(R.string.remove_all_from_canvas))
-                                }, onClick = {
+    val canMarkup = asks && markupFrozen == null && (
+        (item != null && !item.missing && (item.kind == "picture" || item.kind == "page")) ||
+            (part == "browser" && canvas?.browser != null)
+        )
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().background(KodosiTheme.colors.sheet)) {
+            PageHeader(stringResource(R.string.canvas), back, titleContent = {
+                if (parts.isEmpty()) {
+                    Text(stringResource(R.string.canvas), style = KodosiType.headline)
+                } else {
+                    SectionDock(
+                        parts.map {
+                            it.second
+                        },
+                        parts.indexOfFirst { it.first == part }
+                    ) { show(parts[it].first) }
+                }
+            }, actions = {
+                if (canMarkup) {
+                    ActionIcon(AppSymbol.PENCIL, R.string.markup, ::beginMarkup)
+                }
+                if (menuItem != null || asks) {
+                    Box {
+                        ActionIcon(AppSymbol.MORE, R.string.more, {
+                            actionItem = null
+                            menu = true
+                        }, open = menu)
+                        KodosiMenu(menu, onDismissRequest = {
+                            menu = false
+                            actionItem = null
+                        }) {
+                            if (menuItem != null && !menuItem.missing) {
+                                KodosiMenuItem(text = { Text(stringResource(R.string.save_copy)) }, onClick = {
                                     menu = false
-                                    scope.launch { model.runAction { model.canvas.removeAll(sessionId) } }
+                                    saving = menuItem
+                                    export.launch(menuItem.name)
                                 })
                             }
-                            if (!menuItem.missing) {
-                                KodosiMenuItem(text = { Text(stringResource(R.string.move_to_trash)) }, onClick = {
+                            if (asks) {
+                                KodosiMenuItem(text = { Text(stringResource(R.string.ask_about_this)) }, onClick = {
                                     menu = false
-                                    scope.launch { model.runAction { model.canvas.trash(sessionId, menuItem.key) } }
+                                    val words = if (menuItem == item) selection else ({ null })
+                                    askAbout(menuItem?.key, words)
                                 })
+                            }
+                            if (menuItem != null) {
+                                KodosiMenuItem(text = { Text(stringResource(R.string.remove_from_canvas)) }, onClick = {
+                                    menu = false
+                                    scope.launch { model.runAction { model.canvas.remove(sessionId, menuItem.key) } }
+                                })
+                                if ((canvas?.items?.size ?: 0) > 1) {
+                                    KodosiMenuItem(text = {
+                                        Text(stringResource(R.string.remove_all_from_canvas))
+                                    }, onClick = {
+                                        menu = false
+                                        scope.launch { model.runAction { model.canvas.removeAll(sessionId) } }
+                                    })
+                                }
+                                if (!menuItem.missing) {
+                                    KodosiMenuItem(text = { Text(stringResource(R.string.move_to_trash)) }, onClick = {
+                                        menu = false
+                                        scope.launch { model.runAction { model.canvas.trash(sessionId, menuItem.key) } }
+                                    })
+                                }
+                            }
+                        }
+                    }
+                }
+            })
+            if (part == "files" && canvas != null) {
+                CanvasFilesBar(
+                    canvas.tabs,
+                    shownFile?.key.orEmpty(),
+                    shelf,
+                    { model.canvas.shelf(sessionId, !shelf) },
+                    choose,
+                    remove = { file -> scope.launch { model.runAction { model.canvas.remove(sessionId, file.key) } } },
+                    actions = actions,
+                    add = if (session.canControl && !working) ({ add.launch(arrayOf("*/*")) }) else null
+                )
+            }
+            Unfolding(working) { ProgressCaption(stringResource(R.string.uploading)) }
+            Unfolding(drawn.opening) { ProgressCaption(stringResource(R.string.loading)) }
+            val canvasLinks = remember(links, session?.hostName) {
+                LinkOpener { address, computer ->
+                    links.open(address, computer ?: session?.hostName)
+                }
+            }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                CompositionLocalProvider(LocalLinkOpener provides canvasLinks) {
+                    when {
+                        shelf -> CanvasShelf(
+                            canvas?.items.orEmpty(),
+                            model.canvas,
+                            sessionId,
+                            choose,
+                            actions
+                        )
+
+                        item?.missing == true -> EmptyState(
+                            item.name,
+                            stringResource(R.string.file_unavailable),
+                            AppSymbol.FILE
+                        )
+
+                        item != null && item.view != null && item.view !in preferences.disabledViewers ->
+                            key(item.key) {
+                                DocumentView(model, sessionId, item, Modifier.fillMaxSize(), selection = {
+                                    selection =
+                                        it
+                                })
+                            }
+
+                        item != null -> key(item.key) {
+                            CanvasFile(
+                                model,
+                                sessionId,
+                                item,
+                                Modifier.fillMaxSize(),
+                                selection = { selection = it },
+                                onCapture = { captureSnapshot = it }
+                            )
+                        }
+
+                        part == "browser" && canvas?.browser != null -> BrowserScreen(
+                            model,
+                            sessionId,
+                            canvas.browser,
+                            session.hostName ?: stringResource(R.string.remote_computer),
+                            session.hostOffline,
+                            ask = if (session.asks) {
+                                { words -> askAbout(null) { words } }
+                            } else {
+                                null
+                            },
+                            onCapture = { captureSnapshot = it }
+                        )
+
+                        part == "screen" && canvas?.screen != null -> ScreenView(
+                            model,
+                            sessionId,
+                            session.hostName ?: stringResource(R.string.remote_computer),
+                            canvas.screen.shared,
+                            session.hostOffline
+                        )
+
+                        else -> EmptyState(stringResource(R.string.canvas_empty), symbol = AppSymbol.CANVAS) {
+                            if (session?.canControl == true) {
+                                KodosiTextButton(onClick = { add.launch(arrayOf("*/*")) }) {
+                                    Text(stringResource(R.string.add_file))
+                                }
                             }
                         }
                     }
                 }
             }
-        })
-        if (part == "files" && canvas != null) {
-            CanvasFilesBar(
-                canvas.tabs,
-                shownFile?.key.orEmpty(),
-                shelf,
-                { model.canvas.shelf(sessionId, !shelf) },
-                choose,
-                remove = { file -> scope.launch { model.runAction { model.canvas.remove(sessionId, file.key) } } },
-                actions = actions,
-                add = if (session.canControl && !working) ({ add.launch(arrayOf("*/*")) }) else null
+        }
+        markupFrozen?.let { (frozen, title) ->
+            CanvasMarkupOverlay(
+                frozen = frozen,
+                title = title,
+                sending = sendingMarkup,
+                onCancel = { markupFrozen = null },
+                onSend = ::sendMarkup
             )
-        }
-        Unfolding(working) { ProgressCaption(stringResource(R.string.uploading)) }
-        Unfolding(drawn.opening) { ProgressCaption(stringResource(R.string.loading)) }
-        val canvasLinks = remember(links, session?.hostName) {
-            LinkOpener { address, computer ->
-                links.open(address, computer ?: session?.hostName)
-            }
-        }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            CompositionLocalProvider(LocalLinkOpener provides canvasLinks) {
-                when {
-                    shelf -> CanvasShelf(
-                        canvas?.items.orEmpty(),
-                        model.canvas,
-                        sessionId,
-                        choose,
-                        actions
-                    )
-
-                    item?.missing == true -> EmptyState(
-                        item.name,
-                        stringResource(R.string.file_unavailable),
-                        AppSymbol.FILE
-                    )
-
-                    item != null && item.view != null && item.view !in preferences.disabledViewers ->
-                        key(item.key) {
-                            DocumentView(model, sessionId, item, Modifier.fillMaxSize(), selection = {
-                                selection =
-                                    it
-                            })
-                        }
-
-                    item != null -> key(item.key) {
-                        CanvasFile(model, sessionId, item, Modifier.fillMaxSize(), selection = {
-                            selection = it
-                        })
-                    }
-
-                    part == "browser" && canvas?.browser != null -> BrowserScreen(
-                        model,
-                        sessionId,
-                        canvas.browser,
-                        session.hostName ?: stringResource(R.string.remote_computer),
-                        session.hostOffline,
-                        ask = if (session.asks) {
-                            { words -> askAbout(null) { words } }
-                        } else {
-                            null
-                        }
-                    )
-
-                    part == "screen" && canvas?.screen != null -> ScreenView(
-                        model,
-                        sessionId,
-                        session.hostName ?: stringResource(R.string.remote_computer),
-                        canvas.screen.shared,
-                        session.hostOffline
-                    )
-
-                    else -> EmptyState(stringResource(R.string.canvas_empty), symbol = AppSymbol.CANVAS) {
-                        if (session?.canControl == true) {
-                            KodosiTextButton(onClick = { add.launch(arrayOf("*/*")) }) {
-                                Text(stringResource(R.string.add_file))
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
 }
@@ -343,7 +453,8 @@ private fun CanvasFile(
     session: String,
     item: CanvasItem,
     modifier: Modifier,
-    selection: (suspend () -> String?) -> Unit
+    selection: (suspend () -> String?) -> Unit,
+    onCapture: (suspend () -> Bitmap?) -> Unit
 ) {
     var content by remember { mutableStateOf<ByteArray?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
@@ -361,9 +472,14 @@ private fun CanvasFile(
     }
     val bytes = content
     when {
-        bytes != null && item.kind == "page" -> PreviewPage(bytes, modifier, selection)
+        bytes != null && item.kind == "page" -> PreviewPage(bytes, modifier, selection, onCapture = onCapture)
 
-        bytes != null && item.kind == "picture" -> Picture(bytes, item.name, modifier)
+        bytes != null && item.kind == "picture" && isSvgPicture(item.name, bytes) ->
+            SvgPicture(bytes, item.name, modifier, onWebView = { web ->
+                onCapture { web?.let(::captureWebViewBitmap) }
+            })
+
+        bytes != null && item.kind == "picture" -> Picture(bytes, item.name, modifier, onCapture = onCapture)
 
         bytes != null -> NativeFile(bytes, item.name, item.kind, modifier)
 
@@ -380,7 +496,12 @@ private fun CanvasFile(
 }
 
 @Composable
-private fun Picture(bytes: ByteArray, name: String, modifier: Modifier) {
+private fun Picture(
+    bytes: ByteArray,
+    name: String,
+    modifier: Modifier,
+    onCapture: ((suspend () -> Bitmap?) -> Unit)? = null
+) {
     var decoded by remember { mutableStateOf<Result<Bitmap>?>(null) }
     var zoom by rememberSaveable { mutableFloatStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
@@ -393,6 +514,10 @@ private fun Picture(bytes: ByteArray, name: String, modifier: Modifier) {
                 }
             }
         }
+    }
+    DisposableEffect(decoded) {
+        onCapture?.invoke { decoded?.getOrNull() }
+        onDispose { onCapture?.invoke { null } }
     }
     Crossfade(decoded, modifier, fade(), label = "picture") { result ->
         val picture = result?.getOrNull()

@@ -353,10 +353,12 @@ public final class SessionChat {
 
     public func sendStandalone(
         _ words: String,
+        pictures: [Data] = [],
+        messageId: String = UUIDv7.generate(),
         promptFor: (agent: String, incarnation: String),
     ) async -> Bool {
         let text = words.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return false }
+        guard !text.isEmpty || !pictures.isEmpty else { return false }
         attach()
         defer { detach() }
         if link != nil, !linked || facts.agent == nil {
@@ -370,7 +372,7 @@ public final class SessionChat {
         }
         guard !Task.isCancelled, facts.agent == promptFor.agent, let destination = messageDestination, let link else { return false }
         do {
-            try await link.sendMessage(UUIDv7.generate(), text, destination: destination, pictures: [], files: [], promptFor: promptFor)
+            try await link.sendMessage(messageId, text, destination: destination, pictures: pictures, files: [], promptFor: promptFor)
             return true
         } catch {
             return false

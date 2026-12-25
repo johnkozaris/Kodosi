@@ -105,6 +105,8 @@ struct CanvasScreen: View {
     @State private var typing = false
     @State private var addingFile = false
     @State private var copy: CanvasCopy?
+    @State private var markup: (shown: CanvasShown, image: CGImage, title: String)?
+    @State private var sendingMarkup = false
 
     private var store: CanvasStore {
         model.sessions.canvas
@@ -144,6 +146,7 @@ struct CanvasScreen: View {
                         CanvasItemView(session: session, shown: current, store: store, frames: frames, pages: model.sessions.documentPages,
                                        typing: typing && !model.lock.locked, ask: ask(current, in: session))
                             .id(current.key)
+                            .allowsHitTesting(markup == nil)
                     } else if store.isOpening(sessionId) {
                         Spinner(size: 22)
                     } else if let session, session.isDosi {
@@ -159,6 +162,17 @@ struct CanvasScreen: View {
                 .transaction(value: current?.key) { $0.animation = nil }
                 .transaction(value: shelf) { $0.animation = nil }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay {
+                    if let session, let active = markup {
+                        CanvasMarkupView(
+                            frozen: active.image,
+                            title: active.title,
+                            sending: sendingMarkup,
+                            onCancel: { markup = nil },
+                            onSend: { png, note in sendMarkup(png, note: note, about: active.shown, in: session) },
+                        )
+                    }
+                }
             }
             .background(theme.colors.sheet)
             .navigationBarTitleDisplayMode(.inline)
@@ -176,6 +190,14 @@ struct CanvasScreen: View {
                             show($0, in: session)
                         }
                         .frame(minHeight: 44)
+                    }
+                    .sharedBackgroundVisibility(.hidden)
+                }
+                if let session, let current, canMarkup(current, in: session), markup == nil {
+                    ToolbarItem(placement: .primaryAction) {
+                        IconButton(title: "Markup", symbol: .edit, identifier: "canvas.markup.open", size: 32) {
+                            beginMarkup(current)
+                        }
                     }
                     .sharedBackgroundVisibility(.hidden)
                 }
@@ -217,6 +239,9 @@ struct CanvasScreen: View {
         }
         if session.asks {
             Button(session.askTitle, icon: .messageAgent) { ask(about: .item(item), words: nil, in: session) }
+            if item.kind == .picture || item.kind == .page, !item.missing {
+                Button("Markup", icon: .edit) { beginMarkup(.item(item)) }
+            }
         }
         Divider()
         Button("Remove from Canvas", icon: .close, role: .destructive) { remove([item.key], from: session) }
@@ -271,6 +296,63 @@ struct CanvasScreen: View {
             return words
         }
         return await model.sessions.documentPages.selectedWords(of: item.key, in: session.id)
+    }
+
+    private func canMarkup(_ current: CanvasShown, in session: RuntimeSession) -> Bool {
+        guard session.asks, !store.showsShelf(sessionId) else { return false }
+        switch current {
+        case .browser: return true
+        case let .item(item): return !item.missing && (item.kind == .picture || item.kind == .page)
+        case .screen: return false
+        }
+    }
+
+    private func beginMarkup(_ shown: CanvasShown) {
+        Task {
+            guard let frozen = await frames.snapshot(of: shown.key) else { return }
+            let title: String = switch shown {
+            case let .item(item): item.name
+            case .browser: String(localized: "Browser")
+            case .screen: String(localized: "Screen")
+            }
+            markup = (shown, frozen, title)
+        }
+    }
+
+    private func sendMarkup(_ png: Data, note: String, about shown: CanvasShown, in session: RuntimeSession) {
+        guard !sendingMarkup else { return }
+        sendingMarkup = true
+        Task {
+            defer { sendingMarkup = false }
+            let context = shown.question(about: nil)
+            let message = note.isEmpty ? context : "\(context)\n\n\(note)"
+            guard let prepared = await ChatDraftPicture.ready(png) else { return }
+            if session.isDosi {
+                guard let computer = model.dosiComputer else { return }
+                do {
+                    try await model.dosi.send(message, context: DosiContext(), to: computer, pictures: [prepared.data])
+                    markup = nil
+                } catch {
+                    model.notices.show(error)
+                }
+                return
+            }
+            if session.shownFace == .chat, session.face != nil {
+                let chat = model.sessions.chats.chat(session.id)
+                let sent = await chat.sendStandalone(
+                    message,
+                    pictures: [prepared.data],
+                    promptFor: (session.agent.rawValue, session.incarnationId),
+                )
+                if sent {
+                    markup = nil
+                } else if chat.attachments.add(prepared) {
+                    chat.write(message)
+                    markup = nil
+                    dismiss()
+                }
+            }
+        }
     }
 
     private func save(_ item: CanvasItem, from session: RuntimeSession) {

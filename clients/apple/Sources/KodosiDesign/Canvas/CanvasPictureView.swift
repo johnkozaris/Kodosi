@@ -1,56 +1,59 @@
+import CoreGraphics
+import Foundation
+import ImageIO
+import SwiftUI
+import UniformTypeIdentifiers
+
 #if os(macOS)
     import AppKit
-    import CoreGraphics
-    import Foundation
-    import ImageIO
-    import SwiftUI
-    import UniformTypeIdentifiers
+#endif
 
-    actor CanvasPicture {
-        static let decoder = CanvasPicture()
-        static let maxPixelSide = 4096
-        private static let rasterTypes: Set<UTType> = [.png, .jpeg, .gif, .webP, .bmp]
+actor CanvasPicture {
+    static let decoder = CanvasPicture()
+    static let maxPixelSide = 4096
+    private static let rasterTypes: Set<UTType> = [.png, .jpeg, .gif, .webP, .bmp]
 
-        func decode(_ data: Data) -> CGImage? {
-            guard !Task.isCancelled, !data.isEmpty,
-                  let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
-                  CGImageSourceGetCount(source) == 1,
-                  let identifier = CGImageSourceGetType(source) as String?,
-                  let type = UTType(identifier), Self.rasterTypes.contains(type),
-                  let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-                  let width = properties[kCGImagePropertyPixelWidth] as? Int,
-                  let height = properties[kCGImagePropertyPixelHeight] as? Int,
-                  width > 0, height > 0, width <= 64 * 1024 * 1024 / height
-            else { return nil }
-            let side = min(max(width, height), Self.maxPixelSide)
-            return CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceThumbnailMaxPixelSize: side,
-                kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceShouldCacheImmediately: true,
-            ] as CFDictionary)
-        }
-
-        @concurrent
-        static func pasteboardItems(data: Data, image: CGImage) async -> [(type: String, data: Data)] {
-            var items: [(type: String, data: Data)] = []
-            if let source = CGImageSourceCreateWithData(data as CFData, nil), let type = CGImageSourceGetType(source) as String? {
-                items.append((type, data))
-                if type == UTType.png.identifier {
-                    return items
-                }
-            }
-            let png = NSMutableData()
-            if let destination = CGImageDestinationCreateWithData(png, UTType.png.identifier as CFString, 1, nil) {
-                CGImageDestinationAddImage(destination, image, nil)
-                if CGImageDestinationFinalize(destination) {
-                    items.append((UTType.png.identifier, png as Data))
-                }
-            }
-            return items
-        }
+    func decode(_ data: Data) -> CGImage? {
+        guard !Task.isCancelled, !data.isEmpty,
+              let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+              CGImageSourceGetCount(source) == 1,
+              let identifier = CGImageSourceGetType(source) as String?,
+              let type = UTType(identifier), Self.rasterTypes.contains(type),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight] as? Int,
+              width > 0, height > 0, width <= 64 * 1024 * 1024 / height
+        else { return nil }
+        let side = min(max(width, height), Self.maxPixelSide)
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: side,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+        ] as CFDictionary)
     }
 
+    @concurrent
+    static func pasteboardItems(data: Data, image: CGImage) async -> [(type: String, data: Data)] {
+        var items: [(type: String, data: Data)] = []
+        if let source = CGImageSourceCreateWithData(data as CFData, nil), let type = CGImageSourceGetType(source) as String? {
+            items.append((type, data))
+            if type == UTType.png.identifier {
+                return items
+            }
+        }
+        let png = NSMutableData()
+        if let destination = CGImageDestinationCreateWithData(png, UTType.png.identifier as CFString, 1, nil) {
+            CGImageDestinationAddImage(destination, image, nil)
+            if CGImageDestinationFinalize(destination) {
+                items.append((UTType.png.identifier, png as Data))
+            }
+        }
+        return items
+    }
+}
+
+#if os(macOS)
     struct CanvasPictureView: NSViewRepresentable {
         @Environment(\.theme) private var theme
         let image: CGImage
@@ -428,6 +431,64 @@
 
         override func menu(for event: NSEvent) -> NSMenu? {
             enclosingScrollView?.menu(for: event)
+        }
+    }
+#else
+    struct CanvasPictureView: View {
+        let image: CGImage
+        let data: Data
+        let name: String
+        @State private var zoom: CGFloat = 1
+        @State private var baseZoom: CGFloat = 1
+        @State private var pan: CGSize = .zero
+        @State private var basePan: CGSize = .zero
+
+        var body: some View {
+            Image(decorative: image, scale: 1)
+                .resizable()
+                .scaledToFit()
+                .scaleEffect(zoom)
+                .offset(pan)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
+                .contentShape(Rectangle())
+                .gesture(
+                    MagnifyGesture()
+                        .onChanged { value in
+                            zoom = min(max(baseZoom * value.magnification, 1), 6)
+                            if zoom <= 1.01 { pan = .zero }
+                        }
+                        .onEnded { _ in
+                            baseZoom = zoom
+                            if zoom <= 1.01 {
+                                zoom = 1
+                                baseZoom = 1
+                                pan = .zero
+                                basePan = .zero
+                            }
+                        }
+                        .simultaneously(
+                            with: DragGesture()
+                                .onChanged { value in
+                                    guard zoom > 1.01 else { return }
+                                    pan = CGSize(
+                                        width: basePan.width + value.translation.width,
+                                        height: basePan.height + value.translation.height,
+                                    )
+                                }
+                                .onEnded { _ in
+                                    basePan = pan
+                                },
+                        ),
+                )
+                .onTapGesture(count: 2) {
+                    zoom = zoom > 1.01 ? 1 : 2.5
+                    baseZoom = zoom
+                    pan = .zero
+                    basePan = .zero
+                }
+                .accessibilityLabel(name)
+                .accessibilityIdentifier("canvas.picture")
         }
     }
 #endif

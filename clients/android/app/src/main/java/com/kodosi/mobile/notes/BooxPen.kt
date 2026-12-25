@@ -19,6 +19,7 @@ import com.onyx.android.sdk.pen.data.TouchPointList
 import com.onyx.android.sdk.pen.style.StrokeStyle
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.math.ceil
+import kotlin.math.floor
 
 private val InkTool.panelStyle: Int?
     get() = when (this) {
@@ -56,6 +57,7 @@ internal class BooxPen private constructor(private val view: InkLayer) : RawInpu
     private val main = Handler.createAsync(Looper.getMainLooper())
     private val opening = SystemClock.uptimeMillis()
     private val arming = Runnable { arm() }
+    private val resuming = Runnable { resumeDrawing() }
     private val pressure = EpdController.getMaxTouchPressure().also { check(it.isFinite() && it > 0) }
     private val pending = ConcurrentLinkedQueue<() -> Unit>()
     private val deliver = Runnable { while (true) (pending.poll() ?: break).invoke() }
@@ -66,7 +68,10 @@ internal class BooxPen private constructor(private val view: InkLayer) : RawInpu
 
     @Volatile
     private var contact: InkState? = null
+    private var deferredInk: InkState? = null
+    private var hasDeferred = false
     private var started = false
+    private var paused = false
 
     private fun open() {
         reader.setHostView(view)
@@ -94,6 +99,7 @@ internal class BooxPen private constructor(private val view: InkLayer) : RawInpu
                 return
             }
             started = true
+            paused = false
             EpdController.setScreenHandWritingPenState(view, EpdPenManager.PEN_START)
             Device.currentDevice().setBrushRawDrawingEnabled(true)
             Device.currentDevice().setEraserRawDrawingEnabled(true, StrokeStyle.SOFT_ERASER)
@@ -106,20 +112,28 @@ internal class BooxPen private constructor(private val view: InkLayer) : RawInpu
     }
 
     private fun configure(state: InkState, previous: InkState? = null) {
-        fun pixels(rect: RectF): Rect {
+        fun limitPixels(rect: RectF): Rect {
+            val scale = state.scale
+            val left = ceil(rect.left * scale).toInt()
+            val top = ceil(rect.top * scale).toInt()
+            val right = maxOf(left, floor(rect.right * scale).toInt())
+            val bottom = maxOf(top, floor(rect.bottom * scale).toInt())
+            return Rect(left, top, right, bottom)
+        }
+        fun excludePixels(rect: RectF): Rect {
             val scale = state.scale
             return Rect(
-                (rect.left * scale).toInt(),
-                (rect.top * scale).toInt(),
-                (rect.right * scale).toInt(),
-                (rect.bottom * scale).toInt()
+                floor(rect.left * scale).toInt(),
+                floor(rect.top * scale).toInt(),
+                ceil(rect.right * scale).toInt(),
+                ceil(rect.bottom * scale).toInt()
             )
         }
         if (previous?.scale != state.scale || previous.areas != state.areas) {
-            reader.setLimitRect(pixels(state.areas.single()))
+            reader.setLimitRect(limitPixels(state.areas.single()))
         }
         if (previous?.scale != state.scale || previous.holes != state.holes) {
-            reader.setExcludeRect(state.holes.map(::pixels))
+            reader.setExcludeRect(state.holes.map(::excludePixels))
         }
         val changedTool = previous?.tool != state.tool
         if (changedTool) EpdController.setStrokeStyle(checkNotNull(state.tool.panelStyle))
@@ -132,34 +146,93 @@ internal class BooxPen private constructor(private val view: InkLayer) : RawInpu
         if (changedTool || previous.pixels != state.pixels) reader.setStrokeWidth(state.pixels)
     }
 
-    private fun release(quit: Boolean) {
-        ink = null
-        main.removeCallbacks(arming)
-        view.removeCallbacks(arming)
-        if (started) {
-            runCatching { EpdController.enablePost(1) }
-                .onFailure { Log.w(TAG, "BOOX could not restore screen updates.", it) }
+    /**
+     * Never mutate limit rects, exclusion holes, or stroke style while the EPD controller
+     * is live in PEN_DRAWING: pause first, restore screen posts so layout changes commit,
+     * configure cleanly, then resume.
+     */
+    private fun reconfigure(state: InkState, previous: InkState) {
+        val geometryChanged = previous.scale != state.scale ||
+            previous.areas != state.areas ||
+            previous.holes != state.holes
+        val paintChanged = previous.paint != state.paint
+        val styleChanged = previous.tool != state.tool ||
+            previous.color != state.color ||
+            previous.pixels != state.pixels
+        if (!geometryChanged && !styleChanged && !paintChanged) return
+
+        main.removeCallbacks(resuming)
+        view.removeCallbacks(resuming)
+        if (!paused) {
+            paused = true
+            runCatching { reader.pause() }.onFailure { Log.w(TAG, "BOOX could not pause reader.", it) }
             runCatching { EpdController.setScreenHandWritingPenState(view, EpdPenManager.PEN_PAUSE) }
                 .onFailure { Log.w(TAG, "BOOX could not pause handwriting.", it) }
+            runCatching { EpdController.enablePost(1) }
+                .onFailure { Log.w(TAG, "BOOX could not restore screen updates.", it) }
+        }
+        configure(state, previous)
+        if (geometryChanged || paintChanged) {
+            dirty.union(0, 0, view.width, view.height)
+            view.invalidate()
+            view.postOnAnimation(resuming)
+        } else {
+            resumeDrawing()
+        }
+    }
+
+    private fun resumeDrawing() {
+        if (current !== this || !started || !paused) return
+        if (ink == null || !view.isShown || !view.hasWindowFocus()) return stop(view)
+        runCatching {
+            if (!dirty.isEmpty && dirty.intersect(0, 0, view.width, view.height)) {
+                EpdController.enablePost(1)
+                EpdController.handwritingRepaint(view, dirty.left, dirty.top, dirty.right, dirty.bottom)
+                dirty.setEmpty()
+            }
+            paused = false
+            reader.resume()
+            EpdController.setScreenHandWritingPenState(view, EpdPenManager.PEN_DRAWING)
+            check(EpdController.getPenState() == EpdPenManager.PEN_DRAWING)
+        }.onFailure { failed(view, it) }
+    }
+
+    private fun release() {
+        ink = null
+        hasDeferred = false
+        deferredInk = null
+        main.removeCallbacks(arming)
+        main.removeCallbacks(resuming)
+        view.removeCallbacks(arming)
+        view.removeCallbacks(resuming)
+        runCatching { reader.pause() }.onFailure { Log.w(TAG, "BOOX could not pause the pen reader.", it) }
+        runCatching { reader.quit() }.onFailure { Log.w(TAG, "BOOX could not close the pen reader.", it) }
+        if (started) {
+            runCatching { Device.currentDevice().setBrushRawDrawingEnabled(false) }
+                .onFailure { Log.w(TAG, "BOOX could not disable raw brush drawing.", it) }
             runCatching { Device.currentDevice().setEraserRawDrawingEnabled(false, StrokeStyle.DASH) }
                 .onFailure { Log.w(TAG, "BOOX could not restore its eraser.", it) }
-        }
-        runCatching { reader.pause() }.onFailure { Log.w(TAG, "BOOX could not pause the pen reader.", it) }
-        if (quit) {
-            runCatching { reader.quit() }.onFailure { Log.w(TAG, "BOOX could not close the pen reader.", it) }
-        }
-        if (started) {
-            // On Note Air6 C, PAUSE still reports a valid pen state. Fully release the panel over menus.
+            runCatching { EpdController.setScreenHandWritingPenState(view, EpdPenManager.PEN_PAUSE) }
+                .onFailure { Log.w(TAG, "BOOX could not pause handwriting.", it) }
+            // On Note Air, PAUSE still reports a valid pen state. Fully release the panel over menus.
             runCatching { EpdController.setScreenHandWritingPenState(view, EpdPenManager.PEN_STOP) }
                 .onFailure { Log.w(TAG, "BOOX could not stop handwriting.", it) }
+            // Re-enable screen post LAST so PEN_STOP cannot leave EPD updates frozen.
+            runCatching { EpdController.enablePost(1) }
+                .onFailure { Log.w(TAG, "BOOX could not restore screen updates.", it) }
             started = false
+            paused = false
         }
+        val drained = ArrayList<() -> Unit>()
         synchronized(this) {
             main.removeCallbacks(deliver)
-            deliver.run()
+            while (true) drained.add(pending.poll() ?: break)
             contact = null
         }
+        // Never invoke view callbacks while holding the lock, and never leave panelContact stuck.
         dirty.setEmpty()
+        view.panelStopped()
+        view.invalidate()
     }
 
     private fun post(action: () -> Unit) {
@@ -181,15 +254,22 @@ internal class BooxPen private constructor(private val view: InkLayer) : RawInpu
         val state = contact ?: return
         val lifted = SystemClock.uptimeMillis()
         val erase = erasing || state.tool == InkTool.ERASER
+        contact = null
         post {
             val fountain = !erase && state.tool == InkTool.PEN
             val stroke = BooxStroke(list.points, state.scale, if (fountain) pressure else null)
-            val pad = ceil(state.pixels).toInt() + 2
+            val widthPx = if (erase) state.eraserPixels else state.pixels
+            val pad = ceil(widthPx).toInt() + 2
             if (!stroke.bounds.isEmpty) stroke.bounds.inset(-pad, -pad)
             if (!erase && state.tool == InkTool.MARKER) dirty.union(stroke.bounds)
             view.panelUp(stroke, erase, lifted)
+            if (hasDeferred) {
+                val next = deferredInk
+                hasDeferred = false
+                deferredInk = null
+                update(view, next)
+            }
         }
-        contact = null
     }
 
     override fun onBeginRawDrawing(active: Boolean, point: TouchPoint) = begin(point)
@@ -225,22 +305,33 @@ internal class BooxPen private constructor(private val view: InkLayer) : RawInpu
             val ink = state?.takeIf { it.areas.size == 1 && it.tool.panelStyle != null }
             val previous = current
             if (previous != null && previous.view !== view) return false
-            // The SDK ignores an empty exclusion list instead of clearing old holes.
-            if (previous?.ink?.holes?.isNotEmpty() == true && ink?.holes.isNullOrEmpty()) stop(view)
-            if (ink == null && current == null) return false
+            // Never rip out or mutate raw drawing mid-stroke; apply as soon as the stylus lifts.
+            if (previous != null && previous.contact != null) {
+                previous.deferredInk = state
+                previous.hasDeferred = true
+                return ink != null
+            }
+            // The SDK ignores an empty exclusion list instead of clearing old holes, and
+            // recycling a RawInputReader across PEN_STOP can wedge Note Air firmware.
+            if (ink == null) {
+                stop(view)
+                return false
+            }
+            if (previous?.ink?.holes?.isNotEmpty() == true && ink.holes.isEmpty()) {
+                stop(view)
+            }
             return runCatching {
                 val pen = current ?: BooxPen(view).also {
                     current = it
                     it.open()
                 }
                 val old = pen.ink
-                if (ink == null) {
-                    if (old != null) pen.release(quit = false)
-                    return@runCatching false
-                }
-                if (old !== ink && pen.started) pen.configure(ink, old)
                 pen.ink = ink
-                if (old == null) pen.arm()
+                if (old != null && pen.started) {
+                    pen.reconfigure(ink, old)
+                } else if (old == null) {
+                    pen.arm()
+                }
                 true
             }.onFailure { failed(view, it) }.getOrDefault(false)
         }
@@ -261,7 +352,7 @@ internal class BooxPen private constructor(private val view: InkLayer) : RawInpu
         fun needsRepaint(view: InkLayer) = current?.let { it.view === view && !it.dirty.isEmpty } == true
 
         fun repaint(view: InkLayer) {
-            val pen = current?.takeIf { it.view === view && it.contact == null } ?: return
+            val pen = current?.takeIf { it.view === view && it.contact == null && !it.paused } ?: return
             val dirty = pen.dirty
             if (dirty.isEmpty) return
             runCatching {
@@ -275,8 +366,8 @@ internal class BooxPen private constructor(private val view: InkLayer) : RawInpu
 
         fun stop(view: InkLayer) {
             val pen = current?.takeIf { it.view === view } ?: return
-            pen.release(quit = true)
             current = null
+            pen.release()
         }
 
         private fun failed(view: InkLayer, problem: Throwable) {

@@ -49,6 +49,7 @@ final class NotesPage {
 
     private enum Call {
         case deliver(String)
+        case askUpdate(NotesAskUpdate)
         case show
         case cancelPen
         case hide
@@ -74,6 +75,9 @@ final class NotesPage {
         close: desktop ? undefined : () => webkit.messageHandlers.close.postMessage(true),
         copy: (text) => webkit.messageHandlers.copy.postMessage(text),
         send: (targetId, payload) => webkit.messageHandlers.send.postMessage(JSON.stringify({ targetId, payload })),
+        ask: canAsk ? (request) => webkit.messageHandlers.ask.postMessage(JSON.stringify(request)) : undefined,
+        cancelAsk: canAsk ? (requestId) => webkit.messageHandlers.cancelAsk.postMessage(requestId) : undefined,
+        openTarget: canOpenTarget ? (targetId) => webkit.messageHandlers.openTarget.postMessage(targetId) : undefined,
         newSession: canStart ? () => webkit.messageHandlers.newSession.postMessage(true) : undefined,
         share: (payload) => webkit.messageHandlers.share.postMessage(JSON.stringify(payload)),
         pickFile: desktop ? () => webkit.messageHandlers.pickFile.postMessage(true).then(JSON.parse) : undefined,
@@ -153,6 +157,10 @@ final class NotesPage {
         ask(.deliver(frame))
     }
 
+    func askUpdate(_ update: NotesAskUpdate) {
+        ask(.askUpdate(update))
+    }
+
     func watch(_ watched: Bool) {
         guard messages.finished == nil, calls != nil, pause.watched != watched else { return }
         pause.watch(watched)
@@ -226,6 +234,13 @@ final class NotesPage {
         switch call {
         case let .deliver(frame):
             _ = try? await page.callJavaScript("notesHost.deliver(frame)", arguments: ["frame": frame], contentWorld: .page)
+        case let .askUpdate(update):
+            let json = encodeJSON(update)
+            _ = try? await page.callJavaScript(
+                "notesHost.askUpdate(JSON.parse(updateJson))",
+                arguments: ["updateJson": json],
+                contentWorld: .page,
+            )
         case .show:
             _ = try? await page.callJavaScript("notesHost.show()", contentWorld: .page)
         case .cancelPen:
@@ -283,6 +298,8 @@ final class NotesPage {
                         "language": AppLanguage.current,
                         "scale": scale,
                         "desktop": Self.desktop,
+                        "canAsk": messages.actions.ask != nil,
+                        "canOpenTarget": messages.actions.openTarget != nil,
                         "canStart": messages.actions.newSession != nil,
                         "targetsJson": encodeJSON(currentTargets),
                     ],
@@ -311,8 +328,8 @@ final class NotesPage {
 
 @MainActor
 private final class NotesMessages: NSObject, WKScriptMessageHandler, WKScriptMessageHandlerWithReply {
-    static let names = ["notes", "finished", "ready", "close", "copy", "newSession", "share", "saveFile", "openUrl"]
-    static let requests = ["send", "pickFile", "readClipboardImage", "importMarkdown", "showFile"]
+    static let names = ["notes", "finished", "ready", "close", "copy", "newSession", "share", "saveFile", "openUrl", "cancelAsk", "openTarget"]
+    static let requests = ["send", "ask", "pickFile", "readClipboardImage", "importMarkdown", "showFile"]
 
     var frame: (String) -> Void = { _ in }
     var stopped = false
@@ -360,6 +377,14 @@ private final class NotesMessages: NSObject, WKScriptMessageHandler, WKScriptMes
             if let text, let url = URL(string: text), ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
                 actions.openUrl(url)
             }
+        case "cancelAsk":
+            if let text {
+                actions.cancelAsk?(text)
+            }
+        case "openTarget":
+            if let text {
+                actions.openTarget?(text)
+            }
         default:
             break
         }
@@ -379,6 +404,12 @@ private final class NotesMessages: NSObject, WKScriptMessageHandler, WKScriptMes
     private func reply(to message: WKScriptMessage) async throws -> Any? {
         guard !stopped, finished == nil, message.frameInfo.isMainFrame else { return nil }
         switch message.name {
+        case "ask":
+            guard let askHandler = actions.ask,
+                  let text = message.body as? String,
+                  let request = try? JSONDecoder().decode(NotesAskRequest.self, from: Data(text.utf8))
+            else { return false }
+            return await askHandler(request)
         case "send":
             guard let text = message.body as? String,
                   let envelope = try? JSONDecoder().decode(NotesSendEnvelope.self, from: Data(text.utf8))

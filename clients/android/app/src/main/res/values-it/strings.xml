@@ -917,4 +917,9 @@
         <item quantity="many">%d file</item>
         <item quantity="other">%d file</item>
     </plurals>
+    <string name="markup">Annota</string>
+    <string name="markup_note_hint">Aggiungi una nota sull’annotazione…</string>
+    <string name="send_to_chat">Invia in chat</string>
+    <string name="undo">Annulla</string>
+    <string name="clear">Cancella</string>
 </resources>

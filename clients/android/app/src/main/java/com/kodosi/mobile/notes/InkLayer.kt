@@ -138,11 +138,16 @@ internal class InkLayer(context: Context, private val web: WebView, private val 
     }
 
     private fun cancelPanel() {
+        hovering = false
         if (panelContact) {
             panelContact = false
             page.penCancel()
         }
         main.removeCallbacks(repaint)
+    }
+
+    fun panelStopped() {
+        cancelPanel()
     }
 
     private fun cancelPen() {
@@ -168,6 +173,15 @@ internal class InkLayer(context: Context, private val web: WebView, private val 
 
     fun panelDown(ink: InkState, x: Float, y: Float) {
         if (gesture is Pen || !within(ink, x, y)) return
+        // BOOX raw input swallows ACTION_HOVER_EXIT; clear hovering so finger taps are never palm-dropped.
+        hovering = false
+        if (gesture == Web) {
+            val now = SystemClock.uptimeMillis()
+            val cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, x, y, 0)
+            super.dispatchTouchEvent(cancel)
+            cancel.recycle()
+            gesture = null
+        }
         if (panelContact) page.penCancel()
         panelContact = true
         penSeenAt = SystemClock.uptimeMillis()
@@ -176,6 +190,7 @@ internal class InkLayer(context: Context, private val web: WebView, private val 
     }
 
     fun panelUp(stroke: BooxStroke, erasing: Boolean, lifted: Long) {
+        hovering = false
         if (!panelContact) return
         panelContact = false
         panelEndedAt = lifted

@@ -11,6 +11,7 @@ interface Parts {
   readonly editor: Editor;
   readonly scroll: HTMLElement;
   readonly said: HTMLElement;
+  readonly floating?: readonly HTMLElement[];
   covered(): boolean;
 }
 
@@ -43,6 +44,7 @@ export class Handover {
   private readonly probe = make("span", "probe");
   private sent = "";
   private waiting = false;
+  private paint = 0;
 
   constructor(host: InkHost, parts: Parts) {
     this.host = host;
@@ -58,6 +60,11 @@ export class Handover {
 
   resume(): void {
     this.sent = "";
+    this.update();
+  }
+
+  refresh(): void {
+    this.paint += 1;
     this.update();
   }
 
@@ -102,7 +109,16 @@ export class Handover {
     const area = within(page, view);
     if (!area) return { areas: [] };
     const action = said.querySelector(".act");
-    const holes = action ? [rectOf(said.getBoundingClientRect())] : [];
+    const holes: Rect[] = [];
+    if (action) {
+      const seen = within(said.getBoundingClientRect(), area);
+      if (seen) holes.push(rectOf(seen));
+    }
+    for (const overlay of this.parts.floating ?? []) {
+      if (overlay.hidden) continue;
+      const seen = within(overlay.getBoundingClientRect(), area);
+      if (seen) holes.push(rectOf(seen));
+    }
     for (const control of editor.root.querySelectorAll(
       ".file-card, .file-img-bar, .code-block, .table-wrap, .hr-block",
     )) {
@@ -119,6 +135,8 @@ export class Handover {
       scale: devicePixelRatio,
       unit: page.width / WIDE,
       width: editor.mode === "eraser" ? 2 * editor.eraserRadius : nib.width,
+      eraserWidth: 2 * editor.eraserRadius,
+      paint: this.paint,
       tool: editor.mode === "shape" ? editor.shapeKind : editor.mode,
       color: editor.mode === "eraser" ? 0xff000000 : argb(getComputedStyle(this.probe)),
     };

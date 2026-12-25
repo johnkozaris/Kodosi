@@ -8,6 +8,14 @@ interface InkReference {
   load(): Promise<string>;
 }
 
+export interface AskSubmission {
+  readonly target: ShareTarget;
+  readonly text: string;
+  readonly sketch: boolean;
+  readonly ink?: string | undefined;
+  readonly surface?: string | undefined;
+}
+
 interface Hooks {
   target(): { surface: string | undefined; replace: boolean };
   request(number: number, id?: string): void;
@@ -18,6 +26,7 @@ interface Hooks {
   targets(): readonly ShareTarget[];
   reference(): InkReference | undefined;
   newSession?: (() => void) | undefined;
+  ask?: ((submission: AskSubmission) => Promise<boolean>) | undefined;
   draft?: ((target: ShareTarget, payload: SharePayload) => Promise<boolean>) | undefined;
 }
 
@@ -34,6 +43,8 @@ export class Gallery {
   private updateChats: (() => void) | undefined;
   private surface: string | undefined;
   private replace = false;
+  private lastTargetId: string | undefined;
+  private canvasSlot: HTMLElement | undefined;
   private readonly name = say("AI agents");
   private waiting: ReturnType<typeof setTimeout> | undefined;
 
@@ -64,6 +75,7 @@ export class Gallery {
         this.request++;
         this.selected = undefined;
         this.updateChats = undefined;
+        this.canvasSlot = undefined;
         this.root.removeAttribute("aria-busy");
         return;
       }
@@ -79,7 +91,12 @@ export class Gallery {
 
   private browse(): void {
     this.updateChats = undefined;
+    this.canvasSlot = undefined;
     this.root.setAttribute("aria-label", this.name);
+    if (this.hooks.ask) {
+      this.openQuickAsk();
+      return;
+    }
     this.root.replaceChildren(pickerHeading(this.root));
     if (this.hooks.draft) {
       const selection = this.hooks.selectedText();
@@ -104,6 +121,260 @@ export class Gallery {
 
   refresh(): void {
     this.updateChats?.();
+  }
+
+  /**
+   * One-step Ask flow: opens directly with page/selected ink auto-attached,
+   * remembered target selected, optional prompt and sketch chip, sending in place
+   * so the user keeps writing without switching views.
+   */
+  private openQuickAsk(): void {
+    const ask = this.hooks.ask;
+    if (!ask) return;
+    const selection = this.hooks.selectedText();
+    const reference = this.hooks.reference();
+    const noteText = selection || this.hooks.noteText();
+
+    const form = make("div", "sketch-request quick-ask");
+    const targetRow = make("div", "ask-targets");
+    const words = document.createElement("textarea");
+    words.placeholder = say("Ask about your note or ink…");
+    label(words, words.placeholder);
+    words.rows = 2;
+    words.maxLength = 4000;
+    if (!reference && noteText) words.value = noteText;
+
+    const status = make("div", "pop-empty");
+    status.setAttribute("role", "status");
+
+    let chosenTarget: ShareTarget | undefined;
+    let includeInk = !!reference;
+    let wantSketch = false;
+    let loadingInk = false;
+    let submitting = false;
+    let ink: string | undefined;
+
+    const pickDefaultTarget = (targets: readonly ShareTarget[]): ShareTarget | undefined => {
+      if (!targets.length) return undefined;
+      if (this.lastTargetId) {
+        const saved = targets.find((t) => t.id === this.lastTargetId && !t.draftOnly);
+        if (saved) return saved;
+      }
+      return targets.find((t) => !t.draftOnly) ?? targets[0];
+    };
+
+    const askBtn = button("ask-submit primary", say("Ask"));
+    const draftBtn = this.hooks.draft
+      ? button("ask-submit ghost", say("Draft in chat"))
+      : undefined;
+    const sketchChip = button("ask-chip");
+    sketchChip.setAttribute("aria-pressed", "false");
+    sketchChip.append(icon("pen"), make("span", "", say("Ask for a sketch")));
+
+    const syncButtons = () => {
+      const hasContent =
+        (includeInk && !!ink) || !!words.value.trim() || (!includeInk && !!noteText.trim());
+      const canAsk =
+        !!chosenTarget && !chosenTarget.draftOnly && hasContent && !submitting && !loadingInk;
+      const canDraft = !!chosenTarget && hasContent && !submitting && !loadingInk;
+      askBtn.disabled = !canAsk;
+      if (draftBtn) draftBtn.disabled = !canDraft;
+      words.disabled = submitting;
+      sketchChip.disabled = submitting;
+    };
+
+    const renderTargets = () => {
+      const targets = this.hooks.targets();
+      if (!chosenTarget || !targets.some((t) => t.id === chosenTarget?.id)) {
+        chosenTarget = pickDefaultTarget(targets);
+      }
+      targetRow.replaceChildren();
+      for (const target of targets) {
+        const chip = button("ask-target-chip");
+        const active = target.id === chosenTarget?.id;
+        chip.setAttribute("aria-pressed", String(active));
+        chip.append(
+          icon(target.kind === "dosi" ? "dosi" : "terminal"),
+          make("span", "ask-target-name", target.name),
+        );
+        chip.addEventListener("click", () => {
+          chosenTarget = target;
+          this.lastTargetId = target.id;
+          renderTargets();
+        });
+        targetRow.append(chip);
+      }
+      if (this.hooks.newSession) {
+        const plus = iconButton("ask-target-chip new-session", "plus", say("New chat"));
+        plus.addEventListener("click", () => this.hooks.newSession?.());
+        targetRow.append(plus);
+      }
+      syncButtons();
+    };
+
+    sketchChip.addEventListener("click", () => {
+      if (submitting) return;
+      wantSketch = !wantSketch;
+      sketchChip.setAttribute("aria-pressed", String(wantSketch));
+      words.placeholder = wantSketch
+        ? say("What should the agent draw?")
+        : say("Ask about your note or ink…");
+      label(words, words.placeholder);
+      syncButtons();
+    });
+
+    words.addEventListener("input", syncButtons);
+
+    form.append(targetRow, words);
+
+    const chips = make("div", "ask-chips");
+    let preview: HTMLImageElement | undefined;
+    if (reference) {
+      const inkChip = button("ask-chip");
+      inkChip.setAttribute("aria-pressed", "true");
+      inkChip.append(
+        icon("checked"),
+        make(
+          "span",
+          "",
+          reference.selected ? say("Include selected ink") : say("Include page ink"),
+        ),
+      );
+      preview = document.createElement("img");
+      preview.alt = say("Ink");
+      preview.className = "ask-ink-preview";
+      preview.hidden = true;
+
+      const loadInk = async () => {
+        if (ink || loadingInk) return;
+        loadingInk = true;
+        syncButtons();
+        try {
+          const png = await reference.load();
+          if (!png || png.length > 4 * 1024 * 1024) throw new Error();
+          if (!form.isConnected) return;
+          ink = png;
+          if (preview) {
+            preview.src = `data:image/png;base64,${ink}`;
+            preview.hidden = !includeInk;
+          }
+          status.textContent = "";
+        } catch {
+          if (includeInk) status.textContent = say("Could not attach {name}", { name: say("Ink") });
+        } finally {
+          loadingInk = false;
+          syncButtons();
+        }
+      };
+
+      inkChip.addEventListener("click", () => {
+        if (submitting) return;
+        includeInk = !includeInk;
+        inkChip.setAttribute("aria-pressed", String(includeInk));
+        inkChip.firstChild?.replaceWith(icon(includeInk ? "checked" : "checkbox"));
+        if (preview) preview.hidden = !includeInk || !ink;
+        status.textContent = "";
+        syncButtons();
+        if (includeInk && !ink) void loadInk();
+      });
+      chips.append(inkChip);
+      void loadInk();
+    }
+    chips.append(sketchChip);
+    form.append(chips);
+    if (preview) form.append(preview);
+
+    const buildMessage = (): string => {
+      const typed = words.value.trim();
+      const context =
+        includeInk && noteText.trim() && !typed.includes(noteText.trim()) ? noteText.trim() : "";
+      const parts: string[] = [];
+      if (wantSketch) parts.push(say("Make a sketch for Notes and show it on the canvas."));
+      if (typed) parts.push(typed);
+      else if (context) parts.push(context);
+      else if (includeInk) parts.push(say("Read my handwritten note."));
+      if (typed && context) parts.push(context);
+      return parts.join("\n\n");
+    };
+
+    askBtn.addEventListener("click", async () => {
+      const target = chosenTarget;
+      if (!target || target.draftOnly || submitting || loadingInk) return;
+      const text = buildMessage();
+      if (!text && !(includeInk && ink)) return;
+      submitting = true;
+      this.lastTargetId = target.id;
+      syncButtons();
+      try {
+        const ok = await ask({
+          target,
+          text: text || say("Read my handwritten note."),
+          sketch: wantSketch,
+          ...(includeInk && ink ? { ink } : {}),
+          ...(this.surface ? { surface: this.surface } : {}),
+        });
+        if (!form.isConnected) return;
+        if (ok) {
+          this.root.hidePopover();
+        } else {
+          status.textContent = say("Could not open the chat with {name}.", { name: target.name });
+          submitting = false;
+          syncButtons();
+        }
+      } catch {
+        if (!form.isConnected) return;
+        status.textContent = say("Could not open the chat with {name}.", { name: target.name });
+        submitting = false;
+        syncButtons();
+      }
+    });
+
+    if (draftBtn && this.hooks.draft) {
+      const draft = this.hooks.draft;
+      draftBtn.addEventListener("click", async () => {
+        const target = chosenTarget;
+        if (!target || submitting || loadingInk) return;
+        const text = buildMessage();
+        if (!text && !(includeInk && ink)) return;
+        submitting = true;
+        this.lastTargetId = target.id;
+        syncButtons();
+        const ok = await draft(target, {
+          title: wantSketch ? say("Ask for a sketch") : this.name,
+          text: text || say("Read my handwritten note."),
+          plainText: text || say("Read my handwritten note."),
+          immediate: false,
+          ...(includeInk && ink ? { ink } : {}),
+        });
+        if (!form.isConnected) return;
+        if (ok) this.root.hidePopover();
+        else {
+          status.textContent = say("Could not open the chat with {name}.", { name: target.name });
+          submitting = false;
+          syncButtons();
+        }
+      });
+    }
+
+    const footer = make("div", "ask-footer");
+    footer.append(askBtn, ...(draftBtn ? [draftBtn] : []));
+    form.append(status, footer);
+
+    const canvasSlot = make("div", "gallery-canvas");
+    this.canvasSlot = canvasSlot;
+
+    this.updateChats = renderTargets;
+    renderTargets();
+
+    this.root.replaceChildren(
+      pickerHeading(this.root),
+      form,
+      make("hr", "rule"),
+      make("div", "pop-section", say("From canvas")),
+      canvasSlot,
+    );
+    if (matchMedia("(pointer: fine)").matches) words.focus({ preventScroll: true });
+    this.fetch();
   }
 
   private compose(title: string, reference: InkReference | undefined, note?: string): void {
@@ -283,6 +554,7 @@ export class Gallery {
       });
       list.append(remove);
     }
-    this.root.append(list);
+    if (this.canvasSlot) this.canvasSlot.replaceChildren(list);
+    else this.root.append(list);
   }
 }

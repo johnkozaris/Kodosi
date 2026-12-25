@@ -431,9 +431,14 @@ class SessionChat internal constructor(
         }
     }
 
-    suspend fun sendStandalone(text: String, promptFor: Pair<String, String>): Boolean {
+    suspend fun sendStandalone(
+        text: String,
+        promptFor: Pair<String, String>,
+        pictures: List<File> = emptyList(),
+        messageId: String = UuidV7.generate()
+    ): Boolean {
         val words = text.trim()
-        if (!scope.isActive || words.isEmpty()) return false
+        if (!scope.isActive || (words.isEmpty() && pictures.isEmpty())) return false
         watchers += 1
         try {
             if (link == null) connect()
@@ -445,7 +450,7 @@ class SessionChat internal constructor(
             val destination = current.messageDestination ?: return false
             // A message on its way goes first, as on the Mac.
             if (current.facts.agent != promptFor.first || sending.value) return false
-            store.sendMessage(pipe, destination, UuidV7.generate(), words, emptyList(), emptyList(), promptFor)
+            store.sendMessage(pipe, destination, messageId, words, pictures, emptyList(), promptFor)
             return true
         } catch (_: RuntimeFailure) {
             return false

@@ -20,6 +20,7 @@ import {
 interface Hooks {
   readonly artwork: HTMLButtonElement;
   changed(): void;
+  toggled?(collapsed: boolean): void;
   selection(): readonly Stroke[];
   painted(color: Color | undefined): boolean;
   paperChanged(paper: PaperKind): void;
@@ -156,6 +157,9 @@ export class Toolbox {
   private readonly paperBtn = iconButton("tool paper-btn", "paperGrid", say("Paper template"));
   private readonly undoKey = iconButton("tool", "undo", say("Undo"));
   private readonly redoKey = iconButton("tool", "redo", say("Redo"));
+  private readonly tuckBar = make("div", "tools-tuck");
+  private readonly tuckAsk = iconButton("tool", "ask", say("AI agents"));
+  private readonly tuckUndo = iconButton("tool", "undo", say("Undo"));
   private readonly body = make("div", "tools-body");
   private readonly hooks: Hooks;
 
@@ -248,13 +252,20 @@ export class Toolbox {
 
     this.undoKey.addEventListener("click", () => hooks.undo());
     this.redoKey.addEventListener("click", () => hooks.redo());
+    this.tuckAsk.addEventListener("click", () => hooks.artwork.click());
+    this.tuckUndo.addEventListener("click", () => hooks.undo());
+    this.tuckBar.append(this.tuckAsk, this.tuckUndo);
     this.body.id = "drawing-tools";
     this.toggle.setAttribute("aria-controls", this.body.id);
     this.toggle.append(icon("pen"), icon("chevronDown"));
     this.toggle.addEventListener("click", () => this.setCollapsed(!this.body.hidden));
     this.setCollapsed(false);
-    this.root.append(this.body, this.toggle);
+    this.root.append(this.body, this.tuckBar, this.toggle);
     this.draw();
+  }
+
+  get collapsed(): boolean {
+    return Boolean(this.body.hidden);
   }
 
   get doing(): Mode {
@@ -304,14 +315,17 @@ export class Toolbox {
 
   history(undo: boolean, redo: boolean): void {
     this.undoKey.disabled = !undo;
+    this.tuckUndo.disabled = !undo;
     this.redoKey.disabled = !redo;
   }
 
   private setCollapsed(collapsed: boolean): void {
+    const changed = this.body.hidden !== collapsed;
     this.root.classList.toggle("is-collapsed", collapsed);
     this.body.hidden = collapsed;
     this.toggle.setAttribute("aria-expanded", String(!collapsed));
     label(this.toggle, collapsed ? say("Show drawing tools") : say("Collapse toolbar"));
+    if (changed) this.hooks.toggled?.(collapsed);
   }
 
   private select(mode: Mode): void {

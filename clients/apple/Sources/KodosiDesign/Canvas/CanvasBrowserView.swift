@@ -20,6 +20,7 @@ public struct CanvasBrowserView: View {
     let browser: CanvasBrowser
     let feed: BrowserFeed
     let session: RuntimeSession
+    var frames: CanvasFrames?
     var typing = false
     var ask: CanvasAsk?
     @Environment(\.displayScale) private var displayScale
@@ -37,10 +38,11 @@ public struct CanvasBrowserView: View {
     #endif
     @FocusState private var editing: Bool
 
-    public init(browser: CanvasBrowser, feed: BrowserFeed, session: RuntimeSession, typing: Bool = false, ask: CanvasAsk? = nil) {
+    public init(browser: CanvasBrowser, feed: BrowserFeed, session: RuntimeSession, frames: CanvasFrames? = nil, typing: Bool = false, ask: CanvasAsk? = nil) {
         self.browser = browser
         self.feed = feed
         self.session = session
+        self.frames = frames
         self.typing = typing
         self.ask = ask
     }
@@ -87,7 +89,12 @@ public struct CanvasBrowserView: View {
             ZStack {
                 theme.colors.terminal
                 if onScreen || pictured {
-                    BrowserPicture(feed: feed, shows: pictured && !blank, resting: showing == .resting)
+                    BrowserPicture(feed: feed, shows: pictured && !blank, resting: showing == .resting) { capture in
+                        frames?.holdSnapshot(key: CanvasShown.browser(browser).key) {
+                            guard let still = capture() else { return nil }
+                            return CanvasMarkupRenderer.image(from: still)
+                        }
+                    }
                 }
                 if onScreen, pictured, browser.state == .awake {
                     BrowserInputArea(feed: feed, typing: typing, ask: ask)

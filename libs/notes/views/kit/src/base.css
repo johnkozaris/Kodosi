@@ -3125,9 +3125,67 @@ svg {
   flex: none;
 }
 
+.tools-tuck {
+  display: none;
+  align-items: center;
+  gap: 0.125rem;
+}
+
 .tools.is-collapsed {
   align-self: flex-end;
   margin-inline-end: 0.75rem;
+}
+
+.shell[data-tucked] .topbar {
+  display: none;
+}
+
+.shell[data-tucked] .tools.is-collapsed {
+  position: absolute;
+  inset-block-start: calc(var(--kept-top) + 0.5rem);
+  inset-inline-end: calc(var(--kept-right) + 0.5rem);
+  z-index: 6;
+  margin: 0;
+}
+
+.shell[data-tucked] .tools[data-bottom].is-collapsed {
+  inset-block-start: auto;
+  inset-block-end: calc(var(--kept-bottom) + 0.5rem);
+}
+
+.shell[data-tucked] .tools.is-collapsed .tools-tuck {
+  display: flex;
+}
+
+.shell:is([data-handwriting], [data-pen-tablet]) .scroll,
+:root[data-draw] .scroll {
+  scrollbar-gutter: auto;
+}
+
+.shell:is([data-handwriting], [data-pen-tablet]) .sheet-inner,
+:root[data-draw] .sheet-inner {
+  max-inline-size: none;
+  padding: 0.25rem 0 0 0;
+}
+
+.shell:is([data-handwriting], [data-pen-tablet]) .column,
+:root[data-draw] .column {
+  --inset: clamp(0.75rem, 2.5cqi, 1.5rem);
+}
+
+.shell:is([data-handwriting], [data-pen-tablet]) :is(.stationery, .page-ink),
+:root[data-draw] :is(.stationery, .page-ink) {
+  inset: 0;
+}
+
+.shell:is([data-handwriting], [data-pen-tablet]) .text,
+:root[data-draw] .text {
+  margin-inline: var(--inset);
+}
+
+.shell:is([data-handwriting], [data-pen-tablet]) .head,
+:root[data-draw] .head {
+  margin-inline: var(--inset);
 }
 
 .tool.tools-toggle {
@@ -4296,9 +4354,240 @@ svg {
   pointer-events: auto;
 }
 
+.quick-ask {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.ask-targets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+.ask-target-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-block-size: 2rem;
+  padding: 0.25rem 0.625rem;
+  border-radius: 99px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink-soft);
+  font: 500 0.8125rem / 1.2 var(--sans);
+}
+
+.ask-target-chip svg {
+  inline-size: 0.9375rem;
+  block-size: 0.9375rem;
+  flex: none;
+}
+
+.ask-target-chip[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.ask-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+.ask-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-block-size: 2rem;
+  padding: 0.25rem 0.625rem;
+  border-radius: 0.625rem;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink-soft);
+  font: 500 0.8125rem / 1.2 var(--sans);
+}
+
+.ask-chip svg {
+  inline-size: 0.9375rem;
+  block-size: 0.9375rem;
+  flex: none;
+}
+
+.ask-chip[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+
+.ask-ink-preview {
+  max-block-size: 6rem;
+  max-inline-size: 100%;
+  object-fit: contain;
+  border-radius: 0.5rem;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.ask-footer {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.ask-submit,
+.ask-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  min-block-size: 2.125rem;
+  padding: 0.375rem 0.875rem;
+  border-radius: 99px;
+  font: 600 0.8125rem / 1.2 var(--sans);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.ask-submit.primary,
+.ask-btn.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.ask-submit.ghost,
+.ask-btn.ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--ink-soft);
+}
+
+.ask-submit:disabled,
+.ask-btn:disabled {
+  opacity: 0.45;
+}
+
+.pop-section {
+  padding: 0.25rem 0.5rem 0.375rem;
+  color: var(--ink-soft);
+  font: 600 var(--caption) / 1.2 var(--sans);
+}
+
+.ask-bar {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0.375rem 0.75rem 0.5rem;
+  padding: 0.625rem 0.875rem;
+  border-radius: 0.875rem;
+  border: 1px solid var(--line);
+  background: var(--raised);
+  box-shadow: var(--shade-low);
+  z-index: 4;
+}
+
+.ask-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.ask-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-inline-size: 0;
+  color: var(--ink);
+  font: 600 0.875rem / 1.25 var(--sans);
+}
+
+.ask-title svg {
+  inline-size: 1rem;
+  block-size: 1rem;
+  flex: none;
+  color: var(--accent);
+}
+
+.ask-status {
+  color: var(--ink-soft);
+  font-weight: 500;
+}
+
+.ask-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  flex-wrap: wrap;
+}
+
+.ask-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  max-block-size: 11rem;
+  overflow: hidden auto;
+}
+
+.ask-preview {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font: 400 0.875rem / 1.45 var(--sans);
+}
+
+.ask-sketch {
+  max-block-size: 7rem;
+  overflow: hidden;
+  border-radius: 0.5rem;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  padding: 0.25rem;
+}
+
+.ask-sketch > .ink-sheet {
+  max-block-size: 6.5rem;
+  inline-size: auto;
+  max-inline-size: 100%;
+  display: block;
+}
+
+.ask-image {
+  max-block-size: 7rem;
+  max-inline-size: 100%;
+  object-fit: contain;
+  border-radius: 0.5rem;
+  border: 1px solid var(--line);
+}
+
+.ask-error {
+  margin: 0;
+  color: var(--danger);
+  font: 500 0.8125rem / 1.35 var(--sans);
+}
+
+:root[data-paper="on"] .ask-bar {
+  border: 1.5px solid var(--ink);
+  box-shadow: none;
+}
+
+:root[data-paper="on"] :is(.ask-target-chip, .ask-chip)[aria-pressed="true"],
+:root[data-paper="on"] :is(.ask-submit, .ask-btn).primary {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--on-accent);
+}
+
 :root[data-paper="on"] {
-  --accent-soft: #e6e6e6;
-  --on-accent: #ffffff;
+  --accent-soft: color-mix(in srgb, var(--ink) 12%, var(--surface));
+  --on-accent: var(--surface);
   --bevel: linear-gradient(var(--ink), var(--ink));
   --shade-low: none;
   --shade-high: none;
@@ -4546,7 +4835,7 @@ svg {
 
   .shell[data-pen-tablet] .sheet-inner {
     max-inline-size: none;
-    padding: 0.5rem calc(var(--margin) + var(--gap)) 0.625rem 0;
+    padding: 0.25rem 0 0 0;
   }
 
   .shell[data-pen-tablet] .tools:not(.is-collapsed) {

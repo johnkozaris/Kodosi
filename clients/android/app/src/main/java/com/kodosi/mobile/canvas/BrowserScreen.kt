@@ -147,7 +147,8 @@ fun BrowserScreen(
     browser: CanvasBrowser,
     computer: String,
     offline: Boolean,
-    ask: ((String?) -> Unit)? = null
+    ask: ((String?) -> Unit)? = null,
+    onCapture: ((suspend () -> android.graphics.Bitmap?) -> Unit)? = null
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -482,6 +483,12 @@ fun BrowserScreen(
                     modifier = Modifier.fillMaxSize()
                 )
             }
+            androidx.compose.runtime.DisposableEffect(feed, onCapture) {
+                onCapture?.invoke {
+                    view?.captureBitmap() ?: feed.still.value
+                }
+                onDispose { onCapture?.invoke { null } }
+            }
             val lastPicture = still
             if (shows == BrowserShows.RESTING && !picture && lastPicture != null) {
                 Image(
@@ -774,6 +781,33 @@ internal class BrowserSurface(context: Context, private val feed: BrowserFeed) :
             )
         }
         if (requested.isFailure) feed.finishStill(still, false)
+    }
+
+    suspend fun captureBitmap(): android.graphics.Bitmap? {
+        val surface = video.holder.surface
+        if (!surface.isValid || video.width <= 0 || video.height <= 0) return feed.still.value
+        val bitmap = androidx.core.graphics.createBitmap(
+            video.width,
+            video.height,
+            android.graphics.Bitmap.Config.ARGB_8888
+        )
+        val ok = kotlinx.coroutines.suspendCancellableCoroutine<Boolean> { cont ->
+            val requested = runCatching {
+                PixelCopy.request(
+                    video,
+                    bitmap,
+                    { copied -> if (cont.isActive) cont.resumeWith(Result.success(copied == PixelCopy.SUCCESS)) },
+                    Handler(Looper.getMainLooper())
+                )
+            }
+            if (requested.isFailure && cont.isActive) cont.resumeWith(Result.success(false))
+        }
+        return if (ok) {
+            bitmap
+        } else {
+            bitmap.recycle()
+            feed.still.value
+        }
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) =

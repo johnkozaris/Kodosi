@@ -80,6 +80,10 @@ public final class MyNotes {
         page?.reopen()
     }
 
+    public func deliverAskUpdate(_ update: NotesAskUpdate) {
+        page?.askUpdate(update)
+    }
+
     private func yieldMemory() {
         guard !raised, !held, let lowered, lowered.duration(to: .now) > .seconds(2) else { return }
         finishPreviousPage()

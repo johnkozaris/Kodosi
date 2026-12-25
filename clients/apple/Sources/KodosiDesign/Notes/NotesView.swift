@@ -9,6 +9,9 @@ import WebKit
 
 struct NotesActions {
     let send: @MainActor (String, String, Bool, ChatDraftPicture?) async -> Bool
+    let ask: (@MainActor (NotesAskRequest) async -> Bool)?
+    let cancelAsk: (@MainActor (String) -> Void)?
+    let openTarget: (@MainActor (String) -> Void)?
     let newSession: (@MainActor () -> Void)?
     let share: @MainActor (String) -> Void
     let openUrl: @MainActor (URL) -> Void
@@ -34,13 +37,24 @@ public struct NotesView: View {
         notes: MyNotes,
         targets: [NotesTarget],
         onSend: @escaping @MainActor (String, String, Bool, ChatDraftPicture?) async -> Bool,
+        onAsk: (@MainActor (NotesAskRequest) async -> Bool)? = nil,
+        onCancelAsk: (@MainActor (String) -> Void)? = nil,
+        onOpenTarget: (@MainActor (String) -> Void)? = nil,
         onNewSession: (@MainActor () -> Void)?,
         onShare: @escaping @MainActor (String) -> Void,
         onOpenUrl: @escaping @MainActor (URL) -> Void,
     ) {
         self.notes = notes
         self.targets = targets
-        actions = NotesActions(send: onSend, newSession: onNewSession, share: onShare, openUrl: onOpenUrl)
+        actions = NotesActions(
+            send: onSend,
+            ask: onAsk,
+            cancelAsk: onCancelAsk,
+            openTarget: onOpenTarget,
+            newSession: onNewSession,
+            share: onShare,
+            openUrl: onOpenUrl,
+        )
     }
 
     public var body: some View {

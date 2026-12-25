@@ -7,6 +7,36 @@ import { type Line, print } from "./lines";
 import { lowest, shifted, strokeBox } from "./shapes";
 
 const EMPTY: Ink = { height: WIDE, strokes: [] };
+const MAX_RUNWAY = 24_000;
+
+export function growRunway(
+  current: number,
+  scrollTop: number,
+  clientHeight: number,
+  scrollHeight: number,
+  maxRunway = MAX_RUNWAY,
+): number {
+  if (
+    scrollTop > 0 &&
+    clientHeight > 0 &&
+    scrollHeight - (scrollTop + clientHeight) < Math.max(220, clientHeight * 0.45) &&
+    current < maxRunway
+  ) {
+    return Math.min(maxRunway, current + Math.max(320, Math.round(clientHeight * 0.75)));
+  }
+  return current;
+}
+
+export function restBlockSize(
+  textHeight: number,
+  inkBottomPx: number,
+  viewportHeight: number,
+  runway: number,
+): number {
+  const tail = Math.max(Math.round(viewportHeight * 0.85), 360);
+  const extra = Math.max(0, Math.ceil(inkBottomPx - textHeight));
+  return extra + tail + runway;
+}
 
 function crosses(stroke: Stroke, top: number, bottom: number): boolean {
   const box = strokeBox(stroke);
@@ -102,6 +132,7 @@ export class Writing {
   private band: { top: number; bottom: number; strokes: Stroke[] } | undefined;
   pinned: ReadonlySet<number> | undefined;
   private bottom = 0;
+  private runway = 0;
   private day = "";
 
   constructor(text: HTMLElement, rest: HTMLElement) {
@@ -122,9 +153,42 @@ export class Writing {
 
   watch(scroll: HTMLElement): void {
     this.scroll = scroll;
-    const update = () => this.viewport();
-    scroll.addEventListener("scroll", update, { passive: true });
-    new ResizeObserver(update).observe(scroll);
+    const onScroll = () => {
+      this.viewport();
+      const next = growRunway(
+        this.runway,
+        scroll.scrollTop,
+        scroll.clientHeight,
+        scroll.scrollHeight,
+      );
+      if (next !== this.runway) {
+        this.runway = next;
+        this.sizeRest();
+      }
+    };
+    const onResize = () => {
+      this.sizeRest();
+      this.viewport();
+    };
+    scroll.addEventListener("scroll", onScroll, { passive: true });
+    new ResizeObserver(onResize).observe(scroll);
+    this.sizeRest();
+  }
+
+  bottomPx(): number {
+    if (!this.bottom || !this.layer.clientWidth) return 0;
+    return (this.bottom * this.layer.clientWidth) / WIDE;
+  }
+
+  resetRunway(): void {
+    this.runway = 0;
+    this.sizeRest();
+  }
+
+  private sizeRest(): void {
+    const reach = this.bottomPx();
+    const viewHeight = this.scroll?.clientHeight ?? 0;
+    this.rest.style.minBlockSize = `${restBlockSize(this.text.offsetHeight, reach, viewHeight, this.runway)}px`;
   }
 
   template(paper: Paper | undefined, day: string): void {
@@ -148,6 +212,8 @@ export class Writing {
   private layout(): void {
     if (!this.stored.strokes.length && !this.visible.strokes.length) {
       this.visible = this.stored;
+      this.bottom = 0;
+      this.sizeRest();
       return;
     }
     const box = this.layer.getBoundingClientRect();
@@ -208,8 +274,6 @@ export class Writing {
     this.bottom = added
       ? Math.max(this.bottom, strokeBox(added)?.bottom ?? 0)
       : lowest(ink.strokes);
-    const reach = (this.bottom * this.layer.clientWidth) / WIDE;
-    const extra = Math.max(0, Math.ceil(reach - this.text.offsetHeight));
     this.visible = ink;
     if (added && this.band) {
       const band = this.band;
@@ -222,7 +286,7 @@ export class Writing {
       this.viewport();
     }
     this.text.toggleAttribute("data-written", ink.strokes.length > 0);
-    this.rest.style.minBlockSize = extra ? `calc(8rem + ${extra}px)` : "";
+    this.sizeRest();
   }
 
   private viewport(): void {

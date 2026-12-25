@@ -12,6 +12,7 @@ import {
   type ToView,
 } from "@notes/contract";
 import { language, say } from "@notes/words";
+import { AskBar, type AskJob, type AskRequest, type AskUpdate } from "./ask";
 import {
   base64ToBytes,
   bytesToBase64,
@@ -25,7 +26,7 @@ import { type ContextAction, ContextMenu } from "./contextmenu";
 import { dateOf, dayOf, formatFullDateTime, formatShortTime, later, mondayOf } from "./dates";
 import { button, composingKey, make } from "./dom";
 import { Editor } from "./editor";
-import { Gallery, isSketch } from "./gallery";
+import { type AskSubmission, Gallery, isSketch } from "./gallery";
 import { Handover, type InkHost } from "./handover";
 import { Head } from "./head";
 import { inkImage } from "./ink-image";
@@ -58,6 +59,9 @@ export interface Host {
   readonly send?:
     | ((targetId: string, payload: SharePayload) => Promise<boolean> | boolean | void)
     | undefined;
+  readonly ask?: ((request: AskRequest) => Promise<boolean> | boolean) | undefined;
+  readonly cancelAsk?: ((requestId: string) => void) | undefined;
+  readonly openTarget?: ((targetId: string) => void) | undefined;
   readonly newSession?: (() => void) | undefined;
   readonly share?: ((payload: SharePayload) => void) | undefined;
   readonly pickFile?: (() => Promise<readonly PickedFile[] | undefined>) | undefined;
@@ -119,6 +123,7 @@ export class Sheet {
   private readonly slash: SlashMenu;
   private readonly sharePopover: SharePopover;
   private readonly gallery: Gallery;
+  private readonly askBar: AskBar;
   private readonly contextMenu = new ContextMenu(() => this.overlayChanged());
   private readonly popovers: readonly HTMLElement[];
   private covered = false;
@@ -321,6 +326,7 @@ export class Sheet {
         if (!strokes.length) return;
         return { selected: selection.length > 0, load: () => this.inkData(strokes) };
       },
+      ask: host.ask ? (submission) => this.startAsk(submission) : undefined,
       draft: host.send
         ? async (target, payload) => {
             if (!this.targets?.some((candidate) => candidate.id === target.id)) return false;
@@ -332,6 +338,16 @@ export class Sheet {
           }
         : undefined,
     });
+    this.askBar = new AskBar({
+      append: (job) => this.appendAskReply(job),
+      replace: (job) => this.replaceAskSketch(job),
+      canReplace: (surface) => !!(this.editor.writable && this.editor.inks[surface]),
+      retry: (job) => void this.retryAsk(job),
+      cancel: (requestId) => this.host.cancelAsk?.(requestId),
+      openTarget: host.openTarget,
+      notify: (message) => this.tell(message),
+      changed: () => this.pen?.update(),
+    });
     this.toolbox = new Toolbox({
       artwork: this.gallery.trigger,
       changed: () => {
@@ -341,11 +357,21 @@ export class Sheet {
         this.editor.eraserRadius = this.toolbox.eraserRadius;
         this.pen?.update();
       },
+      toggled: () => {
+        this.syncLayout();
+        this.pen?.refresh();
+      },
       selection: () => this.editor.selectedStrokes(),
       painted: (color) => this.editor.paint(color),
       paperChanged: (paper) => this.editor.setPaper(paper),
-      undo: () => this.editor.undo(),
-      redo: () => this.editor.redo(),
+      undo: () => {
+        this.editor.undo();
+        this.pen?.refresh();
+      },
+      redo: () => {
+        this.editor.redo();
+        this.pen?.refresh();
+      },
     });
 
     this.head = new Head({
@@ -372,6 +398,7 @@ export class Sheet {
           editor: this.editor,
           scroll: this.scroll,
           said: this.said,
+          floating: [this.toolbox.root, this.askBar.root],
           covered: () => this.covered,
         })
       : undefined;
@@ -385,9 +412,13 @@ export class Sheet {
   }
 
   setTargets(targets: readonly ShareTarget[]): void {
-    this.targets = this.host.send || targets.length ? targets : undefined;
+    this.targets = this.host.send || this.host.ask || targets.length ? targets : undefined;
     this.sharePopover.refresh();
     this.gallery.refresh();
+  }
+
+  askUpdate(update: AskUpdate): void {
+    this.askBar.update(update);
   }
 
   take(message: ToView): void {
@@ -520,6 +551,7 @@ export class Sheet {
       this.chrome.formatBar,
       this.toolbox.root,
       this.scroll,
+      this.askBar.root,
       this.week.root,
       this.chrome.mobileDock,
       this.bubble.root,
@@ -719,13 +751,19 @@ export class Sheet {
     this.syncInput();
     const narrow = this.narrow;
     const tablet = !narrow && this.penPaper;
+    const tucked =
+      this.toolbox.collapsed &&
+      !this.toolbox.root.hidden &&
+      (tablet || this.drawMode || this.editor.input === "handwriting");
     this.shell.toggleAttribute("data-pen-tablet", tablet);
+    this.shell.toggleAttribute("data-tucked", tucked);
     if (tablet && this.head.root.parentElement === this.sheetInner) {
       this.chrome.inlineHeading(this.head.root);
     } else if (!tablet && this.head.root.parentElement !== this.sheetInner) {
       this.sheetInner.prepend(this.head.root);
     }
-    if (tablet || narrow || this.touch.matches) this.chrome.inlineToggle(this.toolbox.toggle);
+    if (!tucked && (tablet || narrow || this.touch.matches))
+      this.chrome.inlineToggle(this.toolbox.toggle);
     else if (this.toolbox.toggle.parentElement !== this.toolbox.root)
       this.toolbox.root.append(this.toolbox.toggle);
     const bottom = tablet && this.toolsAtBottom;
@@ -957,6 +995,9 @@ export class Sheet {
     );
     if (leaf !== this.shown) {
       this.gallery.root.hidePopover();
+      this.editor.writing.resetRunway();
+      this.askBar.showLeaf(leaf);
+      this.pen?.refresh();
       this.scroll.scrollTop = 0;
       this.bubble.hide();
       this.slash.hide();
@@ -1424,6 +1465,139 @@ export class Sheet {
       // An incomplete transfer must not replace the current sketch.
     }
     this.tell(say("Could not import {name}", { name }));
+  }
+
+  private async startAsk(submission: AskSubmission): Promise<boolean> {
+    if (!this.host.ask) return false;
+    if (!this.targets?.some((candidate) => candidate.id === submission.target.id)) return false;
+    const leaf = this.activeLeaf;
+    const requestId = crypto.randomUUID();
+    this.askBar.start({
+      requestId,
+      leaf,
+      targetId: submission.target.id,
+      targetName: submission.target.name,
+      text: submission.text,
+      sketch: submission.sketch,
+      ink: submission.ink,
+      surface: submission.surface,
+    });
+    try {
+      const ok = await this.host.ask({
+        requestId,
+        targetId: submission.target.id,
+        text: submission.text,
+        sketch: submission.sketch,
+        ink: submission.ink,
+      });
+      if (!ok) {
+        this.askBar.update({
+          requestId,
+          status: "error",
+          error: say("Could not open the chat with {name}.", { name: submission.target.name }),
+        });
+        return false;
+      }
+      return true;
+    } catch {
+      this.askBar.update({
+        requestId,
+        status: "error",
+        error: say("Could not get a reply from {name}.", { name: submission.target.name }),
+      });
+      return false;
+    }
+  }
+
+  private async retryAsk(job: AskJob): Promise<void> {
+    if (!this.host.ask) return;
+    const requestId = crypto.randomUUID();
+    this.askBar.start({
+      requestId,
+      leaf: job.leaf,
+      targetId: job.targetId,
+      targetName: job.targetName,
+      text: job.text,
+      sketch: job.sketch,
+      ink: job.ink,
+      surface: job.surface,
+    });
+    try {
+      const ok = await this.host.ask({
+        requestId,
+        targetId: job.targetId,
+        text: job.text,
+        sketch: job.sketch,
+        ink: job.ink,
+      });
+      if (!ok) {
+        this.askBar.update({
+          requestId,
+          status: "error",
+          error: say("Could not get a reply from {name}.", { name: job.targetName }),
+        });
+      }
+    } catch {
+      this.askBar.update({
+        requestId,
+        status: "error",
+        error: say("Could not get a reply from {name}.", { name: job.targetName }),
+      });
+    }
+  }
+
+  private replaceAskSketch(job: AskJob): boolean {
+    if (
+      job.leaf !== this.activeLeaf ||
+      !job.surface ||
+      !job.parsedSketch ||
+      !this.editor.writable
+    ) {
+      return false;
+    }
+    if (!this.editor.inks[job.surface]) return false;
+    this.editor.illustrate(job.surface, job.parsedSketch);
+    this.pen?.refresh();
+    return true;
+  }
+
+  private async appendAskReply(job: AskJob): Promise<boolean> {
+    // Strictly tie insert to the originating note: never append a reply into a different note.
+    if (job.leaf !== this.activeLeaf || !this.editor.writable) return false;
+    let fileAttachment: { id: string; meta: FileMeta } | undefined;
+    if (job.artwork && !job.parsedSketch && !isSketch(job.artwork.name) && job.artwork.data) {
+      try {
+        const bytes = base64ToBytes(job.artwork.data);
+        const file = new File([bytes], job.artwork.name, { type: job.artwork.mime || "image/png" });
+        const prepared = await prepareAttachment(file);
+        if (job.leaf !== this.activeLeaf) return false;
+        if (prepared.synced) {
+          const ok = await this.book.putFile(
+            prepared.id,
+            prepared.meta.name,
+            prepared.meta.mime,
+            prepared.meta.size,
+            prepared.data,
+          );
+          if (job.leaf !== this.activeLeaf) return false;
+          if (ok) fileAttachment = { id: prepared.id, meta: prepared.meta };
+        }
+      } catch {
+        // Proceed with text reply if image attachment failed to prepare.
+      }
+    }
+    if (job.leaf !== this.activeLeaf || !this.editor.writable) return false;
+    const ok = this.editor.appendBelowInk({
+      heading: job.targetName,
+      text: job.replyText,
+      sketch: job.parsedSketch,
+      file: fileAttachment,
+    });
+    if (ok) {
+      this.pen?.refresh();
+      this.tell(say("Added below"));
+    }
+    return ok;
   }
 
   private async triggerFilePick(): Promise<void> {

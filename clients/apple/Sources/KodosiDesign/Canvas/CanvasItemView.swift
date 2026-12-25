@@ -34,7 +34,7 @@ public struct CanvasItemView: View {
         switch shown {
         case let .browser(browser):
             let feed = store.feed(session.id)
-            CanvasBrowserView(browser: browser, feed: feed, session: session, typing: typing, ask: ask)
+            CanvasBrowserView(browser: browser, feed: feed, session: session, frames: frames, typing: typing, ask: ask)
                 .id(ObjectIdentifier(feed))
         case .screen:
             let feed = store.screenFeed(session.id)
@@ -85,15 +85,16 @@ private struct CanvasFileItem: View {
                 CanvasPageView(key: item.key, frames: frames, content: page?.data, revision: item.revision,
                                otherComputer: session.otherComputer, ask: ask)
             } else if let content = held {
-                #if os(macOS)
-                    if let picture = content.picture {
-                        CanvasPictureView(image: picture, data: content.data, name: item.name).transition(.opacity)
-                    } else {
-                        CanvasFileView(content: content.data, name: item.name, revision: content.revision).transition(.opacity)
-                    }
-                #else
+                if item.kind == .picture, CanvasSvg.isSvg(name: item.name, data: content.data) {
+                    CanvasSvgView(key: item.key, frames: frames, content: content.data, name: item.name, revision: content.revision)
+                        .transition(.opacity)
+                } else if let picture = content.picture {
+                    CanvasPictureView(image: picture, data: content.data, name: item.name).transition(.opacity)
+                        .onAppear { frames.holdSnapshot(key: item.key) { picture } }
+                        .onDisappear { frames.releaseSnapshot(key: item.key) }
+                } else {
                     CanvasFileView(content: content.data, name: item.name, revision: content.revision).transition(.opacity)
-                #endif
+                }
             } else {
                 CanvasLoading(kind: item.kind)
             }
@@ -105,9 +106,7 @@ private struct CanvasFileItem: View {
         if let content, content.revision == item.revision {
             return content
         }
-        #if os(macOS)
-            guard item.kind != .picture else { return nil }
-        #endif
+        guard item.kind != .picture else { return nil }
         return store.stored(item, in: session.id).map { Content(revision: item.revision, data: $0, picture: nil) }
     }
 
@@ -122,12 +121,10 @@ private struct CanvasFileItem: View {
         do {
             let (revision, data) = try await store.content(of: item, in: session.id)
             guard !Task.isCancelled else { return }
-            #if os(macOS)
-                let picture = item.kind == .picture ? await CanvasPicture.decoder.decode(data) : nil
-                guard !Task.isCancelled else { return }
-            #else
-                let picture: CGImage? = nil
-            #endif
+            let picture = item.kind == .picture && !CanvasSvg.isSvg(name: item.name, data: data)
+                ? await CanvasPicture.decoder.decode(data)
+                : nil
+            guard !Task.isCancelled else { return }
             let loaded = Content(revision: revision, data: data, picture: picture)
             withAnimation(waited ? theme.motion.fade : nil) { content = loaded }
         } catch is CancellationError {

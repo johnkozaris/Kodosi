@@ -178,6 +178,7 @@ public struct CanvasSelection: Equatable, Sendable {
 @MainActor
 public final class CanvasFrames {
     private var frames: [String: CanvasFrame] = [:]
+    private var snapshots: [String: @MainActor () async -> CGImage?] = [:]
 
     public init() {}
 
@@ -191,8 +192,23 @@ public final class CanvasFrames {
         }
     }
 
+    func holdSnapshot(key: String, capture: @escaping @MainActor () async -> CGImage?) {
+        snapshots[key] = capture
+    }
+
+    func releaseSnapshot(key: String) {
+        snapshots.removeValue(forKey: key)
+    }
+
     public func selectedWords(of key: String) async -> String? {
         await frames[key]?.selectedWords()
+    }
+
+    public func snapshot(of key: String) async -> CGImage? {
+        if let capture = snapshots[key] {
+            return await capture()
+        }
+        return await frames[key]?.snapshot()
     }
 }
 
@@ -291,6 +307,13 @@ final class CanvasFrame {
     func clearSelection() {
         selection = nil
         Task { _ = try? await page.callJavaScript("getSelection().removeAllRanges()", contentWorld: .defaultClient) }
+    }
+
+    func snapshot() async -> CGImage? {
+        guard revision != nil,
+              let data = try? await page.exported(as: .image(afterScreenUpdates: true))
+        else { return nil }
+        return await CanvasPicture.decoder.decode(data)
     }
 }
 

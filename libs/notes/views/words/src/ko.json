@@ -228,5 +228,19 @@
   "Saved on this device. Sync storage is full.": "이 기기에 저장했어요. 동기화 저장 공간이 가득 찼어요.",
   "Your notes open when Kodosi has connected.": "Kodosi가 연결되면 노트가 열려요.",
   "{count} days written": "{count}일 작성됨",
-  "{count} notes": "메모 {count}개"
+  "{count} notes": "메모 {count}개",
+  "Added below": "아래에 추가됨",
+  "Append below": "아래에 추가",
+  "Ask": "질문하기",
+  "Ask about your note or ink…": "메모나 필기에 대해 질문…",
+  "Cancel": "취소",
+  "Could not get a reply from {name}.": "{name}에서 응답을 받지 못했습니다.",
+  "Dismiss": "닫기",
+  "Draft in chat": "채팅에서 초안 작성",
+  "From canvas": "캔버스에서",
+  "New chat": "새 채팅",
+  "Open chat": "채팅 열기",
+  "Reply ready from {name}": "{name}의 응답이 준비되었습니다",
+  "Retry": "다시 시도",
+  "Working…": "작업 중…"
 }

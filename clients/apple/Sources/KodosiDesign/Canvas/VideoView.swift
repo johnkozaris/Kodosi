@@ -17,14 +17,18 @@ extension ScreenFeed: VideoFeed {}
         let feed: any VideoFeed
         var placement: VideoPlacement?
         var resting = false
+        var onCapture: ((@escaping @MainActor () -> VideoStill?) -> Void)?
 
         func makeNSView(context _: Context) -> VideoSurface {
-            VideoSurface(feed: feed)
+            let view = VideoSurface(feed: feed)
+            onCapture? { [weak view] in view?.currentStill() }
+            return view
         }
 
         func updateNSView(_ view: VideoSurface, context _: Context) {
             view.show(feed)
             view.place(placement, resting: resting)
+            onCapture? { [weak view] in view?.currentStill() }
         }
 
         static func dismantleNSView(_ view: VideoSurface, coordinator _: ()) {
@@ -69,6 +73,10 @@ extension ScreenFeed: VideoFeed {}
             player.rest(resting)
         }
 
+        func currentStill() -> VideoStill? {
+            player.still() ?? feed?.still
+        }
+
         func leave() {
             if feed?.hide(from: self) == true, let still = player.still() {
                 feed?.still = still
@@ -85,14 +93,18 @@ extension ScreenFeed: VideoFeed {}
         let feed: any VideoFeed
         var placement: VideoPlacement?
         var resting = false
+        var onCapture: ((@escaping @MainActor () -> VideoStill?) -> Void)?
 
         func makeUIView(context _: Context) -> VideoSurface {
-            VideoSurface(feed: feed)
+            let view = VideoSurface(feed: feed)
+            onCapture? { [weak view] in view?.currentStill() }
+            return view
         }
 
         func updateUIView(_ view: VideoSurface, context _: Context) {
             view.show(feed)
             view.place(placement, resting: resting)
+            onCapture? { [weak view] in view?.currentStill() }
         }
 
         static func dismantleUIView(_ view: VideoSurface, coordinator _: ()) {
@@ -133,6 +145,10 @@ extension ScreenFeed: VideoFeed {}
         func place(_ placement: VideoPlacement?, resting: Bool) {
             player.place(placement)
             player.rest(resting)
+        }
+
+        func currentStill() -> VideoStill? {
+            player.still() ?? feed?.still
         }
 
         func leave() {

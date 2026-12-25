@@ -3164,6 +3164,69 @@ async fn notes_can_only_pick_a_current_picture_from_the_owners_canvas() {
     std::fs::write(&sketch, "<svg>different revision</svg>").unwrap();
     show(&mut runtime).await;
     assert_eq!(ask(&mut runtime, Some(item)).await["data"], Value::Null);
+
+    // Multi-chunk raster pictures (> 256 KiB, <= 4 MiB) also stream into Notes
+    // and split cleanly across ToView::Part frames when needed.
+    let raster = root.path().join("preview.png");
+    let raster_bytes = vec![0x5Au8; crate::canvas::PART_BYTES + 12_345];
+    std::fs::write(&raster, &raster_bytes).unwrap();
+    {
+        let canvas = runtime.dosi_canvas.as_ref().unwrap();
+        let id = canvas.id;
+        canvas
+            .place
+            .canvas
+            .show(crate::canvas::Show {
+                paths: vec![raster.clone()],
+                address: None,
+                browser_as_it_is: false,
+                screen: None,
+                folder: root.path().to_owned(),
+                session: id.to_string(),
+                agent: None,
+            })
+            .await
+            .unwrap();
+        runtime.sync_dosi_canvas(id);
+    }
+    let gallery = ask(&mut runtime, None).await;
+    let png_item = gallery["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["name"] == "preview.png")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let mut events = runtime.events.subscribe();
+    let message = json!({"type":"artwork","view":"v","request":24,"id":png_item});
+    runtime.notes_send(notebook, &message.to_string());
+    let answer = timeout(Duration::from_secs(5), runtime.notes.said())
+        .await
+        .unwrap();
+    runtime.notes_answer(answer);
+    complete_next_job(&mut runtime).await;
+    let mut assembled = String::new();
+    let mut received = Value::Null;
+    while let Ok(envelope) = events.try_recv() {
+        if let crate::EventBody::NotesFrame { frame } = envelope.event {
+            let value = serde_json::from_str::<Value>(&frame).unwrap();
+            if value["type"] == "part" {
+                assembled.push_str(value["part"].as_str().unwrap());
+            } else {
+                received = value;
+            }
+        }
+    }
+    if !assembled.is_empty() {
+        received = serde_json::from_str(&assembled).unwrap();
+    }
+    assert_eq!(received["type"], "artwork");
+    assert_eq!(received["request"], 24);
+    let expected = base64::Engine::encode(&*crate::canvas::BASE64, &raster_bytes);
+    assert_eq!(received["data"], expected);
+
     runtime.dosi_canvas.as_mut().unwrap().entry.is_owner = false;
     assert_eq!(ask(&mut runtime, None).await["items"], json!([]));
     runtime.stop_dosi_canvas().await;

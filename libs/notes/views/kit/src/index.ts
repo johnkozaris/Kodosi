@@ -1,8 +1,11 @@
 import "./base.css";
 import type { ToView } from "@notes/contract";
 import { language, useLanguage } from "@notes/words";
+import type { AskArtwork, AskRequest, AskUpdate } from "./ask";
 import type { ShareTarget } from "./share";
 import { type Host, Sheet } from "./sheet";
+
+export type { AskArtwork, AskRequest, AskUpdate };
 
 type Theme = Readonly<Record<string, string>>;
 
@@ -25,6 +28,7 @@ export interface Hosted {
   restyle(theme: Theme): void;
   rescale(scale: number): void;
   setTargets(targets: readonly ShareTarget[]): void;
+  askUpdate(update: AskUpdate): void;
   pen: {
     down(x: number, y: number): void;
     up(
@@ -86,6 +90,7 @@ export function hosted(options: Options, post: (frame: string) => void): Hosted 
       sheet.onResize();
     },
     setTargets: (targets) => sheet.setTargets(targets),
+    askUpdate: (update) => sheet.askUpdate(update),
     pen: {
       down: (x, y) => sheet.pen?.down(x, y),
       up: (points, straight, erasing) => sheet.pen?.up(points, straight, erasing),

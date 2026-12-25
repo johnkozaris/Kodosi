@@ -11,6 +11,7 @@ struct NotesWindowView: View {
     @Environment(\.theme) private var theme
     @Environment(\.appearsActive) private var appearsActive
     @State private var pinWidth: CGFloat = 0
+    @State private var askController = NotesAskController()
 
     var body: some View {
         let pinned = deps.settings.notesKeepOnTop
@@ -42,6 +43,9 @@ struct NotesWindowView: View {
                             dosiWorking: deps.dosi.state == .working,
                         ),
                         onSend: send,
+                        onAsk: askInline,
+                        onCancelAsk: { askController.cancel($0) },
+                        onOpenTarget: openTarget,
                         onNewSession: {
                             guard deps.canPerform(.newTerminal), deps.notes.raised else { return }
                             deps.perform(.newTerminal)
@@ -50,7 +54,10 @@ struct NotesWindowView: View {
                         onOpenUrl: { url in deps.openExternalURL(url) },
                     )
                     .onAppear { deps.notes.raise() }
-                    .onDisappear { deps.notes.lower() }
+                    .onDisappear {
+                        askController.cancelAll()
+                        deps.notes.lower()
+                    }
                 }
             }
             .frame(maxHeight: .infinity, alignment: .top)
@@ -108,6 +115,44 @@ struct NotesWindowView: View {
         chat.write(text)
         deps.showWindow()
         return true
+    }
+
+    private func askInline(_ request: NotesAskRequest) async -> Bool {
+        guard deps.notes.raised else { return false }
+        if request.targetId == NotesTarget.dosi {
+            guard deps.canAskDosi else { return false }
+            return await askController.startDosi(
+                request: request,
+                dosi: deps.dosi,
+                canvas: deps.canvas,
+                canvasSession: { deps.dosiCanvas },
+                computer: nil,
+                context: deps.dosiContext,
+                deliver: { deps.notes.deliverAskUpdate($0) },
+            )
+        }
+        guard let session = NotesTarget.session(for: request.targetId, in: deps.sessions) else { return false }
+        let chat = deps.chats.chat(session.id)
+        return await askController.startSession(
+            request: request,
+            session: session,
+            sessionLookup: { deps.sessions.first { $0.id == session.id } },
+            chat: chat,
+            canvas: deps.canvas,
+            deliver: { deps.notes.deliverAskUpdate($0) },
+        )
+    }
+
+    private func openTarget(_ targetId: String) {
+        if targetId == NotesTarget.dosi {
+            deps.askDosi(about: "")
+            deps.showWindow()
+            return
+        }
+        guard let session = NotesTarget.session(for: targetId, in: deps.sessions) else { return }
+        if deps.activateSession(session.id, inProject: session.projectId) {
+            deps.showWindow()
+        }
     }
 
     private func shareNative(_ text: String) {

@@ -166,6 +166,9 @@ private fun NotesPageView(model: AppModel, page: NotesPage, openDraft: ((String?
 
     val picker = remember(page) { NotesPicker<FileRequest>() }
     val saver = remember(page) { NotesPicker<ByteArray>() }
+    val askRunner = remember(page, model) {
+        NotesAskRunner(model, context, scope) { update -> page.askUpdate(update) }
+    }
     val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         val request = picker.take() ?: return@rememberLauncherForActivityResult
         scope.launch {
@@ -199,6 +202,34 @@ private fun NotesPageView(model: AppModel, page: NotesPage, openDraft: ((String?
                 reply.send(ok.toString())
             }
         }
+        page.onAsk = if (openDraft != null) {
+            { reply, payload ->
+                scope.launch {
+                    val ok = page.shown && askRunner.start(payload, side, startedChat)
+                    reply.send(ok.toString())
+                }
+            }
+        } else {
+            null
+        }
+        page.onCancelAsk = { requestId -> askRunner.cancel(requestId) }
+        page.onOpenTarget = if (openDraft != null) {
+            { targetId ->
+                val route = open
+                if (route != null && page.shown) {
+                    if (targetId == "dosi") {
+                        route(null)
+                    } else {
+                        val session = model.sessions.state.value.sessions.firstOrNull {
+                            it.notesTarget(startedChat) == targetId
+                        }
+                        if (session != null) route(session.id)
+                    }
+                }
+            }
+        } else {
+            null
+        }
         page.onShare = { text ->
             val shareIntent = Intent(Intent.ACTION_SEND)
                 .setType("text/plain")
@@ -222,7 +253,10 @@ private fun NotesPageView(model: AppModel, page: NotesPage, openDraft: ((String?
         page.onSaveFile = { name, bytes ->
             if (!saver.launch(bytes) { saveDoc.launch(name) }) model.notify(model.words.didNotWork)
         }
-        onDispose { page.leave() }
+        onDispose {
+            askRunner.cancelAll()
+            page.leave()
+        }
     }
     LifecycleStartEffect(page) {
         page.show()
@@ -264,7 +298,7 @@ private fun DosiState.notesComputer(account: AccountState) = if (connected &&
     null
 }
 
-private fun RuntimeSession.notesTarget(startedChat: String?): String? {
+internal fun RuntimeSession.notesTarget(startedChat: String?): String? {
     if (!isOwner || hidden || dosi || !agent.isAgent || !canOpen || status != RuntimeSession.Status.RUNNING) return null
     val fresh = id == startedChat && !isConnected && face == null
     if (!fresh && (face == null || shownFace != SessionFace.CHAT)) return null
@@ -316,7 +350,7 @@ private fun buildTargetsJson(
     return JsonArray(entries).toString()
 }
 
-private suspend fun prepareInk(context: Context, ink: String, side: Int): DraftPicture? {
+internal suspend fun prepareInk(context: Context, ink: String, side: Int): DraftPicture? {
     if (ink.length > 4 * 1024 * 1024 || !ink.startsWith("iVBORw0KGgo")) return null
     val source = AgentPictures.file(context)
     return try {
@@ -567,6 +601,9 @@ internal class NotesPage(
     var lower: () -> Unit = {}
     var onNewSession: (() -> Unit)? = null
     var onSend: (ViewReply, String, JsonObject) -> Unit = { reply, _, _ -> reply.send("false") }
+    var onAsk: ((ViewReply, JsonObject) -> Unit)? = null
+    var onCancelAsk: (String) -> Unit = {}
+    var onOpenTarget: ((String) -> Unit)? = null
     var onShare: (String) -> Unit = {}
     var onOpenUrl: (String) -> Unit = {}
     var onPickFile: (Boolean, ViewReply) -> Unit = { _, reply -> reply.send("[]") }
@@ -612,6 +649,9 @@ internal class NotesPage(
         """overlay: open => tell("overlay", open)""",
         """copy: text => tell("copy", text)""",
         """send: (targetId, payload) => ask("send", {targetId, payload})""",
+        """ask: request => ask("ask", request)""".takeIf { onAsk != null },
+        """cancelAsk: requestId => tell("cancelAsk", requestId)""".takeIf { onAsk != null },
+        """openTarget: targetId => tell("openTarget", targetId)""".takeIf { onOpenTarget != null },
         """newSession: () => tell("newSession")""".takeIf { onNewSession != null },
         """share: payload => tell("share", JSON.stringify(payload))""",
         """openUrl: url => tell("openUrl", url)""",
@@ -640,6 +680,10 @@ internal class NotesPage(
             }
 
             "openUrl" -> message.string("data")?.let(onOpenUrl)
+
+            "cancelAsk" -> message.string("data")?.let(onCancelAsk)
+
+            "openTarget" -> message.string("data")?.let { onOpenTarget?.invoke(it) }
 
             "saveFile" -> message.string("data")?.let { raw ->
                 val obj = runCatching { RuntimeJson.parseToJsonElement(raw) as? JsonObject }.getOrNull() ?: return
@@ -675,9 +719,17 @@ internal class NotesPage(
         call("setTargets(JSON.parse(${JsonPrimitive(json)}))")
     }
 
+    fun askUpdate(json: String) = call("askUpdate(JSON.parse(${JsonPrimitive(json)}))")
+
     override fun request(message: JsonObject, reply: ViewReply) {
         if (leaving != null) return reply.send("null")
         when (message.string("type")) {
+            "ask" -> {
+                val payload = message["data"] as? JsonObject ?: return reply.send("false")
+                val handler = onAsk ?: return reply.send("false")
+                handler(reply, payload)
+            }
+
             "send" -> {
                 val obj = message["data"] as? JsonObject ?: return reply.send("false")
                 val targetId = obj.string("targetId") ?: return reply.send("false")
@@ -761,6 +813,9 @@ internal class NotesPage(
         lower = {}
         onNewSession = null
         onSend = { reply, _, _ -> reply.send("false") }
+        onAsk = null
+        onCancelAsk = {}
+        onOpenTarget = null
         onShare = {}
         onOpenUrl = {}
         onPickFile = { _, reply -> reply.send("[]") }
@@ -803,22 +858,28 @@ internal class InkState(
     val scale: Float,
     val unit: Double,
     val width: Double,
+    val eraserWidth: Double,
+    val paint: Long,
     val color: Int,
     val tool: InkTool
 ) {
     val pixels = (width * unit * scale).toFloat()
+    val eraserPixels = (eraserWidth * unit * scale).toFloat()
     val androidInk = tool != InkTool.ERASER && tool != InkTool.WEB
 
     companion object {
         fun of(json: String): InkState? {
             val state = runCatching { RuntimeJson.parseToJsonElement(json) as? JsonObject }.getOrNull() ?: return null
             val areas = rects(state["areas"]).takeIf { it.isNotEmpty() } ?: return null
+            val width = state.decimal("width")?.takeIf { it > 0 } ?: return null
             return InkState(
                 areas = areas,
                 holes = rects(state["holes"]),
                 scale = state.decimal("scale")?.toFloat()?.takeIf { it > 0 } ?: return null,
                 unit = state.decimal("unit")?.takeIf { it > 0 } ?: return null,
-                width = state.decimal("width")?.takeIf { it > 0 } ?: return null,
+                width = width,
+                eraserWidth = state.decimal("eraserWidth")?.takeIf { it > 0 } ?: width,
+                paint = state.number("paint") ?: 0L,
                 color = state.number("color")?.toInt() ?: return null,
                 tool = when (state.string("tool")) {
                     "pen" -> InkTool.PEN

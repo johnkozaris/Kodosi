@@ -228,5 +228,19 @@
   "Saved on this device. Sync storage is full.": "このデバイスに保存しました。同期用のストレージがいっぱいです。",
   "Your notes open when Kodosi has connected.": "Kodosi が接続されるとノートが開きます。",
   "{count} days written": "{count} 日分の記録",
-  "{count} notes": "{count} 件のメモ"
+  "{count} notes": "{count} 件のメモ",
+  "Added below": "下に追加しました",
+  "Append below": "下に追加",
+  "Ask": "質問する",
+  "Ask about your note or ink…": "ノートや手書きについて質問…",
+  "Cancel": "キャンセル",
+  "Could not get a reply from {name}.": "{name}から返信を取得できませんでした。",
+  "Dismiss": "閉じる",
+  "Draft in chat": "チャットで下書き",
+  "From canvas": "キャンバスから",
+  "New chat": "新しいチャット",
+  "Open chat": "チャットを開く",
+  "Reply ready from {name}": "{name}から返信が届きました",
+  "Retry": "再試行",
+  "Working…": "処理中…"
 }

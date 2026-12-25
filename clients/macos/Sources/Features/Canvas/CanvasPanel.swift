@@ -140,6 +140,8 @@ struct CanvasPanel: View {
     @State private var frames = CanvasFrames()
     @State private var hover = TileHover()
     @State private var revealed = false
+    @State private var markup: (shown: CanvasShown, image: CGImage, title: String)?
+    @State private var sendingMarkup = false
 
     var body: some View {
         let current = deps.canvas.current(session)
@@ -177,6 +179,7 @@ struct CanvasPanel: View {
                         CanvasItemView(session: session, shown: current, store: deps.canvas, frames: frames, pages: deps.documentPages,
                                        ask: ask(current))
                             .id(current.key)
+                            .allowsHitTesting(markup == nil)
                     } else if deps.canvas.isOpening(session.id) {
                         Spinner(size: 18)
                     } else if session.isDosi {
@@ -188,6 +191,17 @@ struct CanvasPanel: View {
                 .transaction(value: current?.key) { $0.animation = nil }
                 .transaction(value: shelf) { $0.animation = nil }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay {
+                    if let active = markup {
+                        CanvasMarkupView(
+                            frozen: active.image,
+                            title: active.title,
+                            sending: sendingMarkup,
+                            onCancel: { markup = nil },
+                            onSend: { png, note in sendMarkup(png, note: note, about: active.shown) },
+                        )
+                    }
+                }
                 .overlay(alignment: .top) { progress(current) }
                 .dropDestination(for: URL.self) { urls, _ in
                     let files = urls.filter(\.isFileURL)
@@ -242,6 +256,11 @@ struct CanvasPanel: View {
             .animation(theme.motion.snappy, value: revealed)
             .layoutPriority(1)
             Color.clear.frame(minWidth: 6, maxWidth: .infinity).titleBarGap()
+            if let current = deps.canvas.current(session), canMarkup(current), markup == nil {
+                IconButton(title: "Markup", symbol: .edit, identifier: "canvas.markup.open", size: 24) {
+                    beginMarkup(current)
+                }
+            }
             if session.isDosi {
                 DosiCanvasHideButton(hover: hover, hide: hide)
             } else {
@@ -317,6 +336,9 @@ struct CanvasPanel: View {
         }
         if session.asks {
             Button(session.askTitle, icon: .messageAgent) { ask(about: .item(item), words: nil) }
+            if item.kind == .picture || item.kind == .page, !item.missing {
+                Button("Markup", icon: .edit) { beginMarkup(.item(item)) }
+            }
         }
         Divider()
         Button("Remove from Canvas", icon: .close) { remove([item.key]) }
@@ -385,6 +407,63 @@ struct CanvasPanel: View {
             return words
         }
         return await deps.documentPages.selectedWords(of: item.key, in: session.id)
+    }
+
+    private func canMarkup(_ current: CanvasShown) -> Bool {
+        guard session.asks, !deps.canvas.showsShelf(session.id) else { return false }
+        switch current {
+        case .browser: return true
+        case let .item(item): return !item.missing && (item.kind == .picture || item.kind == .page)
+        case .screen: return false
+        }
+    }
+
+    private func beginMarkup(_ shown: CanvasShown) {
+        Task {
+            guard let frozen = await frames.snapshot(of: shown.key) else { return }
+            let title: String = switch shown {
+            case let .item(item): item.name
+            case .browser: String(localized: "Browser")
+            case .screen: String(localized: "Screen")
+            }
+            markup = (shown, frozen, title)
+        }
+    }
+
+    private func sendMarkup(_ png: Data, note: String, about shown: CanvasShown) {
+        guard !sendingMarkup else { return }
+        sendingMarkup = true
+        Task {
+            defer { sendingMarkup = false }
+            let context = shown.question(about: nil)
+            let message = note.isEmpty ? context : "\(context)\n\n\(note)"
+            guard let prepared = await ChatDraftPicture.ready(png) else { return }
+            if session.isDosi {
+                do {
+                    try await deps.dosi.send(message, context: deps.dosiContext, pictures: [prepared.data])
+                    markup = nil
+                } catch {
+                    deps.errorMessage = error.localizedDescription
+                }
+                return
+            }
+            if deps.workbench.showsChat(session), session.face != nil {
+                let chat = deps.chats.chat(session.id)
+                let sent = await chat.sendStandalone(
+                    message,
+                    pictures: [prepared.data],
+                    promptFor: (session.agent.rawValue, session.incarnationId),
+                )
+                if sent {
+                    markup = nil
+                } else if chat.attachments.add(prepared) {
+                    chat.write(message)
+                    markup = nil
+                    uncover()
+                    deps.workbench.selectSession(session.id)
+                }
+            }
+        }
     }
 
     private func remove(_ keys: [String]) {

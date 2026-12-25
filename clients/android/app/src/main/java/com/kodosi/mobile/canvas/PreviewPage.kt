@@ -52,7 +52,12 @@ import kotlinx.coroutines.withContext
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun PreviewPage(content: ByteArray, modifier: Modifier, selection: (suspend () -> String?) -> Unit) {
+fun PreviewPage(
+    content: ByteArray,
+    modifier: Modifier,
+    selection: (suspend () -> String?) -> Unit,
+    onCapture: ((suspend () -> Bitmap?) -> Unit)? = null
+) {
     val context = LocalContext.current
     val links = LocalLinkOpener.current
     var retry by remember { mutableIntStateOf(0) }
@@ -67,6 +72,7 @@ fun PreviewPage(content: ByteArray, modifier: Modifier, selection: (suspend () -
         }
     }
     DisposableEffect(web) {
+        onCapture?.invoke { if (failed === web) null else captureWebViewBitmap(web) }
         selection {
             if (failed === web) {
                 null
@@ -87,6 +93,7 @@ fun PreviewPage(content: ByteArray, modifier: Modifier, selection: (suspend () -
             }
         }
         onDispose {
+            onCapture?.invoke { null }
             selection { null }
             if (failed !== web) {
                 (web.parent as? ViewGroup)?.removeView(web)
@@ -234,7 +241,117 @@ private fun PdfPages(file: File, modifier: Modifier) {
     }
 }
 
+@Composable
+fun SvgPicture(content: ByteArray, name: String, modifier: Modifier, onWebView: ((WebView?) -> Unit)? = null) {
+    val context = LocalContext.current
+    var retry by remember { mutableIntStateOf(0) }
+    var failed by remember { mutableStateOf<WebView?>(null) }
+    val paperBackground = name.endsWith(".ink.svg", ignoreCase = true)
+    val wrapper = remember(paperBackground) {
+        val bg = if (paperBackground) "#faf8f3" else "transparent"
+        val html = "<!doctype html><meta charset=\"utf-8\">" +
+            "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,maximum-scale=6\">" +
+            "<style>html,body{margin:0;width:100%;height:100%;background:$bg;" +
+            "display:grid;place-items:center;overflow:hidden}" +
+            "img{max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;display:block}</style>" +
+            "<img src=\"$SVG_ASSET\" alt=\"\">"
+        html.encodeToByteArray()
+    }
+    val web = remember(retry) {
+        WebView(context).apply {
+            settings.javaScriptEnabled = false
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            settings.domStorageEnabled = false
+            settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            settings.builtInZoomControls = true
+            settings.displayZoomControls = false
+            settings.useWideViewPort = true
+            settings.loadWithOverviewMode = true
+            setBackgroundColor(if (paperBackground) 0xFFFAF8F3.toInt() else android.graphics.Color.TRANSPARENT)
+        }
+    }
+    DisposableEffect(web) {
+        onWebView?.invoke(web)
+        onDispose {
+            onWebView?.invoke(null)
+            if (failed !== web) {
+                (web.parent as? ViewGroup)?.removeView(web)
+                web.destroy()
+            }
+        }
+    }
+    LifecycleResumeEffect(web) {
+        if (failed !== web) web.onResume()
+        onPauseOrDispose { if (failed !== web) web.onPause() }
+    }
+    LaunchedEffect(content, name, web) {
+        failed = null
+        web.setBackgroundColor(if (paperBackground) 0xFFFAF8F3.toInt() else android.graphics.Color.TRANSPARENT)
+        web.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse =
+                when (request.url.toString()) {
+                    SVG_PREVIEW -> WebResourceResponse(
+                        "text/html",
+                        "UTF-8",
+                        200,
+                        "OK",
+                        mapOf(
+                            "Content-Security-Policy" to SVG_PAGE_POLICY,
+                            "Cache-Control" to "no-store"
+                        ),
+                        ByteArrayInputStream(wrapper)
+                    )
+
+                    SVG_ASSET -> WebResourceResponse(
+                        "image/svg+xml",
+                        "UTF-8",
+                        200,
+                        "OK",
+                        mapOf(
+                            "Content-Security-Policy" to SVG_ASSET_POLICY,
+                            "Cache-Control" to "no-store"
+                        ),
+                        ByteArrayInputStream(content)
+                    )
+
+                    else -> denied()
+                }
+
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
+                request.url.toString() != SVG_PREVIEW
+
+            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                failed = view
+                (view.parent as? ViewGroup)?.removeView(view)
+                view.destroy()
+                return true
+            }
+        }
+        if (web.url?.substringBefore('#') == SVG_PREVIEW) web.reload() else web.loadUrl(SVG_PREVIEW)
+    }
+    if (failed === web) {
+        EmptyState(name, stringResource(R.string.file_unavailable), com.kodosi.mobile.ui.AppSymbol.FILE) {
+            KodosiTextButton(onClick = { retry++ }) { Text(stringResource(R.string.try_again)) }
+        }
+    } else {
+        AndroidView(factory = { web }, modifier = modifier)
+    }
+}
+
+fun isSvgPicture(name: String, bytes: ByteArray): Boolean {
+    if (!name.endsWith(".svg", ignoreCase = true) || bytes.isEmpty()) return false
+    val head = bytes.decodeToString(0, minOf(bytes.size, 4096))
+    return head.contains("<svg", ignoreCase = true)
+}
+
 private const val PREVIEW = "https://canvas.kodosi.invalid/item"
+private const val SVG_PREVIEW = "https://canvas.kodosi.invalid/svg"
+private const val SVG_ASSET = "https://canvas.kodosi.invalid/asset.svg"
 private const val POLICY =
     "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; " +
         "font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'; frame-src 'none'"
+private const val SVG_PAGE_POLICY =
+    "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; frame-src 'none'"
+private const val SVG_ASSET_POLICY =
+    "default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; frame-src 'none'"

@@ -46,6 +46,7 @@ import {
   type LineKind,
   nearest,
   type Place,
+  parse,
   print,
   printSingleLine,
   setLineKind,
@@ -69,6 +70,79 @@ export interface Page {
   readonly lines: readonly Line[];
   readonly inks: Inks;
   readonly files: Files;
+}
+
+export interface AppendSection {
+  readonly heading?: string | undefined;
+  readonly text?: string | undefined;
+  readonly sketch?: Sketch | undefined;
+  readonly file?: { readonly id: string; readonly meta: FileMeta } | undefined;
+}
+
+export function buildAppendedSection(
+  page: Page,
+  section: AppendSection,
+  metrics: {
+    inkBottomPx: number;
+    textBottomPx: number;
+    leadingPx: number;
+    tasks: boolean;
+    sketchId?: string;
+  },
+): { lines: Line[]; inks: Inks; files: Files; startLine: number } | undefined {
+  const textBody = section.text?.trim() ?? "";
+  if (!textBody && !section.sketch && !section.file) return undefined;
+
+  const lines = [...page.lines];
+  const hasPriorText = lines.some((l) => l.kind !== "text" || l.text.trim() !== "");
+  const leading = metrics.leadingPx > 0 ? metrics.leadingPx : 26;
+  const gapPx = Math.max(0, metrics.inkBottomPx - metrics.textBottomPx);
+
+  if (
+    !hasPriorText &&
+    metrics.inkBottomPx === 0 &&
+    lines.length === 1 &&
+    lines[0]?.kind === "text"
+  ) {
+    lines.length = 0;
+  } else if (gapPx > 0) {
+    const spacers = Math.ceil((gapPx + leading) / leading);
+    for (let i = 0; i < spacers; i += 1) lines.push(BLANK);
+  } else if (hasPriorText) {
+    lines.push(BLANK);
+  }
+
+  const startLine = lines.length;
+  if (hasPriorText || metrics.inkBottomPx > 0) {
+    lines.push({ kind: "hr", text: "" });
+  }
+  if (section.heading?.trim()) {
+    lines.push({ kind: "h3", text: section.heading.trim() });
+  }
+  if (textBody) {
+    lines.push(...parse(textBody, metrics.tasks));
+  }
+
+  let inks = page.inks;
+  let files = page.files;
+  if (section.sketch) {
+    const id = metrics.sketchId ?? crypto.randomUUID().slice(0, 8);
+    lines.push({ kind: "ink", text: id });
+    inks = {
+      ...inks,
+      [id]: {
+        height: Math.max(section.sketch.height, NEW_DRAWING),
+        strokes: [],
+        sketch: section.sketch.paths,
+      },
+    };
+  }
+  if (section.file) {
+    lines.push({ kind: "file", text: section.file.id });
+    files = { ...files, [section.file.id]: section.file.meta };
+  }
+  lines.push(BLANK);
+  return { lines, inks, files, startLine };
 }
 
 interface Hooks {
@@ -556,6 +630,28 @@ export class Editor {
     if (!this.editable) return;
     const index = this.current() ?? Math.max(0, this.page.lines.length - 1);
     this.insertDrawingAt(index, [...this.page.lines], sketch);
+  }
+
+  /**
+   * Appends an AI reply (text, sketch, and/or picture) as a new section cleanly below
+   * both existing text AND the lowest handwritten stroke without shifting or covering ink,
+   * inside one atomic undoable edit.
+   */
+  appendBelowInk(section: AppendSection): boolean {
+    if (!this.editable) return false;
+    const built = buildAppendedSection(this.page, section, {
+      inkBottomPx: this.writing.bottomPx(),
+      textBottomPx: this.root.offsetHeight,
+      leadingPx: Number.parseFloat(getComputedStyle(this.root).lineHeight) || 26,
+      tasks: this.tasks,
+    });
+    if (!built) return false;
+    this.remember();
+    this.replaceLines(built.lines, built.inks, built.files);
+    this.render();
+    this.lineAt(built.startLine)?.scrollIntoView({ block: "nearest" });
+    this.hooks.changed();
+    return true;
   }
 
   artworkTarget(): string | undefined {
