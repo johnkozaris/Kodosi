@@ -97,11 +97,11 @@ public final class TerminalRendererSession {
             mountedViews.anyObject == nil
         }
 
-        func mountView(_ view: TerminalRendererHostedView) {
+        func mount(_ view: TerminalRendererHostedView) {
             mountedViews.add(view)
         }
 
-        func unmountView(_ view: TerminalRendererHostedView) {
+        func unmount(_ view: TerminalRendererHostedView) {
             mountedViews.remove(view)
         }
 
@@ -145,7 +145,15 @@ public final class TerminalRendererSession {
     }
 
     #if os(iOS)
-        @ObservationIgnored weak var inputView: TerminalRendererHostedView?
+        @ObservationIgnored private weak var inputView: TerminalRendererHostedView?
+
+        func mount(_ view: TerminalRendererHostedView) {
+            inputView = view
+        }
+
+        func unmount(_ view: TerminalRendererHostedView) {
+            if inputView === view { inputView = nil }
+        }
 
         @discardableResult
         public func sendKeyPress(_ usage: UIKeyboardHIDUsage, modifiers: UIKeyModifierFlags = []) -> Bool {

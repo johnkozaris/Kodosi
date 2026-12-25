@@ -27,7 +27,7 @@ open class UITerminalView: UIView {
             if oldValue != viewportHeight { setNeedsLayout() }
         }
     }
-    public var takesDroppedFiles = false
+    public var takesDrops = false
     var reportedCursorRow: ClosedRange<CGFloat>?
 
     open weak var delegate: (any TerminalSurfaceViewDelegate)? {

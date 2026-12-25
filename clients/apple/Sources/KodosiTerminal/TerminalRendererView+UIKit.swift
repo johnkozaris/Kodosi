@@ -4,72 +4,6 @@
     import UIKit
 
     @MainActor
-    public final class TerminalRendererHostedView: UITerminalView {
-        let delegateProxy = TerminalRendererDelegateProxy()
-        weak var owner: TerminalRendererSession?
-        var allowsFocus = true
-        var allowsInput = true
-        var requestedFocus = false
-        var onTap: (() -> Void)?
-        private let alongside = TapAlongside()
-        var clipboardQuestion: TerminalClipboardQuestion?
-
-        func hearTaps() {
-            let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
-            tap.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
-            tap.cancelsTouchesInView = false
-            tap.delegate = alongside
-            addGestureRecognizer(tap)
-        }
-
-        @objc private func tapped() {
-            onTap?()
-        }
-
-        func presentClipboardQuestion(sessionName: String, question: TerminalClipboardQuestion) {
-            guard var presenter = window?.rootViewController else {
-                return question.answer(false)
-            }
-            while let presented = presenter.presentedViewController {
-                presenter = presented
-            }
-            guard presenter.viewIfLoaded?.window != nil, !presenter.isBeingDismissed, !presenter.isBeingPresented,
-                  !(presenter is UIAlertController) else { return question.answer(false) }
-            let alert = UIAlertController(
-                title: String(localized: "Let a program read your clipboard?", bundle: .module),
-                message: String(localized: "A program in \(sessionName) asks for the text that you copied.", bundle: .module),
-                preferredStyle: .alert,
-            )
-            alert.addAction(UIAlertAction(title: String(localized: "Don't Allow", bundle: .module), style: .cancel) { _ in
-                question.answer(false)
-            })
-            alert.addAction(UIAlertAction(title: String(localized: "Allow", bundle: .module), style: .default) { _ in
-                question.answer(true)
-            })
-            question.dismiss = { [weak alert] in alert?.dismiss(animated: false) }
-            presenter.present(alert, animated: true)
-            if alert.presentingViewController == nil { question.answer(false) }
-        }
-
-        @discardableResult
-        override public func becomeFirstResponder() -> Bool {
-            guard allowsFocus else { return false }
-            return super.becomeFirstResponder()
-        }
-    }
-
-    @MainActor
-    private final class TapAlongside: NSObject, UIGestureRecognizerDelegate {
-        func gestureRecognizer(_: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith _: UIGestureRecognizer) -> Bool {
-            true
-        }
-
-        func gestureRecognizer(_: UIGestureRecognizer, shouldRequireFailureOf other: UIGestureRecognizer) -> Bool {
-            other is UILongPressGestureRecognizer
-        }
-    }
-
-    @MainActor
     public struct TerminalRendererView: UIViewRepresentable {
         private let session: TerminalRendererSession
         private let options: TerminalSurfaceOptions
@@ -111,71 +45,25 @@
                 view.hearTaps()
                 return view
             }()
-            view.delegateProxy.beginViewUpdate()
-            configure(view)
-            synchronizeFocus(view)
-            view.delegateProxy.endViewUpdate()
+            view.update { configure(view) }
             return view
         }
 
         public func updateUIView(_ view: TerminalRendererHostedView, context _: Context) {
-            view.delegateProxy.beginViewUpdate()
-            configure(view)
-            synchronizeFocus(view)
-            view.delegateProxy.endViewUpdate()
+            view.update { configure(view) }
         }
 
         public static func dismantleUIView(_ view: TerminalRendererHostedView, coordinator _: ()) {
-            view.onFocusChange = nil
-            view.onTap = nil
-            view.onCursorRowChange = nil
-            view.onScreenChange = nil
-            view.delegateProxy.session = nil
-            view.disconnectClipboard()
-            if view.owner?.inputView === view { view.owner?.inputView = nil }
-            view.delegateProxy.filesPasted = nil
-            view.delegateProxy.picturePasted = nil
-            view.takesDroppedFiles = false
-            view.delegateProxy.linkReviewRequested = nil
-            if view.isFirstResponder {
-                view.resignFirstResponder()
-            }
-            view.requestedFocus = false
-            view.delegate = nil
-            if let owner = view.owner, view.showsSession {
-                owner.keep(view)
-            } else {
-                view.tearDownSurface()
-            }
+            view.leave()
         }
 
         private func configure(_ view: TerminalRendererHostedView) {
-            if view.owner !== session {
-                view.disconnectClipboard()
-                if view.owner?.inputView === view { view.owner?.inputView = nil }
-            }
-            view.owner = session
-            view.viewportHeight = viewportHeight
-            session.inputView = view
+            view.sessionName = sessionName
+            view.otherComputer = otherComputer
             view.allowsFocus = allowsFocus
-            view.allowsInput = allowsInput
-            view.setSurfaceVisible(isSurfaceVisible)
-            view.delegateProxy.session = session
-            view.configureClipboard(sessionName: sessionName, ask: asksBeforeClipboardRead)
-            view.delegateProxy.otherComputer = otherComputer
-            view.delegateProxy.filesPasted = allowsInput ? session.pasteFiles : nil
-            view.delegateProxy.picturePasted = allowsInput ? session.pastePicture : nil
-            view.takesDroppedFiles = allowsInput
-            view.delegateProxy.linkReviewRequested = { [weak view] link in
-                view?.review(link)
-            }
-            if view.delegate !== view.delegateProxy {
-                view.delegate = view.delegateProxy
-            }
-            if view.controller !== TerminalController.shared {
-                view.controller = TerminalController.shared
-            }
-            view.options = options
+            view.asksBeforeClipboardRead = asksBeforeClipboardRead
+            view.viewportHeight = viewportHeight
+            view.show(session, options: options, allowsInput: allowsInput, visible: isSurfaceVisible)
             view.onFocusChange = onFocusChange
             view.onTap = onTap
             view.onCursorRowChange = { [weak cursor = session.cursor] row in
@@ -194,6 +82,7 @@
             if !allowsFocus, view.isFirstResponder {
                 view.resignFirstResponder()
             }
+            synchronizeFocus(view)
         }
 
         private func synchronizeFocus(_ view: TerminalRendererHostedView) {
