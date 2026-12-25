@@ -701,16 +701,8 @@
         "desktop": {"state":"DesktopState"},
         "desktopTool": {"result":"DesktopReply"},
         "done": {},
-        "part": {
-          "data": "string",
-          "key": "string",
-          "kind": "CanvasKind",
-          "name": "string",
-          "offset": "u64",
-          "revision": "u64",
-          "total": "u64"
-        },
-        "stale": {"key":"string","revision":"u64"},
+        "part": {"data":"string","total":"u64"},
+        "stale": {"revision":"u64"},
         "text": {"code":"i32","text":"string"}
       }
     },

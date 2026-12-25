@@ -75,12 +75,10 @@ struct Fixture {
             { { u"canvas"_s, QJsonObject { { u"items"_s, QJsonArray { QJsonObject { { u"key"_s, plan }, { u"name"_s, u"plan.html"_s },
                                                { u"kind"_s, u"page"_s }, { u"revision"_s, revision }, { u"changed"_s, 3 } } } } } } }) });
     }
-    void answerPart(const QString& key, int revision, qsizetype offset, qsizetype total, const QByteArray& data)
+    void answerPart(qsizetype total, const QByteArray& data)
     {
         commands.answer(commands.last(u"canvas.request"_s),
-            { { u"answer"_s, QJsonObject { { u"answer"_s, u"part"_s }, { u"key"_s, key }, { u"name"_s, u"plan.html"_s },
-                                 { u"kind"_s, u"page"_s }, { u"revision"_s, revision }, { u"offset"_s, offset }, { u"total"_s, total },
-                                 { u"data"_s, QString::fromLatin1(data.toBase64()) } } } });
+            { { u"answer"_s, QJsonObject { { u"answer"_s, u"part"_s }, { u"total"_s, total }, { u"data"_s, QString::fromLatin1(data.toBase64()) } } } });
     }
 };
 
@@ -172,25 +170,14 @@ private slots:
         f.show(1);
         QVERIFY(!f.files.load(test::id(1), plan));
         f.commands.answer(f.commands.values.last(),
-            { { u"answer"_s, QJsonObject { { u"answer"_s, u"stale"_s }, { u"key"_s, plan }, { u"revision"_s, 2 } } } });
+            { { u"answer"_s, QJsonObject { { u"answer"_s, u"stale"_s }, { u"revision"_s, 2 } } } });
         QCOMPARE(f.commands.values.last()["request"_L1]["revision"_L1].toInt(), 2);
-        f.answerPart(plan, 2, 0, 9, "<p>Pl");
+        f.answerPart(9, "<p>Pl");
         QCOMPARE(f.commands.values.last()["request"_L1]["offset"_L1].toInt(), 5);
-        f.answerPart(plan, 2, 5, 9, "an</");
+        f.answerPart(9, "an</");
         QCOMPARE(loaded.size(), 1);
         const auto page = f.files.published(QUrl(f.files.pageAddress(test::id(1), plan)));
         QCOMPARE(page.value_or(std::pair<QByteArray, QByteArray> {}).second, "<p>Plan</"_ba);
-
-        for (const auto& [key, revision, total] : { std::tuple { u"/work/other.html"_s, 3, 4 }, { plan, 4, 4 }, { plan, 3, 5 } }) {
-            Fixture other;
-            QSignalSpy failed(&other.files, &kodosi::CanvasFiles::failed);
-            other.show(3);
-            QVERIFY(!other.files.load(test::id(1), plan));
-            other.answerPart(plan, 3, 0, 4, "ab");
-            other.answerPart(key, revision, 2, total, "cd");
-            QCOMPARE(failed.size(), 1);
-            QVERIFY(other.files.pageAddress(test::id(1), plan).isEmpty());
-        }
     }
 
     void aLinkOnTheCanvasOfAnotherComputerOpensNoAddressOfThatComputerHere()

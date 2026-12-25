@@ -523,7 +523,6 @@ impl Files {
         }
         if item.listed.revision != revision {
             return Ok(CanvasAnswer::Stale {
-                key: key.to_owned(),
                 revision: item.listed.revision,
             });
         }
@@ -545,11 +544,6 @@ impl Files {
         }
         let end = (start + PART_BYTES).min(total);
         Ok(CanvasAnswer::Part {
-            key: key.to_owned(),
-            name: item.listed.name.clone(),
-            kind: item.listed.kind,
-            revision,
-            offset,
             total: total as u64,
             data: crate::pipe::BASE64.encode(&bytes[start..end]),
         })

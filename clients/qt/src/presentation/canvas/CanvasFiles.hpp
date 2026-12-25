@@ -54,7 +54,6 @@ private:
     struct Reading {
         qint64 revision = 0;
         QByteArray data;
-        std::optional<qint64> total;
         int rounds = 0;
         bool copy = false;
         bool display = false;

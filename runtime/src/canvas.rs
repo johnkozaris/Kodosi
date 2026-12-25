@@ -336,22 +336,13 @@ pub enum CanvasAnswer {
         code: i32,
     },
     Part {
-        #[check(bounded(MOST_KEY))]
-        key: String,
-        #[check(bounded(MOST_NAME))]
-        name: String,
-        kind: CanvasKind,
-        revision: u64,
-        #[check(that(|offset| offset <= total, "this part begins after the end"))]
-        offset: u64,
         #[check(that(|total| *total <= MOST_FILE_BYTES * 4, "the file is too long"))]
         total: u64,
         #[check(that(|data| data.len() <= ENCODED_PART_BYTES, "this part is too long"))]
         data: String,
     },
+    /// The file changed. This is what it is now.
     Stale {
-        #[check(bounded(MOST_KEY))]
-        key: String,
         revision: u64,
     },
     Attached {

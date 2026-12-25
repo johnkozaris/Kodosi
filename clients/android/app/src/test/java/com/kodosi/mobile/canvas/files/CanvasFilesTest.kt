@@ -22,37 +22,25 @@ class CanvasFilesTest {
     @Test
     fun restartsAStaleReadWithoutMixingRevisionsAndCachesTheResult() = runTest {
         val reading = async(start = CoroutineStart.UNDISPATCHED) { files.content("terminal", item) }
-        part(1, 0, "ol")
+        part("ol")
         runCurrent()
         assertEquals("2", request()["offset"].toString())
         sent.reply("canvas.request", """"answer":{"answer":"stale","revision":2}""")
         runCurrent()
         assertEquals(listOf("0", "2"), listOf("offset", "revision").map { request()[it].toString() })
-        part(2, 0, "n")
+        part("n")
         runCurrent()
-        part(2, 1, "ew")
+        part("ew")
         assertEquals("new", reading.await().decodeToString())
         val count = sent.commands.size
         assertEquals("new", files.content("terminal", item.copy(revision = 2)).decodeToString())
         assertEquals(count, sent.commands.size)
     }
 
-    @Test
-    fun rejectsAPartForAnotherFile() = runTest {
-        val reading = async(start = CoroutineStart.UNDISPATCHED) {
-            runCatching { files.content("terminal", item) }
-        }
-        part(1, 0, "new", key = "other")
-        assertEquals(TestWords.didNotWork, reading.await().exceptionOrNull()?.message)
-    }
-
     private fun request() = sent.last("canvas.request").getValue("request").jsonObject
 
-    private fun part(revision: Long, offset: Int, bytes: String, key: String = "file") {
+    private fun part(bytes: String) {
         val encoded = Base64.getEncoder().encodeToString(bytes.encodeToByteArray())
-        sent.reply(
-            "canvas.request",
-            """"answer":{"answer":"part","key":"$key","revision":$revision,"offset":$offset,"total":3,"data":"$encoded"}"""
-        )
+        sent.reply("canvas.request", """"answer":{"answer":"part","total":3,"data":"$encoded"}""")
     }
 }

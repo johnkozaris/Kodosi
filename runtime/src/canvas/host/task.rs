@@ -219,7 +219,7 @@ impl Task {
     ) -> Result<CanvasAnswer, Text> {
         let before = self.files.stamp.now();
         let answer = self.files.read(&key, revision, offset, preview).await;
-        if matches!(&answer, Ok(CanvasAnswer::Stale { revision, .. }) if *revision > before) {
+        if matches!(&answer, Ok(CanvasAnswer::Stale { revision }) if *revision > before) {
             self.change = Some(self.mark(key));
             self.publish();
         }

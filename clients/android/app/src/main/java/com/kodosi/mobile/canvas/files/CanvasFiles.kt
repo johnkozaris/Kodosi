@@ -9,6 +9,7 @@ import com.kodosi.mobile.runtime.Words
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.runtime.number
 import com.kodosi.mobile.runtime.string
+import java.io.ByteArrayOutputStream
 import java.util.Base64
 
 /** The content of the files on a canvas. It comes from the session's computer in parts, and stays while the file does. */
@@ -55,8 +56,7 @@ class CanvasFiles(private val commands: CommandSink, private val words: Words) {
         val epoch = generation
         var revision = requested
         repeat(4) {
-            var result: ByteArray? = null
-            var offset = 0
+            val content = ByteArrayOutputStream()
             while (true) {
                 val answer = commands.askCanvas(
                     file.session,
@@ -65,7 +65,7 @@ class CanvasFiles(private val commands: CommandSink, private val words: Words) {
                         "key" to file.key,
                         "preview" to file.preview,
                         "revision" to revision,
-                        "offset" to offset
+                        "offset" to content.size()
                     )
                 )
                 if (epoch != generation) throw RuntimeFailure(words.accountChanged)
@@ -73,21 +73,13 @@ class CanvasFiles(private val commands: CommandSink, private val words: Words) {
                     revision = answer.number("revision") ?: throw RuntimeFailure(words.didNotWork)
                     break
                 }
-                val size = answer.number("total") ?: throw RuntimeFailure(words.didNotWork)
+                val size = answer.number("total")
                 val part = answer.string("data")?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() }
-                    ?: throw RuntimeFailure(words.didNotWork)
-                if (answer.string("answer") != "part" || answer.string("key") != file.key ||
-                    answer.number("revision") != revision || answer.number("offset") != offset.toLong() ||
-                    size !in 0..MOST_FILE_BYTES.toLong() || offset + part.size > size ||
-                    (part.isEmpty() && size != 0L) || (result != null && result.size.toLong() != size)
-                ) {
+                if (size == null || part == null || (part.isEmpty() && size != 0L)) {
                     throw RuntimeFailure(words.didNotWork)
                 }
-                if (result == null && part.size == size.toInt()) return keep(file, revision, part)
-                if (result == null) result = ByteArray(size.toInt())
-                part.copyInto(result, offset)
-                offset += part.size
-                if (offset == result.size) return keep(file, revision, result)
+                content.write(part)
+                if (content.size() >= size) return keep(file, revision, content.toByteArray())
             }
         }
         throw RuntimeFailure(words.didNotWork)
@@ -112,7 +104,6 @@ class CanvasFiles(private val commands: CommandSink, private val words: Words) {
     }
 
     private companion object {
-        const val MOST_FILE_BYTES = 32 * 1024 * 1024
         const val MOST_BYTES = 64 * 1024 * 1024
         const val MOST_FILES = 64
     }

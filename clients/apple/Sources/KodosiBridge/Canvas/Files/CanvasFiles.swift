@@ -6,7 +6,6 @@ struct CanvasAnswer: Decodable {
     let answer: String
     let key: String?
     let revision: UInt64?
-    let offset: UInt64?
     let total: UInt64?
     let data: String?
 }
@@ -124,10 +123,9 @@ public final class CanvasFiles {
         var total: UInt64?
         for _ in 0 ..< 4 {
             while total.map({ UInt64(data.count) < $0 }) ?? true {
-                let offset = UInt64(data.count)
                 let answer = try await commands.askCanvas(of: file.session, .object([
                     "type": "read", "key": .string(file.key), "preview": .bool(file.preview),
-                    "revision": .uint(revision), "offset": .uint(offset),
+                    "revision": .uint(revision), "offset": .uint(UInt64(data.count)),
                 ]))
                 try Task.checkCancellation()
                 if answer.answer == "stale", let newer = answer.revision {
@@ -136,10 +134,7 @@ public final class CanvasFiles {
                     total = nil
                     break
                 }
-                guard answer.answer == "part", answer.key == file.key, answer.revision == revision,
-                      answer.offset == offset, let size = answer.total, total == nil || total == size,
-                      let encoded = answer.data, let part = Data(base64Encoded: encoded),
-                      offset + UInt64(part.count) <= size, !part.isEmpty || size == offset
+                guard let size = answer.total, let part = answer.data.flatMap({ Data(base64Encoded: $0) }), !part.isEmpty || size == 0
                 else { throw CanvasError.unreadable }
                 data.append(part)
                 total = size
