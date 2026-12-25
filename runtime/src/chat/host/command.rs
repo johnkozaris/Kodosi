@@ -26,11 +26,11 @@ pub(super) fn plan_command(text: &str) -> Option<&str> {
     Some(args)
 }
 
-/// A command of the agent itself. Any other one says where it comes from.
-pub(super) fn native_command(name: &str) -> ChatCommand {
+/// A command of the agent itself, with its own words for what it does. Any other one says where it comes from.
+pub(super) fn native_command((name, description): (&str, &str)) -> ChatCommand {
     ChatCommand {
         name: name.to_owned(),
-        description: String::new(),
+        description: description.to_owned(),
         origin: String::new(),
         hint: String::new(),
         opens: None,
@@ -41,17 +41,18 @@ pub(super) fn native_command(name: &str) -> ChatCommand {
 /// A command that the agent offers.
 pub(super) fn offered(command: &Value) -> Option<ChatCommand> {
     let name = words(command, "name")?;
+    let description = text(command, "description").split_whitespace();
+    let description = description.collect::<Vec<_>>().join(" ");
     Some(ChatCommand {
         opens: match name.as_str() {
             "model" | "effort" => Some(ChatControl::Model),
             "usage" | "context" => Some(ChatControl::Usage),
             _ => None,
         },
-        description: start_of(text(command, "description"), MOST_TARGET).to_owned(),
         origin: words(command, "origin")
             .filter(|origin| origin != "builtin")
             .unwrap_or_default(),
         hint: words(command, "hint").unwrap_or_default(),
-        ..native_command(&name)
+        ..native_command((&name, start_of(&description, MOST_TARGET)))
     })
 }

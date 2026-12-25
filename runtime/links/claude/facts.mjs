@@ -40,12 +40,12 @@ async function modesOff($) {
 
 function commandsOf($) {
   return optional(async () => {
-    const own = (await $.command.list()).filter(({ name }) => !name.startsWith('_'))
-    return commandList(own).map(({ name, description, plugin, source, argumentHint }) => ({
+    const own = (await $.command.list()).filter(({ name }) => !name.startsWith('_') && !described.get(name)?.isHidden)
+    return commandList(own).map(({ name, description, plugin, source }) => ({
       name,
       description: display(description ?? '', COMMAND_WORDS),
       origin: display(plugin || source, COMMAND_WORDS),
-      hint: display(argumentHint, COMMAND_WORDS),
+      hint: display(described.get(name)?.argumentHint, COMMAND_WORDS),
     }))
   })
 }

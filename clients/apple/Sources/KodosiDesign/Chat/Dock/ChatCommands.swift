@@ -69,7 +69,7 @@ struct ChatCommandList: View {
     }
 
     private func row(_ command: ChatCommand, picked: Bool) -> some View {
-        let twoLine = !command.hint.isEmpty || !command.origin.isEmpty
+        let twoLine = !command.description.isEmpty && (!command.hint.isEmpty || !command.origin.isEmpty || command.terminal)
         return Button { choose(command) } label: {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -79,15 +79,18 @@ struct ChatCommandList: View {
                         Text(verbatim: command.hint).appTextStyle(.monoCaption).foregroundStyle(theme.colors.inkFaint).lineLimit(1)
                     }
                     if !twoLine {
-                        commandDetail(command)
+                        description(of: command)
                     }
                     Spacer(minLength: 0)
                     if !command.origin.isEmpty {
                         Text(verbatim: command.origin).appTextStyle(.caption).foregroundStyle(theme.colors.inkFaint).lineLimit(1)
                     }
+                    if command.terminal {
+                        Tag(text: String(localized: "Command needs terminal view", bundle: .module), symbol: .terminal, tone: .accent)
+                    }
                 }
                 if twoLine {
-                    commandDetail(command)
+                    description(of: command)
                 }
             }
             .padding(.horizontal, 10).padding(.vertical, twoLine ? 5 : 0)
@@ -109,14 +112,8 @@ struct ChatCommandList: View {
         .accessibilityIdentifier("chat.command.\(command.name)")
     }
 
-    @ContentBuilder
-    private func commandDetail(_ command: ChatCommand) -> some View {
-        if command.terminal {
-            Tag(text: String(localized: "Command needs terminal view", bundle: .module), symbol: .terminal, tone: .accent)
-                .accessibilityHint(Text(verbatim: command.description))
-        } else if !command.description.isEmpty {
-            Text(verbatim: command.description).appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
-                .lineLimit(1).truncationMode(.tail)
-        }
+    private func description(of command: ChatCommand) -> some View {
+        Text(verbatim: command.description).appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
+            .lineLimit(1).truncationMode(.tail)
     }
 }
