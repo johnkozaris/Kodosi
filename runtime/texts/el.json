@@ -381,6 +381,8 @@
 "What stands here is too long to show. Go on to the earlier part.": "Αυτό το σημείο είναι πολύ μεγάλο για να εμφανιστεί. Συνεχίστε στο προηγούμενο μέρος.",
 "Kodosi cannot read what this agent saved: {error}": "Το Kodosi δεν μπορεί να διαβάσει όσα αποθήκευσε αυτός ο agent: {error}",
 "Kodosi cannot open some of these settings files.": "Το Kodosi δεν μπορεί να ανοίξει ορισμένα από αυτά τα αρχεία ρυθμίσεων.",
+"The owner of this project has to open it once before others can use it.": "Ο κάτοχος αυτού του έργου πρέπει να το ανοίξει μία φορά πριν μπορέσουν να το χρησιμοποιήσουν άλλοι.",
+"You made this project before you started fresh. Delete it and make a new project.": "Δημιουργήσατε αυτό το έργο πριν κάνετε νέα αρχή. Διαγράψτε το και δημιουργήστε ένα νέο έργο.",
 "This question is closed.": "Αυτή η ερώτηση έκλεισε.",
 "This repository address is not valid.": "Αυτή η διεύθυνση αποθετηρίου δεν είναι έγκυρη.",
 "This repository is unavailable.": "Αυτό το αποθετήριο δεν είναι διαθέσιμο.",

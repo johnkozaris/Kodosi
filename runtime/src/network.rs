@@ -28,7 +28,7 @@ mod tests;
 
 pub use crate::error::network::Error;
 pub(crate) use crate::error::network::{
-    Result, connection_lost, foreign_host, hosted_elsewhere, invalid, new_identity,
+    Result, connection_lost, file_lost, foreign_host, hosted_elsewhere, invalid, new_identity,
     shared_with_project, sharing_changed, unconfirmed, untrusted,
 };
 pub(crate) use backend_client::BackendClient;

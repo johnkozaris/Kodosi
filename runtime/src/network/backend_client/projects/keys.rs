@@ -83,9 +83,9 @@ impl BackendClient {
         participants: &[String],
     ) -> Result<()> {
         if owner != credentials.user_id {
-            return Err(invalid(
-                "The project owner needs to open this project once to prepare its conversation.",
-            ));
+            return Err(Error::Text(text!(
+                "The owner of this project has to open it once before others can use it."
+            )));
         }
         if !participants.iter().any(|user| user == owner) {
             return Err(invalid("Project members are missing."));
@@ -234,9 +234,9 @@ impl BackendClient {
                     && history.owner_user_id == credentials.user_id
                     && credentials.projects().await?.hides(project).is_none()
                 {
-                    return Err(invalid(
-                        "You made this project before you started fresh. Delete it and make a new project.",
-                    ));
+                    return Err(Error::Text(text!(
+                        "You made this project before you started fresh. Delete it and make a new project."
+                    )));
                 }
                 cached.follow(credentials, verified?);
             }

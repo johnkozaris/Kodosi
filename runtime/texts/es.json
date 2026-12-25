@@ -381,6 +381,8 @@
 "What stands here is too long to show. Go on to the earlier part.": "Lo que hay aquí es demasiado largo para mostrarlo. Sigue con la parte anterior.",
 "Kodosi cannot read what this agent saved: {error}": "Kodosi no puede leer lo que ha guardado este agente: {error}",
 "Kodosi cannot open some of these settings files.": "Kodosi no puede abrir algunos de estos archivos de ajustes.",
+"The owner of this project has to open it once before others can use it.": "El propietario de este proyecto tiene que abrirlo una vez para que los demás puedan usarlo.",
+"You made this project before you started fresh. Delete it and make a new project.": "Creaste este proyecto antes de empezar de cero. Elimínalo y crea un proyecto nuevo.",
 "This question is closed.": "Esta pregunta está cerrada.",
 "This repository address is not valid.": "Esta dirección de repositorio no es válida.",
 "This repository is unavailable.": "Este repositorio no está disponible.",

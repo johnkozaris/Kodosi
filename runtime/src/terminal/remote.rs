@@ -21,7 +21,8 @@ use crate::{
     files::SentFile,
     network::{
         CONTROL_TIMEOUT, FileUse, Moment, RECONNECT_WAIT, RemoteConnection, RemoteControl,
-        RemoteUpdate, TerminalControl, TerminalEnd, connection_lost, is_too_old, unconfirmed,
+        RemoteUpdate, TerminalControl, TerminalEnd, connection_lost, file_lost, is_too_old,
+        unconfirmed,
     },
     text::Text,
 };
@@ -481,10 +482,7 @@ impl RemoteActor {
         self.disconnected();
         self.screen.refuse(&loss);
         self.controls.interrupted(&loss);
-        self.stop_file(text!(
-            "The connection to the other computer was lost, so the file did not arrive. Send it again."
-        ))
-        .await;
+        self.stop_file(file_lost()).await;
         self.files.refuse(Some(FileUse::Paste), &reconnecting());
         self.tell(Told::Interrupted(loss)).await;
         None

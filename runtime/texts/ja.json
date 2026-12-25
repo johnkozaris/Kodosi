@@ -381,6 +381,8 @@
 "What stands here is too long to show. Go on to the earlier part.": "この部分は長すぎて表示できません。前の部分に進んでください。",
 "Kodosi cannot read what this agent saved: {error}": "Kodosi はこのエージェントが保存した内容を読み込めません：{error}",
 "Kodosi cannot open some of these settings files.": "Kodosi はこれらの設定ファイルの一部を開けません。",
+"The owner of this project has to open it once before others can use it.": "ほかの人が使えるようにするには、このプロジェクトのオーナーが一度開く必要があります。",
+"You made this project before you started fresh. Delete it and make a new project.": "このプロジェクトは、新しく始める前に作成したものです。削除して新しいプロジェクトを作成してください。",
 "This question is closed.": "この質問は締め切られました。",
 "This repository address is not valid.": "このリポジトリのアドレスは無効です。",
 "This repository is unavailable.": "このリポジトリは利用できません。",

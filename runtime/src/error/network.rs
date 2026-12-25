@@ -232,6 +232,12 @@ pub(crate) fn connection_lost() -> Text {
     text!("The connection was lost.")
 }
 
+pub(crate) fn file_lost() -> Text {
+    text!(
+        "The connection to the other computer was lost, so the file did not arrive. Send it again."
+    )
+}
+
 /// Nobody knows whether the session's computer did what it was asked.
 pub(crate) fn unconfirmed() -> Text {
     text!("The session's computer did not confirm the operation, and Kodosi did not send it again.")

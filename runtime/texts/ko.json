@@ -381,6 +381,8 @@
 "What stands here is too long to show. Go on to the earlier part.": "이 부분은 너무 길어서 표시할 수 없어요. 앞부분으로 넘어가세요.",
 "Kodosi cannot read what this agent saved: {error}": "Kodosi가 이 에이전트가 저장한 내용을 읽을 수 없어요: {error}",
 "Kodosi cannot open some of these settings files.": "Kodosi가 이 설정 파일 중 일부를 열 수 없어요.",
+"The owner of this project has to open it once before others can use it.": "다른 사람이 쓰려면 먼저 이 프로젝트의 소유자가 한 번 열어야 해요.",
+"You made this project before you started fresh. Delete it and make a new project.": "이 프로젝트는 새로 시작하기 전에 만든 것이에요. 삭제하고 새 프로젝트를 만드세요.",
 "This question is closed.": "이 질문은 마감됐어요.",
 "This repository address is not valid.": "이 저장소 주소가 올바르지 않아요.",
 "This repository is unavailable.": "이 저장소는 사용할 수 없어요.",

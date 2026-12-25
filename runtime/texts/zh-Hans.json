@@ -381,6 +381,8 @@
 "What stands here is too long to show. Go on to the earlier part.": "此处内容太长，无法显示。请继续查看更早的部分。",
 "Kodosi cannot read what this agent saved: {error}": "Kodosi 无法读取此 Agent 保存的内容：{error}",
 "Kodosi cannot open some of these settings files.": "Kodosi 无法打开其中一些设置文件。",
+"The owner of this project has to open it once before others can use it.": "此项目的所有者需要先打开一次，其他人才能使用。",
+"You made this project before you started fresh. Delete it and make a new project.": "此项目是您重新开始之前创建的。请将其删除并创建新项目。",
 "This question is closed.": "此问题已关闭。",
 "This repository address is not valid.": "此仓库地址无效。",
 "This repository is unavailable.": "此仓库不可用。",
