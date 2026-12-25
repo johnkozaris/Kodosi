@@ -418,7 +418,7 @@ class AppModel(
                 if (event.type == "speech.state") offerTalk()
             }
 
-            "document" -> {
+            "pipe" -> {
                 links.receive(event)
                 video.receive(event)
             }
