@@ -148,7 +148,13 @@ impl Attached {
         })
     }
 
-    pub(crate) fn read(pictures: &[String], files: &[String]) -> Result<Self> {
+    pub(crate) async fn load(pictures: Vec<String>, files: Vec<String>) -> Result<Self> {
+        let reading = tokio::task::spawn_blocking(move || Self::read(&pictures, &files));
+        let unread = |error| Error::Other(format!("The message was not read: {error}"));
+        reading.await.map_err(unread)?
+    }
+
+    fn read(pictures: &[String], files: &[String]) -> Result<Self> {
         let mut left = MOST_MESSAGE_BYTES;
         let mut read = |path: &Path, picture: bool| {
             let bytes = if picture {

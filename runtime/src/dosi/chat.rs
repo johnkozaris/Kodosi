@@ -21,6 +21,7 @@ mod asks;
 #[cfg(feature = "host")]
 mod here;
 mod replay;
+mod said;
 mod sync;
 
 const REMOTE_LIFE: Duration = Duration::from_mins(10);
@@ -343,6 +344,11 @@ impl Chat {
         });
         self.out.snapshot = true;
         self.conversation.insert(current)
+    }
+
+    /// The computer on which Dosi answered last.
+    pub(crate) const fn last(&self) -> Option<&DosiComputer> {
+        self.last.as_ref()
     }
 
     pub(super) fn remote(&self) -> Option<&Remote> {

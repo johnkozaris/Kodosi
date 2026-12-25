@@ -1,4 +1,5 @@
 export type { Artwork } from "./generated/Artwork";
+export type { Asked } from "./generated/Asked";
 export type { Body } from "./generated/Body";
 export type { Changes } from "./generated/Changes";
 export type { Color } from "./generated/Color";
@@ -21,10 +22,12 @@ export {
 } from "./generated/limits";
 export type { PageEntry } from "./generated/PageEntry";
 export type { Paper } from "./generated/Paper";
+export type { Question } from "./generated/Question";
 export type { Reach } from "./generated/Reach";
 export type { SketchPath } from "./generated/SketchPath";
 export type { Stroke } from "./generated/Stroke";
 export type { SyncState } from "./generated/SyncState";
+export type { Target } from "./generated/Target";
 export type { ToNotes } from "./generated/ToNotes";
 export type { Tool } from "./generated/Tool";
 export type { ToView } from "./generated/ToView";

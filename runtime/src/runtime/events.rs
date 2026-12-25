@@ -24,7 +24,7 @@ fn cause(command: &Command, error: &Error) -> Option<ErrorCause> {
         (_, Error::NotAllowed(_)) => Some(ErrorCause::Declined),
         (
             Command::ChatSend { .. }
-            | Command::ChatPrompt { .. }
+            | Command::CanvasMark { .. }
             | Command::DosiSend { .. }
             | Command::Paste { .. },
             Error::Refused(_),

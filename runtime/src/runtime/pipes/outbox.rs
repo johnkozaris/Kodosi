@@ -175,18 +175,18 @@ impl Runtime {
         };
         let (destination, words) = (destination.clone(), draft.message());
         let literal = draft.literal && words.starts_with('/');
-        let (pictures, files) = (pictures.clone(), files.clone());
-        let reading = tokio::task::spawn_blocking(move || {
-            let attached = Attached::read(&pictures, &files)?;
-            let number = number(turn, &words, literal, &attached);
-            let id = number.clone();
-            let frame =
-                ChatRequest::message_frame(destination, id, words, None, literal, &attached);
-            Ok((number, frame))
-        });
+        let loading = Attached::load(pictures.clone(), files.clone());
         let reading = async move {
+            let attached = loading.await?;
+            let framing = tokio::task::spawn_blocking(move || {
+                let number = number(turn, &words, literal, &attached);
+                let id = number.clone();
+                let frame =
+                    ChatRequest::message_frame(destination, id, words, None, literal, &attached);
+                (number, frame)
+            });
             let unread = |error| Error::Other(format!("The message was not read: {error}"));
-            reading.await.map_err(unread).flatten()
+            framing.await.map_err(unread)
         };
         let command = command.clone();
         self.spawn(reading, move |runtime, read, current| {

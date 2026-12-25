@@ -221,6 +221,7 @@
 "The answer does not fit one message.": "応答が大きすぎて、1 つのメッセージに収まりません。",
 "The approval did not come from a device that has your code. Request approval again.": "承認は、あなたのコードを持つデバイスから来たものではありません。もう一度承認をリクエストしてください。",
 "The branch {branch} is there already. Use another name.": "ブランチ {branch} はすでに存在します。別の名前を使ってください。",
+"The browser is busy. Try again.": "ブラウザが応答できません。もう一度お試しください。",
 "The browser stopped. Try again.": "ブラウザが停止しました。もう一度お試しください。",
 "The browsers of a computer are in the app on that computer.": "コンピュータのブラウザは、そのコンピュータのアプリにあります。",
 "The canvas could not read the file.": "キャンバスはファイルを読み込めませんでした。",
@@ -671,5 +672,7 @@
 "Folder settings": "フォルダの設定",
 "Local folder settings": "フォルダのローカル設定",
 "Managed settings": "管理者による設定",
-"Restored": "復元しました"
+"Restored": "復元しました",
+"The agent did not answer.": "エージェントから返答がありませんでした。",
+"Kodosi could not reach {name}. Try again.": "Kodosi は {name} に接続できませんでした。もう一度お試しください。"
 }

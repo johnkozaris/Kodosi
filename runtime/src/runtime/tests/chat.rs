@@ -170,18 +170,24 @@ async fn a_message_without_an_answer_goes_out_again_as_the_same_one_until_it_arr
 }
 
 #[tokio::test]
-async fn words_for_an_agent_go_only_to_it_and_only_in_the_chosen_run_of_a_session() {
-    let (mut runtime, _root) = registry_fixture();
+async fn a_marked_picture_goes_only_to_the_agent_and_only_in_the_chosen_run_of_a_session() {
+    let (mut runtime, root) = registry_fixture();
     let remote = remote_session(Uuid::now_v7(), Uuid::now_v7());
     let (_view, mut requests, _updates) = open_view(&mut runtime, &remote).await;
-    let give = |incarnation: Uuid| Command::ChatPrompt {
+    let record = &mut runtime.remotes.get_mut(remote.id).unwrap().record;
+    record.program = Some("copilot".to_owned());
+    record.face = Some(crate::agents::SessionFace::Chat);
+    let picture = root.path().join("marked.png");
+    std::fs::write(&picture, crate::files::picture_fixtures::SCREENSHOT).unwrap();
+    let give = |incarnation: Uuid| Command::CanvasMark {
         request_id: Uuid::now_v7().to_string(),
         session_id: remote.id.to_string(),
-        incarnation_id: incarnation.to_string(),
-        agent: crate::agents::Agent::Copilot,
-        text: "  one\n  two ".into(),
+        expected_runtime_incarnation_id: incarnation.to_string(),
+        key: "/work/plan.png".into(),
+        picture: picture.to_string_lossy().into_owned(),
+        note: " Make this red. ".into(),
     };
-    let other = runtime.prompt_chat(&give(Uuid::now_v7()));
+    let other = runtime.mark_canvas(&give(Uuid::now_v7()));
     assert!(matches!(other, Err(Error::Stale)));
     assert!(requests.try_recv().is_err());
 
@@ -205,10 +211,10 @@ async fn words_for_an_agent_go_only_to_it_and_only_in_the_chosen_run_of_a_sessio
     }
     let sent: Value = serde_json::from_slice(&pipe_message(&mut requests).await).unwrap();
     let number = sent["id"].as_str().unwrap().to_owned();
-    assert_eq!(
-        sent,
-        json!({"do":"send", "destination":copilot, "id":number, "promptFor":"copilot", "text":"  one\n  two "})
-    );
+    let words = ["do", "destination", "promptFor", "text"].map(|part| &sent[part]);
+    let about = "About /work/plan.png: Make this red.";
+    assert_eq!(words, ["send", &copilot, "copilot", about]);
+    assert_eq!(sent["pictures"].as_array().unwrap().len(), 1);
     frames.send(answer(&number, None)).await.unwrap();
     while runtime.jobs.len() > 0 {
         complete_next_job(&mut runtime).await;

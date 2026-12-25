@@ -38,12 +38,14 @@
   opacity: 1;
 }
 
-:root[data-paper="on"] :is(.bar-btn, .dock-btn)[aria-pressed="true"] {
+:root[data-paper="on"] :is(.bar-btn, .dock-btn, .question .pill)[aria-pressed="true"],
+:root[data-paper="on"] .word-key.primary {
   background: var(--ink);
   color: var(--on-accent);
 }
 
 :root[data-paper="on"] .tools,
+:root[data-paper="on"] .answer,
 :root[data-paper="on"] .popover,
 :root[data-paper="on"] .choices,
 :root[data-paper="on"] .lasso-actions,

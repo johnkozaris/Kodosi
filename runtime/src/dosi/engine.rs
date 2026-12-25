@@ -370,21 +370,21 @@ impl Engine {
         context: Option<String>,
         computer: Option<DosiComputer>,
         voice: Option<DosiVoice>,
-    ) -> Result<()> {
+    ) -> Result<String> {
         if computer
             .as_ref()
             .is_some_and(|computer| computer.device != self.chat.device())
         {
-            let sent = self.chat.send(text, attachments, context, computer, voice);
-            return sent.map(drop);
+            return self.chat.send(text, attachments, context, computer, voice);
         }
         self.agent_here(off_here())?;
         if self.queue.len() >= MAX_QUEUED {
             return Err(Error::Busy);
         }
+        let turn = Uuid::now_v7().to_string();
         self.queue.push_back((
             DosiQueued {
-                id: Uuid::now_v7().to_string(),
+                id: turn.clone(),
                 text: text.trim().to_owned(),
                 attachments,
                 voice,
@@ -393,7 +393,18 @@ impl Engine {
         ));
         self.chat.person_spoke(true);
         self.chat.out.snapshot = true;
-        Ok(())
+        Ok(turn)
+    }
+
+    /// What Dosi answered in a turn that is over, or why it did not.
+    pub(crate) fn said_in(&self, turn: &str) -> Option<crate::agents::Spoken> {
+        let queued = self.queue.iter().any(|(message, _)| message.id == turn);
+        let runs = self
+            .unfinished()
+            .is_some_and(|(running, _)| running == turn);
+        (!queued && !runs)
+            .then(|| self.chat.said_in(turn))
+            .flatten()
     }
 
     pub(crate) fn input_folder(&self) -> PathBuf {

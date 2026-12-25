@@ -509,6 +509,21 @@ pub enum Command {
         #[serde(default)]
         page: bool,
     },
+    /// Gives a picture of a thing on the canvas that a person drew on to who works there: the
+    /// agent of this run of the session, or Dosi.
+    #[serde(rename = "canvas.mark")]
+    CanvasMark {
+        request_id: String,
+        session_id: String,
+        expected_runtime_incarnation_id: String,
+        #[check(text(crate::canvas::MOST_KEY))]
+        key: String,
+        #[check(files)]
+        picture: String,
+        #[serde(default)]
+        #[check(writing(4096))]
+        note: String,
+    },
     #[serde(rename = "canvas.document")]
     CanvasDocument {
         request_id: String,
@@ -577,17 +592,6 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         #[check(files)]
         files: Vec<String>,
-    },
-    /// Gives these words to this agent, in this run of the session and nowhere else.
-    #[serde(rename = "chat.prompt")]
-    ChatPrompt {
-        request_id: String,
-        session_id: String,
-        #[check(id)]
-        incarnation_id: String,
-        agent: Agent,
-        #[check(writing(crate::chat::MOST_MESSAGE))]
-        text: String,
     },
     #[serde(rename = "chat.picture")]
     ChatPicture {

@@ -184,6 +184,7 @@ impl Runtime {
         self.order.follow(self.scope.user.as_deref(), &entries);
         self.listed_here(&entries);
         let listing = self.listing(entries);
+        self.follow_targets(&listing.sessions);
         self.send_list(|catalog, now| catalog.changed(listing, now));
         self.tell_dosi_canvases();
         self.call_started();

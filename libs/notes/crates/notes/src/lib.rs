@@ -11,5 +11,8 @@ mod merge;
 mod notes;
 mod store;
 
-pub use contract::{Artwork, ArtworkRequest, MOST_FRAME_BYTES, Reach, ToView};
-pub use notes::{Answer, Notes, Push};
+pub use contract::{
+    Artwork, ArtworkRequest, Asked, Doing, MOST_FRAME_BYTES, Outcome, Question, Reach, Target,
+    ToView,
+};
+pub use notes::{Answer, Notes, Outside, Push};

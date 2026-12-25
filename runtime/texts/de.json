@@ -221,6 +221,7 @@
 "The answer does not fit one message.": "Die Antwort passt nicht in eine einzige Nachricht.",
 "The approval did not come from a device that has your code. Request approval again.": "Die Freigabe kam nicht von einem Gerät mit deinem Code. Fordere die Freigabe erneut an.",
 "The branch {branch} is there already. Use another name.": "Den Branch {branch} gibt es schon. Verwende einen anderen Namen.",
+"The browser is busy. Try again.": "Der Browser ist beschäftigt. Versuche es erneut.",
 "The browser stopped. Try again.": "Der Browser wurde beendet. Versuche es erneut.",
 "The browsers of a computer are in the app on that computer.": "Die Browser eines Computers sind in der App auf diesem Computer.",
 "The canvas could not read the file.": "Das Canvas konnte die Datei nicht lesen.",
@@ -671,5 +672,7 @@
 "Folder settings": "Ordnereinstellungen",
 "Local folder settings": "Lokale Ordnereinstellungen",
 "Managed settings": "Verwaltete Einstellungen",
-"Restored": "Wiederhergestellt"
+"Restored": "Wiederhergestellt",
+"The agent did not answer.": "Der Agent hat nicht geantwortet.",
+"Kodosi could not reach {name}. Try again.": "Kodosi hat {name} nicht erreicht. Versuche es erneut."
 }

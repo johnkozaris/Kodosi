@@ -7,7 +7,8 @@ use uuid::Uuid;
 use crate::runtime::{MAX_JOBS, Runtime, asking::Question};
 use crate::{
     Command, Error, EventBody, Result,
-    dosi::{DosiComputer, DosiContext, DosiLive, DosiRow, DosiStatus},
+    dosi::{DosiAttachment, DosiComputer, DosiContext, DosiLive, DosiRow, DosiStatus},
+    files::{Attached, Picture, SentFile},
     network,
     protocol::{Reply, SessionEntry, SessionKind},
 };
@@ -16,18 +17,23 @@ const FIRST_RETRY: Duration = Duration::from_secs(1);
 const LAST_RETRY: Duration = Duration::from_secs(30);
 static SENDING_FILES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
 
+/// What a person writes to Dosi, and on which other computer Dosi is to answer it.
+#[derive(Clone)]
+pub(in crate::runtime) struct ForDosi {
+    pub(in crate::runtime) text: String,
+    pub(in crate::runtime) context: Option<DosiContext>,
+    pub(in crate::runtime) device: Option<String>,
+}
+
 /// Brings a file to the computer where Dosi runs.
-pub(in crate::runtime) type Keep = Box<
-    dyn Fn(crate::files::SentFile) -> BoxFuture<'static, Result<crate::dosi::DosiAttachment>>
-        + Send
-        + Sync,
->;
+pub(in crate::runtime) type Keep =
+    Box<dyn Fn(SentFile) -> BoxFuture<'static, Result<DosiAttachment>> + Send + Sync>;
 
 fn keep_there(remote: crate::terminal::RemoteTerminal) -> Keep {
     Box::new(move |file| {
         let remote = remote.clone();
         Box::pin(async move {
-            let attachment = crate::dosi::DosiAttachment {
+            let attachment = DosiAttachment {
                 name: file.name.clone(),
                 sha256: file.sha256(),
             };
@@ -36,6 +42,19 @@ fn keep_there(remote: crate::terminal::RemoteTerminal) -> Keep {
             Ok(attachment)
         })
     })
+}
+
+/// Brings the files of a message there, and gives what the message calls them.
+pub(in crate::runtime) async fn keep_all(
+    keep: Keep,
+    attached: Attached,
+) -> Result<Vec<DosiAttachment>> {
+    let mut kept = Vec::new();
+    let pictures = attached.pictures.into_iter().map(Picture::into_file);
+    for file in pictures.chain(attached.files) {
+        kept.push(keep(file).await?);
+    }
+    Ok(kept)
 }
 
 #[derive(Default)]
@@ -113,8 +132,40 @@ impl Runtime {
         }
     }
 
+    /// The other computer that a question from a phone goes to: where Dosi answered last, if it can now.
+    pub(in crate::runtime) fn dosi_elsewhere(&self) -> Option<DosiComputer> {
+        if cfg!(feature = "host") {
+            return None;
+        }
+        let last = self.dosi_chat().last().map(|last| last.device.as_str());
+        let there = self.remotes.all().map(|remote| &remote.listed);
+        let listed = there
+            .filter(|listed| listed.dosi && self.owns(listed))
+            .filter(|listed| listed.online || last == Some(listed.host_device_id.as_str()))
+            .min_by_key(|listed| last != Some(listed.host_device_id.as_str()))?;
+        Some(DosiComputer {
+            device: listed.host_device_id.clone(),
+            name: listed.host_name.clone(),
+        })
+    }
+
+    /// The canvas on which Dosi shows things there, or on this computer.
+    pub(in crate::runtime) fn dosi_canvas_of(&self, device: Option<&str>) -> Option<Uuid> {
+        let own = self
+            .own_dosi_canvas()
+            .and_then(|entry| Uuid::parse_str(&entry.id).ok());
+        let there = self.remotes.all().map(|remote| &remote.listed);
+        match device {
+            None => own,
+            Some(device) => there
+                .filter(|listed| listed.dosi && self.owns(listed))
+                .find(|listed| listed.host_device_id == device)
+                .map(|listed| listed.id),
+        }
+    }
+
     /// The canvas of the computer where Dosi runs, and how a file gets there.
-    fn dosi_files(&self, device: Option<&str>) -> Result<(Uuid, Keep)> {
+    pub(in crate::runtime) fn dosi_files(&self, device: Option<&str>) -> Result<(Uuid, Keep)> {
         let own = self.network.identity().map(|identity| identity.device_id);
         if (device.is_none() || device == own.as_deref())
             && let Some(here) = self.dosi_files_here()?
@@ -127,102 +178,53 @@ impl Runtime {
             ))
         };
         let device = device.ok_or_else(unreachable)?;
-        let id = self
-            .remotes
-            .all()
-            .map(|remote| &remote.listed)
-            .find(|listed| listed.dosi && self.owns(listed) && listed.host_device_id == device)
-            .map(|listed| listed.id)
-            .ok_or_else(unreachable)?;
+        let id = self.dosi_canvas_of(Some(device)).ok_or_else(unreachable)?;
         self.reachable(id).map_err(|_| unreachable())?;
         let remote = self.views.session(id).ok_or_else(unreachable)?;
         Ok((id, keep_there(remote.clone())))
     }
 
-    fn prepare_dosi_files(&mut self, command: &Command) -> Result<()> {
-        let Command::DosiSend {
-            pictures,
-            files,
-            device,
-            ..
-        } = command
-        else {
-            return Err(Error::NotFound);
-        };
-        let (canvas, keep) = self.dosi_files(device.as_deref())?;
+    /// Brings the files to Dosi's computer first. The words follow, if they still go to the same place.
+    pub(in crate::runtime) fn send_files_to_dosi(
+        &mut self,
+        command: &Command,
+        message: ForDosi,
+        pictures: Vec<String>,
+        files: Vec<String>,
+    ) -> Result<()> {
+        let (canvas, keep) = self.dosi_files(message.device.as_deref())?;
         self.job_capacity()?;
         let permit = SENDING_FILES.try_acquire().map_err(|_| Error::Busy)?;
-        let (pictures, files, command) = (pictures.clone(), files.clone(), command.clone());
+        let command = command.clone();
         let conversation = self.dosi_chat().conversation_id().map(str::to_owned);
         let keeping = async move {
             let _permit = permit;
-            let attached = tokio::task::spawn_blocking(move || {
-                crate::files::Attached::read(&pictures, &files)
-            })
-            .await
-            .map_err(|error| Error::Other(format!("The message was not read: {error}")))??;
-            let mut refs = Vec::new();
-            for file in attached
-                .pictures
-                .into_iter()
-                .map(crate::files::Picture::into_file)
-                .chain(attached.files)
-            {
-                refs.push(keep(file).await?);
-            }
-            Ok(refs)
+            keep_all(keep, Attached::load(pictures, files).await?).await
         };
         self.spawn(keeping, move |runtime, result, current| {
-            let result = if current { result } else { Err(Error::Stale) };
-            runtime.dosi_files_ready(&command, canvas, conversation.as_deref(), result);
+            let sent = result.and_then(|attachments| {
+                let same = current
+                    && runtime.dosi_chat().conversation_id() == conversation.as_deref()
+                    && runtime.dosi_files(message.device.as_deref())?.0 == canvas;
+                same.ok_or(Error::Stale)?;
+                runtime.send_to_dosi(&message, attachments)
+            });
+            runtime.tend_dosi();
+            match sent {
+                Ok(()) => runtime.result(&command),
+                Err(error) => runtime.error(&command, &error.before_send()),
+            }
         });
         Ok(())
     }
 
-    fn dosi_files_ready(
-        &mut self,
-        command: &Command,
-        canvas: Uuid,
-        conversation: Option<&str>,
-        result: Result<Vec<crate::dosi::DosiAttachment>>,
-    ) {
-        let sent = result.and_then(|attachments| {
-            let Command::DosiSend { device, .. } = command else {
-                return Err(Error::NotFound);
-            };
-            if self.dosi_chat().conversation_id() != conversation
-                || self.dosi_files(device.as_deref())?.0 != canvas
-            {
-                return Err(Error::Stale);
-            }
-            self.send_to_dosi(command, attachments)
-        });
-        self.tend_dosi();
-        match sent {
-            Ok(()) => self.result(command),
-            Err(error) => self.error(command, &error.before_send()),
-        }
-    }
-
-    fn send_to_dosi(
-        &mut self,
-        command: &Command,
-        attachments: Vec<crate::dosi::DosiAttachment>,
-    ) -> Result<()> {
-        let Command::DosiSend {
-            text,
-            context,
-            device,
-            ..
-        } = command
-        else {
-            return Err(Error::NotFound);
-        };
-        let context = context
-            .as_ref()
-            .and_then(|context| self.dosi_context(context));
-        let computer = device.as_deref().map(|device| self.dosi_computer(device));
-        self.dosi.send(text, attachments, context, computer, None)?;
+    fn send_to_dosi(&mut self, message: &ForDosi, attachments: Vec<DosiAttachment>) -> Result<()> {
+        let context = message.context.as_ref();
+        let context = context.and_then(|context| self.dosi_context(context));
+        let device = message.device.as_deref();
+        let computer = device.map(|device| self.dosi_computer(device));
+        self.dosi
+            .send(&message.text, attachments, context, computer, None)?;
         Ok(())
     }
 
@@ -230,11 +232,25 @@ impl Runtime {
         let mut reply = None;
         match command {
             Command::DosiSend {
-                pictures, files, ..
-            } if !pictures.is_empty() || !files.is_empty() => {
-                return self.prepare_dosi_files(command);
+                text,
+                context,
+                device,
+                pictures,
+                files,
+                ..
+            } => {
+                let (text, context, device) = (text.clone(), context.clone(), device.clone());
+                let message = ForDosi {
+                    text,
+                    context,
+                    device,
+                };
+                if !pictures.is_empty() || !files.is_empty() {
+                    let (pictures, files) = (pictures.clone(), files.clone());
+                    return self.send_files_to_dosi(command, message, pictures, files);
+                }
+                self.send_to_dosi(&message, Vec::new())?;
             }
-            Command::DosiSend { .. } => self.send_to_dosi(command, Vec::new())?,
             Command::DosiStop { .. } => self.dosi.stop(),
             Command::DosiUnqueue { queued_id, .. } => self.dosi.unqueue(queued_id)?,
             Command::DosiAnswer {
@@ -297,6 +313,7 @@ impl Runtime {
         if self.dosi_told.status.as_ref() != Some(&status) {
             self.dosi_told.status = Some(status.clone());
             self.emit(EventBody::DosiStatus { dosi: status });
+            self.follow_dosi();
         }
     }
 
@@ -315,6 +332,7 @@ impl Runtime {
         }
         if changed {
             self.tell_dosi_rows();
+            self.hear_dosi();
         }
         self.dosi_told_here(&out);
         let chat = self.dosi_chat();

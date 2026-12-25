@@ -252,6 +252,7 @@ async fn a_prompt_for_one_agent_reaches_no_other_and_stays_text() {
             refused
         );
     }
+    let text = text.trim();
     assert_eq!(
         room.commands().await,
         [json!({"do":"prompt","n":1,"text":text})]
@@ -264,6 +265,64 @@ async fn a_prompt_for_one_agent_reaches_no_other_and_stays_text() {
     assert_eq!(
         room.commands().await,
         [json!({"do":"prompt","n":2,"text":"/notes"})]
+    );
+}
+
+#[tokio::test]
+async fn one_who_waits_for_an_answer_hears_the_last_words_of_the_turn_that_read_the_message() {
+    let mut room = Room::of("copilot").await;
+    let destination = room.seen().await.destination;
+    let asks = async |room: &mut Room, id: &str, text: &str| {
+        let mut question = message(&destination, id, text);
+        if let ChatRequest::Send { prompt_for, .. } = &mut question {
+            *prompt_for = Some(agents::Agent::Copilot);
+        }
+        assert_eq!(room.sends(&question).await, None);
+        send(&room.sam, &ChatRequest::AwaitAnswer { id: id.into() }).await;
+    };
+    let heard = async |room: &mut Room| loop {
+        if let ChatFrame::Answered { id, text, failure } = frame(&mut room.sam).await {
+            break (id, text, failure.map(|failure| failure.to_string()));
+        }
+    };
+    let event = |kind: &str, data: Value| json!({"k":"event","type":kind,"data":data});
+    let says =
+        |id: &str, text: &str| event("assistant.message", json!({"messageId":id,"content":text}));
+
+    asks(&mut room, "whale", "What is this?").await;
+    room.commands().await;
+    room.hears(vec![
+        event("user.message", json!({"content":"What is this?"})),
+        says("a", "I look at it."),
+        event(
+            "tool.execution_start",
+            json!({"toolCallId":"t","toolName":"view","arguments":{"path":"/a"}}),
+        ),
+        event(
+            "tool.execution_complete",
+            json!({"toolCallId":"t","success":true,"result":{"content":""}}),
+        ),
+        says("b", "A whale."),
+        event("session.idle", json!({})),
+    ])
+    .await;
+    let answer = ("whale".to_owned(), "A whale.".to_owned(), None);
+    assert_eq!(heard(&mut room).await, answer);
+    send(&room.sam, &ChatRequest::AwaitAnswer { id: "whale".into() }).await;
+    assert_eq!(
+        heard(&mut room).await,
+        answer,
+        "after another connection too"
+    );
+
+    asks(&mut room, "back", "And this?").await;
+    let id = room.seen().await.queued.remove(0).id;
+    send(&room.sam, &ChatRequest::Unqueue { id }).await;
+    let (id, text, failure) = heard(&mut room).await;
+    assert_eq!((id.as_str(), text.as_str()), ("back", ""));
+    assert!(
+        failure.is_some(),
+        "a message that was taken back has no answer"
     );
 }
 

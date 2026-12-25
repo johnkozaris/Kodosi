@@ -30,6 +30,8 @@ type Asked = (ChatRequest, Result<Attached, Text>);
 pub(super) struct Viewer {
     pub(super) person: ChatPerson,
     pub(super) frames: mpsc::Sender<Vec<u8>>,
+    /// Whether the chat shows. One who only waits for an answer needs no news of it.
+    pub(super) looks: bool,
     reader: JoinHandle<()>,
 }
 
@@ -55,6 +57,7 @@ impl Viewer {
         let viewer = Self {
             person,
             frames,
+            looks: true,
             reader,
         };
         (viewer, PipeEnds { sender, receiver })

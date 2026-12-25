@@ -19,7 +19,7 @@ impl Runtime {
         let command = command.as_ref();
         let rejected = |error: Error| match command {
             Command::ChatSend { .. }
-            | Command::ChatPrompt { .. }
+            | Command::CanvasMark { .. }
             | Command::DosiSend { .. }
             | Command::Paste { .. } => error.before_send(),
             _ => error,
@@ -156,7 +156,12 @@ impl Runtime {
             Command::RenameSession { .. } => self.rename(command)?,
             Command::Input { text, enter, .. } => self.send_input(command, text, *enter)?,
             Command::ChangeAgent { change, .. } => self.change_agent(command, change)?,
-            Command::Paste { .. } => self.paste(command)?,
+            Command::Paste {
+                text,
+                pictures,
+                files,
+                ..
+            } => self.paste(command, text.clone(), pictures.clone(), files)?,
             Command::Read {
                 history,
                 conversation,
@@ -184,6 +189,7 @@ impl Runtime {
                     Ok(crate::canvas::CanvasAnswer::Attached { key })
                 });
             }
+            Command::CanvasMark { .. } => self.mark_canvas(command)?,
             Command::PipeClose { pipe, .. } => {
                 self.pipes.close(parse_id(pipe)?);
             }
@@ -191,7 +197,6 @@ impl Runtime {
             Command::ChatPicture {
                 pipe, name, small, ..
             } => self.fetch_picture(command, parse_id(pipe)?, name, *small)?,
-            Command::ChatPrompt { .. } => self.prompt_chat(command)?,
             Command::ReadDraft { place, .. } => {
                 let draft = self.unsent(place)?;
                 self.finish(command, Some(Reply::Draft { draft }));

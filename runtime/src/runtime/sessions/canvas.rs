@@ -4,9 +4,14 @@ use std::sync::Arc;
 
 use uuid::Uuid;
 
-use crate::runtime::Runtime;
+use crate::runtime::{Runtime, person::dosi::ForDosi};
 use crate::{
-    Command, Error, Result, canvas::CanvasAnswer, ids::parse_id, protocol::Reply, terminal::Board,
+    Command, Error, Result,
+    agents::{Agent, SessionFace},
+    canvas::{CanvasAnswer, view::question},
+    ids::parse_id,
+    protocol::{Reply, SessionEntry},
+    terminal::Board,
 };
 
 impl Runtime {
@@ -19,6 +24,44 @@ impl Runtime {
         self.reachable(id)?;
         self.canvas_capacity(urgent)?;
         self.canvas_target(id)
+    }
+
+    /// The words go where the person would write them: to Dosi, into the chat of the agent, or into
+    /// its terminal, where the person sends them.
+    pub(in crate::runtime) fn mark_canvas(&mut self, command: &Command) -> Result<()> {
+        let Command::CanvasMark {
+            session_id,
+            key,
+            picture,
+            note,
+            ..
+        } = command
+        else {
+            return Err(Error::Invalid("expected a marked picture".to_owned()));
+        };
+        let id = parse_id(session_id)?;
+        let dosi = || {
+            self.own_dosi_canvas()
+                .filter(|canvas| canvas.id == *session_id)
+        };
+        let entry = self.entry(id).or_else(dosi).ok_or(Error::NotFound)?;
+        let text = format!("{}{}", about(&entry, key), note.trim());
+        let pictures = vec![picture.clone()];
+        if entry.dosi {
+            let message = ForDosi {
+                text,
+                context: None,
+                device: self.dosi_elsewhere().map(|computer| computer.device),
+            };
+            return self.send_files_to_dosi(command, message, pictures, Vec::new());
+        }
+        let agent = entry.program.as_deref().and_then(Agent::named);
+        let shown = self.faces.shown(self.scope.user.as_deref(), &entry);
+        let chats = entry.face.is_some() && shown == SessionFace::Chat;
+        match agent.filter(|_| chats) {
+            Some(agent) => self.prompt_chat(command, agent, text, pictures),
+            None => self.paste(command, text, pictures, &[]),
+        }
     }
 
     /// Some places are kept free, so that a person can always take the control of a computer back.
@@ -46,6 +89,16 @@ impl Runtime {
             Ok(())
         });
     }
+}
+
+/// The start of a question about a thing on the canvas of a session.
+fn about(entry: &SessionEntry, key: &str) -> String {
+    let browser = entry
+        .canvas
+        .as_ref()
+        .and_then(|canvas| canvas.browser.as_ref());
+    let page = browser.and_then(|browser| browser.tabs.iter().find(|tab| tab.active));
+    question(key, page.map_or("", |page| &page.url), "")
 }
 
 fn reply(command: &Command, answer: CanvasAnswer) -> Result<Reply> {

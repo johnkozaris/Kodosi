@@ -1,7 +1,10 @@
 //! The messages that wait for the agent.
 
 use super::{MOST_QUEUED, command, mention::Message};
-use crate::chat::items::{ChatGiven, ChatPerson, ChatQueued};
+use crate::{
+    chat::items::{ChatGiven, ChatPerson, ChatQueued},
+    text::Text,
+};
 
 #[derive(Clone)]
 pub(super) struct Waiting {
@@ -97,6 +100,15 @@ impl Queue {
     pub(super) fn has_returned(&self, id: &str) -> bool {
         let mut returned = self.messages[..self.returned].iter();
         returned.any(|message| message.shown.id == id)
+    }
+
+    /// Why the agent will not read it any more, unless it waits for its turn.
+    pub(super) fn refusal_of(&self, id: &str) -> Option<Text> {
+        let mut messages = self.messages.iter();
+        match messages.find(|message| message.shown.id == id) {
+            Some(message) => message.shown.refused.clone().map(Text::plain),
+            None => Some(crate::agents::no_answer()),
+        }
     }
 
     pub(super) fn starts_a_turn(&self) -> bool {

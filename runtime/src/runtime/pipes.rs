@@ -25,6 +25,7 @@ use delivery::{ChatReader, Delivery, News};
 use outbox::Outbox;
 use pictures::Coming;
 pub(super) use pictures::forget_all as forget_pictures;
+pub(super) use prompt::{Prompt, answer, give};
 use video::{Outlet, Video};
 
 const MOST_PIPES: usize = 32;
@@ -204,7 +205,7 @@ impl Kept {
     }
 }
 
-fn retry_wait(failures: u32) -> Duration {
+pub(super) fn retry_wait(failures: u32) -> Duration {
     match failures {
         0 => Duration::ZERO,
         failures => Duration::from_secs(1)

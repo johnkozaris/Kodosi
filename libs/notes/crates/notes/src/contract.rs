@@ -9,7 +9,8 @@ use crate::{
     edit::{Changes, EditBase},
 };
 
-pub const MOST_FRAME_BYTES: usize = 256 * 1024;
+/// A question brings its ink in one frame, and an app takes 2 MiB at once.
+pub const MOST_FRAME_BYTES: usize = 1536 * 1024;
 pub const MOST_EDIT_BYTES: usize = 2 * MOST_UNPACKED + 64 * 1024;
 pub const MOST_EDIT_PARTS: u16 = 128;
 pub(crate) const MOST_VIEW_PART_BYTES: usize = 1024 * 1024;
@@ -57,6 +58,88 @@ pub struct Artwork {
     pub id: String,
     pub name: String,
     pub source: String,
+}
+
+/// An agent that a page can ask.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct Target {
+    /// Another agent in the same session has another one.
+    pub id: String,
+    /// Where its chat is, unless it is Dosi.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub session: Option<String>,
+    pub name: String,
+    pub about: String,
+    pub doing: Doing,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum Doing {
+    #[default]
+    Nothing,
+    Works,
+    /// It waits for the person.
+    Waits,
+    Finished,
+}
+
+/// What a page asks an agent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct Question {
+    pub view: String,
+    /// The view names it.
+    pub id: String,
+    pub leaf: String,
+    pub target: String,
+    pub text: String,
+    /// The handwriting that belongs to it, as a PNG in base64.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub ink: Option<String>,
+    /// The sketch on the page that the answer can replace.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub sketch: Option<String>,
+    /// Whether the page waits for the answer, or only hands the words over.
+    pub waits: bool,
+}
+
+/// A question, and how far it is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct Asked {
+    pub id: String,
+    pub leaf: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub session: Option<String>,
+    /// The name of the agent.
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub sketch: Option<String>,
+    #[serde(flatten)]
+    pub state: Outcome,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "state", rename_all = "camelCase")]
+pub enum Outcome {
+    #[default]
+    Working,
+    /// It has the words, and the page waits for no answer.
+    Sent,
+    Answered {
+        text: String,
+        /// What it drew for the answer.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        artwork: Option<Artwork>,
+    },
+    Failed {
+        why: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -159,6 +242,14 @@ pub enum ToNotes {
         id: String,
     },
     Artwork(ArtworkRequest),
+    Ask(Question),
+    AskAgain {
+        id: String,
+    },
+    /// The page needs the question and its answer no more.
+    AskDone {
+        id: String,
+    },
     Search {
         view: String,
         query: String,
@@ -243,6 +334,13 @@ pub enum ToView {
         to: String,
         request: u32,
         data: Option<String>,
+    },
+    Targets {
+        targets: Vec<Target>,
+    },
+    /// Every question that some page waits for, the oldest first.
+    Asks {
+        asks: Vec<Asked>,
     },
     FileChanged {
         id: String,

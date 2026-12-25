@@ -1,0 +1,48 @@
+//! Who waits for what the agent says to a message, such as a note with a question.
+
+use super::{Room, viewer::encoded};
+use crate::{agents::no_answer, chat::frames::ChatFrame};
+
+pub(super) struct Awaited {
+    viewer: u64,
+    /// What its sender calls the message, and what the chat calls it.
+    id: String,
+    name: Option<String>,
+}
+
+impl Room {
+    pub(super) fn await_answer(&mut self, viewer: u64, id: String) {
+        if let Some(viewer) = self.viewers.get_mut(&viewer) {
+            viewer.looks = false;
+        }
+        let taken = self.taken.iter().find(|taken| taken.id == id);
+        let name = taken.and_then(|taken| taken.name.clone());
+        self.awaited.push(Awaited { viewer, id, name });
+    }
+
+    /// Tells everybody who waits what the agent said, once the turn that read the message is over.
+    pub(super) fn tell_answers(&mut self) {
+        let (chat, viewers) = (&self.chat, &mut self.viewers);
+        self.awaited.retain(|awaited| {
+            let Some(viewer) = viewers.get(&awaited.viewer) else {
+                return false;
+            };
+            let said = match &awaited.name {
+                Some(name) => chat.said_to(name),
+                None => Some(Err(no_answer())),
+            };
+            let Some(said) = said else {
+                return true;
+            };
+            let (text, failure) = match said {
+                Ok(text) => (text, None),
+                Err(why) => (String::new(), Some(why)),
+            };
+            let id = awaited.id.clone();
+            if !viewer.show(encoded(&ChatFrame::Answered { id, text, failure })) {
+                viewers.remove(&awaited.viewer);
+            }
+            false
+        });
+    }
+}

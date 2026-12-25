@@ -174,8 +174,7 @@ impl Engine {
                     text: message.text,
                     attachments: message.attachments,
                 });
-                let turn = (!from_here).then_some(message.id);
-                self.begin(agent, turn, person, text, message.voice);
+                self.begin(agent, Some(message.id), person, text, message.voice);
             }
             Err(error) if from_here => {
                 let message = std::iter::once(message);

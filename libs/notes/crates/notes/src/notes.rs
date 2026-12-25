@@ -25,8 +25,8 @@ use crate::{
     book::Unit,
     chunks,
     contract::{
-        ArtworkRequest, MOST_FRAME_BYTES, MOST_VIEW_PART_BYTES, MOST_VIEW_PARTS, Reach, SyncState,
-        ToNotes, ToView,
+        ArtworkRequest, MOST_FRAME_BYTES, MOST_VIEW_PART_BYTES, MOST_VIEW_PARTS, Question, Reach,
+        SyncState, ToNotes, ToView,
     },
     store::{Receipt, Replica, Store},
 };
@@ -34,8 +34,19 @@ use crate::{
 #[derive(Debug, Default)]
 pub struct Answer {
     pub frames: Vec<String>,
-    pub artwork: Option<ArtworkRequest>,
+    pub outside: Option<Outside>,
     pub changed: bool,
+}
+
+/// What a view wants that is not in the notebook.
+#[derive(Debug)]
+pub enum Outside {
+    /// It opened, and hears of the agents and the questions from now on.
+    Opened,
+    Artwork(ArtworkRequest),
+    Ask(Question),
+    AskAgain(String),
+    AskDone(String),
 }
 
 /// One person's notebook on this device. What a view hears of it is on the disk already.
@@ -133,9 +144,12 @@ impl Notes {
         };
         self.wrote = false;
         let mut out = Vec::new();
-        let mut artwork = None;
+        let mut outside = None;
         match message {
-            ToNotes::Open { view, today } => self.open_view(view, &today, &mut out)?,
+            ToNotes::Open { view, today } => {
+                self.open_view(view, &today, &mut out)?;
+                outside = Some(Outside::Opened);
+            }
             ToNotes::Week { view: to, monday } => {
                 let (leaves, deferred) = self.week(&monday);
                 out.push(ToView::Week {
@@ -163,9 +177,15 @@ impl Notes {
                 }
             }
             ToNotes::GetFile { view: to, id } => out.push(self.file(to, id)),
-            ToNotes::Artwork(request) => {
-                artwork = self.views.contains(&request.view).then_some(request);
+            ToNotes::Artwork(request) if self.views.contains(&request.view) => {
+                outside = Some(Outside::Artwork(request));
             }
+            ToNotes::Ask(question) if self.views.contains(&question.view) => {
+                outside = Some(Outside::Ask(question));
+            }
+            ToNotes::Artwork(_) | ToNotes::Ask(_) => {}
+            ToNotes::AskAgain { id } => outside = Some(Outside::AskAgain(id)),
+            ToNotes::AskDone { id } => outside = Some(Outside::AskDone(id)),
             ToNotes::Search { view: to, query } => {
                 let leaves = self.search(&query);
                 out.push(ToView::SearchResult { to, query, leaves });
@@ -179,7 +199,7 @@ impl Notes {
         Ok(Answer {
             frames: self.frames(&out)?,
             changed: std::mem::take(&mut self.wrote),
-            artwork,
+            outside,
         })
     }
 

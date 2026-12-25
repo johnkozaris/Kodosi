@@ -260,16 +260,13 @@ impl Runtime {
         Ok(())
     }
 
-    pub(in crate::runtime) fn paste(&mut self, command: &Command) -> Result<()> {
-        let Command::Paste {
-            text,
-            pictures,
-            files,
-            ..
-        } = command
-        else {
-            return Err(Error::Invalid("expected a paste".to_owned()));
-        };
+    pub(in crate::runtime) fn paste(
+        &mut self,
+        command: &Command,
+        text: String,
+        pictures: Vec<String>,
+        files: &[String],
+    ) -> Result<()> {
         let id = self.command_session(command)?;
         self.reachable(id)?;
         self.job_capacity()?;
@@ -280,7 +277,6 @@ impl Runtime {
             )));
         }
         let target = self.target(id)?;
-        let (text, pictures) = (text.clone(), pictures.clone());
         let files = files.iter().map(PathBuf::from).collect();
         self.terminal_job(command, async move {
             let mut images = Vec::with_capacity(pictures.len());

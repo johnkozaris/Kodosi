@@ -1,10 +1,12 @@
 //! The coding agents that Kodosi knows, as the apps see them. What a computer does with them is in
 //! `host`.
 
+mod answer;
 #[cfg(feature = "host")]
 mod host;
 mod live;
 
+pub(crate) use answer::{Said, Spoken, last_words, no_answer};
 #[cfg(feature = "host")]
 pub use host::*;
 pub(crate) use live::live_of;
@@ -15,7 +17,9 @@ use serde::{Deserialize, Serialize};
 use crate::text::Text;
 
 /// How a session shows: as its terminal, or as the chat with its agent.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type,
+)]
 #[serde(rename_all = "lowercase")]
 pub enum SessionFace {
     #[default]

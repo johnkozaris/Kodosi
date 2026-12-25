@@ -239,6 +239,7 @@ pub enum CanvasRequest {
         #[check]
         intent: crate::desktop::DesktopIntent,
     },
+    /// A part of a file. For the browser, a part of a picture of what it shows as the first part is read.
     Read {
         #[check(bounded(MOST_KEY))]
         key: String,

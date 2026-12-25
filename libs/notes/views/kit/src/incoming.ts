@@ -6,6 +6,7 @@ import {
   type PageEntry,
 } from "@notes/contract";
 import { say } from "@notes/words";
+import { type Answer, pictureType } from "./answers";
 import {
   base64ToBytes,
   type PickedFile,
@@ -167,7 +168,7 @@ export class Incoming {
     if (picked) await this.put(leaf, await prepareAttachment(picked));
   }
 
-  fromCanvas(surface: string | undefined, { name }: Artwork, data: string | null): void {
+  fromCanvas(surface: string | undefined, { name }: Artwork, data: string | undefined): void {
     const { writable, inks } = this.editor;
     if (!writable || (surface && !inks[surface])) return;
     try {
@@ -177,13 +178,34 @@ export class Incoming {
         this.putSketch(name, bytes, surface);
         return;
       }
-      const kind = name.split(".").at(-1)?.toLowerCase();
-      const type = `image/${kind === "svg" ? "svg+xml" : kind === "jpg" ? "jpeg" : kind}`;
-      this.attach([new File([bytes], name, { type })], surface);
+      this.attach([new File([bytes], name, { type: pictureType(name) })], surface);
     } catch {
       // What came only in part must not replace what is on the page.
       this.hooks.tell(say("Could not import {name}", { name }));
     }
+  }
+
+  /** Adds an answer below all that is on the page. Says whether it is there. */
+  async answer({ by, text, drawn }: Answer): Promise<boolean> {
+    const { leaf } = this.editor;
+    const picture = drawn?.data && !drawn.sketch ? drawn : undefined;
+    let file: PreparedAttachment | undefined;
+    if (picture) {
+      const { name, data } = picture;
+      const bytes = base64ToBytes(data);
+      file = await prepareAttachment(new File([bytes], name, { type: pictureType(name) }));
+      if (this.editor.leaf !== leaf) return false;
+      if (file.synced) this.keep(file);
+      else {
+        file = undefined;
+        this.hooks.tell(say("Could not attach {name}", { name }));
+      }
+    }
+    return this.place(leaf, () => this.editor.append({ by, text, sketch: drawn?.sketch, file }));
+  }
+
+  private keep({ id, meta, data }: PreparedAttachment): void {
+    this.book.files.keep({ id, name: meta.name, mime: meta.mime, size: meta.size, data });
   }
 
   private putSketch(name: string, source: Uint8Array, surface?: string): void {
@@ -198,18 +220,15 @@ export class Incoming {
     });
   }
 
-  private async put(
-    leaf: string,
-    { id, meta, data, synced }: PreparedAttachment,
-    surface?: string,
-  ): Promise<void> {
+  private async put(leaf: string, picked: PreparedAttachment, surface?: string): Promise<void> {
+    const { id, meta, synced } = picked;
     if (!synced && !meta.localPath) {
       this.hooks.tell(say("Could not attach {name}", { name: meta.name }));
       return;
     }
     const here = this.editor.leaf === leaf;
     if (surface && !(here && this.editor.inks[surface])) return;
-    this.book.files.keep({ id, name: meta.name, mime: meta.mime, size: meta.size, data });
+    this.keep(picked);
     await this.place(leaf, () => {
       if (here) {
         this.editor.insertAttachment(id, meta, surface);
@@ -225,14 +244,19 @@ export class Incoming {
     });
   }
 
-  /** Puts something on a page at once. What has no room there goes again, unless somebody wrote on. */
-  private async place(leaf: string, put: () => void): Promise<void> {
+  /**
+   * Puts something on a page at once, and says whether it stays. What has no room there goes again,
+   * unless somebody wrote on.
+   */
+  private async place(leaf: string, put: () => void): Promise<boolean> {
     const before = this.book.body(leaf);
     put();
     const after = this.book.body(leaf);
-    if (after === before || (await this.book.drafts.saved(leaf)) !== false) return;
+    if (after === before) return false;
+    if ((await this.book.drafts.saved(leaf)) !== false) return true;
     if (this.book.body(leaf) === after) this.book.write(leaf, before);
     this.hooks.tell(say("This page is full."));
+    return false;
   }
 
   private async notesFromApp(ask: NonNullable<Source["importMarkdown"]>): Promise<void> {

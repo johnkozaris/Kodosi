@@ -1,5 +1,6 @@
+import type { Target } from "@notes/contract";
 import { composingKey, type IconName, make, menuKey, moveFocus } from "./dom";
-import { type ShareTarget, targetSection } from "./share";
+import { targetSection } from "./share";
 
 export interface ContextAction {
   readonly icon: IconName;
@@ -13,8 +14,8 @@ interface ContextMenuRequest {
   readonly x: number;
   readonly y: number;
   readonly heading: string;
-  readonly targets: readonly ShareTarget[] | undefined;
-  readonly onSend: (target: ShareTarget, immediate: boolean) => void;
+  readonly targets: readonly Target[] | undefined;
+  readonly onSend: (target: Target, immediate: boolean) => void;
   readonly actions: readonly ContextAction[];
 }
 

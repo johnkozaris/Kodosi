@@ -221,6 +221,7 @@
 "The answer does not fit one message.": "La respuesta no cabe en un solo mensaje.",
 "The approval did not come from a device that has your code. Request approval again.": "La aprobación no ha venido de un dispositivo que tenga tu código. Vuelve a pedir la aprobación.",
 "The branch {branch} is there already. Use another name.": "La rama {branch} ya existe. Usa otro nombre.",
+"The browser is busy. Try again.": "El navegador está ocupado. Inténtalo de nuevo.",
 "The browser stopped. Try again.": "El navegador se detuvo. Inténtalo de nuevo.",
 "The browsers of a computer are in the app on that computer.": "Los navegadores de un ordenador están en la app de ese ordenador.",
 "The canvas could not read the file.": "El lienzo no ha podido leer el archivo.",
@@ -671,5 +672,7 @@
 "Folder settings": "Ajustes de la carpeta",
 "Local folder settings": "Ajustes locales de la carpeta",
 "Managed settings": "Ajustes administrados",
-"Restored": "Restaurado"
+"Restored": "Restaurado",
+"The agent did not answer.": "El agente no ha respondido.",
+"Kodosi could not reach {name}. Try again.": "Kodosi no ha podido contactar con {name}. Inténtalo de nuevo."
 }

@@ -7,7 +7,6 @@ use super::{
 };
 use crate::{
     chat::{
-        MOST_MESSAGE,
         frames::{ChatFrame, ChatRequest},
         host::{MOST_QUEUED, agents::Route, mention::Message},
         items::ChatPerson,
@@ -18,7 +17,9 @@ use crate::{
 
 /// A message that was taken, for when its sender asks again.
 pub(super) struct Taken {
-    id: String,
+    pub(super) id: String,
+    /// What the chat calls it, unless there was nothing in it.
+    pub(super) name: Option<String>,
     destination: String,
     conversation: u64,
 }
@@ -72,7 +73,7 @@ impl Room {
                 || current && taken.conversation == self.chat.conversation
         });
         let taken = match (known, attached, prompt_for) {
-            (Some(true), ..) => Ok(()),
+            (Some(true), ..) => Ok(None),
             (None, attached, None) if !current => {
                 let attached = attached.unwrap_or_default();
                 self.keep_unsent(by, &text, attached, literal).await;
@@ -80,16 +81,20 @@ impl Room {
             }
             (known, ..) if known.is_some() || !current => Err(other_conversation()),
             (_, Err(refusal), _) => Err(refusal),
-            (_, Ok(attached), Some(_)) if has_files(&attached) => Err(no_files()),
-            (_, Ok(_), Some(agent)) => self.prompt(Some(by), &text, agent),
-            (_, Ok(attached), None) => self.message(by, &text, attached, literal).await,
+            (_, Ok(attached), only) => {
+                let literal = literal || only.is_some();
+                self.message(Some(by), &text, attached, literal, only).await
+            }
         };
-        if taken.is_ok() && known.is_none() {
+        if let Ok(name) = &taken
+            && known.is_none()
+        {
             if self.taken.len() == MOST_TAKEN {
                 self.taken.pop_front();
             }
             self.taken.push_back(Taken {
                 id: id.clone(),
+                name: name.clone(),
                 destination,
                 conversation: self.chat.conversation,
             });
@@ -119,40 +124,28 @@ impl Room {
         agent.route(text, literal)
     }
 
-    pub(super) fn prompt(
+    /// Takes words for the agent, and for no other one if they are for `only` this one. Gives what the
+    /// chat calls them, unless there was nothing in them.
+    pub(super) async fn message(
         &mut self,
         by: Option<ChatPerson>,
         text: &str,
-        agent: crate::agents::Agent,
-    ) -> Result<(), Text> {
-        self.route(text, true, Some(agent))?;
-        if text.trim().is_empty() || text.len() > MOST_MESSAGE {
-            return Err(text!("The text is empty or too long."));
-        }
-        let text = text.to_owned().into();
-        let queued = self.chat.enqueue(text, by, Vec::new(), true);
-        self.resume = None;
-        queued.map(|_| ()).ok_or_else(full)
-    }
-
-    pub(super) async fn message(
-        &mut self,
-        by: ChatPerson,
-        text: &str,
         attached: Attached,
         literal: bool,
-    ) -> Result<(), Text> {
-        let route = self.route(text, literal, None)?;
+        only: Option<crate::agents::Agent>,
+    ) -> Result<Option<String>, Text> {
+        let route = self.route(text, literal, only)?;
         if route != Route::Message && has_files(&attached) {
             return Err(no_files());
         }
-        if let Some(id) = self.enqueue(by, text, attached, literal).await? {
+        let name = self.enqueue(by, text, attached, literal).await?;
+        if let Some(name) = &name {
             if route == Route::Terminal {
-                self.chat.queue.in_terminal(&id);
+                self.chat.queue.in_terminal(name);
             }
             self.resume = None;
         }
-        Ok(())
+        Ok(name)
     }
 
     /// The app has already moved on to the new conversation, so the chat shows the message with
@@ -161,10 +154,13 @@ impl Room {
         if self.chat.queue.is_full() {
             return;
         }
-        let mut kept = self.enqueue(by.clone(), text, attached, literal).await;
+        let mut kept = self
+            .enqueue(Some(by.clone()), text, attached, literal)
+            .await;
         if kept.is_err() {
             // The words still count when their files cannot be kept.
-            kept = self.enqueue(by, text, Attached::default(), literal).await;
+            let nothing = Attached::default();
+            kept = self.enqueue(Some(by), text, nothing, literal).await;
         }
         if let Ok(Some(id)) = kept {
             let reason = other_conversation().to_string();
@@ -174,7 +170,7 @@ impl Room {
 
     async fn enqueue(
         &mut self,
-        by: ChatPerson,
+        by: Option<ChatPerson>,
         text: &str,
         attached: Attached,
         literal: bool,
@@ -192,12 +188,7 @@ impl Room {
             Message::naming(kept.text, &self.peers())
         };
         self.chat
-            .enqueue(
-                message.with_files(&kept.files),
-                Some(by),
-                kept.pictures,
-                literal,
-            )
+            .enqueue(message.with_files(&kept.files), by, kept.pictures, literal)
             .map(Some)
             .ok_or_else(full)
     }

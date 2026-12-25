@@ -1,99 +1,75 @@
+import type { Target } from "@notes/contract";
 import { say } from "@notes/words";
 import { button, icon, iconButton, isOpen, make, menuKey, popover } from "./dom";
-
-export interface ShareTarget {
-  readonly id: string;
-  readonly name: string;
-  readonly subtitle?: string | undefined;
-  readonly kind?: "dosi" | "session" | undefined;
-  readonly state?: "working" | "waiting" | "done" | "idle" | undefined;
-  readonly draftOnly?: boolean;
-}
 
 export interface SharePayload {
   readonly title: string;
   readonly text: string;
   readonly plainText: string;
-  readonly immediate?: boolean | undefined;
-  readonly ink?: string | undefined;
 }
 
+function targetRow(
+  target: Target,
+  choose: (target: Target, immediate: boolean) => void,
+): HTMLElement {
+  const { name, about, session, doing } = target;
+  const row = make("div", "target-row");
+  const main = button("target-main");
+  const badge = make("span", "target-badge");
+  badge.classList.toggle("dosi", !session);
+  badge.append(icon(session ? "terminal" : "dosi"));
+  const info = make("span", "target-info");
+  info.append(make("span", "target-name clip", name), make("span", "target-sub clip", about));
+  main.append(badge, info);
+  if (doing !== "nothing") main.append(make("span", `target-dot ${doing}`));
+  main.addEventListener("click", () => choose(target, false));
+  const send = iconButton("sign target-now", "send", say("Send now to {name}", { name }));
+  send.addEventListener("click", () => choose(target, true));
+  row.append(main, send);
+  return row;
+}
+
+function newSessionRow(start: () => void): HTMLElement {
+  const row = button("target-main new-session");
+  const badge = make("span", "target-badge");
+  badge.append(icon("plus"));
+  const info = make("span", "target-info");
+  info.append(
+    make("span", "target-name clip", say("New session…")),
+    make("span", "target-sub clip", say("Start an agent in Chat, then choose it here.")),
+  );
+  row.append(badge, info, icon("after"));
+  row.addEventListener("click", start);
+  return row;
+}
+
+/** Who can get the words. A press begins a message in the chat, and the key beside it sends them at once. */
 export function targetSection(
   heading: string,
-  targets: readonly ShareTarget[],
-  choose: (target: ShareTarget, immediate: boolean) => void,
-  options: { draftOnly?: boolean; newSession?: (() => void) | undefined } = {},
+  targets: readonly Target[],
+  choose: (target: Target, immediate: boolean) => void,
+  newSession?: () => void,
 ): HTMLElement {
-  const section = make("div", "pop-section");
-  section.append(make("div", "pop-heading", heading));
-  if (!targets.length && !options.newSession) {
-    section.append(
-      make(
-        "p",
-        "pop-empty",
-        options.draftOnly
-          ? say("Sign in to Kodosi on this device and a computer to use agent chats.")
-          : say("No open sessions right now."),
-      ),
-    );
-    return section;
-  }
-
   const list = make("div", "target-list");
-  for (const target of targets) {
-    const row = make("div", "target-row");
-    const main = button("target-main");
-    const badge = make("span", "target-badge");
-    const dosi = target.kind === "dosi";
-    badge.classList.toggle("dosi", dosi);
-    badge.append(icon(dosi ? "dosi" : "terminal"));
-    const info = make("span", "target-info");
-    info.append(make("span", "target-name clip", target.name));
-    if (target.subtitle) info.append(make("span", "target-sub clip", target.subtitle));
-    main.append(badge, info);
-    if (target.state && target.state !== "idle")
-      main.append(make("span", `target-dot ${target.state}`));
-    main.addEventListener("click", () => choose(target, false));
-
-    row.append(main);
-    if (options.draftOnly || target.draftOnly) main.append(icon("after"));
-    else {
-      const send = iconButton(
-        "sign target-now",
-        "send",
-        say("Send now to {name}", { name: target.name }),
-      );
-      send.addEventListener("click", () => choose(target, true));
-      row.append(send);
-    }
-    list.append(row);
-  }
-  if (options.newSession) {
-    const start = button("target-main new-session");
-    const badge = make("span", "target-badge");
-    badge.append(icon("plus"));
-    const info = make("span", "target-info");
-    info.append(
-      make("span", "target-name clip", say("New session…")),
-      make("span", "target-sub clip", say("Start an agent in Chat, then choose it here.")),
-    );
-    start.append(badge, info, icon("after"));
-    start.addEventListener("click", options.newSession);
-    list.insertBefore(start, list.children.item(1));
-  }
-  section.append(list);
+  list.append(...targets.map((target) => targetRow(target, choose)));
+  if (newSession) list.insertBefore(newSessionRow(newSession), list.children.item(1));
+  if (!list.childElementCount)
+    list.append(make("p", "pop-empty", say("No open sessions right now.")));
+  const section = make("div", "pop-section");
+  section.append(make("div", "pop-heading", heading), list);
   return section;
 }
 
 interface Hooks {
   getPayload(scope: "note" | "selection"): SharePayload;
   hasSelection(): boolean;
-  targets(): readonly ShareTarget[] | undefined;
+  /** Who can be asked, unless this app opens no chats. */
+  targets(): readonly Target[] | undefined;
   newSession?: (() => void) | undefined;
   hasInk(): boolean;
   inkOnly(): boolean;
   saveInk(): void;
-  sendToTarget(target: ShareTarget, payload: SharePayload): void;
+  sendToTarget(target: Target, payload: SharePayload, immediate: boolean): void;
   copyMarkdown(payload: SharePayload): void;
   copyPlain(payload: SharePayload): void;
   exportMarkdown(payload: SharePayload): void;
@@ -141,17 +117,14 @@ export class SharePopover {
     const targets = this.hooks.targets();
     const inkOnly = this.scope === "note" && this.hooks.inkOnly();
     if (!inkOnly && targets) {
+      const choose = (target: Target, immediate: boolean) => {
+        const payload = this.hooks.getPayload(this.scope);
+        this.root.hidePopover();
+        this.hooks.sendToTarget(target, payload, immediate);
+      };
+      const { newSession } = this.hooks;
       parts.push(
-        targetSection(
-          say("Send to agent"),
-          targets,
-          (target, immediate) => {
-            const payload = this.hooks.getPayload(this.scope);
-            this.root.hidePopover();
-            this.hooks.sendToTarget(target, { ...payload, immediate });
-          },
-          { newSession: this.hooks.newSession },
-        ),
+        targetSection(say("Send to agent"), targets, choose, newSession),
         make("hr", "rule"),
       );
     }

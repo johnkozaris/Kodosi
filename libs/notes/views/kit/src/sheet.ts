@@ -1,5 +1,12 @@
-import { MOST_PAGES, type PageEntry, type ToNotes, type ToView } from "@notes/contract";
+import {
+  MOST_PAGES,
+  type PageEntry,
+  type Target,
+  type ToNotes,
+  type ToView,
+} from "@notes/contract";
 import { say } from "@notes/words";
+import { Answers } from "./answers";
 import { Book } from "./book";
 import { type ContextAction, ContextMenu } from "./contextmenu";
 import { dayOf, formatFullDateTime, formatShortTime } from "./dates";
@@ -14,7 +21,7 @@ import { blankPage } from "./list";
 import { Margin } from "./margin";
 import { Outgoing, type Sink } from "./outgoing";
 import { Said } from "./said";
-import { type SharePayload, SharePopover, type ShareTarget } from "./share";
+import { type SharePayload, SharePopover } from "./share";
 import { type RailMode, Sidebar } from "./sidebar";
 import { listenForTaps } from "./taps";
 import { Soon } from "./time";
@@ -59,6 +66,7 @@ export class Sheet {
   private readonly slash: SlashMenu;
   private readonly sharePopover: SharePopover;
   private readonly gallery: Gallery;
+  private readonly answers: Answers;
   private readonly contextMenu = new ContextMenu(() => this.overlayChanged());
   private readonly popovers: readonly HTMLElement[];
   private covered = false;
@@ -96,7 +104,7 @@ export class Sheet {
   private drawMode = false;
   private toolsAtBottom = false;
   private stylusSeen = false;
-  private targets: readonly ShareTarget[] | undefined;
+  private targets: readonly Target[] = [];
   private rightClickSelection = "";
   private midnight: ReturnType<typeof setTimeout> | undefined;
   private readonly around = new Soon(() => this.drawAround());
@@ -105,7 +113,6 @@ export class Sheet {
 
   constructor(host: Host, post: (message: ToNotes) => void) {
     this.host = host;
-    this.targets = host.send ? [] : undefined;
     this.narrow = narrowLayout(this.penPaper);
     this.sidebarCollapsed = this.overlaySidebar;
 
@@ -116,7 +123,12 @@ export class Sheet {
       lost: () => this.said.tell(say("That attachment is no longer available to restore.")),
       standing: () => this.said.rest(),
       fileLoaded: (id) => this.editor.refreshFile(id),
-      artwork: (message) => this.gallery.take(message),
+      targets: (targets) => {
+        this.targets = targets;
+        this.sharePopover.refresh();
+        this.gallery.refresh();
+      },
+      asked: (asks) => this.answers.take(asks),
       searched: (query, leaves) => this.sidebar.searchResult(query, leaves),
     });
     this.said = new Said(this.book, {
@@ -221,12 +233,13 @@ export class Sheet {
     this.sharePopover = new SharePopover({
       getPayload: (scope) => (scope === "note" ? this.outgoing.note() : this.outgoing.selected()),
       hasSelection: () => this.outgoing.selection !== "",
-      targets: () => this.targets,
+      targets: () => (host.openChat ? this.targets : undefined),
       newSession: host.newSession,
       hasInk: () => this.editor.writing.ink.strokes.length > 0,
       inkOnly: () => this.editor.writing.ink.strokes.length > 0 && !this.editor.markdown.trim(),
       saveInk: () => void this.outgoing.saveInk(this.editor.writing.ink.strokes),
-      sendToTarget: (target, payload) => void this.outgoing.send(target, payload),
+      sendToTarget: (target, payload, immediate) =>
+        void this.outgoing.send(target, payload, immediate),
       copyMarkdown: (payload) => void this.outgoing.copy(payload.text),
       copyPlain: (payload) => void this.outgoing.copy(payload.plainText),
       exportMarkdown: (payload) => this.outgoing.export(payload),
@@ -236,33 +249,57 @@ export class Sheet {
     this.week = new Week({ picked: (day) => this.selectLeaf(`day:${day}`, this.fine.matches) });
 
     this.gallery = new Gallery({
-      target: () => {
+      drawing: () => {
         const surface = this.editor.artworkTarget();
-        return { surface, replace: !!(surface && this.editor.inks[surface]?.sketch) };
+        return { surface, sketched: !!(surface && this.editor.inks[surface]?.sketch) };
       },
-      request: (number, id) => this.book.artwork(number, id),
+      pictures: () => this.book.pictures(),
+      picture: (id) => this.book.picture(id),
       place: (surface, item, data) => this.incoming.fromCanvas(surface, item, data),
       remove: (surface) => this.editor.illustrate(surface, undefined),
-      selectedText: () => this.outgoing.selection,
-      noteText: () => this.outgoing.note().plainText,
-      targets: () => this.targets ?? [],
-      newSession: host.newSession,
-      reference: () => {
+      words: () => this.outgoing.selection || this.outgoing.note().plainText,
+      ink: () => {
         const selection = this.editor.hand.selectedStrokes();
         const strokes = selection.length ? selection : this.editor.writing.ink.strokes;
         if (!strokes.length) return;
-        return { selected: selection.length > 0, load: () => this.outgoing.image(strokes) };
+        return {
+          selected: selection.length > 0,
+          load: (most) => this.outgoing.image(strokes, most),
+        };
       },
-      draft: host.send
-        ? async (target, payload) => {
-            if (!this.targets?.some((candidate) => candidate.id === target.id)) return false;
-            try {
-              return (await host.send!(target.id, payload)) === true;
-            } catch {
-              return false;
+      targets: () => this.targets,
+      newSession: host.newSession,
+      ask: ({ target, text, ink }, sketch) =>
+        this.book.askAgent({
+          leaf: this.leaf,
+          target: target.id,
+          text,
+          ...(ink && { ink }),
+          ...(sketch && { sketch }),
+          waits: true,
+        }),
+      draft:
+        host.openChat && (({ target, ...draft }) => this.outgoing.openChat(target.session, draft)),
+    });
+    this.answers = new Answers({
+      picture: (id) => this.book.picture(id),
+      append: async (answer) => {
+        const added = await this.incoming.answer(answer);
+        this.pen?.refresh();
+        return added;
+      },
+      replaces: (sketch) =>
+        this.editor.writable && this.editor.inks[sketch]
+          ? (drawn) => {
+              this.editor.illustrate(sketch, drawn);
+              this.pen?.refresh();
             }
-          }
-        : undefined,
+          : undefined,
+      again: (id) => this.book.askAgentAgain(id),
+      done: (id) => this.book.forgetAnswer(id),
+      open: host.openChat && ((session) => void this.outgoing.openChat(session)),
+      tell: (words) => this.said.tell(words),
+      changed: () => this.pen?.update(),
     });
     this.toolbox = new Toolbox({
       artwork: this.gallery.trigger,
@@ -314,7 +351,7 @@ export class Sheet {
           editor: this.editor,
           scroll: this.scroll,
           said: this.said.root,
-          floating: [this.toolbox.root],
+          floating: [this.toolbox.root, this.answers.root],
           covered: () => this.covered,
         })
       : undefined;
@@ -325,12 +362,6 @@ export class Sheet {
     }
     this.syncLayout();
     this.draw(`day:${this.today}`);
-  }
-
-  setTargets(targets: readonly ShareTarget[]): void {
-    this.targets = this.host.send || targets.length ? targets : undefined;
-    this.sharePopover.refresh();
-    this.gallery.refresh();
   }
 
   take(message: ToView): void {
@@ -434,6 +465,7 @@ export class Sheet {
       this.chrome.formatBar,
       this.toolbox.root,
       this.scroll,
+      this.answers.root,
       this.week.root,
       this.chrome.mobileDock,
       this.bubble.root,
@@ -798,6 +830,7 @@ export class Sheet {
   private turn(moves: boolean): void {
     this.gallery.root.hidePopover();
     this.editor.writing.resetRunway();
+    this.answers.show(this.leaf);
     this.pen?.refresh();
     this.scroll.scrollTop = 0;
     this.bubble.hide();
@@ -986,10 +1019,10 @@ export class Sheet {
     this.contextMenu.show({
       ...at,
       heading,
-      targets: this.targets,
+      targets: this.host.openChat && this.targets,
       onSend: async (target, immediate) => {
         const payload = await read();
-        if (payload) await this.outgoing.send(target, { ...payload, immediate });
+        if (payload) await this.outgoing.send(target, payload, immediate);
       },
       actions,
     });

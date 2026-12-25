@@ -8,7 +8,7 @@ use bytes::Bytes;
 use super::page;
 use crate::{
     canvas::{CanvasAnswer, CanvasItem, MOST_ITEMS, kind_of},
-    pipe::PART_BYTES,
+    pipe::{BROWSER_PIPE, PART_BYTES},
     text::Text,
 };
 
@@ -230,7 +230,7 @@ impl Files {
         self.snapshot = self
             .snapshot
             .take()
-            .filter(|snapshot| self.contains(&snapshot.key));
+            .filter(|snapshot| snapshot.key == BROWSER_PIPE || self.contains(&snapshot.key));
     }
 
     pub(super) async fn read(
@@ -280,16 +280,42 @@ impl Files {
         } else {
             &snapshot.source
         };
-        let total = bytes.len();
-        let start =
-            usize::try_from(offset).map_err(|_| Text::plain("This part is past the end."))?;
-        if start > total || (start == total && total > 0) {
-            return Err(Text::plain("This part is past the end."));
-        }
-        let end = (start + PART_BYTES).min(total);
-        Ok(CanvasAnswer::Part {
-            total: total as u64,
-            data: crate::pipe::BASE64.encode(&bytes[start..end]),
-        })
+        part(bytes, offset)
     }
+
+    /// A part of what the browser shows. The picture comes with the first part, and stays for the others.
+    pub(super) fn read_browser(
+        &mut self,
+        revision: u64,
+        offset: u64,
+        picture: Option<Bytes>,
+    ) -> Result<CanvasAnswer, Text> {
+        if let Some(source) = picture {
+            self.snapshot = Some(Snapshot {
+                key: BROWSER_PIPE.to_owned(),
+                revision,
+                source,
+                preview: None,
+                used: tokio::time::Instant::now(),
+            });
+        }
+        let snapshot = self.snapshot.as_ref();
+        let snapshot = snapshot
+            .filter(|snapshot| snapshot.key == BROWSER_PIPE && snapshot.revision == revision)
+            .ok_or_else(|| text!("The browser is busy. Try again."))?;
+        part(&snapshot.source, offset)
+    }
+}
+
+fn part(bytes: &Bytes, offset: u64) -> Result<CanvasAnswer, Text> {
+    let total = bytes.len();
+    let start = usize::try_from(offset).map_err(|_| Text::plain("This part is past the end."))?;
+    if start > total || (start == total && total > 0) {
+        return Err(Text::plain("This part is past the end."));
+    }
+    let end = (start + PART_BYTES).min(total);
+    Ok(CanvasAnswer::Part {
+        total: total as u64,
+        data: crate::pipe::BASE64.encode(&bytes[start..end]),
+    })
 }

@@ -50,6 +50,14 @@ interface Look {
   readonly day: string;
 }
 
+/** What an agent answered, with what it drew. */
+interface Section {
+  readonly by: string;
+  readonly text: string;
+  readonly sketch?: Sketch | undefined;
+  readonly file?: { readonly id: string; readonly meta: FileMeta } | undefined;
+}
+
 interface Turn extends Partial<Page> {
   readonly lines: readonly Line[];
   readonly caret?: Place | undefined;
@@ -366,6 +374,31 @@ export class Editor {
       : insertBlock(this.lines, at, file);
     const line = Math.min(caret.line, lines.length - 1);
     this.apply({ lines, caret: { line, at: 0 }, files: { ...this.files, [id]: meta } });
+  }
+
+  /** Adds an answer below all that is on the page, also the handwriting, as one step. */
+  append({ by, text, sketch, file }: Section): void {
+    if (!this.writable || this.hand.busy) return;
+    const covered = Math.max(0, this.writing.bottomPx - this.root.offsetHeight);
+    const written = covered > 0 || this.lines.some((line) => !isTextLine(line) || line.text.trim());
+    const lineHeight = Number.parseFloat(getComputedStyle(this.root).lineHeight);
+    const space = Array<Line>(1 + Math.ceil(covered / lineHeight)).fill(BLANK);
+    const lines: Line[] = written ? [...this.lines, ...space, { kind: "hr", text: "" }] : [];
+    const start = lines.length;
+    lines.push({ kind: "h3", text: by }, ...(text ? parse(text, this.tasks) : []));
+    let { inks, files } = this;
+    if (sketch) {
+      const id = crypto.randomUUID().slice(0, 8);
+      const height = Math.max(sketch.height, NEW_DRAWING);
+      lines.push({ kind: "ink", text: id });
+      inks = { ...inks, [id]: { height, strokes: [], sketch: sketch.paths } };
+    }
+    if (file) {
+      lines.push({ kind: "file", text: file.id });
+      files = { ...files, [file.id]: file.meta };
+    }
+    this.apply({ lines: [...lines, BLANK], inks, files });
+    this.lineAt(start)?.scrollIntoView({ block: "nearest" });
   }
 
   /** Shows a page. The one that shows already keeps the caret, and what is under way. */

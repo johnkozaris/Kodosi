@@ -25,6 +25,13 @@ pub enum Frame<Snapshot, Update> {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         refusal: Option<crate::text::Text>,
     },
+    /// What the agent said to a message whose sender asked for it, or why nothing came.
+    Answered {
+        id: String,
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        failure: Option<crate::text::Text>,
+    },
     Picture(PicturePart),
     /// The unsent message that this device keeps for the conversation that the next frame names. It never comes from
     /// the session's host.
@@ -206,6 +213,10 @@ pub enum ChatRequest {
         pictures: Vec<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         files: Vec<ChatSentFile>,
+    },
+    /// Tells the sender of this message what the agent said to it, once its turn is over.
+    AwaitAnswer {
+        id: String,
     },
     HandOff {
         destination: String,

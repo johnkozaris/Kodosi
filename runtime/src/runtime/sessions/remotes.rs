@@ -379,6 +379,7 @@ impl Runtime {
             record.repository_dir.clone_from(&told.repository_dir);
             record.title.clone_from(&told.summary);
             record.program.clone_from(&told.program);
+            record.face = told.face;
         }
         let shared = listed.status.as_ref();
         if shared.is_some_and(|status| status.program != record.program) {

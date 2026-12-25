@@ -101,6 +101,7 @@ struct Runtime {
     wakes: person::wake::Wakes,
     projects: person::projects::Projects,
     notes: crate::notes::Notebook,
+    asks: person::notes::asks::Asks,
     speech: person::speech::Speech,
     dosi: here::Dosi,
     dosi_watch: person::dosi::Watch,
@@ -216,6 +217,7 @@ impl Runtime {
             wakes: person::wake::Wakes::load(root),
             projects: person::projects::Projects::load(root),
             notes: crate::notes::Notebook::load(root, cfg!(feature = "host")),
+            asks: person::notes::asks::Asks::default(),
             speech: person::speech::Speech::default(),
             dosi: parts.dosi,
             dosi_watch: person::dosi::Watch::default(),
@@ -321,6 +323,7 @@ impl Runtime {
         self.advance_lane();
         self.keep_pipes();
         self.tend_outbox();
+        self.tend_asks();
         self.expire_pictures();
         if self.views.losses_turned() {
             self.publish_catalog();
@@ -357,6 +360,7 @@ impl Runtime {
             self.unread.due(&watched),
             self.projects.marks.due(&self.looked_projects()),
             self.pipes.due(),
+            self.asks.due(),
             self.catalog.due(),
             self.faces.due(),
             self.drafts.due(),

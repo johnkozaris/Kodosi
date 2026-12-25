@@ -6,6 +6,7 @@
         {"update":"ChatUpdate"},
         {"answerRejected":"string"},
         {"sent":{"id":"string","refusal?":"string | null"}},
+        {"answered":{"failure?":"string | null","id":"string","text":"string"}},
         {"picture":"PicturePart"},
         {"draft":{"draft":"ChatDraft","key":"string"}}
       ]
@@ -14,6 +15,7 @@
     "requests": {
       "by do": {
         "answer": {"answer":"ChatAnswer","ask":"string"},
+        "awaitAnswer": {"id":"string"},
         "handOff": {"destination":"string","terminal":"string"},
         "picture": {"name":"string","offset?":"u64","small?":"boolean"},
         "send": {
@@ -73,6 +75,14 @@
       "canvas.browser": {"arguments":"[string]","folder":"string","requestId":"string","sessionId":"string"},
       "canvas.desktop": {"expectedRuntimeIncarnationId":"string","requestId":"string","sessionId":"string","tool":"DesktopTool"},
       "canvas.document": {"arguments":"[string]","folder":"string","requestId":"string","sessionId":"string"},
+      "canvas.mark": {
+        "expectedRuntimeIncarnationId": "string",
+        "key": "string",
+        "note?": "string",
+        "picture": "string",
+        "requestId": "string",
+        "sessionId": "string"
+      },
       "canvas.request": {"request":"CanvasRequest","requestId":"string","sessionId":"string"},
       "canvas.show": {
         "address?": "string | null",
@@ -84,7 +94,6 @@
         "sessionId": "string"
       },
       "chat.picture": {"name":"string","pipe":"string","requestId":"string","small?":"boolean"},
-      "chat.prompt": {"agent":"Agent","incarnationId":"string","requestId":"string","sessionId":"string","text":"string"},
       "chat.send": {
         "conversation?": "string | null",
         "destination": "string",
@@ -478,7 +487,7 @@
   },
   "everyCommand": {"accountEpoch":"u64","accountUserId":"string | null","computer?":"string | null"},
   "everyEvent": {"accountEpoch":"u64","accountUserId":"string | null"},
-  "protocolVersion": 174,
+  "protocolVersion": 175,
   "types": {
     "AccountDeletion": {"page?":"string | null"},
     "AccountInfo": {
@@ -1298,6 +1307,7 @@
     },
     "SessionCondition": {"words":"string","wrong":"boolean"},
     "SessionDetail": {
+      "face?": "SessionFace | null",
       "program?": "string | null",
       "repositoryDir?": "string | null",
       "sessionId": "string",

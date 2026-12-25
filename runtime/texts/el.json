@@ -221,6 +221,7 @@
 "The answer does not fit one message.": "Η απάντηση δεν χωράει σε ένα μήνυμα.",
 "The approval did not come from a device that has your code. Request approval again.": "Η έγκριση δεν ήρθε από συσκευή που έχει τον κωδικό σας. Ζητήστε ξανά έγκριση.",
 "The branch {branch} is there already. Use another name.": "Το branch {branch} υπάρχει ήδη. Χρησιμοποιήστε άλλο όνομα.",
+"The browser is busy. Try again.": "Ο browser είναι απασχολημένος. Δοκιμάστε ξανά.",
 "The browser stopped. Try again.": "Ο browser σταμάτησε. Δοκιμάστε ξανά.",
 "The browsers of a computer are in the app on that computer.": "Οι browsers ενός υπολογιστή βρίσκονται στην εφαρμογή σε εκείνον τον υπολογιστή.",
 "The canvas could not read the file.": "Το canvas δεν μπόρεσε να διαβάσει το αρχείο.",
@@ -671,5 +672,7 @@
 "Folder settings": "Ρυθμίσεις φακέλου",
 "Local folder settings": "Τοπικές ρυθμίσεις φακέλου",
 "Managed settings": "Διαχειριζόμενες ρυθμίσεις",
-"Restored": "Επαναφέρθηκε"
+"Restored": "Επαναφέρθηκε",
+"The agent did not answer.": "Ο agent δεν απάντησε.",
+"Kodosi could not reach {name}. Try again.": "Το Kodosi δεν έφτασε στο {name}. Δοκιμάστε ξανά."
 }

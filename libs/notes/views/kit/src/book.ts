@@ -1,10 +1,14 @@
 import type {
+  Artwork,
+  Asked,
   Body,
   DayEntry,
   LeafSummary,
   PageEntry,
+  Question,
   Reach,
   SyncState,
+  Target,
   ToNotes,
   ToView,
 } from "@notes/contract";
@@ -20,6 +24,9 @@ const QUIET = 250;
 const SAVE_WITHIN = 2000;
 const PATIENCE = 4000;
 const TIMES_WITHIN = 30_000;
+const PICTURE_PATIENCE = 8000;
+
+type FromCanvas = Extract<ToView, { type: "gallery" | "artwork" }>;
 
 interface Hooks {
   /** The notebook opened, and may be another one than before. */
@@ -32,7 +39,9 @@ interface Hooks {
   /** Whether everything is saved and synced may be another answer now. */
   standing(): void;
   fileLoaded(id: string): void;
-  artwork(message: Extract<ToView, { type: "gallery" | "artwork" }>): void;
+  /** Others can be asked now, or do something else. */
+  targets(targets: readonly Target[]): void;
+  asked(asks: readonly Asked[]): void;
   searched(query: string, leaves: readonly string[]): void;
 }
 
@@ -64,6 +73,8 @@ export class Book {
   /** What the notebook did not answer yet, by name. */
   private readonly asked = new Map<string, ToNotes>();
   private readonly reads = new Waits();
+  private readonly canvases = new Waits<FromCanvas>();
+  private requests = 0;
   private readonly answer = new Answer();
   private thisWeek = "";
   private transfers = 0;
@@ -191,8 +202,36 @@ export class Book {
     if (this.ready) this.post({ type: "search", view: this.view, query });
   }
 
-  artwork(request: number, id?: string): void {
+  /** The pictures on the canvases of the person, or nothing when they do not come in time. */
+  async pictures(): Promise<readonly Artwork[] | undefined> {
+    const answer = await this.fromCanvas();
+    return answer?.type === "gallery" ? answer.items : undefined;
+  }
+
+  /** What one of them holds, in base64. */
+  async picture(id: string): Promise<string | undefined> {
+    const answer = await this.fromCanvas(id);
+    return answer?.type === "artwork" ? (answer.data ?? undefined) : undefined;
+  }
+
+  private fromCanvas(id?: string): Promise<FromCanvas | undefined> {
+    const request = ++this.requests;
+    const answer = this.canvases.for(String(request), PICTURE_PATIENCE);
     if (this.ready) this.post({ type: "artwork", view: this.view, request, ...(id && { id }) });
+    return answer;
+  }
+
+  askAgent(question: Omit<Question, "view" | "id">): void {
+    this.post({ type: "ask", view: this.view, id: crypto.randomUUID(), ...question });
+  }
+
+  askAgentAgain(id: string): void {
+    this.post({ type: "askAgain", id });
+  }
+
+  /** The page needs the question and its answer no more. */
+  forgetAnswer(id: string): void {
+    this.post({ type: "askDone", id });
   }
 
   /** Takes what the person wrote on the page that shows. */
@@ -382,7 +421,13 @@ export class Book {
         break;
       case "gallery":
       case "artwork":
-        this.hooks.artwork(message);
+        this.canvases.tell(String(message.request), message);
+        break;
+      case "targets":
+        this.hooks.targets(message.targets);
+        break;
+      case "asks":
+        this.hooks.asked(message.asks);
         break;
       case "searchResult":
         this.hooks.searched(message.query, message.leaves);

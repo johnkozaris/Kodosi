@@ -221,6 +221,7 @@
 "The answer does not fit one message.": "응답이 너무 커서 메시지 하나에 담을 수 없어요.",
 "The approval did not come from a device that has your code. Request approval again.": "승인이 내 코드를 가진 기기에서 오지 않았어요. 다시 승인을 요청하세요.",
 "The branch {branch} is there already. Use another name.": "{branch} 브랜치가 이미 있어요. 다른 이름을 쓰세요.",
+"The browser is busy. Try again.": "브라우저가 사용 중이에요. 다시 시도해 주세요.",
 "The browser stopped. Try again.": "브라우저가 중지됐어요. 다시 시도해 주세요.",
 "The browsers of a computer are in the app on that computer.": "컴퓨터의 브라우저는 그 컴퓨터의 앱에 있어요.",
 "The canvas could not read the file.": "캔버스가 파일을 읽지 못했어요.",
@@ -671,5 +672,7 @@
 "Folder settings": "폴더 설정",
 "Local folder settings": "로컬 폴더 설정",
 "Managed settings": "관리되는 설정",
-"Restored": "복원됨"
+"Restored": "복원됨",
+"The agent did not answer.": "에이전트가 답하지 않았어요.",
+"Kodosi could not reach {name}. Try again.": "Kodosi가 {name}에 연결하지 못했어요. 다시 시도하세요."
 }

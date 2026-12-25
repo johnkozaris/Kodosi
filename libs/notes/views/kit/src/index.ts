@@ -1,7 +1,6 @@
 import "./styles/index.css";
 import type { ToView } from "@notes/contract";
 import { language, useLanguage } from "@notes/words";
-import type { ShareTarget } from "./share";
 import { type Host, Sheet } from "./sheet";
 
 type Theme = Readonly<Record<string, string>>;
@@ -10,7 +9,6 @@ export interface Options extends Omit<Host, "copy"> {
   theme?: Theme;
   language?: string;
   scale?: number;
-  targets?: readonly ShareTarget[];
   ready?(): void;
   copy?(text: string): void;
 }
@@ -24,7 +22,6 @@ export interface Hosted {
   reopen(): void;
   restyle(theme: Theme): void;
   rescale(scale: number): void;
-  setTargets(targets: readonly ShareTarget[]): void;
   pen: {
     down(x: number, y: number): void;
     up(
@@ -62,13 +59,12 @@ export function hosted(options: Options, post: (frame: string) => void): Hosted 
   rescale(options.scale ?? 1);
   useLanguage(options.language);
   document.documentElement.lang = language();
-  const { copy, ready, targets, ...hooks } = options;
+  const { copy, ready, ...hooks } = options;
   const host: Host = {
     ...hooks,
     copy: async (text: string) => (copy ? copy(text) : navigator.clipboard.writeText(text)),
   };
   const sheet = new Sheet(host, (message) => post(JSON.stringify(message)));
-  if (targets) sheet.setTargets(targets);
   ready?.();
   return {
     deliver: (frame) => sheet.take(JSON.parse(frame) as ToView),
@@ -85,7 +81,6 @@ export function hosted(options: Options, post: (frame: string) => void): Hosted 
       rescale(scale);
       sheet.onResize();
     },
-    setTargets: (targets) => sheet.setTargets(targets),
     pen: {
       down: (x, y) => sheet.pen?.down(x, y),
       up: (points, straight, erasing) => sheet.pen?.up(points, straight, erasing),

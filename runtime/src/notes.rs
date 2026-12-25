@@ -52,7 +52,7 @@ impl Voice {
     }
 
     fn answer(&self, answer: Answer) {
-        if !answer.frames.is_empty() || answer.artwork.is_some() {
+        if !answer.frames.is_empty() || answer.outside.is_some() {
             let said = Said {
                 generation: self.generation,
                 answer,

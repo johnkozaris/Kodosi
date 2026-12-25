@@ -222,8 +222,7 @@ impl Task {
         Ok(turns)
     }
 
-    /// The open window for a file that its page asked for.
-    pub(super) fn page(&self) -> Result<Window, Text> {
+    pub(super) fn shown_window(&self) -> Result<Window, Text> {
         let shown = self
             .browser
             .as_ref()

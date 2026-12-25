@@ -32,29 +32,29 @@ export class Soon {
 }
 
 /** Answers that somebody waits for, by name. */
-export class Waits {
-  private readonly waiting = new Map<string, Set<(answer?: boolean) => void>>();
+export class Waits<T = boolean> {
+  private readonly waiting = new Map<string, Set<(answer?: T) => void>>();
 
   get names(): Iterable<string> {
     return this.waiting.keys();
   }
 
   /** The answer, or nothing if it does not come in that time. */
-  for(name: string, patience: number): Promise<boolean | undefined> {
+  for(name: string, patience: number): Promise<T | undefined> {
     return new Promise((resolve) => {
       const all = this.waiting.get(name) ?? new Set();
-      const done = (answer?: boolean) => {
+      const done = (answer?: T) => {
         clearTimeout(timer);
         all.delete(done);
         if (!all.size) this.waiting.delete(name);
         resolve(answer);
       };
-      const timer = setTimeout(done, patience);
+      const timer = setTimeout(() => done(), patience);
       this.waiting.set(name, all.add(done));
     });
   }
 
-  tell(name: string, answer: boolean): void {
+  tell(name: string, answer: T): void {
     for (const done of this.waiting.get(name) ?? []) done(answer);
   }
 }

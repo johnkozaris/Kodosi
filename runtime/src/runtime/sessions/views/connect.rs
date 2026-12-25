@@ -47,6 +47,16 @@ impl Runtime {
         Ok(())
     }
 
+    /// Keeps a session of another computer connected for the runtime itself, as long as the client is there.
+    pub(in crate::runtime) fn keep_connected(&mut self, id: Uuid, client: &Client) -> Result<()> {
+        if self.here.serves(&id) {
+            return Ok(());
+        }
+        self.clients.know(client);
+        self.views.join(id, self.remotes.run(id), client)?;
+        self.start_open(id, None)
+    }
+
     pub(in crate::runtime) fn release_view(&mut self, id: Uuid, client: Uuid) {
         if let Some(view) = self.views.open.get_mut(&id) {
             view.clients.remove(&client);

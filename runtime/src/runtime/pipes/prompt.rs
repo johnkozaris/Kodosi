@@ -1,76 +1,126 @@
-//! Words for one agent that a person did not write in its chat, but in the notes for example. The
-//! runtime opens the chat for them, waits until it knows its agent, and closes it again.
+//! Words for one agent that a person did not write in its chat, but in the notes or on the canvas,
+//! for example. The runtime opens the chat for them as an app does, and closes it again.
 
 use std::time::Duration;
 
-use serde::Deserialize;
+use serde::{Deserialize, de::IgnoredAny};
 use tokio::{sync::mpsc, time::timeout};
 use uuid::Uuid;
 
 use super::super::Runtime;
 use crate::{
     Command, Error, Result,
-    agents::Agent,
+    agents::{Agent, Spoken},
     chat::{ChatRequest, Frame},
     files::Attached,
-    ids::parse_id,
     pipe::{CHAT_PIPE, PipeEnds},
     protocol::message_wait,
+    terminal::Answer,
 };
 
 /// How long a chat has to link to its agent.
 const AGENT_WAIT: Duration = Duration::from_secs(8);
 
+pub(in crate::runtime) struct Prompt {
+    /// The same words under the same name arrive once.
+    pub(in crate::runtime) id: String,
+    pub(in crate::runtime) agent: Agent,
+    pub(in crate::runtime) text: String,
+    pub(in crate::runtime) attached: Attached,
+}
+
 impl Runtime {
-    pub(in crate::runtime) fn prompt_chat(&mut self, command: &Command) -> Result<()> {
-        let Command::ChatPrompt {
-            session_id,
-            incarnation_id,
-            agent,
-            text,
-            ..
-        } = command
-        else {
-            return Err(Error::Invalid("expected words for an agent".to_owned()));
-        };
-        let session = parse_id(session_id)?;
-        self.check_incarnation(session, parse_id(incarnation_id)?)?;
+    pub(in crate::runtime) fn prompt_chat(
+        &mut self,
+        command: &Command,
+        agent: Agent,
+        text: String,
+        pictures: Vec<String>,
+    ) -> Result<()> {
+        let session = self.command_session(command)?;
         self.job_capacity()?;
-        let (pipe, view) = (Uuid::now_v7(), Uuid::now_v7());
-        let chat = self.canvas_target(session)?;
-        let opening = chat.open(pipe, view, CHAT_PIPE.to_owned(), self.shown_name());
-        let (agent, text) = (*agent, text.clone());
-        let giving = async move { give(opening.await?, agent, text).await };
-        let command = command.clone();
-        self.spawn(giving, move |runtime, given, _| match given {
-            Ok(()) => runtime.result(&command),
-            Err(error) => runtime.error(&command, &error),
+        let opening = self.open_chat(session)?;
+        let loading = Attached::load(pictures, Vec::new());
+        let giving = async move {
+            let prompt = Prompt {
+                id: Uuid::now_v7().to_string(),
+                agent,
+                text,
+                attached: loading.await.map_err(Error::before_send)?,
+            };
+            give(&mut opening.await?, &prompt).await
+        };
+        self.spawn_for(command, giving, |runtime, command, ()| {
+            runtime.result(command);
+            Ok(())
         });
         Ok(())
     }
+
+    pub(in crate::runtime) fn open_chat(&self, session: Uuid) -> Result<Answer<PipeEnds>> {
+        let (pipe, view) = (Uuid::now_v7(), Uuid::now_v7());
+        let chat = self.canvas_target(session)?;
+        Ok(chat.open(pipe, view, CHAT_PIPE.to_owned(), self.shown_name()))
+    }
 }
 
-async fn give(mut chat: PipeEnds, agent: Agent, text: String) -> Result<()> {
-    let destination = timeout(AGENT_WAIT, linked(&mut chat.receiver, agent)).await;
+/// Hands the words to the agent, and waits until its chat has them.
+pub(in crate::runtime) async fn give(chat: &mut PipeEnds, prompt: &Prompt) -> Result<()> {
+    let destination = timeout(AGENT_WAIT, linked(&mut chat.receiver, prompt.agent)).await;
     let destination = destination.ok().flatten().ok_or_else(away)?;
-    let id = Uuid::now_v7().to_string();
-    let files = Attached::default();
-    let frame =
-        ChatRequest::message_frame(destination, id.clone(), text, Some(agent), false, &files);
+    let frame = ChatRequest::message_frame(
+        destination,
+        prompt.id.clone(),
+        prompt.text.clone(),
+        Some(prompt.agent),
+        false,
+        &prompt.attached,
+    );
     let wait = message_wait(frame.len());
     chat.sender.send(frame).await.map_err(|_| away())?;
-    let answer = timeout(wait, answered(&mut chat.receiver, &id)).await;
-    answer.ok().flatten().unwrap_or_else(|| {
-        Err(Error::Text(text!(
+    let sent = heard(&mut chat.receiver, |frame| match frame {
+        Frame::Sent { id, refusal } if id == prompt.id => Some(refusal),
+        _ => None,
+    });
+    match timeout(wait, sent).await.ok().flatten() {
+        Some(None) => Ok(()),
+        Some(Some(refusal)) => Err(Error::Refused(refusal)),
+        None => Err(Error::Text(text!(
             "Kodosi does not know whether the message arrived. Look at the chat before you send it again."
-        )))
+        ))),
+    }
+}
+
+/// Waits for what the agent says to words that its chat has. Nothing comes when the connection went.
+pub(in crate::runtime) async fn answer(chat: &mut PipeEnds, prompt: &str) -> Option<Spoken> {
+    let id = prompt.to_owned();
+    let waits = serde_json::to_vec(&ChatRequest::AwaitAnswer { id }).ok()?;
+    chat.sender.send(waits).await.ok()?;
+    heard(&mut chat.receiver, |frame| match frame {
+        Frame::Answered { id, text, failure } if id == prompt => {
+            Some(failure.map_or(Ok(text), Err))
+        }
+        _ => None,
     })
+    .await
 }
 
 fn away() -> Error {
     Error::Refused(text!(
         "The agent takes no messages now. Send it again once it is back."
     ))
+}
+
+async fn heard<T>(
+    frames: &mut mpsc::Receiver<Vec<u8>>,
+    mut tells: impl FnMut(Frame<IgnoredAny, IgnoredAny>) -> Option<T>,
+) -> Option<T> {
+    loop {
+        let frame = frames.recv().await?;
+        if let Some(told) = serde_json::from_slice(&frame).ok().and_then(&mut tells) {
+            return Some(told);
+        }
+    }
 }
 
 /// Where a message for this agent goes, as soon as the chat is linked to it.
@@ -113,19 +163,6 @@ async fn linked(frames: &mut mpsc::Receiver<Vec<u8>>, agent: Agent) -> Option<St
         }
         if there.as_deref() == Some(agent.name()) {
             return Some(place);
-        }
-    }
-}
-
-async fn answered(frames: &mut mpsc::Receiver<Vec<u8>>, message: &str) -> Option<Result<()>> {
-    use serde::de::IgnoredAny;
-    loop {
-        let frame = frames.recv().await?;
-        if let Ok(Frame::Sent { id, refusal }) =
-            serde_json::from_slice::<Frame<IgnoredAny, IgnoredAny>>(&frame)
-            && id == message
-        {
-            return Some(refusal.map_or(Ok(()), |refusal| Err(Error::Refused(refusal))));
         }
     }
 }

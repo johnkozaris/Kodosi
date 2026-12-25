@@ -217,8 +217,8 @@ impl Delivery {
                 };
                 return self.ended.send(picture).await.is_ok();
             }
-            // Only this device writes into its message box.
-            Ok(Frame::Draft { .. }) | Err(_) => return true,
+            // Only this device writes into its message box, and no app asks for an answer.
+            Ok(Frame::Draft { .. } | Frame::Answered { .. }) | Err(_) => return true,
             Ok(Frame::Snapshot(snapshot)) => Some(snapshot.facts),
             Ok(Frame::Update(update)) => update
                 .changes

@@ -1,6 +1,7 @@
 //! The chat of a session. One task owns it. The link of the agent, the people who look at it and
 //! the runtime hand it steps, which run one at a time in the order they arrive.
 
+mod answers;
 mod handle;
 mod message;
 mod sending;
@@ -39,6 +40,7 @@ use crate::{
     pipe::PipeEnds,
 };
 
+use answers::Awaited;
 use handle::Step;
 use sending::Taken;
 use viewer::{Pictures, Viewer, encoded};
@@ -116,6 +118,7 @@ struct Room {
     viewers: HashMap<u64, Viewer>,
     made: u64,
     taken: VecDeque<Taken>,
+    awaited: Vec<Awaited>,
     resume: Option<DropGuard>,
 }
 
@@ -338,6 +341,7 @@ impl Room {
                 destination,
                 terminal,
             } if current(&destination) => self.hand_off(by, &terminal),
+            ChatRequest::AwaitAnswer { id } => self.await_answer(viewer, id),
             ChatRequest::Unqueue { id } => self.take_back(&id),
             ChatRequest::Answer { ask, answer } => self.answer(viewer, &by, ask, &answer),
             ChatRequest::Stop {
@@ -445,7 +449,8 @@ impl Room {
         self.told = Instant::now();
         if !self.viewers.is_empty() {
             let frame = encoded(&ChatFrame::Update(update));
-            self.viewers.retain(|_, viewer| viewer.show(frame.clone()));
+            self.viewers
+                .retain(|_, viewer| !viewer.looks || viewer.show(frame.clone()));
         }
     }
 
@@ -515,6 +520,7 @@ impl Room {
         } else {
             self.publish();
         }
+        self.tell_answers();
     }
 }
 

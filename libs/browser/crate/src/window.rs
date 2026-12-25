@@ -15,6 +15,7 @@ use std::{
 };
 
 use bytes::Bytes;
+use serde_json::json;
 use stream::{
     Flow, HOPELESS, Size, Viewing,
     pipe::{self, Place, Room, Step, Steps},
@@ -88,6 +89,15 @@ impl Window {
 
     pub async fn page_file(&self, path: PathBuf) -> Option<String> {
         self.live.ask(move |live| live.offer(path)).await?
+    }
+
+    /// What the page in front shows now, as a JPEG.
+    pub async fn picture(&self) -> Result<Vec<u8>, Error> {
+        let front = |live: &mut Live| Some((live.engine.devtools.clone(), live.active_session()?));
+        let front = self.live.ask(front).await.flatten();
+        let (devtools, session) = front.ok_or(Error::Stopped)?;
+        let wanted = json!({ "format": "jpeg", "quality": 90 });
+        crate::page::picture_of(&devtools, &session, wanted).await
     }
 
     /// Answers the question of the shown page without a driver, which cannot join a page that waits for an answer.

@@ -152,18 +152,12 @@ impl HostPage {
                 "the picture is larger than the page".to_owned(),
             ));
         }
-        let answer = self
-            .call(
-                "Page.captureScreenshot",
-                json!({
-                    "format": "png",
-                    "clip": { "x": x, "y": y, "width": width, "height": height, "scale": 1 },
-                    "captureBeyondViewport": true,
-                }),
-            )
-            .await?;
-        let data = answer["data"].as_str().ok_or(Error::Malformed)?;
-        BASE64.decode(data).map_err(|_| Error::Malformed)
+        let part = json!({
+            "format": "png",
+            "clip": { "x": x, "y": y, "width": width, "height": height, "scale": 1 },
+            "captureBeyondViewport": true,
+        });
+        picture_of(&self.engine.devtools, &self.session, part).await
     }
 
     pub async fn close(self) {
@@ -177,6 +171,19 @@ impl Drop for HostPage {
     fn drop(&mut self) {
         self.engine.forget_page(self.page, &self.session);
     }
+}
+
+/// A page as the browser draws it.
+pub(crate) async fn picture_of(
+    devtools: &Devtools,
+    session: &str,
+    wanted: Value,
+) -> Result<Vec<u8>, Error> {
+    let answer = devtools
+        .call("Page.captureScreenshot", wanted, Some(session))
+        .await?;
+    let data = answer["data"].as_str().ok_or(Error::Malformed)?;
+    BASE64.decode(data).map_err(|_| Error::Malformed)
 }
 
 fn side(length: f64) -> Result<u32, Error> {

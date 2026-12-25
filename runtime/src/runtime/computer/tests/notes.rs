@@ -1,5 +1,6 @@
 use base64::Engine as _;
 use futures_util::FutureExt as _;
+use tokio::sync::mpsc;
 
 use super::*;
 
@@ -99,6 +100,111 @@ async fn notes_can_only_pick_a_current_picture_from_the_owners_canvas() {
         "a large picture arrives whole"
     );
     runtime.here.dosi_canvas.stop().await;
+    runtime.notes.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_question_from_a_note_reaches_its_agent_once_and_the_answer_comes_after_a_lost_connection()
+ {
+    let (mut runtime, _root) = registry_fixture();
+    sign_in(&mut runtime, true);
+    runtime.notes_account();
+    let notebook = runtime.notes.state().unwrap();
+    let remote = my_terminal("studio");
+    let (_view, mut requests, _updates) = open_view(&mut runtime, &remote).await;
+    let record = &mut runtime.remotes.get_mut(remote.id).unwrap().record;
+    record.program = Some("copilot".to_owned());
+    record.face = Some(crate::agents::SessionFace::Chat);
+    runtime.publish_catalog();
+    let tell = |runtime: &Runtime, message: Value| {
+        runtime.notes_send(notebook, &message.to_string());
+    };
+    let hear = async |runtime: &mut Runtime, kind: &str| loop {
+        let said = timeout(Duration::from_secs(20), runtime.notes.said()).await;
+        let answer = said.unwrap();
+        let first = answer.frames.iter().find_map(|frame| {
+            let frame: Value = serde_json::from_str(frame).unwrap();
+            let first = frame[kind].get(0).cloned();
+            first.filter(|_| frame["type"] == kind)
+        });
+        runtime.notes_answer(answer);
+        if let Some(first) = first {
+            break first;
+        }
+    };
+    let open = json!({"type":"open","view":"v","today":"2026-11-28"});
+    tell(&runtime, open.clone());
+    let target = hear(&mut runtime, "targets").await;
+    assert_eq!(target["session"], remote.id.to_string());
+
+    let ask = |id: &str, target: &str| json!({"type":"ask","view":"v","id":id,"leaf":"page:ideas","target":target,"text":"What is this?","waits":true});
+    let elsewhere = format!("{}:{}:copilot", remote.id, Uuid::now_v7());
+    tell(&runtime, ask("other", &elsewhere));
+    assert_eq!(
+        hear(&mut runtime, "asks").await["state"],
+        "failed",
+        "another run gets nothing"
+    );
+    tell(&runtime, json!({"type":"askDone","id":"other"}));
+
+    tell(&runtime, ask("whale", target["id"].as_str().unwrap()));
+    assert_eq!(hear(&mut runtime, "asks").await["state"], "working");
+    runtime.tend_asks();
+    let frames = pipe_opened(&mut requests).await;
+    let chat = Uuid::now_v7().to_string();
+    let linked = json!({"snapshot":{"destination":chat,"revision":0,"state":"idle","facts":{"agent":"copilot"},"items":[]}});
+    let say = async |frames: &mpsc::Sender<Vec<u8>>, frame: &Value| {
+        frames
+            .send(serde_json::to_vec(frame).unwrap())
+            .await
+            .unwrap();
+    };
+    let told = async |requests: &mut mpsc::Receiver<_>| -> Value {
+        serde_json::from_slice(&pipe_message(requests).await).unwrap()
+    };
+    say(&frames, &linked).await;
+    let sent = told(&mut requests).await;
+    assert_eq!(
+        (&sent["do"], &sent["promptFor"], &sent["text"]),
+        (&json!("send"), &json!("copilot"), &json!("What is this?"))
+    );
+    say(&frames, &json!({"sent":{"id":sent["id"]}})).await;
+    let waits = json!({"do":"awaitAnswer","id":sent["id"]});
+    assert_eq!(told(&mut requests).await, waits);
+
+    drop(frames);
+    while runtime.jobs.len() > 0 {
+        complete_next_job(&mut runtime).await;
+    }
+    tokio::time::sleep_until(runtime.asks.due().unwrap()).await;
+    runtime.tend_asks();
+    let frames = pipe_opened(&mut requests).await;
+    say(&frames, &linked).await;
+    assert_eq!(
+        told(&mut requests).await,
+        waits,
+        "the words do not go out again"
+    );
+    say(
+        &frames,
+        &json!({"answered":{"id":sent["id"],"text":"A whale."}}),
+    )
+    .await;
+    while runtime.jobs.len() > 0 {
+        complete_next_job(&mut runtime).await;
+    }
+    tell(&runtime, open);
+    let answer = loop {
+        let ask = hear(&mut runtime, "asks").await;
+        if ask["state"] != "working" {
+            break ask;
+        }
+    };
+    assert_eq!(
+        answer,
+        json!({"id":"whale","leaf":"page:ideas","session":remote.id.to_string(),"name":"Remote","state":"answered","text":"A whale."}),
+        "a page that opens later gets the answer too"
+    );
     runtime.notes.shutdown().await;
 }
 

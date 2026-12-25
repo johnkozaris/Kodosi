@@ -40,7 +40,8 @@ class Desk {
     lost: (leaf) => this.lost.push(leaf),
     standing: () => {},
     fileLoaded: () => {},
-    artwork: () => {},
+    targets: () => {},
+    asked: () => {},
     searched: () => {},
   });
 
@@ -111,7 +112,7 @@ test("an edit carries only what changed, and never half a letter", () => {
 });
 
 test("a long message goes in pieces that fit, and counts only when all of them came", () => {
-  const insert = '漢🖊"\\\n'.repeat(60_000);
+  const insert = '漢🖊"\\\n'.repeat(150_000);
   const change = { text: { at: 0, remove: 0, insert } };
   const edit = { view: "v", leaf: LEAF, seq: 1, epoch: "one", base: 5, change };
   const frames = framesOf(edit)!;

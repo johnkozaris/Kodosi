@@ -379,8 +379,9 @@ async fn load(path: PathBuf, name: String) -> Result<Loaded, Text> {
     .map_err(|_| text!("The canvas could not read the file."))?
 }
 
+/// The canvas writes a page for this file, and an app shows that in its place.
 fn page_source(path: &Path) -> bool {
-    kind_of(path) == Some(CanvasKind::Page) && !is_html(path)
+    kind_of(path) == Some(CanvasKind::Page) && !is_html(path) || has_extension(path, &["svg"])
 }
 
 /// The canvas writes a page from the whole source, so that has a smaller limit.
@@ -393,9 +394,16 @@ fn most_of(path: &Path) -> u64 {
 }
 
 fn is_html(path: &Path) -> bool {
-    path.extension()
-        .and_then(|extension| extension.to_str())
-        .is_some_and(|extension| matches!(extension.to_ascii_lowercase().as_str(), "html" | "htm"))
+    has_extension(path, &["html", "htm"])
+}
+
+fn has_extension(path: &Path, extensions: &[&str]) -> bool {
+    let own = path.extension().and_then(|extension| extension.to_str());
+    own.is_some_and(|own| {
+        extensions
+            .iter()
+            .any(|known| own.eq_ignore_ascii_case(known))
+    })
 }
 
 pub(in crate::canvas::host) fn key_of(path: &Path) -> String {

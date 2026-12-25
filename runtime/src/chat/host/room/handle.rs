@@ -111,6 +111,7 @@ impl ChatHandle {
             viewers: HashMap::new(),
             made: 0,
             taken: VecDeque::new(),
+            awaited: Vec::new(),
             resume: None,
         };
         room.know_peers();
@@ -196,8 +197,17 @@ impl ChatHandle {
         agent: crate::agents::Agent,
         text: String,
     ) -> crate::Result<()> {
-        let sent = self.ask(move |room| room.prompt(None, &text, agent)).await;
-        sent.ok_or(Error::Stopped)?.map_err(Error::Text)
+        let (reply, sent) = oneshot::channel();
+        let step: Step = Box::new(move |room| {
+            Box::pin(async move {
+                let nothing = Attached::default();
+                let only = Some(agent);
+                drop(reply.send(room.message(None, &text, nothing, true, only).await));
+            })
+        });
+        drop(self.steps.send(step).await);
+        let sent = sent.await.map_err(|_| Error::Stopped)?;
+        sent.map(drop).map_err(Error::Text)
     }
 
     /// The terminal of the agent: the session of its processes, if the system has such, how to ask

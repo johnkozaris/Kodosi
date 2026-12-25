@@ -3,6 +3,6 @@
 export const MOST_CATEGORY_CHARS = 40;
 export const MOST_EDIT_PARTS = 128;
 export const MOST_FILE_BYTES = 22528;
-export const MOST_FRAME_BYTES = 262144;
+export const MOST_FRAME_BYTES = 1572864;
 export const MOST_NAME_CHARS = 80;
 export const MOST_PAGES = 128;

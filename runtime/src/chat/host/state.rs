@@ -4,6 +4,7 @@ mod history;
 mod news;
 mod retention;
 mod rows;
+mod said;
 mod status;
 
 use std::collections::{HashMap, HashSet};

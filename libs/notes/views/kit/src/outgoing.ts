@@ -1,19 +1,27 @@
-import type { FileMeta, Stroke } from "@notes/contract";
+import type { FileMeta, Stroke, Target } from "@notes/contract";
 import { say } from "@notes/words";
 import { base64ToBytes, bytesToBase64 } from "./attachments";
 import type { Book } from "./book";
 import { dayOf } from "./dates";
 import type { Editor } from "./editor";
-import { inkImage } from "./ink-image";
+import { inkImage, MOST_PIXELS } from "./ink-image";
 import { plainTextOf } from "./lines";
-import type { SharePayload, ShareTarget } from "./share";
+import type { SharePayload } from "./share";
+
+/** A message that a person goes on with in the chat. */
+export interface Draft {
+  readonly text: string;
+  /** A picture of the handwriting, as a PNG in base64. */
+  readonly ink?: string | undefined;
+}
 
 /** What the app does with things from the notes. */
 export interface Sink {
   copy(text: string): Promise<void>;
   readonly close?: (() => void) | undefined;
-  readonly send?:
-    | ((targetId: string, payload: SharePayload) => Promise<boolean> | boolean | void)
+  /** Opens the chat of a session or of Dosi, and begins a message in it if there is one. */
+  readonly openChat?:
+    | ((session: string | undefined, draft?: Draft) => Promise<boolean>)
     | undefined;
   readonly saveFile?: ((file: { name: string; mime: string; data: string }) => void) | undefined;
   readonly showFile?: ((path: string) => Promise<boolean> | boolean | void) | undefined;
@@ -86,23 +94,22 @@ export class Outgoing {
     return undefined;
   }
 
-  async send(target: ShareTarget, payload: SharePayload): Promise<void> {
-    if (!payload.text.trim()) {
-      this.tell(say("Nothing to send"));
-      return;
-    }
-    if (!this.sink.send) {
-      await this.copy(payload.text);
-      return;
-    }
-    let sent: boolean | void;
+  /** Hands the words to an agent at once, or begins a message with them in its chat. */
+  async send(target: Target, { text }: SharePayload, immediate: boolean): Promise<void> {
+    const { id, name, session } = target;
+    if (!text.trim()) this.tell(say("Nothing to send"));
+    else if (immediate)
+      this.book.askAgent({ leaf: this.editor.leaf, target: id, text, waits: false });
+    else if (!(await this.openChat(session, { text })))
+      this.tell(say("Could not open the chat with {name}.", { name }));
+  }
+
+  async openChat(session: string | undefined, draft?: Draft): Promise<boolean> {
     try {
-      sent = await this.sink.send(target.id, payload);
+      return (await this.sink.openChat?.(session, draft)) === true;
     } catch {
-      sent = false;
+      return false;
     }
-    if (sent === false) this.tell(say("Could not send to {name}", { name: target.name }));
-    else if (payload.immediate) this.tell(say("Sent to {name}", { name: target.name }));
   }
 
   /** Gives a file to the app, or to the browser when there is none. */
@@ -135,11 +142,15 @@ export class Outgoing {
       this.tell(say("This file is not on this computer."));
   }
 
-  /** Strokes as a PNG in base64. */
-  async image(strokes: readonly Stroke[]): Promise<string> {
-    const blob = await inkImage(strokes, this.paper);
-    if (!blob) throw new Error();
-    return bytesToBase64(new Uint8Array(await blob.arrayBuffer()));
+  /** Strokes as a PNG in base64, smaller when it would have more letters than that. */
+  async image(strokes: readonly Stroke[], most = Infinity): Promise<string> {
+    for (let pixels = MOST_PIXELS; pixels > 1; pixels /= 2) {
+      const blob = await inkImage(strokes, this.paper, pixels);
+      if (!blob) break;
+      const png = bytesToBase64(new Uint8Array(await blob.arrayBuffer()));
+      if (png.length <= most) return png;
+    }
+    throw new Error();
   }
 
   async saveInk(strokes: readonly Stroke[]): Promise<void> {

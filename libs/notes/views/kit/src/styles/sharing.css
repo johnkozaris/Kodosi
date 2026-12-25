@@ -106,15 +106,15 @@
   border-radius: 50%;
 }
 
-.target-dot.working {
+.target-dot.works {
   background: var(--glow-orange);
 }
 
-.target-dot.waiting {
+.target-dot.waits {
   background: var(--accent);
 }
 
-.target-dot.done {
+.target-dot.finished {
   background: var(--done);
 }
 

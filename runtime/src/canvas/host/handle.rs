@@ -8,6 +8,7 @@ use std::{
     sync::Arc,
 };
 
+use bytes::Bytes;
 use documents_cli::Command;
 use futures_util::future::BoxFuture;
 use serde::{Deserialize, Serialize};
@@ -428,6 +429,25 @@ impl CanvasHandle {
             (
                 CanvasRequest::Read {
                     key,
+                    revision,
+                    offset,
+                    ..
+                },
+                _,
+            ) if key == BROWSER_PIPE => {
+                let picture = if offset == 0 {
+                    Some(self.browser_picture().await?)
+                } else {
+                    None
+                };
+                self.ask(move |canvas| {
+                    Box::pin(ready(canvas.files.read_browser(revision, offset, picture)))
+                })
+                .await
+            }
+            (
+                CanvasRequest::Read {
+                    key,
                     preview,
                     revision,
                     offset,
@@ -446,6 +466,15 @@ impl CanvasHandle {
         }
     }
 
+    async fn browser_picture(&self) -> Result<Bytes, Text> {
+        let window = self.ask(|canvas| Box::pin(ready(canvas.shown_window())));
+        let picture = window.await?.picture().await.map_err(|problem| {
+            tracing::warn!(%problem, "the browser gave no picture of its page");
+            text!("The browser is busy. Try again.")
+        })?;
+        Ok(picture.into())
+    }
+
     pub(crate) async fn attach(&self, file: SentFile, page: bool) -> Result<String, Text> {
         if !page && crate::canvas::kind_of(Path::new(&file.name)).is_none() {
             return Err(text!(
@@ -453,7 +482,10 @@ impl CanvasHandle {
             ));
         }
         let window = if page {
-            Some(self.ask(|canvas| Box::pin(ready(canvas.page()))).await?)
+            Some(
+                self.ask(|canvas| Box::pin(ready(canvas.shown_window())))
+                    .await?,
+            )
         } else {
             None
         };

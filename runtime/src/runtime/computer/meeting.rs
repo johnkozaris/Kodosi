@@ -386,7 +386,8 @@ impl Runtime {
         request: String,
     ) -> Result<()> {
         let Some(target) = target else {
-            return self.dosi.send(&request, Vec::new(), None, None, None);
+            let sent = self.dosi.send(&request, Vec::new(), None, None, None);
+            return sent.map(drop);
         };
         self.job_capacity()?;
         let local = self.here.meeting_session(target)?;
