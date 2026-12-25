@@ -61,8 +61,8 @@ internal fun Reasoning(
     live: Boolean,
     hold: () -> Unit,
     seconds: Long? = null,
-    reveal: Boolean = false,
-    writing: ChatWriting? = null
+    reveal: Boolean,
+    writing: ChatWriting?
 ) {
     val colors = KodosiTheme.colors
     var userOpen by rememberSaveable(id) { mutableStateOf<Boolean?>(null) }

@@ -205,18 +205,12 @@ fun StatusSign(form: SessionSign, size: Dp, modifier: Modifier = Modifier) {
 
 /** Light that turns around something at work, inside its edge. */
 @Composable
-internal fun WorkingLight(
-    light: Color,
-    size: Dp,
-    modifier: Modifier = Modifier,
-    corner: Dp = size * 0.3f,
-    line: Dp = maxOf(size * 0.07f, 1.5.dp)
-) {
+internal fun WorkingLight(light: Color, size: Dp, corner: Dp = size * 0.3f, line: Dp = maxOf(size * 0.07f, 1.5.dp)) {
     val moving = signsMove()
     val sign = rememberSignNode()
     if (moving) SignSteps { sign.turn(360f * it) } else SideEffect { sign.turn(0f) }
     Spacer(
-        modifier
+        Modifier
             .size(size)
             .clip(RoundedCornerShape(corner))
             .sign(sign, reach = size * 0.21f) {

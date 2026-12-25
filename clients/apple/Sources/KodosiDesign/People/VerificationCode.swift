@@ -11,11 +11,6 @@ struct VerificationCode: View {
     let code: String
     let identifier: String
 
-    init(code: String, identifier: String) {
-        self.code = code
-        self.identifier = identifier
-    }
-
     private var groups: [String] {
         code.split(whereSeparator: { $0 == "-" || $0 == " " }).map(String.init)
     }

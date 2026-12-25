@@ -25,7 +25,7 @@ public:
     ~AppWindows() override;
 
     [[nodiscard]] QWindow* main() const;
-    void attachMain(QWindow* window, std::optional<QSize> size = std::nullopt);
+    void attachMain(QWindow* window, std::optional<QSize> size);
     void attachNotes(QWindow* window);
     [[nodiscard]] bool notesOnTop() const { return m_notesOnTop; }
     void setNotesOnTop(bool value);

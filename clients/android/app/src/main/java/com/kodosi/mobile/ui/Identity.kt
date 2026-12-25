@@ -143,7 +143,6 @@ fun AvatarStack(
     people: List<Person>,
     size: Dp,
     ring: Color,
-    modifier: Modifier = Modifier,
     limit: Int = 3,
     own: String? = null,
     words: String = people.joinToString { it.name }
@@ -151,7 +150,7 @@ fun AvatarStack(
     val colors = KodosiTheme.colors
     val face = Modifier.background(ring, CircleShape).padding(2.dp)
     Row(
-        modifier.clearAndSetSemantics { contentDescription = words },
+        Modifier.clearAndSetSemantics { contentDescription = words },
         horizontalArrangement = Arrangement.spacedBy(-(size * 0.1f + 4.dp))
     ) {
         people.take(limit).forEach { person ->

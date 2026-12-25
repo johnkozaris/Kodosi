@@ -75,7 +75,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -> Unit, initialKey: String? = null) {
+fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -> Unit, initialKey: String?) {
     val catalog by model.sessions.state.collectAsStateWithLifecycle()
     val dosi by model.dosi.state.collectAsStateWithLifecycle()
     val views by model.canvas.drawn.collectAsStateWithLifecycle()

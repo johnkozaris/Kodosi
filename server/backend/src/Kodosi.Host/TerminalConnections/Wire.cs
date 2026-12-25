@@ -63,7 +63,7 @@ internal sealed record RelayMessage(Guid Pipe) : DeviceMessage;
 internal abstract record ServerMessage;
 
 [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-internal sealed record ReadyNotice(RelayPlace? Relay = null) : ServerMessage;
+internal sealed record ReadyNotice(RelayPlace? Relay) : ServerMessage;
 
 internal sealed record RelayPlace(string Address, int Port);
 
@@ -75,7 +75,7 @@ internal sealed record PongNotice : ServerMessage;
 internal sealed record UnhostedNotice(Guid SessionId, int Status, string Message) : ServerMessage;
 
 [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-internal sealed record ChangedNotice(string Surface, Guid? ProjectId = null, long? Sequence = null) : ServerMessage;
+internal sealed record ChangedNotice(string Surface, Guid? ProjectId, long? Sequence) : ServerMessage;
 
 internal sealed record SessionNotice(Guid SessionId, Guid IncarnationId, bool Online, SessionStatus? Status) : ServerMessage;
 

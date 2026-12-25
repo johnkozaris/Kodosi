@@ -75,7 +75,7 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.kodosi.mobile.R
 
-data class NavigationItem(val title: String, val symbol: AppSymbol, val count: Int = 0)
+data class NavigationItem(val title: String, val symbol: AppSymbol, val count: Int)
 
 /** The bar shrinks to the place in view while a person reads on. It comes back when they scroll up or reach the end. */
 @Stable

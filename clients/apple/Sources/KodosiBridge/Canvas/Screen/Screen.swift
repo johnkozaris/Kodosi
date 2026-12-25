@@ -103,7 +103,7 @@ public struct VideoPlacement: Equatable, Sendable {
         return CGRect(origin: viewPoint(rect.origin, in: view), size: CGSize(width: rect.width * fit, height: rect.height * fit))
     }
 
-    public func sourcePoint(_ point: CGPoint, in view: CGSize, clamped: Bool = false) -> CGPoint? {
+    public func sourcePoint(_ point: CGPoint, in view: CGSize, clamped: Bool) -> CGPoint? {
         let fit = fit(in: view)
         guard fit > 0, source.width > 0, source.height > 0 else { return nil }
         var x = look.minX + (point.x - (view.width - look.width * fit) / 2) / fit

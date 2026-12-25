@@ -257,7 +257,7 @@ public struct Disclosure: View {
 
 public extension View {
     /// The keys behind a row. The button style of the app would switch them off.
-    func swipeKeys(edge: HorizontalEdge = .trailing, allowsFullSwipe: Bool = true, @ContentBuilder keys: () -> some View) -> some View {
+    func swipeKeys(edge: HorizontalEdge, allowsFullSwipe: Bool = true, @ContentBuilder keys: () -> some View) -> some View {
         swipeActions(edge: edge, allowsFullSwipe: allowsFullSwipe) { Group(content: keys).buttonStyle(.automatic) }
     }
 }

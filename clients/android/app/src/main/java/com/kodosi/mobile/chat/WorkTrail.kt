@@ -323,9 +323,9 @@ internal fun TrailStep(
     hold: () -> Unit,
     badge: @Composable () -> Unit,
     failed: Boolean = false,
-    match: String? = null,
-    reveal: Any? = null,
-    state: @Composable () -> Unit = {},
+    match: String?,
+    reveal: Any?,
+    state: @Composable () -> Unit,
     place: String = "",
     open: (() -> Unit)? = null,
     details: (@Composable () -> Unit)? = null

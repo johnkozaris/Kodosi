@@ -8,19 +8,19 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 data class Preferences(
-    val savedAppearance: String? = null,
-    val appFont: String = "system",
-    val appTextIncrease: Int = 0,
-    val epaper: String = "automatic",
-    val textSize: Int = 0,
-    val keepScreenOn: Boolean = false,
-    val lock: Boolean = false,
-    val disabledViewers: Set<String> = emptySet(),
-    val documentPages: Boolean = true,
-    val documentDark: Boolean = true,
-    val notifications: Boolean = true,
-    val summaryFirst: Boolean = false,
-    val barLayout: String = BarLayout().saved
+    val savedAppearance: String?,
+    val appFont: String,
+    val appTextIncrease: Int,
+    val epaper: String,
+    val textSize: Int,
+    val keepScreenOn: Boolean,
+    val lock: Boolean,
+    val disabledViewers: Set<String>,
+    val documentPages: Boolean,
+    val documentDark: Boolean,
+    val notifications: Boolean,
+    val summaryFirst: Boolean,
+    val barLayout: String
 ) {
     val appearance: String get() = savedAppearance ?: if (drawsForEpaper()) "system" else "dark"
 }

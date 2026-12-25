@@ -97,19 +97,12 @@ fun <T> Fading(
 
 /** The next sign pops up where the last one was. */
 @Composable
-fun <T> Popping(
-    sign: T,
-    modifier: Modifier = Modifier,
-    from: Float = 0.6f,
-    key: (T) -> Any? = { it },
-    draw: @Composable (T) -> Unit
-) {
+fun <T> Popping(sign: T, from: Float = 0.6f, key: (T) -> Any? = { it }, draw: @Composable (T) -> Unit) {
     val fading = fade<Float>()
     val popping = snappy<Float>()
     val sizing = snappy<IntSize>()
     AnimatedContent(
         sign,
-        modifier,
         transitionSpec = {
             (fadeIn(fading) + scaleIn(popping, from)) togetherWith (fadeOut(fading) + scaleOut(popping, from)) using
                 SizeTransform(clip = false) { _, _ -> sizing }

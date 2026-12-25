@@ -327,7 +327,7 @@ pub(crate) async fn create_issue(
 
 const CHOICE_FOLDERS: usize = 16;
 
-pub(crate) async fn choices(client: &Client, folders: Vec<String>) -> Result<RepositoryList> {
+pub(crate) async fn choices(client: &Client, folders: Vec<String>) -> RepositoryList {
     let (mut repositories, (github, account)) =
         tokio::join!(folder_choices(folders), account_repositories(client));
     for choice in account {
@@ -338,10 +338,10 @@ pub(crate) async fn choices(client: &Client, folders: Vec<String>) -> Result<Rep
             repositories.push(choice);
         }
     }
-    Ok(RepositoryList {
+    RepositoryList {
         github,
         repositories,
-    })
+    }
 }
 
 async fn folder_choices(folders: Vec<String>) -> Vec<RepositoryChoice> {

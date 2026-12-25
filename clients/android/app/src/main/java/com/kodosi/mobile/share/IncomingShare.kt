@@ -26,12 +26,7 @@ sealed interface ShareDestination {
     data class Session(val id: String, val incarnation: String? = null) : ShareDestination
 }
 
-internal class IncomingShare(
-    val account: String,
-    text: String,
-    val streams: List<Uri>,
-    val shortcutId: String? = null
-) {
+internal class IncomingShare(val account: String, text: String, val streams: List<Uri>, val shortcutId: String?) {
     val words = TextFieldState(text)
     val attachments = DraftAttachments({ sending }) { failure = null }
     var ready by mutableStateOf(false)

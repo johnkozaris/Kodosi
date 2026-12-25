@@ -226,7 +226,7 @@ struct PickerList: View {
 struct PickerIcon: View {
     let icon: PickerRow.Icon
     var usage: UsageLimit?
-    var loadsUsage = false
+    let loadsUsage: Bool
 
     var body: some View {
         switch icon {
@@ -241,7 +241,7 @@ struct PickerIcon: View {
         case let .device(system):
             IconTile(symbol: .computer(system), tint: TileTint.graphite, size: 26)
         case let .slot(symbol):
-            SlotMark(symbol: symbol, round: symbol != .folder, size: 26)
+            SlotMark(symbol: symbol, round: symbol != .folder)
         }
     }
 }
@@ -280,21 +280,21 @@ struct AccountMark: View {
 
 struct SlotMark: View {
     @Environment(\.theme) private var theme
+    private static let size: CGFloat = 26
     let symbol: KodosiIcon
-    var round = true
-    var size: CGFloat = 26
+    let round: Bool
 
     var body: some View {
         let stroke = StrokeStyle(lineWidth: 1.2, dash: [2.6, 2.2])
         Image(icon: symbol)
-            .font(.system(size: size * 0.4, weight: .bold))
+            .font(.system(size: Self.size * 0.4, weight: .bold))
             .foregroundStyle(theme.colors.accentStrong)
-            .frame(width: size, height: size)
+            .frame(width: Self.size, height: Self.size)
             .overlay {
                 if round {
                     Circle().strokeBorder(theme.colors.accent.opacity(0.75), style: stroke)
                 } else {
-                    RoundedRectangle(cornerRadius: size * 0.3, style: .continuous)
+                    RoundedRectangle(cornerRadius: Self.size * 0.3, style: .continuous)
                         .strokeBorder(theme.colors.accent.opacity(0.75), style: stroke)
                 }
             }

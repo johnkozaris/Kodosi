@@ -109,7 +109,7 @@ internal fun CanvasTab(
     icon: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    close: (() -> Unit)? = null,
+    close: (() -> Unit)?,
     @StringRes closeLabel: Int = R.string.close,
     actions: (() -> Unit)? = null
 ) {

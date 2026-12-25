@@ -52,7 +52,7 @@ public sealed partial class DeviceService(KodosiDbContext db, ConnectionDirector
         return approved;
     }
 
-    public async Task<ApprovedDevice> RequireProofAsync(HttpContext context, Guid userId, CancellationToken ct, bool allowExpiredList = false)
+    public async Task<ApprovedDevice> RequireProofAsync(HttpContext context, Guid userId, CancellationToken ct, bool allowExpiredList)
     {
         var deviceId = context.Request.Headers["X-Kodosi-Device-Id"].ToString();
         if (!deviceSessions.Holds(userId, deviceId, context.Request.Headers["X-Kodosi-Device-Session"]))

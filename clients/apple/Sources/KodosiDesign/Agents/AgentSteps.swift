@@ -182,7 +182,7 @@ struct StepRow<Badge: View, Status: View, Detail: View>: View {
 struct TrailSummary: View {
     let steps: Int
     let decisions: Int
-    var hasThought = false
+    let hasThought: Bool
 
     var body: some View {
         Text(verbatim: title).appTextStyle(.footnote).lineLimit(1)

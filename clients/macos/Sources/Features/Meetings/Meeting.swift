@@ -54,7 +54,7 @@ extension CommandSink {
         }
     }
 
-    func stopMeeting(_ call: String, incomplete: Bool = false) async throws {
+    func stopMeeting(_ call: String, incomplete: Bool) async throws {
         _ = try await request("meeting.stop", ["call": .string(call), "incomplete": .bool(incomplete)])
     }
 }

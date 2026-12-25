@@ -165,10 +165,8 @@ impl Runtime {
         self.job_capacity()?;
         let folders = self.here.repository_folders(project);
         let client = self.network.web().clone();
-        let reading = async move {
-            let choices = crate::projects::providers::choices(&client, folders).await;
-            choices.map_err(Error::from)
-        };
+        let reading =
+            async move { Ok(crate::projects::providers::choices(&client, folders).await) };
         self.spawn_for(command, reading, |runtime, command, repositories| {
             runtime.reply(command, Reply::Repositories { repositories });
             Ok(())

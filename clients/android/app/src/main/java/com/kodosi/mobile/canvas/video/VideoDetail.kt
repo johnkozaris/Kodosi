@@ -75,7 +75,7 @@ internal class VideoDetail(private val redraw: () -> Unit) {
     fun takeDamage() = damage.also { damage = null }
 
     @Synchronized
-    fun submitted(time: Long, frame: IntSize, damage: VideoPatch?, region: FrameRegion? = null) {
+    fun submitted(time: Long, frame: IntSize, damage: VideoPatch?, region: FrameRegion?) {
         if (size != frame || crop != region) {
             clearLayer()
             size = frame
