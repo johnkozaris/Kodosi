@@ -10,10 +10,18 @@ SelectionPill {
     property Item target: null
 
     function claim(row: Item, selected: bool): void {
-        if (selected)
+        if (selected && root.stands(row))
             target = row
         else if (target === row)
             target = null
+    }
+    /// A row that its list replaced hears changes until it is gone, and must not take the ground from the new one.
+    function stands(row: Item): bool {
+        for (let at = row; at; at = at.parent) {
+            if (at === root.column)
+                return true
+        }
+        return false
     }
 
     x: column.x

@@ -51,6 +51,7 @@ import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.agentLabel
 import com.kodosi.mobile.ui.computerSymbol
 import com.kodosi.mobile.ui.moving
+import com.kodosi.mobile.ui.rememberHideKeyboard
 
 @Composable
 fun SessionsScreen(
@@ -67,6 +68,7 @@ fun SessionsScreen(
     val colors = KodosiTheme.colors
     val state by store.state.collectAsStateWithLifecycle()
     val query = rememberTextFieldState()
+    val hideKeyboard = rememberHideKeyboard()
     var folded by rememberSaveable { mutableStateOf(emptySet<String>()) }
     val agents = AgentKind.entries.associateWith { agentLabel(it) }
     val byId = state.sessions.associateBy { it.id }
@@ -101,7 +103,10 @@ fun SessionsScreen(
                     group,
                     starting(null),
                     power[id].takeIf { own },
-                    open = { computer(id) }.takeIf { own && id in power },
+                    open = {
+                        hideKeyboard()
+                        computer(id)
+                    }.takeIf { own && id in power },
                     wake = { wake(id) },
                     Modifier.moving(this)
                 )
@@ -125,7 +130,10 @@ fun SessionsScreen(
                             summaryFirst,
                             viewers(session),
                             showsFolder = false,
-                            onClick = { open(session.id) },
+                            onClick = {
+                                hideKeyboard()
+                                open(session.id)
+                            },
                             modifier = Modifier.moving(this).padding(vertical = 5.dp),
                             markUnread = { store.markUnread(session.id, it) }
                         )

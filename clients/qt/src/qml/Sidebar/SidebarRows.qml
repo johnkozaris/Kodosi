@@ -93,7 +93,7 @@ DropArea {
         Repeater {
             id: repeater
 
-            model: root.folded ? 0 : root.sessions.length
+            model: root.folded ? 0 : root.shown.length
 
             SidebarSession {
                 id: row

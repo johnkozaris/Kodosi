@@ -6,9 +6,12 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imeAnimationTarget
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -25,6 +28,15 @@ internal fun rememberHideKeyboard(): () -> Unit {
             keyboard?.hide()
         }
     }
+}
+
+/** For words that went out: a keyboard on the screen makes room for the answer, a real one stays with its field. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun rememberLowerKeyboard(): () -> Unit {
+    val hide = rememberHideKeyboard()
+    val raised by rememberUpdatedState(WindowInsets.isImeVisible)
+    return remember(hide) { { if (raised) hide() } }
 }
 
 /** Whether the keyboard on the screen is on its way up or down. */
