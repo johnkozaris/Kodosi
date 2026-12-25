@@ -30,7 +30,8 @@ internal fun AppModel.canChooseDosi(computer: DosiComputer): Boolean {
             )
 }
 
-internal fun RuntimeSession.readyForShare() = shareable && canControl && !waitsForConnection && !needsUser
+internal fun RuntimeSession.readyForShare() =
+    shareable && canControl && !waitsForConnection && !unreachable && !needsUser
 
 internal suspend fun deliverShare(model: AppModel, context: Context, share: IncomingShare, action: ShareAction) {
     val staged = share.attachments.items

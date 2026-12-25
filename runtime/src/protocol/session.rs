@@ -116,7 +116,7 @@ pub struct SessionShown {
     pub shows_chat: bool,
     /// The chat is shown, but it is not there yet or goes away with the session.
     pub shows_chat_progress: bool,
-    /// The view is open and waits for the session's computer.
+    /// The view is open and waits for the session's computer. Without the server it is `unreachable`.
     pub waits_for_connection: bool,
     /// Its computer is offline.
     pub host_offline: bool,

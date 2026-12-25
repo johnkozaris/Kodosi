@@ -131,6 +131,7 @@ pub(in crate::runtime) fn shown(entry: &SessionEntry, online: bool) -> SessionSh
         shows_chat_progress: chat && (entry.starting_chat || closing),
         waits_for_connection: remote
             && connected
+            && !unreachable
             && (entry.status == SessionStatus::Reconnecting || entry.stalled),
         host_offline: remote && offline,
         unreachable,
