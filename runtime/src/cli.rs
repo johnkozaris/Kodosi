@@ -350,10 +350,8 @@ fn print_text(text: &str) -> Result<()> {
 }
 
 fn print_json(value: &impl serde::Serialize) -> Result<()> {
-    let mut output = io::stdout().lock();
-    serde_json::to_writer_pretty(&mut output, value)?;
-    output.write_all(b"\n")?;
-    Ok(())
+    // As one text. Written piece by piece, each line would be a call to the system.
+    print_text(&serde_json::to_string_pretty(value)?)
 }
 
 #[cfg(test)]
