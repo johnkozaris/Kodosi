@@ -75,21 +75,25 @@ struct CommandPalette: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 1) {
                 ForEach(results.enumerated(), id: \.element.id) { position, item in
-                    if position == 0 || results[position - 1].group != item.group {
-                        Text(item.group).appTextStyle(.caption).foregroundStyle(theme.colors.inkFaint)
-                            .padding(.horizontal, 12).padding(.top, position == 0 ? 0 : 12).padding(.bottom, 4)
+                    // The name of a group and its first row are one piece, so that who goes to the row sees both.
+                    VStack(alignment: .leading, spacing: 1) {
+                        if position == 0 || results[position - 1].group != item.group {
+                            Text(item.group).appTextStyle(.caption).foregroundStyle(theme.colors.inkFaint)
+                                .padding(.horizontal, 12).padding(.top, position == 0 ? 0 : 12).padding(.bottom, 4)
+                        }
+                        Button { index = position; run(results) } label: { row(item, highlighted: position == index) }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("palette.item.\(AccessibilityIdentifier.token(item.id))")
                     }
-                    Button { index = position; run(results) } label: { row(item, highlighted: position == index) }
-                        .buttonStyle(.plain).id(item.id)
-                        .accessibilityIdentifier("palette.item.\(AccessibilityIdentifier.token(item.id))")
                 }
             }
-            .padding(.horizontal, 10).padding(.bottom, 10)
+            .padding(.horizontal, 10)
         }
+        .contentMargins(.bottom, 10, for: .scrollContent)
         .scrollIndicators(.never)
         .frame(maxHeight: 380)
         .fixedSize(horizontal: false, vertical: true)
-        .keepsInSight(results.indices.contains(index) ? results[index].id : nil, first: results.first?.id)
+        .keepsInSight(results.indices.contains(index) ? results[index].id : nil)
     }
 
     private func row(_ item: Item, highlighted: Bool) -> some View {

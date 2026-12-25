@@ -53,9 +53,10 @@ struct ChatCommandList: View {
                 }
             }
             .animation(byPointer ? theme.motion.snappy : nil, value: selected)
-            .padding(4)
+            .padding(.horizontal, 4)
         }
-        .keepsInSight(byPointer ? nil : selected, first: commands.first?.id)
+        .contentMargins(.vertical, 4, for: .scrollContent)
+        .keepsInSight(byPointer ? nil : selected)
         .raised(Radius.lg, fill: theme.colors.raised)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Commands", bundle: .module))

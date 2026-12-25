@@ -46,9 +46,10 @@ public struct MentionSuggestions: View {
                 }
             }
             .animation(theme.motion.snappy, value: highlighted?.id)
-            .padding(5)
+            .padding(.horizontal, 5)
         }
-        .keepsInSight(highlighted?.id, first: suggestions.first?.id)
+        .contentMargins(.vertical, 5, for: .scrollContent)
+        .keepsInSight(highlighted?.id)
         .raised(Radius.lg, fill: theme.colors.lifted, elevation: .lifted)
         .transition(.scale(scale: 0.96, anchor: .bottomLeading).combined(with: .opacity))
     }

@@ -234,14 +234,14 @@ private struct ChatSettingRow: View {
                                 highlighted = index
                             }
                         }
-                        .id(index)
                         .accessibilityIdentifier("chat.setting.\(setting.key).option.\(index)")
                     }
                 }
-                .padding(6)
+                .padding(.horizontal, 6)
             }
+            .contentMargins(.vertical, 6, for: .scrollContent)
             .frame(minWidth: 180)
-            .keepsInSight(highlighted, first: 0)
+            .keepsInSight(highlighted)
             .focusable()
             .focused($focused)
             .focusEffectDisabled()

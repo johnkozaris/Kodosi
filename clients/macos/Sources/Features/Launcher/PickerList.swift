@@ -71,7 +71,6 @@ struct PickerList: View {
                 VStack(spacing: 2) {
                     ForEach(matches, id: \.id) { row in
                         item(row)
-                            .id(row.id)
                     }
                     if matches.isEmpty {
                         Text(rows.isEmpty && subfolders ? String(localized: "No subfolders") : String(localized: "Nothing matches"))
@@ -79,12 +78,13 @@ struct PickerList: View {
                             .frame(maxWidth: .infinity, minHeight: rowHeight)
                     }
                 }
-                .padding(6)
+                .padding(.horizontal, 6)
             }
+            .contentMargins(.vertical, 6, for: .scrollContent)
             .scrollIndicators(matches.count > Self.visibleRows ? .automatic : .never)
             .scrollDisabled(matches.count <= Self.visibleRows)
             .frame(height: CGFloat(min(max(subfolders ? rows.count : matches.count, 1), Self.visibleRows)) * (rowHeight + 2) + 10)
-            .keepsInSight(highlighted, first: matches.first?.id)
+            .keepsInSight(highlighted)
         }
         .frame(width: width)
         .focusable()
