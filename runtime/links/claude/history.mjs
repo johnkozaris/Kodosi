@@ -1,6 +1,6 @@
 // The conversation up to now, from the record that Claude keeps of it. An earlier row says the same events as when it was new.
 import { MOST_EVENT_PICTURES, MOST_HISTORY_PICTURES, brief } from '../chat.mjs'
-import { blocks, isPersons, resultOf, wordsIn } from './rows.mjs'
+import { blocks, isContext, isPersons, resultOf, wordsIn } from './rows.mjs'
 
 const LISTED = 20
 const PART = 4 * 1024 * 1024
@@ -44,7 +44,7 @@ const isResult = row => row.type === 'user' && row.message?.content?.[0]?.type =
 // What a row of the record is to the chat. Nothing, when Claude wrote it for itself.
 function doorOf(row, words) {
   const { origin } = row.attachment ?? row
-  if (row.isMeta || row.isCompactSummary) return undefined
+  if (row.isMeta || row.isCompactSummary) return isContext(words) ? 'context' : undefined
   if (row.type === 'assistant') return 'answer'
   if (isResult(row)) return 'result'
   if (origin?.kind === 'task-notification') return 'report'
@@ -155,6 +155,7 @@ function told(rows, runs) {
       if (!compacted) hears('row', { door: 'command', content })
       compacted = false
     },
+    context: ({ content }) => hears('row', { door: 'context', content }),
     answer({ content, aborted, failed }) {
       for (const { type, id, name, input } of content) if (type === 'tool_use') tools.set(id, { name, task: input?.description })
       const said = !aborted && content.some(block => block.type === 'text')

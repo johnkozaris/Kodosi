@@ -15,7 +15,7 @@ use crate::{
             pictures,
             state::Chat,
         },
-        items::{ChatGiven, ChatPicture},
+        items::{ChatBody, ChatGiven, ChatPicture},
     },
     text::without_escapes,
 };
@@ -26,6 +26,25 @@ const STOPPED: [&str; 2] = [
     "the prompt was removed from the queue before it ran",
     "the session was stopped and nobody has sent input since",
 ];
+
+/// What `/context` shows, as Claude writes it for itself: with tables in place of the signs that its
+/// terminal draws. The terminal shows the first one, and the others only after `/context all`.
+pub(super) fn context_table(chat: &mut Chat, written: &str, at: u64) {
+    let said = chat.items().iter().rev().find_map(|item| match &item.body {
+        ChatBody::Person { text, .. } => Some(text.as_str()),
+        _ => None,
+    });
+    let all = said.is_some_and(|words| words.ends_with(" all"));
+    let others = written.match_indices("\n### ").nth(1).filter(|_| !all);
+    let shown = others.map_or(written, |(start, _)| &written[..start]);
+    let table = answer(shown.trim(), false);
+    let signs = chat.items().last();
+    let signs = signs.filter(|item| matches!(item.body, ChatBody::Text { .. }));
+    match signs.map(|item| item.id.clone()) {
+        Some(signs) => chat.put(&signs, table),
+        None => drop(chat.push(at, table)),
+    }
+}
 
 /// A message that Claude has.
 pub(super) struct Handed {
