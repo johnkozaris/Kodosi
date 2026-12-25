@@ -63,7 +63,7 @@ public:
     /// The start of a question about a thing on the canvas, as the runtime writes it for every app.
     Q_INVOKABLE [[nodiscard]] QString question(const QString& sessionId, const QString& key, const QString& words) const;
 
-    [[nodiscard]] QVariantMap desktopWindows() const;
+    [[nodiscard]] const QVariantMap& desktopWindows() const { return m_desktopWindows; }
     /// An agent works in a window of this computer.
     [[nodiscard]] bool controlling() const { return !controlledSession().isEmpty(); }
     void stopControl();
@@ -77,15 +77,6 @@ signals:
     void filesGiven(const QString& sessionId, const QString& chooser, const QStringList& keys);
 
 private:
-    struct Desktop {
-        QString incarnation;
-        quint64 revision = 0;
-        bool reading = false;
-        quint64 retried = 0;
-        QJsonObject state;
-
-        [[nodiscard]] bool behind() const;
-    };
     struct Canvas {
         /// The runtime's view of it, and what that view last saw.
         QJsonObject view;
@@ -94,7 +85,6 @@ private:
         QString chosen;
         bool fresh = false;
         bool woken = false;
-        std::optional<Desktop> desktop;
     };
 
     CommandSink& m_commands;
@@ -103,20 +93,17 @@ private:
     quint64 m_started = 0;
     QHash<QString, Canvas> m_canvases;
     QVariantMap m_views;
+    /// The windows that sessions use, as the engine tells the owner of each.
+    QVariantMap m_desktopWindows;
     /// How many views on the screen show the canvas of a session.
     QHash<QString, int> m_watched;
 
     void observe();
     [[nodiscard]] QString controlledSession() const;
-    /// Whether the window that an agent worked in went.
-    bool observeDesktop(const Session& session, Canvas& canvas);
     QJsonObject step(const QString& sessionId, const QJsonObject& action);
     void request(const QString& sessionId, const QJsonObject& request);
     /// Asks for a browser or a screen that the canvas waits for.
     void expect(const QString& sessionId, const QJsonObject& request);
     bool attach(const QString& sessionId, const QUrl& file, bool toPage, std::function<void(const QString& key)> done);
-    /// Asks for the state of the window, or for something in it.
-    void askDesktop(const QString& sessionId, const QJsonObject& intent);
-    void readDesktop(const QString& sessionId);
 };
 }

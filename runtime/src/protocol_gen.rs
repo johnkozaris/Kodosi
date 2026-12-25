@@ -638,11 +638,7 @@ mod tests {
         let schema = schema::<protocol::Event>(Direction::Output, &Names::default()).unwrap();
         let variants = leaves(&schema);
         for variant in variants {
-            let mut value = sample(variant);
-            // The contract calls this a string, but the engine knows each of its words.
-            if let Some(result) = value.pointer_mut("/answer/state/result") {
-                *result = json!("stopped");
-            }
+            let value = sample(variant);
             let event: protocol::Event = serde_json::from_value(value.clone())
                 .unwrap_or_else(|error| panic!("{value}: {error}"));
             let mut encoded = serde_json::to_value(&event).unwrap();

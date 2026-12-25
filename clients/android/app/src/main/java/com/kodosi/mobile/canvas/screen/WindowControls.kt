@@ -37,9 +37,7 @@ import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.ButtonSize
 import com.kodosi.mobile.ui.DosiFace
 import com.kodosi.mobile.ui.DosiMood
-import com.kodosi.mobile.ui.ErrorNote
 import com.kodosi.mobile.ui.KodosiButton
-import com.kodosi.mobile.ui.KodosiTextButton
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.SpacedRow
@@ -49,13 +47,13 @@ import kotlinx.coroutines.delay
 
 @Composable
 internal fun WindowControls(model: AppModel, session: RuntimeSession, microphoneBusy: Boolean = false) {
-    if (!session.hasDesktopRun) return
+    if (session.window == null) return
     val control = model.canvas.desktop(session)
     val failure by control.failure.collectAsStateWithLifecycle()
     val current by control.state.collectAsStateWithLifecycle()
     val watching by control.watching.collectAsStateWithLifecycle()
     val host = session.hostLabel
-    if (!watching) failure?.let { WindowFailure(it, control) }
+    if (!watching) failure?.let { WindowFailure(it) }
     val state = current ?: return
     val run = state.run ?: return
     if (!watching) {
@@ -66,21 +64,15 @@ internal fun WindowControls(model: AppModel, session: RuntimeSession, microphone
         val feed = remember(session.id, run) { model.video.window(session.id, run) }
         Column(Modifier.fillMaxSize().background(KodosiTheme.colors.surface).imePadding()) {
             WindowActions(model, session, control, state, microphoneBusy, feed)
-            failure?.let { WindowFailure(it, control) }
+            failure?.let { WindowFailure(it) }
             ScreenView(model, session.id, state.computer?.name ?: host, state.watchable, !session.isConnected, state)
         }
     }
 }
 
 @Composable
-private fun WindowFailure(message: String, control: DesktopControl) {
-    if (control.needsState) {
-        ErrorNote(message) {
-            KodosiTextButton(stringResource(R.string.try_again), onClick = control::retryState)
-        }
-    } else {
-        Text(message, style = KodosiType.footnote, color = KodosiTheme.colors.caution)
-    }
+private fun WindowFailure(message: String) {
+    Text(message, style = KodosiType.footnote, color = KodosiTheme.colors.caution)
 }
 
 @Composable

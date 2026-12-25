@@ -2,7 +2,6 @@ package com.kodosi.mobile.canvas
 
 import com.kodosi.mobile.canvas.files.CanvasFiles
 import com.kodosi.mobile.canvas.screen.DesktopControl
-import com.kodosi.mobile.canvas.screen.hasDesktopRun
 import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.NativeRuntime
 import com.kodosi.mobile.runtime.RuntimeJson
@@ -71,7 +70,7 @@ class CanvasStore(private val commands: CommandSink, private val words: Words, p
         )
         desktops.entries.removeAll { (id, control) ->
             val session = byId[id]
-            val gone = session == null || !session.hasDesktopRun || session.incarnationId != control.incarnation
+            val gone = session == null || session.window == null || session.incarnationId != control.incarnation
             if (gone) {
                 control.close(
                     ended =
@@ -184,10 +183,7 @@ class CanvasStore(private val commands: CommandSink, private val words: Words, p
         val current = desktops[session.id]
         if (current?.incarnation == session.incarnationId) return current
         current?.close()
-        return DesktopControl(this, session, scope).also {
-            desktops[session.id] = it
-            it.observe(session)
-        }
+        return DesktopControl(this, session, scope).also { desktops[session.id] = it }
     }
 
     suspend fun ask(session: String, request: JsonObject): JsonObject = commands.askCanvas(session, request)

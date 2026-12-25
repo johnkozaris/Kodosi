@@ -2,10 +2,7 @@ import CoreGraphics
 import Foundation
 import Observation
 
-public extension RuntimeSession {
-    var hasDesktopRun: Bool { hasPrivateDesktop && canvas?.desktopRevision != nil }
-}
-
+/// What an agent or a person does with a window, as the engine tells the owner of the session.
 public struct DesktopState: Decodable, Equatable, Sendable {
     public enum Phase: String, Decodable, Sendable {
         case idle, starting, agent, pausing, human, live, paused, stopping
@@ -64,12 +61,14 @@ public struct DesktopState: Decodable, Equatable, Sendable {
     package let target: String?
     package let choice: String?
     public let marker: Marker?
-    public fileprivate(set) var localWindow: UInt32?
+    /// The window at this computer.
+    public let localWindow: UInt32?
     public let result: String?
     /// How it reads. Nil when there is only to say who controls the window.
     public let words: String?
 }
 
+/// What the person does with the window of a session: looks at it, takes it over, gives it back.
 @MainActor
 @Observable
 public final class DesktopControl {
@@ -79,6 +78,7 @@ public final class DesktopControl {
     public let incarnation: String
     private let local: Bool
     public let feed: ScreenFeed
+    /// The window, as long as it is in use.
     public private(set) var state: DesktopState?
     public var here: Bool { local && state?.computer == nil }
     public private(set) var watching = false
@@ -88,16 +88,12 @@ public final class DesktopControl {
     package private(set) var decisions = false
     @ObservationIgnored private var checkingDecisions: Task<Bool?, Never>?
     public package(set) var failure: String?
+    /// The failure says why a takeover did not start, so it stays when the window goes.
     @ObservationIgnored private var refused = false
-    private enum Launch { case front, existing }
-    @ObservationIgnored private var launching: Launch?
-    private static let launchFailure = String(localized: "Couldn’t start Takeover for this window.", bundle: .module)
     @ObservationIgnored private let commands: CommandSink
     private var available = false
     @ObservationIgnored private var provider: (String?, Int?, Bool?)
-    @ObservationIgnored private var revision: UInt64?
-    @ObservationIgnored private var reading = false
-    @ObservationIgnored private var change = 0
+    @ObservationIgnored private var step: Task<Void, Never>?
 
     init(session: RuntimeSession, store: CanvasStore, commands: CommandSink) {
         self.session = session.id
@@ -117,35 +113,25 @@ public final class DesktopControl {
             if takeover?.model == .copilot { stop() }
             clearDecisions()
         }
-        let current = value.canvas?.desktopRevision
-        guard current != revision else { return }
-        revision = current
-        guard current != nil else { return clear(keepingProvider: true) }
-        if needsState { refresh() }
-    }
-
-    private func clear(keepingProvider: Bool = false) {
-        revision = nil
-        change += 1
-        changing = false
-        if !keepingProvider { clearDecisions() }
-        endTakeover()
-        if !refused || !keepingProvider { failure = nil }
-        if keepingProvider, let launching {
-            // The catalog can announce the end before the launch request returns.
-            if launching == .front { failure = Self.launchFailure }
-            else { commands.onFailure(Self.launchFailure) }
-        }
-        launching = nil
-        refused = false
-        state = nil
-        hide()
+        guard value.window != state else { return }
+        if let window = value.window { accept(window) } else { ended() }
     }
 
     func retire() {
         guard available else { return }
         available = false
-        clear()
+        step?.cancel()
+        changing = false
+        clearDecisions()
+        refused = false
+        ended()
+    }
+
+    private func ended() {
+        endTakeover()
+        if !refused { failure = nil }
+        state = nil
+        hide()
     }
 
     private func ask(_ intent: JSONValue) async throws -> DesktopState {
@@ -155,57 +141,16 @@ public final class DesktopControl {
             "sessionId": .string(session), "request": ["type": "desktop", "intent": intent],
         ])
         guard available, commands.account == account else { throw CancellationError() }
-        var state = try event.value("answer", as: Answer.self).state
-        if !local || state.computer != nil { state.localWindow = nil }
-        return state
+        return try event.value("answer", as: Answer.self).state
     }
 
     private func accept(_ next: DesktopState) {
-        if let current = state?.revision, (next.revision ?? 0) < current, revision != nil { return }
         let changed = next.run != state?.run || next.computer?.device != state?.computer?.device
         if let takeover, !takeover.owns(next) || (!local || next.computer != nil) && !next.watchable { endTakeover() }
         if changed || !next.canWatch { hide() }
         if next.result == "interrupted", next.revision != state?.revision { takeover?.touched() }
         if watching { feed.authorize(next.inputGeneration) }
         state = next
-    }
-
-    private var needsState: Bool { (revision ?? 0) > (state?.revision ?? 0) }
-
-    private func refresh(retry: Bool = true) {
-        guard available, !reading else { return }
-        reading = true
-        let wanted = revision
-        let action = change
-        let account = commands.account
-        Task { [self] in
-            defer {
-                reading = false
-                if commands.account == account, needsState {
-                    if action != change || wanted != revision {
-                        refresh()
-                    } else if retry {
-                        Task { [weak self] in
-                            try? await Task.sleep(for: .seconds(1))
-                            guard let self, commands.account == account, change == action, revision == wanted, needsState else { return }
-                            refresh(retry: false)
-                        }
-                    }
-                }
-            }
-            guard action == change else { return }
-            do {
-                let next = try await ask(["do": "state"])
-                guard action == change, (next.revision ?? 0) >= (revision ?? 0) else { return }
-                failure = nil
-                accept(next)
-            } catch {
-                if action == change, wanted == revision {
-                    if takeover != nil { stop() }
-                    failure = error.localizedDescription
-                }
-            }
-        }
     }
 
     public func watch() {
@@ -226,14 +171,8 @@ public final class DesktopControl {
         endTakeover()
         feed.authorize(nil)
         hide()
-        if let run = state?.run {
-            issue(["do": "stop", "run": .string(run)])
-        } else if let revision {
-            Task {
-                guard let run = try? await ask(["do": "state"]).run, revision == self.revision else { return }
-                issue(["do": "stop", "run": .string(run)])
-            }
-        }
+        guard let run = state?.run else { return }
+        issue(["do": "stop", "run": .string(run)])
     }
 
     #if os(macOS)
@@ -274,7 +213,7 @@ public final class DesktopControl {
 
     package var canStartTakeover: Bool {
         guard available, takeover == nil else { return false }
-        guard let state, state.run != nil else { return local && revision == nil }
+        guard let state else { return local }
         return state.inputGeneration != nil && [.agent, .human, .paused].contains(state.phase)
             && (here || watching && feed.showing == .live)
     }
@@ -295,24 +234,24 @@ public final class DesktopControl {
         let account = commands.account
         let expectedProvider = provider
         feed.authorize(nil)
-        issue(intent, launch: expected?.run == nil ? .front : .existing) { [weak self] granted in
+        issue(intent) { [weak self] granted in
             guard let self, available, commands.account == account else { return }
             guard let run = granted.run, granted.phase == .live, granted.mine else {
                 let reason = switch granted.result {
                 case "recording_required", "accessibility_required", "permission_required":
                     String(localized: "Allow Screen Recording and Accessibility for Kodosi in System Settings.", bundle: .module)
                 case "target_gone": String(localized: "Bring an app window forward first.", bundle: .module)
-                default: Self.launchFailure
+                default: String(localized: "Couldn’t start Takeover for this window.", bundle: .module)
                 }
-                if expected?.run != nil, granted.run == nil || granted.phase == .stopping {
+                if expected != nil, granted.run == nil || granted.phase == .stopping {
                     commands.onFailure(reason)
                 } else {
-                    refused = true
+                    refused = expected == nil
                     failure = reason
                 }
                 return
             }
-            guard expected?.run == nil ? granted.localWindow == front?.window : expected?.run == run,
+            guard expected == nil ? granted.localWindow == front?.window : expected?.run == run,
                   (expected?.generation ?? 0) &+ 1 == granted.generation,
                   expected?.computer?.device == granted.computer?.device, let state, state.run == run,
                   state.generation == granted.generation, state.phase == .live, state.mine else { return }
@@ -340,7 +279,6 @@ public final class DesktopControl {
         guard canDirect(sender) else { throw CancellationError() }
         guard sender.owns(next) else {
             endTakeover()
-            refresh()
             throw CancellationError()
         }
         return next
@@ -364,35 +302,29 @@ public final class DesktopControl {
         decisions = false
     }
 
-    private func issue(_ intent: JSONValue, launch: Launch? = nil, after: (@MainActor (DesktopState) -> Void)? = nil) {
-        change += 1
-        let change = change
-        let account = commands.account
+    private func issue(_ intent: JSONValue, after: (@MainActor (DesktopState) -> Void)? = nil) {
+        step?.cancel()
         changing = true
         failure = nil
         refused = false
-        launching = launch
-        Task {
-            defer {
-                if change == self.change {
-                    // A read started during the command may predate its result.
-                    self.change += 1
-                    changing = false
-                    launching = nil
-                    if commands.account == account, needsState { refresh() }
-                }
-            }
+        step = Task {
             do {
-                guard change == self.change else { return }
-                let next = try await ask(intent)
-                guard change == self.change else { return }
-                accept(next)
-                after?(next)
+                let answer = try await ask(intent)
+                guard !Task.isCancelled else { return }
+                answered()
+                after?(answer)
             } catch {
-                if change == self.change {
-                    failure = error.localizedDescription
-                }
+                guard !Task.isCancelled else { return }
+                answered()
+                failure = error.localizedDescription
             }
         }
+    }
+
+    /// What changed came with the session before the answer. The person can use the window by hand again,
+    /// if they may.
+    private func answered() {
+        changing = false
+        if watching { feed.authorize(state?.inputGeneration) }
     }
 }

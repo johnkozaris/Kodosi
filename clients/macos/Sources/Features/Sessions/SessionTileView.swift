@@ -77,7 +77,7 @@ struct SessionTileView: View, Equatable {
             }
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { inTitleBar = $0 < Metrics.titleBarHeight }
             terminal.frame(maxWidth: .infinity, maxHeight: .infinity).padding(Self.terminalInsets)
-            if session.hasDesktopRun {
+            if session.window != nil {
                 DesktopStrip(DesktopTools(session, store: deps.canvas)).padding(.horizontal, 5)
             }
         }

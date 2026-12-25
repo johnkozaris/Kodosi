@@ -29,8 +29,6 @@ const MOST_TEXT: usize = 1024 * 1024;
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type, Checked)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Canvas {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub desktop_revision: Option<u64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[check(at_most(MOST_ITEMS), each_one)]
     pub items: Vec<CanvasItem>,

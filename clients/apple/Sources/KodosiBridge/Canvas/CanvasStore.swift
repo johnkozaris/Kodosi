@@ -216,7 +216,7 @@ public final class CanvasStore {
     }
 
     public func watchingWindow(_ session: RuntimeSession) -> Bool {
-        session.hasDesktopRun && desktop(session).watching
+        session.window != nil && desktop(session).watching
     }
 
     public func open(_ session: RuntimeSession, at section: CanvasSection? = nil) {

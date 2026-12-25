@@ -69,7 +69,7 @@ impl Runtime {
             .map(|remote| self.remote_entry(remote))
             .chain(self.own_dosi_canvas())
             .map(|mut entry| {
-                entry.shown = crate::runtime::sessions::entry::shown(&entry, self.online);
+                crate::runtime::sessions::entry::show(&mut entry, self.online);
                 entry
             })
             .collect::<Vec<_>>();

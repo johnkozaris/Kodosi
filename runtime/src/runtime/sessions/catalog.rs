@@ -6,7 +6,7 @@ use tokio::time::Instant;
 use uuid::Uuid;
 
 use super::{
-    entry::{calls, reachable, reads_title, reported_by_host, shown, sign},
+    entry::{calls, reachable, reads_title, reported_by_host, show, sign},
     groups,
 };
 use crate::runtime::Runtime;
@@ -214,7 +214,7 @@ impl Runtime {
             entry.needs_you =
                 entry.waiting == Some(Waiting::Blocked) && calls(entry) && reachable(entry);
             self.faces.present(user, entry);
-            entry.shown = shown(entry, self.online);
+            show(entry, self.online);
         }
         let computers = groups::computers(&sessions, &self.order.ranks(user));
         let folders = computers.iter().flat_map(|computer| &computer.folders);

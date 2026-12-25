@@ -163,6 +163,7 @@ impl Local {
             prompt: self.prompt,
             program_outside: self.program.outside,
             program_note: self.program.note.clone(),
+            window: self.terminal.canvas.desktop.window(),
             ..SessionEntry::default()
         };
         describe(&mut entry, self.record.clone());

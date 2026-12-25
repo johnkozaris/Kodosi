@@ -5,7 +5,6 @@ use uuid::Uuid;
 use super::{Runtime, sessions::catalog};
 use crate::{
     Command, Error, Event, EventBody,
-    canvas::CanvasAnswer,
     limits::PRESENCE_AWAY_SECONDS,
     protocol::{self, ErrorCause, Reply},
 };
@@ -54,13 +53,11 @@ impl Runtime {
             };
             event.recipient = Some(asker);
         }
+        // It can hold a picture of the window, which nobody else needs in their queue.
         let of_the_desktop = matches!(
             &event.event,
             EventBody::CommandResult {
-                reply: Reply::CanvasDesktop { .. }
-                    | Reply::CanvasAnswer {
-                        answer: CanvasAnswer::Desktop { .. }
-                    },
+                reply: Reply::CanvasDesktop { .. },
                 ..
             }
         );

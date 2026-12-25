@@ -30,8 +30,7 @@ data class Canvas(
     val open: CanvasOpen? = null,
     val change: CanvasOpen? = null,
     val restored: Long? = null,
-    val home: String = "",
-    val desktopRevision: Long? = null
+    val home: String = ""
 ) {
     val isEmpty: Boolean get() = items.isEmpty() && browser == null && screen == null
 

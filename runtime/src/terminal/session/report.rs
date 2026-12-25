@@ -201,6 +201,9 @@ impl LocalActor {
         self.tell_context();
         self.tell_canvas();
         self.tell_chat();
+        let changes = *self.beside.window.borrow();
+        self.record
+            .tell(|record| &mut record.window_changes, changes);
         let available = self.beside.screen.borrow().is_available();
         self.record
             .tell(|record| &mut record.screen_available, available);

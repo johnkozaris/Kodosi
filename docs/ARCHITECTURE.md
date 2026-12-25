@@ -124,8 +124,7 @@ tells, such as what is on its screen or that a person is at the keyboard of a se
 go to every client, an answer only to the one who asked, a question about access only to the apps, and the
 frames of a pipe only to who opened it. What the server tells, and what a command changed
 there, comes to the runtime in one line and in its order, and an answer comes after the news of what it did
-([backend.rs](../runtime/src/runtime/backend.rs)). So a client takes the news as they come. Only where a
-state carries a number, as a controlled window does, the client drops the older one.
+([backend.rs](../runtime/src/runtime/backend.rs)). So a client takes the news as they come.
 
 What belongs to a sign-in is one object ([account.rs](../runtime/src/network/backend_client/account.rs)):
 its pass, the identities and projects that it read, the sessions that it shares and the views that it
@@ -490,8 +489,10 @@ Input is played once or not at all. What still waits when someone loses control 
 
 The [session host](../runtime/src/desktop/) matches `kodosi desktop` to the running terminal
 or Dosi process in a private session. `use` resolves a window by app, title or a reference
-bound to the native window and process lifetime. An ambiguous name returns no target. The
-canvas carries a revision, not the window list, tool results or video.
+bound to the native window and process lifetime. An ambiguous name returns no target. Everybody
+who looks at a session hears only that something changed about its window. What changed goes to
+the owner alone: the runtime of each of their devices asks the session's computer and puts the
+answer in the session's entry ([windows.rs](../runtime/src/runtime/sessions/windows.rs)).
 
 The calling agent chooses the destination. `desktop spaces` lists online computers on the
 same account. `windows` and `use` accept `--computer`; without it they use the active target's

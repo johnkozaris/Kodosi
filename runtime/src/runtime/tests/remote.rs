@@ -176,3 +176,80 @@ async fn a_person_can_type_more_through_a_loss_than_may_wait_for_an_answer() {
     }
     assert_eq!(runtime.entries()[0].message, None);
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_late_answer_about_a_window_never_brings_back_the_right_to_control_it() {
+    use crate::{
+        canvas::CanvasAnswer,
+        desktop::{DesktopPhase, DesktopState},
+        network::{TerminalControl, TestRemoteRequest, test_remote_connection},
+        terminal::TerminalMetadata,
+    };
+
+    let (mut runtime, _root) = registry_fixture();
+    sign_in(&mut runtime, true);
+    let remote = my_terminal("studio");
+    let id = remote.id;
+    runtime.replace_remotes(vec![remote.clone()]);
+    let app = Client::new(Origin::App);
+    runtime.apply_for(&open_remote(id), &app).unwrap();
+    let (connection, mut requests, _updates) = test_remote_connection(remote);
+    connected(&mut runtime, id, Ok(connection));
+    show(&mut runtime, &app, &[id]);
+    let instance = runtime.views.session(id).unwrap().instance_id;
+    let changes = |runtime: &mut Runtime, window_changes| {
+        let record = TerminalMetadata {
+            window_changes,
+            ..Default::default()
+        };
+        runtime.change(SessionChange::There {
+            id,
+            instance,
+            told: Told::Metadata(record),
+        });
+    };
+    let window = |revision| DesktopState {
+        phase: DesktopPhase::Human,
+        run: Some(Uuid::nil().to_string()),
+        revision: Some(revision),
+        generation: revision,
+        mine: true,
+        ..DesktopState::default()
+    };
+    let known = |runtime: &Runtime| runtime.entry(id).unwrap().window?.revision;
+    let mut question = async || {
+        let asked = async {
+            loop {
+                if let TestRemoteRequest::Control {
+                    control: TerminalControl::Canvas { .. },
+                    reply,
+                } = requests.recv().await.unwrap()
+                {
+                    break reply;
+                }
+            }
+        };
+        timeout(Duration::from_millis(100), asked).await.ok()
+    };
+    let answer = |revision| {
+        let state = window(revision);
+        serde_json::to_value(CanvasAnswer::Desktop { state }).unwrap()
+    };
+
+    changes(&mut runtime, Some(1));
+    let first = question().await.unwrap();
+    changes(&mut runtime, Some(3));
+    assert!(question().await.is_none(), "one question at a time");
+    runtime.window_answered(id, &window(3));
+    first.send(Ok(answer(1))).unwrap();
+    complete_next_job(&mut runtime).await;
+    assert_eq!(known(&runtime), Some(3));
+
+    runtime.follow_window_anew(id);
+    assert_eq!(known(&runtime), Some(3), "it stays through a short loss");
+    let anew = question().await.unwrap();
+    changes(&mut runtime, None);
+    anew.send(Ok(answer(3))).unwrap();
+    complete_next_job(&mut runtime).await;
+    assert_eq!(known(&runtime), None);
+}

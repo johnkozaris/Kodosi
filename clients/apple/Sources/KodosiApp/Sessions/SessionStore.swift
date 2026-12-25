@@ -166,7 +166,7 @@ public final class SessionStore {
         canvas.observe(all)
         documentPages.keep(ids)
         chats.keep(ids)
-        keep(\.usingApp, all.first { $0.kind == .local && $0.hasDesktopRun })
+        keep(\.usingApp, all.first { $0.kind == .local && $0.window != nil })
     }
 
     public func refresh() async {

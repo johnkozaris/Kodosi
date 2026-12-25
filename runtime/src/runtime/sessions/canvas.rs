@@ -38,6 +38,9 @@ impl Runtime {
         self.spawn_for(command, answer, |runtime, command, answer| {
             if let Some(Ok(id)) = command.session_id().map(Uuid::parse_str) {
                 runtime.hear_terminal(id);
+                if let CanvasAnswer::Desktop { state } = &answer {
+                    runtime.window_answered(id, state);
+                }
             }
             runtime.reply(command, reply(command, answer)?);
             Ok(())

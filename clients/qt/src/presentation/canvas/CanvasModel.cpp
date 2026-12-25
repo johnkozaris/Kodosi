@@ -9,7 +9,6 @@
 #include <QDir>
 #include <QJsonArray>
 #include <QSet>
-#include <QTimer>
 
 #include <algorithm>
 #include <memory>
@@ -21,11 +20,6 @@ namespace kodosi {
 namespace {
 const auto browserItem = u"browser"_s;
 const auto screenItem = u"screen"_s;
-
-quint64 windowRevision(const Session& session)
-{
-    return session.hasPrivateDesktop ? static_cast<quint64>(session.canvas["desktopRevision"_L1].toInteger()) : 0;
-}
 
 /// What the runtime's canvas view reads of a canvas.
 QJsonObject seenOf(const QJsonObject& canvas)
@@ -63,11 +57,12 @@ CanvasModel::CanvasModel(CommandSink& commands, SessionCatalogModel& sessions, L
 void CanvasModel::observe()
 {
     QSet<QString> there;
-    bool windowsGone = false;
+    QVariantMap windows;
     for (const auto* session : m_sessions.canvasOwners()) {
         there.insert(session->id);
+        if (const auto window = session->entry["window"_L1].toObject(); !window.isEmpty())
+            windows.insert(session->id, window.toVariantMap());
         auto& canvas = m_canvases[session->id];
-        windowsGone = observeDesktop(*session, canvas) || windowsGone;
         if (session->canvas[browserItem]["state"_L1] != "asleep"_L1)
             canvas.woken = false;
         QJsonObject action { { u"type"_s, u"observe"_s }, { u"connected"_s, session->connected } };
@@ -80,13 +75,11 @@ void CanvasModel::observe()
             step(session->id, action);
         }
     }
-    m_canvases.removeIf([&](const auto& entry) {
-        const bool gone = !there.contains(entry.key());
-        windowsGone = windowsGone || (gone && entry->desktop);
-        return gone;
-    });
-    if (windowsGone)
+    m_canvases.removeIf([&there](const auto& entry) { return !there.contains(entry.key()); });
+    if (m_desktopWindows != windows) {
+        m_desktopWindows = std::move(windows);
         emit desktopChanged();
+    }
     if (m_views.removeIf([&there](const auto& entry) { return !there.contains(entry.key()); }) > 0)
         emit changed();
 }
@@ -352,105 +345,30 @@ QString CanvasModel::question(const QString& sessionId, const QString& key, cons
     });
 }
 
-bool CanvasModel::Desktop::behind() const
-{
-    return revision > static_cast<quint64>(state["revision"_L1].toInteger());
-}
-
-QVariantMap CanvasModel::desktopWindows() const
-{
-    QVariantMap windows;
-    for (const auto& [id, canvas] : m_canvases.asKeyValueRange()) {
-        if (canvas.desktop && !canvas.desktop->state.isEmpty())
-            windows.insert(id, canvas.desktop->state.toVariantMap());
-    }
-    return windows;
-}
-
 QString CanvasModel::controlledSession() const
 {
-    for (const auto& [id, canvas] : m_canvases.asKeyValueRange()) {
-        if (canvas.desktop && hostsSession(id) && !canvas.desktop->state["run"_L1].toString().isEmpty())
-            return id;
-    }
-    return {};
+    const auto sessions = m_desktopWindows.keys();
+    const auto here = std::ranges::find_if(sessions, [this](const QString& id) { return hostsSession(id); });
+    return here == sessions.end() ? QString {} : *here;
 }
 
 void CanvasModel::stopControl()
 {
     if (const auto id = controlledSession(); !id.isEmpty())
-        askDesktop(id, { { u"do"_s, u"stop"_s }, { u"run"_s, m_canvases[id].desktop->state["run"_L1] } });
-}
-
-bool CanvasModel::observeDesktop(const Session& session, Canvas& canvas)
-{
-    const auto revision = windowRevision(session);
-    const bool gone = canvas.desktop && (revision == 0 || canvas.desktop->incarnation != session.incarnationId);
-    if (gone)
-        canvas.desktop.reset();
-    if (revision != 0 && !(canvas.desktop && canvas.desktop->revision == revision)) {
-        if (!canvas.desktop)
-            canvas.desktop.emplace(Desktop { .incarnation = session.incarnationId, .state = {} });
-        canvas.desktop->revision = revision;
-        readDesktop(session.id);
-    }
-    return gone;
-}
-
-void CanvasModel::readDesktop(const QString& sessionId)
-{
-    auto& desktop = m_canvases[sessionId].desktop;
-    if (!desktop || desktop->reading || !desktop->behind())
-        return;
-    desktop->reading = true;
-    askDesktop(sessionId, { { u"do"_s, u"state"_s } });
+        desktopIntent(id, { { u"do"_s, u"stop"_s }, { u"run"_s, m_desktopWindows[id].toMap()[u"run"_s] } });
 }
 
 void CanvasModel::desktopIntent(const QString& sessionId, const QVariantMap& intent)
 {
-    const auto& desktop = m_canvases[sessionId].desktop;
-    if (desktop && desktop->state["run"_L1].toString() == intent.value(u"run"_s).toString())
-        askDesktop(sessionId, QJsonObject::fromVariantMap(intent));
-}
-
-void CanvasModel::askDesktop(const QString& sessionId, const QJsonObject& intent)
-{
-    const QJsonObject request { { u"type"_s, u"desktop"_s }, { u"intent"_s, intent } };
-    const bool reads = intent["do"_L1] == "state"_L1;
-    m_commands.ask("canvas.request"_L1, { { u"sessionId"_s, sessionId }, { u"request"_s, request } }, this,
-        [this, sessionId, reads, incarnation = m_canvases[sessionId].desktop->incarnation,
-            asked = m_canvases[sessionId].desktop->revision](const CommandSink::Answer& answer) {
-            const auto canvas = m_canvases.find(sessionId);
-            if (canvas == m_canvases.end() || !canvas->desktop || canvas->desktop->incarnation != incarnation)
-                return;
-            auto& desktop = *canvas->desktop;
-            if (reads)
-                desktop.reading = false;
-            const auto state = answer ? answer->value("answer"_L1)["state"_L1].toObject() : QJsonObject {};
-            const auto revision = static_cast<quint64>(state["revision"_L1].toInteger());
-            if (answer && revision >= desktop.revision && revision >= static_cast<quint64>(desktop.state["revision"_L1].toInteger())
-                && state != desktop.state) {
-                desktop.state = state;
-                emit desktopChanged();
-            } else if (reads && asked != desktop.revision) {
-                readDesktop(sessionId);
-            } else if (reads && desktop.behind() && desktop.retried != asked) {
-                desktop.retried = asked;
-                QTimer::singleShot(1000, this, [this, sessionId, incarnation, asked] {
-                    const auto later = m_canvases.value(sessionId).desktop;
-                    if (later && later->incarnation == incarnation && later->revision == asked)
-                        readDesktop(sessionId);
-                });
-            } else if (!answer) {
-                m_commands.report(answer.error());
-            }
-        });
+    if (m_desktopWindows.value(sessionId).toMap()[u"run"_s] == intent[u"run"_s])
+        request(sessionId, { { u"type"_s, u"desktop"_s }, { u"intent"_s, QJsonObject::fromVariantMap(intent) } });
 }
 
 void CanvasModel::reset()
 {
     m_canvases.clear();
     m_views.clear();
+    m_desktopWindows.clear();
     emit desktopChanged();
     emit changed();
 }

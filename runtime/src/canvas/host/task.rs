@@ -51,7 +51,6 @@ pub(super) struct Task {
     pub(super) folder: watch::Receiver<PathBuf>,
     pub(super) shared: watch::Receiver<bool>,
     desktop: crate::desktop::Session,
-    desktop_revision: watch::Receiver<Option<u64>>,
     screen_state: watch::Receiver<ScreenState>,
     screen: ScreenMark,
     getting: watch::Receiver<Option<u8>>,
@@ -86,7 +85,6 @@ impl Task {
             agent: Arc::clone(&handle.agent),
             folder,
             shared: desktop.sharing(),
-            desktop_revision: desktop.subscribe(),
             desktop,
             screen_state: services.screen.state(),
             screen: ScreenMark::Off,
@@ -126,7 +124,6 @@ impl Task {
                 news = browser::news(&mut self.browser) => self.browser_news(news).await,
                 Ok(()) = self.shared.changed() => self.keep_sign_ins_apart(),
                 Ok(()) = self.getting.changed(), if opening => self.publish(),
-                Ok(()) = self.desktop_revision.changed() => self.publish(),
                 Ok(()) = self.screen_state.changed() => {
                     self.bring_back_screen();
                     self.publish();
@@ -161,7 +158,6 @@ impl Task {
             key => self.files.contains(key),
         };
         let canvas = Canvas {
-            desktop_revision: *self.desktop_revision.borrow(),
             items: self.files.items(),
             browser: self
                 .browser

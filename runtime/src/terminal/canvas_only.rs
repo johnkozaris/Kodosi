@@ -40,6 +40,7 @@ impl CanvasOnly {
             id,
             folder,
             shown: canvas.state(),
+            window: canvas.desktop.subscribe(),
             screen_state: canvas.screen_state(),
             viewers: Viewers::of(canvas.clone()),
             canvas: canvas.clone(),
@@ -74,6 +75,7 @@ struct Actor {
     folder: PathBuf,
     canvas: CanvasHandle,
     shown: watch::Receiver<Canvas>,
+    window: watch::Receiver<Option<u64>>,
     screen_state: watch::Receiver<ScreenState>,
     viewers: Viewers,
     requests: mpsc::Receiver<HostRequest>,
@@ -100,6 +102,10 @@ impl Actor {
                     self.untold = true;
                     self.publish();
                 }
+                Ok(()) = self.window.changed() => {
+                    self.untold = true;
+                    self.publish();
+                }
                 Ok(()) = self.screen_state.changed() => self.publish(),
                 room = telling.reserve(), if self.untold => {
                     let Ok(room) = room else { break };
@@ -121,6 +127,7 @@ impl Actor {
         drop(self.output.send(PublishedFrame::Metadata(TerminalMetadata {
             directory: Some(self.folder.to_string_lossy().into_owned()),
             canvas: self.canvas.current().map(Box::new),
+            window_changes: *self.window.borrow(),
             screen_available: self.screen_state.borrow().is_available(),
             ..TerminalMetadata::default()
         })));

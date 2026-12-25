@@ -682,7 +682,6 @@
     "Canvas": {
       "browser?": "CanvasBrowser | null",
       "change?": "CanvasOpen | null",
-      "desktopRevision?": "u64 | null",
       "home?": "string",
       "items?": "[CanvasItem]",
       "open?": "CanvasOpen | null",
@@ -975,6 +974,7 @@
     "Deed": "'look' | 'read' | 'type' | 'press' | 'start' | 'interrupt' | 'close' | 'show' | 'wait' | 'post' | 'run' | 'write' | 'edit' | 'search' | 'fetch' | 'plan' | 'delegate' | 'other'",
     "DeedTarget": "'terminal' | 'terminals' | 'project' | 'projects' | 'agent' | 'file' | 'url' | 'query' | 'command' | 'tool'",
     "DesktopActivity": "'inspect' | 'point' | 'click' | 'set' | 'type' | 'press' | 'scroll' | 'drag' | 'wait'",
+    "DesktopCode": "'idle' | 'active' | 'switch' | 'observed' | 'pointed' | 'verified' | 'unchanged' | 'not_observed' | 'sent' | 'interrupted' | 'obstructed' | 'released' | 'stopped' | 'busy' | 'user_busy' | 'paused' | 'refused' | 'stale_view' | 'outcome_unknown' | 'no_window' | 'window_not_found' | 'ambiguous_window' | 'window_identity_unavailable' | 'target_gone' | 'offline' | 'sharing_off' | 'unsupported' | 'permission_required' | 'recording_required' | 'accessibility_required' | 'locked' | 'asleep' | 'another_account'",
     "DesktopIntent": {
       "by do": {
         "liveAct": {"generation":"u64","reference":"string","run":"string"},
@@ -1002,13 +1002,13 @@
     "DesktopReply": {
       "by kind": {
         "applied": {"delivery":"string","effect":"Effect","observation":"Observation | null"},
-        "failed": {"code":"string","message":"string | null"},
+        "failed": {"code":"DesktopCode","message":"string | null"},
         "observed": {"observation":"Observation"},
         "spaces": {
           "computer": {"orNull":{"device":"string","name":"string"}},
           "computers": [{"device":"string","name":"string"}]
         },
-        "status": {"result":"string | null","state":"string"},
+        "status": {"result":"DesktopCode | null","state":"DesktopCode"},
         "windows": {"computer":{"orNull":{"device":"string","name":"string"}},"windows":"[DesktopWindow]"}
       }
     },
@@ -1027,7 +1027,7 @@
       "marker": "DesktopMarker | null",
       "mine": "boolean",
       "phase": "DesktopPhase",
-      "result": "string | null",
+      "result": "DesktopCode | null",
       "revision": "u64 | null",
       "run": "string | null",
       "target?": "string | null",
@@ -1376,6 +1376,7 @@
       "unread": "boolean",
       "waiting?": "Waiting | null",
       "waitsForConnection": "boolean",
+      "window?": "DesktopState | null",
       "working": "boolean",
       "workingDir?": "string | null"
     },

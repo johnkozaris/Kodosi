@@ -218,6 +218,10 @@ pub struct TerminalMetadata {
     pub context: Option<super::TerminalContext>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub canvas: Option<Box<crate::canvas::Canvas>>,
+    /// Counts what changes about the window that its agent uses. Its computer tells more to the
+    /// owner only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_changes: Option<u64>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub screen_available: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]

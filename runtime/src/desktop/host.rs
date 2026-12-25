@@ -211,6 +211,12 @@ impl Session {
         self.channel.revision.subscribe()
     }
 
+    /// The window that this session uses now, as its owner sees it at this computer.
+    pub(crate) fn window(&self) -> Option<Box<State>> {
+        let state = self.state(&Viewer::Local);
+        state.run.is_some().then(|| Box::new(state.listed()))
+    }
+
     pub(crate) fn sharing(&self) -> watch::Receiver<bool> {
         self.channel.shared.subscribe()
     }

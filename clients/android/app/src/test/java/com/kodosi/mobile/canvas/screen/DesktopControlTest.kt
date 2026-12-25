@@ -1,6 +1,5 @@
 package com.kodosi.mobile.canvas.screen
 
-import com.kodosi.mobile.canvas.Canvas
 import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.runtime.SentCommands
 import com.kodosi.mobile.runtime.answer
@@ -16,7 +15,6 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -69,34 +67,22 @@ class DesktopControlTest {
     }
 
     private suspend fun TestScope.decisions(control: DesktopControl) {
-        val ready = async(start = CoroutineStart.UNDISPATCHED) { control.liveReady() }
+        val ready = async(start = CoroutineStart.UNDISPATCHED) { control.checkDecisions() }
         assertEquals(fields("do" to "liveReady"), lastIntent())
         reply(idle.copy(decisions = true))
-        assertTrue(ready.await())
-    }
-
-    @Test
-    fun sharingWhileAWindowReadIsPendingCannotRestoreControl() = runTest {
-        val store = testCanvasStore(sent.sink, backgroundScope)
-        val active = session.copy(canvas = Canvas(desktopRevision = 1))
-        val control = store.desktop(active)
-        testScheduler.runCurrent()
-        store.observe(listOf(active.copy(sharedWith = listOf("friend"), hasPrivateDesktop = false)))
-        reply(human)
-        assertNull(control.state.value)
-        assertFalse(control.watching.value)
+        ready.await()
+        assertTrue(control.decisions.value)
     }
 
     @Test
     fun sharingDuringSpeechDiscardsTheReplyAndAllPendingInput() = runTest {
         val store = testCanvasStore(sent.sink, backgroundScope)
-        val control = store.desktop(session.copy(canvas = Canvas(desktopRevision = 1)))
-        testScheduler.runCurrent()
-        reply(human)
+        val control = store.desktop(session.copy(window = human))
         control.watch()
         decisions(control)
         control.startTakeover(human)
         assertEquals(fields("do" to "liveStart", "run" to "run", "generation" to 1), lastIntent())
+        store.observe(listOf(session.copy(window = voice)))
         reply(voice)
         val grant = requireNotNull(control.takeover.value)
         val reading = async(start = CoroutineStart.UNDISPATCHED) {
@@ -107,7 +93,7 @@ class DesktopControlTest {
         reply(voice.copy(controls = listOf(DesktopState.Control("ref", "Play", "button"))))
         assertTrue(reading.await().exceptionOrNull() is CancellationException)
         assertNull(control.takeover.value)
-        assertFalse(control.liveReady())
+        assertNull(control.state.value)
         val press = runCatching { control.liveRequest(grant, "liveAct", "reference" to "ref") }
         assertTrue(press.exceptionOrNull() is CancellationException)
         assertEquals(fields("do" to "liveRead", "run" to "run", "generation" to 2), lastIntent())
@@ -116,14 +102,10 @@ class DesktopControlTest {
     @Test
     fun restoredStateAndALateTakeoverAfterClosingTheViewerNeverOpenTheMicrophone() = runTest {
         val store = testCanvasStore(sent.sink, backgroundScope)
-        val control = store.desktop(session.copy(canvas = Canvas(desktopRevision = 2)))
-        testScheduler.runCurrent()
-        reply(voice)
+        val control = store.desktop(session.copy(window = voice))
         control.watch()
         assertTrue(control.watching.value)
         assertNull(control.takeover.value)
-        store.observe(listOf(session.copy(canvas = Canvas(desktopRevision = 3))))
-        testScheduler.runCurrent()
         val current = human.copy(
             phase = DesktopState.Phase.AGENT,
             mine = false,
@@ -131,12 +113,14 @@ class DesktopControlTest {
             generation = 3,
             inputGeneration = 4
         )
-        reply(current)
+        store.observe(listOf(session.copy(window = current)))
         decisions(control)
         control.startTakeover(current)
         assertEquals(fields("do" to "liveStart", "run" to "run", "generation" to 3), lastIntent())
         control.hide()
-        reply(voice.copy(revision = 4, generation = 4))
+        val late = voice.copy(revision = 4, generation = 4)
+        store.observe(listOf(session.copy(window = late)))
+        reply(late)
         assertNull(control.takeover.value)
         assertEquals(fields("do" to "stop", "run" to "run"), lastIntent())
     }

@@ -156,8 +156,6 @@ impl LocalActor {
         let (waits, person) = watch::channel(false);
         chat.runs_in(processes, press, person).await;
         let (prompt, at_prompt) = watch::channel(false);
-        let canvas_state = canvas.state();
-        let screen_state = canvas.screen_state();
         let session = TerminalSession {
             incarnation_id: incarnation,
             process: kodosi_os::process::Identity::of(pty.child_pid()),
@@ -191,10 +189,11 @@ impl LocalActor {
             record: Record::new(id, record, waits, prompt, changes),
             viewers: crate::canvas::Viewers::of(canvas.clone()),
             beside: Beside {
-                canvas,
-                state: canvas_state,
+                state: canvas.state(),
                 due: false,
-                screen: screen_state,
+                window: canvas.desktop.subscribe(),
+                screen: canvas.screen_state(),
+                canvas,
             },
             linked: Linked {
                 agent: chat.linked(),

@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use super::Runtime;
 use crate::{
-    canvas::{Canvas, CanvasHandle, SavedCanvas},
+    canvas::{CanvasHandle, SavedCanvas},
     network::{LocalPublication, ToPublish},
     protocol::SessionEntry,
     saver::Saver,
@@ -33,8 +33,6 @@ struct Open {
     folder: PathBuf,
     /// The name of this computer. The list of sessions needs it at every change, and asking for it takes a moment.
     computer: String,
-    /// What it shows, as the apps last heard.
-    shows: Option<Canvas>,
     published: bool,
 }
 
@@ -97,7 +95,8 @@ impl DosiCanvas {
             host_device_id: device,
             host_name: Some(open.computer.clone()),
             working_dir: Some(open.folder.to_string_lossy().into_owned()),
-            canvas: open.shows.clone(),
+            canvas: open.place.canvas.current(),
+            window: open.place.canvas.desktop.window(),
             look,
             ..SessionEntry::default()
         })
@@ -159,7 +158,6 @@ impl DosiCanvas {
             place,
             folder,
             computer: crate::network::host_label(),
-            shows: None,
             published: false,
         }));
     }
@@ -169,18 +167,6 @@ impl DosiCanvas {
         let open = self.open.take()?;
         tokio::spawn(open.place.close(true));
         Some((open.id, open.published))
-    }
-
-    /// Takes over what the canvas shows now, if a session with this id means Dosi's. Says whether
-    /// the apps have something new to hear.
-    fn sync(&mut self, id: Uuid) -> Option<bool> {
-        let open = self.open.as_mut().filter(|open| open.id == id)?;
-        let shown = open.place.canvas.saved();
-        let current = open.place.canvas.current();
-        let news = open.shows != current;
-        open.shows = current;
-        self.keep(shown);
-        Some(news)
     }
 
     fn keep(&mut self, shown: SavedCanvas) {
@@ -259,13 +245,14 @@ impl Runtime {
         self.tell_dosi_canvases();
     }
 
+    /// Takes over what the canvas shows now, if a session with this id means Dosi's.
     pub(super) fn sync_dosi_canvas(&mut self, id: Uuid) -> bool {
-        let Some(news) = self.here.dosi_canvas.sync(id) else {
+        let canvas = &mut self.here.dosi_canvas;
+        let Some(shown) = canvas.canvas_of(id).map(CanvasHandle::saved) else {
             return false;
         };
-        if news {
-            self.tell_dosi_canvases();
-        }
+        canvas.keep(shown);
+        self.tell_dosi_canvases();
         true
     }
 

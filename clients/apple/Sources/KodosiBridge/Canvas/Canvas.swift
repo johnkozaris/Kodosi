@@ -10,7 +10,6 @@ public struct Canvas: Decodable, Equatable, Sendable {
     @OrEmpty public private(set) var items: [CanvasItem]
     public let browser: CanvasBrowser?
     public let screen: CanvasScreen?
-    public let desktopRevision: UInt64?
     public let open: CanvasOpen?
     public let change: CanvasOpen?
     let restored: UInt64?
