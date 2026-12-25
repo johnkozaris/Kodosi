@@ -81,7 +81,7 @@ KDialog {
 
         PlainLabel {
             color: KodosiTheme.inkMuted
-            text: qsTr("Kodosi gets their user name and what you write here.")
+            text: qsTr("Kodosi gets their username and what you write here.")
             wraps: true
         }
         Well {

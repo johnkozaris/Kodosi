@@ -118,7 +118,6 @@
     <string name="copied">Αντιγράφηκε</string>
     <string name="copy_link">Αντιγραφή συνδέσμου</string>
     <string name="rename">Μετονομασία</string>
-    <string name="delete">Διαγραφή</string>
     <string name="working">Δουλεύει</string>
     <string name="refresh">Ανανέωση</string>
     <string name="more">Περισσότερα</string>
@@ -192,7 +191,7 @@
     <string name="verified">Επαληθεύτηκε</string>
     <string name="invite_matches_identity">Η πρόσκληση που σας έστειλε ο χρήστης %1$s ταιριάζει με αυτή την ταυτότητα.</string>
     <string name="identity_changed">Η ταυτότητά τους άλλαξε</string>
-    <string name="trust_identity">Εμπιστοσύνη σε αυτή την ταυτότητα</string>
+    <string name="trust_identity">Εμπιστοσύνη στη νέα ταυτότητα</string>
     <string name="verify_invite">Επικόλληση της πρόσκλησής τους</string>
     <string name="remove_friend">Αφαίρεση φίλου</string>
     <string name="remove_friend_message">Σταματάτε να μοιράζεστε συνεδρίες μεταξύ σας, και ο καθένας φεύγει από τα έργα του άλλου. Το Kodosi δεν αναιρεί τις εντολές που έχει ήδη εκτελέσει.</string>

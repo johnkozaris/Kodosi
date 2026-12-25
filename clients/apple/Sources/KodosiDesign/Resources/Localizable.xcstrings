@@ -9426,58 +9426,6 @@
         }
       }
     },
-    "Kodosi gets their user name and what you write here." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kodosi erhält den Benutzernamen und das, was du hier schreibst."
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Το Kodosi λαμβάνει το όνομα χρήστη και ό,τι γράψετε εδώ."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kodosi recibe su nombre de usuario y lo que escribas aquí."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kodosi reçoit son nom d'utilisateur et ce que vous écrivez ici."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kodosi riceve il suo nome utente e ciò che scrivi qui."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kodosi には相手のユーザー名と、ここに書いた内容が届きます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kodosi는 상대의 사용자 이름과 여기에 쓴 내용을 받습니다."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kodosi 会收到对方的用户名和你在这里写的内容。"
-          }
-        }
-      }
-    },
     "Latest" : {
       "localizations" : {
         "de" : {
@@ -22076,6 +22024,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "打开屏幕"
+          }
+        }
+      }
+    },
+    "Kodosi gets their username and what you write here." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kodosi erhält den Benutzernamen und das, was du hier schreibst."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Το Kodosi λαμβάνει το όνομα χρήστη και ό,τι γράψετε εδώ."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kodosi recibe su nombre de usuario y lo que escribas aquí."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kodosi reçoit son nom d'utilisateur et ce que vous écrivez ici."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kodosi riceve il suo nome utente e ciò che scrivi qui."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kodosi には相手のユーザー名と、ここに書いた内容が届きます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kodosi는 상대의 사용자 이름과 여기에 쓴 내용을 받습니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kodosi 会收到对方的用户名和你在这里写的内容。"
           }
         }
       }

@@ -126,7 +126,6 @@
     <string name="copied">Copied</string>
     <string name="copy_link">Copy link</string>
     <string name="rename">Rename</string>
-    <string name="delete">Delete</string>
     <string name="working">Working</string>
     <string name="refresh">Refresh</string>
     <string name="more">More</string>
@@ -177,7 +176,7 @@
     <string name="no_repositories">No repositories yet</string>
     <string name="open_issue">Open issue</string>
     <string name="add_friend">Add a friend</string>
-    <string name="username_invite">User name or invite</string>
+    <string name="username_invite">Username or invite</string>
     <string name="incoming_requests">Requests</string>
     <string name="outgoing_requests">Sent requests</string>
     <string name="blocked_people">Blocked people</string>
@@ -200,7 +199,7 @@
     <string name="verified">Verified</string>
     <string name="invite_matches_identity">The invite that %1$s sent you matches this identity.</string>
     <string name="identity_changed">Their identity changed</string>
-    <string name="trust_identity">Trust this identity</string>
+    <string name="trust_identity">Trust new identity</string>
     <string name="verify_invite">Paste their invite</string>
     <string name="remove_friend">Remove friend</string>
     <string name="remove_friend_message">You stop sharing sessions with each other, and each of you leaves the projects that the other owns. Kodosi does not undo the commands that they already ran.</string>
@@ -210,7 +209,7 @@
     <string name="block_message">They cannot send you friend requests. If you are friends, you stop sharing sessions with each other, and each of you leaves the projects that the other owns.</string>
     <string name="report">Report</string>
     <string name="report_person">Report %1$s</string>
-    <string name="report_message">Kodosi gets their user name and what you write here.</string>
+    <string name="report_message">Kodosi gets their username and what you write here.</string>
     <string name="report_note">What happened (optional)</string>
     <string name="report_received">Kodosi got your report.</string>
     <string name="account">Account</string>

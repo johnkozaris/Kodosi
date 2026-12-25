@@ -791,10 +791,6 @@
         <translation>画布上没有内容。</translation>
     </message>
     <message>
-        <source>Connecting</source>
-        <translation>正在连接</translation>
-    </message>
-    <message>
         <source>No files yet</source>
         <translation>暂无文件</translation>
     </message>
@@ -3981,7 +3977,7 @@
         <translation>取消</translation>
     </message>
     <message>
-        <source>Kodosi gets their user name and what you write here.</source>
+        <source>Kodosi gets their username and what you write here.</source>
         <translation>Kodosi 会收到对方的用户名和你在这里写的内容。</translation>
     </message>
     <message>
@@ -4278,10 +4274,6 @@
 <context>
     <name>SessionTileHeader</name>
     <message>
-        <source>Offline</source>
-        <translation>离线</translation>
-    </message>
-    <message>
         <source>Rename</source>
         <translation>重命名</translation>
     </message>
@@ -4304,10 +4296,6 @@
     <message>
         <source>Continue</source>
         <translation>继续</translation>
-    </message>
-    <message>
-        <source>Closing</source>
-        <translation>正在关闭</translation>
     </message>
     <message>
         <source>Waking…</source>
@@ -4860,8 +4848,8 @@
         <translation>退出登录</translation>
     </message>
     <message>
-        <source>Sharing stops. The sessions on this computer keep running.</source>
-        <translation>共享将停止。这台电脑上的会话将继续运行。</translation>
+        <source>Sharing ends. Sessions on this computer keep running.</source>
+        <translation>共享将结束。这台电脑上的会话将继续运行。</translation>
     </message>
 </context>
 <context>
@@ -5072,16 +5060,8 @@
 <context>
     <name>TileNotice</name>
     <message>
-        <source>Closing</source>
-        <translation>正在关闭</translation>
-    </message>
-    <message>
         <source>This session is not available</source>
         <translation>此会话不可用</translation>
-    </message>
-    <message>
-        <source>Offline</source>
-        <translation>离线</translation>
     </message>
     <message>
         <source>The session opens when the connection is back.</source>

@@ -31,9 +31,7 @@ public enum AgentKind: String, CaseIterable, Sendable {
     case claude, codex, copilot, cursor, opencode, antigravity, shell
 
     public init(program: String?) {
-        self = program.flatMap { program in
-            AgentKind(rawValue: program) ?? Self.allCases.first { $0.isAgent && $0.executable == program }
-        } ?? .shell
+        self = program.flatMap(Self.init(rawValue:)) ?? .shell
     }
 
     public init(agentName: String?, program: String? = nil) {
@@ -59,14 +57,6 @@ public enum AgentKind: String, CaseIterable, Sendable {
 
     public var isAgent: Bool {
         self != .shell
-    }
-
-    public var executable: String {
-        switch self {
-        case .cursor: "cursor-agent"
-        case .antigravity: "agy"
-        case .claude, .codex, .copilot, .opencode, .shell: rawValue
-        }
     }
 
     public var tint: Color {

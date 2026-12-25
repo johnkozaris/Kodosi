@@ -793,10 +793,6 @@
         <translation>El lienzo no muestra nada.</translation>
     </message>
     <message>
-        <source>Connecting</source>
-        <translation>Conectando</translation>
-    </message>
-    <message>
         <source>No files yet</source>
         <translation>Aún no hay archivos</translation>
     </message>
@@ -4003,7 +3999,7 @@
         <translation>Cancelar</translation>
     </message>
     <message>
-        <source>Kodosi gets their user name and what you write here.</source>
+        <source>Kodosi gets their username and what you write here.</source>
         <translation>Kodosi recibe su nombre de usuario y lo que escribas aquí.</translation>
     </message>
     <message>
@@ -4301,10 +4297,6 @@
 <context>
     <name>SessionTileHeader</name>
     <message>
-        <source>Offline</source>
-        <translation>Sin conexión</translation>
-    </message>
-    <message>
         <source>Rename</source>
         <translation>Renombrar</translation>
     </message>
@@ -4327,10 +4319,6 @@
     <message>
         <source>Continue</source>
         <translation>Continuar</translation>
-    </message>
-    <message>
-        <source>Closing</source>
-        <translation>Cerrando</translation>
     </message>
     <message>
         <source>Waking…</source>
@@ -4883,7 +4871,7 @@
         <translation>Salir de la cuenta</translation>
     </message>
     <message>
-        <source>Sharing stops. The sessions on this computer keep running.</source>
+        <source>Sharing ends. Sessions on this computer keep running.</source>
         <translation>Se deja de compartir. Las sesiones de este ordenador siguen en marcha.</translation>
     </message>
 </context>
@@ -5095,16 +5083,8 @@
 <context>
     <name>TileNotice</name>
     <message>
-        <source>Closing</source>
-        <translation>Cerrando</translation>
-    </message>
-    <message>
         <source>This session is not available</source>
         <translation>Esta sesión no está disponible</translation>
-    </message>
-    <message>
-        <source>Offline</source>
-        <translation>Sin conexión</translation>
     </message>
     <message>
         <source>The session opens when the connection is back.</source>

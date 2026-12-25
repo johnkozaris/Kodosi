@@ -159,7 +159,7 @@ QVariantMap DosiModel::workRow(const QJsonArray& indices, const QJsonObject& wor
         { u"stepCount"_s, stepCount > 0 ? stepCount : static_cast<int>(steps.size()) }, { u"failedCount"_s, work["failed"_L1].toInt() },
         { u"running"_s, running },
         { u"summary"_s, summary.isEmpty() ? ChatWords::trail(stepCount, static_cast<int>(decisions.size())) : summary },
-        { u"duration"_s, !running && seconds > 0 ? QString::number(seconds) + u's' : QString {} } };
+        { u"duration"_s, !running && seconds > 0 ? ChatWords::duration(seconds * 1000) : QString {} } };
 }
 
 QVariantList DosiModel::rows() const

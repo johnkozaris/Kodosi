@@ -791,10 +791,6 @@
         <translation>キャンバスには何も表示されていません。</translation>
     </message>
     <message>
-        <source>Connecting</source>
-        <translation>接続中</translation>
-    </message>
-    <message>
         <source>No files yet</source>
         <translation>まだファイルはありません</translation>
     </message>
@@ -3981,7 +3977,7 @@
         <translation>キャンセル</translation>
     </message>
     <message>
-        <source>Kodosi gets their user name and what you write here.</source>
+        <source>Kodosi gets their username and what you write here.</source>
         <translation>Kodosi には相手のユーザー名と、ここに書いた内容が届きます。</translation>
     </message>
     <message>
@@ -4278,10 +4274,6 @@
 <context>
     <name>SessionTileHeader</name>
     <message>
-        <source>Offline</source>
-        <translation>オフライン</translation>
-    </message>
-    <message>
         <source>Rename</source>
         <translation>名前を変更</translation>
     </message>
@@ -4304,10 +4296,6 @@
     <message>
         <source>Continue</source>
         <translation>続ける</translation>
-    </message>
-    <message>
-        <source>Closing</source>
-        <translation>終了中</translation>
     </message>
     <message>
         <source>Waking…</source>
@@ -4860,8 +4848,8 @@
         <translation>サインアウト</translation>
     </message>
     <message>
-        <source>Sharing stops. The sessions on this computer keep running.</source>
-        <translation>共有は停止します。このコンピュータのセッションは実行を続けます。</translation>
+        <source>Sharing ends. Sessions on this computer keep running.</source>
+        <translation>共有は終了します。このコンピュータのセッションは実行を続けます。</translation>
     </message>
 </context>
 <context>
@@ -5072,16 +5060,8 @@
 <context>
     <name>TileNotice</name>
     <message>
-        <source>Closing</source>
-        <translation>終了中</translation>
-    </message>
-    <message>
         <source>This session is not available</source>
         <translation>このセッションは利用できません</translation>
-    </message>
-    <message>
-        <source>Offline</source>
-        <translation>オフライン</translation>
     </message>
     <message>
         <source>The session opens when the connection is back.</source>

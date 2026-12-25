@@ -218,10 +218,6 @@ impl Pressed {
         self.button != MouseButton::None
     }
 
-    pub fn held_keys(&self) -> usize {
-        self.keys.len()
-    }
-
     // Reject unmatched releases even if the device has regained control since
     // the press (for example, after a source change).
     pub fn accept(&mut self, input: &Input) -> bool {

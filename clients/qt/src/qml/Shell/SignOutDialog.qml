@@ -4,7 +4,7 @@ import Kodosi.Models 1.0 as Models
 
 Question {
     title: qsTr("Sign out?")
-    message: qsTr("Sharing stops. The sessions on this computer keep running.")
+    message: qsTr("Sharing ends. Sessions on this computer keep running.")
 
     onAccepted: Models.Account.logout()
     action: qsTr("Sign out")

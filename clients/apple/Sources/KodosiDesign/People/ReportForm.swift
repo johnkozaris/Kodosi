@@ -31,7 +31,7 @@ public struct ReportForm: View {
                 Text("Report \(name)", bundle: .module)
                     .appTextStyle(.title)
                     .foregroundStyle(theme.colors.ink)
-                Text("Kodosi gets their user name and what you write here.", bundle: .module)
+                Text("Kodosi gets their username and what you write here.", bundle: .module)
                     .appTextStyle(.footnote)
                     .foregroundStyle(theme.colors.inkMuted)
             }

@@ -793,10 +793,6 @@
         <translation>Le canvas n&apos;affiche rien.</translation>
     </message>
     <message>
-        <source>Connecting</source>
-        <translation>Connexion</translation>
-    </message>
-    <message>
         <source>No files yet</source>
         <translation>Aucun fichier pour le moment</translation>
     </message>
@@ -4003,7 +3999,7 @@
         <translation>Annuler</translation>
     </message>
     <message>
-        <source>Kodosi gets their user name and what you write here.</source>
+        <source>Kodosi gets their username and what you write here.</source>
         <translation>Kodosi reçoit son nom d&apos;utilisateur et ce que vous écrivez ici.</translation>
     </message>
     <message>
@@ -4301,10 +4297,6 @@
 <context>
     <name>SessionTileHeader</name>
     <message>
-        <source>Offline</source>
-        <translation>Hors ligne</translation>
-    </message>
-    <message>
         <source>Rename</source>
         <translation>Renommer</translation>
     </message>
@@ -4327,10 +4319,6 @@
     <message>
         <source>Continue</source>
         <translation>Continuer</translation>
-    </message>
-    <message>
-        <source>Closing</source>
-        <translation>Fermeture</translation>
     </message>
     <message>
         <source>Waking…</source>
@@ -4883,7 +4871,7 @@
         <translation>Se déconnecter</translation>
     </message>
     <message>
-        <source>Sharing stops. The sessions on this computer keep running.</source>
+        <source>Sharing ends. Sessions on this computer keep running.</source>
         <translation>Le partage s&apos;arrête. Les sessions de cet ordinateur continuent de fonctionner.</translation>
     </message>
 </context>
@@ -5095,16 +5083,8 @@
 <context>
     <name>TileNotice</name>
     <message>
-        <source>Closing</source>
-        <translation>Fermeture</translation>
-    </message>
-    <message>
         <source>This session is not available</source>
         <translation>Cette session n&apos;est pas disponible</translation>
-    </message>
-    <message>
-        <source>Offline</source>
-        <translation>Hors ligne</translation>
     </message>
     <message>
         <source>The session opens when the connection is back.</source>

@@ -793,10 +793,6 @@
         <translation>Το canvas δεν εμφανίζει τίποτα.</translation>
     </message>
     <message>
-        <source>Connecting</source>
-        <translation>Γίνεται σύνδεση</translation>
-    </message>
-    <message>
         <source>No files yet</source>
         <translation>Δεν υπάρχουν ακόμα αρχεία</translation>
     </message>
@@ -4003,7 +3999,7 @@
         <translation>Ακύρωση</translation>
     </message>
     <message>
-        <source>Kodosi gets their user name and what you write here.</source>
+        <source>Kodosi gets their username and what you write here.</source>
         <translation>Το Kodosi λαμβάνει το όνομα χρήστη και ό,τι γράψετε εδώ.</translation>
     </message>
     <message>
@@ -4301,10 +4297,6 @@
 <context>
     <name>SessionTileHeader</name>
     <message>
-        <source>Offline</source>
-        <translation>Εκτός σύνδεσης</translation>
-    </message>
-    <message>
         <source>Rename</source>
         <translation>Μετονομασία</translation>
     </message>
@@ -4327,10 +4319,6 @@
     <message>
         <source>Continue</source>
         <translation>Συνέχεια</translation>
-    </message>
-    <message>
-        <source>Closing</source>
-        <translation>Κλείσιμο</translation>
     </message>
     <message>
         <source>Waking…</source>
@@ -4883,7 +4871,7 @@
         <translation>Αποσύνδεση</translation>
     </message>
     <message>
-        <source>Sharing stops. The sessions on this computer keep running.</source>
+        <source>Sharing ends. Sessions on this computer keep running.</source>
         <translation>Η κοινή χρήση σταματά. Οι συνεδρίες σε αυτόν τον υπολογιστή συνεχίζουν να τρέχουν.</translation>
     </message>
 </context>
@@ -5095,16 +5083,8 @@
 <context>
     <name>TileNotice</name>
     <message>
-        <source>Closing</source>
-        <translation>Κλείσιμο</translation>
-    </message>
-    <message>
         <source>This session is not available</source>
         <translation>Αυτή η συνεδρία δεν είναι διαθέσιμη</translation>
-    </message>
-    <message>
-        <source>Offline</source>
-        <translation>Εκτός σύνδεσης</translation>
     </message>
     <message>
         <source>The session opens when the connection is back.</source>

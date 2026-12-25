@@ -104,7 +104,7 @@ struct DosiWork: View {
     }
 
     var body: some View {
-        Trail(folds: $folds, failed: work.failed, duration: !work.running && work.seconds > 0 ? "\(work.seconds)s" : nil,
+        Trail(folds: $folds, failed: work.failed, duration: !work.running && work.seconds > 0 ? ChatWords.duration(UInt64(work.seconds) * 1000) : nil,
               steps: tools.isEmpty ? rail.count : tools.count, thoughts: thoughts,
               hasChips: !touched.isEmpty || !decisions.isEmpty || !changed.isEmpty,
               firstFailed: { tools.first { $0.1.status == .failed }?.0.id }, hold: hold)

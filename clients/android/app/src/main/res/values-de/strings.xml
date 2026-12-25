@@ -118,7 +118,6 @@
     <string name="copied">Kopiert</string>
     <string name="copy_link">Link kopieren</string>
     <string name="rename">Umbenennen</string>
-    <string name="delete">Löschen</string>
     <string name="working">Arbeitet</string>
     <string name="refresh">Aktualisieren</string>
     <string name="more">Mehr</string>
@@ -192,7 +191,7 @@
     <string name="verified">Verifiziert</string>
     <string name="invite_matches_identity">Die Einladung, die %1$s dir geschickt hat, passt zu dieser Identität.</string>
     <string name="identity_changed">Die Identität hat sich geändert</string>
-    <string name="trust_identity">Dieser Identität vertrauen</string>
+    <string name="trust_identity">Neuer Identität vertrauen</string>
     <string name="verify_invite">Einladung einfügen</string>
     <string name="remove_friend">Freund entfernen</string>
     <string name="remove_friend_message">Ihr teilt keine Sessions mehr miteinander, und jeder von euch verlässt die Projekte, die dem anderen gehören. Kodosi macht bereits ausgeführte Befehle nicht rückgängig.</string>

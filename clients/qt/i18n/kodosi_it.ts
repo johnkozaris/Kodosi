@@ -793,10 +793,6 @@
         <translation>Il canvas non mostra nulla.</translation>
     </message>
     <message>
-        <source>Connecting</source>
-        <translation>Connessione in corso</translation>
-    </message>
-    <message>
         <source>No files yet</source>
         <translation>Ancora nessun file</translation>
     </message>
@@ -4003,7 +3999,7 @@
         <translation>Annulla</translation>
     </message>
     <message>
-        <source>Kodosi gets their user name and what you write here.</source>
+        <source>Kodosi gets their username and what you write here.</source>
         <translation>Kodosi riceve il suo nome utente e ciò che scrivi qui.</translation>
     </message>
     <message>
@@ -4301,10 +4297,6 @@
 <context>
     <name>SessionTileHeader</name>
     <message>
-        <source>Offline</source>
-        <translation>Offline</translation>
-    </message>
-    <message>
         <source>Rename</source>
         <translation>Rinomina</translation>
     </message>
@@ -4327,10 +4319,6 @@
     <message>
         <source>Continue</source>
         <translation>Continua</translation>
-    </message>
-    <message>
-        <source>Closing</source>
-        <translation>Chiusura</translation>
     </message>
     <message>
         <source>Waking…</source>
@@ -4883,7 +4871,7 @@
         <translation>Esci</translation>
     </message>
     <message>
-        <source>Sharing stops. The sessions on this computer keep running.</source>
+        <source>Sharing ends. Sessions on this computer keep running.</source>
         <translation>La condivisione si interrompe. Le sessioni su questo computer restano attive.</translation>
     </message>
 </context>
@@ -5095,16 +5083,8 @@
 <context>
     <name>TileNotice</name>
     <message>
-        <source>Closing</source>
-        <translation>Chiusura</translation>
-    </message>
-    <message>
         <source>This session is not available</source>
         <translation>Questa sessione non è disponibile</translation>
-    </message>
-    <message>
-        <source>Offline</source>
-        <translation>Offline</translation>
     </message>
     <message>
         <source>The session opens when the connection is back.</source>

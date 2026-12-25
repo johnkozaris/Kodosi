@@ -791,10 +791,6 @@
         <translation>캔버스에 표시된 게 없어요.</translation>
     </message>
     <message>
-        <source>Connecting</source>
-        <translation>연결 중</translation>
-    </message>
-    <message>
         <source>No files yet</source>
         <translation>아직 파일이 없습니다</translation>
     </message>
@@ -3981,7 +3977,7 @@
         <translation>취소</translation>
     </message>
     <message>
-        <source>Kodosi gets their user name and what you write here.</source>
+        <source>Kodosi gets their username and what you write here.</source>
         <translation>Kodosi는 상대의 사용자 이름과 여기에 쓴 내용을 받습니다.</translation>
     </message>
     <message>
@@ -4278,10 +4274,6 @@
 <context>
     <name>SessionTileHeader</name>
     <message>
-        <source>Offline</source>
-        <translation>오프라인</translation>
-    </message>
-    <message>
         <source>Rename</source>
         <translation>이름 변경</translation>
     </message>
@@ -4304,10 +4296,6 @@
     <message>
         <source>Continue</source>
         <translation>계속</translation>
-    </message>
-    <message>
-        <source>Closing</source>
-        <translation>닫는 중</translation>
     </message>
     <message>
         <source>Waking…</source>
@@ -4860,8 +4848,8 @@
         <translation>로그아웃</translation>
     </message>
     <message>
-        <source>Sharing stops. The sessions on this computer keep running.</source>
-        <translation>공유가 중지돼요. 이 컴퓨터의 세션은 계속 실행돼요.</translation>
+        <source>Sharing ends. Sessions on this computer keep running.</source>
+        <translation>공유가 끝나요. 이 컴퓨터의 세션은 계속 실행돼요.</translation>
     </message>
 </context>
 <context>
@@ -5072,16 +5060,8 @@
 <context>
     <name>TileNotice</name>
     <message>
-        <source>Closing</source>
-        <translation>닫는 중</translation>
-    </message>
-    <message>
         <source>This session is not available</source>
         <translation>이 세션을 사용할 수 없어요</translation>
-    </message>
-    <message>
-        <source>Offline</source>
-        <translation>오프라인</translation>
     </message>
     <message>
         <source>The session opens when the connection is back.</source>

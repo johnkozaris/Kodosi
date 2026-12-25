@@ -117,10 +117,6 @@ impl Window {
             .unwrap_or(WindowEnd::Disconnected)
     }
 
-    pub fn same_window(&self, other: &Self) -> bool {
-        self.live.same(&other.live)
-    }
-
     pub fn is_watched(&self) -> bool {
         *self.watched.borrow()
     }

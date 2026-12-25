@@ -118,7 +118,6 @@
     <string name="copied">Copié</string>
     <string name="copy_link">Copier le lien</string>
     <string name="rename">Renommer</string>
-    <string name="delete">Supprimer</string>
     <string name="working">En cours</string>
     <string name="refresh">Actualiser</string>
     <string name="more">Plus</string>
@@ -192,7 +191,7 @@
     <string name="verified">Vérifié</string>
     <string name="invite_matches_identity">L\'invitation que %1$s vous a envoyée correspond à cette identité.</string>
     <string name="identity_changed">Son identité a changé</string>
-    <string name="trust_identity">Faire confiance à cette identité</string>
+    <string name="trust_identity">Faire confiance à la nouvelle identité</string>
     <string name="verify_invite">Collez son invitation</string>
     <string name="remove_friend">Retirer l\'ami</string>
     <string name="remove_friend_message">Vous ne partagez plus de sessions entre vous, et chacun quitte les projets de l\'autre. Kodosi n\'annule pas les commandes que cette personne a déjà exécutées.</string>
