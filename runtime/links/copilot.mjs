@@ -157,6 +157,12 @@ function shaped(event, assets) {
   return { type: event.type, data, id: event.id, agent: event.agentId, at: Date.parse(event.timestamp) || undefined }
 }
 
+// The record keeps a thought only with the message that came of it.
+function thoughtBefore({ type, data, ...event }) {
+  if (type !== 'assistant.message' || !data?.reasoningText) return null
+  return { ...event, type: 'assistant.reasoning', data: { reasoningId: 'before ' + data.messageId, content: data.reasoningText } }
+}
+
 // Copilot slips in messages of its own, and names their source.
 function isPersons({ source = 'user', isAutopilotContinuation }) {
   return !isAutopilotContinuation && (source === 'user' || source.startsWith('schedule-'))
@@ -353,7 +359,7 @@ async function restore(facts) {
   }
   const recorded = events.filter(event =>
     READ[event.type] && event.type !== 'assistant.message_delta' && event.type !== 'assistant.reasoning_delta')
-  const history = recorded.map(event => shaped(event, assets)).filter(Boolean)
+  const history = recorded.flatMap(event => [thoughtBefore(event), event]).map(event => shaped(event, assets)).filter(Boolean)
   const journal = await pictureJournal(session, sessionId, history, arriving)
   if (arriving !== early) return restore(facts)
   // The listener appends to this same array while reading the journal. From here
