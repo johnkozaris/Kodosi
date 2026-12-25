@@ -42,8 +42,10 @@ pub(in crate::runtime) struct Faces {
     saver: Saver,
 }
 
+/// What a session shows while it starts or closes.
 struct Transition {
     until: Instant,
+    face: SessionFace,
     closing: bool,
 }
 
@@ -66,16 +68,18 @@ impl Faces {
             id.to_owned(),
             Transition {
                 until: Instant::now() + Duration::from_secs(8),
+                face: SessionFace::Chat,
                 closing: false,
             },
         );
     }
 
-    pub(in crate::runtime) fn close_chat(&mut self, id: &str) {
+    pub(in crate::runtime) fn close(&mut self, id: &str, face: SessionFace) {
         self.transitions.insert(
             id.to_owned(),
             Transition {
                 until: Instant::now() + Duration::from_secs(10),
+                face,
                 closing: true,
             },
         );
@@ -189,8 +193,8 @@ impl Faces {
         user: Option<&str>,
         entry: &SessionEntry,
     ) -> SessionFace {
-        if self.transitions.contains_key(&entry.id) {
-            return SessionFace::Chat;
+        if let Some(step) = self.transitions.get(&entry.id) {
+            return step.face;
         }
         if entry.face.is_none()
             && entry.program.is_some()

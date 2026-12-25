@@ -176,7 +176,6 @@ fn shown(entry: &SessionEntry, online: bool) -> SessionShown {
         is_troubled: troubled,
         has_private_desktop: entry.is_owner
             && can_control
-            && !entry.stalled
             && entry.shared_with.is_empty()
             && entry.project_id.is_none(),
         host_label: Some(host_label),
@@ -224,11 +223,11 @@ fn status_label(entry: &SessionEntry, host: &Text) -> Text {
     match (entry.connection_state, entry.status) {
         (ConnectionState::Blocked, _) => text!("No access"),
         (_, SessionStatus::Offline) => text!("{computer} is offline", computer = host),
+        (_, SessionStatus::Closing) => text!("Closing"),
         (ConnectionState::Offline, _) => text!("Not connected"),
         (ConnectionState::Connecting, _) => text!("Connecting"),
         (_, SessionStatus::Running) => text!("Running"),
         (_, SessionStatus::Reconnecting) => text!("Reconnecting"),
-        (_, SessionStatus::Closing) => text!("Closing"),
     }
 }
 

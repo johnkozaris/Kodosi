@@ -12,6 +12,8 @@ KKey {
 
     required property bool owner
     readonly property var members: Models.Projects.members
+    /// Whom the person invited since they opened this.
+    property var invited: []
 
     implicitWidth: avatars.implicitWidth + 8
     implicitHeight: 30
@@ -27,8 +29,18 @@ KKey {
         }
     }
     fill: KodosiTheme.alpha(KodosiTheme.ink, root.hovered ? 0.07 : 0)
-    onClicked: people.toggle()
+    onClicked: {
+        invited = [];
+        people.toggle();
+    }
 
+    Connections {
+        function onInvited(userId: string): void {
+            root.invited = root.invited.concat(userId);
+        }
+
+        target: Models.Projects
+    }
     KeyPopup {
         id: people
         trailing: true
@@ -110,10 +122,12 @@ KKey {
                         PersonAvatar { name: candidate.fullName; key: candidate.modelData.userId; size: 28 }
                         PlainLabel { Layout.fillWidth: true; text: candidate.fullName; font.weight: Font.Medium }
                         KButton {
+                            readonly property bool sent: root.invited.includes(candidate.modelData.userId)
+
                             compact: true
-                            variant: KButton.Tinted
-                            text: qsTr("Invite")
-                            enabled: !Models.Projects.inviting
+                            variant: sent ? KButton.Ghost : KButton.Tinted
+                            text: sent ? qsTr("Invited") : qsTr("Invite")
+                            enabled: !sent && !Models.Projects.inviting
                             onClicked: Models.Projects.invite(candidate.modelData.userId)
                         }
                     }

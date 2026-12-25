@@ -19,16 +19,12 @@ const HOLD: Duration = Duration::from_secs(15);
 #[derive(Clone)]
 struct Desk {
     handle: RuntimeHandle,
-    details: watch::Receiver<u64>,
-    dosi_live: watch::Receiver<u64>,
+    details: watch::Receiver<Option<u64>>,
+    dosi_live: watch::Receiver<Option<u64>>,
 }
 
 pub(super) fn answering(handle: &RuntimeHandle, here: &Here) -> crate::network::Answering {
-    let desk = Desk {
-        handle: handle.command_client(Origin::Device),
-        details: here.details.subscribe(),
-        dosi_live: here.dosi_live.subscribe(),
-    };
+    let desk = Desk::new(handle.command_client(Origin::Device), here);
     Arc::new(move |request| {
         let desk = desk.clone();
         Box::pin(async move { desk.answer(request).await })
@@ -36,17 +32,24 @@ pub(super) fn answering(handle: &RuntimeHandle, here: &Here) -> crate::network::
 }
 
 impl Desk {
+    fn new(handle: RuntimeHandle, here: &Here) -> Self {
+        Self {
+            handle,
+            details: here.details.subscribe(),
+            dosi_live: here.dosi_live.subscribe(),
+        }
+    }
+
     async fn answer(&self, mut request: Value) -> Value {
         let held = match request["type"].as_str() {
             Some("session.details") => Some(self.details.clone()),
             Some("dosi.live") => Some(self.dosi_live.clone()),
             _ => None,
         };
-        if let Some(mut version) = held
-            && let Some(after) = request["after"].as_u64()
-            && after == *version.borrow_and_update()
-        {
-            let _changed = tokio::time::timeout(HOLD, version.changed()).await;
+        if let Some(mut version) = held {
+            let known = request["after"].as_u64();
+            let news = version.wait_for(|newest| newest.is_some() && *newest != known);
+            let _news = tokio::time::timeout(HOLD, news).await;
         }
         let asked = request["requestId"].take();
         let operation = request["type"].as_str().unwrap_or_default().to_owned();
@@ -100,13 +103,11 @@ impl Desk {
 impl RuntimeHandle {
     #[cfg(test)]
     pub(in crate::runtime) async fn answer_call(&self, request: Value) -> Value {
-        let news = watch::channel(0).1;
-        let desk = Desk {
-            handle: self.clone(),
-            details: news.clone(),
-            dosi_live: news,
-        };
-        desk.answer(request).await
+        let handle = self.clone();
+        let desk = self.ask(move |runtime, reply| {
+            drop(reply.send(Desk::new(handle, &runtime.here)));
+        });
+        desk.await.unwrap().answer(request).await
     }
 
     pub(crate) fn command_client(&self, origin: Origin) -> Self {

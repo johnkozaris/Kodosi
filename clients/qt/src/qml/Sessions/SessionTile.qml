@@ -50,10 +50,20 @@ Item {
         Models.TerminalSurfaces.bind(terminal, sessionId);
     }
     function forceTerminalFocus(): void {
+        giveKeys(true);
+    }
+    /// The keyboard comes back here, but nobody picked the session.
+    function returnKeys(): void {
+        giveKeys(false);
+    }
+    function giveKeys(picked: bool): void {
         if (!visible || !enabled || !interactionEnabled || header.renaming || (!active && !projectEmbedded))
             return;
         if (!chatting) {
-            terminal.forceActiveFocus(Qt.ShortcutFocusReason);
+            if (picked)
+                terminal.pick();
+            else
+                terminal.forceActiveFocus(Qt.PopupFocusReason);
             giveTypedKeys();
         } else if (chatWritable) {
             (chatView.item as SessionChatView)?.focusComposer();

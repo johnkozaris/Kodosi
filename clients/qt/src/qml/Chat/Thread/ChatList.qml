@@ -32,6 +32,9 @@ ListView {
     }
     function toEnd(): void {
         reading = null;
+        // What comes in now moves the list by itself.
+        if (atYEnd)
+            return;
         latest.from = contentY;
         latest.to = lowest;
         latest.restart();
@@ -45,10 +48,16 @@ ListView {
     function note(): void {
         reading = atYEnd ? null : place();
     }
+    /// The row at the top. Where the top is between two rows it is the lower one.
+    function topRow(): int {
+        const row = indexAt(1, contentY + 1);
+        return row < 0 ? indexAt(1, contentY + spacing + 1) : row;
+    }
+    /// Where the thread stands. Without a row there, the place from before holds.
     function place(): var {
-        const index = Math.max(0, indexAt(1, contentY + spacing + 1));
+        const index = Math.max(0, topRow());
         const item = itemAtIndex(index);
-        return item ? { id: thread.value(index).id, offset: contentY - item.y } : null;
+        return item ? { id: thread.value(index).id, offset: contentY - item.y } : reading;
     }
     function settle(): void {
         if (paused || moving || bar.pressed || latest.running)
@@ -63,7 +72,7 @@ ListView {
         settled = filled;
     }
     function showReading(): void {
-        const top = indexAt(1, contentY + spacing + 1);
+        const top = topRow();
         const index = thread.value(top)?.id === reading.id ? top : thread.indexOfKey(reading.id);
         if (index < 0) {
             // The row is gone. A thread that opens without it shows its end.
