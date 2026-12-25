@@ -61,6 +61,75 @@ fn names_drawn(content: &[u8]) -> Result<Vec<Vec<u8>>, String> {
         .collect())
 }
 
+/// The pictures and forms that a file draws.
+#[derive(Default)]
+struct Drawn {
+    ids: HashSet<ObjectId>,
+    /// A form without a list of its own draws from the list of its page.
+    names: HashSet<Vec<u8>>,
+}
+
+impl Drawn {
+    fn by(document: &Document) -> Result<Self, String> {
+        let mut drawn = Self::default();
+        for page in document.page_iter() {
+            let content = document
+                .get_page_content_with_limit(page, DEFAULT_MAX_DECOMPRESSED_SIZE)
+                .map_err(failed)?;
+            let resources = resources_of(document, page);
+            drawn.note(document, &content, Some(&resources))?;
+        }
+        for object in document.objects.values() {
+            let Ok(dictionary) = object
+                .as_dict()
+                .or_else(|_| object.as_stream().map(|stream| &stream.dict))
+            else {
+                continue;
+            };
+            let resources = dictionary
+                .get(b"Resources")
+                .ok()
+                .and_then(|resources| dictionary_of(document, resources));
+            let mut contents = Vec::new();
+            if let Ok(stream) = object.as_stream()
+                && (is_kind(dictionary, b"Form") || resources.is_some())
+            {
+                contents.push(stream);
+            }
+            // The letters of a font can be drawings too.
+            if let Ok(letters) = dictionary.get_deref(b"CharProcs", document) {
+                let letters = letters.as_dict().map_err(failed)?;
+                contents.extend(letters.iter().filter_map(|(_, letter)| {
+                    let (_, letter) = document.dereference(letter).ok()?;
+                    letter.as_stream().ok()
+                }));
+            }
+            for stream in contents {
+                let content = stream
+                    .decompressed_content_with_limit(DEFAULT_MAX_DECOMPRESSED_SIZE)
+                    .map_err(failed)?;
+                drawn.note(document, &content, resources.as_ref())?;
+            }
+        }
+        Ok(drawn)
+    }
+
+    fn note(
+        &mut self,
+        document: &Document,
+        content: &[u8],
+        resources: Option<&Dictionary>,
+    ) -> Result<(), String> {
+        for name in names_drawn(content)? {
+            match resources.and_then(|listed| xobject(document, listed, &name)) {
+                Some(id) => _ = self.ids.insert(id),
+                None => _ = self.names.insert(name),
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Takes the pictures and forms that the redaction replaced out of every list in the file, unless
 /// something else still draws them. Pages can share a list, and would keep what they never drew.
 pub(super) fn forget_undrawn(
@@ -70,68 +139,12 @@ pub(super) fn forget_undrawn(
     if replaced.is_empty() {
         return Ok(());
     }
-    let mut drawn = HashSet::new();
-    let mut names = HashSet::new();
-    let mut note = |content: &[u8], resources: Option<Dictionary>| -> Result<(), String> {
-        for name in names_drawn(content)? {
-            match resources
-                .as_ref()
-                .and_then(|listed| xobject(document, listed, &name))
-            {
-                Some(id) => _ = drawn.insert(id),
-                // A form without a list of its own draws from the list of its page.
-                None => _ = names.insert(name),
-            }
-        }
-        Ok(())
-    };
-    for page in document.page_iter() {
-        let content = document
-            .get_page_content_with_limit(page, DEFAULT_MAX_DECOMPRESSED_SIZE)
-            .map_err(failed)?;
-        note(&content, Some(resources_of(document, page)))?;
-    }
-    for object in document.objects.values() {
-        let Ok(dictionary) = object
-            .as_dict()
-            .or_else(|_| object.as_stream().map(|stream| &stream.dict))
-        else {
-            continue;
-        };
-        let resources = dictionary
-            .get(b"Resources")
-            .ok()
-            .and_then(|resources| dictionary_of(document, resources));
-        let is_form = dictionary
-            .get(b"Subtype")
-            .and_then(Object::as_name)
-            .is_ok_and(|kind| kind == b"Form");
-        let mut contents = Vec::new();
-        if let Ok(stream) = object.as_stream()
-            && (is_form || resources.is_some())
-        {
-            contents.push(stream);
-        }
-        // The letters of a font can be drawings too.
-        if let Ok(letters) = dictionary.get_deref(b"CharProcs", document) {
-            let letters = letters.as_dict().map_err(failed)?;
-            contents.extend(letters.iter().filter_map(|(_, letter)| {
-                let (_, letter) = document.dereference(letter).ok()?;
-                letter.as_stream().ok()
-            }));
-        }
-        for stream in contents {
-            let content = stream
-                .decompressed_content_with_limit(DEFAULT_MAX_DECOMPRESSED_SIZE)
-                .map_err(failed)?;
-            note(&content, resources.clone())?;
-        }
-    }
+    let drawn = Drawn::by(document)?;
     let stays = |name: &Vec<u8>, listed: &mut Object| {
         !listed
             .as_reference()
-            .is_ok_and(|id| replaced.contains(&id) && !drawn.contains(&id))
-            || names.contains(name)
+            .is_ok_and(|id| replaced.contains(&id) && !drawn.ids.contains(&id))
+            || drawn.names.contains(name)
     };
     let mut shared = Vec::new();
     for object in document.objects.values_mut() {
