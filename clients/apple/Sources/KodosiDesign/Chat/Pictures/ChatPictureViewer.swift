@@ -2,14 +2,9 @@ import KodosiBridge
 import SwiftUI
 #if os(macOS)
     import AppKit
-    import UniformTypeIdentifiers
 #endif
 
-private struct WholePicture {
-    let name: String
-    let image: CGImage
-}
-
+/// The pictures of a chat, one at a time over everything else.
 struct ChatPictureViewer: View {
     @Environment(\.theme) private var theme
     @Environment(\.displayScale) private var scale
@@ -17,24 +12,18 @@ struct ChatPictureViewer: View {
     let close: () -> Void
     @State private var current: String
     @State private var held: ViewerPicture?
+    @State private var viewed: ViewedPictures
     @State private var shown = false
     @State private var leaving = false
     @State private var frame = CGRect.zero
     @State private var zoom = PictureZoom()
     @State private var pinch: PictureZoom?
     @State private var pan: CGSize?
-    @State private var small: [String: CGImage] = [:]
-    @State private var whole: WholePicture?
-    @State private var lost: Set<String> = []
     @State private var slide: CGFloat = 0
     @State private var fall = CGSize.zero
     @State private var swiping: Axis?
     #if os(iOS)
-        @State private var file: (name: String, url: URL)?
         @FocusState private var focused: Bool
-    #else
-        @State private var copied = false
-        @State private var copyTask: Task<Void, Never>?
     #endif
 
     private static let space = "chat.picture.viewer"
@@ -42,16 +31,12 @@ struct ChatPictureViewer: View {
     private static let mostStretch: CGFloat = 2
     private static let captionRoom: CGFloat = 76
     private static let fallsAway: CGFloat = 180
-    #if os(iOS)
-        private static let key: CGFloat = 36
-    #else
-        private static let key: CGFloat = 30
-    #endif
 
     init(chat: SessionChat, start: String, close: @escaping () -> Void) {
         self.chat = chat
         self.close = close
         _current = State(initialValue: start)
+        _viewed = State(initialValue: ViewedPictures(of: chat))
     }
 
     var body: some View {
@@ -63,7 +48,7 @@ struct ChatPictureViewer: View {
             if let index {
                 pages(pictures, index: index)
             }
-            chrome(pictures, index: index, place: place)
+            PictureViewerBar(viewed: viewed, pictures: pictures, index: index, place: place, zoomed: zoom.zoomed, go: go, close: dismiss)
                 .opacity(shown && fall == .zero ? 1 : 0)
                 .animation(theme.motion.fade, value: fall == .zero)
         }
@@ -72,7 +57,7 @@ struct ChatPictureViewer: View {
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
         .simultaneousGesture(pinching)
         .simultaneousGesture(dragging)
-        .task(id: current) { await load(around: current) }
+        .task(id: current) { await viewed.load(pictures, around: current) }
         .onAppear {
             held = pictures.first { $0.id == current }
             withAnimation(theme.motion.spring) { shown = true }
@@ -86,8 +71,6 @@ struct ChatPictureViewer: View {
                 !(event.window?.firstResponder is NSText) && hear(event)
             }
         }
-        .onDisappear { copyTask?.cancel() }
-        .turns($copied, to: false, after: .seconds(2))
         #else
         .focusable()
         .focused($focused)
@@ -152,14 +135,14 @@ struct ChatPictureViewer: View {
     }
 
     private func page(_ entry: ViewerPicture, current: Bool, place index: Int, of count: Int) -> some View {
-        let image = image(of: entry)
+        let image = viewed.image(of: entry)
         let place = place(of: entry, several: count > 1)
         let zoom = current ? zoom : PictureZoom()
         let shape = RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
         return ZStack {
             if let image {
                 Image(decorative: image, scale: 1).resizable().interpolation(.high).transition(.opacity)
-            } else if lost.contains(entry.id) {
+            } else if viewed.lost.contains(entry.id) {
                 ChatPictureSign(side: min(place.fitted.width, place.fitted.height)).transition(.opacity)
             }
         }
@@ -190,13 +173,6 @@ struct ChatPictureViewer: View {
         .accessibilityHidden(!current)
     }
 
-    private func image(of entry: ViewerPicture) -> CGImage? {
-        if let whole, whole.name == entry.id {
-            return whole.image
-        }
-        return chat.keptPicture(entry.picture, small: false) ?? small[entry.id] ?? chat.keptPicture(entry.picture, small: true)
-    }
-
     private func place(of entry: ViewerPicture, several: Bool) -> PicturePlace {
         #if os(iOS)
             var insets = EdgeInsets(top: 56, leading: 8, bottom: 16, trailing: 8)
@@ -211,7 +187,7 @@ struct ChatPictureViewer: View {
         let picture = entry.picture
         let known = picture.width > 0 && picture.height > 0
         let shape = known ? CGSize(width: picture.width, height: picture.height)
-            : image(of: entry).map { CGSize(width: $0.width, height: $0.height) }
+            : viewed.image(of: entry).map { CGSize(width: $0.width, height: $0.height) }
         guard let shape else {
             let side = min(room.width, room.height) / 2
             return PicturePlace(room: room, fitted: CGSize(width: side, height: side))
@@ -225,169 +201,6 @@ struct ChatPictureViewer: View {
         return pictures.first { $0.id == current }.map { place(of: $0, several: pictures.count > 1) }
     }
 
-    private func load(around name: String) async {
-        let pictures = pictures
-        guard let index = pictures.firstIndex(where: { $0.id == name }) else { return }
-        let near = pictures[max(0, index - 1) ... min(pictures.count - 1, index + 1)]
-        let kept = Set(near.map(\.id))
-        small = small.filter { kept.contains($0.key) }
-        let entry = pictures[index]
-        await loadSmall(entry)
-        if whole?.name != name {
-            let image = await chat.picture(entry.picture, small: false)
-            guard !Task.isCancelled else { return }
-            if let image {
-                whole = WholePicture(name: name, image: image)
-            } else {
-                lost.insert(name)
-            }
-        }
-        #if os(iOS)
-            if whole?.name == name, let url = try? await chat.pictureFile(entry.picture), !Task.isCancelled {
-                file = (name, url)
-            }
-        #endif
-        for entry in near where entry.id != name {
-            await loadSmall(entry)
-        }
-    }
-
-    private func loadSmall(_ entry: ViewerPicture) async {
-        guard !Task.isCancelled, small[entry.id] == nil, let image = await chat.picture(entry.picture, small: true), !Task.isCancelled else { return }
-        small[entry.id] = image
-    }
-
-    private func chrome(_ pictures: [ViewerPicture], index: Int?, place: PicturePlace?) -> some View {
-        let several = pictures.count > 1
-        let entry = index.map { pictures[$0] }
-        return ZStack(alignment: .top) {
-            ZStack {
-                HStack(spacing: 8) {
-                    #if os(iOS)
-                        keys { closeKey }
-                        Spacer(minLength: 0)
-                        keys { shareKey(entry) }
-                    #else
-                        Spacer(minLength: 0)
-                        keys {
-                            copyKey
-                            saveKey
-                        }
-                        keys { closeKey }
-                    #endif
-                }
-                if let index, several {
-                    counter(index + 1, of: pictures.count)
-                }
-            }
-            .padding(.horizontal, 14).padding(.top, 12)
-            if let entry, let place, !entry.caption.isEmpty {
-                caption(entry.caption)
-                    .padding(.top, place.room.midY + place.fitted.height / 2 + 12)
-                    .opacity(zoom.zoomed ? 0 : 1)
-                    .animation(theme.motion.fade, value: zoom.zoomed)
-            }
-            #if os(macOS)
-                if let index, several {
-                    HStack {
-                        keys { stepKey(-1, enabled: index > 0) }
-                        Spacer(minLength: 0)
-                        keys { stepKey(1, enabled: index < pictures.count - 1) }
-                    }
-                    .padding(.horizontal, 16)
-                    .frame(maxHeight: .infinity)
-                }
-            #endif
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-    }
-
-    private func keys(@ContentBuilder _ content: () -> some View) -> some View {
-        HStack(spacing: 2) { content() }
-            .padding(3)
-            .raisedCapsule(fill: theme.colors.raised, elevation: .lifted)
-    }
-
-    private func counter(_ place: Int, of count: Int) -> some View {
-        Text("\(place) of \(count)", bundle: .module)
-            .appTextStyle(.footnote).monospacedDigit().foregroundStyle(theme.colors.inkMuted)
-        #if os(macOS)
-            .padding(.horizontal, 12).frame(height: Self.key + 6)
-            .raisedCapsule(fill: theme.colors.raised, elevation: .lifted)
-        #else
-            .frame(height: Self.key + 6)
-        #endif
-            .accessibilityHidden(true)
-    }
-
-    private func caption(_ text: String) -> some View {
-        Text(verbatim: text).appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
-            .lineLimit(3).multilineTextAlignment(.center)
-        #if os(macOS)
-            .padding(.horizontal, 12).padding(.vertical, 8)
-            .raised(Radius.md, fill: theme.colors.raised, elevation: .lifted)
-        #endif
-            .frame(maxWidth: 560)
-            .padding(.horizontal, 24)
-            .accessibilityHidden(true)
-    }
-
-    private var closeKey: some View {
-        IconButton(title: "Close", bundle: .module, symbol: .close, identifier: "chat.picture.viewer.close", size: Self.key) {
-            dismiss()
-        }
-        #if os(iOS)
-        .keyboardShortcut(.cancelAction)
-        #endif
-    }
-
-    #if os(iOS)
-        @ContentBuilder
-        private func shareKey(_ entry: ViewerPicture?) -> some View {
-            if let file, let entry, file.name == entry.id, let preview = small[entry.id] ?? image(of: entry) {
-                ShareLink(item: file.url, preview: SharePreview(
-                    entry.caption.isEmpty ? Text("Picture", bundle: .module) : Text(verbatim: entry.caption),
-                    image: Image(decorative: preview, scale: 1),
-                )) {
-                    IconButtonFace(symbol: .share, size: Self.key)
-                }
-                .buttonStyle(PressScaleStyle())
-                .accessibilityLabel(Text("Share", bundle: .module))
-                .accessibilityIdentifier("chat.picture.viewer.share")
-            } else {
-                IconButton(title: "Share", bundle: .module, symbol: .share, identifier: "chat.picture.viewer.share", size: Self.key) {}
-                    .disabled(true)
-            }
-        }
-    #else
-        private func stepKey(_ step: Int, enabled: Bool) -> some View {
-            IconButton(
-                title: step < 0 ? "Previous picture" : "Next picture", bundle: .module, symbol: step < 0 ? .chevronLeft : .chevronRight,
-                identifier: step < 0 ? "chat.picture.viewer.previous" : "chat.picture.viewer.next", size: Self.key,
-            ) {
-                go(step)
-            }
-            .disabled(!enabled)
-        }
-
-        private var copyKey: some View {
-            IconButton(
-                title: copied ? "Copied" : "Copy picture", bundle: .module, symbol: copied ? .check : .copy,
-                identifier: "chat.picture.viewer.copy", size: Self.key, active: copied,
-            ) {
-                copy()
-            }
-            .disabled(whole?.name != current)
-        }
-
-        private var saveKey: some View {
-            IconButton(title: "Save picture…", bundle: .module, symbol: .save, identifier: "chat.picture.viewer.save", size: Self.key) {
-                save()
-            }
-            .disabled(whole?.name != current)
-        }
-    #endif
-
     private func go(_ step: Int) {
         let pictures = pictures
         guard step != 0, let index = pictures.firstIndex(where: { $0.id == current }), pictures.indices.contains(index + step) else {
@@ -396,12 +209,6 @@ struct ChatPictureViewer: View {
         }
         pan = nil
         held = pictures[index + step]
-        #if os(iOS)
-            file = nil
-        #else
-            copyTask?.cancel()
-            copied = false
-        #endif
         withAnimation(theme.motion.spring) {
             current = pictures[index + step].id
             slide = 0
@@ -412,9 +219,6 @@ struct ChatPictureViewer: View {
     private func dismiss() {
         guard !leaving else { return }
         leaving = true
-        #if os(macOS)
-            copyTask?.cancel()
-        #endif
         guard let fade = theme.motion.fade else {
             close()
             return
@@ -524,7 +328,7 @@ struct ChatPictureViewer: View {
                 case 124 where modifiers.isEmpty: go(1)
                 default:
                     guard modifiers == .command, key == "c" || event.keyCode == Self.keyOfC && !key.allSatisfy(\.isASCII) else { return false }
-                    copy()
+                    if let entry = pictures.first(where: { $0.id == current }) { viewed.copy(entry) }
                 }
                 return true
             case .scrollWheel:
@@ -554,41 +358,6 @@ struct ChatPictureViewer: View {
             let local = view.convert(event.locationInWindow, from: nil)
             let top = view.isFlipped ? local.y : view.bounds.height - local.y
             return CGPoint(x: local.x - frame.minX, y: top - frame.minY)
-        }
-
-        private func copy() {
-            guard let whole, whole.name == current, let entry = pictures.first(where: { $0.id == current }) else { return }
-            copyTask?.cancel()
-            copyTask = Task {
-                let success = await CanvasPicture.copy(whole.image) {
-                    try await FileCopy.data(of: chat.pictureFile(entry.picture))
-                }
-                if !Task.isCancelled { copied = success }
-            }
-        }
-
-        private func save() {
-            guard let entry = pictures.first(where: { $0.id == current }) else { return }
-            let panel = NSSavePanel()
-            panel.nameFieldStringValue = entry.id
-            if let type = UTType(filenameExtension: (entry.id as NSString).pathExtension) {
-                panel.allowedContentTypes = [type]
-            }
-            guard panel.runModal() == .OK, let target = panel.url else { return }
-            Task {
-                do {
-                    try await ChatPictureFile.copy(chat.pictureFile(entry.picture), to: target)
-                } catch {
-                    NSAlert(error: error).runModal()
-                }
-            }
-        }
-    }
-
-    private enum ChatPictureFile {
-        @concurrent
-        static func copy(_ file: URL, to target: URL) async throws {
-            try await FileCopy.data(of: file).write(to: target, options: .atomic)
         }
     }
 #endif
