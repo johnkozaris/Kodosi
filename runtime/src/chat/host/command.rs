@@ -19,13 +19,6 @@ pub(super) fn is_command(text: &str) -> bool {
     slash(text).is_some()
 }
 
-pub(super) fn plan_command(text: &str) -> Option<&str> {
-    let ("plan", args) = slash(text)? else {
-        return None;
-    };
-    Some(args)
-}
-
 /// A command of the agent itself, with its own words for what it does. Any other one says where it comes from.
 pub(super) fn native_command((name, description): (&str, &str)) -> ChatCommand {
     ChatCommand {

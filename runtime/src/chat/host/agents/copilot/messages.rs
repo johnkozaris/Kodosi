@@ -7,7 +7,7 @@ use crate::{
     chat::{
         host::{
             agents::bodies::{answer, failed_note},
-            command::{is_command, plan_command},
+            command::slash,
             json::{list, text, words},
             mention::pictured,
             pictures,
@@ -42,16 +42,17 @@ impl Copilot {
             return None;
         }
         let next = chat.queue.next()?;
-        let is_command = !next.literal && is_command(&next.said);
-        let plan = plan_command(&next.said).filter(|_| is_command);
+        let command = slash(&next.said).filter(|_| !next.literal);
         if let Some(turn) = &self.turn
-            && (turn.stopped || turn.refuses_messages || is_command)
+            && (turn.stopped || turn.refuses_messages || command.is_some())
         {
             return None;
         }
         self.sent += 1;
+        // `/plan` is a message in another mode, and every other command runs.
+        let plan = command.and_then(|(name, words)| (name == "plan").then_some(words));
+        let runs = command.is_some() && plan.is_none();
         let text = plan.unwrap_or(&next.said);
-        let runs = is_command && plan.is_none();
         let mut command = if runs {
             json!({"do": "command", "n": self.sent, "text": text.trim()})
         } else {
