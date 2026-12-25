@@ -79,22 +79,21 @@ private slots:
         f.model.setQuietRestartCheck([&] { return quiet; });
         f.model.start();
         QCOMPARE(f.model.state(), State::Ready);
-        const auto hear = [&](bool restful, int stops) {
-            f.runtime.receive({ { u"type"_s, u"system.restart"_s }, { u"accountEpoch"_s, 0 }, { u"quiet"_s, restful }, { u"stops"_s, stops } });
+        const auto hear = [&](bool restful) {
+            f.runtime.receive({ { u"type"_s, u"system.restart"_s }, { u"accountEpoch"_s, 0 }, { u"quiet"_s, restful }, { u"stops"_s, 0 } });
         };
         f.model.setUpdateInstalled(true);
-        hear(true, 0);
+        hear(true);
         quiet = true;
-        hear(true, 1);
-        hear(false, 0);
+        hear(false);
         f.model.setUpdatesAutomatically(false);
-        hear(true, 0);
+        hear(true);
         QVERIFY(f.runtime.asked.empty() && !f.model.restartRequested());
         f.model.setUpdatesAutomatically(true);
         QVERIFY(f.runtime.asked == std::vector { StopPolicy::QuietUpdate });
         f.runtime.answer(HostStop::Refused);
         QVERIFY(!f.model.restartRequested());
-        hear(true, 0);
+        hear(true);
         f.runtime.answer(HostStop::Stopped);
         QVERIFY(f.model.restartsQuietly());
         f.model.stop();

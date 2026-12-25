@@ -47,7 +47,7 @@ impl Speech {
             configured: settings.key.is_some(),
             enabled: settings.enabled,
             region: settings.region,
-            voice: settings.voice.clone(),
+            voice: settings.voice().to_owned(),
         }
     }
 

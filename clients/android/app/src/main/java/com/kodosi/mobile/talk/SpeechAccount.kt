@@ -32,7 +32,7 @@ internal class SpeechAccount(
         val enabled: Boolean = false,
         val configured: Boolean = false,
         val region: String = "us",
-        val voice: String = "Emma"
+        val voice: String = ""
     )
 
     var state by mutableStateOf(State())
@@ -55,7 +55,7 @@ internal class SpeechAccount(
                     event.bool("enabled") == true,
                     event.bool("configured") == true,
                     event.string("region") ?: return,
-                    event.string("voice").orEmpty().ifEmpty { "Emma" }
+                    event.string("voice") ?: return
                 )
                 if (state != next) {
                     state = next
@@ -92,7 +92,7 @@ internal class SpeechAccount(
                 "revision" to state.revision,
                 "enabled" to enabled,
                 "region" to region,
-                "voice" to voice.trim().ifBlank { "Emma" },
+                "voice" to voice,
                 "key" to key.trim().takeIf { it.isNotEmpty() && enabled && !remove },
                 "remove" to remove
             ).filterValues { it != JsonNull }

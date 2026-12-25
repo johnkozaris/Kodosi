@@ -20,7 +20,7 @@ import org.robolectric.annotation.Config
 @Config(application = Application::class)
 class SpeechAccountTest {
     private val sent = SentCommands()
-    private val enabled = event("speech.state", """"revision":5,"enabled":true,"region":"us"""")
+    private val enabled = event("speech.state", """"revision":5,"enabled":true,"region":"us","voice":"Emma"""")
     private val source = fields("kind" to "dictation", "languages" to listOf("en"))
     private val flush = fields("kind" to "flush")
 
@@ -42,7 +42,7 @@ class SpeechAccountTest {
         sent.reply("speech.open")
         testScheduler.runCurrent()
         val id = sent.last("speech.open").string("stream")
-        speech.receive(event("speech.state", """"revision":6,"enabled":false,"region":"us""""))
+        speech.receive(event("speech.state", """"revision":6,"enabled":false,"region":"us","voice":"Emma""""))
         speech.receive(event("speech.frame", """"stream":"$id","frame":{"kind":"words","text":"late"}"""))
         assertFalse(first.send(flush))
         assertEquals(2, closed)

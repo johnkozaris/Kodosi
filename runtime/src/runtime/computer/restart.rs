@@ -254,7 +254,12 @@ impl Runtime {
 
     pub(super) fn tell_restart(&mut self) -> bool {
         let (stopping, used) = self.restart_cost();
-        let idle = stopping == 0 && !used && !self.host_busy() && self.attention.away();
+        // A host that somebody started in a terminal ends there.
+        let idle = self.here.config.host == HostKind::Background
+            && stopping == 0
+            && !used
+            && !self.host_busy()
+            && self.attention.away();
         let quiet = self.here.restart.quiet(idle, Instant::now());
         let ready = quiet && self.here.restore.ready_for_update();
         self.publish_restart(ready, stopping);

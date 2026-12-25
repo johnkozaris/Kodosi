@@ -23,7 +23,7 @@ ApplicationLifecycleModel::ApplicationLifecycleModel(RuntimeBridge& runtime)
     });
     runtime.hear("system.restart"_L1, this, [this](const QJsonObject& event) {
         const auto stops = event["stops"_L1].toInt();
-        m_restartQuiet = event["quiet"_L1].toBool() && stops == 0;
+        m_restartQuiet = event["quiet"_L1].toBool();
         if (std::exchange(m_restartStops, stops) != stops)
             emit restartStopsChanged();
         restartIfQuiet();
@@ -146,8 +146,6 @@ void ApplicationLifecycleModel::requestRestart(bool quiet)
         QCoreApplication::quit();
         return;
     }
-    if (hostForeground())
-        return;
     m_restart = Restart::Checking;
     m_runtime.stopHostAsync(StopPolicy::QuietUpdate, [this](HostStop result) {
         if (m_stopping)

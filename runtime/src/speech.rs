@@ -110,6 +110,15 @@ pub(crate) struct Settings {
 }
 
 impl Settings {
+    /// The voice that reads, also when the person chose none.
+    pub(crate) fn voice(&self) -> &str {
+        if self.voice.is_empty() {
+            "Emma"
+        } else {
+            &self.voice
+        }
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         if self.key.as_ref().is_some_and(|key| {
             !(12..=250).contains(&key.0.len())
@@ -140,11 +149,7 @@ impl Settings {
             bearer,
             tls,
             domain: self.region.domain(),
-            voice: if self.voice.is_empty() {
-                "Emma".into()
-            } else {
-                self.voice.clone()
-            },
+            voice: self.voice().to_owned(),
         })
     }
 }
