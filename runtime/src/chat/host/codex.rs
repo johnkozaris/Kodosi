@@ -23,11 +23,14 @@ use super::{
     places::Places,
     state::{Chat, Doing},
 };
-use crate::chat::{
-    facts::{ChatContext, ChatControl, ChatFacts, ChatMode, ChatNow},
-    items::{ChatBody, ChatNote, ChatPerson, TurnEnd},
-    questions::AskBody,
-    steps::{ChatChild, ToolDetail, ToolKind, ToolState},
+use crate::{
+    agents::AgentSettings,
+    chat::{
+        facts::{ChatContext, ChatControl, ChatFacts, ChatMode, ChatNow},
+        items::{ChatBody, ChatNote, ChatPerson, TurnEnd},
+        questions::AskBody,
+        steps::{ChatChild, ToolDetail, ToolKind, ToolState},
+    },
 };
 
 use history::HISTORY;
@@ -471,8 +474,12 @@ impl Agent for Codex {
         Self::NAME
     }
 
-    fn runs<'a>(&'a self, facts: &'a ChatFacts) -> Option<(&'a str, Option<&'a str>)> {
-        facts.model.as_deref().map(|model| (model, None))
+    fn runs(&self, facts: &ChatFacts) -> AgentSettings {
+        AgentSettings {
+            model: facts.model.clone(),
+            effort: facts.effort.clone(),
+            ..AgentSettings::default()
+        }
     }
 
     fn apply(&mut self, chat: &mut Chat, event: &Value) {

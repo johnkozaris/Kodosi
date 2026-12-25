@@ -165,7 +165,7 @@ impl Usage {
 }
 
 impl Chat {
-    pub(super) fn trim(&mut self) {
+    pub(in crate::chat::host) fn trim(&mut self) {
         let groups = groups(&self.items);
         let mut steps = Usage::of(&groups, true);
         let mut dialogue = Usage::of(&groups, false);

@@ -19,6 +19,26 @@ fn texts(sent: &[Value]) -> Vec<&str> {
         .collect()
 }
 
+/// Copilot has a conversation in its journal, with these calls in each turn.
+pub(super) fn past(play: &mut Play, turns: &[[String; 5]]) {
+    let mut events = Vec::new();
+    for (turn, calls) in turns.iter().enumerate() {
+        events.push(wrote(&format!("ask {turn}"), &format!("Ask {turn}")));
+        for call in calls {
+            let used = json!({"toolCallId":call,"toolName":"bash","arguments":{"command":call}});
+            events.push(event("tool.execution_start", used));
+            let gave = json!({"toolCallId":call,"success":true});
+            events.push(event("tool.execution_complete", gave));
+        }
+        events.push(said(&format!("answer {turn}"), &format!("Answer {turn}")));
+        events.push(event("session.idle", json!({})));
+    }
+    for part in events.chunks(40) {
+        play.take(json!({"k":"history","events":part,"more":true}));
+    }
+    play.take(json!({"k":"history","events":[]}));
+}
+
 #[test]
 fn copilot_hears_only_what_a_person_allowed() {
     let record = [record!("copilot/start"), record!("copilot/always")].concat();
