@@ -115,8 +115,55 @@ pub(super) fn hunks(diff: &str) -> Change {
     change
 }
 
+/// What a unified diff changes. It can be of several files. `path` is the name of the only one.
+pub(super) fn unified(given: &str, path: &str) -> Option<ToolDetail> {
+    let mut files = Vec::new();
+    let mut current_path = None;
+    let mut current = Change::default();
+    let mut in_hunk = false;
+    for line in given.lines() {
+        if let Some(rest) = line.strip_prefix("diff --git ") {
+            if !current.lines.is_empty() {
+                files.push(std::mem::take(&mut current).file(current_path.unwrap_or(path)));
+                if files.len() == MOST_FILES {
+                    break;
+                }
+            }
+            in_hunk = false;
+            current_path = rest
+                .split_once(" b")
+                .map(|(_, b)| b)
+                .filter(|b| b.starts_with('/'));
+        } else if line.starts_with("@@") {
+            in_hunk = true;
+        } else if in_hunk {
+            current.hunk_line(line);
+        } else if let Some(file) = line.strip_prefix("+++ b")
+            && file.starts_with('/')
+        {
+            current_path = Some(file);
+        } else if let Some(file) = line.strip_prefix("+++ ")
+            && file != "/dev/null"
+        {
+            current_path = Some(file);
+        } else if let Some(file) = line.strip_prefix("--- a")
+            && file.starts_with('/')
+            && current_path.is_none()
+        {
+            current_path = Some(file);
+        }
+    }
+    if !current.lines.is_empty() {
+        files.push(current.file(current_path.unwrap_or(path)));
+    }
+    if files.len() == 1 && !path.is_empty() {
+        files[0].path = start_of(path, MOST_TARGET).to_owned();
+    }
+    detail_many(files)
+}
+
 impl Change {
-    pub(super) fn hunk_line(&mut self, line: &str) {
+    fn hunk_line(&mut self, line: &str) {
         let sign = match line.as_bytes().first() {
             Some(b'+') => ChangeSign::Added,
             Some(b'-') => ChangeSign::Removed,

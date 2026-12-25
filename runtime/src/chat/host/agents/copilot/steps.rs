@@ -5,13 +5,13 @@ use serde_json::Value;
 use super::{
     Copilot,
     asks::{NOT_APPROVED, answered},
-    tools::{DRAWS, change, described, saved_pictures},
+    tools::{DRAWS, described, saved_pictures},
 };
 use crate::chat::{
     facts::ChatNow,
     host::{
         MOST_CALLS, MOST_OUTPUT,
-        agents::bodies::sources,
+        agents::{bodies::sources, diff},
         cut::ends_of,
         json::{list, text, words},
         mcp::mcp_text,
@@ -127,7 +127,7 @@ impl<'a> Ended<'a> {
                 }
             }
             None if matches!(tool.kind, ToolKind::Edit | ToolKind::Write) => {
-                tool.detail = change(self.said, "");
+                tool.detail = diff::unified(self.said, "");
             }
             _ => {}
         }
