@@ -5,6 +5,13 @@ public extension EnvironmentValues {
     @Entry var meetingUsesMicrophone = false
 }
 
+/// The question that took the keyboard of the phone from typing fingers, and how often they tapped its card since then. It
+/// stands where the letters were, so it takes no press until they rest.
+private struct TypedOver: Equatable {
+    let ask: String
+    var taps = 0
+}
+
 struct ChatDock<ModelKey: View, BarKey: View>: View {
     @Environment(\.theme) private var theme
     @Environment(\.takesKeys) private var takesKeys
@@ -33,6 +40,7 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
         let find: () -> Void
     #endif
     let sent: () -> Void
+    @State private var typedOver: TypedOver?
     @State private var sends = 0
     @State private var picked: String?
     @State private var modelOpen = false
@@ -120,9 +128,13 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
             .sensoryFeedback(.impact(weight: .light), trigger: sends + chat.pendingAnswers) { before, after in after > before }
             .onChange(of: ask?.id) { _, id in
                 mentions.selection = nil
-                if id != nil, !chat.typed || inline {
-                    focus.leave()
-                }
+                guard let id, !chat.typed || inline else { return }
+                if focus.isFocused { typedOver = TypedOver(ask: id) }
+                focus.leave()
+            }
+            .task(id: typedOver) {
+                guard typedOver != nil, await (try? Task.sleep(for: .seconds(1))) != nil else { return }
+                typedOver = nil
             }
         #endif
     }
@@ -132,10 +144,14 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
     private func question(_ ask: ChatAsk?) -> some View {
         if let ask {
             if !inline {
+                let waits = typedOver?.ask == ask.id
                 HeightLimit(questionLimit, minimum: Self.questionMinimum) {
                     ChatAskCard(chat: chat, ask: ask, agent: agent, showTerminal: showTerminal)
                         .id(ask.id).transition(AnyTransition.rise)
-                        .disabled(!chat.canWrite)
+                        .disabled(!chat.canWrite || waits)
+                        .overlay {
+                            if waits { Color.clear.contentShape(.rect).onTapGesture { typedOver?.taps += 1 } }
+                        }
                 }
             }
         } else if chat.pendingAnswers > 0 {
