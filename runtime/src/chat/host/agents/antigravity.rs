@@ -35,6 +35,7 @@ use turn::Turn;
 
 #[cfg(unix)]
 pub(super) use asks::unanswered;
+#[cfg(unix)]
 pub(super) use opening::{can_reopen, cannot_reopen, is_signed_out};
 
 pub(super) const SIGN_IN: &str = "kodosi/signIn";
