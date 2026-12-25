@@ -81,6 +81,21 @@ impl IdentityBundle {
         }
         root.ok_or_else(|| invalid("Identity bundle has no first device."))
     }
+
+    /// The root of an identity that this device began itself, as long as no other device is in it. The only certificate
+    /// carries the signature of the device's own key, so it needs nobody's word for it.
+    pub(crate) fn begun_by(&self, device_id: &str, signing_public: &[u8]) -> Option<Root> {
+        let ([only], []) = (&self.devices[..], &self.certificate_chain[..]) else {
+            return None;
+        };
+        let body = decode(&only.certificate, MAX_DEVICE_CERTIFICATE_BODY_LEN).ok()?;
+        let signature = decode(&only.certificate_signature, ML_DSA_65_SIGNATURE_LEN).ok()?;
+        let certificate = verify_certificate(&body, &signature, signing_public).ok()?;
+        (certificate.is_self_signed()
+            && certificate.user_id == self.user_id
+            && certificate.device_id == device_id)
+            .then(|| root_of(&body))
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -221,9 +236,10 @@ impl Pins {
     pub(crate) fn verify_for_renewal(
         &mut self,
         bundle: &IdentityBundle,
+        anchor: Anchor<'_>,
         now_ms: u64,
     ) -> Result<VerifiedIdentity> {
-        let (pin, verified) = self.check(bundle, Anchor::Pinned, now_ms, Ended::Counts)?;
+        let (pin, verified) = self.check(bundle, anchor, now_ms, Ended::Counts)?;
         self.keep(&bundle.user_id, pin)?;
         Ok(verified)
     }

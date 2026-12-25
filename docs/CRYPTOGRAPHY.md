@@ -40,10 +40,12 @@ pair. Private keys are stored in the platform secret store: Apple Keychain, Linu
 files, or app storage sealed with AES-GCM under an Android Keystore key.
 
 ### Identity root and device list
-The first device's self-signed certificate establishes the account's identity root. Existing
-approved devices certify new devices and sign a device list renewed every 24 hours. Clients pin
-every account identity they verify: an account's root only changes when explicitly accepted by the
-user, device list versions never roll back, and removed devices can never be re-added.
+The first device's self-signed certificate establishes the account's identity root. If the server's
+answer to that step is lost, the device recognizes the root later by its own signature, as long as
+no other device is in the account. Existing approved devices certify new devices and sign a device
+list renewed every 24 hours. Clients pin every account identity they verify: an account's root only
+changes when explicitly accepted by the user, device list versions never roll back, and removed
+devices can never be re-added.
 
 Starting fresh creates a new identity root. If the account still has active devices, the backend
 only registers the new root for the requesting device key after a 24-hour delay, preventing a
