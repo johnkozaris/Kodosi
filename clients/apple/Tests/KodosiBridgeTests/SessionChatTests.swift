@@ -81,6 +81,7 @@ final class SessionChatTests {
 
         // An answer that nobody waits for any more joins the message too, also when the provider rebuilds the chat.
         try show("one", key: first, asking: true)
+        chat.turnToQuestion()
         chat.draft = "Unfinished answer"
         try show("rebuilt", key: first)
         #expect(chat.draft == pieces("/plan\n  later", "from Notes", "Unfinished answer"))
@@ -211,6 +212,7 @@ final class SessionChatTests {
             {"id":"second","body":{"kind":"plan","text":"Write","choices":["go"]}}
         ]}]}}
         """#.utf8))
+        chat.turnToQuestion()
         #expect(chat.draft.isEmpty && !chat.sendable && !chat.submit())
         #expect(log.take("frame") == nil)
         let first = try #require(chat.question)
@@ -218,6 +220,7 @@ final class SessionChatTests {
         #expect(chat.answer(first, .deny(nil)))
         #expect(try sent()["ask"] as? String == "first")
         #expect(!chat.answer(first, .plan(.go)))
+        chat.turnToQuestion()
         chat.draft = "/model"
         #expect(chat.control(of: chat.draft) == nil)
         #expect(chat.submit())
@@ -227,13 +230,46 @@ final class SessionChatTests {
         #expect(chat.question == nil && chat.canWriteMessage)
         #expect(chat.draft == "/review later" && chat.literalDraft)
         #expect(chat.quote == "Original" && chat.attachments.pictures == [picture])
-        chat.receive(Data("""
-        {"update":{"revision":3,"changes":[{"change":"asks","asks":[{"id":"native","body":{"kind":"terminal"}}]}]}}
-        """.utf8))
-        #expect(chat.question?.body == .terminal)
-        #expect(!chat.canCompose && !chat.submit())
-        chat.receive(Data(#"{"update":{"revision":4,"changes":[{"change":"asks","asks":[]}]}}"#.utf8))
-        #expect(chat.canCompose && chat.draft == "/review later")
+    }
+
+    @Test func `a question leaves the box to the message that the person writes`() async throws {
+        try await open()
+        try show("one", key: nil)
+        chat.draft = "Also add the"
+        try show("one", key: nil, asking: true)
+        #expect(chat.question?.id == "a" && chat.answering == nil)
+        chat.draft += " dark colours"
+        #expect(chat.submit())
+        let message = try await log.next("chat.send")
+        #expect((message["draft"] as? [String: Any])?["text"] as? String == "Also add the dark colours")
+        #expect(log.take("frame") == nil)
+        try commands.receive(pipeEvent("command.done", ["requestId": #require(message["requestId"]), "operation": "chat.send"]))
+        try await waitForUpdate { !self.chat.sending }
+        #expect(chat.answering?.id == "a" && chat.draft.isEmpty)
+
+        chat.write("Later")
+        #expect(chat.answering == nil)
+        chat.turnToQuestion()
+        chat.draft = "Only read"
+        #expect(chat.submit())
+        #expect(try sent()["answer"] as? [String: String] == ["kind": "deny", "text": "Only read"])
+        #expect(chat.draft == "Later")
+
+        try show("one", key: nil)
+        chat.draft = ""
+        chat.writing = true
+        try show("one", key: nil, asking: true)
+        #expect(chat.answering == nil)
+        chat.writing = false
+        #expect(chat.answering?.id == "a")
+    }
+
+    @Test func `a question in the terminal closes the box only when no message is in it`() throws {
+        try show("one", key: nil)
+        chat.receive(Data(#"{"update":{"revision":2,"changes":[{"change":"asks","asks":[{"id":"native","body":{"kind":"terminal"}}]}]}}"#.utf8))
+        #expect(!chat.canCompose && !chat.canTurnToQuestion)
+        chat.write("Later")
+        #expect(chat.canCompose && !chat.canTurnToQuestion && chat.draft == "Later")
     }
 
     @Test func `form answers belong to the original question`() throws {
@@ -317,6 +353,7 @@ final class SessionChatTests {
             #expect(chat.draft == (edit == "For review" ? "" : edit))
             #expect(log.take("frame") == nil)
         }
+        chat.draft = ""
         show()
         reply("Check")
         reply("Keep")
@@ -345,6 +382,7 @@ final class SessionChatTests {
         #expect(chat.draft == "Use the staging database")
 
         show(asking: true)
+        chat.turnToQuestion()
         chat.draft = "Run the linter first"
         show(asking: false)
         #expect(chat.draft == pieces("Use the staging database", "Run the linter first"))
@@ -371,6 +409,7 @@ final class SessionChatTests {
         show(asking: false)
         chat.draft = "Look at the foot"
         show(asking: true)
+        chat.turnToQuestion()
         chat[wordsFor: nil] = "Look at the footer"
         #expect(chat.draft.isEmpty && !chat.submit())
         let question = try #require(chat.question)

@@ -9,11 +9,11 @@ import UniformTypeIdentifiers
 
 extension SessionChat {
     var unsent: Bool {
-        typed || ((quote != nil || !attachments.isEmpty) && question == nil)
+        typed || ((quote != nil || !attachments.isEmpty) && answering == nil)
     }
 
     var sendable: Bool {
-        unsent && canWrite && canCompose && !sending && (question != nil || attachments.preparing == 0)
+        unsent && canWrite && canCompose && !sending && (answering != nil || attachments.preparing == 0)
     }
 }
 

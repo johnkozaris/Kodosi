@@ -5,13 +5,6 @@ public extension EnvironmentValues {
     @Entry var meetingUsesMicrophone = false
 }
 
-/// The question that took the keyboard of the phone from typing fingers, and how often they tapped its card since then. It
-/// stands where the letters were, so it takes no press until they rest.
-private struct TypedOver: Equatable {
-    let ask: String
-    var taps = 0
-}
-
 struct ChatDock<ModelKey: View, BarKey: View>: View {
     @Environment(\.theme) private var theme
     @Environment(\.takesKeys) private var takesKeys
@@ -40,7 +33,6 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
         let find: () -> Void
     #endif
     let sent: () -> Void
-    @State private var typedOver: TypedOver?
     @State private var sends = 0
     @State private var picked: String?
     @State private var modelOpen = false
@@ -49,12 +41,17 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
     @State private var talk = ChatTalk()
     @State private var mentions = MentionSearch()
 
+    /// The person began a message that is not in the box yet.
+    private var writes: Bool {
+        chat.answering == nil && (talk.phase != .off || focus.isRaised)
+    }
+
     private var stops: Bool {
-        chat.working && (!chat.unsent || chat.question?.body == .terminal)
+        chat.working && (!chat.unsent || chat.answering?.body == .terminal)
     }
 
     private var offered: [ChatCommand] {
-        guard chat.question == nil, chat.quote == nil, !chat.literalDraft else { return [] }
+        guard chat.answering == nil, chat.quote == nil, !chat.literalDraft else { return [] }
         return ChatCommandMatch.commands(chat.commands, for: chat.draft)
     }
 
@@ -63,22 +60,19 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
     }
 
     private var inline: Bool {
-        height == .compact && focus.isFocused
+        height == .compact && focus.isRaised
     }
 
     private var questionLimit: CGFloat {
         #if os(iOS)
-            if height == .compact || focus.isFocused { return 176 }
+            if height == .compact { return 176 }
         #endif
         return AskRoom.card(theme)
     }
 
     private var placeholder: String {
-        if chat.question?.body == .terminal {
-            return ""
-        }
-        return chat.question != nil ? String(localized: "Or say what to do instead", bundle: .module)
-            : String(localized: "Message \(agent.label)", bundle: .module)
+        guard let ask = chat.answering else { return String(localized: "Message \(agent.label)", bundle: .module) }
+        return ask.body == .terminal ? "" : String(localized: "Or say what to do instead", bundle: .module)
     }
 
     var body: some View {
@@ -94,7 +88,7 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
                 }
             }
             question(ask)
-            problems(ask)
+            problems
             writing
         }
         .padding(.horizontal, 10).padding(.top, 4).padding(.bottom, 8)
@@ -110,6 +104,12 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
         .animation(theme.motion.snappy, value: chat.attachments.files.map(\.id))
         .animation(theme.motion.snappy, value: chat.attachments.preparing)
         .onChange(of: chat.draft) { _, _ in picked = nil }
+        .task(id: writes ? ObjectIdentifier(chat) : nil) {
+            guard writes else { return }
+            chat.writing = true
+            await untilCancelled()
+            chat.writing = false
+        }
         .onChange(of: chat.drafted) {
             continueDraft()
             takeKeys()
@@ -119,22 +119,17 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
             if !allowed { focus.leave() }
         }
         .onChange(of: chat.draftsRestored) {
-            if chat.question == nil { continueDraft() }
+            if chat.answering == nil { continueDraft() }
         }
         #endif
         .talking(talk, in: chat)
         .task { await talk.findAvailable() }
         #if os(iOS)
             .sensoryFeedback(.impact(weight: .light), trigger: sends + chat.pendingAnswers) { before, after in after > before }
-            .onChange(of: ask?.id) { _, id in
-                mentions.selection = nil
-                guard let id, !chat.typed || inline else { return }
-                if focus.isFocused { typedOver = TypedOver(ask: id) }
-                focus.leave()
-            }
-            .task(id: typedOver) {
-                guard typedOver != nil, await (try? Task.sleep(for: .seconds(1))) != nil else { return }
-                typedOver = nil
+            .onChange(of: chat.answering?.id) { mentions.selection = nil }
+            .onChange(of: ask?.id) {
+                // A phone on its side has room for the question once the keyboard is gone. Nobody loses words by that.
+                if ask != nil, inline, !chat.unsent { focus.leave() }
             }
         #endif
     }
@@ -144,14 +139,10 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
     private func question(_ ask: ChatAsk?) -> some View {
         if let ask {
             if !inline {
-                let waits = typedOver?.ask == ask.id
                 HeightLimit(questionLimit, minimum: Self.questionMinimum) {
                     ChatAskCard(chat: chat, ask: ask, agent: agent, showTerminal: showTerminal)
                         .id(ask.id).transition(AnyTransition.rise)
-                        .disabled(!chat.canWrite || waits)
-                        .overlay {
-                            if waits { Color.clear.contentShape(.rect).onTapGesture { typedOver?.taps += 1 } }
-                        }
+                        .disabled(!chat.canWrite)
                 }
             }
         } else if chat.pendingAnswers > 0 {
@@ -165,7 +156,7 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
     }
 
     @ContentBuilder
-    private func problems(_ ask: ChatAsk?) -> some View {
+    private var problems: some View {
         if let failure = chat.failure {
             HStack {
                 ChatDockFailure(text: Text(failure))
@@ -179,7 +170,7 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
                 ? Text("Your answer was not confirmed. Check before sending again.", bundle: .module)
                 : Text("Reconnecting", bundle: .module))
         }
-        if ask == nil {
+        if chat.answering == nil {
             DraftAttachmentError(chat.attachments).accessibilityIdentifier("chat.refusal")
         }
     }
@@ -215,7 +206,7 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
 
     private var composer: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if chat.question == nil, let quote = chat.quote {
+            if chat.answering == nil, let quote = chat.quote {
                 HStack(alignment: .top, spacing: 8) {
                     Image(icon: .quote).font(mac: 10, ios: .caption).foregroundStyle(theme.colors.accent)
                         .padding(.top, 2).accessibilityHidden(true)
@@ -233,7 +224,7 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
                 }
                 .padding(.horizontal, 8).padding(.top, 7)
             }
-            if chat.question == nil, !chat.attachments.isEmpty {
+            if chat.answering == nil, !chat.attachments.isEmpty {
                 ChatDraftFiles(chat.attachments, identifier: "chat").transition(AnyTransition.rise)
             }
             #if os(iOS)
@@ -257,9 +248,8 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
 
     private var field: some View {
         #if os(iOS)
-            // The system's field writes all that it holds once more after a question came. So its words stay those of the message,
-            // and the question gets a field of its own.
-            let ask = chat.question
+            // The system's field can write what it held once more after the box turned. So its words stay tied to what they were for.
+            let ask = chat.answering
             let words = Binding { chat[wordsFor: ask] } set: { chat[wordsFor: ask] = $0 }
         #else
             let words = $chat.draft
@@ -275,19 +265,15 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
                 editingReply = nil
                 if reply == chat.replyTarget { focus.take() }
             }
-            .id(ask?.id)
-            .transition(.identity)
         #endif
             .padding(.horizontal, 10).padding(.top, 7).padding(.bottom, 4)
     }
 
     private var keys: some View {
         HStack(spacing: 4) {
-            #if os(iOS)
-                if inline, chat.question != nil {
-                    IconButton(title: "Answer", bundle: .module, symbol: .ask, identifier: "chat.ask.show", size: 30, action: focus.leave)
-                }
-            #endif
+            if chat.canTurnToQuestion || (inline && chat.question != nil) {
+                IconButton(title: "Answer", bundle: .module, symbol: .ask, identifier: "chat.ask.show", size: 30, active: true, action: turnToQuestion)
+            }
             ChatAttachKey(chat.attachments, enabled: chat.canWriteMessage, identifier: "chat.attach")
                 .id(ObjectIdentifier(chat.attachments))
             ChatFactKeys(facts: chat.facts, modelKey: modelKey, barKey: barKey, modelOpen: $modelOpen, usageOpen: $usageOpen,
@@ -324,6 +310,16 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
                         .hidden()
                 }
             }
+        #endif
+    }
+
+    /// A phone on its side has no room for the question while the keyboard is there.
+    private func turnToQuestion() {
+        chat.turnToQuestion()
+        #if os(macOS)
+            takeKeys()
+        #else
+            if inline { focus.leave() } else { focus.take() }
         #endif
     }
 
