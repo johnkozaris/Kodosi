@@ -10,6 +10,16 @@ enum SidebarSelection: Hashable {
     case none
 }
 
+/// Where the pointer is over the sidebar. Dosi's eyes follow it.
+@Observable
+final class SidebarPointer {
+    var location: CGPoint?
+}
+
+extension EnvironmentValues {
+    @Entry var sidebarPointer: SidebarPointer?
+}
+
 struct SidebarView: View {
     let limit: CGFloat
     @Environment(AppDependencies.self) private var deps
