@@ -162,7 +162,8 @@ public sealed partial class DeviceService(KodosiDbContext db, ConnectionDirector
         foreach (var device in removed) { deviceSessions.Remove(userId, device.Id); connections.RemoveDevice(userId, device.Id); }
         await PublishSessionChangesAsync(userId, affected, removed, ct);
         connections.Notify([userId], "devices");
-        await ProjectMembership.NotifyProjectsOfAsync(db, connections, userId, ct);
+        // Each day a device signs the same list again. Then the projects have nothing to look at.
+        if (removed.Count > 0) await ProjectMembership.NotifyProjectsOfAsync(db, connections, userId, ct);
     }
 
     public async Task RequireRelationAsync(Guid callerId, Guid userId, CancellationToken ct)
