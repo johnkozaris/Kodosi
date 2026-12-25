@@ -153,6 +153,9 @@ public struct SessionChatView<ModelKey: View, BarKey: View>: View {
             .onChange(of: takesKeys) { _, allowed in
                 if !allowed { focus.leave() }
             }
+            .onChange(of: finding.wrappedValue) { _, open in
+                if !open, takesKeys, chat.canCompose, opened == nil { focus.take() }
+            }
         #endif
             .onChange(of: chat.destination) { previous, _ in
                 guard !previous.isEmpty else { return }

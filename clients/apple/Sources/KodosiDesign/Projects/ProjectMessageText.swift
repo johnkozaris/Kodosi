@@ -156,6 +156,7 @@ public struct ProjectMessageText: View {
 private struct MessageChunks<Content: View>: View {
     @Environment(\.chatFindQuery) private var query
     @State private var position = ScrollPosition(idType: Int.self)
+    @State private var reached: String?
     let chunks: [String]
     @ContentBuilder let content: (String) -> Content
 
@@ -166,17 +167,15 @@ private struct MessageChunks<Content: View>: View {
             LazyVStack(alignment: .leading, spacing: 2) {
                 ForEach(chunks.indices, id: \.self) { index in
                     content(chunks[index]).environment(\.chatFindQuery, index == match ? query : nil)
+                        .keepsFoundLine(in: index, token: index == match ? findToken : nil, reached: $reached, position: $position)
                 }
             }
             .scrollTargetLayout()
             .frame(maxWidth: .infinity, alignment: .leading)
-            .scrollToChatLine($position, token: findToken)
+            .goesToFoundPart(match, token: findToken, reached: $reached, position: $position)
         }
         .scrollPosition($position)
         .preference(key: ChatFindLine.self, value: nil)
-        .onChange(of: match, initial: true) { _, index in
-            if let index { position.scrollTo(id: index, anchor: .center) }
-        }
     }
 }
 
