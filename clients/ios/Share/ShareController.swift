@@ -93,7 +93,7 @@ private struct ShareReceipt: View {
             guard let inbox = ShareInbox.shared, let owner = try inbox.owner() else { throw ShareInbox.Failure.signedOut }
             var item = try inbox.begin(for: owner)
             do {
-                try await ShareInput.read(context.inputItems, into: &item, inbox: inbox)
+                item = try await ShareInput.read(context.inputItems, into: item, inbox: inbox)
                 guard !finished, !Task.isCancelled else { throw CancellationError() }
                 try inbox.publish(item, for: owner)
             } catch {

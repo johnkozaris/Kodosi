@@ -3,6 +3,7 @@ package com.kodosi.mobile.launcher
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -75,61 +76,33 @@ internal fun FolderChoices(
         if (!recent && !short) Location(listing, !work.busy, ::navigate)
         work.failure?.let { ErrorNote(it) }
         key(listing.path) {
-            val search = rememberTextFieldState()
-            val items = if (recent) places.recent else listing.folders
-            val query = search.text.toString().trim()
-            val matches = if (query.isEmpty()) {
-                items
-            } else {
+            if (recent) {
                 val home = stringResource(R.string.home_folder)
-                items.filter {
-                    it.contains(query, ignoreCase = true) ||
-                        (recent && places.shown(it).contains(query, ignoreCase = true)) ||
-                        (recent && it == places.home && home.contains(query, ignoreCase = true))
-                }
-            }
-            val first = previousChild?.let(items::indexOf)?.coerceAtLeast(0) ?: 0
-            val list = rememberLazyListState(initialFirstVisibleItemIndex = first)
-            LaunchedEffect(query) {
-                if (query.isNotEmpty()) list.scrollToItem(0)
-            }
-            val results: @Composable () -> Unit = {
-                LazyColumn(Modifier.fillMaxSize(), state = list) {
-                    if (matches.isEmpty()) {
-                        item { NoFolders(if (items.isEmpty()) R.string.no_subfolders else R.string.nothing_matches) }
+                FolderSearch(
+                    places.recent,
+                    first = 0,
+                    short,
+                    matches = { folder, query ->
+                        folder.contains(query, ignoreCase = true) ||
+                            places.shown(folder).contains(query, ignoreCase = true) ||
+                            (folder == places.home && home.contains(query, ignoreCase = true))
                     }
-                    items(matches, key = { it }) { item ->
-                        ListButton(
-                            onClick = { if (recent) choose(item) else navigate(listing.child(item)) },
-                            enabled = !work.busy,
-                            modifier = Modifier.heightIn(min = 48.dp)
-                        ) {
-                            if (recent) {
-                                RecentFolder(places, item, chosen = item == selected)
-                            } else {
-                                ListLine(item, leading = { FolderIcon() }) { RowArrow() }
-                            }
-                        }
+                ) { folder ->
+                    FolderRow(!work.busy, { choose(folder) }) {
+                        RecentFolder(places, folder, chosen = folder == selected)
                     }
                 }
-            }
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                val searchable = items.size > 7 || search.text.isNotEmpty()
-                if (!short || searchable) {
-                    Column(Modifier.weight(1f)) {
-                        if (searchable) {
-                            KodosiField(
-                                search,
-                                modifier = Modifier.fillMaxWidth().padding(vertical = if (short) 0.dp else 8.dp),
-                                placeholder = stringResource(R.string.find_folder),
-                                lineLimits = TextFieldLineLimits.SingleLine,
-                                leading = { AppIcon(AppSymbol.SEARCH, Modifier.size(18.dp)) }
-                            )
-                        }
-                        if (!short) results()
+            } else {
+                FolderSearch(
+                    listing.folders,
+                    first = previousChild?.let(listing.folders::indexOf)?.coerceAtLeast(0) ?: 0,
+                    short,
+                    matches = { folder, query -> folder.contains(query, ignoreCase = true) }
+                ) { folder ->
+                    FolderRow(!work.busy, { navigate(listing.child(folder)) }) {
+                        ListLine(folder, leading = { FolderIcon() }) { RowArrow() }
                     }
                 }
-                if (short) Box(Modifier.weight(1f)) { results() }
             }
         }
         if (short) return@Column
@@ -147,6 +120,54 @@ internal fun FolderChoices(
         }
     }
 }
+
+/** Folders with a search above them. With a [short] screen, which the keyboard leaves, the search stands beside them. */
+@Composable
+private fun ColumnScope.FolderSearch(
+    folders: List<String>,
+    first: Int,
+    short: Boolean,
+    matches: (folder: String, query: String) -> Boolean,
+    row: @Composable (String) -> Unit
+) {
+    val search = rememberTextFieldState()
+    val query = search.text.toString().trim()
+    val found = if (query.isEmpty()) folders else folders.filter { matches(it, query) }
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = first)
+    LaunchedEffect(query) {
+        if (query.isNotEmpty()) list.scrollToItem(0)
+    }
+    val results: @Composable () -> Unit = {
+        LazyColumn(Modifier.fillMaxSize(), state = list) {
+            if (found.isEmpty()) {
+                item { NoFolders(if (folders.isEmpty()) R.string.no_subfolders else R.string.nothing_matches) }
+            }
+            items(found, key = { it }) { row(it) }
+        }
+    }
+    val searchable = folders.size > 7 || search.text.isNotEmpty()
+    Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (!short || searchable) {
+            Column(Modifier.weight(1f)) {
+                if (searchable) {
+                    KodosiField(
+                        search,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = if (short) 0.dp else 8.dp),
+                        placeholder = stringResource(R.string.find_folder),
+                        lineLimits = TextFieldLineLimits.SingleLine,
+                        leading = { AppIcon(AppSymbol.SEARCH, Modifier.size(18.dp)) }
+                    )
+                }
+                if (!short) results()
+            }
+        }
+        if (short) Box(Modifier.weight(1f)) { results() }
+    }
+}
+
+@Composable
+private fun FolderRow(enabled: Boolean, press: () -> Unit, line: @Composable () -> Unit) =
+    ListButton(onClick = press, enabled = enabled, modifier = Modifier.heightIn(min = 48.dp)) { line() }
 
 @Composable
 private fun FolderIcon() = AppIcon(AppSymbol.FOLDER, Modifier.size(20.dp))
