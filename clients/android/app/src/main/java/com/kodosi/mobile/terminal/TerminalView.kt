@@ -40,7 +40,7 @@ class TerminalView(
     private val kernel = connection.kernel
     private val painter = TerminalPainter(resources)
     private val pace = if (epaper) PaperPace(this, kernel::holdLeft, ::changed) else null
-    internal val keyboard = TerminalKeyboard(this, connection) { pace?.typed() }
+    internal val keyboard = TerminalKeyboard(this, connection, ::typed)
     internal val selection = TerminalSelection(this, kernel, ::changed, paste = ::pasteClipboard)
     private val pointer = TerminalPointer(this, connection, painter, selection, { reading?.frame }, Pointed())
     private val clipboardWrites = Channel<ByteArray>(Channel.CONFLATED)
@@ -75,6 +75,12 @@ class TerminalView(
         reading?.ask()
     }
 
+    /** The person types: the terminal stays at its end, and what comes back shows without a wait. */
+    private fun typed() {
+        pointer.rest()
+        pace?.typed()
+    }
+
     fun showKeyboard() {
         if (connection.showsKeptScreen.value) return
         connection.act()
@@ -100,7 +106,7 @@ class TerminalView(
         pasteBytes(content, enter = true)?.let { connection.submit(it) } == true
 
     private fun pasteBytes(content: String, enter: Boolean): ByteArray? {
-        pace?.typed()
+        typed()
         val bytes = kernel.encodePaste(content) ?: return null
         if (!enter) return bytes
         val end = kernel.encodeKey(TerminalKernel.Key.ENTER) ?: return null

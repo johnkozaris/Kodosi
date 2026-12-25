@@ -4,6 +4,7 @@ import android.view.GestureDetector
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import com.kodosi.mobile.ui.Fling
 import kotlin.math.abs
 
 /**
@@ -36,15 +37,23 @@ internal class TerminalPointer(
     /** The button of a mouse that the program hears of until it is up. */
     private var button = 0
     private val gestures = GestureDetector(view.context, Gestures())
+    private val fling = Fling<MotionEvent>(view) { from, delta -> turn(from, delta.y) }
+    private var stoppedFling = false
 
     fun forget() {
         button = 0
         wheeled = 0f
+        rest()
     }
+
+    /** Nothing that a finger began goes on. */
+    fun rest() = fling.stop()
 
     fun touch(event: MotionEvent): Boolean {
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             scrolled = 0f
+            stoppedFling = fling.runs
+            rest()
             selection.growing = false
             button = when {
                 event.getToolType(0) != MotionEvent.TOOL_TYPE_MOUSE || !programHears(event) -> 0
@@ -99,7 +108,16 @@ internal class TerminalPointer(
             kernel.encodeKey(arrow)?.let { key -> repeat(abs(rows)) { connection.send(key) } }
         } else if (kernel.scroll(rows)) {
             host.changed()
+        } else {
+            rest()
         }
+    }
+
+    private fun turn(event: MotionEvent, dy: Float) {
+        scrolled += dy
+        val rows = (scrolled / painter.cellHeight).toInt()
+        scrolled -= rows * painter.cellHeight
+        scroll(event, rows, programHears(event))
     }
 
     private fun programHears(event: MotionEvent) =
@@ -133,6 +151,7 @@ internal class TerminalPointer(
         override fun onDown(event: MotionEvent) = true
 
         override fun onSingleTapUp(event: MotionEvent): Boolean {
+            if (stoppedFling) return true
             if (programHears(event)) {
                 click(event, 1)
                 return true
@@ -155,10 +174,12 @@ internal class TerminalPointer(
         }
 
         override fun onScroll(first: MotionEvent?, event: MotionEvent, dx: Float, dy: Float): Boolean {
-            scrolled += dy
-            val rows = (scrolled / painter.cellHeight).toInt()
-            scrolled -= rows * painter.cellHeight
-            scroll(event, rows, programHears(event))
+            turn(event, dy)
+            return true
+        }
+
+        override fun onFling(first: MotionEvent?, event: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
+            fling.start(MotionEvent.obtain(event), 0f, velocityY)
             return true
         }
     }
