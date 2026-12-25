@@ -5,7 +5,7 @@ use tokio::sync::oneshot;
 use super::super::{
     CellPixels, ProgramState, ProgramStatus, Resize, SessionChange,
     TERMINAL_REMOTE_IMAGE_DATA_MAX_BYTES, TERMINAL_REMOTE_IMAGE_DATA_MIN_BYTES, TerminalSize,
-    mailbox::MOST_WAITING_INPUT,
+    emulator::SessionTerminalHandle, mailbox::MOST_WAITING_INPUT,
 };
 use super::*;
 use crate::network::TerminalControl;
@@ -715,4 +715,56 @@ async fn input_stays_whole_and_in_order_when_its_caller_stops_waiting() {
     );
     drop(subscription);
     session.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_smaller_screen_keeps_the_lines_above_a_saved_cursor_here_and_on_other_devices() {
+    let terminal = |size| {
+        SessionTerminalHandle::spawn(size, Vec::new(), TerminalLook::Dark).expect("terminal")
+    };
+    let (large, small) = (
+        TerminalSize::new(26, 49).expect("size"),
+        TerminalSize::new(13, 43).expect("size"),
+    );
+    let (output, mut published) = broadcast::channel(16);
+    let mut screen = Screen::new(
+        Uuid::now_v7(),
+        terminal(large),
+        (large, CellPixels::default()),
+        output,
+    );
+    let lines = (1..=10).map(|n| format!("line {n}")).collect::<Vec<_>>();
+    // A full-screen program saves the cursor on the last row, then the screen is cleared.
+    let shown = format!(
+        "{}\x1b[?1049h\x1b[?1049l\x1b[H\x1b[2J{}\r\n\x1b]133;A\x07$ \x1b]133;B\x07",
+        "\r\n".repeat(25),
+        lines.join("\r\n"),
+    );
+    screen.show(Bytes::from(shown)).await.expect("output");
+
+    screen
+        .resize(small, CellPixels::default())
+        .await
+        .expect("resize");
+
+    let elsewhere = terminal(large);
+    while let Ok(frame) = published.try_recv() {
+        elsewhere
+            .ask(move |terminal| match frame {
+                PublishedFrame::Raw { bytes, .. } => terminal.process_output(&bytes).map(drop),
+                PublishedFrame::Resize(to) => {
+                    let size = TerminalSize::new(to.rows, to.cols).expect("size");
+                    terminal.resize(size, to.cell).map(drop)
+                }
+                _ => panic!("unexpected publication frame"),
+            })
+            .await
+            .expect("the view follows");
+    }
+    let here = screen.ask(|terminal| terminal.text(false)).await;
+    let there = elsewhere.ask(|terminal| terminal.text(false)).await;
+    for text in [here, there] {
+        let text = text.expect("text");
+        assert!(text.starts_with(&lines.join("\n")), "{text:?}");
+    }
 }
