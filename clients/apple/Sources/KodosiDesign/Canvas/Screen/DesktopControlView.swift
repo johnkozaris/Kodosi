@@ -82,7 +82,8 @@ private struct DesktopActions: View {
                     Text(verbatim: [state.computer?.name, state.window ?? tools.session.name].compactMap(\.self).joined(separator: " · "))
                         .appTextStyle(.subhead).truncationMode(.middle)
                 }
-                caption.appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted).lineLimit(2)
+                Text(verbatim: state.words ?? (tools.session.isDosi ? "Dosi" : tools.session.agent.label))
+                    .appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted).lineLimit(2)
             }
             .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
             if !presented, state.watchable, [.agent, .human, .paused, .live].contains(state.phase) {
@@ -100,35 +101,6 @@ private struct DesktopActions: View {
                 .accessibilityIdentifier("\(prefix).stop").tip(Text("Stop control", bundle: .module))
         }
         .foregroundStyle(theme.colors.ink)
-    }
-
-    private var caption: Text {
-        switch state.phase {
-        case .human, .live:
-            if state.mine { return Text("You", bundle: .module) }
-            if let driver = state.driver { return Text(verbatim: driver) }
-            return Text("Another device", bundle: .module)
-        case .paused:
-            if state.result == "obstructed" { return Text("Something covers the window. Try again.", bundle: .module) }
-            return Text("Paused", bundle: .module)
-        case .agent:
-            switch state.result {
-            case "verified": return Text("Verified", bundle: .module)
-            case "sent": return Text("Input sent", bundle: .module)
-            case "observed": return Text("Window read", bundle: .module)
-            case "not_observed", "outcome_unknown", "stale_view": return Text("Not confirmed", bundle: .module)
-            default: break
-            }
-            switch state.activity {
-            case .point: return Text("Pointing", bundle: .module)
-            case .click: return Text("Clicking", bundle: .module)
-            case .type: return Text("Typing", bundle: .module)
-            case .scroll: return Text("Scrolling", bundle: .module)
-            case .drag: return Text("Dragging", bundle: .module)
-            default: return Text(verbatim: tools.session.isDosi ? "Dosi" : tools.session.agent.label)
-            }
-        default: return Text("Checking…", bundle: .module)
-        }
     }
 }
 

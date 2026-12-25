@@ -678,5 +678,20 @@
 "{scope}, last {count} hours": "{scope}、過去 {count} 時間",
 "{scope}, {count} minutes": "{scope}、{count}分",
 "{scope} · {period}": "{scope} · {period}",
-"{limit}: {used}% used": "{limit}：{used}% 使用"
+"{limit}: {used}% used": "{limit}：{used}% 使用",
+"Another device": "別のデバイス",
+"Something covers the window. Try again.": "ウインドウの上に何かが重なっています。もう一度お試しください。",
+"Paused": "一時停止中",
+"Checking…": "確認中…",
+"Verified": "確認済み",
+"Already set": "設定済み",
+"Window read": "ウインドウを読み取り済み",
+"Input sent": "入力を送信済み",
+"Not confirmed": "未確認",
+"Reading": "読み込み中",
+"Pointing": "指し示しています",
+"Clicking": "クリック中",
+"Typing": "入力中",
+"Scrolling": "スクロール中",
+"Dragging": "ドラッグ中"
 }

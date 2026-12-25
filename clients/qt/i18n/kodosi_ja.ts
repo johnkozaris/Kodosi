@@ -4736,10 +4736,6 @@
 <context>
     <name>SidebarSession</name>
     <message>
-        <source>Offline</source>
-        <translation>オフライン</translation>
-    </message>
-    <message>
         <source>Session name</source>
         <translation>セッション名</translation>
     </message>
@@ -5216,22 +5212,6 @@
 <context>
     <name>WindowControl</name>
     <message>
-        <source>You</source>
-        <translation>あなた</translation>
-    </message>
-    <message>
-        <source>Another device</source>
-        <translation>別のデバイス</translation>
-    </message>
-    <message>
-        <source>Paused</source>
-        <translation>一時停止中</translation>
-    </message>
-    <message>
-        <source>%1 · Verified</source>
-        <translation>%1 · 確認済み</translation>
-    </message>
-    <message>
         <source>Watch</source>
         <translation>表示</translation>
     </message>
@@ -5242,58 +5222,6 @@
     <message>
         <source>Stop control</source>
         <translation>操作を終了</translation>
-    </message>
-    <message>
-        <source>Something covers the window. Try again.</source>
-        <translation>ウインドウの上に何かが重なっています。もう一度お試しください。</translation>
-    </message>
-    <message>
-        <source>%1 · Already set</source>
-        <translation>%1 · 設定済み</translation>
-    </message>
-    <message>
-        <source>%1 · Window read</source>
-        <translation>%1 · ウインドウを読み取り済み</translation>
-    </message>
-    <message>
-        <source>%1 · Input sent</source>
-        <translation>%1 · 入力を送信済み</translation>
-    </message>
-    <message>
-        <source>%1 · Not confirmed</source>
-        <translation>%1 · 未確認</translation>
-    </message>
-    <message>
-        <source>%1 · Reading</source>
-        <translation>%1 · 読み込み中</translation>
-    </message>
-    <message>
-        <source>%1 · Checking…</source>
-        <translation>%1 · 確認中…</translation>
-    </message>
-    <message>
-        <source>%1 · Typing</source>
-        <translation>%1 · 入力中</translation>
-    </message>
-    <message>
-        <source>%1 · Pointing</source>
-        <translation>%1 · 指し示しています</translation>
-    </message>
-    <message>
-        <source>%1 · Clicking</source>
-        <translation>%1 · クリック中</translation>
-    </message>
-    <message>
-        <source>%1 · Dragging</source>
-        <translation>%1 · ドラッグ中</translation>
-    </message>
-    <message>
-        <source>%1 · Scrolling</source>
-        <translation>%1 · スクロール中</translation>
-    </message>
-    <message>
-        <source>%1 · Working</source>
-        <translation>%1 · 作業中</translation>
     </message>
 </context>
 <context>

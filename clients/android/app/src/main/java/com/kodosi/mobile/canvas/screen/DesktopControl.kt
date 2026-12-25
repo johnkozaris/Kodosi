@@ -26,7 +26,6 @@ data class DesktopState(
     val revision: Long?,
     val run: String?,
     val window: String?,
-    val activity: String?,
     val mine: Boolean,
     val inputGeneration: Long?,
     val canResume: Boolean,
@@ -38,7 +37,9 @@ data class DesktopState(
     val decisions: Boolean = false,
     val controls: List<Control> = emptyList(),
     val target: String? = null,
-    val choice: String? = null
+    val choice: String? = null,
+    /** How it reads. Null when there is only to say who controls the window. */
+    val words: String? = null
 ) {
     @Serializable
     data class Computer(val device: String, val name: String)

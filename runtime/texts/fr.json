@@ -678,5 +678,20 @@
 "{scope}, last {count} hours": "{scope}, dernières {count} heures",
 "{scope}, {count} minutes": "{scope}, {count} minutes",
 "{scope} · {period}": "{scope} · {period}",
-"{limit}: {used}% used": "{limit} : {used} % utilisé"
+"{limit}: {used}% used": "{limit} : {used} % utilisé",
+"Another device": "Autre appareil",
+"Something covers the window. Try again.": "Quelque chose recouvre la fenêtre. Réessayez.",
+"Paused": "En pause",
+"Checking…": "Vérification…",
+"Verified": "Vérifié",
+"Already set": "Déjà réglé",
+"Window read": "Fenêtre lue",
+"Input sent": "Saisie envoyée",
+"Not confirmed": "Non confirmé",
+"Reading": "Lecture",
+"Pointing": "Pointage en cours",
+"Clicking": "Clic en cours",
+"Typing": "Saisie en cours",
+"Scrolling": "Défilement en cours",
+"Dragging": "Glissement en cours"
 }

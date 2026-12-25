@@ -678,5 +678,20 @@
 "{scope}, last {count} hours": "{scope}，过去 {count} 小时",
 "{scope}, {count} minutes": "{scope}，{count} 分钟",
 "{scope} · {period}": "{scope} · {period}",
-"{limit}: {used}% used": "{limit}：已用 {used}%"
+"{limit}: {used}% used": "{limit}：已用 {used}%",
+"Another device": "其他设备",
+"Something covers the window. Try again.": "有东西挡住了窗口，请重试。",
+"Paused": "已暂停",
+"Checking…": "正在检查…",
+"Verified": "已验证",
+"Already set": "已设置",
+"Window read": "已读取窗口",
+"Input sent": "已发送输入",
+"Not confirmed": "未确认",
+"Reading": "正在读取",
+"Pointing": "正在指示",
+"Clicking": "正在点击",
+"Typing": "正在输入",
+"Scrolling": "正在滚动",
+"Dragging": "正在拖动"
 }

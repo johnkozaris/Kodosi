@@ -30,35 +30,6 @@ Item {
         Models.Canvas.desktopIntent(sessionId, request);
     }
 
-    function caption(): string {
-        if (control.phase === "human" || control.phase === "live")
-            return control.mine ? qsTr("You") : control.driver || qsTr("Another device");
-        if (control.phase === "paused")
-            return control.result === "obstructed" ? qsTr("Something covers the window. Try again.") : qsTr("Paused");
-        const actor = session.dosi ? "Dosi" : Models.Agents.label(session.program || "");
-        switch (control.result) {
-        case "verified": return qsTr("%1 · Verified").arg(actor);
-        case "unchanged": return qsTr("%1 · Already set").arg(actor);
-        case "observed": return qsTr("%1 · Window read").arg(actor);
-        case "sent": return qsTr("%1 · Input sent").arg(actor);
-        case "not_observed":
-        case "outcome_unknown":
-        case "stale_view": return qsTr("%1 · Not confirmed").arg(actor);
-        }
-        switch (control.activity) {
-        case "inspect": return qsTr("%1 · Reading").arg(actor);
-        case "wait": return qsTr("%1 · Checking…").arg(actor);
-        case "type": return qsTr("%1 · Typing").arg(actor);
-        case "point": return qsTr("%1 · Pointing").arg(actor);
-        case "click": return qsTr("%1 · Clicking").arg(actor);
-        case "drag": return qsTr("%1 · Dragging").arg(actor);
-        case "scroll": return qsTr("%1 · Scrolling").arg(actor);
-        case "set":
-        case "press": return qsTr("%1 · Working").arg(actor);
-        }
-        return actor;
-    }
-
     component Actions: RowLayout {
         id: actions
 
@@ -88,7 +59,7 @@ Item {
                 elide: Text.ElideMiddle
             }
             Caption {
-                text: root.caption()
+                text: root.control.words || (root.session.dosi ? "Dosi" : Models.Agents.label(root.session.program || ""))
                 color: KodosiTheme.inkMuted
                 wraps: true
                 maximumLineCount: 2

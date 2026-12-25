@@ -1049,7 +1049,8 @@
       "target?": "string | null",
       "watchable": "boolean",
       "watching": "[string]",
-      "window": "string | null"
+      "window": "string | null",
+      "words?": "string | null"
     },
     "DesktopTool": {
       "by do": {

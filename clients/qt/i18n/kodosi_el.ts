@@ -4759,10 +4759,6 @@
 <context>
     <name>SidebarSession</name>
     <message>
-        <source>Offline</source>
-        <translation>Εκτός σύνδεσης</translation>
-    </message>
-    <message>
         <source>Session name</source>
         <translation>Όνομα συνεδρίας</translation>
     </message>
@@ -5241,22 +5237,6 @@
 <context>
     <name>WindowControl</name>
     <message>
-        <source>You</source>
-        <translation>Εσείς</translation>
-    </message>
-    <message>
-        <source>Another device</source>
-        <translation>Άλλη συσκευή</translation>
-    </message>
-    <message>
-        <source>Paused</source>
-        <translation>Σε παύση</translation>
-    </message>
-    <message>
-        <source>%1 · Verified</source>
-        <translation>%1 · Επαληθεύτηκε</translation>
-    </message>
-    <message>
         <source>Watch</source>
         <translation>Παρακολούθηση</translation>
     </message>
@@ -5267,58 +5247,6 @@
     <message>
         <source>Stop control</source>
         <translation>Διακοπή ελέγχου</translation>
-    </message>
-    <message>
-        <source>Something covers the window. Try again.</source>
-        <translation>Κάτι καλύπτει το παράθυρο. Δοκιμάστε ξανά.</translation>
-    </message>
-    <message>
-        <source>%1 · Already set</source>
-        <translation>%1 · Έχει ήδη ρυθμιστεί</translation>
-    </message>
-    <message>
-        <source>%1 · Window read</source>
-        <translation>%1 · Το παράθυρο διαβάστηκε</translation>
-    </message>
-    <message>
-        <source>%1 · Input sent</source>
-        <translation>%1 · Η εντολή στάλθηκε</translation>
-    </message>
-    <message>
-        <source>%1 · Not confirmed</source>
-        <translation>%1 · Χωρίς επιβεβαίωση</translation>
-    </message>
-    <message>
-        <source>%1 · Reading</source>
-        <translation>%1 · Διαβάζει</translation>
-    </message>
-    <message>
-        <source>%1 · Checking…</source>
-        <translation>%1 · Γίνεται έλεγχος…</translation>
-    </message>
-    <message>
-        <source>%1 · Typing</source>
-        <translation>%1 · Πληκτρολόγηση</translation>
-    </message>
-    <message>
-        <source>%1 · Pointing</source>
-        <translation>%1 · Επισήμανση</translation>
-    </message>
-    <message>
-        <source>%1 · Clicking</source>
-        <translation>%1 · Κλικ</translation>
-    </message>
-    <message>
-        <source>%1 · Dragging</source>
-        <translation>%1 · Μεταφορά</translation>
-    </message>
-    <message>
-        <source>%1 · Scrolling</source>
-        <translation>%1 · Κύλιση</translation>
-    </message>
-    <message>
-        <source>%1 · Working</source>
-        <translation>%1 · Δουλεύει</translation>
     </message>
 </context>
 <context>

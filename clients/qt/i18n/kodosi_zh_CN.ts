@@ -4736,10 +4736,6 @@
 <context>
     <name>SidebarSession</name>
     <message>
-        <source>Offline</source>
-        <translation>离线</translation>
-    </message>
-    <message>
         <source>Session name</source>
         <translation>会话名称</translation>
     </message>
@@ -5216,22 +5212,6 @@
 <context>
     <name>WindowControl</name>
     <message>
-        <source>You</source>
-        <translation>你</translation>
-    </message>
-    <message>
-        <source>Another device</source>
-        <translation>其他设备</translation>
-    </message>
-    <message>
-        <source>Paused</source>
-        <translation>已暂停</translation>
-    </message>
-    <message>
-        <source>%1 · Verified</source>
-        <translation>%1 · 已验证</translation>
-    </message>
-    <message>
         <source>Watch</source>
         <translation>观看</translation>
     </message>
@@ -5242,58 +5222,6 @@
     <message>
         <source>Stop control</source>
         <translation>停止控制</translation>
-    </message>
-    <message>
-        <source>Something covers the window. Try again.</source>
-        <translation>有东西挡住了窗口，请重试。</translation>
-    </message>
-    <message>
-        <source>%1 · Already set</source>
-        <translation>%1 · 已设置</translation>
-    </message>
-    <message>
-        <source>%1 · Window read</source>
-        <translation>%1 · 已读取窗口</translation>
-    </message>
-    <message>
-        <source>%1 · Input sent</source>
-        <translation>%1 · 已发送输入</translation>
-    </message>
-    <message>
-        <source>%1 · Not confirmed</source>
-        <translation>%1 · 未确认</translation>
-    </message>
-    <message>
-        <source>%1 · Reading</source>
-        <translation>%1 · 正在读取</translation>
-    </message>
-    <message>
-        <source>%1 · Checking…</source>
-        <translation>%1 · 正在检查…</translation>
-    </message>
-    <message>
-        <source>%1 · Typing</source>
-        <translation>%1 · 正在输入</translation>
-    </message>
-    <message>
-        <source>%1 · Pointing</source>
-        <translation>%1 · 正在指示</translation>
-    </message>
-    <message>
-        <source>%1 · Clicking</source>
-        <translation>%1 · 正在点击</translation>
-    </message>
-    <message>
-        <source>%1 · Dragging</source>
-        <translation>%1 · 正在拖动</translation>
-    </message>
-    <message>
-        <source>%1 · Scrolling</source>
-        <translation>%1 · 正在滚动</translation>
-    </message>
-    <message>
-        <source>%1 · Working</source>
-        <translation>%1 · 工作中</translation>
     </message>
 </context>
 <context>

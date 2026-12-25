@@ -11,10 +11,6 @@ public struct DesktopState: Decodable, Equatable, Sendable {
         case idle, starting, agent, pausing, human, live, paused, stopping
     }
 
-    public enum Activity: String, Decodable, Sendable {
-        case inspect, point, click, set, type, press, scroll, drag, wait
-    }
-
     public struct Computer: Decodable, Equatable, Sendable {
         public let device: String
         public let name: String
@@ -63,10 +59,11 @@ public struct DesktopState: Decodable, Equatable, Sendable {
     package let controls: [Control]?
     package let target: String?
     package let choice: String?
-    public let activity: Activity?
     public let marker: Marker?
     public fileprivate(set) var localWindow: UInt32?
     public let result: String?
+    /// How it reads. Nil when there is only to say who controls the window.
+    public let words: String?
 }
 
 @MainActor

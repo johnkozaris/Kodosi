@@ -4759,10 +4759,6 @@
 <context>
     <name>SidebarSession</name>
     <message>
-        <source>Offline</source>
-        <translation>Sin conexión</translation>
-    </message>
-    <message>
         <source>Session name</source>
         <translation>Nombre de la sesión</translation>
     </message>
@@ -5241,22 +5237,6 @@
 <context>
     <name>WindowControl</name>
     <message>
-        <source>You</source>
-        <translation>Tú</translation>
-    </message>
-    <message>
-        <source>Another device</source>
-        <translation>Otro dispositivo</translation>
-    </message>
-    <message>
-        <source>Paused</source>
-        <translation>En pausa</translation>
-    </message>
-    <message>
-        <source>%1 · Verified</source>
-        <translation>%1 · Verificado</translation>
-    </message>
-    <message>
         <source>Watch</source>
         <translation>Ver</translation>
     </message>
@@ -5267,58 +5247,6 @@
     <message>
         <source>Stop control</source>
         <translation>Dejar de controlar</translation>
-    </message>
-    <message>
-        <source>Something covers the window. Try again.</source>
-        <translation>Algo tapa la ventana. Vuelve a intentarlo.</translation>
-    </message>
-    <message>
-        <source>%1 · Already set</source>
-        <translation>%1 · Ya configurado</translation>
-    </message>
-    <message>
-        <source>%1 · Window read</source>
-        <translation>%1 · Ventana leída</translation>
-    </message>
-    <message>
-        <source>%1 · Input sent</source>
-        <translation>%1 · Entrada enviada</translation>
-    </message>
-    <message>
-        <source>%1 · Not confirmed</source>
-        <translation>%1 · Sin confirmar</translation>
-    </message>
-    <message>
-        <source>%1 · Reading</source>
-        <translation>%1 · Leyendo</translation>
-    </message>
-    <message>
-        <source>%1 · Checking…</source>
-        <translation>%1 · Comprobando…</translation>
-    </message>
-    <message>
-        <source>%1 · Typing</source>
-        <translation>%1 · Escribiendo</translation>
-    </message>
-    <message>
-        <source>%1 · Pointing</source>
-        <translation>%1 · Señalando</translation>
-    </message>
-    <message>
-        <source>%1 · Clicking</source>
-        <translation>%1 · Haciendo clic</translation>
-    </message>
-    <message>
-        <source>%1 · Dragging</source>
-        <translation>%1 · Arrastrando</translation>
-    </message>
-    <message>
-        <source>%1 · Scrolling</source>
-        <translation>%1 · Desplazando</translation>
-    </message>
-    <message>
-        <source>%1 · Working</source>
-        <translation>%1 · Trabajando</translation>
     </message>
 </context>
 <context>

@@ -678,5 +678,20 @@
 "{scope}, last {count} hours": "{scope}, 최근 {count}시간",
 "{scope}, {count} minutes": "{scope}, {count}분",
 "{scope} · {period}": "{scope} · {period}",
-"{limit}: {used}% used": "{limit}: {used}% 사용"
+"{limit}: {used}% used": "{limit}: {used}% 사용",
+"Another device": "다른 기기",
+"Something covers the window. Try again.": "창을 가리는 것이 있습니다. 다시 시도하세요.",
+"Paused": "일시 정지됨",
+"Checking…": "확인 중…",
+"Verified": "확인됨",
+"Already set": "이미 설정됨",
+"Window read": "창 읽기 완료",
+"Input sent": "입력 보냄",
+"Not confirmed": "확인되지 않음",
+"Reading": "읽는 중",
+"Pointing": "가리키는 중",
+"Clicking": "클릭 중",
+"Typing": "입력 중",
+"Scrolling": "스크롤 중",
+"Dragging": "드래그 중"
 }

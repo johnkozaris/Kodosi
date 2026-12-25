@@ -4,6 +4,8 @@
 use kodosi_protocol_derive::Checked;
 use serde::{Deserialize, Serialize};
 
+use crate::text::Text;
+
 #[cfg(feature = "host")]
 mod host;
 #[cfg(feature = "host")]
@@ -302,17 +304,70 @@ pub struct DesktopState {
     pub local_window: Option<u32>,
     #[specta(type = Option<String>)]
     pub result: Option<DesktopCode>,
+    /// How it reads. The device that shows it says that itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[check(that(Option::is_none, "only the device that shows it has words for it"))]
+    pub words: Option<Text>,
 }
 
 impl DesktopState {
+    /// How it reads. None when there is only the agent to name that controls the window.
+    pub(crate) fn says(&self) -> Option<Text> {
+        Some(match self.phase {
+            DesktopPhase::Human | DesktopPhase::Live => match &self.driver {
+                _ if self.mine => text!("You"),
+                Some(driver) => Text::verbatim(driver.as_str()),
+                None => text!("Another device"),
+            },
+            DesktopPhase::Paused => match self.result {
+                Some(DesktopCode::Obstructed) => {
+                    text!("Something covers the window. Try again.")
+                }
+                _ => text!("Paused"),
+            },
+            DesktopPhase::Agent => {
+                let came_of = self.result.and_then(DesktopCode::says);
+                return came_of.or_else(|| Some(self.activity?.says()));
+            }
+            _ => text!("Checking…"),
+        })
+    }
+
     fn may_give(&self, input: Option<u64>) -> bool {
         let next = self.generation.checked_add(1);
         input.is_none_or(|input| input > 0 && (input == self.generation || Some(input) == next))
     }
 }
 
+impl DesktopCode {
+    /// What came of a step of an agent.
+    fn says(self) -> Option<Text> {
+        Some(match self {
+            Self::Verified => text!("Verified"),
+            Self::Unchanged => text!("Already set"),
+            Self::Observed => text!("Window read"),
+            Self::Sent => text!("Input sent"),
+            Self::NotObserved | Self::OutcomeUnknown | Self::StaleView => text!("Not confirmed"),
+            _ => return None,
+        })
+    }
+}
+
 impl DesktopActivity {
     const fn has_a_place(self) -> bool {
         !matches!(self, Self::Inspect | Self::Wait)
+    }
+
+    fn says(self) -> Text {
+        match self {
+            Self::Inspect => text!("Reading"),
+            Self::Point => text!("Pointing"),
+            Self::Click => text!("Clicking"),
+            Self::Type => text!("Typing"),
+            Self::Scroll => text!("Scrolling"),
+            Self::Drag => text!("Dragging"),
+            Self::Set | Self::Press => text!("Working"),
+            Self::Wait => text!("Checking…"),
+        }
     }
 }

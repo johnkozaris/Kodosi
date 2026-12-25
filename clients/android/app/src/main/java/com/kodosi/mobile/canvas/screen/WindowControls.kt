@@ -30,6 +30,7 @@ import com.kodosi.mobile.R
 import com.kodosi.mobile.canvas.video.FrameRegion
 import com.kodosi.mobile.canvas.video.Placement
 import com.kodosi.mobile.sessions.RuntimeSession
+import com.kodosi.mobile.sessions.agentLabel
 import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AgentMark
 import com.kodosi.mobile.ui.AppIcon
@@ -111,19 +112,7 @@ private fun WindowActions(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            val label = when (state.phase) {
-                "live", "human" -> if (state.mine) {
-                    stringResource(R.string.you)
-                } else {
-                    state.driver ?: stringResource(R.string.control_other)
-                }
-
-                "paused" -> stringResource(
-                    if (state.result == "obstructed") R.string.control_covered else R.string.control_paused
-                )
-
-                else -> stringResource(activity(state) ?: R.string.checking_wake)
-            }
+            val label = state.words ?: if (session.dosi) stringResource(R.string.dosi) else agentLabel(session.agent)
             Text(label, style = KodosiType.footnote, color = KodosiTheme.colors.inkMuted, maxLines = 2)
         }
         if (feed == null) {
@@ -145,30 +134,6 @@ private fun WindowActions(
             )
         }
         ActionIcon(AppSymbol.STOP, R.string.control_stop, control::stop)
-    }
-}
-
-private fun activity(state: DesktopState): Int? = when (state.result) {
-    "verified" -> R.string.verified
-
-    "unchanged" -> R.string.control_already
-
-    "sent" -> R.string.control_sent
-
-    "observed" -> R.string.control_read
-
-    "not_observed", "outcome_unknown", "refused", "stale_view", "unsupported", "busy" -> R.string.control_uncertain
-
-    else -> when (state.activity) {
-        "inspect" -> R.string.control_reading
-        "wait" -> R.string.checking_wake
-        "type" -> R.string.control_typing
-        "point" -> R.string.control_pointing
-        "click" -> R.string.control_clicking
-        "drag" -> R.string.control_dragging
-        "scroll" -> R.string.control_scrolling
-        "set", "press" -> R.string.working
-        else -> null
     }
 }
 
