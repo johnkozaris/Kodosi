@@ -45,7 +45,17 @@ async function runCommand($, { n, text }) {
     const [, command, args] = COMMAND.exec(text)
     optional(() => runs(sent, () => $.command.run({ command, args })))
   }
-  if (!await within($, SHOWN_MS, over)) tell(claude.turn ? 'did' : 'waits', { n })
+  for (let told = false; isOpen() && !await within($, SHOWN_MS, over); told = true) {
+    if (claude.turn) return tell('did', { n })
+    if (await covered($)) return tell('waits', { n })
+    if (!told) tell('works', { n })
+  }
+}
+
+// Whether something stands over Claude's prompt box. The box takes nothing then, not even no words.
+async function covered($) {
+  const filled = await optional(() => $.prompt.fill({ text: '', mode: 'append' }))
+  return filled?.refusal === 'dialog'
 }
 
 // Claude names whoever submits a prompt as its author. So what a person sends goes into Claude's own
@@ -90,18 +100,20 @@ async function submit(words, give) {
   return became.result
 }
 
-// Runs a command of the chat, and says what became of it.
+// Runs a command, and says what became of it when it comes from the chat.
 async function runs({ n, text, over }, run) {
   const [, name, args] = COMMAND.exec(text)
-  const model = name === 'model' ? args.trim().toLowerCase() : ''
+  const model = n && name === 'model' ? args.trim().toLowerCase() : ''
   if (model) chosen = model
   const became = await outcome(run)
   if (chosen === model) chosen = ''
-  if (CHOICES.has(name) && !became.result?.drop && !became.error) {
+  // Claude says when it begins to compact and when it has, but not that it gave up.
+  if (name === 'compact') tell('compact', { phase: 'over' })
+  if (n && CHOICES.has(name) && !became.result?.drop && !became.error) {
     choosing = n
     tell('waits', { n, choice: true })
   } else did(n, became)
-  over(true)
+  over?.(true)
   if (became.error) throw became.error
   return became.result
 }
@@ -163,7 +175,7 @@ export function hearMessages(on) {
     const said = `/${e.command} ${e.args}`.trim()
     const sent = takesUp('command', said)
     if (!sent) tell('row', { door: 'prompt', said })
-    const result = await (sent ? runs(sent, () => next(e)) : next(e))
+    const result = await runs(sent ?? { text: said }, () => next(e))
     ran($, e.command)
     return result
   })

@@ -91,7 +91,8 @@ export function hearRows(on) {
 
 function added({ door: came, origin, agentId: agent }, { uuid, message }) {
   const { type, name, content } = message
-  const door = name === 'queued_command' ? 'prompt' : came
+  // What a command says that ends without its work, like a compaction of too few messages, comes by another door.
+  const door = name === 'queued_command' ? 'prompt' : name === 'local_command' ? 'command' : came
   if (door === 'prompt') {
     if (!isPersons(origin)) return
     const words = wordsOf(content)

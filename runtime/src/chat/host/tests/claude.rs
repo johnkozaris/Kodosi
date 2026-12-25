@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use super::*;
 use crate::chat::{
-    facts::ChatState,
+    facts::{ChatNow, ChatState},
     items::ChatBody,
     questions::{AskBody, ChatAnswer, PlanChoice},
     steps::{ToolKind, ToolState},
@@ -107,6 +107,31 @@ fn claude_gets_no_yes_from_the_chat_that_it_would_not_hear_but_a_stop() {
     play.chat.asks.wait("a", waits);
     assert!(play.stop().is_empty());
     assert_eq!(decision.try_recv().unwrap()["behavior"], "deny");
+}
+
+/// Claude says when it begins to compact. When it gives up, only the end of the command, the next step or the
+/// end of the turn tells of it.
+#[test]
+fn what_waits_goes_out_after_claude_gave_up_a_compaction() {
+    let over = json!({"k":"compact","phase":"over"});
+    for (turn, end) in [
+        (false, over),
+        (true, json!({"k":"step"})),
+        (true, json!({"k":"turnEnd","reason":"error"})),
+    ] {
+        let mut play = Play::new("claude");
+        if turn {
+            play.take(json!({"k":"turn"}));
+        } else {
+            play.says("/compact");
+        }
+        play.take(json!({"k":"compact","phase":"start"}));
+        assert_eq!(play.view.now, Some(ChatNow::Compacting));
+        assert!(play.says("Next").is_empty());
+        play.take(end);
+        assert_eq!(play.command()["text"], "Next");
+        assert_ne!(play.view.now, Some(ChatNow::Compacting));
+    }
 }
 
 #[test]

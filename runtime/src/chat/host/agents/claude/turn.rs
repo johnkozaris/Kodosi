@@ -101,9 +101,11 @@ impl Claude {
         }
     }
 
-    /// Claude makes its context smaller. The command for it is done with the start.
+    /// Claude makes its context smaller. The command for it is done with the start. It can end without
+    /// that work: there was too little to do, it failed, or somebody stopped it.
     pub(super) fn compacts(&mut self, chat: &mut Chat, event: &Value, at: u64) {
-        self.compacting = text(event, "phase") == "start";
+        let phase = text(event, "phase");
+        self.compacting = phase == "start";
         let compact = self.handed.iter().position(|handed| {
             handed.receipt.is_command() && handed.text.split_whitespace().next() == Some("/compact")
         });
@@ -112,7 +114,7 @@ impl Claude {
         {
             self.ran_command(chat, handed, at);
         }
-        if !self.compacting {
+        if phase == "end" {
             chat.push(at, ChatNote::Compacted);
         }
     }
@@ -120,6 +122,7 @@ impl Claude {
     pub(super) fn end_turn(&mut self, chat: &mut Chat, event: &Value, at: u64) {
         let stopped = self.turn.take().is_some_and(|turn| turn.stopped);
         self.now = None;
+        self.compacting = false;
         let works = |item: &str| {
             let call = self.calls.name_of(item);
             call.is_some_and(|call| self.works(call))

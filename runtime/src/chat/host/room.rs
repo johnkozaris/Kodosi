@@ -413,8 +413,12 @@ impl Room {
             return;
         }
         self.stop = None;
-        let agent = self.agent.as_mut();
-        let command = agent.and_then(|agent| agent.stop(&mut self.chat));
+        let Some(agent) = &mut self.agent else { return };
+        if self.chat.asks.is_empty() && agent.stops_by_key() {
+            self.press(Key::Escape);
+            return;
+        }
+        let command = agent.stop(&mut self.chat);
         self.command(command);
     }
 
