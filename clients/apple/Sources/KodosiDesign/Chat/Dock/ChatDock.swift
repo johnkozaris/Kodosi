@@ -35,6 +35,8 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
     let sent: () -> Void
     @State private var sends = 0
     @State private var picked: String?
+    /// The person closed the list of commands, until the next letter.
+    @State private var closed = false
     @State private var modelOpen = false
     @State private var usageOpen = false
     @State private var settingsOpen = false
@@ -52,7 +54,7 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
     }
 
     private var offered: [ChatCommand] {
-        guard chat.answering == nil, chat.quote == nil, !chat.literalDraft else { return [] }
+        guard !closed, chat.answering == nil, chat.quote == nil, !chat.literalDraft else { return [] }
         return ChatCommandMatch.commands(chat.commands, for: chat.draft)
     }
 
@@ -98,7 +100,10 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
         }
         .padding(.horizontal, 10).padding(.top, 4).padding(.bottom, 8)
         .chatColumn()
-        .onChange(of: chat.draft) { _, _ in picked = nil }
+        .onChange(of: chat.draft) {
+            picked = nil
+            closed = false
+        }
         .task(id: writes ? ObjectIdentifier(chat) : nil) {
             guard writes else { return }
             chat.writing = true
@@ -258,7 +263,7 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
             placeholder, text: words, mentions: $mentions, targets: { peers }, focus: focus, lines: 8,
             enabled: chat.canCompose, identifier: "chat.input", submit: send,
         )
-        .offering(.init(take: takeCommand, move: moveCommand))
+        .offering(.init(take: takeCommand, move: moveCommand, dismiss: dismissCommands))
         #if os(iOS)
             .task(id: editingReply) {
                 guard let reply = editingReply else { return }
@@ -416,6 +421,12 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
         let selected = selectedCommand(in: commands)?.id
         let index = commands.firstIndex { $0.id == selected } ?? (step > 0 ? -1 : commands.count)
         picked = commands[(index + step + commands.count) % commands.count].id
+        return true
+    }
+
+    private func dismissCommands() -> Bool? {
+        guard !offered.isEmpty else { return nil }
+        closed = true
         return true
     }
 

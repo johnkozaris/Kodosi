@@ -11,8 +11,10 @@ Item {
     required property var commands
     required property string draft
     required property Look look
+    /// The person closed the list, until the next letter.
+    property bool closed: false
     readonly property var found: {
-        if (draft[0] !== "/" || draft.length > 64 || /\s/.test(draft))
+        if (closed || draft[0] !== "/" || draft.length > 64 || /\s/.test(draft))
             return []
         const letters = draft.slice(1).toLowerCase()
         const starting = commands.filter(command => command.name.toLowerCase().startsWith(letters))
@@ -46,7 +48,17 @@ Item {
         return true
     }
 
-    onDraftChanged: pickedName = ""
+    function dismiss(): bool {
+        if (found.length === 0)
+            return false
+        closed = true
+        return true
+    }
+
+    onDraftChanged: {
+        pickedName = ""
+        closed = false
+    }
 
     Layout.fillWidth: true
     Layout.fillHeight: true
