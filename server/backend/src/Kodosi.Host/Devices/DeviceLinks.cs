@@ -80,20 +80,19 @@ public sealed partial class DeviceService
     {
         var link = await db.DeviceLinks.SingleOrDefaultAsync(x => x.UserId == userId && x.Id == request.RequestId, ct)
             ?? throw ApiException.Missing();
-        var (certBytes, certSig, listBytes, listSig) = SignedParts(request.DeviceCertificate, request.DeviceCertificateSignature, request.SignedDeviceList, request.SignedDeviceListSignature);
+        var (signedCert, signedList) = SignedParts(request);
         var approval = Limits.Base64(request.ApprovalProof, "Approval proof", LinkProofLength);
         if (approval.Length != LinkProofLength) throw ApiException.Invalid("The approval proof has an invalid length.");
         if (link.State == "approved")
         {
             var registered = await db.Devices.SingleOrDefaultAsync(x => x.Id == link.DeviceId && !x.Revoked, ct);
-            if (registered is not null && registered.Certificate.AsSpan().SequenceEqual(certBytes)
-                && registered.CertificateSignature.AsSpan().SequenceEqual(certSig)) return;
+            if (registered is not null && signedCert.Is(registered.Certificate, registered.CertificateSignature)) return;
             throw ApiException.Conflict("The approval has already changed.");
         }
         if (link.State != "pending" || link.ExpiresAt <= clock.GetUtcNow()) throw ApiException.Missing();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await RequireDeviceSpaceAsync(userId, recovering: false, ct);
-        await StageDeviceAsync(userId, approvingDevice, link.DeviceId, link.SigningPublicKey, certBytes, certSig, listBytes, listSig, ct);
+        await StageDeviceAsync(userId, approvingDevice, link.DeviceId, link.SigningPublicKey, signedCert, signedList, ct);
         link.State = "approved"; link.ApprovalProof = approval;
         await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
         connections.Notify([userId], "devices");
@@ -126,21 +125,10 @@ public sealed partial class DeviceService
         connections.Notify([userId], "devices");
     }
 
-    private async Task RequireDeviceSpaceAsync(Guid userId, bool recovering, CancellationToken ct)
-    {
-        var most = (await plans.LimitsAsync(db, userId, ct)).Devices;
-        var count = await db.Devices.CountAsync(x => x.UserId == userId && !x.Revoked && x.RecoveryBox == null, ct);
-        if (count < most) return;
-        var full = $"This account has {Limits.Count(count, "device", "devices")}, the most that it can have. Remove a device in Settings on one of your devices, then try again.";
-        throw recovering
-            ? ApiException.OverLimit("devicesRecovering", most, $"{full} If you have no other device, start fresh on this device.")
-            : ApiException.OverLimit("devices", most, full);
-    }
-
     private static string HashCode(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 
     public sealed record LinkInit(string DeviceId, string DeviceLabel, string SigningPublicKey, string Nonce, string Proof);
-    public sealed record LinkApprove(Guid RequestId, string DeviceCertificate, string DeviceCertificateSignature, string SignedDeviceList, string SignedDeviceListSignature, string ApprovalProof);
+    public sealed record LinkApprove(Guid RequestId, string DeviceCertificate, string DeviceCertificateSignature, string SignedDeviceList, string SignedDeviceListSignature, string ApprovalProof) : IAddsDevice;
     public sealed record LinkPoll(string DeviceCode);
     public sealed record LinkAcknowledge(string DeviceCode, string DeviceId);
 }

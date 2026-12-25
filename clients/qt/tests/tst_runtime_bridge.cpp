@@ -60,19 +60,6 @@ public:
     QStringList heard;
     bool takes = true;
 };
-
-class CheckpointSink final : public kodosi::TerminalEventSink {
-public:
-    void receiveData(kodosi::TerminalData) noexcept override { }
-    void receiveControl(kodosi::TerminalControl) noexcept override { }
-    void receiveConnectResult(kodosi::TerminalConnectResult) noexcept override { }
-    bool installCheckpoint(kodosi::TerminalCheckpoint checkpoint) noexcept override
-    {
-        installed = checkpoint.snapshot.size();
-        return true;
-    }
-    qsizetype installed = 0;
-};
 }
 
 class RuntimeBridgeTest final : public QObject {
@@ -126,22 +113,6 @@ private slots:
         QVERIFY(!bridge.send("session.list"_L1));
         QCOMPARE(heard, QStringList { u"mine"_s });
         QCOMPARE(answers, (QStringList { u"first done"_s, u"second ended"_s, u"third ended"_s }));
-    }
-
-    void aFullQueueEndsTheOpenQuestionsAndAsksForTheStateAgain()
-    {
-        kodosi::RuntimeBridge bridge;
-        QStringList heard;
-        bridge.hear("sessions.snapshot"_L1, this,
-            [&](const QJsonObject& event) { heard.append(QString::number(event["number"_L1].toInt())); });
-        QVERIFY(started(bridge));
-        bridge.ask("session.list"_L1, {}, this, [&](const kodosi::CommandSink::Answer& answer) { heard.append(answer.error().cause); });
-        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u"dropped 4097 of them"_s));
-        for (int number = 0; number < 4099; ++number)
-            say(u"sessions.snapshot"_s, {}, 0, { { u"number"_s, number } });
-        QTRY_COMPARE(heard.size(), 3);
-        QCOMPARE(heard, (QStringList { u"lost"_s, u"4097"_s, u"4098"_s }));
-        QCOMPARE(lastCommand()["type"_L1].toString(), u"app.resync"_s);
     }
 
     void aDecoderGetsWhatTheRuntimeSaysOfItsPipeUntilItIsUnwatched()
@@ -222,21 +193,6 @@ private slots:
             bridge.quit(false);
             QCOMPARE(runtime_fixture::hostStops, stops);
         }
-    }
-
-    void aCheckpointIsTakenUpToTheLimitOfASnapshot()
-    {
-        CheckpointSink sink;
-        kodosi::RuntimeBridge bridge(sink);
-        QVERIFY(started(bridge));
-        const QByteArray snapshot(9 * 1024 * 1024, 'x');
-        const auto send = [&](std::uintptr_t length) {
-            return runtime_fixture::callbacks.on_terminal_checkpoint("session", "view", 1, 0, 24, 80, false,
-                reinterpret_cast<const uint8_t*>(snapshot.constData()), length, runtime_fixture::userdata);
-        };
-        QCOMPARE(send(static_cast<std::uintptr_t>(snapshot.size())), KODOSI_FFI_OK);
-        QCOMPARE(send(std::uintptr_t { KODOSI_TERMINAL_SNAPSHOT_MAX_BYTES } + 1), KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED);
-        QCOMPARE(sink.installed, snapshot.size());
     }
 };
 QTEST_GUILESS_MAIN(RuntimeBridgeTest)

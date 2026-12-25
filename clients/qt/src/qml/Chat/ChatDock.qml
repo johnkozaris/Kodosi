@@ -24,38 +24,25 @@ Item {
     readonly property bool waits: chat.sending || (!chat.asking && chat.attachments.preparing > 0)
     readonly property bool stops: chat.working && !sendable
     readonly property bool away: chat.loaded && chat.state === "away"
+    /// The box can have the keyboard before. Until then the chat does not know whether it asks something.
+    readonly property bool connected: chat.canWrite
     readonly property real column: Math.min(760, width - 20)
-    readonly property var suggestions: {
-        const draft = chat.draft
-        if (chat.asking || chat.literalDraft || draft.length === 0 || draft[0] !== "/" || draft.length > 64 || /\s/.test(draft))
-            return []
-        const letters = draft.slice(1).toLowerCase()
-        const starting = chat.commands.filter(command => command.name.toLowerCase().startsWith(letters))
-        if (letters.length === 0)
-            return starting
-        const rest = chat.commands.filter(command => !command.name.toLowerCase().startsWith(letters))
-        return starting.filter(command => command.name.toLowerCase() === letters).concat(
-            starting.filter(command => command.name.toLowerCase() !== letters),
-            rest.filter(command => command.name.toLowerCase().includes(letters)),
-            rest.filter(command => !command.name.toLowerCase().includes(letters)
-                && command.description.toLowerCase().includes(letters)))
-    }
-    readonly property bool offersCommands: suggestions.length > 0 && !away && chat.canWrite
+    readonly property bool offersCommands: commandList.found.length > 0 && !away && chat.canWrite
     readonly property bool offersNames: names.list.length > 0 && !away && chat.canWrite
-    property string pickedName: ""
-    readonly property int picked: Math.max(0, suggestions.findIndex(command => command.name === pickedName))
 
     signal sent()
     signal terminalRequested()
     signal linkActivated(string link)
     signal pictureOpened(string name)
 
+    onConnectedChanged: giveTypedKeys()
+
     NamePicker {
         id: names
 
         editor: field
         targets: Mentions.peerTargets(root.chat.peers)
-        offers: (field.activeFocus || (peerMenu.item as ChatPeerMenu)?.visible === true) && root.suggestions.length === 0
+        offers: (field.activeFocus || (peerMenu.item as ChatPeerMenu)?.visible === true) && commandList.found.length === 0
     }
 
     function focusComposer(): void {
@@ -64,7 +51,7 @@ Item {
     }
     /// What the person typed before the box had the keyboard. It is no answer to a question that they had not seen.
     function giveTypedKeys(): void {
-        if (!field.activeFocus)
+        if (!field.activeFocus || !connected)
             return
         const chat = root.chat
         const draft = chat.attachments.version
@@ -106,16 +93,12 @@ Item {
         return false
     }
     function move(step: int): bool {
-        const count = root.suggestions.length
-        if (count === 0)
-            return names.move(step)
-        root.pickedName = root.suggestions[(root.picked + step + count) % count].name
-        return true
+        return commandList.move(step) || names.move(step)
     }
     function complete(): bool {
-        if (root.suggestions.length === 0)
+        const command = commandList.current
+        if (!command)
             return names.complete()
-        const command = root.suggestions[root.picked]
         if (root.chat.draft === "/" + command.name)
             return false
         root.choose(command)
@@ -124,7 +107,6 @@ Item {
     function choose(command: var): void {
         if (!root.offersCommands)
             return
-        root.pickedName = ""
         if ((command.opens || "").length > 0 && root.open(command.opens)) {
             root.chat.draft = ""
         } else {
@@ -252,112 +234,13 @@ Item {
                     color: root.look.inkFaint
                     horizontalAlignment: Text.AlignHCenter
                 }
-                Item {
+                ChatCommandList {
                     id: commandList
-
-                    readonly property real rowHeight: KodosiTheme.scaled(44)
-
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    Layout.minimumHeight: Math.min(implicitHeight, rowHeight + 8)
-                    implicitHeight: Math.min(commandView.contentHeight, rowHeight * 6.5) + 8
                     visible: root.offersCommands
-                    Accessible.role: Accessible.List
-                    Accessible.name: qsTr("Commands")
-
-                    Raised {
-                        anchors.fill: parent
-                        radius: KodosiTheme.radiusLg
-                        look: root.look
-                        fill: root.look.raised
-                    }
-                    SuggestionList {
-                        id: commandView
-
-                        anchors.fill: parent
-                        anchors.margins: 4
-                        model: root.suggestions
-                        highlighted: root.picked
-
-                        delegate: KKey {
-                            id: commandRow
-
-                            required property var modelData
-                            required property int index
-
-                            width: ListView.view.width
-                            implicitHeight: commandList.rowHeight
-                            focusPolicy: Qt.NoFocus
-                            Accessible.name: "/" + modelData.name
-                            Accessible.description: [modelData.hint, modelData.origin, modelData.description,
-                                modelData.terminal ? qsTr("Command needs terminal view") : ""].filter(Boolean).join(" · ")
-                            onHoveredChanged: {
-                                if (hovered)
-                                    root.pickedName = modelData.name
-                            }
-                            onClicked: root.choose(modelData)
-
-                            background: SelectionPill {
-                                visible: commandRow.ListView.isCurrentItem
-                                look: root.look
-                            }
-                            contentItem: Item {
-                                Caption {
-                                    x: 10
-                                    anchors.bottom: parent.bottom
-                                    anchors.bottomMargin: 2
-                                    width: parent.width - 20
-                                    text: [commandRow.modelData.origin, commandRow.modelData.description].filter(Boolean).join("  ")
-                                    color: root.look.inkMuted
-                                }
-                                Row {
-                                    x: 10
-                                    width: parent.width - 20
-                                    anchors.top: parent.top
-                                    anchors.topMargin: 2
-                                    spacing: 10
-
-                                    Footnote {
-                                        id: commandName
-
-                                        width: Math.min(implicitWidth, parent.width * (commandRow.modelData.terminal ? 0.6 : 1))
-                                        text: "/" + commandRow.modelData.name + (commandRow.modelData.hint ? " " + commandRow.modelData.hint : "")
-                                        color: root.look.ink
-                                        font.family: "monospace"
-                                    }
-                                    Rectangle {
-                                        anchors.verticalCenter: commandName.verticalCenter
-                                        visible: commandRow.modelData.terminal === true
-                                        width: Math.min(viewRow.implicitWidth + 16, Math.max(0, parent.width - commandName.width - 10))
-                                        height: KodosiTheme.scaled(20)
-                                        radius: height / 2
-                                        color: root.look.accentSoft
-                                        clip: true
-
-                                        Row {
-                                            id: viewRow
-
-                                            anchors.centerIn: parent
-                                            spacing: 4
-
-                                            KIcon {
-                                                anchors.verticalCenter: parent.verticalCenter
-                                                size: KodosiTheme.scaled(10)
-                                                name: "terminal"
-                                                color: root.look.accentStrong
-                                            }
-                                            Caption {
-                                                anchors.verticalCenter: parent.verticalCenter
-                                                text: qsTr("Command needs terminal view")
-                                                color: root.look.accentStrong
-                                                font.weight: Font.Medium
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    commands: root.chat.commands
+                    draft: root.chat.asking || root.chat.literalDraft ? "" : root.chat.draft
+                    look: root.look
+                    onChosen: command => root.choose(command)
                 }
                 MentionList {
                     Layout.fillWidth: true
@@ -447,14 +330,6 @@ Item {
                             nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
                     }
                     Keys.onBacktabPressed: nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason)
-
-                    Connections {
-                        function onDraftChanged() {
-                            root.pickedName = ""
-                        }
-
-                        target: root.chat
-                    }
                 }
             }
             ChatFacts {

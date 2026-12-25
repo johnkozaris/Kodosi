@@ -10,8 +10,10 @@ use super::{
     shown,
 };
 use crate::{
-    Command, Error, Event, EventBody, Result, network,
-    protocol::{APPROVAL_READ, APPROVAL_WAIT, ApprovalOutcome, answer_time, parse_id, short_id},
+    Command, Error, Event, EventBody, Result,
+    ids::{parse_id, short_id},
+    network,
+    protocol::{APPROVAL_READ, APPROVAL_WAIT, ApprovalOutcome, answer_time},
     text::Text,
 };
 

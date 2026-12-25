@@ -5,11 +5,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -213,30 +211,5 @@ private fun rememberChatLinks(session: RuntimeSession, openCanvas: (String) -> U
         }
     }
 }
-
-internal fun SessionChat.messageActions(destination: String, talking: () -> Boolean): DraftActions =
-    DraftActions(draft.words) { words ->
-        val current = view.value
-        if (current.canWriteMessage && current.chat?.destination == destination &&
-            !talking()
-        ) {
-            write(words)
-        }
-    }
-
-internal class DraftActions(private val draft: TextFieldState, private val write: (String) -> Unit) {
-    val empty: Boolean get() = draft.text.isEmpty()
-
-    fun quote(words: String) {
-        val quote = words.lineSequence().joinToString("\n") { "> $it" }
-        write((if (empty) "" else "\n\n") + quote + "\n\n")
-    }
-
-    fun reuse(words: String) {
-        if (empty) write(words)
-    }
-}
-
-internal val LocalDraftActions = compositionLocalOf<DraftActions?> { null }
 
 internal val LocalChatWritings = staticCompositionLocalOf<(String) -> ChatWriting?> { { null } }

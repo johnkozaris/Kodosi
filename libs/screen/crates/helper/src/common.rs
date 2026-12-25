@@ -29,7 +29,6 @@ pub(crate) fn paste_keys() -> [Input; 2] {
         key: "v".into(),
         code: "KeyV".into(),
         text: None,
-        key_code: 86,
         modifiers: if cfg!(target_os = "macos") {
             modifier::META
         } else {

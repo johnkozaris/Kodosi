@@ -6,11 +6,10 @@
 
 namespace kodosi {
 
-/// A key as a page in the browser and a Windows desktop name it.
+/// A key as a page in the browser names it.
 struct ViewerKey {
     QString code;
     QString named;
-    int windows = 0;
 };
 
 [[nodiscard]] std::optional<ViewerKey> viewerKey(int key);

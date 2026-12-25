@@ -56,6 +56,7 @@ impl Runtime {
                         remote.joined = joined;
                     }
                     remote.record = record;
+                    self.follow_window(id);
                     self.publish_catalog();
                 }
             }

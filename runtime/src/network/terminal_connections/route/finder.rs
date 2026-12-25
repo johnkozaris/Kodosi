@@ -17,6 +17,15 @@ use crate::network::{
 
 const ANSWER_WAIT: Duration = Duration::from_secs(10);
 
+/// The device at the other end of a view.
+#[derive(Clone)]
+pub(in super::super) struct OtherEnd {
+    pub(in super::super) key: Vec<u8>,
+    pub(in super::super) pipe: Uuid,
+    /// It is a device of the same person, so the two may tell each other their addresses.
+    pub(in super::super) own: bool,
+}
+
 pub(in super::super) struct Finder {
     frames: mpsc::Receiver<Frame>,
     side: Side,
@@ -32,9 +41,7 @@ enum Side {
     Host {
         peers: Arc<Peers>,
         paths: Paths,
-        key: Vec<u8>,
-        pipe: Uuid,
-        own: bool,
+        viewer: OtherEnd,
         frames: mpsc::Sender<Frame>,
         answering: Option<AbortOnDropHandle<()>>,
     },
@@ -44,14 +51,13 @@ impl Finder {
     pub(in super::super) fn viewer(
         peers: Arc<Peers>,
         paths: Paths,
-        (host_key, pipe, own): (Vec<u8>, Uuid, bool),
+        host: OtherEnd,
         link: Arc<Link>,
     ) -> Self {
         let (frames, outgoing) = mpsc::channel(4);
         let (answers, answered) = watch::channel(Vec::new());
-        let place = RelayPlace::new(&peers, pipe);
-        let to = (host_key, pipe, own, link);
-        let looking = tokio::spawn(look(peers, paths, to, frames, answered));
+        let place = RelayPlace::new(&peers, host.pipe);
+        let looking = tokio::spawn(look(peers, paths, host, link, frames, answered));
         Self {
             frames: outgoing,
             side: Side::Viewer {
@@ -76,21 +82,15 @@ impl Finder {
     }
 
     #[cfg(feature = "host")]
-    pub(in super::super) fn host(
-        peers: Arc<Peers>,
-        paths: Paths,
-        (viewer_key, pipe, own): (Vec<u8>, Uuid, bool),
-    ) -> Self {
+    pub(in super::super) fn host(peers: Arc<Peers>, paths: Paths, viewer: OtherEnd) -> Self {
         let (frames, outgoing) = mpsc::channel(4);
         Self {
             frames: outgoing,
-            _place: Some(RelayPlace::new(&peers, pipe)),
+            _place: Some(RelayPlace::new(&peers, viewer.pipe)),
             side: Side::Host {
                 peers,
                 paths,
-                key: viewer_key,
-                pipe,
-                own,
+                viewer,
                 frames,
                 answering: None,
             },
@@ -111,9 +111,7 @@ impl Finder {
                 Side::Host {
                     peers,
                     paths,
-                    key,
-                    pipe,
-                    own,
+                    viewer,
                     frames,
                     answering,
                 },
@@ -122,7 +120,7 @@ impl Finder {
                 let answer = answer(
                     Arc::clone(peers),
                     paths.clone(),
-                    (key.clone(), *pipe, *own),
+                    viewer.clone(),
                     addresses,
                     frames.clone(),
                 );
@@ -136,7 +134,8 @@ impl Finder {
 async fn look(
     peers: Arc<Peers>,
     mut paths: Paths,
-    (host_key, pipe, own, link): (Vec<u8>, Uuid, bool, Arc<Link>),
+    host: OtherEnd,
+    link: Arc<Link>,
     frames: mpsc::Sender<Frame>,
     mut answers: watch::Receiver<Vec<SocketAddr>>,
 ) {
@@ -144,11 +143,11 @@ async fn look(
     let mut changes = peers.changes();
     loop {
         let relays = peers.relays();
-        if !own && !relays {
+        if !host.own && !relays {
             return;
         }
         let find = async {
-            let addresses = if own {
+            let addresses = if host.own {
                 peers.addresses().await
             } else {
                 Vec::new()
@@ -158,7 +157,7 @@ async fn look(
                 return std::future::pending().await;
             }
             if relays {
-                link.relay(pipe);
+                link.relay(host.pipe);
             }
             frames
                 .send(Frame::PathOffer { addresses })
@@ -166,14 +165,14 @@ async fn look(
                 .map_err(|_| Error::Closed)?;
             let theirs = match tokio::time::timeout(ANSWER_WAIT, answers.changed()).await {
                 Ok(Err(_)) => return Err(Error::Closed),
-                Ok(Ok(())) if own => answers.borrow_and_update().clone(),
+                Ok(Ok(())) if host.own => answers.borrow_and_update().clone(),
                 // Another person's host does not learn this device's address, whatever it answers.
                 Ok(Ok(())) | Err(_) => Vec::new(),
             };
             if theirs.is_empty() && !relays {
                 return Ok(None);
             }
-            Ok(peers.reach(&host_key, &theirs, pipe).await)
+            Ok(peers.reach(&host.key, &theirs, host.pipe).await)
         };
         let reached = tokio::select! {
             biased;
@@ -212,7 +211,7 @@ async fn look(
         tokio::select! {
             () = tokio::time::sleep(pause) => {}
             Ok(()) = changes.changed() => failures = 0,
-            Ok(()) = answers.changed(), if own && !reached && failures == 1 => {}
+            Ok(()) = answers.changed(), if host.own && !reached && failures == 1 => {}
         }
     }
 }
@@ -221,16 +220,16 @@ async fn look(
 async fn answer(
     peers: Arc<Peers>,
     paths: Paths,
-    (viewer_key, pipe, own): (Vec<u8>, Uuid, bool),
+    viewer: OtherEnd,
     theirs: Vec<SocketAddr>,
     frames: mpsc::Sender<Frame>,
 ) {
-    let (ours, theirs) = if own {
+    let (ours, theirs) = if viewer.own {
         (peers.addresses().await, theirs)
     } else {
         (Vec::new(), Vec::new())
     };
-    let expected = peers.expect(&viewer_key, pipe);
+    let expected = peers.expect(&viewer.key, viewer.pipe);
     if frames
         .send(Frame::PathAnswer { addresses: ours })
         .await

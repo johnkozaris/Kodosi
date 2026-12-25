@@ -27,7 +27,7 @@ class PushRegistrationTest {
 
         assertTrue(sent.commands.isEmpty())
         assertTrue(unregistered)
-        assertTrue(registration.await(signedOut))
+        assertTrue(signedOut.await())
     }
 
     @Test
@@ -46,6 +46,6 @@ class PushRegistrationTest {
         sent.reply("push.unregister")
         runCurrent()
         assertTrue(unregistered)
-        assertTrue(registration.await(disabled))
+        assertTrue(disabled.await())
     }
 }

@@ -36,17 +36,11 @@ nonisolated enum TerminalRows {
 }
 
 struct TerminalRowsFrame<Content: View>: View {
-    @ObservedObject private var renderer: TerminalRendererSession
     @Environment(\.displayScale) private var scale
     @State private var textEnd: UInt16?
-    private let rows: UInt16?
-    private let content: (CGFloat) -> Content
-
-    init(renderer: TerminalRendererSession, rows: UInt16?, @ContentBuilder content: @escaping (CGFloat) -> Content) {
-        _renderer = ObservedObject(wrappedValue: renderer)
-        self.rows = rows
-        self.content = content
-    }
+    let renderer: TerminalRendererSession
+    let rows: UInt16?
+    @ContentBuilder let content: (CGFloat) -> Content
 
     var body: some View {
         GeometryReader { proxy in

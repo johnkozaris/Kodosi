@@ -53,14 +53,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import com.kodosi.mobile.AgentPictures
 import com.kodosi.mobile.AppModel
+import com.kodosi.mobile.BuildConfig.KODOSI_PASTE_MAX_FILES
 import com.kodosi.mobile.R
 import com.kodosi.mobile.SentFiles
 import com.kodosi.mobile.canvas.CanvasArrival
 import com.kodosi.mobile.canvas.CanvasKey
+import com.kodosi.mobile.canvas.CanvasPart
 import com.kodosi.mobile.canvas.screen.WindowControls
 import com.kodosi.mobile.chat.SessionChatView
 import com.kodosi.mobile.people.rememberViewers
-import com.kodosi.mobile.runtime.Limits
 import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.terminal.InterruptedTyping
@@ -165,7 +166,7 @@ fun SessionScreen(
     // A question of the terminal does not outlive the view that asked it.
     LaunchedEffect(connection, chatShown, composing) { desk.clipboardAnswer = null }
     if (foreground != null) TakeKeys(model, connection, desk, composing, chatShown, foreground)
-    BackHandler(desk.selected) { desk.view?.endSelection() }
+    BackHandler(desk.selected) { desk.view?.selection?.end() }
 
     val typing = WindowInsets.isImeVisible
     val closeComposer: () -> Unit = {
@@ -335,7 +336,7 @@ private fun SessionTopRow(
                 rename = rename,
                 showChanges = {
                     model.sessions.showChanges(session) {
-                        model.canvas.show(session.id, "files")
+                        model.canvas.show(session.id, CanvasPart.FILES)
                         canvas(null)
                     }
                 },
@@ -434,8 +435,8 @@ private fun TerminalBox(
             AndroidView(
                 factory = { context ->
                     TerminalView(context, connection, scope, epaper).also { created ->
-                        created.onControlChanged = { desk.control = it }
-                        created.onSelectionChanged = { desk.selected = it }
+                        created.keyboard.onControlChanged = { desk.control = it }
+                        created.selection.onChanged = { desk.selected = it }
                         created.onClipboardRead = { desk.clipboardAnswer = it }
                         created.onFailure = { model.notify(model.words.didNotWork) }
                         desk.view = created
@@ -633,8 +634,8 @@ private fun SessionPrompts(
 }
 
 private suspend fun pasteFiles(model: AppModel, context: Context, session: RuntimeSession, items: List<Uri>) {
-    if (items.size > Limits.pastedFiles) {
-        val most = Limits.pastedFiles
+    if (items.size > KODOSI_PASTE_MAX_FILES) {
+        val most = KODOSI_PASTE_MAX_FILES
         throw RuntimeFailure(context.resources.getQuantityString(R.plurals.paste_too_many_files, most, most))
     }
     val files = mutableListOf<File>()

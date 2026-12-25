@@ -12,8 +12,6 @@
 
 namespace kodosi {
 
-inline constexpr qsizetype maximumVisibleCells = 1'048'576;
-
 using FrameRead = std::expected<std::shared_ptr<TerminalFrame>, GhosttyTerminalKernel::Failure>;
 
 /// Keeps in the render state what the terminal shows now, and begins its frame with everything but the cells.

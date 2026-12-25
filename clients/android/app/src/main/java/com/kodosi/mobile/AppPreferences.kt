@@ -1,28 +1,50 @@
 package com.kodosi.mobile
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.kodosi.mobile.canvas.BrowserPage
+import com.kodosi.mobile.canvas.CanvasItem
 import com.kodosi.mobile.runtime.RuntimeJson
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
+enum class Appearance { SYSTEM, LIGHT, DARK }
+
+enum class AppFont { SYSTEM, KODOSI }
+
+/** Whether the app draws for electronic paper. */
+enum class EpaperChoice { AUTOMATIC, ON, OFF }
+
 data class Preferences(
-    val savedAppearance: String? = null,
-    val appFont: String = "system",
-    val appTextIncrease: Int = 0,
-    val epaper: String = "automatic",
-    val textSize: Int = 0,
-    val keepScreenOn: Boolean = false,
-    val lock: Boolean = false,
-    val disabledViewers: Set<String> = emptySet(),
-    val documentPages: Boolean = true,
-    val documentDark: Boolean = true,
-    val notifications: Boolean = true,
-    val summaryFirst: Boolean = false,
-    val barLayout: String = BarLayout().saved
+    val savedAppearance: Appearance?,
+    val appFont: AppFont,
+    val appTextIncrease: Int,
+    val epaper: EpaperChoice,
+    val textSize: Int,
+    val keepScreenOn: Boolean,
+    val lock: Boolean,
+    val disabledViewers: Set<CanvasItem.View>,
+    val documentPages: Boolean,
+    val documentDark: Boolean,
+    val notifications: Boolean,
+    val summaryFirst: Boolean,
+    val barLayout: String
 ) {
-    val appearance: String get() = savedAppearance ?: if (drawsForEpaper()) "system" else "dark"
+    val appearance: Appearance
+        get() = savedAppearance ?: if (drawsForEpaper()) Appearance.SYSTEM else Appearance.DARK
+}
+
+private val Enum<*>.saved: String get() = name.lowercase()
+
+private inline fun <reified Choice : Enum<Choice>> SharedPreferences.choice(key: String): Choice? {
+    val saved = getString(key, null)
+    return enumValues<Choice>().firstOrNull { it.saved == saved }
+}
+
+private inline fun <reified Choice : Enum<Choice>> SharedPreferences.choices(key: String): Set<Choice> {
+    val saved = getStringSet(key, null).orEmpty()
+    return enumValues<Choice>().filter { it.saved in saved }.toSet()
 }
 
 class AppPreferences(context: Context) {
@@ -30,14 +52,14 @@ class AppPreferences(context: Context) {
     val state: StateFlow<Preferences>
         field = MutableStateFlow(
             Preferences(
-                saved.getString("appearance", null),
-                saved.getString("appFont", "system").orEmpty(),
+                saved.choice<Appearance>("appearance"),
+                saved.choice<AppFont>("appFont") ?: AppFont.SYSTEM,
                 saved.getInt("appTextIncrease", 0).coerceIn(0, 40),
-                saved.getString("epaper", "automatic").orEmpty(),
+                saved.choice<EpaperChoice>("epaper") ?: EpaperChoice.AUTOMATIC,
                 saved.getInt("textSize", 0),
                 saved.getBoolean("keepScreenOn", false),
                 saved.getBoolean("lock", false),
-                saved.getStringSet("disabledViewers", emptySet()).orEmpty().toSet(),
+                saved.choices<CanvasItem.View>("disabledViewers"),
                 saved.getBoolean("documentPages", true),
                 saved.getBoolean("documentDark", true),
                 saved.getBoolean("notifications", true),
@@ -101,14 +123,14 @@ class AppPreferences(context: Context) {
         val next = change(state.value)
         if (next == state.value) return
         saved.edit {
-            putString("appearance", next.savedAppearance)
-            putString("appFont", next.appFont)
+            putString("appearance", next.savedAppearance?.saved)
+            putString("appFont", next.appFont.saved)
             putInt("appTextIncrease", next.appTextIncrease)
-            putString("epaper", next.epaper)
+            putString("epaper", next.epaper.saved)
             putInt("textSize", next.textSize)
             putBoolean("keepScreenOn", next.keepScreenOn)
             putBoolean("lock", next.lock)
-            putStringSet("disabledViewers", next.disabledViewers)
+            putStringSet("disabledViewers", next.disabledViewers.map { it.saved }.toSet())
             putBoolean("documentPages", next.documentPages)
             putBoolean("documentDark", next.documentDark)
             putBoolean("notifications", next.notifications)

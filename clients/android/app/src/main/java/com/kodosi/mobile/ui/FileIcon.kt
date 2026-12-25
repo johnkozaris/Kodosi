@@ -22,9 +22,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import com.kodosi.mobile.canvas.CanvasItem
 
 @Composable
-fun FileIcon(name: String, kind: String, size: Dp = 36.dp, missing: Boolean = false) {
+fun FileIcon(name: String, kind: CanvasItem.Kind?, size: Dp = 36.dp, missing: Boolean = false) {
     val colors = KodosiTheme.colors
     val look = remember(name, kind) { fileLook(name, kind) }
     val tint = if (missing) colors.inkFaint else look.color
@@ -101,39 +102,40 @@ private val fileSheet = GenericShape { size, _ ->
 
 private data class FileLook(val color: Color, val letters: String? = null, val symbol: AppSymbol = AppSymbol.ALIGN)
 
-private fun fileLook(name: String, kind: String): FileLook = when (name.substringAfterLast('.', "").lowercase()) {
-    "doc", "docx", "docm", "dotx" -> FileLook(Color(0xFF2F64C0), "W")
+private fun fileLook(name: String, kind: CanvasItem.Kind?): FileLook =
+    when (name.substringAfterLast('.', "").lowercase()) {
+        "doc", "docx", "docm", "dotx" -> FileLook(Color(0xFF2F64C0), "W")
 
-    "xls", "xlsx", "xlsm", "xltx" -> FileLook(Color(0xFF1F8A52), "X")
+        "xls", "xlsx", "xlsm", "xltx" -> FileLook(Color(0xFF1F8A52), "X")
 
-    "ppt", "pptx", "pptm", "potx" -> FileLook(Color(0xFFD2552F), "P")
+        "ppt", "pptx", "pptm", "potx" -> FileLook(Color(0xFFD2552F), "P")
 
-    "pdf" -> FileLook(Color(0xFFD8463E), "PDF")
-
-    "md", "markdown" -> FileLook(Color(0xFF5E6B85), symbol = AppSymbol.HASH)
-
-    "json" -> FileLook(Color(0xFFD9A441), symbol = AppSymbol.BRACES)
-
-    "yaml", "yml" -> FileLook(Color(0xFFC2566E), symbol = AppSymbol.OUTLINE)
-
-    "toml" -> FileLook(Color(0xFF8C7BD1), symbol = AppSymbol.MENU)
-
-    "html", "htm" -> FileLook(Color(0xFFE06A3B), symbol = AppSymbol.CODE)
-
-    "xml" -> FileLook(Color(0xFF4F9BB0), symbol = AppSymbol.CODE)
-
-    "csv", "tsv" -> FileLook(Color(0xFF3F9E6B), symbol = AppSymbol.SHEET)
-
-    "diff", "patch" -> FileLook(Color(0xFF5B82C9), symbol = AppSymbol.DIFF)
-
-    "txt", "log" -> FileLook(Color(0xFF7A6F68))
-
-    else -> when (kind) {
-        "picture" -> FileLook(Color(0xFF4F9BB0), symbol = AppSymbol.PICTURE)
         "pdf" -> FileLook(Color(0xFFD8463E), "PDF")
-        "document" -> FileLook(Color(0xFF2F64C0))
-        "sheet" -> FileLook(Color(0xFF3F9E6B), symbol = AppSymbol.SHEET)
-        "presentation" -> FileLook(Color(0xFFD2552F), symbol = AppSymbol.PRESENTATION)
-        else -> FileLook(Color(0xFF7A6F68))
+
+        "md", "markdown" -> FileLook(Color(0xFF5E6B85), symbol = AppSymbol.HASH)
+
+        "json" -> FileLook(Color(0xFFD9A441), symbol = AppSymbol.BRACES)
+
+        "yaml", "yml" -> FileLook(Color(0xFFC2566E), symbol = AppSymbol.OUTLINE)
+
+        "toml" -> FileLook(Color(0xFF8C7BD1), symbol = AppSymbol.MENU)
+
+        "html", "htm" -> FileLook(Color(0xFFE06A3B), symbol = AppSymbol.CODE)
+
+        "xml" -> FileLook(Color(0xFF4F9BB0), symbol = AppSymbol.CODE)
+
+        "csv", "tsv" -> FileLook(Color(0xFF3F9E6B), symbol = AppSymbol.SHEET)
+
+        "diff", "patch" -> FileLook(Color(0xFF5B82C9), symbol = AppSymbol.DIFF)
+
+        "txt", "log" -> FileLook(Color(0xFF7A6F68))
+
+        else -> when (kind) {
+            CanvasItem.Kind.PICTURE -> FileLook(Color(0xFF4F9BB0), symbol = AppSymbol.PICTURE)
+            CanvasItem.Kind.PDF -> FileLook(Color(0xFFD8463E), "PDF")
+            CanvasItem.Kind.DOCUMENT -> FileLook(Color(0xFF2F64C0))
+            CanvasItem.Kind.SHEET -> FileLook(Color(0xFF3F9E6B), symbol = AppSymbol.SHEET)
+            CanvasItem.Kind.PRESENTATION -> FileLook(Color(0xFFD2552F), symbol = AppSymbol.PRESENTATION)
+            CanvasItem.Kind.PAGE, null -> FileLook(Color(0xFF7A6F68))
+        }
     }
-}

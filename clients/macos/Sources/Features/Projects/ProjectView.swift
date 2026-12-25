@@ -106,17 +106,12 @@ struct ProjectHeader: View {
             VStack(alignment: .leading, spacing: 1) {
                 if workspace.renaming {
                     TextField("Project name", text: $name)
-                        .textFieldStyle(.plain).appTextStyle(.headline).focused($nameFocused).frame(maxWidth: 260)
+                        .textFieldStyle(.plain).appTextStyle(.headline).startsFocused($nameFocused).frame(maxWidth: 260)
                         .onSubmit { run { try await $0.rename(projectId, to: name) } }
                         .onExitCommand { workspace.renaming = false }
                         .onChange(of: nameFocused) { _, focused in
                             if !focused {
                                 workspace.renaming = false
-                            }
-                        }
-                        .task(id: workspace.renaming) {
-                            if workspace.renaming {
-                                nameFocused = true
                             }
                         }
                         .accessibilityIdentifier("project.name.input")

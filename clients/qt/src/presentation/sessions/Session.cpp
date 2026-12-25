@@ -21,9 +21,6 @@ QVariantMap shownFields(const Session& session)
     const auto sign = text("sign"_L1);
     const auto face = text("face"_L1);
     const auto shownFace = entry["shownFace"_L1].toString(u"terminal"_s);
-    // The app reads the revision of a controlled window itself, and it changes too often for a new list.
-    auto canvas = session.canvas.toVariantMap();
-    const bool desktop = canvas.remove(u"desktopRevision"_s) > 0;
     return { { u"id"_s, session.id }, { u"incarnationId"_s, session.incarnationId }, { u"name"_s, session.name },
         { u"kind"_s, session.kind }, { u"status"_s, session.status }, { u"message"_s, session.message },
         { u"isOwner"_s, session.isOwner }, { u"hidden"_s, session.hidden },
@@ -61,8 +58,8 @@ QVariantMap shownFields(const Session& session)
         { u"canControl"_s, session.canControl }, { u"canClose"_s, flag("canClose"_L1) },
         { u"canLeave"_s, flag("canLeave"_L1) }, { u"canAsk"_s, flag("canAsk"_L1) },
         { u"canMention"_s, flag("canMention"_L1) },
-        { u"showsScreen"_s, flag("showsScreen"_L1) }, { u"hasDesktopRun"_s, desktop && session.hasPrivateDesktop },
-        { u"canvas"_s, canvas.isEmpty() ? QVariant {} : QVariant(canvas) } };
+        { u"showsScreen"_s, flag("showsScreen"_L1) }, { u"usesWindow"_s, entry["window"_L1].isObject() },
+        { u"canvas"_s, session.canvas.isEmpty() ? QVariant {} : QVariant(session.canvas.toVariantMap()) } };
 }
 
 }
@@ -111,7 +108,6 @@ Session Session::read(const QJsonObject& entry)
         .away = flag("hostOffline"_L1),
         .canOpen = flag("canOpen"_L1),
         .canControl = flag("canControl"_L1),
-        .hasPrivateDesktop = flag("hasPrivateDesktop"_L1),
         .hostLabel = text("hostLabel"_L1),
         .fields = {},
     };

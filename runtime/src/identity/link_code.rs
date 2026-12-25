@@ -8,7 +8,7 @@ use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use zeroize::Zeroizing;
 
 use super::{pins::Root, wire_codec::LpWriter};
-use crate::network::{Error, Result};
+use crate::error::network::{Error, Result};
 
 const DOMAIN: &[u8] = b"kodosi-device-link-v2";
 const SCANNED_DOMAIN: &[u8] = b"kodosi-device-link-scanned-v1";

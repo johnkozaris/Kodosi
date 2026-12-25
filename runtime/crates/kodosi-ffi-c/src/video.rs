@@ -8,14 +8,15 @@ use kodosi_runtime::video::{Frame, FrameKind, Shown, Took};
 use stream::detail::{Change, Display};
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
 
 use super::{
     KODOSI_DETAIL_CLEAR, KODOSI_DETAIL_EXACT, KODOSI_DETAIL_RESET, KODOSI_FFI_BUSY,
-    KODOSI_FFI_DESER_FAILED, KODOSI_FFI_RUNTIME_STOPPED, KODOSI_FFI_SESSION_NOT_FOUND,
-    KODOSI_VIDEO_ANCHOR, KODOSI_VIDEO_DELTA, KODOSI_VIDEO_FAILED, KODOSI_VIDEO_KEY,
-    KodosiVideoDetail, KodosiVideoFrame, KodosiVideoPlace, KodosiVideoRegion,
+    KODOSI_FFI_RUNTIME_STOPPED, KODOSI_FFI_SESSION_NOT_FOUND, KODOSI_VIDEO_ANCHOR,
+    KODOSI_VIDEO_DELTA, KODOSI_VIDEO_FAILED, KODOSI_VIDEO_KEY, KodosiVideoDetail, KodosiVideoFrame,
+    KodosiVideoPlace, KodosiVideoRegion,
     callbacks::{CallbackScope, Gate, State, lock},
-    instance::{named_id, with_instance},
+    instance::{id, with_instance},
 };
 
 const MOST_WATCHES: usize = 32;
@@ -29,9 +30,9 @@ pub(super) struct Watch {
 }
 
 impl Watch {
-    pub(super) fn new(pipe: CString, cancel: CancellationToken) -> Self {
+    pub(super) fn new(pipe: Uuid, cancel: CancellationToken) -> Self {
         Self {
-            pipe,
+            pipe: CString::new(pipe.to_string()).unwrap_or_default(),
             gate: Gate::default(),
             cancel,
             took: Mutex::new(None),
@@ -246,9 +247,8 @@ impl State {
 pub unsafe extern "C" fn kodosi_video_watch(handle: *mut c_void, pipe: *const c_char) -> i32 {
     with_instance(handle, |instance| {
         let state = &instance.state;
-        let (id, name) = unsafe { named_id(pipe) }?;
-        let name = CString::new(name).map_err(|_| KODOSI_FFI_DESER_FAILED)?;
-        let watch = Arc::new(Watch::new(name, state.cancel.child_token()));
+        let id = unsafe { id(pipe) }?;
+        let watch = Arc::new(Watch::new(id, state.cancel.child_token()));
         let prior = {
             let mut watches = lock(&state.watches);
             if state.cancel.is_cancelled() {
@@ -274,7 +274,7 @@ pub unsafe extern "C" fn kodosi_video_watch(handle: *mut c_void, pipe: *const c_
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kodosi_video_restart(handle: *mut c_void, pipe: *const c_char) -> i32 {
     with_instance(handle, |instance| {
-        let (id, _) = unsafe { named_id(pipe) }?;
+        let id = unsafe { id(pipe) }?;
         let watch = lock(&instance.state.watches).get(&id).cloned();
         let took = lock(&watch.ok_or(KODOSI_FFI_SESSION_NOT_FOUND)?.took).clone();
         match took.map(|took| took.try_send(Took::Restart)) {
@@ -287,7 +287,7 @@ pub unsafe extern "C" fn kodosi_video_restart(handle: *mut c_void, pipe: *const 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kodosi_video_unwatch(handle: *mut c_void, pipe: *const c_char) -> i32 {
     with_instance(handle, |instance| {
-        let (id, _) = unsafe { named_id(pipe) }?;
+        let id = unsafe { id(pipe) }?;
         let watch = lock(&instance.state.watches).remove(&id);
         watch.ok_or(KODOSI_FFI_SESSION_NOT_FOUND)?.end();
         Ok(())

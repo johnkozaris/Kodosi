@@ -8,7 +8,7 @@ import android.net.Uri
 import android.os.Process
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
-import com.kodosi.mobile.runtime.Limits
+import com.kodosi.mobile.BuildConfig.KODOSI_FILE_MAX_BYTES
 import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.runtime.clippedUtf8
 import java.io.File
@@ -76,7 +76,7 @@ internal object SentFiles {
     suspend fun <T> copy(
         context: Context,
         uri: Uri,
-        refusal: String = context.getString(R.string.file_too_large, Limits.fileBytes shr 20),
+        refusal: String = context.getString(R.string.file_too_large, KODOSI_FILE_MAX_BYTES shr 20),
         prepare: (File) -> T
     ): T = stage(context) { folder ->
         val resolver = context.contentResolver
@@ -93,7 +93,7 @@ internal object SentFiles {
             null
         }
         val (shown, size) = metadata ?: (null to null)
-        if (size != null && size > Limits.fileBytes) throw RuntimeFailure(refusal)
+        if (size != null && size > KODOSI_FILE_MAX_BYTES) throw RuntimeFailure(refusal)
         val file = File(folder, fileName(shown) { resolver.getType(uri) })
         val input = resolver.openInputStream(uri) ?: throw IOException("$uri has no content")
         input.use { from ->
@@ -105,7 +105,7 @@ internal object SentFiles {
                     val read = from.read(buffer)
                     if (read < 0) break
                     copied += read
-                    if (copied > Limits.fileBytes) throw RuntimeFailure(refusal)
+                    if (copied > KODOSI_FILE_MAX_BYTES) throw RuntimeFailure(refusal)
                     to.write(buffer, 0, read)
                 }
                 if (size != null && copied < size) throw IOException()

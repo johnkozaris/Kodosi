@@ -9,7 +9,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{Error, Result};
 
 const WAITING_REQUESTS: usize = 64;
-pub(crate) const MOST_WAITING_INPUT: usize = 4 * 1024 * 1024;
+pub(crate) const MOST_WAITING_INPUT: usize = 8 * 1024 * 1024;
 
 pub(super) type Reply<T> = oneshot::Sender<Result<T>>;
 
@@ -26,9 +26,6 @@ pub(crate) fn reserve(
     size: usize,
     held: usize,
 ) -> Result<OwnedSemaphorePermit> {
-    if size > super::TERMINAL_INPUT_MAX_BYTES {
-        return Err(Error::Invalid("terminal input exceeds 1 MiB".to_owned()));
-    }
     let missing = u32::try_from(size - held).map_err(|_| Error::Busy)?;
     Arc::clone(budget)
         .try_acquire_many_owned(missing)

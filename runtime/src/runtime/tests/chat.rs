@@ -15,7 +15,7 @@ async fn open_chat(runtime: &mut Runtime) -> RemoteChat {
     let changes = changes_of(runtime);
     let remote = remote_session(Uuid::now_v7(), Uuid::now_v7());
     let (view, mut requests, updates) = open_view(runtime, &remote).await;
-    let mut pipe = open_pipe(runtime, remote.id, crate::chat::CHAT_PIPE);
+    let mut pipe = open_pipe(runtime, remote.id, crate::pipe::CHAT_PIPE);
     attempt_finished(runtime).await;
     let frames = pipe_opened(&mut requests).await;
     assert_eq!(heard(&mut pipe).await.event.kind(), "pipe.opened");
@@ -37,7 +37,7 @@ impl RemoteChat {
             pipe: self.pipe.pipe.to_string(),
             destination: Uuid::now_v7().to_string(),
             conversation: Some(crate::hex::sha256_hex(b"one")),
-            draft: crate::protocol::ChatDraft {
+            draft: crate::chat::ChatDraft {
                 text: "What is on it?".to_owned(),
                 ..Default::default()
             },
@@ -137,7 +137,7 @@ async fn a_message_leaves_without_where_its_photo_was_taken_and_its_app_hears_wh
     assert_eq!(refused["cause"], "notSent");
     assert_eq!(refused["message"], away.to_string());
     assert!(
-        chat.pipe.events.try_recv().is_err(),
+        chat.pipe.direct.try_recv().is_err(),
         "the app hears no frame of the answers"
     );
 }
@@ -363,10 +363,10 @@ async fn pasted_files_go_to_a_session_of_another_computer_one_after_the_other_a_
 }
 
 async fn chat_frame(chat: &mut OpenPipe) -> Value {
-    let event = serde_json::to_value(heard(chat).await).unwrap();
-    assert_eq!(event["type"], "pipe.frame");
-    let data = event["data"].as_str().unwrap();
-    serde_json::from_slice(&crate::pipe::BASE64.decode(data).unwrap()).unwrap()
+    match chat.direct.recv().await.unwrap() {
+        Direct::Frame(pipe, frame) if pipe == chat.pipe => serde_json::from_slice(&frame).unwrap(),
+        other => panic!("expected a frame of the chat, not {other:?}"),
+    }
 }
 
 #[tokio::test]
@@ -376,7 +376,7 @@ async fn an_unsent_message_comes_before_its_conversation_and_only_to_the_app() {
         let mut changes = changes_of(&mut runtime);
         let remote = remote_session(Uuid::now_v7(), Uuid::now_v7());
         let (_view, mut requests, _updates) = open_view(&mut runtime, &remote).await;
-        let mut chat = open_pipe_as(&mut runtime, remote.id, crate::chat::CHAT_PIPE, origin);
+        let mut chat = open_pipe_as(&mut runtime, remote.id, crate::pipe::CHAT_PIPE, origin);
         attempt_finished(&mut runtime).await;
         let frames = pipe_opened(&mut requests).await;
         assert_eq!(heard(&mut chat).await.event.kind(), "pipe.opened");
@@ -386,7 +386,7 @@ async fn an_unsent_message_comes_before_its_conversation_and_only_to_the_app() {
         let save = |text: &str| Command::SaveDraft {
             request_id: Uuid::now_v7().to_string(),
             place: place.clone(),
-            draft: crate::protocol::ChatDraft {
+            draft: crate::chat::ChatDraft {
                 text: text.to_owned(),
                 literal: true,
                 quote: Some("Original".into()),

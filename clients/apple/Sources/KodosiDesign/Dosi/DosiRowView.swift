@@ -87,7 +87,7 @@ struct DosiItemContent: View {
     let find: () -> Void
     let hold: () -> Void
     @Environment(DosiPlace.self) private var place
-    @Environment(\.chatFindTarget) private var findTarget
+    @Environment(\.findTarget) private var findTarget
     @Environment(\.lastDosiReply) private var lastReply
 
     var body: some View {

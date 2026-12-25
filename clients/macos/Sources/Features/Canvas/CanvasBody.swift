@@ -15,8 +15,6 @@ struct CanvasBody: View, Animatable {
     var radius: CGFloat
     var tab: CGRect?
     var chatEnd: CGFloat?
-    var outline = true
-    var shadow = true
 
     nonisolated var animatableData: CGFloat {
         get { depth }
@@ -33,7 +31,7 @@ struct CanvasBody: View, Animatable {
         let band = colors.band
         ZStack(alignment: .topLeading) {
             Silhouette(lobes: lobes, tab: tab).fill(colors.terminal)
-                .shadow(color: shadow ? theme.colors.shadow.opacity(theme.isDark ? 0.5 : 0.14) : .clear, radius: 10, x: 3, y: 6)
+                .shadow(color: theme.colors.shadow.opacity(theme.isDark ? 0.5 : 0.14), radius: 10, x: 3, y: 6)
             if let chatEnd {
                 GeometryReader { geometry in
                     colors.chat.frame(width: max(0, min(geometry.size.width, chatEnd)))
@@ -58,11 +56,7 @@ struct CanvasBody: View, Animatable {
                 Neck(tab: tab, radius: radius).fill(band)
             }
         }
-        .overlay {
-            if outline {
-                Outline(lobes: lobes, tab: tab).fill(colors.hairline.opacity(0.7))
-            }
-        }
+        .overlay { Outline(lobes: lobes, tab: tab).fill(colors.hairline.opacity(0.7)) }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }

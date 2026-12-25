@@ -1,6 +1,20 @@
 import KodosiBridge
 import SwiftUI
 
+/// The sizes in the card of a question. The card has room for its longest text with the head and the keys around it, so what
+/// answers the question stays in sight.
+@MainActor
+enum AskRoom {
+    static let edge: CGFloat = 11
+    static let gap: CGFloat = 10
+    static let head: CGFloat = 22
+    static let text: CGFloat = 260
+
+    static func card(_ theme: AppTheme) -> CGFloat {
+        2 * edge + theme.scaled(head + KodosiButtonStyle.Size.small.height) + 2 * gap + text
+    }
+}
+
 struct ChatAskCard: View {
     @Environment(\.theme) private var theme
     let chat: SessionChat
@@ -23,7 +37,7 @@ struct ChatAskCard: View {
                 ChatPlan(chat: chat, ask: ask, agent: agent, text: text, choices: choices)
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 11)
+        .padding(.horizontal, 12).padding(.vertical, AskRoom.edge)
         .frame(maxWidth: .infinity, alignment: .leading)
         .raised(Radius.lg, fill: theme.colors.raised, elevation: .lifted)
         .accessibilityElement(children: .contain)
@@ -43,7 +57,7 @@ private struct AskHeader<Title: View>: View {
             Spacer(minLength: 4)
             StatusSign(form: sign, size: 14)
         }
-        .frame(minHeight: 22)
+        .frame(minHeight: AskRoom.head)
     }
 }
 
@@ -163,9 +177,9 @@ private struct ChatQuestions: View {
     var body: some View {
         ViewThatFits(in: .vertical) {
             complete
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: AskRoom.gap) {
                 header
-                SteadyScrollView(upTo: 260) { VStack(alignment: .leading, spacing: 14) { list } }
+                SteadyScrollView(upTo: AskRoom.text) { VStack(alignment: .leading, spacing: 14) { list } }
                 sendKey
             }
             SteadyScrollView { complete }
@@ -173,7 +187,7 @@ private struct ChatQuestions: View {
     }
 
     private var complete: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: AskRoom.gap) {
             header
             list
             sendKey
@@ -315,14 +329,14 @@ private struct ChatPlan: View {
 
     var body: some View {
         ViewThatFits(in: .vertical) {
-            card(most: 260)
+            card(most: AskRoom.text)
             card(most: 120)
-            SteadyScrollView { card(most: 260) }
+            SteadyScrollView { card(most: AskRoom.text) }
         }
     }
 
     private func card(most: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: AskRoom.gap) {
             AskHeader(agent: agent, sign: .hand) {
                 HStack(spacing: 6) {
                     StepSymbol(kind: .plan)

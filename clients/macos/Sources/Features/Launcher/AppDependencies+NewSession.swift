@@ -9,7 +9,7 @@ extension AppDependencies {
 
     func openLauncher(projectId: String? = nil) {
         newSession.project = projectId
-        let onHome = workbench.section == .sessions && !stage.staged.contains { session($0) != nil }
+        let onHome = workbench.section == .sessions && !stageAwaits && !stage.staged.contains { session($0) != nil }
         if onHome, projectId == nil {
             workbench.launcherFocus += 1
         } else {
@@ -81,7 +81,7 @@ extension AppDependencies {
               let cell = terminalCell(scale: scale),
               let grid = Self.startGrid(
                   room: room, tiles: stage.layout == .grid && stage.focused == nil ? stage.staged.count + 1 : 1,
-                  scale: scale, cell: cell, style: KodosiTerminalStyle.make(settings: settings.terminalSettings, look: look.terminals),
+                  scale: scale, cell: cell, style: TerminalStyle(settings: settings.terminalSettings, look: look.terminals),
               )
         else { return nil }
         return .object([

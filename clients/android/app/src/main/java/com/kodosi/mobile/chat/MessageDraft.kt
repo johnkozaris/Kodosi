@@ -8,8 +8,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.kodosi.mobile.BuildConfig.KODOSI_MESSAGE_MAX_BYTES
+import com.kodosi.mobile.BuildConfig.KODOSI_MESSAGE_MAX_FILES
 import com.kodosi.mobile.R
-import com.kodosi.mobile.runtime.Limits
 import com.kodosi.mobile.runtime.RuntimeFailure
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -111,12 +112,12 @@ internal class DraftAttachments(private val sending: () -> Boolean, private val 
 
     suspend fun add(context: Context, uris: List<Uri>, side: Int, accepted: () -> Unit = {}) {
         if (retired || sending()) return
-        val most = Limits.messageFiles
+        val most = KODOSI_MESSAGE_MAX_FILES
         val limit = context.resources.getQuantityString(
             R.plurals.chat_files_too_many,
             most,
             most,
-            Limits.messageBytes shr 20
+            KODOSI_MESSAGE_MAX_BYTES shr 20
         )
         if (uris.size > most - items.size - preparing) {
             refusal = limit

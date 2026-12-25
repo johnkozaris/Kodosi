@@ -59,15 +59,12 @@ public final class SessionStore {
     /// Runs for each list in which no session is missing.
     @ObservationIgnored public var completed: (_ sessions: [RuntimeSession]) -> Void = { _ in }
 
-    public init(
-        commands: CommandSink, runtime: RuntimeHandle, style: @escaping @MainActor (TerminalLook) -> TerminalStyle,
-        beep: @escaping @MainActor () -> Void = {},
-    ) {
+    public init(commands: CommandSink, runtime: RuntimeHandle, style: @escaping @MainActor (TerminalLook) -> TerminalStyle) {
         self.commands = commands
         links = PipeLinks(commands: commands, videoPipes: runtime.videoPipes)
         canvas = CanvasStore(commands: commands, links: links)
         chats = ChatStore(commands: commands, links: links)
-        live = LiveTerminals(runtime: runtime, commands: commands, style: style, beep: beep)
+        live = LiveTerminals(runtime: runtime, commands: commands, style: style)
     }
 
     public func reset() {
@@ -169,7 +166,7 @@ public final class SessionStore {
         canvas.observe(all)
         documentPages.keep(ids)
         chats.keep(ids)
-        keep(\.usingApp, all.first { $0.kind == .local && $0.hasDesktopRun })
+        keep(\.usingApp, all.first { $0.kind == .local && $0.window != nil })
     }
 
     public func refresh() async {

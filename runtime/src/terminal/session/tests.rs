@@ -75,7 +75,7 @@ async fn canceled_host_authorization_cannot_resize_focus_or_close() {
         TerminalControl::Close,
         TerminalControl::Focus { focused: true },
         TerminalControl::Resize {
-            size: ViewSize::new(10, 10, [0; 4]).expect("size"),
+            size: ViewSize::new(10, 10, CellPixels::default()).expect("size"),
             claim: true,
         },
     ] {
@@ -109,7 +109,7 @@ async fn resize_checkpoint_precedes_bootstrap_barrier_at_the_same_output_cut() {
     let (session, _changes, _root) = shell("sleep 30").await;
     let subscription = session.subscribe().await.expect("subscribe");
     let mut output = session.output();
-    let size = ViewSize::new(16, 48, [0; 4]).expect("size");
+    let size = ViewSize::new(16, 48, CellPixels::default()).expect("size");
     session
         .resize(subscription.connection_id, size, true)
         .await
@@ -167,7 +167,15 @@ async fn a_remote_bootstrap_holds_image_pixels_up_to_its_budget() {
         shell("while [ ! -f image ]; do sleep 0.01; done; cat image; printf IMAGE-SHOWN; sleep 30")
             .await;
     let mut subscription = session.subscribe().await.expect("subscribe");
-    let size = ViewSize::new(20, 80, [640, 320, 8, 16]).expect("size");
+    let size = ViewSize::new(
+        20,
+        80,
+        CellPixels {
+            width: 8,
+            height: 16,
+        },
+    )
+    .expect("size");
     session
         .resize(subscription.connection_id, size, true)
         .await
@@ -266,7 +274,7 @@ async fn a_cancelled_connection_cannot_keep_the_owner_out_of_its_canvas() {
     let views = &mut actor.viewers;
     views.reset(Some("owner".to_owned()));
     let lifetime = CancellationToken::new();
-    for _ in 0..crate::protocol::TERMINAL_VIEWERS_MOST {
+    for _ in 0..crate::limits::TERMINAL_VIEWERS_MOST {
         assert!(views.connect(
             Uuid::now_v7(),
             "guest".into(),
@@ -412,7 +420,7 @@ async fn only_a_device_of_the_owner_puts_this_computers_screen_on_the_canvas_or_
         .host_requests
         .send(HostRequest::Pipe {
             connection_id: friend_view,
-            key: crate::canvas::SCREEN_PIPE.to_owned(),
+            key: crate::pipe::SCREEN_PIPE.to_owned(),
             name: "Friend".to_owned(),
             reply,
         })
@@ -428,7 +436,7 @@ async fn a_program_on_this_computer_never_watches_its_screen() {
     let opened = session
         .canvas
         .document(
-            crate::canvas::SCREEN_PIPE,
+            crate::pipe::SCREEN_PIPE,
             Uuid::now_v7().to_string(),
             Uuid::now_v7().to_string(),
             "Ana".to_owned(),

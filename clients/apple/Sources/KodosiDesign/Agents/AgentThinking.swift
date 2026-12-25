@@ -21,7 +21,7 @@ struct ThinkingDisclosure: View {
     let live: Bool
     var writing: ChatWriting?
     var seconds: Int?
-    var reveal = false
+    let reveal: Bool
     var hold: (() -> Void)?
     var onToggle: ((Bool) -> Void)?
     @State private var userOpen: Bool?
@@ -69,20 +69,17 @@ struct ReasoningBox: View {
     private let text: String
     private let live: Bool
     private let writing: ChatWriting?
-    private let grouped: Bool
 
     init(texts: [String]) {
         text = texts.joined(separator: "\n\n")
         live = false
         writing = nil
-        grouped = true
     }
 
     fileprivate init(text: String, live: Bool, writing: ChatWriting?) {
         self.text = text
         self.live = live
         self.writing = writing
-        grouped = false
     }
 
     var body: some View {
@@ -96,14 +93,12 @@ struct ReasoningBox: View {
                     let chunks = TextChunks.split(capped.text)
                     LazyVStack(alignment: .leading, spacing: 2) {
                         ForEach(chunks.indices, id: \.self) { index in
-                            Text(verbatim: chunks[index])
+                            AgentLines(text: chunks[index])
                         }
                         if capped.truncated {
                             Text(verbatim: "…").foregroundStyle(theme.colors.inkFaint)
                         }
                     }
-                } else if grouped {
-                    Text(verbatim: text)
                 } else {
                     AgentLines(text: text)
                 }

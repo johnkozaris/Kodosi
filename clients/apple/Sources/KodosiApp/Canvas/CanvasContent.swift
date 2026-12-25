@@ -97,7 +97,7 @@ public struct CanvasContent: View {
             .transaction(value: shelf) { $0.animation = nil }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(alignment: .top) {
-                if let part = current.flatMap({ store.read($0.key, in: session.id) }) {
+                if let part = current.flatMap({ store.files.progress(of: $0.key, in: session.id) }) {
                     ReadingBar(part: part)
                 }
             }
@@ -130,7 +130,7 @@ public struct CanvasContent: View {
         #endif
         if !item.missing {
             Button("Save a Copy…", icon: .save) {
-                app.commands.attempt { try await save(item.name, store.source(of: item, in: session.id)) }
+                app.commands.attempt { try await save(item.name, store.files.source(of: item, in: session.id)) }
             }
             #if os(macOS)
                 if session.kind == .local {

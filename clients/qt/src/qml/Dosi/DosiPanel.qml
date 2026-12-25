@@ -39,7 +39,7 @@ FocusScope {
         }
         Loader {
             Layout.fillWidth: true
-            active: Models.Dosi.canvas.hasDesktopRun === true
+            active: Models.Dosi.canvas.usesWindow === true
             visible: active
             sourceComponent: WindowControl {
                 session: Models.Dosi.canvas

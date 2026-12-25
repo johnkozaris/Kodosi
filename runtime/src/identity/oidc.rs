@@ -8,7 +8,10 @@ use reqwest::{Client, Url};
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize as _, Zeroizing};
 
-use crate::network::{Error, Result, invalid, read_bounded, validate_url};
+use crate::{
+    error::network::{Error, Result, invalid},
+    web::{read_bounded, validate_url},
+};
 
 const MAX_REPLY: usize = 256 * 1024;
 const DISCOVERY_LIFE: Duration = Duration::from_hours(1);

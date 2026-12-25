@@ -359,6 +359,15 @@ async fn the_service_ends_the_route_by_its_relay_pipe_while_the_messages_go_stra
 }
 
 #[cfg(feature = "host")]
+fn other_end(keys: &DeviceKeys, pipe: Uuid, own: bool) -> OtherEnd {
+    OtherEnd {
+        key: keys.signing_public().to_vec(),
+        pipe,
+        own,
+    }
+}
+
+#[cfg(feature = "host")]
 #[tokio::test]
 async fn two_finders_take_a_view_straight_and_its_channel_goes_on_over_the_lane() {
     use super::super::channel::{Channel, tests::channel_keys};
@@ -380,13 +389,13 @@ async fn two_finders_take_a_view_straight_and_its_channel_goes_on_over_the_lane(
     let mut viewer_finder = Finder::viewer(
         Peers::on_loopback(viewing),
         viewer_paths.clone(),
-        (host_keys.signing_public().to_vec(), pipe, true),
+        other_end(&host_keys, pipe, true),
         Arc::new(Link::default()),
     );
     let mut host_finder = Finder::host(
         Peers::on_loopback(hosting),
         host_paths,
-        (viewer_keys.signing_public().to_vec(), pipe, true),
+        other_end(&viewer_keys, pipe, true),
     );
     let straight = tokio::time::timeout(Duration::from_secs(20), async {
         loop {
@@ -450,14 +459,11 @@ async fn the_devices_of_two_people_meet_only_through_the_relay_and_trade_no_addr
     let mut viewer_finder = Finder::viewer(
         viewer_peers,
         viewer_paths.clone(),
-        (host_keys.signing_public().to_vec(), pipe, false),
+        other_end(&host_keys, pipe, false),
         Arc::new(Link::default()),
     );
-    let mut host_finder = Finder::host(
-        host_peers,
-        host_paths,
-        (viewer_keys.signing_public().to_vec(), pipe, false),
-    );
+    let mut host_finder =
+        Finder::host(host_peers, host_paths, other_end(&viewer_keys, pipe, false));
     let met = tokio::time::timeout(Duration::from_secs(20), async {
         loop {
             tokio::select! {

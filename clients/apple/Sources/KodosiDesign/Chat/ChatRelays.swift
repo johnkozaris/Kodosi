@@ -14,12 +14,20 @@ extension [ChatPeer] {
     }
 }
 
+struct ChatSessionOpener {
+    let open: (String) -> Void
+}
+
+extension EnvironmentValues {
+    @Entry var chatSessionOpener: ChatSessionOpener?
+}
+
 struct ChatRelayMessage: View {
     @Environment(\.theme) private var theme
     @Environment(\.chatSessionOpener) private var opener
     let said: ChatSaid
     let relay: ChatRelay
-    let targets: [ProjectMention]
+    let targets: [MentionTarget]
     let peers: [ChatPeer]
     let time: Date?
 
@@ -137,12 +145,12 @@ struct ChatRelayMessage: View {
                     Text(verbatim: relay.person).appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
                 }
             } else if !said.text.isEmpty {
-                ProjectMessageText(text: said.text, targets: targets)
+                MessageText(text: said.text, targets: targets)
                     .appTextStyle(.body).lineSpacing(2).foregroundStyle(theme.colors.ink).messageTextSelection()
             }
         }
         .padding(.leading, 12).padding(.trailing, 15).padding(.vertical, 8)
-        .background { RaisedBackground(shape: ProjectBubble(), fill: theme.colors.raised, elevation: .resting) }
+        .background { RaisedBackground(shape: BubbleShape(), fill: theme.colors.raised, elevation: .resting) }
         .overlay(alignment: .trailing) {
             RoundedRectangle(cornerRadius: 1.5, style: .continuous)
                 .fill(stripeColor)
@@ -156,7 +164,7 @@ struct ChatRelayMessage: View {
 struct ChatOtherPerson: View {
     @Environment(\.theme) private var theme
     let said: ChatSaid
-    let targets: [ProjectMention]
+    let targets: [MentionTarget]
     let person: ChatPerson
     let time: Date?
 
@@ -179,12 +187,12 @@ struct ChatOtherPerson: View {
                 if let handoff = said.handoff {
                     ChatHandOffLine(handoff: handoff)
                         .padding(.horizontal, 12).padding(.vertical, 8)
-                        .background { RaisedBackground(shape: ProjectBubble(), fill: theme.colors.raised, elevation: .resting) }
+                        .background { RaisedBackground(shape: BubbleShape(), fill: theme.colors.raised, elevation: .resting) }
                 } else if !said.text.isEmpty {
-                    ProjectMessageText(text: said.text, targets: targets)
+                    MessageText(text: said.text, targets: targets)
                         .appTextStyle(.body).lineSpacing(2).foregroundStyle(theme.colors.ink).messageTextSelection()
                         .padding(.horizontal, 12).padding(.vertical, 8)
-                        .background { RaisedBackground(shape: ProjectBubble(), fill: theme.colors.raised, elevation: .resting) }
+                        .background { RaisedBackground(shape: BubbleShape(), fill: theme.colors.raised, elevation: .resting) }
                 }
                 if !said.files.isEmpty {
                     MessageFiles(files: said.files.map(\.name))
@@ -210,9 +218,9 @@ struct ChatHandOffLine: View {
 }
 
 extension ChatSaid {
-    func targets(in peers: [ChatPeer]) -> [ProjectMention] {
+    func targets(in peers: [ChatPeer]) -> [MentionTarget] {
         mentions.map { mention in
-            ProjectMention(
+            MentionTarget(
                 id: peers.peer(named: mention.name)?.terminal ?? "", name: mention.name,
                 kind: .terminal(AgentKind(program: mention.agent)),
             )

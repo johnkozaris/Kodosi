@@ -32,7 +32,7 @@ struct AppModelTests {
 
     @Test func `a notification tap survives cold account restoration but not a different sign-in`() throws {
         model.asked = .session("s1")
-        try deliver("system.ready", userId: nil, epoch: 0, ["protocolVersion": RuntimeHandle.expectedProtocolVersion])
+        try deliver("system.ready", userId: nil, epoch: 0, [:])
         try deliver("account.state", ["step": "ready", "done": 3, "deviceId": "iphone"])
         try deliver("sessions.snapshot", ["sessions": [], "computers": [], "complete": true])
         #expect(model.asked == .session("s1"))
@@ -48,7 +48,7 @@ struct AppModelTests {
             "devices": [["deviceId": "mac", "label": "Mac", "certIssuedAtMs": 1, "recoveryKey": false, "removal": ""]],
         ]
         model.wantTalk()
-        try deliver("system.ready", userId: nil, epoch: 0, ["protocolVersion": RuntimeHandle.expectedProtocolVersion])
+        try deliver("system.ready", userId: nil, epoch: 0, [:])
         try deliver("account.state", ["step": "ready", "done": 3, "deviceId": "iphone"])
         try deliver("devices.list", trusted)
         try deliver("power.state", ["computers": [[

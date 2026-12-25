@@ -17,20 +17,20 @@ struct ChatTurnFoot: View {
     let end: ChatEnd
     let row: String
     var words: String?
-    var showKeys = true
+    let showKeys: Bool
 
     var body: some View {
         HStack(spacing: 8) {
-            if let words {
-                MessageKeys(text: words, row: row)
-                    .opacity(showKeys ? 1 : 0)
-                    .allowsHitTesting(showKeys)
-            }
             switch end.how {
             case .stopped: tag(Text("Stopped", bundle: .module))
             case .failed: tag(Text("Failed", bundle: .module))
             case .refused: tag(Text("Refused", bundle: .module))
             case .done: EmptyView()
+            }
+            if let words {
+                MessageKeys(text: words, row: row)
+                    .opacity(showKeys ? 1 : 0)
+                    .allowsHitTesting(showKeys)
             }
             if end.ms > 0 {
                 Text("worked for \(ChatWords.duration(end.ms))", bundle: .module)

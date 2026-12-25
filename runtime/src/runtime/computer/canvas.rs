@@ -10,7 +10,9 @@ use crate::{
     Command, Error, Result,
     canvas::{CanvasAnswer, CanvasHandle, Show},
     desktop::{DesktopCode, DesktopReply, DesktopTool},
-    protocol::{Reply, SharedScreen, parse_id},
+    ids::parse_id,
+    protocol::Reply,
+    shared_screen::SharedScreen,
     text::Text,
 };
 
@@ -123,7 +125,8 @@ impl Runtime {
         self.canvas_job(command, async move {
             match root.zip(caller) {
                 Some((root, caller)) if caller.descends_from(root) => {
-                    Ok(canvas.desktop.tool(root, &request, tool).await)
+                    let result = canvas.desktop.tool(root, &request, tool).await;
+                    Ok(CanvasAnswer::DesktopTool { result })
                 }
                 _ => Ok(CanvasAnswer::DesktopTool {
                     result: DesktopReply::Failed {
@@ -172,7 +175,9 @@ impl Runtime {
                     browsers.use_privacy(privacy).await;
                     None
                 }
-                _ => Some(browsers.status().await?),
+                _ => Some(Reply::Browser {
+                    browser: browsers.status().await?,
+                }),
             })
         });
         Ok(())

@@ -6,10 +6,10 @@ use tokio::io::AsyncWriteExt as _;
 use zeroize::Zeroizing;
 
 use super::repository;
+use super::{GitHubState, RepositoryChoice, RepositoryList};
 use crate::{
-    network::{Error, Result, invalid},
+    error::network::{Error, Result, invalid},
     projects::{Issue, Repository, TaskChange},
-    protocol::{GitHubState, RepositoryChoice, RepositoryList},
 };
 
 async fn gh() -> Option<std::path::PathBuf> {
@@ -169,7 +169,7 @@ async fn api_with_token(
         .headers()
         .get("x-ratelimit-remaining")
         .is_some_and(|remaining| remaining.as_bytes() == b"0");
-    let bytes = crate::network::read_bounded(response, 2 * 1024 * 1024).await?;
+    let bytes = crate::web::read_bounded(response, 2 * 1024 * 1024).await?;
     if !status.is_success() {
         return Err(Error::Text(match status.as_u16() {
             403 | 429 if limited => text!(
@@ -327,7 +327,7 @@ pub(crate) async fn create_issue(
 
 const CHOICE_FOLDERS: usize = 16;
 
-pub(crate) async fn choices(client: &Client, folders: Vec<String>) -> Result<RepositoryList> {
+pub(crate) async fn choices(client: &Client, folders: Vec<String>) -> RepositoryList {
     let (mut repositories, (github, account)) =
         tokio::join!(folder_choices(folders), account_repositories(client));
     for choice in account {
@@ -338,10 +338,10 @@ pub(crate) async fn choices(client: &Client, folders: Vec<String>) -> Result<Rep
             repositories.push(choice);
         }
     }
-    Ok(RepositoryList {
+    RepositoryList {
         github,
         repositories,
-    })
+    }
 }
 
 async fn folder_choices(folders: Vec<String>) -> Vec<RepositoryChoice> {

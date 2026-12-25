@@ -84,7 +84,7 @@ void AppDependencies::followSettings()
 
 void AppDependencies::followStage()
 {
-    follow(m_stage, &StageModel::changed, m_tiling, [this] { m_tiling.setStage(m_stage.staged(), m_stage.selected(), m_stage.mode()); });
+    follow(m_stage, &StageModel::changed, m_tiling, [this] { m_tiling.setStage(m_stage.staged(), m_stage.front(), m_stage.mode()); });
     m_workspace.sessionActions().setStartSize([this] {
         const auto* window = QGuiApplication::focusWindow();
         return TerminalView::startSize(

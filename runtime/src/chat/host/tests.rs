@@ -97,6 +97,25 @@ fn a_permission_shows_the_whole_command_or_is_left_to_the_agent() {
 }
 
 #[test]
+fn a_permission_for_an_unknown_tool_shows_each_value_but_no_secret() {
+    let mut play = Play::new("claude");
+    play.take(
+        json!({"k":"ask","ask":"a","tool":"mcp__shop__find_order","input":{
+            "number":1204, "tags":["a","b"], "with":{"lines":true,"person":"Ana\nnumber: 7"},
+            "page":"http://127.0.0.1/?token=private", "headers":{"Authorization":"private"},
+            "note":"Bearer private", "password":["private"]
+        }}),
+    );
+    let AskBody::Permission { tool, .. } = &play.view.asks[0].body else {
+        panic!("a permission");
+    };
+    assert_eq!(tool.target, "shop · find_order");
+    let shown = "headers.Authorization: …\nnote: …\nnumber: 1204\npage: …\npassword: …\n\
+        tags: a, b\nwith.lines: true\nwith.person: Ana number: 7";
+    assert_eq!(tool.detail, Some(ToolDetail::command(shown)));
+}
+
+#[test]
 fn a_full_list_of_questions_keeps_the_first_and_leaves_the_rest_to_the_agent() {
     for (name, record, kind, key) in [
         ("claude", record!("claude/always"), "ask", "ask"),

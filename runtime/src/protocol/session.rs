@@ -45,9 +45,12 @@ pub struct SessionEntry {
     pub context: Option<crate::terminal::TerminalContext>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub canvas: Option<crate::canvas::Canvas>,
+    /// The window that its agent uses. Only its owner sees that.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub face: Option<crate::terminal::TerminalFace>,
-    pub shown_face: crate::terminal::TerminalFace,
+    pub window: Option<Box<crate::desktop::DesktopState>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub face: Option<crate::agents::SessionFace>,
+    pub shown_face: crate::agents::SessionFace,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub starting_chat: bool,
     #[serde(default, skip_serializing_if = "crate::terminal::no_helpers")]

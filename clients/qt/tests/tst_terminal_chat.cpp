@@ -58,7 +58,6 @@ struct OpenChat {
     kodosi::SessionChats chats { commands, pipes, sessions };
     kodosi::SessionChat* chat = chats.chat(test::id(1));
     QString pipe;
-    int sequence = 0;
 
     OpenChat() { watch(); }
     void watch()
@@ -72,13 +71,8 @@ struct OpenChat {
         pipe = open["pipe"_L1].toString();
         commands.answer(open);
         commands.say(u"pipe.opened"_s, { { u"pipe"_s, pipe } });
-        sequence = 0;
     }
-    void frame(const QJsonObject& value)
-    {
-        commands.say(u"pipe.frame"_s, { { u"pipe"_s, pipe }, { u"sequence"_s, sequence++ }, { u"more"_s, false },
-                                              { u"data"_s, QString::fromLatin1(QJsonDocument(value).toJson(QJsonDocument::Compact).toBase64()) } });
-    }
+    void frame(const QJsonObject& value) { emit commands.frameCame(pipe, QJsonDocument(value).toJson(QJsonDocument::Compact)); }
     /// The conversation as the host knows it.
     void show(int destination = 7, const QJsonArray& asks = {}, const QJsonObject& more = {})
     {
@@ -105,10 +99,7 @@ struct OpenChat {
         QVERIFY(chat->submit());
     }
     [[nodiscard]] quint32 question() const { return chat->ask().value(u"version"_s).toUInt(); }
-    [[nodiscard]] QJsonObject sent() const
-    {
-        return json(QByteArray::fromBase64(commands.last(u"pipe.send"_s)["data"_L1].toString().toLatin1()));
-    }
+    [[nodiscard]] QJsonObject sent() const { return json(commands.frames.last().second); }
     [[nodiscard]] QJsonObject message() const { return commands.last(u"chat.send"_s); }
     [[nodiscard]] bool prepared() const
     {
@@ -238,11 +229,11 @@ private slots:
         const auto first = open.question();
         open.show(7, { plan(u"a"_s, u"Publish the report"_s), plan(u"b"_s, u"Write"_s) });
         open.chat->answer(first, approve);
-        QVERIFY(open.commands.of(u"pipe.send"_s).isEmpty());
+        QVERIFY(open.commands.frames.isEmpty());
         const auto current = open.question();
         open.chat->answer(current, approve);
         open.chat->answer(current, approve);
-        QCOMPARE(open.commands.count(u"pipe.send"_s), 1);
+        QCOMPARE(open.commands.frames.size(), 1);
         QCOMPARE(open.sent()["ask"_L1].toString(), u"a"_s);
         open.reply(u"Only read"_s);
         QCOMPARE(open.sent()["ask"_L1].toString(), u"b"_s);
@@ -277,7 +268,7 @@ private slots:
         show();
         QCOMPARE(open.chat->draft(), u"Wait"_s);
         QVERIFY(open.chat->unconfirmed());
-        QCOMPARE(open.commands.count(u"pipe.send"_s), 2);
+        QCOMPARE(open.commands.frames.size(), 2);
         QVERIFY(open.chat->submit());
         QCOMPARE(open.chat->draft(), u"Do not write"_s);
         QVERIFY(open.chat->submit());
@@ -337,9 +328,9 @@ private slots:
 
         open.show(7, { QJsonObject { { u"id"_s, u"native"_s }, { u"body"_s, QJsonObject { { u"kind"_s, u"terminal"_s } } } } });
         open.chat->setDraft(u"Private"_s);
-        const auto answers = open.commands.count(u"pipe.send"_s);
+        const auto answers = open.commands.frames.size();
         QVERIFY(!open.chat->submit());
-        QCOMPARE(open.commands.count(u"pipe.send"_s), answers);
+        QCOMPARE(open.commands.frames.size(), answers);
         open.closeQuestions();
         QCOMPARE(open.chat->draft(), u"Private"_s);
     }

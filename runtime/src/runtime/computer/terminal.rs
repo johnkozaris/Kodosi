@@ -190,7 +190,7 @@ impl Board for OwnBoard {
         let view = view.to_string();
         let person = self.person.clone().unwrap_or_else(|| view.clone());
         Box::pin(async move {
-            if let Some(chat) = chat.filter(|_| key == crate::chat::CHAT_PIPE) {
+            if let Some(chat) = chat.filter(|_| key == crate::pipe::CHAT_PIPE) {
                 return Ok(chat.attach(person, name).await?);
             }
             let owner = Some(crate::desktop::Viewer::Local);

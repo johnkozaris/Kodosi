@@ -24,7 +24,7 @@ pub(crate) fn titles_look_same(left: Option<&str>, right: Option<&str>) -> bool 
 }
 
 pub(crate) fn title_words(title: &str) -> Option<String> {
-    super::status::display_text(words(title), MAX_WORDS_CHARS)
+    crate::text::display_text(words(title), MAX_WORDS_CHARS)
 }
 
 fn words(title: &str) -> &str {

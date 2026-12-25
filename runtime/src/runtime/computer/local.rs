@@ -6,7 +6,7 @@ use std::{
     sync::Arc,
 };
 
-use tokio::sync::{broadcast, mpsc, watch};
+use tokio::sync::watch;
 use uuid::Uuid;
 
 use super::{
@@ -17,10 +17,11 @@ use super::{
 use crate::{
     Command,
     agents::{Agent, AgentSettings, Launcher},
-    network::{LocalPublication, TerminalStatus},
+    chat::ChatAgent,
+    network::{LocalPublication, TerminalStatus, ToPublish},
     protocol::{Joined, SessionEntry, SessionStatus},
     runtime::lists::Lists,
-    terminal::{ChatAgent, TerminalLook, TerminalMetadata, TerminalSession},
+    terminal::{TerminalLook, TerminalMetadata, TerminalSession},
     text::Text,
 };
 
@@ -162,6 +163,7 @@ impl Local {
             prompt: self.prompt,
             program_outside: self.program.outside,
             program_note: self.program.note.clone(),
+            window: self.terminal.canvas.desktop.window(),
             ..SessionEntry::default()
         };
         describe(&mut entry, self.record.clone());
@@ -283,17 +285,9 @@ impl Local {
         self.terminal.canvas.set_shared(self.access.is_shared());
     }
 
-    pub(super) fn publication(
-        &self,
-        id: Uuid,
-    ) -> (
-        LocalPublication,
-        mpsc::Sender<crate::network::HostRequest>,
-        broadcast::Receiver<crate::network::PublishedFrame>,
-        crate::network::PublishedStatus,
-    ) {
-        (
-            LocalPublication {
+    pub(super) fn publication(&self, id: Uuid) -> ToPublish {
+        ToPublish {
+            session: LocalPublication {
                 session_id: id,
                 incarnation_id: self.terminal.incarnation_id,
                 name: self.name.clone(),
@@ -307,10 +301,10 @@ impl Local {
                 restored_from: self.restored_from,
                 dosi: false,
             },
-            self.terminal.host_requests.clone(),
-            self.terminal.output(),
-            self.shared.subscribe(),
-        )
+            requests: self.terminal.host_requests.clone(),
+            output: self.terminal.output(),
+            status: self.shared.subscribe(),
+        }
     }
 }
 

@@ -28,9 +28,10 @@ set_target_properties(ghostty_vt PROPERTIES
     INTERFACE_COMPILE_DEFINITIONS GHOSTTY_STATIC
 )
 
-add_library(kodosi_android SHARED runtime_bridge.c terminal_kernel.c)
+add_library(kodosi_android SHARED runtime_bridge.c terminal_kernel.c "${KODOSI_ROOT}/clients/terminal/kodosi_vt.c")
 set_target_properties(kodosi_android PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
-target_include_directories(kodosi_android PRIVATE "${KODOSI_ROOT}/clients/apple/Sources/KodosiKit")
+target_include_directories(kodosi_android PRIVATE
+    "${KODOSI_ROOT}/clients/apple/Sources/KodosiKit" "${KODOSI_ROOT}/clients/terminal")
 target_compile_options(kodosi_android PRIVATE -Wall -Wextra -Werror -fvisibility=hidden)
 target_link_options(kodosi_android PRIVATE -Wl,--exclude-libs,ALL -Wl,--no-undefined)
 target_link_libraries(kodosi_android PRIVATE kodosi_runtime ghostty_vt log jnigraphics)

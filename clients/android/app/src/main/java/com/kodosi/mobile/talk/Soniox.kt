@@ -9,6 +9,8 @@ import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.util.Base64
+import com.kodosi.mobile.BuildConfig.KODOSI_MICROPHONE_RATE
+import com.kodosi.mobile.BuildConfig.KODOSI_VOICE_RATE
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.runtime.flag
 import com.kodosi.mobile.runtime.string
@@ -82,14 +84,14 @@ internal class SonioxHearing(
     private suspend fun capture() = withContext(Dispatchers.IO) {
         val format = AudioFormat.Builder()
             .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-            .setSampleRate(16000)
+            .setSampleRate(KODOSI_MICROPHONE_RATE)
             .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
             .build()
         val mic = AudioRecord.Builder()
             .setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION)
             .setAudioFormat(format)
             .setBufferSizeInBytes(
-                maxOf(AudioRecord.getMinBufferSize(16000, format.channelMask, format.encoding), 5120)
+                maxOf(AudioRecord.getMinBufferSize(KODOSI_MICROPHONE_RATE, format.channelMask, format.encoding), 5120)
             )
             .build()
         try {
@@ -195,13 +197,15 @@ internal class SonioxReader(
             .build()
         val format = AudioFormat.Builder()
             .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-            .setSampleRate(RATE)
+            .setSampleRate(KODOSI_VOICE_RATE)
             .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
             .build()
         val track = AudioTrack.Builder()
             .setAudioAttributes(attributes)
             .setAudioFormat(format)
-            .setBufferSizeInBytes(maxOf(AudioTrack.getMinBufferSize(RATE, format.channelMask, format.encoding), 3840))
+            .setBufferSizeInBytes(
+                maxOf(AudioTrack.getMinBufferSize(KODOSI_VOICE_RATE, format.channelMask, format.encoding), 3840)
+            )
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
         var focused = false
@@ -222,7 +226,7 @@ internal class SonioxReader(
                 }
             }
             // What was written last still has to sound.
-            delay((frames - track.playbackHeadPosition) * 1000 / RATE)
+            delay((frames - track.playbackHeadPosition) * 1000 / KODOSI_VOICE_RATE)
             track.stop()
         } finally {
             try {
@@ -238,7 +242,6 @@ internal class SonioxReader(
     }
 
     private companion object {
-        const val RATE = 24_000
         const val SLICE_BYTES = 2_400
     }
 }

@@ -10,6 +10,7 @@ use uuid::Uuid;
 use super::{
     entry::describe,
     views::{Loss, View},
+    windows::Window,
 };
 use crate::runtime::Runtime;
 use crate::{
@@ -29,6 +30,7 @@ pub(in crate::runtime) struct Remote {
     /// What it last said itself, or what its computer told about it.
     pub(in crate::runtime) record: TerminalMetadata,
     pub(in crate::runtime) joined: Option<Joined>,
+    pub(in crate::runtime) window: Window,
 }
 
 impl Remote {
@@ -39,6 +41,7 @@ impl Remote {
                 listed,
                 record: TerminalMetadata::default(),
                 joined: None,
+                window: Window::default(),
             };
         };
         let mut remote = Self { listed, ..before };
@@ -343,6 +346,7 @@ impl Runtime {
             shared_with: listed.shared_with.clone(),
             restored_from: listed.restored_from.map(|id| id.to_string()),
             joined: remote.joined.clone(),
+            window: remote.window.state.clone(),
             dosi: listed.dosi,
             ..SessionEntry::default()
         };
@@ -416,7 +420,7 @@ impl Runtime {
 
     fn asked(&mut self, command: &Command, computer: &str, answer: EventBody) -> Result<()> {
         if answer.request_id() != Some(command.request_id()) || !answer.is_answer() {
-            return Err(Error::Text(crate::protocol::other_version()));
+            return Err(Error::Text(crate::error::other_version()));
         }
         if let (Command::KeepAwake { keep_awake, .. }, EventBody::CommandDone { .. }) =
             (command, &answer)

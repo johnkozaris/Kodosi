@@ -3,7 +3,6 @@ use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use reqwest::Method;
 use serde_json::{Value, json};
-use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use super::{
@@ -11,8 +10,7 @@ use super::{
     terminal_connections,
 };
 use crate::network::{
-    self, HostRequest, LocalPublication, NetworkEvent, PublicationOutput, PublishedStatus,
-    SessionSharing,
+    self, LocalPublication, NetworkEvent, SessionSharing, ToPublish,
     terminal_connections::{Publication, Sharing},
 };
 
@@ -36,10 +34,12 @@ impl Account {
 impl BackendClient {
     pub(crate) async fn publish(
         &self,
-        mut info: LocalPublication,
-        requests: mpsc::Sender<HostRequest>,
-        output: PublicationOutput,
-        status: PublishedStatus,
+        ToPublish {
+            session: mut info,
+            requests,
+            output,
+            status,
+        }: ToPublish,
     ) -> Result<()> {
         let _operation = self.settled().await?;
         let credentials = self.credentials()?;

@@ -4,8 +4,10 @@ use std::path::{Path, PathBuf};
 
 use aws_lc_rs::digest::{SHA256, digest};
 use bytes::Bytes;
+use serde::{Deserialize, Serialize};
 
 use crate::{Error, Result, hex::hex, text::Text};
+
 use picture::{message_picture, unreadable_picture};
 
 mod picture;
@@ -30,6 +32,15 @@ const MOST_NAME_BYTES: usize = 255;
 #[cfg(feature = "host")]
 const MOST_NUMBER: u32 = 999;
 const NOT_IN_NAMES: [char; 9] = ['/', '\\', ':', '*', '?', '"', '<', '>', '|'];
+
+/// How far a file is on its way to another computer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum FileState {
+    Sending,
+    Sent,
+    Failed,
+}
 
 #[derive(Clone)]
 pub struct SentFile {

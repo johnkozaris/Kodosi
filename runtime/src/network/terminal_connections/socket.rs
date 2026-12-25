@@ -47,7 +47,7 @@ async fn admitted(
     if let Ok(mut failure) = CONNECTION_FAILURE.lock() {
         failure.worked();
     }
-    send_json(&mut socket, json!({"type":"hello","protocolVersion":crate::protocol::TERMINAL_CONNECTION_VERSION,"deviceId":credentials.keys.device_id,"deviceSession":device_session,"hosts":cfg!(feature = "host")})).await?;
+    send_json(&mut socket, json!({"type":"hello","protocolVersion":crate::limits::TERMINAL_CONNECTION_VERSION,"deviceId":credentials.keys.device_id,"deviceSession":device_session,"hosts":cfg!(feature = "host")})).await?;
     let ready = read_json(&mut socket).await?;
     match wire::text(&ready, "type")? {
         "ready" => {
@@ -59,7 +59,7 @@ async fn admitted(
         "refused" if ready.get("reason").and_then(Value::as_str) == Some("version") => {
             let reported = |name: &str| ready.get(name).and_then(Value::as_u64).unwrap_or_default();
             super::super::http::supported(
-                crate::protocol::TERMINAL_CONNECTION_VERSION,
+                crate::limits::TERMINAL_CONNECTION_VERSION,
                 reported("oldest"),
                 reported("current"),
             )?;

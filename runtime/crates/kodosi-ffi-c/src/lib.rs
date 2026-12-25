@@ -7,10 +7,9 @@ use std::{
 };
 
 use kodosi_runtime::{
-    CommandEnvelope, Error, EventBody, HostKind, dosi, files, protocol, terminal, text,
+    CommandEnvelope, Error, EventBody, HostKind, dosi, files, protocol, speech, terminal, text,
 };
 use serde_json::{Value, json};
-use uuid::Uuid;
 
 #[cfg(target_os = "android")]
 mod android;
@@ -18,6 +17,7 @@ mod app;
 mod callbacks;
 mod canvas;
 mod draft;
+mod events;
 #[cfg_attr(feature = "host", path = "host.rs")]
 #[cfg_attr(feature = "phone", path = "phone.rs")]
 mod here;
@@ -30,27 +30,32 @@ mod pending;
 mod picture;
 mod prose;
 mod stage;
-mod subscriptions;
 #[cfg(feature = "phone")]
 mod talk;
 mod terminal_bridge;
+mod terminal_look;
+#[cfg(feature = "host")]
+mod typing;
 mod video;
+mod views;
 
 pub use app::{kodosi_close_app, kodosi_forward_activation, kodosi_log, kodosi_prepare};
+pub use events::kodosi_next_event;
 pub use instance::kodosi_start;
 
 use callbacks::{CallbackScope, lock};
-use instance::{Done, Instance, caught, code_words, done, payload, with_instance};
+use instance::{
+    Done, Instance, caught, code_words, done, id, payload, payload_up_to, with_instance,
+};
 #[cfg(feature = "phone")]
 pub use talk::*;
 pub use terminal_bridge::*;
+pub use terminal_look::*;
 pub use video::{kodosi_video_restart, kodosi_video_unwatch, kodosi_video_watch};
 
 pub const KODOSI_FFI_ABI_VERSION: u32 = 22;
-pub const KODOSI_MAX_FRAME_BYTES: usize = 8_388_608;
-pub const KODOSI_TERMINAL_SNAPSHOT_MAX_BYTES: usize = 281_018_368;
+pub const KODOSI_PROTOCOL_VERSION: u32 = 174;
 pub const KODOSI_TERMINAL_IMAGE_STORAGE_MAX_BYTES: u64 = 67_108_864;
-pub const KODOSI_TERMINAL_CONTROL_MAX_BYTES: usize = 65_536;
 pub const KODOSI_FFI_OK: i32 = 0;
 pub const KODOSI_FFI_NULL_HANDLE: i32 = 2;
 pub const KODOSI_FFI_DESER_FAILED: i32 = 3;
@@ -58,7 +63,7 @@ pub const KODOSI_FFI_PAYLOAD_TOO_LARGE: i32 = 4;
 pub const KODOSI_FFI_RUNTIME_STOPPED: i32 = 5;
 pub const KODOSI_FFI_BUSY: i32 = 6;
 pub const KODOSI_FFI_SESSION_NOT_FOUND: i32 = 7;
-pub const KODOSI_FFI_STALE_SUBSCRIPTION: i32 = 8;
+pub const KODOSI_FFI_STALE: i32 = 8;
 pub const KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED: i32 = 9;
 pub const KODOSI_FFI_PLATFORM_FAILED: i32 = 10;
 pub const KODOSI_FFI_PANIC: i32 = -1;
@@ -77,12 +82,10 @@ pub const KODOSI_HOST_STOP_REFUSED: i32 = 1;
 pub const KODOSI_HOST_STOP_UNREACHABLE: i32 = 2;
 pub const KODOSI_HOST_STOP_FAILED: i32 = 3;
 pub const KODOSI_CLI_NOT_INVOKED: i32 = -1;
-pub const KODOSI_CLI_FAILED: i32 = 70;
 pub const KODOSI_APP_OWNER: i32 = 0;
 pub const KODOSI_APP_SECONDARY: i32 = 1;
 pub const KODOSI_APP_FORWARDED: i32 = 2;
 pub const KODOSI_APP_FAILED: i32 = 3;
-pub const KODOSI_ACTIVATION_MAX_BYTES: usize = 16_384;
 pub const KODOSI_LOG_INFO: i32 = 0;
 pub const KODOSI_LOG_WARNING: i32 = 1;
 pub const KODOSI_LOG_ERROR: i32 = 2;
@@ -99,6 +102,11 @@ pub const KODOSI_DETAIL_EXACT: u8 = 0;
 pub const KODOSI_DETAIL_CLEAR: u8 = 1;
 /// The whole picture shows the video again.
 pub const KODOSI_DETAIL_RESET: u8 = 2;
+pub const KODOSI_VIDEO_SOUND_RATE: usize = 48_000;
+/// The ID of a pipe as text, with the zero at its end.
+pub const KODOSI_PIPE_NAME_BYTES: usize = 37;
+pub const KODOSI_MICROPHONE_RATE: u32 = 16_000;
+pub const KODOSI_VOICE_RATE: u32 = 24_000;
 pub const KODOSI_PICTURE_QUALITY: u8 = 80;
 pub const KODOSI_PICTURE_HEAD_BYTES: usize = 65_536;
 pub const KODOSI_PICTURE_MAX_BYTES: u64 = 3_145_728;
@@ -107,15 +115,17 @@ pub const KODOSI_PASTE_MAX_FILES: usize = 8;
 pub const KODOSI_MESSAGE_MAX_FILES: usize = 8;
 pub const KODOSI_MESSAGE_MAX_BYTES: usize = 33_554_432;
 
-#[cfg(feature = "host")]
-const _: () =
-    assert!(KODOSI_ACTIVATION_MAX_BYTES == kodosi_runtime::local_host::MAX_ACTIVATION_BYTES);
-const _: () = assert!(KODOSI_TERMINAL_SNAPSHOT_MAX_BYTES == terminal::TERMINAL_SNAPSHOT_MAX_BYTES);
+const _: () = assert!(KODOSI_PROTOCOL_VERSION == protocol::VERSION);
 const _: () =
     assert!(KODOSI_TERMINAL_IMAGE_STORAGE_MAX_BYTES == terminal::TERMINAL_IMAGE_STORAGE_MAX_BYTES);
 const _: () = assert!(
     KODOSI_VIDEO_H264 == kodosi_runtime::video::Codec::H264.wire()
         && KODOSI_VIDEO_HEVC == kodosi_runtime::video::Codec::Hevc.wire()
+);
+const _: () = assert!(KODOSI_VIDEO_SOUND_RATE == stream::sound::RATE);
+const _: () = assert!(KODOSI_PIPE_NAME_BYTES == uuid::fmt::Hyphenated::LENGTH + 1);
+const _: () = assert!(
+    KODOSI_MICROPHONE_RATE == speech::MICROPHONE_RATE && KODOSI_VOICE_RATE == speech::VOICE_RATE
 );
 const _: () = assert!(
     KODOSI_PICTURE_QUALITY == files::PICTURE_QUALITY
@@ -127,31 +137,19 @@ const _: () = assert!(
         && KODOSI_MESSAGE_MAX_BYTES == files::MOST_MESSAGE_BYTES
 );
 
+/// The most that one call carries between the app and the runtime.
+const MOST_BYTES: usize = 8 * 1024 * 1024;
+/// What the command line says when it could not even begin.
+const CLI_FAILED: i32 = 70;
 const STOP_BUDGET: Duration = Duration::from_secs(10);
 
 type ActivationCb = Option<unsafe extern "C" fn(*const u8, usize, *mut c_void)>;
-type EventCb = Option<unsafe extern "C" fn(*const u8, usize, *mut c_void)>;
-type TerminalDataCb = Option<
-    unsafe extern "C" fn(*const c_char, *const c_char, u64, u64, *const u8, usize, *mut c_void),
->;
-type TerminalControlCb =
-    Option<unsafe extern "C" fn(*const c_char, *const c_char, u64, *const u8, usize, *mut c_void)>;
-type TerminalConnectResultCb =
-    Option<unsafe extern "C" fn(*const c_char, *const c_char, u64, i32, *mut c_void)>;
-type TerminalCheckpointCb = Option<
-    unsafe extern "C" fn(
-        *const c_char,
-        *const c_char,
-        u64,
-        u64,
-        u16,
-        u16,
-        bool,
-        *const u8,
-        usize,
-        *mut c_void,
-    ) -> i32,
->;
+type EventsCb = Option<unsafe extern "C" fn(*mut c_void)>;
+type TerminalDataCb = Option<unsafe extern "C" fn(u64, *const u8, usize, *mut c_void)>;
+type TerminalControlCb = Option<unsafe extern "C" fn(u64, *const u8, usize, *mut c_void)>;
+type TerminalConnectResultCb = Option<unsafe extern "C" fn(u64, i32, *mut c_void)>;
+type TerminalCheckpointCb =
+    Option<unsafe extern "C" fn(u64, u16, u16, bool, *const u8, usize, *mut c_void) -> i32>;
 type VideoFrameCb =
     Option<unsafe extern "C" fn(*const c_char, *const KodosiVideoFrame, *mut c_void) -> i32>;
 type VideoMessageCb = Option<unsafe extern "C" fn(*const c_char, *const u8, usize, *mut c_void)>;
@@ -214,7 +212,8 @@ pub struct KodosiVideoDetail {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct KodosiCallbacks {
-    pub on_event: EventCb,
+    /// Something waits in `kodosi_next_event`. The app hears it once, until it has read everything.
+    pub on_events: EventsCb,
     pub on_terminal_data: TerminalDataCb,
     pub on_terminal_control: TerminalControlCb,
     pub on_terminal_connect_result: TerminalConnectResultCb,
@@ -314,7 +313,7 @@ pub extern "C" fn kodosi_abi_version() -> u32 {
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn kodosi_protocol_version() -> u32 {
-    protocol::VERSION
+    KODOSI_PROTOCOL_VERSION
 }
 
 #[repr(C)]
@@ -419,7 +418,7 @@ pub unsafe extern "C" fn kodosi_cli_main(length: i32, values: *const *const c_ch
         })
         .collect::<Option<Vec<OsString>>>()
     else {
-        return KODOSI_CLI_FAILED;
+        return CLI_FAILED;
     };
     here::run_cli(invocation)
 }
@@ -431,7 +430,7 @@ pub unsafe extern "C" fn kodosi_send_command(
     len: usize,
 ) -> i32 {
     with_instance(handle, |instance| {
-        if len > protocol::MAX_COMMAND_BYTES {
+        if len > kodosi_runtime::limits::MAX_COMMAND_BYTES {
             return Err(KODOSI_FFI_PAYLOAD_TOO_LARGE);
         }
         let bytes = unsafe { payload(bytes, len) }?;
@@ -445,6 +444,23 @@ pub unsafe extern "C" fn kodosi_send_command(
             .ok_or(KODOSI_FFI_DESER_FAILED)?;
         instance.state.event(answer);
         Ok(())
+    })
+}
+
+/// Sends a whole frame through a pipe that the app opened with `pipe.open`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kodosi_pipe_send(
+    handle: *mut c_void,
+    pipe: *const c_char,
+    bytes: *const u8,
+    len: usize,
+) -> i32 {
+    with_instance(handle, |instance| {
+        let pipe = unsafe { id(pipe) }?;
+        let frame = unsafe { payload_up_to(kodosi_runtime::pipe::MOST_PIPE_FRAME, bytes, len) }?;
+        instance
+            .link
+            .frame(pipe, bytes::Bytes::copy_from_slice(frame))
     })
 }
 
@@ -468,43 +484,12 @@ fn refusal(command: &Value, error: &serde_json::Error) -> Option<Value> {
 /// What a person does to one view of a terminal goes with that view, everything else to the runtime.
 fn dispatch(instance: &Arc<Instance>, envelope: CommandEnvelope) -> Done {
     use protocol::Command::{Blur, Focus, Resize};
-    let (session, view, generation, incarnation) = match &envelope.command {
-        Resize {
-            session_id,
-            identity,
-        } => (
-            session_id,
-            &identity.subscription_id,
-            identity.subscription_generation,
-            &identity.expected_runtime_incarnation_id,
-        ),
-        Focus {
-            session_id,
-            expected_runtime_incarnation_id,
-            subscription_id,
-            subscription_generation,
-            ..
-        }
-        | Blur {
-            session_id,
-            expected_runtime_incarnation_id,
-            subscription_id,
-            subscription_generation,
-            ..
-        } => (
-            session_id,
-            subscription_id,
-            *subscription_generation,
-            expected_runtime_incarnation_id,
-        ),
+    let view = match &envelope.command {
+        Resize { view, .. } | Focus { view, .. } | Blur { view, .. } => *view,
         _ => return instance.link.command(envelope),
     };
-    let id = |id| Uuid::parse_str(id).map_err(|_| KODOSI_FFI_DESER_FAILED);
-    let (session, incarnation) = (id(session)?, id(incarnation)?);
-    let view = instance.state.subscription(session, view, generation)?;
-    view.showing(incarnation, |connected| {
-        connected.control(instance, &view, envelope)
-    })
+    let view = instance.state.view(view)?;
+    view.showing(|connected| connected.control(instance, &view, envelope))
 }
 
 #[cfg(test)]

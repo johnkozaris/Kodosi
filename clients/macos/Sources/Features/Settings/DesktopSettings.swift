@@ -1,5 +1,6 @@
 import Foundation
 import KodosiBridge
+import KodosiTerminal
 import Observation
 
 @Observable
@@ -11,7 +12,7 @@ final class DesktopSettings {
         static let ownFont = "JetBrains Mono"
 
         var fontFamily = ownFont
-        var cursorStyle = CursorStyle.block
+        var cursorStyle = TerminalCursorStyle.block
         var fontSize = 14
         var lineHeight = 1.1
         var scrollbackLines = 10000
@@ -25,18 +26,6 @@ final class DesktopSettings {
             copy.lineHeight = lineHeight.clamped(to: Self.lineHeights)
             copy.scrollbackLines = scrollbackLines.clamped(to: Self.scrollbacks)
             return copy
-        }
-    }
-
-    enum CursorStyle: String, CaseIterable, Codable {
-        case block, bar, underline
-
-        var label: String {
-            switch self {
-            case .block: String(localized: "Block (cursor)", defaultValue: "Block")
-            case .bar: String(localized: "Bar")
-            case .underline: String(localized: "Underline")
-            }
         }
     }
 

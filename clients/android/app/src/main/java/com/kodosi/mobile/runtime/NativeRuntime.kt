@@ -7,9 +7,8 @@ internal object NativeRuntime {
         System.loadLibrary("kodosi_android")
     }
 
-    @JvmStatic external fun abiVersion(): Int
-
-    @JvmStatic external fun protocolVersion(): Int
+    /** Whether the app was built with the runtime that it carries. */
+    @JvmStatic external fun matches(): Boolean
 
     @JvmStatic external fun setEnvironment(name: String, value: ByteArray): Boolean
 
@@ -25,7 +24,11 @@ internal object NativeRuntime {
 
     @JvmStatic external fun failureWords(code: Int): String
 
+    @JvmStatic external fun nextNews(handle: Long, pipe: ByteArray): ByteArray?
+
     @JvmStatic external fun sendCommand(handle: Long, json: ByteArray): Int
+
+    @JvmStatic external fun pipeSend(handle: Long, pipe: String, frame: ByteArray): Int
 
     @JvmStatic external fun log(level: Int, line: ByteArray): Int
 
@@ -59,22 +62,11 @@ internal object NativeRuntime {
 
     @JvmStatic external fun pictureSide(head: ByteArray, width: Int, height: Int, length: Long): Int
 
-    @JvmStatic external fun limits(): LongArray
+    @JvmStatic external fun terminalConnect(handle: Long, sessionId: String, view: Long): Int
 
-    @JvmStatic
-    external fun terminalConnect(handle: Long, sessionId: String, subscriptionId: String, generation: Long): Int
+    @JvmStatic external fun terminalDisconnect(handle: Long, view: Long): Int
 
-    @JvmStatic
-    external fun terminalDisconnect(handle: Long, sessionId: String, subscriptionId: String, generation: Long): Int
-
-    @JvmStatic external fun terminalInput(
-        handle: Long,
-        sessionId: String,
-        incarnationId: String,
-        subscriptionId: String,
-        generation: Long,
-        bytes: ByteArray
-    ): Int
+    @JvmStatic external fun terminalInput(handle: Long, view: Long, bytes: ByteArray): Int
 
     @JvmStatic external fun videoWatch(handle: Long, pipe: String): Int
 
@@ -95,39 +87,4 @@ internal object NativeRuntime {
     ): Int
 
     @JvmStatic external fun talkSounded(handle: Long, sentence: Long, ended: Boolean): Int
-}
-
-/** What the contract allows for pictures and files, in the order of the bridge. */
-internal object Limits {
-    private val all = NativeRuntime.limits()
-    val pictureHeadBytes = all[0].toInt()
-    val pictureQuality = all[1].toInt()
-    val pictureBytes = all[2]
-    val fileBytes = all[3]
-    val pastedFiles = all[4].toInt()
-    val messageFiles = all[5].toInt()
-    val messageBytes = all[6]
-}
-
-object Ffi {
-    const val ABI_VERSION = 22
-    const val PROTOCOL_VERSION = 174
-    const val OK = 0
-    const val RUNTIME_STOPPED = 5
-    const val BUSY = 6
-    const val SESSION_NOT_FOUND = 7
-    const val STALE_SUBSCRIPTION = 8
-    const val CHECKPOINT_REJECTED = 9
-    const val LOG_WARNING = 1
-    const val LOG_ERROR = 2
-    const val VIDEO_TAKEN = 0
-    const val VIDEO_FAILED = 1
-    const val VIDEO_KEY = 1
-    const val DETAIL_EXACT = 0
-    const val DETAIL_CLEAR = 1
-    const val TALK_MICROPHONE_RATE = 16_000
-    const val TALK_VOICE_RATE = 24_000
-    const val TALK_SOUND = 0
-    const val TALK_SENTENCE_END = 1
-    const val TALK_HUSH = 2
 }

@@ -12,7 +12,7 @@ pub(super) fn text(value: &Value, key: &str) -> String {
 }
 
 pub(super) fn short(value: &Value, key: &str) -> String {
-    crate::protocol::short_id(value[key].as_str().unwrap_or_default()).to_owned()
+    crate::ids::short_id(value[key].as_str().unwrap_or_default()).to_owned()
 }
 
 /// A table under its titles, or nothing without rows.

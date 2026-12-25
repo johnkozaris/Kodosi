@@ -20,7 +20,7 @@ use super::{
     render::{rows, short, table, text, titled},
     terminal, this_session,
 };
-use crate::{Error, Result, protocol::short_id};
+use crate::{Error, Result, ids::short_id};
 
 /// How long a session that has just started may need until the server knows it.
 const PUBLISHING: Duration = Duration::from_secs(10);

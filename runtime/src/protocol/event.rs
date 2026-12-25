@@ -6,11 +6,11 @@ use uuid::Uuid;
 
 use super::{
     AccountState, ApprovalOutcome, BlockedEntry, Command, ComputerPower, Cue, DeviceEntry,
-    DeviceLinkOutcome, DeviceLinkRequest, DeviceReset, ErrorCause, FileState, FriendEntry,
-    FriendRequestEntry, KeepAwake, MeetingAction, MeetingTarget, ProjectEntry,
-    ProjectInvitationEntry, ProjectNews, Reply, ResizeResult, SessionComputer, SessionEntry, Talk,
-    is_final,
+    DeviceLinkOutcome, DeviceLinkRequest, DeviceReset, ErrorCause, FriendEntry, FriendRequestEntry,
+    KeepAwake, MeetingAction, MeetingTarget, ProjectEntry, ProjectInvitationEntry, ProjectNews,
+    Reply, SessionComputer, SessionEntry, Talk, is_final,
 };
+use crate::files::FileState;
 use crate::{Result, text::Text};
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
@@ -50,7 +50,6 @@ pub enum EventBody {
     },
     #[serde(rename = "system.ready")]
     SystemReady {
-        protocol_version: u32,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         host: Option<crate::HostKind>,
         away_seconds: u64,
@@ -97,7 +96,8 @@ pub enum EventBody {
         sessions: Vec<SessionEntry>,
         /// The list as a person sees it.
         computers: Vec<SessionComputer>,
-        /// No session is missing: the server named them since this computer connected to it.
+        /// No session is missing: those of this computer are back after a start, and the server named the
+        /// others since this computer connected to it.
         complete: bool,
     },
     #[serde(rename = "session.show")]
@@ -159,13 +159,6 @@ pub enum EventBody {
         pipe: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         message: Option<Text>,
-    },
-    #[serde(rename = "pipe.frame")]
-    PipeFrame {
-        pipe: String,
-        sequence: u64,
-        more: bool,
-        data: String,
     },
     #[serde(rename = "pipe.closed")]
     PipeClosed { pipe: String },
@@ -246,27 +239,15 @@ pub enum EventBody {
 
 /// What a view hears about the size that it asked for. Nothing else that it tells has an answer.
 pub fn control_answer(command: &Command, result: Result<()>) -> Option<Value> {
-    let Command::Resize {
-        session_id,
-        identity,
-    } = command
-    else {
+    let Command::Resize { request_id, .. } = command else {
         return None;
     };
-    let kind = if result.is_ok() {
-        "term.resizeApplied"
-    } else {
-        "term.resizeRejected"
-    };
-    let answer = ResizeResult {
-        session_id: session_id.clone(),
-        runtime_incarnation_id: identity.expected_runtime_incarnation_id.clone(),
-        identity: identity.clone(),
-        reason: result.err().map(|error| error.to_string()),
-    };
-    let mut value = serde_json::to_value(answer).ok()?;
-    value["type"] = json!(kind);
-    Some(value)
+    Some(match result {
+        Ok(()) => json!({"type":"term.resizeApplied","requestId":request_id}),
+        Err(error) => {
+            json!({"type":"term.resizeRejected","requestId":request_id,"reason":error.text()})
+        }
+    })
 }
 
 impl EventBody {

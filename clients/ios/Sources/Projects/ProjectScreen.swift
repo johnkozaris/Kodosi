@@ -219,7 +219,7 @@ struct ProjectScreen: View {
     }
 
     private func open(_ url: URL) -> OpenURLAction.Result {
-        guard let id = ProjectMentions.terminalId(in: url) else { return .systemAction }
+        guard let id = Mentions.terminalId(in: url) else { return .systemAction }
         if model.sessions.session(id) != nil {
             openRoute(SessionRoute(sessionId: id))
         } else {

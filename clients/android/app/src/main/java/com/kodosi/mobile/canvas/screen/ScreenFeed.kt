@@ -5,6 +5,7 @@ import android.util.Base64
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import com.kodosi.mobile.canvas.CanvasPart
 import com.kodosi.mobile.canvas.video.FrameRegion
 import com.kodosi.mobile.canvas.video.Placement
 import com.kodosi.mobile.canvas.video.VideoFeed
@@ -47,13 +48,16 @@ private class ScreenNews(
     class Picture(val id: ULong, val png: String, val x: Float, val y: Float, val width: Float, val height: Float)
 }
 
+/** A window that is in use, or else the whole screen. */
+private fun partFor(run: String?): String = if (run == null) CanvasPart.SCREEN.key else WINDOW_PIPE
+
 class ScreenFeed(
     pipes: VideoPipes,
     session: String,
     scope: CoroutineScope,
     decoders: List<JsonObject>,
     val run: String? = null
-) : VideoFeed(pipes, session, if (run == null) "screen" else WINDOW_PIPE, scope, decoders, textureBacked = true) {
+) : VideoFeed(pipes, session, partFor(run), scope, decoders, textureBacked = true) {
     internal val generation = MutableStateFlow<Long?>(null)
     internal val windowMark = MutableStateFlow<DesktopState.Marker?>(null)
     internal val windowClicks = MutableStateFlow(0)
@@ -66,7 +70,10 @@ class ScreenFeed(
         get() = authorization?.takeIf { generation.value == null || generation.value == it }
 
     @Serializable
-    data class Source(val kind: String, val id: Long)
+    data class Source(val kind: Kind, val id: Long) {
+        @Serializable
+        enum class Kind { DISPLAY, WINDOW }
+    }
 
     @Serializable
     data class Display(val id: Long)

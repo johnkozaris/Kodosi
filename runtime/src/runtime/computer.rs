@@ -406,6 +406,12 @@ impl Runtime {
         self.prune_mentions();
     }
 
+    /// Whether the sessions of this computer that come back after a start are all there.
+    pub(super) fn is_back(&self) -> bool {
+        let app = self.clients.apps().next().is_some();
+        !self.here.restore.is_under_way(app)
+    }
+
     /// What follows here from a new list of all sessions.
     pub(super) fn listed_here(&mut self, entries: &[SessionEntry]) {
         for local in self.here.local.values() {

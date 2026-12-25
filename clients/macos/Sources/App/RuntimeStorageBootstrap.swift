@@ -26,11 +26,10 @@ struct RuntimeStorageBootstrap {
     static func resolve(
         environment: [String: String] = ProcessInfo.processInfo.environment,
         processIdentifier: Int32 = ProcessInfo.processInfo.processIdentifier,
-        fileManager: FileManager = .default,
         installEnvironment: Bool = true,
     ) throws -> RuntimeStorageBootstrap {
         let isHostedTest = environment[xctestEnvironmentKey] != nil
-        let productionHome = fileManager.homeDirectoryForCurrentUser.standardizedFileURL
+        let productionHome = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL
         let productionRoot = productionRoot(home: productionHome)
         guard let configured = environment[dataRootEnvironmentKey] else {
             guard !isHostedTest else {
@@ -43,12 +42,7 @@ struct RuntimeStorageBootstrap {
             )
         }
 
-        let base = try validateRoot(
-            configured,
-            fileManager: fileManager,
-            productionHome: productionHome,
-            productionRoot: productionRoot,
-        )
+        let base = try validateRoot(configured, productionHome: productionHome, productionRoot: productionRoot)
         let root = isHostedTest
             ? base.appending(path: "run-\(processIdentifier)-\(UUID().uuidString)", directoryHint: .isDirectory)
             : base
@@ -59,11 +53,10 @@ struct RuntimeStorageBootstrap {
             directoryHint: .isDirectory,
         )
         for directory in [root, harnessHome, runtimeDirectory, defaultWorkingDirectory] {
-            _ = try validateRoot(directory.path, fileManager: fileManager,
-                                 productionHome: productionHome, productionRoot: productionRoot)
+            _ = try validateRoot(directory.path, productionHome: productionHome, productionRoot: productionRoot)
         }
         for directory in [root, harnessHome, runtimeDirectory, defaultWorkingDirectory] {
-            try createPrivateDirectory(directory, fileManager: fileManager)
+            try createPrivateDirectory(directory)
         }
 
         if installEnvironment {
@@ -91,7 +84,6 @@ struct RuntimeStorageBootstrap {
 
     static func validateRoot(
         _ raw: String,
-        fileManager: FileManager = .default,
         productionHome: URL? = nil,
         productionRoot: URL? = nil,
     ) throws -> URL {
@@ -115,8 +107,7 @@ struct RuntimeStorageBootstrap {
             throw BootstrapError.invalidDataRoot("must not be the filesystem root")
         }
 
-        let home = (productionHome ?? fileManager.homeDirectoryForCurrentUser)
-            .standardizedFileURL
+        let home = (productionHome ?? FileManager.default.homeDirectoryForCurrentUser).standardizedFileURL
         guard normalized != home, !home.path.hasPrefix(normalized.path + "/") else {
             throw BootstrapError.invalidDataRoot("must not be the user home directory or an ancestor")
         }
@@ -206,23 +197,20 @@ struct RuntimeStorageBootstrap {
         }
     }
 
-    private static func createPrivateDirectory(
-        _ directory: URL,
-        fileManager: FileManager,
-    ) throws {
+    private static func createPrivateDirectory(_ directory: URL) throws {
         try rejectExistingSymlinks(in: directory)
-        if let attributes = try? fileManager.attributesOfItem(atPath: directory.path),
+        if let attributes = try? FileManager.default.attributesOfItem(atPath: directory.path),
            let owner = attributes[.ownerAccountID] as? NSNumber,
            owner.uint32Value != geteuid()
         {
             throw BootstrapError.invalidDataRoot("must belong to the current user")
         }
-        try fileManager.createDirectory(
+        try FileManager.default.createDirectory(
             at: directory,
             withIntermediateDirectories: true,
             attributes: [.posixPermissions: 0o700],
         )
-        try fileManager.setAttributes(
+        try FileManager.default.setAttributes(
             [.posixPermissions: 0o700],
             ofItemAtPath: directory.path,
         )

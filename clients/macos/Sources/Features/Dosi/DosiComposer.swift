@@ -36,7 +36,7 @@ struct DosiComposer: View {
         let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
         VStack(alignment: .leading, spacing: 6) {
             DosiQueue(dosi)
-            if let session = deps.dosiCanvas, session.hasDesktopRun {
+            if let session = deps.dosiCanvas, session.window != nil {
                 DesktopStrip(DesktopTools(session, store: deps.canvas))
                     .onChange(of: deps.canvas.watchingWindow(session)) { _, watching in
                         if watching { deps.workbench.showDosiCanvas(on: session.hostDeviceId) }

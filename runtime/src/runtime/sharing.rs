@@ -302,5 +302,5 @@ fn computer_of(terminal: &SessionEntry) -> String {
 }
 
 fn shown(name: &str) -> String {
-    crate::terminal::display_text(name, MOST_NAME).unwrap_or_default()
+    crate::text::display_text(name, MOST_NAME).unwrap_or_default()
 }

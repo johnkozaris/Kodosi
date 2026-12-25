@@ -17,7 +17,7 @@ use super::{
 use crate::network::{Error, Result, invalid};
 
 mod finder;
-pub(super) use finder::Finder;
+pub(super) use finder::{Finder, OtherEnd};
 
 #[cfg(test)]
 pub(super) mod tests;
@@ -193,6 +193,17 @@ impl Transport for Route {
 }
 
 impl Paths {
+    /// Of a connection that stays on the relay.
+    #[cfg(test)]
+    pub(super) fn idle() -> Self {
+        Self {
+            lanes: mpsc::channel(1).0,
+            path: watch::channel(Path::Relay).1,
+            link: watch::channel(None).1,
+            late: watch::channel(false).1,
+        }
+    }
+
     pub(super) fn attach(&self, lane: Lane) -> bool {
         self.lanes.try_send(lane).is_ok()
     }

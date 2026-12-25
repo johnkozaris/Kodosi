@@ -8,9 +8,8 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::connect;
+use super::{Welcoming, connect};
 use crate::{
-    desktop::{Listener, WindowLink},
     network::{
         BackendClient, Error, Result,
         http::Credentials,
@@ -30,14 +29,14 @@ const SILENCE: Duration = Duration::from_secs(6);
 const MAX_PACKET: usize = 12 * 1024 * 1024;
 
 impl BackendClient {
-    pub(crate) fn listen_for_windows(&self, listener: Listener) {
-        let _already_set = self.inner.calls.windows.set(listener);
+    pub(crate) fn listen_for_windows(&self, welcoming: Welcoming) {
+        let _already_set = self.inner.calls.windows.set(welcoming);
     }
 
     pub(crate) async fn window_link(
         &self,
         device: &str,
-        open: WindowLink,
+        open: String,
         end: CancellationToken,
     ) -> Result<PipeEnds> {
         let credentials = self.credentials()?;
@@ -50,7 +49,7 @@ impl BackendClient {
             .send(&Frame::PipeOpen {
                 pipe,
                 key: KEY.into(),
-                name: serde_json::to_string(&open)?,
+                name: open,
             })
             .await?;
         let (sender, outgoing) = mpsc::channel(8);
@@ -70,7 +69,6 @@ impl BackendClient {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) async fn accept(
     network: &BackendClient,
     credentials: &Credentials,
@@ -84,12 +82,10 @@ pub(super) async fn accept(
     if key != KEY || !credentials.enrolled {
         return Err(Error::Closed);
     }
-    let handler = network.inner.calls.windows.get().ok_or(Error::Closed)?;
-    let open = serde_json::from_str(name)?;
+    let welcoming = network.inner.calls.windows.get().ok_or(Error::Closed)?;
     let lifetime = CancellationToken::new();
     let _cancel = lifetime.clone().drop_guard();
-    let ends = handler
-        .accept(device.clone(), open, lifetime.clone())
+    let ends = welcoming(device.clone(), name.to_owned(), lifetime.clone())
         .await
         .ok_or(Error::Closed)?;
     let verify = async {
@@ -143,9 +139,14 @@ async fn carry<T: Transport>(
                 expires = Instant::now() + SILENCE;
             }
             frame = async {
-                if waits { channel.flush().await.map(|()| None) }
-                else if writing { channel.flush_or_receive().await }
-                else { channel.receive().await?.map(|(f,_)| Some(f)).ok_or(Error::Closed) }
+                if waits {
+                    channel.flush().await.map(|()| None)
+                } else if writing {
+                    channel.flush_or_receive().await
+                } else {
+                    let (frame, _) = channel.receive().await?.ok_or(Error::Closed)?;
+                    Ok(Some(frame))
+                }
             }, if !waits || writing => {
                 let Some(frame) = frame? else {
                     writing = false;
@@ -153,9 +154,10 @@ async fn carry<T: Transport>(
                 };
                 expires = Instant::now() + SILENCE;
                 match frame {
-                    Frame::Heartbeat{..} => (),
-                    Frame::PipeData{pipe:id,more,part} if id == pipe && !part.is_empty()
-                        && reading.len() + part.len() <= MAX_PACKET => {
+                    Frame::Heartbeat { .. } => {}
+                    Frame::PipeData { pipe: id, more, part }
+                        if id == pipe && !part.is_empty() && reading.len() + part.len() <= MAX_PACKET =>
+                    {
                         reading.extend_from_slice(&part);
                         if !more {
                             held = Some(std::mem::take(&mut reading));
@@ -165,17 +167,19 @@ async fn carry<T: Transport>(
                 }
             }
             _ = ping.tick(), if !writing => {
-                channel.queue(Frame::Heartbeat {number:0,next_sequence:0}.encode()?)?;
+                channel.queue(Frame::Heartbeat { number: 0, next_sequence: 0 }.encode()?)?;
                 writing = true;
             }
             () = std::future::ready(()), if !writing && !pending.is_empty() => {
                 let (more, part) = pipe::take_part(&mut pending).ok_or(Error::Closed)?;
-                channel.queue(Frame::PipeData{pipe, more,part}.encode()?)?;
+                channel.queue(Frame::PipeData { pipe, more, part }.encode()?)?;
                 writing = true;
             }
             packet = ends.receiver.recv(), if pending.is_empty() && !writing => {
                 let Some(packet) = packet else { return Ok(()) };
-                if packet.is_empty() || packet.len()>MAX_PACKET { return Err(Error::Closed) }
+                if packet.is_empty() || packet.len() > MAX_PACKET {
+                    return Err(Error::Closed);
+                }
                 pending = packet.into();
             }
         }

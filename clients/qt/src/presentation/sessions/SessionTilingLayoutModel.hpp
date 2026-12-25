@@ -19,7 +19,7 @@ class SessionTilingLayoutModel final : public KeyedListModel {
 public:
     SessionTilingLayoutModel();
 
-    void setStage(const QStringList& sessionIds, const QString& selected, StageModel::Mode mode);
+    void setStage(const QStringList& sessionIds, const QString& front, StageModel::Mode mode);
     /// The size that the terminal of one more session gets.
     [[nodiscard]] QSizeF nextTerminalSize() const;
 
@@ -47,7 +47,7 @@ private:
     QSizeF m_viewport;
     qreal m_contentHeight = 0;
     QStringList m_sessions;
-    QString m_selected;
+    QString m_front;
     StageModel::Mode m_mode = StageModel::Focus;
     Grid m_grid;
     /// How the space is shared out. The parts add up to 1.

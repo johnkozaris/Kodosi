@@ -18,18 +18,7 @@ KSheet {
     readonly property string keepAwake: machine.keepAwake || ""
     readonly property string wake: machine.wakes || ""
     readonly property var launcher: own ? Models.Launcher : Models.Launcher.of(machine.deviceId || "")
-    readonly property var shownAgents: {
-        const all = machine.online === true ? launcher.agents : []
-        const here = agent => agent.installed || setsUp(agent)
-        return all.filter(here).concat(all.filter(agent => !here(agent)))
-    }
-    readonly property var updatableAgents: shownAgents
-        .filter(agent => !setsUp(agent) && agent.update?.updateAvailable === true && agent.update.canUpdate)
 
-    /// An agent is installed or updated as long as its task has no failure.
-    function setsUp(agent: var): bool {
-        return !!agent.task && !agent.task.failure
-    }
     function openAt(computer: string): void {
         shown = computer;
         open();
@@ -280,148 +269,14 @@ KSheet {
                             }
                         }
                     }
-                    ColumnLayout {
-                        Layout.fillWidth: true
+                    MachineAgents {
                         Layout.leftMargin: 22
                         Layout.rightMargin: 22
-                        spacing: 8
-                        visible: root.shownAgents.length > 0
-
-                        RowLayout {
-                            Layout.fillWidth: true
-                            Layout.minimumHeight: 28
-                            spacing: 8
-
-                            Caption {
-                                Layout.fillWidth: true
-                                Layout.leftMargin: 4
-                                text: qsTr("Agents")
-                                font.weight: Font.Medium
-                            }
-                            BreathingDot {
-                                visible: root.launcher.checkingUpdates
-                                color: KodosiTheme.glowOrange
-                            }
-                            Footnote {
-                                visible: root.launcher.checkingUpdates
-                                text: qsTr("Checking…")
-                            }
-                            KButton {
-                                compact: true
-                                variant: KButton.Ghost
-                                text: qsTr("Check for updates")
-                                visible: !root.launcher.checkingUpdates
-
-                                onClicked: root.launcher.checkUpdates()
-                            }
-                            KButton {
-                                compact: true
-                                variant: KButton.Primary
-                                text: qsTr("Update all")
-                                visible: root.updatableAgents.length > 1
-
-                                onClicked: root.updatableAgents.forEach(agent => root.launcher.setUp(agent.agent, "update"))
-                            }
-                        }
-                        ListGroup {
-                            Layout.fillWidth: true
-
-                            Repeater {
-                                model: root.shownAgents
-
-                                delegate: ListRow {
-                                    id: agentRow
-
-                                    required property var modelData
-                                    readonly property string agentId: modelData.agent
-                                    readonly property bool installed: modelData.installed
-                                    readonly property bool running: root.setsUp(modelData)
-                                    readonly property bool updating: running && modelData.task.kind === "update"
-                                    readonly property var versions: modelData.update ?? null
-                                    readonly property bool upToDate: installed && versions !== null && !versions.updateAvailable
-                                        && !!versions.installedVersion && !!versions.latestVersion
-
-                                    minimumHeight: 56
-                                    title: Models.Agents.label(agentId)
-                                    titleColor: (installed || running) ? KodosiTheme.ink : KodosiTheme.inkMuted
-                                    monoSubtitle: installed && subtitle.length > 0
-                                    subtitle: !installed ? (running ? "" : qsTr("Not installed"))
-                                        : versions?.updateAvailable ? versions.installedVersion + " → " + versions.latestVersion
-                                                                    : versions?.installedVersion ?? ""
-
-                                    leading: AgentMark {
-                                        program: agentRow.agentId
-                                        size: 28
-                                        asleep: !agentRow.installed && !agentRow.running
-                                        working: agentRow.running
-                                    }
-                                    BreathingDot {
-                                        visible: agentRow.updating
-                                        color: KodosiTheme.glowOrange
-                                    }
-                                    Footnote {
-                                        visible: agentRow.updating
-                                        text: qsTr("Updating…")
-                                    }
-                                    StatusSign {
-                                        visible: !agentRow.running && agentRow.upToDate
-                                        session: ({ sign: "done", signLabel: qsTr("Up to date") })
-                                    }
-                                    KButton {
-                                        compact: true
-                                        variant: KButton.Secondary
-                                        text: qsTr("Update")
-                                        visible: !agentRow.running && agentRow.installed && !agentRow.upToDate && agentRow.versions?.canUpdate === true
-
-                                        onClicked: root.launcher.setUp(agentRow.agentId, "update")
-                                    }
-                                    AgentInstallKey {
-                                        visible: !agentRow.installed && !agentRow.updating
-                                        launcher: root.launcher
-                                        agent: agentRow.modelData
-                                    }
-                                }
-                            }
-                        }
-                        Repeater {
-                            model: root.shownAgents.filter(agent => !!agent.task?.failure)
-
-                            delegate: RowLayout {
-                                id: failedRow
-
-                                required property var modelData
-                                readonly property var failure: modelData.task.failure
-
-                                Layout.fillWidth: true
-                                spacing: 10
-
-                                PlainLabel {
-                                    text: failedRow.failure.message
-                                    wraps: true
-                                    padding: 10
-                                    leftPadding: 12
-                                    font.pixelSize: KodosiTheme.fontFootnote
-                                    background: Raised {
-                                        radius: KodosiTheme.radiusMd
-                                    }
-                                }
-                                KButton {
-                                    readonly property string command: failedRow.failure.command ?? ""
-
-                                    compact: true
-                                    variant: KButton.Secondary
-                                    text: command.length > 0 ? qsTr("Run in a session") : qsTr("Try again")
-
-                                    onClicked: {
-                                        if (command.length > 0) {
-                                            if (Models.SessionActions.create("", "", command, root.own ? "" : root.machine.deviceId))
-                                                root.close();
-                                        } else {
-                                            root.launcher.setUp(failedRow.modelData.agent, failedRow.modelData.task.kind);
-                                        }
-                                    }
-                                }
-                            }
+                        launcher: root.launcher
+                        online: root.machine.online === true
+                        onSessionAsked: command => {
+                            if (Models.SessionActions.create("", "", command, root.own ? "" : root.machine.deviceId))
+                                root.close();
                         }
                     }
                 }

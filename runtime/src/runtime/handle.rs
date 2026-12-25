@@ -7,7 +7,10 @@ use serde_json::Value;
 use tokio::sync::{Semaphore, broadcast, mpsc, oneshot, watch};
 use uuid::Uuid;
 
-use super::{Ending, Runtime, clients::Client};
+use super::{
+    Ending, Runtime,
+    clients::{Client, Direct},
+};
 #[cfg(feature = "phone")]
 use super::{TalkInput, TalkLine};
 use crate::{
@@ -60,6 +63,19 @@ impl RuntimeHandle {
         let step = self.doing(command)?;
         let handed = self.steps.send(Box::new(step)).await;
         handed.map_err(|_| Error::Stopped)
+    }
+
+    /// Hands over a frame for a pipe of this client, or says at once that the runtime has no room for it.
+    pub fn try_send_frame(&self, pipe: Uuid, frame: Bytes) -> Result<()> {
+        let client = self.client();
+        self.step(move |runtime| runtime.send_frame(client, pipe, frame))
+    }
+
+    /// Hands over a frame for a pipe of this client as soon as the runtime has room for it.
+    pub async fn send_frame(&self, pipe: Uuid, frame: Bytes) {
+        let client = self.client();
+        self.step_in_turn(move |runtime| runtime.send_frame(client, pipe, frame))
+            .await;
     }
 
     /// The step that does this command for the client of this handle.
@@ -134,14 +150,14 @@ impl RuntimeHandle {
     }
 
     pub async fn observe(&self) -> Result<Observation> {
-        let client = self.client();
+        let client = self.client.0.clone();
         self.ask_in_turn(move |runtime, reply| {
-            drop(reply.send(runtime.observation(client)));
+            drop(reply.send(runtime.observation(&client)));
         })
         .await
     }
 
-    pub async fn direct(&self) -> Result<mpsc::Receiver<Event>> {
+    pub async fn direct(&self) -> Result<mpsc::Receiver<Direct>> {
         let client = self.client.0.clone();
         self.ask_in_turn(move |runtime, reply| runtime.join(&client, reply))
             .await
@@ -301,15 +317,19 @@ impl Runtime {
         }
     }
 
-    pub(super) fn observation(&mut self, client: Uuid) -> Observation {
+    pub(super) fn observation(&mut self, client: &Client) -> Observation {
+        // An app brings the sessions of the last host back, so its first list says already that they are missing.
+        if !client.is_gone() {
+            self.clients.know(client);
+        }
         self.send_waiting_list();
         let receiver = self.clients.listen();
         let mut events = self.snapshot_events();
-        events.extend(self.open_questions(client));
+        events.extend(self.open_questions(client.id));
         (events, receiver)
     }
 
-    pub(super) fn join(&mut self, client: &Client, reply: oneshot::Sender<mpsc::Receiver<Event>>) {
+    pub(super) fn join(&mut self, client: &Client, reply: oneshot::Sender<mpsc::Receiver<Direct>>) {
         drop(reply.send(self.clients.listen_directly(client.id)));
         if !client.is_gone() {
             self.clients.know(client);

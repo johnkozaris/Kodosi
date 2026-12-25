@@ -11,11 +11,20 @@ use base64::{
 };
 use tokio::sync::mpsc;
 
+/// What a pipe can show beside a file, which goes by its path.
+pub const CHAT_PIPE: &str = "chat";
+pub(crate) const BROWSER_PIPE: &str = "browser";
+pub(crate) const SCREEN_PIPE: &str = "screen";
+pub(crate) const WINDOW_PIPE: &str = "desktop-window";
 pub(crate) const PIPE_QUEUE: usize = 64;
-pub(crate) const MOST_PIPE_FRAME: usize = 64 * 1024 * 1024;
-pub const PART_BYTES: usize = 256 * 1024;
+pub const MOST_PIPE_FRAME: usize = 64 * 1024 * 1024;
+pub(crate) const PART_BYTES: usize = 256 * 1024;
 pub(crate) const ENCODED_PART_BYTES: usize = PART_BYTES.div_ceil(3) * 4;
 pub(crate) static BASE64: LazyLock<Simd> = LazyLock::new(|| Simd::standard(PAD));
+
+pub(crate) fn shows_video(key: &str) -> bool {
+    matches!(key, BROWSER_PIPE | SCREEN_PIPE | WINDOW_PIPE)
+}
 
 #[derive(Debug)]
 pub struct PipeEnds {

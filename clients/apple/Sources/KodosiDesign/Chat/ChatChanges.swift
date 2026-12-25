@@ -72,7 +72,7 @@ struct ChangeCount: View {
 struct ChatFileBatchLine: View {
     @Environment(\.theme) private var theme
     let files: [ChangedFileEntry]
-    let match: ChatFindHit?
+    let match: FindHit?
     let hold: () -> Void
     @State private var open = false
 
@@ -94,7 +94,7 @@ struct ChatFileBatchLine: View {
                 .stepLineTarget()
             }
             .buttonStyle(.plain)
-            .chatFindOutline(match != nil)
+            .foundOutline(match != nil)
             if open {
                 ChangedFilesExplorer(files: files, findTarget: match?.filePath, hold: hold).padding(.leading, 18).padding(.bottom, 6)
             }

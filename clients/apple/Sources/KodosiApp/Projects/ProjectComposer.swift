@@ -13,7 +13,7 @@ struct ProjectComposer: View {
     @Environment(\.theme) private var theme
     @Environment(\.verticalSizeClass) private var height
     let projectId: String
-    let targets: [ProjectMention]
+    let targets: [MentionTarget]
     @State private var mentions = MentionSearch()
     @BoxFocus private var focus
 
@@ -38,7 +38,7 @@ struct ProjectComposer: View {
             }
             ComposerStack {
                 if !found.isEmpty {
-                    ProjectMentionSuggestions(suggestions: found, highlighted: mentions.current(in: found), identifier: "project.mention") {
+                    MentionSuggestions(suggestions: found, highlighted: mentions.current(in: found), identifier: "project.mention") {
                         mentions.pick($0, in: &state.message)
                         focus.take()
                     }

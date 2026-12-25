@@ -14,10 +14,8 @@ use super::{
     restore::{Saved, Unfinished},
 };
 use crate::{
-    Command, Error, EventBody, Result,
-    agents::RunningAgent,
-    canvas::SavedCanvas,
-    protocol::{Reply, parse_id},
+    Command, Error, EventBody, Result, agents::RunningAgent, canvas::SavedCanvas, ids::parse_id,
+    protocol::Reply,
 };
 
 mod start;

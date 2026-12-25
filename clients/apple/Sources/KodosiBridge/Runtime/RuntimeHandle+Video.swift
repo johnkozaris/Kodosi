@@ -64,7 +64,7 @@ private extension VideoPatch.Place {
     }
 }
 
-extension RuntimeHandle: VideoWatching {
+extension RuntimeHandle {
     func watch(_ pipe: String) {
         video(pipe, "watch") { kodosi_video_watch($0, $1) }
     }

@@ -69,7 +69,7 @@ impl Runtime {
             .map(|remote| self.remote_entry(remote))
             .chain(self.own_dosi_canvas())
             .map(|mut entry| {
-                entry.shown = crate::runtime::sessions::entry::shown(&entry, self.online);
+                crate::runtime::sessions::entry::show(&mut entry, self.online);
                 entry
             })
             .collect::<Vec<_>>();
@@ -396,7 +396,7 @@ impl Runtime {
                     format!(
                         "the session \"{}\" ({})",
                         entry.name,
-                        crate::protocol::short_id(&entry.id)
+                        crate::ids::short_id(&entry.id)
                     )
                 })
         });
@@ -420,6 +420,6 @@ impl Runtime {
 fn live_of(reply: Option<Reply>) -> Result<(u64, Option<DosiLive>)> {
     match reply {
         Some(Reply::DosiLive { live_version, live }) => Ok((live_version, live)),
-        _ => Err(Error::Text(crate::protocol::other_version())),
+        _ => Err(Error::Text(crate::error::other_version())),
     }
 }

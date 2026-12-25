@@ -39,6 +39,8 @@ pub struct Stage {
     pub pins: Vec<String>,
     looks: Vec<String>,
     waiting: Vec<String>,
+    /// The session that stood in front and is not there. Until it comes or a person picks another one
+    /// none is selected: the keyboard goes with the selection, and words would reach the wrong session.
     waiting_selected: Option<Selection>,
     saved_order: Vec<String>,
     canvases_left_open: BTreeSet<String>,
@@ -48,6 +50,8 @@ pub struct Stage {
     showing: BTreeSet<String>,
     /// The hidden sessions of the last list. A person can show one of them all the same.
     hidden: BTreeSet<String>,
+    /// The sessions of this computer in the last list.
+    local: BTreeSet<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -159,7 +163,6 @@ pub enum Action {
     NotClosing {
         id: String,
     },
-    KeepShown,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -256,7 +259,6 @@ pub fn step(mut stage: Stage, action: Action) -> Step {
         Action::NotClosing { id } => {
             stage.closing.remove(&id);
         }
-        Action::KeepShown => stage.keep_shown(),
     }
     if membership_changed {
         stage.origins.retain(|id, _| {
@@ -302,18 +304,12 @@ impl Stage {
         self.selected = id;
     }
 
-    fn keep_shown(&mut self) {
-        if self.selected.is_some() {
-            self.waiting_selected = None;
-        }
-    }
-
     fn choose(&mut self, id: &str) {
+        self.waiting_selected = None;
         self.select(Some(id.to_owned()));
         if self.reading.is_none() && self.unreads.contains(id) {
             self.reading = Some(Reading::Unread);
         }
-        self.keep_shown();
     }
 
     fn pick(&mut self, id: &str) {
@@ -327,7 +323,9 @@ impl Stage {
     fn stand_one_alone(&mut self) {
         let selected = self.selected.clone().filter(|id| self.on_stage(id));
         if let Some(id) = selected.or_else(|| self.staged.first().cloned()) {
-            self.select(Some(id.clone()));
+            if self.waiting_selected.is_none() {
+                self.select(Some(id.clone()));
+            }
             self.stand_alone(&id);
         }
     }
@@ -420,26 +418,16 @@ impl Stage {
     fn dismiss(&mut self, id: &str) {
         self.looks.retain(|looked| looked != id);
         self.staged.retain(|staged| staged != id);
-        if self
-            .waiting_selected
-            .as_ref()
-            .is_some_and(|target| target.id == id)
-        {
-            self.waiting_selected = None;
-        }
         self.canvases_left_open.remove(id);
         if self.canvas.as_deref() == Some(id) {
             self.hide_canvas();
         }
         if self.selected.as_deref() == Some(id) {
-            let alone = self.focused.as_deref() == Some(id) || self.single();
             self.select(self.staged.first().cloned());
-            if alone && let Some(next) = self.selected.clone() {
-                self.stand_alone(&next);
-            }
         }
         if self.focused.as_deref() == Some(id) {
             self.focused = None;
+            self.stand_one_alone();
         }
     }
 

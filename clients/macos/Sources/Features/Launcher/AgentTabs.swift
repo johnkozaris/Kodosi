@@ -79,7 +79,6 @@ struct AgentTabs: View {
                 mark(shell).transition(AnyTransition.pop)
             }
         }
-        .animation(theme.motion.spring, value: items.map(\.id))
         .animation(theme.motion.snappy, value: selection)
     }
 

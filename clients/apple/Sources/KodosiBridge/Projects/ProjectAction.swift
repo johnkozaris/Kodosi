@@ -24,7 +24,7 @@ enum ProjectAction {
         ]
     }
 
-    static func updateTask(_ taskId: String, change: ProjectTaskChange, note: String? = nil) -> JSONValue {
+    static func updateTask(_ taskId: String, change: ProjectTaskChange, note: String?) -> JSONValue {
         let note = note?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return [
             "type": "updateTask", "taskId": .string(taskId), "change": .string(change.rawValue), "note": note.isEmpty ? nil : .string(note),

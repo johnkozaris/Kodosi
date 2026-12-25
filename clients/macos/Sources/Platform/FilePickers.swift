@@ -1,7 +1,7 @@
 import AppKit
 
 func pickWorkingDirectory(
-    initialDirectory: String? = nil,
+    initialDirectory: String?,
     message: String = String(localized: "Choose a folder for the new session"),
 ) async -> String? {
     let panel = NSOpenPanel()

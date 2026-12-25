@@ -16,7 +16,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
@@ -48,7 +47,6 @@ import com.kodosi.mobile.ui.KodosiSwitch
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ChatSettingsSheet(chat: SessionChat, settings: List<ChatSetting>, dismiss: () -> Unit) {
     val colors = KodosiTheme.colors

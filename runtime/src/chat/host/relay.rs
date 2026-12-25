@@ -93,7 +93,7 @@ pub(crate) fn message_line(from: &Sender, text: &str) -> String {
     format!(
         "{PREFIX}{FROM}{}: \"{}\"{answer}{JUDGMENT}it.",
         describe(from, true),
-        plain(text, crate::protocol::MESSAGE_MAX_BYTES)
+        plain(text, crate::chat::MOST_RELAYED)
     )
 }
 
@@ -138,7 +138,7 @@ fn listed(names: &[String]) -> String {
 fn plain(text: &str, most: usize) -> String {
     let words = text
         .split(|character: char| character.is_whitespace() || character.is_control())
-        .filter_map(|word| crate::terminal::display_text(word, word.len()))
+        .filter_map(|word| crate::text::display_text(word, word.len()))
         .collect::<Vec<_>>()
         .join(" ");
     if words.chars().count() <= most {

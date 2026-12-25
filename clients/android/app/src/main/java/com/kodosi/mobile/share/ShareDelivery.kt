@@ -3,6 +3,7 @@ package com.kodosi.mobile.share
 import android.content.Context
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
+import com.kodosi.mobile.chat.DraftAttachment
 import com.kodosi.mobile.chat.DraftFile
 import com.kodosi.mobile.chat.DraftPicture
 import com.kodosi.mobile.dosi.DosiComputer
@@ -45,55 +46,11 @@ internal suspend fun deliverShare(model: AppModel, context: Context, share: Inco
         if (!account.isReady || account.userId != share.account) {
             throw RuntimeFailure(model.words.accountChanged)
         }
-        val offline = context.getString(R.string.not_connected)
-        if (!model.inFront || model.lock.locked.value) throw RuntimeFailure(offline)
+        if (!model.inFront || model.lock.locked.value) throw offline(context)
+        val leaves = { share.unconfirmed = true }
         when (action) {
-            is ShareAction.Dosi -> {
-                val current = model.dosi.state.value
-                if (current.computer(account) != action.computer || !model.canChooseDosi(action.computer) ||
-                    current.snapshot?.conversation?.id != action.conversation ||
-                    current.questions.isNotEmpty() ||
-                    !model.dosi.canSubmit(account, staged.isNotEmpty())
-                ) {
-                    throw RuntimeFailure(offline)
-                }
-                share.unconfirmed = true
-                model.dosi.send(text, action.computer, staged)
-            }
-
-            is ShareAction.Session -> {
-                val chosen = action.session
-                val session = model.sessions.session(chosen.id)
-                if (!account.online) throw RuntimeFailure(offline)
-                if (session == null || !session.readyForShare() || model.sessions.watching != chosen.id ||
-                    session.incarnationId != chosen.incarnationId || session.program != chosen.program ||
-                    session.shownFace != chosen.shownFace || session.hostDeviceId != chosen.hostDeviceId ||
-                    session.ownerUserId != chosen.ownerUserId
-                ) {
-                    throw RuntimeFailure(context.getString(R.string.share_session_unavailable))
-                }
-                val pictures = staged.filterIsInstance<DraftPicture>().map { it.file }
-                val files = staged.filterIsInstance<DraftFile>().map { it.file }
-                if (session.shownFace == SessionFace.CHAT) {
-                    val chat = model.chats.chat(session.id)
-                    if (session.face == null || action.chat == null) throw RuntimeFailure(offline)
-                    share.unconfirmed = true
-                    chat.sendShared(action.chat, text, pictures, files)
-                } else {
-                    val terminal = model.visits.visible
-                    if (terminal?.sessionId != session.id || !terminal.canPaste) throw RuntimeFailure(offline)
-                    share.unconfirmed = true
-                    model.sessions.act(
-                        "session.paste",
-                        session,
-                        fields(
-                            "pictures" to pictures.map { it.absolutePath },
-                            "files" to files.map { it.absolutePath },
-                            "text" to text
-                        )
-                    )
-                }
-            }
+            is ShareAction.Dosi -> model.sendToDosi(context, action, text, staged, leaves)
+            is ShareAction.Session -> model.sendToSession(context, action, text, staged, leaves)
         }
         model.shares.dismiss(share)
     } catch (_: IncomingShare.TextTooLong) {
@@ -104,5 +61,67 @@ internal suspend fun deliverShare(model: AppModel, context: Context, share: Inco
     } finally {
         share.sending = false
         if (model.shares.current !== share) share.attachments.discard(staged)
+    }
+}
+
+private fun offline(context: Context) = RuntimeFailure(context.getString(R.string.not_connected))
+
+private suspend fun AppModel.sendToDosi(
+    context: Context,
+    chosen: ShareAction.Dosi,
+    text: String,
+    staged: List<DraftAttachment>,
+    leaves: () -> Unit
+) {
+    val account = account.state.value
+    val current = dosi.state.value
+    if (current.computer(account) != chosen.computer || !canChooseDosi(chosen.computer) ||
+        current.snapshot?.conversation?.id != chosen.conversation ||
+        current.questions.isNotEmpty() ||
+        !dosi.canSubmit(account, staged.isNotEmpty())
+    ) {
+        throw offline(context)
+    }
+    leaves()
+    dosi.send(text, chosen.computer, staged)
+}
+
+/** Only to the session as the person saw it when they chose it. */
+private suspend fun AppModel.sendToSession(
+    context: Context,
+    action: ShareAction.Session,
+    text: String,
+    staged: List<DraftAttachment>,
+    leaves: () -> Unit
+) {
+    val chosen = action.session
+    val session = sessions.session(chosen.id)
+    if (!account.state.value.online) throw offline(context)
+    if (session == null || !session.readyForShare() || sessions.watching != chosen.id ||
+        session.incarnationId != chosen.incarnationId || session.program != chosen.program ||
+        session.shownFace != chosen.shownFace || session.hostDeviceId != chosen.hostDeviceId ||
+        session.ownerUserId != chosen.ownerUserId
+    ) {
+        throw RuntimeFailure(context.getString(R.string.share_session_unavailable))
+    }
+    val pictures = staged.filterIsInstance<DraftPicture>().map { it.file }
+    val files = staged.filterIsInstance<DraftFile>().map { it.file }
+    if (session.shownFace == SessionFace.CHAT) {
+        if (session.face == null || action.chat == null) throw offline(context)
+        leaves()
+        chats.chat(session.id).sendShared(action.chat, text, pictures, files)
+    } else {
+        val terminal = visits.visible
+        if (terminal?.sessionId != session.id || !terminal.canPaste) throw offline(context)
+        leaves()
+        sessions.act(
+            "session.paste",
+            session,
+            fields(
+                "pictures" to pictures.map { it.absolutePath },
+                "files" to files.map { it.absolutePath },
+                "text" to text
+            )
+        )
     }
 }

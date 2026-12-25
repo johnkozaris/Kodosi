@@ -190,6 +190,6 @@ fn details_of(reply: Option<Reply>) -> Result<(u64, Option<Vec<SessionDetail>>)>
         {
             Ok((details_version, details))
         }
-        _ => Err(Error::Text(crate::protocol::other_version())),
+        _ => Err(Error::Text(crate::error::other_version())),
     }
 }

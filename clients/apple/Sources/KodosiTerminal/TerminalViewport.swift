@@ -1,3 +1,5 @@
+import GhosttyTerminal
+
 public struct TerminalViewport: Equatable, Sendable {
     public let columns: UInt16
     public let rows: UInt16
@@ -14,6 +16,13 @@ public struct TerminalViewport: Equatable, Sendable {
         self.rows = rows
         self.cellWidthPixels = cellWidthPixels
         self.cellHeightPixels = cellHeightPixels
+    }
+
+    init(_ grid: TerminalGridMetrics) {
+        self.init(
+            columns: grid.columns, rows: grid.rows,
+            cellWidthPixels: grid.cellWidthPixels, cellHeightPixels: grid.cellHeightPixels,
+        )
     }
 }
 

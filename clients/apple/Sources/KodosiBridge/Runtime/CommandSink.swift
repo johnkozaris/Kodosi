@@ -4,7 +4,10 @@ import Synchronization
 
 @MainActor
 public final class CommandSink {
-    public typealias Transport = @Sendable (Data) -> Int32?
+    /// Hands a command to the runtime.
+    public typealias Transport = @Sendable (_ command: Data) -> Int32?
+    /// Hands a whole frame for a pipe to the runtime.
+    public typealias FrameTransport = @Sendable (_ frame: Data, _ pipe: String) -> Int32?
 
     private struct Pending {
         let operation: String
@@ -15,6 +18,7 @@ public final class CommandSink {
 
     private struct Line {
         var transport: Transport?
+        var frames: FrameTransport?
         var account: Account = (nil, 0)
     }
 
@@ -30,6 +34,11 @@ public final class CommandSink {
     public var transport: Transport? {
         get { line.withLock { $0.transport } }
         set { line.withLock { $0.transport = newValue } }
+    }
+
+    public var frames: FrameTransport? {
+        get { line.withLock { $0.frames } }
+        set { line.withLock { $0.frames = newValue } }
     }
 
     nonisolated var account: Account {
@@ -82,6 +91,12 @@ public final class CommandSink {
         command["accountUserId"] = line.account.userId.map(JSONValue.string) ?? .null
         command["accountEpoch"] = .uint(line.account.epoch)
         return command.encoded().map(transport) ?? Int32(KODOSI_FFI_DESER_FAILED)
+    }
+
+    /// Sends a frame through a pipe, or nothing when the account is no longer the one that the pipe is for.
+    nonisolated func post(frame: Data, to pipe: String, for account: Account) -> Int32? {
+        let line = line.withLock { $0 }
+        return account == line.account ? line.frames?(frame, pipe) : nil
     }
 
     /// Sends something that has no answer, and throws when the engine does not take it.
@@ -139,51 +154,6 @@ public final class CommandSink {
         }
     }
 
-    public func mutate(
-        _ operation: String, session target: RuntimeSession, current: RuntimeSession?, fields: JSONValue = [:],
-    ) async throws {
-        guard let current, current.incarnationId == target.incarnationId else {
-            throw RuntimeError.sessionChanged
-        }
-        try await mutate(operation, validated: current, fields: fields)
-    }
-
-    func share(_ operation: String, expected: SessionAudience, current: RuntimeSession?, fields: JSONValue) async throws {
-        guard let current, current.canOpen, current.isOwner, current.audience == expected else {
-            throw RuntimeError.sessionChanged
-        }
-        var fields = fields
-        fields["expectedUserIds"] = .strings(expected.people.sorted())
-        try await mutate(operation, validated: current, fields: fields)
-    }
-
-    private func mutate(_ operation: String, validated current: RuntimeSession, fields: JSONValue) async throws {
-        var fields = fields
-        fields["sessionId"] = .string(current.id)
-        fields["expectedRuntimeIncarnationId"] = .string(current.incarnationId)
-        _ = try await request(operation, fields)
-    }
-
-    public func paste(
-        into sessionId: String, incarnation: String, text: String = "", pictures: [Data] = [], files: [URL] = [],
-        stillCurrent: @MainActor @Sendable () -> Bool = { true },
-    ) async throws {
-        let owner = account
-        @MainActor func paste(_ written: [URL]) async throws {
-            guard account == owner else { throw RuntimeError.accountChanged }
-            guard stillCurrent() else { throw RuntimeError.unavailable }
-            _ = try await request("session.paste", [
-                "sessionId": .string(sessionId), "expectedRuntimeIncarnationId": .string(incarnation), "text": .string(text),
-                "pictures": .array(written.map { .string($0.path) }), "files": .array(files.map { .string($0.path) }),
-            ])
-        }
-        if pictures.isEmpty {
-            try await paste([])
-        } else {
-            try await AgentPicture.withFiles(pictures, paste)
-        }
-    }
-
     /// Gives an answer to the one who asked. The runtime answers every command but the few that go out with `post`.
     public func receive(_ event: RuntimeEvent) {
         guard let requestId = event.requestId, let operation = event.operation, pending[requestId]?.operation == operation else { return }
@@ -194,9 +164,9 @@ public final class CommandSink {
         }
     }
 
-    /// The answers that are still to come do not reach this app anymore.
-    public func abandonPending() {
-        cancelPending(RuntimeError.fellBehind)
+    /// The runtime stops, so no answer comes any more.
+    public func endPending() {
+        cancelPending(RuntimeError.stopped)
     }
 
     private func cancelPending(_ error: RuntimeError, where gone: (_ operation: String) -> Bool = { _ in true }) {

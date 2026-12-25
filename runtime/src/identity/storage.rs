@@ -11,13 +11,10 @@ use kodosi_os::{
     fs::{read_private, write_private, write_private_new},
     secrets::{SecretStore, system_store_available},
 };
-use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use zeroize::Zeroizing;
 
-use crate::{
-    network::{Result, invalid},
-    protocol::CredentialStore,
-};
+use crate::error::network::{Result, invalid};
 
 /// A small file of this device, as JSON. One that is not there yet gives nothing.
 pub(crate) fn kept<T: DeserializeOwned + Default>(file: &Path, limit: usize) -> Result<T> {
@@ -32,6 +29,15 @@ pub(crate) fn kept<T: DeserializeOwned + Default>(file: &Path, limit: usize) -> 
 const LOCATION_FILE: &str = "location";
 const IN_KEYCHAIN: &str = "keychain";
 const IN_FILES: &str = "files";
+
+/// Where this device keeps its keys.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum CredentialStore {
+    Keychain,
+    ProtectedFile,
+    PrivateFile,
+}
 
 #[derive(Clone)]
 enum Place {
@@ -82,7 +88,7 @@ impl Secrets {
     ) -> Result<T> {
         let permit = Arc::clone(&self.slots)
             .try_acquire_owned()
-            .map_err(|_| crate::network::Error::Busy)?;
+            .map_err(|_| crate::error::network::Error::Busy)?;
         let store = self.clone();
         let (reply, response) = tokio::sync::oneshot::channel();
         let worker_cancel = cancel.clone();
@@ -96,18 +102,18 @@ impl Secrets {
                         .lock()
                         .map_err(|_| invalid("Credential store lock failed"))?;
                     if worker_cancel.is_cancelled() {
-                        return Err(crate::network::Error::Stale);
+                        return Err(crate::error::network::Error::Stale);
                     }
                     work(&store)
                 })();
                 drop(reply.send(result));
             })
-            .map_err(crate::network::Error::from)?;
+            .map_err(crate::error::network::Error::from)?;
         cancel
             .run_until_cancelled(response)
             .await
-            .ok_or(crate::network::Error::Stale)?
-            .map_err(|_| crate::network::Error::Closed)?
+            .ok_or(crate::error::network::Error::Stale)?
+            .map_err(|_| crate::error::network::Error::Closed)?
     }
 
     fn label(key: &str) -> Result<String> {

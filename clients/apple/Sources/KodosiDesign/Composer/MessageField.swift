@@ -74,7 +74,7 @@ public struct MessageField: View {
     private let prompt: String
     @Binding private var text: String
     @Binding private var mentions: MentionSearch
-    private let targets: () -> [ProjectMention]
+    private let targets: () -> [MentionTarget]
     private let focus: MessageFocus
     private let lines: Int
     private let enabled: Bool
@@ -85,7 +85,7 @@ public struct MessageField: View {
 
     /// `targets` is asked for each key, because a key can come before the view was drawn again.
     public init(
-        _ prompt: String, text: Binding<String>, mentions: Binding<MentionSearch>, targets: @escaping () -> [ProjectMention],
+        _ prompt: String, text: Binding<String>, mentions: Binding<MentionSearch>, targets: @escaping () -> [MentionTarget],
         focus: MessageFocus, lines: Int, enabled: Bool = true, identifier: String, submit: @escaping () -> Void,
         cancel: @escaping () -> Bool = { false },
     ) {
@@ -145,7 +145,7 @@ public struct MessageField: View {
         #endif
     }
 
-    private var found: [ProjectMention] {
+    private var found: [MentionTarget] {
         mentions.found(in: text, focused: focus.isFocused, targets: targets())
     }
 

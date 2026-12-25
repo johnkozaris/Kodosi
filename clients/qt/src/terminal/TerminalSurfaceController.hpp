@@ -2,14 +2,10 @@
 
 #include "runtime/RuntimeBridge.hpp"
 #include "presentation/sessions/SessionCatalogModel.hpp"
-#include "terminal/TerminalSessionRegistry.hpp"
 
 #include <QObject>
-#include <QPointer>
 #include <QTimer>
 #include <QVector>
-
-#include <cstdint>
 
 namespace kodosi {
 
@@ -20,7 +16,7 @@ class TerminalSurfaceController final : public QObject {
     Q_OBJECT
 
 public:
-    TerminalSurfaceController(TerminalSessionRegistry& registry, RuntimeBridge& runtime, SessionCatalogModel& sessions);
+    TerminalSurfaceController(RuntimeBridge& runtime, SessionCatalogModel& sessions);
 
     /// Shows the terminal of a session in a view, also again after the view lost it.
     Q_INVOKABLE void bind(kodosi::TerminalView* view, const QString& sessionId);
@@ -36,21 +32,12 @@ private:
         TerminalView* view = nullptr;
         QString sessionId;
         QString runtimeIncarnationId;
-        /// Empty while the view is not attached.
-        TerminalSubscription subscription;
-        QPointer<QTimer> checkpointTimer;
         bool retryPending = false;
-        bool runtimeConnected = false;
-
-        [[nodiscard]] bool attached() const { return !subscription.subscriptionId.isEmpty(); }
     };
 
-    TerminalSessionRegistry& m_registry;
     RuntimeBridge& m_runtime;
     SessionCatalogModel& m_sessions;
     QVector<Binding> m_bindings;
-    std::uint64_t m_nextSubscriptionGeneration = 0;
-    std::uint64_t m_nextSurfaceGeneration = 0;
     QTimer m_attachmentRetryTimer;
     bool m_waitingForFreshCatalog = true;
 
@@ -65,8 +52,6 @@ private:
     /// A session elsewhere is tried again by itself, because its connection can come any moment.
     void tryAgainOrLose(Binding& binding, const QString& reason);
     void retryPendingAttachments();
-    void armCheckpointTimeout(Binding& binding);
-    static void cancelCheckpointTimeout(Binding& binding);
 };
 
 }

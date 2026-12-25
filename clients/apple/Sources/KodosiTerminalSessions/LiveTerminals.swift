@@ -17,17 +17,13 @@ public final class LiveTerminals {
     @ObservationIgnored private var catalog: [String: Entry] = [:]
     @ObservationIgnored private let runtime: RuntimeHandle
     @ObservationIgnored private let commands: CommandSink
-    @ObservationIgnored private let style: @MainActor (TerminalLook) -> TerminalStyle
-    @ObservationIgnored private let beep: @MainActor () -> Void
+    /// Asks the engine for the colors, which a test does not have.
+    @ObservationIgnored var style: @MainActor (TerminalLook) -> TerminalStyle
 
-    public init(
-        runtime: RuntimeHandle, commands: CommandSink, style: @escaping @MainActor (TerminalLook) -> TerminalStyle,
-        beep: @escaping @MainActor () -> Void = {},
-    ) {
+    public init(runtime: RuntimeHandle, commands: CommandSink, style: @escaping @MainActor (TerminalLook) -> TerminalStyle) {
         self.runtime = runtime
         self.commands = commands
         self.style = style
-        self.beep = beep
     }
 
     public subscript(_ session: String) -> LiveTerminal? {
@@ -41,7 +37,7 @@ public final class LiveTerminals {
         let entry = catalog[session]
         let terminal = LiveTerminal(
             session: session, incarnation: entry?.incarnation ?? "", canResize: entry?.canResize == true, style: style(entry?.look ?? .dark),
-            runtime: runtime, commands: commands, beep: beep,
+            runtime: runtime, commands: commands,
         )
         #if os(macOS)
             terminal.renderer.onLeftViewEvicted = { [weak self, weak terminal] in

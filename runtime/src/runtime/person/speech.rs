@@ -10,8 +10,7 @@ use uuid::Uuid;
 use crate::runtime::{Client, Runtime};
 use crate::{
     Command, Error, EventBody, Result,
-    protocol::ListenSide,
-    speech::{self, Feed, Frame, Input, Recognition, Settings, Source},
+    speech::{self, Feed, Frame, Input, ListenSide, Recognition, Settings, Source},
 };
 
 pub(in crate::runtime) struct Stream {

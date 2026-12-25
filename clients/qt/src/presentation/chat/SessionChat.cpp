@@ -160,7 +160,7 @@ bool SessionChat::request(const QJsonObject& request)
 {
     if (!m_pipes || m_pipe.isEmpty())
         return false;
-    if (m_pipes->send(m_pipe, QString::fromLatin1(QJsonDocument(request).toJson(QJsonDocument::Compact).toBase64())))
+    if (m_pipes->sendFrame(m_pipe, QJsonDocument(request).toJson(QJsonDocument::Compact)))
         return true;
     setLinked(false);
     return false;

@@ -9,6 +9,7 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::{
+    error::network::{Result, invalid},
     hex::sha256_hex,
     identity::{
         ML_DSA_65_SIGNATURE_LEN,
@@ -19,7 +20,6 @@ use crate::{
         },
         pins::{IdentityBundle, Pins, Root, VerifiedIdentity},
     },
-    network::{Result, invalid},
 };
 
 pub(crate) type Secret = Zeroizing<[u8; 32]>;
@@ -191,11 +191,11 @@ pub(crate) fn verify_state(
         || state.version != signed.version
         || state.version != previous.map_or(1, |p| p.state.version + 1)
         || state.members.is_empty()
-        || state.members.len() > crate::protocol::PROJECT_PEOPLE_MOST
+        || state.members.len() > crate::limits::PROJECT_PEOPLE_MOST
         || !state.members.contains_key(owner)
         || state.created_at_ms > crate::clock::now_ms().saturating_add(300_000)
         || state.recipients.is_empty()
-        || state.recipients.len() > crate::protocol::PROJECT_RECIPIENTS_MOST
+        || state.recipients.len() > crate::limits::PROJECT_RECIPIENTS_MOST
     {
         return Err(invalid("The project key history is invalid."));
     }
@@ -315,7 +315,7 @@ fn member_identities(
             && (state.author_id != owner
                 || previous.is_none_or(|p| state.epoch != p.state.epoch + 1))
         {
-            return Err(crate::network::Error::Text(text!(
+            return Err(crate::error::network::Error::Text(text!(
                 "A project member's identity changed."
             )));
         }
@@ -415,7 +415,7 @@ fn unwrap_for(state: &State, user: &str, device: &str, project: &ProjectKeyPair)
         .recipients
         .iter()
         .find(|recipient| recipient.user_id == user && recipient.device_id == device)
-        .ok_or(crate::network::Error::ProjectKeysPending)?;
+        .ok_or(crate::error::network::Error::ProjectKeysPending)?;
     let ciphertext = decode(
         &recipient.kem_ciphertext,
         KEM_CIPHERTEXT_BYTES + AGREEMENT_BYTES,

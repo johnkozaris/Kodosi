@@ -7,13 +7,12 @@ use stream::viewer::{
 use windows::Win32::UI::{
     Input::KeyboardAndMouse::{
         GetKeyState, GetKeyboardLayout, HKL, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE,
-        KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_SCANCODE,
-        KEYEVENTF_UNICODE, MAPVK_VK_TO_VSC, MAPVK_VK_TO_VSC_EX, MAPVK_VSC_TO_VK_EX,
-        MOUSE_EVENT_FLAGS, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_HWHEEL, MOUSEEVENTF_LEFTDOWN,
-        MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE,
-        MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_VIRTUALDESK, MOUSEEVENTF_WHEEL,
-        MOUSEINPUT, MapVirtualKeyExW, SendInput, ToUnicodeEx, VIRTUAL_KEY, VK_CAPITAL, VK_CONTROL,
-        VK_MENU, VK_SHIFT, VkKeyScanExW,
+        KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_SCANCODE, KEYEVENTF_UNICODE,
+        MAPVK_VK_TO_VSC_EX, MAPVK_VSC_TO_VK_EX, MOUSE_EVENT_FLAGS, MOUSEEVENTF_ABSOLUTE,
+        MOUSEEVENTF_HWHEEL, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN,
+        MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP,
+        MOUSEEVENTF_VIRTUALDESK, MOUSEEVENTF_WHEEL, MOUSEINPUT, MapVirtualKeyExW, SendInput,
+        ToUnicodeEx, VK_CAPITAL, VK_CONTROL, VK_MENU, VK_SHIFT, VkKeyScanExW,
     },
     WindowsAndMessaging::{
         GetForegroundWindow, GetSystemMetrics, GetWindowThreadProcessId, SM_CXVIRTUALSCREEN,
@@ -43,12 +42,6 @@ const LEFT_ALT: u16 = 0x0038;
 const SHIFT_STATE: u8 = 1;
 const ALT_GR_STATE: u8 = 6;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Pressed {
-    Scan(u16),
-    Virtual(u16),
-}
-
 #[derive(Debug, Clone, Copy)]
 struct Stroke {
     scan: u16,
@@ -64,7 +57,7 @@ struct Alt {
 
 #[derive(Default)]
 pub(super) struct Hands {
-    keys: HashMap<String, Pressed>,
+    keys: HashMap<String, u16>,
     alt: Option<Alt>,
     button: Option<MouseButton>,
     wheel: (f64, f64),
@@ -92,7 +85,7 @@ impl Hands {
         if let Some(alt) = self.alt.take().filter(|alt| alt.down)
             && let Some(scan) = keys::key(&alt.code)
         {
-            inputs.push(key(Pressed::Scan(scan), false));
+            inputs.push(key(scan, false));
         }
         send(&inputs);
     }
@@ -143,14 +136,12 @@ impl Hands {
                 key,
                 code,
                 text,
-                key_code,
                 modifiers,
             } => self.key(
                 *action == KeyAction::Down,
                 key,
                 code,
                 text.as_deref(),
-                *key_code,
                 *modifiers,
             ),
             Input::Text { text } => {
@@ -174,15 +165,7 @@ impl Hands {
         inputs
     }
 
-    fn key(
-        &mut self,
-        down: bool,
-        character: &str,
-        code: &str,
-        text: Option<&str>,
-        key_code: u32,
-        modifiers: u8,
-    ) {
+    fn key(&mut self, down: bool, character: &str, code: &str, text: Option<&str>, modifiers: u8) {
         if matches!(code, "AltLeft" | "AltRight") {
             self.alt_key(down, code);
             return;
@@ -197,8 +180,8 @@ impl Hands {
             alt.used = true;
         }
         if is_modifier(code) {
-            if let Some(pressed) = placed(code, key_code) {
-                self.press(code, pressed, &[]);
+            if let Some(scan) = keys::key(code) {
+                self.press(code, scan, &[]);
             }
             return;
         }
@@ -220,7 +203,7 @@ impl Hands {
                 alt_gr: false,
             });
             match placed.filter(|stroke| types(*stroke, text, layout)) {
-                Some(stroke) => self.press(code, Pressed::Scan(stroke.scan), &[]),
+                Some(stroke) => self.press(code, stroke.scan, &[]),
                 None => self.type_text(text, layout),
             }
             return;
@@ -228,10 +211,10 @@ impl Hands {
         let pressed = if shortcut {
             single(character)
                 .and_then(|letter| stroke(letter, layout))
-                .map(|stroke| Pressed::Scan(stroke.scan))
-                .or_else(|| placed(code, key_code))
+                .map(|stroke| stroke.scan)
+                .or_else(|| keys::key(code))
         } else {
-            placed(code, key_code)
+            keys::key(code)
         };
         if let Some(pressed) = pressed {
             self.hold_alt();
@@ -255,10 +238,7 @@ impl Hands {
                 _ => None,
             };
             if let Some(scan) = named {
-                inputs.extend([
-                    key(Pressed::Scan(scan), true),
-                    key(Pressed::Scan(scan), false),
-                ]);
+                inputs.extend([key(scan, true), key(scan, false)]);
             } else if let Some(stroke) = stroke(character, layout) {
                 strike(&mut inputs, stroke, &shifts);
             } else {
@@ -271,7 +251,7 @@ impl Hands {
         send(&inputs);
     }
 
-    fn press(&mut self, code: &str, pressed: Pressed, added: &[Pressed]) {
+    fn press(&mut self, code: &str, pressed: u16, added: &[u16]) {
         let mut inputs = Vec::new();
         if let Some(earlier) = self.keys.insert(code.to_owned(), pressed)
             && earlier != pressed
@@ -282,23 +262,23 @@ impl Hands {
         send(&inputs);
     }
 
-    fn shifts(&self) -> Vec<Pressed> {
+    fn shifts(&self) -> Vec<u16> {
         ["ShiftLeft", "ShiftRight"]
             .into_iter()
             .filter_map(|code| self.keys.get(code).copied())
             .collect()
     }
 
-    fn missing(&self, modifiers: u8) -> Vec<Pressed> {
-        let mut missing: Vec<Pressed> = MODIFIERS
+    fn missing(&self, modifiers: u8) -> Vec<u16> {
+        let mut missing: Vec<u16> = MODIFIERS
             .into_iter()
             .filter(|(bit, codes, _)| {
                 modifiers & bit != 0 && !codes.iter().any(|code| self.keys.contains_key(*code))
             })
-            .map(|(_, _, scan)| Pressed::Scan(scan))
+            .map(|(_, _, scan)| scan)
             .collect();
         if modifiers & ALT != 0 && self.alt.is_none() {
-            missing.push(Pressed::Scan(LEFT_ALT));
+            missing.push(LEFT_ALT);
         }
         missing
     }
@@ -317,7 +297,7 @@ impl Hands {
         let Some(alt) = self.alt.take_if(|alt| alt.code == code) else {
             return;
         };
-        let Some(place) = keys::key(code).map(Pressed::Scan) else {
+        let Some(place) = keys::key(code) else {
             return;
         };
         if alt.down {
@@ -336,7 +316,7 @@ impl Hands {
             && let Some(scan) = keys::key(&alt.code)
         {
             alt.down = true;
-            send(&[key(Pressed::Scan(scan), true)]);
+            send(&[key(scan, true)]);
         }
     }
 
@@ -349,18 +329,9 @@ impl Hands {
             && let Some(scan) = keys::key(&alt.code)
         {
             alt.down = false;
-            send(&[key(Pressed::Scan(scan), false)]);
+            send(&[key(scan, false)]);
         }
     }
-}
-
-fn placed(code: &str, key_code: u32) -> Option<Pressed> {
-    keys::key(code).map(Pressed::Scan).or_else(|| {
-        u16::try_from(key_code)
-            .ok()
-            .filter(|key| *key != 0)
-            .map(Pressed::Virtual)
-    })
 }
 
 fn layout() -> HKL {
@@ -396,21 +367,18 @@ fn stroke(character: char, layout: HKL) -> Option<Stroke> {
         .find(|stroke| types(*stroke, &text, layout))
 }
 
-fn strike(inputs: &mut Vec<INPUT>, stroke: Stroke, shifts: &[Pressed]) {
+fn strike(inputs: &mut Vec<INPUT>, stroke: Stroke, shifts: &[u16]) {
     let lifted = if stroke.shift { &[][..] } else { shifts };
-    let added: Vec<Pressed> = [
-        (stroke.shift && shifts.is_empty()).then_some(Pressed::Scan(LEFT_SHIFT)),
-        stroke.alt_gr.then_some(Pressed::Scan(ALT_GR)),
+    let added: Vec<u16> = [
+        (stroke.shift && shifts.is_empty()).then_some(LEFT_SHIFT),
+        stroke.alt_gr.then_some(ALT_GR),
     ]
     .into_iter()
     .flatten()
     .collect();
     inputs.extend(lifted.iter().map(|shift| key(*shift, false)));
     inputs.extend(added.iter().map(|pressed| key(*pressed, true)));
-    inputs.extend([
-        key(Pressed::Scan(stroke.scan), true),
-        key(Pressed::Scan(stroke.scan), false),
-    ]);
+    inputs.extend([key(stroke.scan, true), key(stroke.scan, false)]);
     inputs.extend(added.iter().rev().map(|pressed| key(*pressed, false)));
     inputs.extend(lifted.iter().map(|shift| key(*shift, true)));
 }
@@ -452,7 +420,7 @@ fn types(stroke: Stroke, text: &str, layout: HKL) -> bool {
         .is_some_and(|units| String::from_utf16(units).is_ok_and(|typed| typed == text))
 }
 
-fn around(added: &[Pressed], inputs: Vec<INPUT>) -> Vec<INPUT> {
+fn around(added: &[u16], inputs: Vec<INPUT>) -> Vec<INPUT> {
     added
         .iter()
         .map(|modifier| key(*modifier, true))
@@ -473,34 +441,19 @@ fn packet(unit: u16, down: bool) -> INPUT {
     })
 }
 
-fn key(pressed: Pressed, down: bool) -> INPUT {
-    let up = if down {
-        KEYBD_EVENT_FLAGS(0)
-    } else {
-        KEYEVENTF_KEYUP
-    };
-    keyboard(match pressed {
-        Pressed::Scan(scan) => KEYBDINPUT {
-            wScan: scan & 0xff,
-            dwFlags: KEYEVENTF_SCANCODE
-                | up
-                | if scan & 0xff00 == 0xe000 {
-                    KEYEVENTF_EXTENDEDKEY
-                } else {
-                    KEYBD_EVENT_FLAGS(0)
-                },
-            ..KEYBDINPUT::default()
-        },
-        Pressed::Virtual(virtual_key) => KEYBDINPUT {
-            wVk: VIRTUAL_KEY(virtual_key),
-            // SAFETY: `MapVirtualKeyExW` only reads the helper's own layout.
-            wScan: u16::try_from(unsafe {
-                MapVirtualKeyExW(u32::from(virtual_key), MAPVK_VK_TO_VSC, None)
-            })
-            .unwrap_or_default(),
-            dwFlags: up,
-            ..KEYBDINPUT::default()
-        },
+/// The key with this scan code goes down or up.
+fn key(scan: u16, down: bool) -> INPUT {
+    let mut flags = KEYEVENTF_SCANCODE;
+    if !down {
+        flags |= KEYEVENTF_KEYUP;
+    }
+    if scan & 0xff00 == 0xe000 {
+        flags |= KEYEVENTF_EXTENDEDKEY;
+    }
+    keyboard(KEYBDINPUT {
+        wScan: scan & 0xff,
+        dwFlags: flags,
+        ..KEYBDINPUT::default()
     })
 }
 
