@@ -134,9 +134,9 @@ struct AccountSettingsView: View {
 
     private var kept: String? {
         switch account.state.credentialStore {
-        case "keychain": String(localized: "Kodosi keeps your sign-in in the Keychain.")
-        case "privateFile": account.state.credentialFolder.map { String(localized: "Kodosi keeps your sign-in in private files in \($0).") }
-        default: nil
+        case .keychain: String(localized: "Kodosi keeps your sign-in in the Keychain.")
+        case .privateFile: account.state.credentialFolder.map { String(localized: "Kodosi keeps your sign-in in private files in \($0).") }
+        case .protectedFile, nil: nil
         }
     }
 

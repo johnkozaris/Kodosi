@@ -213,8 +213,8 @@ public struct DesktopPointer: View {
     }
 
     public var body: some View {
-        let pointing = marker.action == "point"
-        let click = marker.action == "click" || marker.action == "set"
+        let pointing = marker.action == .point
+        let click = marker.action == .click || marker.action == .set
         GeometryReader { area in
             CanvasPointer(target: frame, viewport: area.size, pointing: pointing, clicks: click ? marker.step : 0,
                           verified: marker.verified)

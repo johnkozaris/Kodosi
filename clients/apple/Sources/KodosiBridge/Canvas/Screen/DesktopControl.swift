@@ -28,11 +28,13 @@ public struct DesktopState: Decodable, Equatable, Sendable {
     }
 
     public struct Marker: Decodable, Equatable, Sendable {
+        public enum Action: String, Decodable, Sendable { case inspect, point, click, set, type, press, scroll, drag, wait }
+
         public let x: Double
         public let y: Double
         public let width: Double
         public let height: Double
-        public let action: String
+        public let action: Action
         public let step: Int
         public let note: String?
         public let verified: Bool
