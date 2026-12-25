@@ -152,7 +152,7 @@ class ChatFrameTest {
         draft.fields[0]!!.setTextAndPlaceCursorAtEnd(" Zürich 🚃 ")
         assertTrue(draft.complete)
         assertEquals(ChatAnswer.Answers(listOf(listOf("Zürich 🚃"), emptyList())), draft.answers())
-        draft.picked[1] = listOf("Rail")
+        draft.pick(1, "Rail")
         chat.write("Keep this draft")
         store.releaseIdleHistory()
         assertTrue(chat.view.value.items.isEmpty())

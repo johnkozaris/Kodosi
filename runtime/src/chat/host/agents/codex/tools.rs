@@ -5,19 +5,22 @@ use std::path::Path;
 use serde_json::Value;
 
 use super::DELEGATION;
-use crate::chat::{
-    host::{
-        MOST_OUTPUT, MOST_TARGET, MOST_TEXT,
-        agents::diff,
-        cut::{ends_of, joined, start_of},
-        json::{list, parts, text, words},
-        mcp::{for_person, mcp, mcp_text, visible_content},
-        pictures,
-        places::Places,
-        state::Chat,
+use crate::{
+    chat::{
+        host::{
+            MOST_OUTPUT, MOST_TARGET, MOST_TEXT,
+            agents::diff,
+            cut::{ends_of, joined, start_of},
+            json::{list, parts, text, words},
+            mcp::{for_person, mcp, mcp_text, visible_content},
+            pictures,
+            places::Places,
+            state::Chat,
+        },
+        items::{ChatBody, ChatPicture},
+        steps::{ChatTool, ToolDetail, ToolKind, ToolState},
     },
-    items::{ChatBody, ChatPicture},
-    steps::{ChatTool, ToolDetail, ToolKind, ToolState},
+    paths,
 };
 
 pub(super) fn end(tool: &mut ChatTool, item: &Value, done: bool) {
@@ -73,11 +76,48 @@ pub(super) fn mcp_call(item: &Value) -> ToolDetail {
     detail
 }
 
+/// Where an agent cannot put a program of its own.
+const SYSTEM: [&str; 8] = [
+    "/bin/",
+    "/etc/",
+    "/nix/",
+    "/opt/",
+    "/run/",
+    "/usr/",
+    r"c:\program files\",
+    r"c:\windows\",
+];
+
+/// The command as Codex shows it: without the shell that it puts around each. A shell from elsewhere
+/// stays, because a person decides about it too.
+pub(super) fn plain(command: &str) -> String {
+    let words = shlex::split(command).unwrap_or_default();
+    let [shell, flags @ .., script] = words.as_slice() else {
+        return command.to_owned();
+    };
+    let shell = shell.to_lowercase();
+    let flags = flags.iter().map(String::as_str).collect::<Vec<_>>();
+    let runs = match paths::name(&shell).trim_end_matches(".exe") {
+        "bash" | "sh" | "zsh" => matches!(flags.as_slice(), ["-c" | "-lc"]),
+        "powershell" | "pwsh" => {
+            matches!(flags.as_slice(), ["-Command"] | ["-NoProfile", "-Command"])
+        }
+        _ => false,
+    };
+    let of_the_system = !shell.contains(['/', '\\'])
+        || paths::is_straight(&shell) && SYSTEM.iter().any(|folder| shell.starts_with(folder));
+    if runs && of_the_system {
+        script.clone()
+    } else {
+        command.to_owned()
+    }
+}
+
 pub(super) fn command(item: &Value, places: &Places) -> ChatTool {
     let actions = list(item, "commandActions").collect::<Vec<_>>();
     // The provider can classify just the last read in a compound shell command.
     // Use those actions for the label, and the original command for inspection.
-    let actual = text(item, "command");
+    let actual = plain(text(item, "command"));
     let summary = joined(
         actions.iter().map(|action| text(action, "command")),
         "\n",
@@ -87,7 +127,7 @@ pub(super) fn command(item: &Value, places: &Places) -> ChatTool {
             MOST_TARGET
         },
     );
-    let command = if actual.is_empty() { &summary } else { actual };
+    let command = if actual.is_empty() { &summary } else { &actual };
     let all = |kinds: &[&str]| {
         !actions.is_empty()
             && actions
@@ -111,7 +151,11 @@ pub(super) fn command(item: &Value, places: &Places) -> ChatTool {
             .unwrap_or_default();
         (ToolKind::Search, subject)
     } else {
-        let label = if summary.is_empty() { actual } else { &summary };
+        let label = if summary.is_empty() {
+            &actual
+        } else {
+            &summary
+        };
         (ToolKind::Command, start_of(label, MOST_TARGET).to_owned())
     };
     ChatTool {

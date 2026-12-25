@@ -118,7 +118,7 @@ impl BackendClient {
         let verified = self.verify_bundle(&current, Some(identity_root)).await?;
         if !device_identity::device_enrolled(&verified, &credentials) {
             return Err(Error::Trust(text!(
-                "The recovery key did not approve this device."
+                "The recovery key could not approve this device."
             )));
         }
         self.ensure_enrolled().await?;

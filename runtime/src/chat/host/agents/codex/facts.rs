@@ -1,14 +1,14 @@
-//! What Codex works with: its model, its mode, its limits, and the commands that it offers.
+//! What Codex works with: its model, its mode and its limits.
 
 use serde_json::{Value, json};
 
 use super::{Codex, refused};
 use crate::{
-    agents::{Agent, Permissions},
+    agents::Permissions,
     chat::{
-        facts::{ChatCommand, ChatContext, ChatControl, ChatMode},
+        facts::{ChatContext, ChatMode},
         host::{
-            command::{native_command, slash},
+            command::slash,
             json::{text, words},
             state::Chat,
         },
@@ -158,23 +158,4 @@ pub(super) fn limits(chat: &mut Chat, result: &Value) {
     if result.get("rateLimits").is_some() || result.get("rateLimitsByLimitId").is_some() {
         chat.change_facts(|facts| facts.limits = limits);
     }
-}
-
-pub(super) fn offer_commands(chat: &mut Chat) {
-    let own = ["compact", "plan", "rename", "goal", "skills"].map(native_command);
-    let review = ChatCommand {
-        hint: "[--uncommitted | --base main | --commit <sha>]".to_owned(),
-        ..native_command("review")
-    };
-    let settings = ["model", "fast", "permissions"].map(|name| ChatCommand {
-        opens: Some(ChatControl::Model),
-        ..native_command(name)
-    });
-    let in_terminal = Agent::Codex.known().terminal_commands;
-    let in_terminal = in_terminal.split_whitespace().map(|name| ChatCommand {
-        terminal: true,
-        ..native_command(name)
-    });
-    let commands = own.into_iter().chain([review]).chain(settings);
-    chat.set_commands(commands.chain(in_terminal));
 }

@@ -200,7 +200,7 @@ async fn session_program(
     let Some(resume) = resume else {
         return Ok((shell(config), Vec::new()));
     };
-    let root = provider::state_root(&config.home, resume.provider).map_err(Error::Invalid)?;
+    let root = provider::state_root(&config.home, resume.provider)?;
     let directory = provider::validate_resume(
         &root,
         resume.provider,
@@ -209,14 +209,14 @@ async fn session_program(
             .ok_or_else(|| Error::Invalid("working directory is not UTF-8".to_owned()))?,
         &resume.native_conversation_id,
     )
-    .await
-    .map_err(Error::Invalid)?;
+    .await?;
+    let agent = resume.provider.agent();
     let executable = crate::agents::executable(&shell(config), resume.provider.executable())
         .await
-        .ok_or_else(|| Error::Refused(text!("The provider CLI is not installed.")))?;
+        .ok_or_else(|| Error::Refused(agent.not_installed()))?;
     let conversation = &resume.native_conversation_id;
     let arguments = launcher
-        .words_back(resume.provider.agent(), root, directory, conversation)
+        .words_back(agent, root, directory, conversation)
         .await
         .ok_or_else(|| Error::Invalid("This agent continues no conversation.".to_owned()))?;
     Ok((executable, arguments))

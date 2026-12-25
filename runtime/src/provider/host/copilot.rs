@@ -7,7 +7,11 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::storage;
+use super::{
+    still_open,
+    storage::{self, unknown},
+};
+use crate::{Error, Result, check::invalid};
 
 pub(super) use index::list;
 
@@ -18,27 +22,22 @@ fn conversations(state_root: &Path) -> PathBuf {
     state_root.join("session-state")
 }
 
-pub(super) fn file(state_root: &Path, directory: &Path, id: &str) -> Result<File, String> {
+pub(super) fn file(state_root: &Path, directory: &Path, id: &str) -> Result<File> {
     let conversation = storage::open_directory(&conversations(state_root), id)?;
     let stored = index::directory(state_root, id)?;
     if storage::canonical_directory(&stored)? != directory {
-        return Err("Copilot conversation does not belong to this working directory".to_owned());
+        return invalid("Copilot conversation does not belong to this working directory");
     }
     storage::open_file(&conversation, EVENTS)
 }
 
 /// Refuses a conversation that is open, or that works in another folder.
-pub(super) fn closed(
-    state_root: &Path,
-    directory: &Path,
-    id: &str,
-    file: File,
-) -> Result<(), String> {
+pub(super) fn closed(state_root: &Path, directory: &Path, id: &str, file: File) -> Result<()> {
     let root = conversations(state_root);
     works_in(directory, file, &storage::open_directory(&root, id)?)?;
     let mut locks = locks(&root.join(id));
     if locks.any(|(pid, _)| kodosi_os::process::is_running(pid)) {
-        return Err("Copilot conversation may still be open; close it before resuming".to_owned());
+        return Err(Error::Refused(still_open()));
     }
     Ok(())
 }
@@ -68,18 +67,17 @@ fn locks(conversation: &Path) -> impl Iterator<Item = (u32, fs::DirEntry)> + use
     })
 }
 
-fn works_in(directory: &Path, mut file: File, conversation: &File) -> Result<(), String> {
-    let head = storage::read(&mut file, MAX_HEAD_BYTES);
-    let head = head.map_err(|error| error.to_string())?;
+fn works_in(directory: &Path, mut file: File, conversation: &File) -> Result<()> {
+    let head = storage::read(&mut file, MAX_HEAD_BYTES)?;
     let mut records = storage::lines(&head).take(50).filter_map(storage::record);
     let start = records.find(|record| record["type"] == "session.start");
     let start = start.unwrap_or_default();
     let cwd = start["data"]["context"]["cwd"].as_str().map(str::to_owned);
     let cwd = cwd
         .or_else(|| workspace(conversation))
-        .ok_or("Copilot conversation activity has no working directory")?;
+        .ok_or_else(|| unknown("Copilot does not say where this conversation runs"))?;
     if storage::canonical_directory(&cwd)? != directory {
-        return Err("Copilot activity record belongs to another working directory".to_owned());
+        return invalid("Copilot activity record belongs to another working directory");
     }
     Ok(())
 }

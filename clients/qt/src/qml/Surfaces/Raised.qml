@@ -1,7 +1,6 @@
-pragma ComponentBehavior: Bound
-
 import Kodosi 1.0
 import QtQuick
+import QtQuick.Effects
 
 Item {
     id: root
@@ -13,25 +12,17 @@ Item {
     property bool rim: true
     property bool solid: false
 
-    readonly property int layers: elevation === 1 ? 3 : elevation === 2 ? 5 : 7
-    readonly property real step: elevation === 1 ? 0.75 : elevation === 2 ? 1.4 : 2.1
-    readonly property real drop: elevation === 1 ? 2 : elevation === 2 ? 5 : 9
+    // Someone who has Qt draw without shaders sees no shadow.
+    RectangularShadow {
+        /// How far the card stands above the page.
+        readonly property real distance: root.elevation === 1 ? 0.75 : root.elevation === 2 ? 2.5 : 5
 
-    Repeater {
-        model: root.layers
-
-        Rectangle {
-            required property int index
-            readonly property real grow: (index + 1) * root.step
-
-            x: -grow + (root.drop + index * root.step) * 0.4
-            y: -grow + root.drop + index * root.step * 0.9
-            width: root.width + grow * 2
-            height: root.height + grow * 2
-            radius: Math.min(root.radius + grow, height / 2)
-            color: root.look.shadow
-            opacity: (root.elevation === 1 ? 0.1 : 0.085) * root.look.shadowStrength
-        }
+        anchors.fill: parent
+        offset: Qt.vector2d(distance * 1.2, distance * 3)
+        spread: distance
+        blur: distance * 3.6
+        radius: root.radius
+        color: KodosiTheme.alpha(root.look.shadow, (root.elevation === 1 ? 0.27 : root.elevation === 2 ? 0.36 : 0.46) * root.look.shadowStrength)
     }
     Rectangle {
         anchors.fill: parent

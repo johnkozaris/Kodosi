@@ -207,7 +207,10 @@ impl Claude {
                 let helper = self.helpers.get(text(event, "agent"));
                 let helper = helper.map_or_default(|helper| helper.task.clone());
                 let command = (asking.kind == ToolKind::Command).then(|| text(input, "command"));
-                let Some(body) = AskBody::permission(asking, command, input, always, helper) else {
+                let reason = command.map_or_default(|_| text(input, "description"));
+                let Some(body) =
+                    AskBody::permission(asking, command, input, always, helper, reason)
+                else {
                     // The hook falls back to Claude's own prompt.
                     return;
                 };

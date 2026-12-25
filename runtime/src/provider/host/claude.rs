@@ -13,10 +13,14 @@ use std::{
 use serde_json::Value;
 
 use super::{
-    page::Page,
+    page::{Page, changed, too_many},
     storage::{self, MAX_DIRECTORY_ENTRIES},
 };
-use crate::provider::{ConversationListPage, ConversationRef, Provider};
+use crate::{
+    Result,
+    check::invalid,
+    provider::{ConversationListPage, ConversationRef, Provider},
+};
 
 pub(super) use running::closed;
 pub(crate) use running::{background, shown};
@@ -31,10 +35,10 @@ fn projects(state_root: &Path) -> PathBuf {
 }
 
 /// The name of the folder for a project. Two projects can share one.
-pub(super) fn folder_of(directory: &Path) -> Result<String, String> {
-    let value = directory
-        .to_str()
-        .ok_or_else(|| "Working directory must be UTF-8".to_owned())?;
+pub(super) fn folder_of(directory: &Path) -> Result<String> {
+    let Some(value) = directory.to_str() else {
+        return invalid("Working directory must be UTF-8");
+    };
     let mut name = String::with_capacity(value.len());
     for character in value.chars() {
         if character.is_ascii_alphanumeric() {
@@ -53,20 +57,19 @@ pub(crate) fn keeps(state_root: &Path, id: &str) -> bool {
     folders.any(|project| project.path().join(&record).is_file())
 }
 
-pub(super) fn file(state_root: &Path, directory: &Path, id: &str) -> Result<File, String> {
+pub(super) fn file(state_root: &Path, directory: &Path, id: &str) -> Result<File> {
     let project = storage::open_directory(&projects(state_root), &folder_of(directory)?)?;
     let mut file = storage::open_file(&project, &format!("{id}.jsonl"))?;
-    let head = storage::read(&mut file, MAX_IDENTITY_BYTES)
-        .map_err(|error| format!("Could not read conversation identity: {error}"))?;
+    let head = storage::read(&mut file, MAX_IDENTITY_BYTES)?;
     if directory_in(&head)?.as_deref() != Some(directory) {
-        return Err("Claude conversation does not belong to this working directory".to_owned());
+        return invalid("Claude conversation does not belong to this working directory");
     }
-    file.rewind().map_err(|error| error.to_string())?;
+    file.rewind()?;
     Ok(file)
 }
 
 /// Where the conversation worked, by the first records that say it.
-fn directory_in(head: &[u8]) -> Result<Option<PathBuf>, String> {
+fn directory_in(head: &[u8]) -> Result<Option<PathBuf>> {
     let mut records = storage::lines(head).take(32).filter_map(storage::record);
     let directory = records.find_map(|record| {
         let cwd = record["cwd"].as_str()?;
@@ -89,7 +92,7 @@ pub(super) fn list(
     cursor: Option<&str>,
     limit: usize,
     budget: usize,
-) -> Result<ConversationListPage, String> {
+) -> Result<ConversationListPage> {
     let root = projects(state_root);
     let folders = match directory {
         Some(directory) => vec![folder_of(directory)?],
@@ -114,7 +117,7 @@ pub(super) fn list(
             .iter()
             .position(|copies| copies[0].id == id)
             .map(|index| index + 1)
-            .ok_or("History changed; reload the list")?,
+            .ok_or_else(changed)?,
     };
     let mut page = Page::new(budget);
     let mut remaining = MAX_FILES_PER_PAGE;
@@ -122,7 +125,7 @@ pub(super) fn list(
     for copies in &conversations[start..] {
         if copies.len() > remaining || page.len() == limit {
             if last.is_none() {
-                return Err("Too many copies of one conversation; choose a folder".into());
+                return Err(too_many());
             }
             return Ok(page.end(Provider::Claude, last));
         }
@@ -149,20 +152,19 @@ pub(super) fn list(
     Ok(page.end(Provider::Claude, None))
 }
 
-fn all_folders(root: &Path) -> Result<Vec<String>, String> {
+fn all_folders(root: &Path) -> Result<Vec<String>> {
     let entries = match fs::read_dir(root) {
         Ok(entries) => entries,
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(error) => return Err(error.to_string()),
+        Err(error) => return Err(error.into()),
     };
     let mut folders = Vec::new();
     for (index, entry) in entries.enumerate() {
         if index >= MAX_DIRECTORY_ENTRIES {
-            return Err("Too many history folders; choose a folder".into());
+            return Err(too_many());
         }
-        let entry = entry.map_err(|error| error.to_string())?;
-        let kind = entry.file_type().map_err(|error| error.to_string())?;
-        if kind.is_dir()
+        let entry = entry?;
+        if entry.file_type()?.is_dir()
             && let Ok(name) = entry.file_name().into_string()
         {
             folders.push(name);
@@ -175,17 +177,17 @@ fn transcripts_in<'a>(
     root: &Path,
     project: &'a str,
     files: &mut Vec<Transcript<'a>>,
-) -> Result<(), String> {
+) -> Result<()> {
     let entries = match fs::read_dir(root.join(project)) {
         Ok(entries) => entries,
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(error.to_string()),
+        Err(error) => return Err(error.into()),
     };
     for (index, entry) in entries.enumerate() {
         if index >= MAX_DIRECTORY_ENTRIES || files.len() >= MAX_FILES {
-            return Err("Too many history files; choose a folder".into());
+            return Err(too_many());
         }
-        let entry = entry.map_err(|error| error.to_string())?;
+        let entry = entry?;
         let name = entry.file_name();
         let id = name.to_str().and_then(|name| name.strip_suffix(".jsonl"));
         let Some(id) = id.and_then(|id| storage::conversation_id(id).ok()) else {

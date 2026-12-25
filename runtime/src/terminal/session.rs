@@ -396,6 +396,7 @@ impl LocalActor {
         }
         if self.program.check_due() {
             self.observe_foreground();
+            self.see_question().await;
         }
         self.follow_look().await;
         self.report();
@@ -492,7 +493,7 @@ impl LocalActor {
                 () = self.ending.cancellation.cancelled() => break text!("The session stopped."),
                 step = self.steps.recv() => match step {
                     Some(step) => { step(self).await; false }
-                    None => break text!("Kodosi stopped."),
+                    None => break Error::Stopped.text(),
                 },
                 request = self.host.recv(), if host_open => {
                     match request {

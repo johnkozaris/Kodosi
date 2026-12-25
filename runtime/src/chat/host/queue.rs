@@ -3,6 +3,7 @@
 use super::{MOST_QUEUED, command, mention::Message};
 use crate::chat::items::{ChatGiven, ChatPerson, ChatQueued};
 
+#[derive(Clone)]
 pub(super) struct Waiting {
     pub(super) shown: ChatQueued,
     /// What the agent reads: the words, and a line for each file and each session that they name.

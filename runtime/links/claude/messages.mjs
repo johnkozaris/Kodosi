@@ -1,11 +1,12 @@
 // The messages and commands of people, from the chat and from Claude's own prompt box, and what became of them.
 import { optional } from '../chat.mjs'
-import { ran } from './facts.mjs'
+import { isKnown, ran } from './facts.mjs'
 import { claude, isOpen, pause, post, reason, tell } from './link.mjs'
 
 const COMMAND = /^\s*\/(\S+)\s*([\s\S]*)$/
 const SHOWN_MS = 1500
 const ENTER_MS = 3000
+const TYPED_MS = 3100
 const UNKNOWN_MS = 1000
 const MOST_WRITTEN = 64
 // The person chooses in the terminal what comes of this one.
@@ -33,37 +34,62 @@ export function send($, command) {
 }
 
 async function say($, { n, text }) {
-  if (await enter($, { n, text, kind: kindOf(text) })) return
+  if (await goesIn($, { n, text, kind: kindOf(text) })) return
   await optional(() => submit({ n, text }, () => $.prompt.submit({ text, asUser: true, wait: false })))
 }
 
 // What comes next waits until the command is done, or until it shows something in the terminal.
 async function runCommand($, { n, text }) {
   const sent = { n, text, kind: 'command' }
-  const over = new Promise(resolve => { sent.over = resolve })
-  if (!await enter($, sent)) {
+  const over = sent.ended = new Promise(resolve => { sent.over = resolve })
+  if (!await goesIn($, sent)) {
     const [, command, args] = COMMAND.exec(text)
     optional(() => runs(sent, () => $.command.run({ command, args })))
   }
-  if (!await within($, SHOWN_MS, over)) tell(claude.turn ? 'did' : 'waits', { n })
+  while (isOpen() && !await within($, SHOWN_MS, over)) {
+    if (claude.turn) return tell('did', { n })
+    if (await covered($)) return tell('waits', { n })
+    if (!sent.works) tell('works', { n })
+    sent.works = true
+  }
 }
 
-// Claude names whoever submits a prompt as its author. So what a person sends goes into Claude's own
-// prompt box, commands too, and Kodosi's terminal gives the Enter. Then the box has their draft again.
+// Whether something stands over Claude's prompt box. The box takes nothing then, not even no words.
+async function covered($) {
+  const filled = await optional(() => $.prompt.fill({ text: '', mode: 'append' }))
+  return filled?.refusal === 'dialog'
+}
+
+// Kodosi presses nothing between the keys of somebody who types in the terminal, or right after them. So the
+// Enter gets a second try when they rest.
+async function goesIn($, sent) {
+  return await enter($, sent) || Boolean(sent.held && await pause($, TYPED_MS) && await enter($, sent))
+}
+
+// Claude names whoever submits a prompt as its author, and takes no command of a plugin after a stop. So what a person
+// sends goes into Claude's own prompt box, commands too, and Kodosi's terminal gives the Enter. Then the box has their
+// draft again.
 async function enter($, sent) {
   const draft = await optional(() => $.prompt.read())
-  // A command can open a view, and then the box would not take the draft back.
-  if (!draft || (sent.kind === 'command' && draft.text)) return false
+  if (!draft) return false
   const filled = await optional(() => $.prompt.fill({ text: sent.text, cursor: 0 }))
   if (!filled?.isFilled) return false
   const taken = new Promise(resolve => { sent.taken = resolve })
   boxed.push(sent)
   const pressed = await optional(() => post($, '/v1/enter', {}))
-  const went = Boolean(pressed?.ok) && await within($, ENTER_MS, taken)
+  sent.held = !pressed?.ok
+  const went = !sent.held && await within($, ENTER_MS, taken)
   // A late Enter finds nothing, so the words cannot go in twice.
   if (!sent.left || draft.text) await optional(() => $.prompt.fill(draft))
+  if (draft.text) sent.ended?.then(() => afterView($, sent, draft))
   if (!went) leave(boxed, sent)
   return went
+}
+
+// A view that a command opens takes the box away, and the draft with it.
+async function afterView($, sent, draft) {
+  const box = await optional(() => $.prompt.read())
+  if (!sent.works && box?.text === '') await optional(() => $.prompt.fill(draft))
 }
 
 // What Claude takes up now, when it comes from the chat. While Claude works, it keeps commands and words that begin
@@ -90,18 +116,20 @@ async function submit(words, give) {
   return became.result
 }
 
-// Runs a command of the chat, and says what became of it.
+// Runs a command, and says what became of it when it comes from the chat.
 async function runs({ n, text, over }, run) {
   const [, name, args] = COMMAND.exec(text)
-  const model = name === 'model' ? args.trim().toLowerCase() : ''
+  const model = n && name === 'model' ? args.trim().toLowerCase() : ''
   if (model) chosen = model
   const became = await outcome(run)
   if (chosen === model) chosen = ''
-  if (CHOICES.has(name) && !became.result?.drop && !became.error) {
+  // Claude says when it begins to compact and when it has, but not that it gave up.
+  if (name === 'compact') tell('compact', { phase: 'over' })
+  if (n && CHOICES.has(name) && !became.result?.drop && !became.error) {
     choosing = n
     tell('waits', { n, choice: true })
   } else did(n, became)
-  over(true)
+  over?.(true)
   if (became.error) throw became.error
   return became.result
 }
@@ -141,14 +169,14 @@ function leave(list, one) {
 }
 
 export function hearMessages(on) {
-  // The Enter took what was in the box. Claude keeps what it cannot take up now, and it says nothing of a command
-  // that it does not know.
+  // The Enter took what was in the box, so Claude has it, and nothing may bring it a second time. It can take it up
+  // much later: after its turn, or after its hooks for the start. It says nothing of a command that it does not know.
   on('prompt.change', { origin: { kind: 'clear' } }, ($, e, next) => {
     const sent = boxed.at(-1)
     if (sent) {
       sent.left = true
-      if (claude.turn) sent.taken(true)
-      else if (sent.kind === 'command') pause($, UNKNOWN_MS).then(() => sent.taken(false))
+      if (claude.turn || sent.kind !== 'command' || isKnown(COMMAND.exec(sent.text)?.[1])) sent.taken(true)
+      else pause($, UNKNOWN_MS).then(() => sent.taken(false))
     }
     return next(e)
   })
@@ -163,7 +191,7 @@ export function hearMessages(on) {
     const said = `/${e.command} ${e.args}`.trim()
     const sent = takesUp('command', said)
     if (!sent) tell('row', { door: 'prompt', said })
-    const result = await (sent ? runs(sent, () => next(e)) : next(e))
+    const result = await runs(sent ?? { text: said }, () => next(e))
     ran($, e.command)
     return result
   })

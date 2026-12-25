@@ -31,8 +31,8 @@ struct ChatAskCard: View {
                 Button(action: showTerminal) { Text("Answer in terminal", bundle: .module) }
                     .buttonStyle(.kodosi(.primary, size: .small))
                     .accessibilityIdentifier("chat.ask.terminal")
-            case let .permission(tool, always, helper):
-                ChatPermission(chat: chat, ask: ask, agent: agent, tool: tool, always: always, helper: helper)
+            case let .permission(tool, always, helper, reason):
+                ChatPermission(chat: chat, ask: ask, agent: agent, tool: tool, always: always, helper: helper, reason: reason)
             case let .question(questions):
                 ChatQuestions(chat: chat, ask: ask, agent: agent, questions: questions, filling: filling)
             case let .plan(text, choices):
@@ -73,9 +73,11 @@ private struct AnswerKey: View {
 
     var body: some View {
         Button { chat.answer(ask, answer) } label: {
-            label.lineLimit(nil).fixedSize(horizontal: false, vertical: true).frame(maxWidth: wide ? .infinity : nil)
+            label.lineLimit(nil).padding(.vertical, 5).frame(maxWidth: wide ? .infinity : nil)
         }
         .buttonStyle(.kodosi(kind, size: .small))
+        // A key that gives way lets the card measure less than its words need, and their last line is cut.
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -87,6 +89,7 @@ private struct ChatPermission: View {
     let tool: ChatTool
     let always: AskAlways?
     let helper: String
+    let reason: String
 
     var body: some View {
         ViewThatFits(in: .vertical) {
@@ -111,6 +114,11 @@ private struct ChatPermission: View {
             if !helper.isEmpty {
                 Label { Text(verbatim: helper) } icon: { Image(icon: .agents) }
                     .appTextStyle(.caption).fontWeight(.regular).foregroundStyle(theme.colors.inkFaint).lineLimit(1)
+            }
+            if !reason.isEmpty {
+                Text(verbatim: reason).appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
             }
             if case let .command(text, _, _)? = tool.detail {
                 CodeTile(text: text, most: command)

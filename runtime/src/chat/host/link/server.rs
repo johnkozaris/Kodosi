@@ -14,7 +14,7 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{MOST_EVENTS, Rooms, Variables, codex::end_left_servers};
+use super::{MOST_EVENTS, Rooms, Variables};
 use crate::chat::host::{
     LINK_VARIABLE, PIPE_VARIABLE, http,
     pictures::{self, Cache},
@@ -55,7 +55,7 @@ pub(super) async fn listen(
     }
     #[cfg(unix)]
     if let Ok(folder) = kodosi_os::ipc::private_dir(&namespace) {
-        end_left_servers(&folder).await;
+        super::codex::end_left_servers(&folder).await;
     }
     Ok((addresses, namespace.into()))
 }

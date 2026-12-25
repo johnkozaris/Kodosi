@@ -4,6 +4,7 @@
 #include <QVariantMap>
 
 #include <algorithm>
+#include <utility>
 
 using namespace Qt::StringLiterals;
 
@@ -30,7 +31,9 @@ int KeyedListModel::indexOfKey(const QString& key) const
 
 void KeyedListModel::setValues(const QVariantList& next)
 {
-    if (next == m_values)
+    // Most of a long list stays as it is.
+    const auto same = std::ranges::mismatch(std::as_const(m_values), next).in1 - m_values.cbegin();
+    if (same == m_values.size() && same == next.size())
         return;
     if (m_values.isEmpty() || next.isEmpty()) {
         replaceTail(0, next);
@@ -38,10 +41,10 @@ void KeyedListModel::setValues(const QVariantList& next)
     }
     const auto before = m_values.size();
     QSet<QString> kept;
-    kept.reserve(next.size());
-    for (const auto& value : next)
-        kept.insert(keyOf(value));
-    if (std::ranges::none_of(m_values, [&](const QVariant& item) { return kept.contains(keyOf(item)); })) {
+    kept.reserve(next.size() - same);
+    for (auto row = same; row < next.size(); ++row)
+        kept.insert(keyOf(next.at(row)));
+    if (same == 0 && std::ranges::none_of(m_values, [&](const QVariant& item) { return kept.contains(keyOf(item)); })) {
         beginResetModel();
         m_values = next;
         endResetModel();
@@ -50,9 +53,9 @@ void KeyedListModel::setValues(const QVariantList& next)
             emit countChanged();
         return;
     }
-    for (auto end = before; end > 0;) {
+    for (auto end = before; end > same;) {
         auto start = end;
-        while (start > 0 && !kept.contains(keyOf(m_values.at(start - 1))))
+        while (start > same && !kept.contains(keyOf(m_values.at(start - 1))))
             --start;
         if (start < end) {
             beginRemoveRows({}, static_cast<int>(start), static_cast<int>(end - 1));
@@ -61,7 +64,7 @@ void KeyedListModel::setValues(const QVariantList& next)
         }
         end = start - 1;
     }
-    for (int row = 0; row < next.size(); ++row) {
+    for (auto row = static_cast<int>(same); row < next.size(); ++row) {
         if (row == m_values.size()) {
             beginInsertRows({}, row, static_cast<int>(next.size() - 1));
             m_values.append(next.sliced(row));

@@ -92,7 +92,7 @@ impl Stage {
         }
     }
 
-    /// Takes away what the list hides now, does not have any more, or has under another id.
+    /// Takes away what the list hides now or does not have any more.
     fn let_go(&mut self, list: &List<'_>) {
         for place in (0..self.staged.len()).rev() {
             let id = self.staged[place].clone();
@@ -101,10 +101,8 @@ impl Stage {
                     self.dismiss(&id);
                     continue;
                 }
-                self.origins.insert(id.clone(), session.origin());
-                if list.restart(&id, self.origins.get(&id)).is_none() {
-                    continue;
-                }
+                self.origins.insert(id, session.origin());
+                continue;
             }
             if self.origins.contains_key(&id) {
                 self.depart(&id, place);

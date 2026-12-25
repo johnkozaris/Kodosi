@@ -67,7 +67,7 @@ public struct SignInTrack: View {
     }
 
     private func line(_ index: Int) -> some View {
-        LightLine(completed >= index + 2 ? .done : completed == index + 1 ? .flowing : .waiting)
+        LightLine(mode: completed >= index + 2 ? .done : completed == index + 1 ? .flowing : .waiting)
             .frame(height: 48)
             .padding(.horizontal, -10)
     }

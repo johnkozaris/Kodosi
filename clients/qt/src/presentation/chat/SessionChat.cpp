@@ -102,6 +102,7 @@ void SessionChat::releaseIdleHistory()
     m_thread.setValues({});
     m_thread.retain({});
     m_written.clear();
+    m_rows.clear();
     m_ask.clear();
     m_facts.clear();
     for (auto* list : { &m_queued, &m_album, &m_tasks, &m_helpers, &m_commands, &m_settings, &m_peers })
@@ -274,7 +275,10 @@ void SessionChat::receive(const QByteArray& frame)
         reconcileReplies(false);
     else if (folder != text(m_chat->facts, "folder") && asking())
         refreshQuestion();
-    shape();
+    if (m_destination != m_chat->destination)
+        shape();
+    else
+        shapeSoon();
     if (state != m_chat->state)
         emit stateChanged();
 }
@@ -338,6 +342,17 @@ void SessionChat::show(Value& shown, Value next, void (SessionChat::*changed)())
     emit(this->*changed)();
 }
 
+/// The page is made once for all updates that came together. In a long conversation that takes a while.
+void SessionChat::shapeSoon()
+{
+    if (std::exchange(m_needsShape, true))
+        return;
+    QMetaObject::invokeMethod(this, [this] {
+        if (m_needsShape)
+            shape();
+    }, Qt::QueuedConnection);
+}
+
 void SessionChat::shape()
 {
     if (m_destination != m_chat->destination) {
@@ -349,7 +364,7 @@ void SessionChat::shape()
     m_needsShape = m_visible == 0;
     if (m_needsShape)
         return;
-    ChatPage page(*m_chat, m_thread);
+    ChatPage page(*m_chat, m_thread, m_rows);
     if (!m_ask.isEmpty())
         page.kept.insert(m_ask.value(u"id"_s).toString() + u".ask"_s);
     m_written = std::move(page.written);

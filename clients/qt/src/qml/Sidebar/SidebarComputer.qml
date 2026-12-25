@@ -82,7 +82,7 @@ KKey {
                 size: 22
                 glyph: "alarm"
                 visible: root.machine !== null && root.machine.away === "asleep" && root.machine.canWake === true
-                Accessible.name: qsTranslate("MachinesSheet", "Wake")
+                Accessible.name: qsTranslate("MachineHead", "Wake")
                 onClicked: Models.Devices.wake(root.machine.deviceId)
             }
             KIconButton {

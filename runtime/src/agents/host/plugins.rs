@@ -17,6 +17,9 @@ pub(crate) const CONTEXT_VARIABLE: &str = "KODOSI_AGENT_CONTEXT";
 pub(crate) const CODEX_VARIABLE: &str = "KODOSI_CODEX_SERVER";
 const COPILOT_INSTRUCTIONS: &str = "COPILOT_CUSTOM_INSTRUCTIONS_DIRS";
 const COPILOT_SKILLS: &str = "COPILOT_SKILLS_DIRS";
+/// The features that Copilot CLI turns on for one run. Its word `--experimental` would turn on more
+/// than extensions, and would stay in the person's settings.
+const COPILOT_FEATURES: &str = "COPILOT_CLI_ENABLED_FEATURE_FLAGS";
 const CLAUDE_PLUGINS: &str = "CLAUDE_CODE_PLUGIN_DIRS";
 pub(super) const OPENCODE_CONFIG: &str = "OPENCODE_CONFIG_CONTENT";
 const PLUGIN: &str = "plugin";
@@ -155,24 +158,28 @@ pub(crate) fn write_notes(folder: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// The variables with which the agents of a session find the note and the manuals, after the folders
-/// that the person named.
+/// The variables with which the agents of a session find the note, the manuals and the chat, after
+/// what the person named.
 pub(crate) fn variables(notes: &Path) -> Vec<(&'static str, String)> {
-    let plugin = plugin(notes, PLUGIN, ".claude-plugin/plugin.json").map(PathBuf::from);
-    let skills = plugin.as_ref().map(|plugin| plugin.join("skills"));
+    let plugin = plugin(notes, PLUGIN, ".claude-plugin/plugin.json");
+    let skills = plugin
+        .as_deref()
+        .map(|plugin| Path::new(plugin).join("skills"));
+    let skills = skills.as_deref().and_then(Path::to_str);
     let separator = if cfg!(windows) { ";" } else { ":" };
     let own = [
-        (COPILOT_INSTRUCTIONS, ",", Some(notes.to_owned())),
-        (CLAUDE_PLUGINS, separator, plugin),
+        (COPILOT_INSTRUCTIONS, ",", notes.to_str()),
         (COPILOT_SKILLS, ",", skills),
+        (COPILOT_FEATURES, ",", Some("EXTENSIONS")),
+        (CLAUDE_PLUGINS, separator, plugin.as_deref()),
     ];
-    let own = own.into_iter().filter_map(|(variable, separator, folder)| {
-        let mut folders = std::env::var(variable).unwrap_or_default();
-        if !folders.is_empty() {
-            folders.push_str(separator);
+    let own = own.into_iter().filter_map(|(variable, separator, own)| {
+        let mut named = std::env::var(variable).unwrap_or_default();
+        if !named.is_empty() {
+            named.push_str(separator);
         }
-        folders.push_str(folder?.to_str()?);
-        Some((variable, folders))
+        named.push_str(own?);
+        Some((variable, named))
     });
     own.collect()
 }
@@ -186,8 +193,7 @@ fn plugin(notes: &Path, name: &str, manifest: &str) -> Option<String> {
 
 pub(super) fn copilot_words(notes: &Path) -> Vec<String> {
     let plugin = plugin(notes, COPILOT_PLUGIN, "plugin.json");
-    let words = |plugin| ["--plugin-dir".into(), plugin, "--experimental".into()];
-    plugin.map(words).into_iter().flatten().collect()
+    plugin.map_or_default(|plugin| vec!["--plugin-dir".to_owned(), plugin])
 }
 
 pub(super) fn cursor_plugin(notes: &Path) -> Option<String> {

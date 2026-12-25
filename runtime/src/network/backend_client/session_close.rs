@@ -7,6 +7,8 @@ use reqwest::Method;
 use serde_json::{Value, json};
 
 use super::{BackendClient, Credentials, Result, SessionDto};
+#[cfg(feature = "host")]
+use crate::network::Earlier;
 use crate::{identity::crypto, network::proofs};
 
 impl BackendClient {
@@ -42,19 +44,31 @@ impl BackendClient {
     }
 }
 
+/// The request can be from before this computer started again. Then it names the session that this one
+/// goes on from.
 #[cfg(feature = "host")]
-pub(crate) fn close_signature_holds(dto: &SessionDto, public: &[u8]) -> bool {
+pub(crate) fn close_signature_holds(
+    dto: &SessionDto,
+    earlier: Option<Earlier>,
+    public: &[u8],
+) -> bool {
     let Some(request) = &dto.close_request else {
         return false;
     };
-    proofs::terminal_close(
-        &dto.owner_user_id,
-        dto.id,
-        dto.incarnation_id,
-        &request.user_id,
-        &request.device_id,
-    )
-    .is_ok_and(|preimage| crypto::signed_by(public, &preimage, &request.signature))
+    let own = Earlier {
+        id: dto.id,
+        run: dto.incarnation_id,
+    };
+    std::iter::once(own).chain(earlier).any(|session| {
+        proofs::terminal_close(
+            &dto.owner_user_id,
+            session.id,
+            session.run,
+            &request.user_id,
+            &request.device_id,
+        )
+        .is_ok_and(|preimage| crypto::signed_by(public, &preimage, &request.signature))
+    })
 }
 
 #[cfg(all(test, feature = "host"))]
@@ -90,9 +104,13 @@ mod tests {
     fn a_close_request_holds_only_for_its_own_session_person_and_device() {
         let keys = DeviceKeys::generate().unwrap();
         let request = asked(&keys, "friend");
-        assert!(close_signature_holds(&request, keys.signing_public()));
+        assert!(close_signature_holds(&request, None, keys.signing_public()));
         let other = DeviceKeys::generate().unwrap();
-        assert!(!close_signature_holds(&request, other.signing_public()));
+        assert!(!close_signature_holds(
+            &request,
+            None,
+            other.signing_public()
+        ));
         let changes: [fn(&mut SessionDto); 3] = [
             |elsewhere| elsewhere.incarnation_id = Uuid::now_v7(),
             |someone| someone.close_request.as_mut().unwrap().user_id = "owner".to_owned(),
@@ -101,7 +119,20 @@ mod tests {
         for change in changes {
             let mut changed = request.clone();
             change(&mut changed);
-            assert!(!close_signature_holds(&changed, keys.signing_public()));
+            assert!(!close_signature_holds(
+                &changed,
+                None,
+                keys.signing_public()
+            ));
         }
+        let mut back = request.clone();
+        (back.id, back.incarnation_id) = (Uuid::now_v7(), Uuid::now_v7());
+        let holds = |id, run| {
+            let earlier = Some(Earlier { id, run });
+            close_signature_holds(&back, earlier, keys.signing_public())
+        };
+        assert!(holds(request.id, request.incarnation_id));
+        assert!(!holds(request.id, Uuid::now_v7()));
+        assert!(!holds(Uuid::now_v7(), request.incarnation_id));
     }
 }

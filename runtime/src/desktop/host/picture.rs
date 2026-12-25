@@ -42,8 +42,8 @@ impl pipe::Viewed for WindowStream {
     }
 }
 
-fn unavailable() -> Text {
-    Text::plain("This window is not available.")
+pub(super) fn unavailable() -> Text {
+    text!("This window is not available.")
 }
 
 impl Session {

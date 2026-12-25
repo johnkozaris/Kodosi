@@ -1,64 +1,15 @@
-//! What Copilot runs with, as the chat shows it: the model, the mode, the commands, how much is used.
+//! What Copilot runs with, as the chat shows it: the model, the mode, how much is used.
 
 use serde_json::Value;
 
 use super::Copilot;
 use crate::chat::{
-    facts::{ChatCommand, ChatContext, ChatCredits, ChatMode},
+    facts::{ChatContext, ChatCredits, ChatMode},
     host::{
-        command::{native_command, offered},
-        json::{list, text, words},
+        json::{text, words},
         state::Chat,
     },
 };
-
-/// The commands that only the terminal of Copilot has, by its own help of 1.0.130. It does not tell its
-/// extensions of them.
-const IN_TERMINAL: [&str; 43] = [
-    "agent",
-    "ahp",
-    "app",
-    "ask",
-    "changelog",
-    "collect-debug-logs",
-    "config",
-    "copy",
-    "delegate",
-    "diagnose",
-    "diff",
-    "environments",
-    "exit",
-    "experimental",
-    "feedback",
-    "fork",
-    "help",
-    "ide",
-    "instructions",
-    "keep-alive",
-    "limits",
-    "login",
-    "logout",
-    "lsp",
-    "move",
-    "pr",
-    "refine",
-    "restart",
-    "resume",
-    "rewind",
-    "search",
-    "settings",
-    "statusline",
-    "subagents",
-    "tasks",
-    "terminal-setup",
-    "theme",
-    "update",
-    "user",
-    "version",
-    "vim",
-    "voice",
-    "worktree",
-];
 
 /// What a conversation that is shown again does not say anew: the greeting has the present state of it.
 pub(super) const OF_THE_PRESENT: [&str; 5] = [
@@ -121,16 +72,6 @@ impl Copilot {
             }
         });
     }
-}
-
-pub(super) fn commands(event: &Value) -> impl Iterator<Item = ChatCommand> {
-    let own = ["compact", "plan", "clear", "new"].map(native_command);
-    let in_terminal = IN_TERMINAL.map(|name| ChatCommand {
-        terminal: true,
-        ..native_command(name)
-    });
-    let offered = list(event, "commands").filter_map(offered);
-    offered.chain(own).chain(in_terminal)
 }
 
 pub(super) fn credits(event: &Value) -> Option<ChatCredits> {

@@ -228,20 +228,16 @@
         <translation>このコンピュータ</translation>
     </message>
     <message>
-        <source>Type a command</source>
-        <translation>コマンドを入力</translation>
+        <source>Close</source>
+        <translation>閉じる</translation>
     </message>
     <message>
         <source>Type a task</source>
         <translation>タスクを入力</translation>
     </message>
     <message>
-        <source>Close</source>
-        <translation>閉じる</translation>
-    </message>
-    <message>
-        <source>Folder</source>
-        <translation>フォルダ</translation>
+        <source>Type a command</source>
+        <translation>コマンドを入力</translation>
     </message>
     <message>
         <source>First prompt</source>
@@ -256,28 +252,16 @@
         <translation>ターミナルを開く</translation>
     </message>
     <message>
-        <source>Start %1</source>
-        <translation>%1 を起動</translation>
-    </message>
-    <message>
         <source>Install %1</source>
         <translation>%1 をインストール</translation>
     </message>
     <message>
+        <source>Start %1</source>
+        <translation>%1 を起動</translation>
+    </message>
+    <message>
         <source>Resume a conversation</source>
         <translation>会話を再開</translation>
-    </message>
-    <message>
-        <source>Project unavailable</source>
-        <translation>プロジェクトを利用できません</translation>
-    </message>
-    <message>
-        <source>No project</source>
-        <translation>プロジェクトなし</translation>
-    </message>
-    <message>
-        <source>Project</source>
-        <translation>プロジェクト</translation>
     </message>
 </context>
 <context>
@@ -382,6 +366,43 @@
     </message>
 </context>
 <context>
+    <name>AskPermission</name>
+    <message>
+        <source>Allow once</source>
+        <translation>1回だけ許可</translation>
+    </message>
+    <message>
+        <source>Deny</source>
+        <translation>拒否</translation>
+    </message>
+    <message>
+        <source>Allow %1 for this session</source>
+        <translation>このセッションで%1を許可</translation>
+    </message>
+    <message>
+        <source>Always %1</source>
+        <translation>常に %1</translation>
+    </message>
+</context>
+<context>
+    <name>AskPlan</name>
+    <message>
+        <source>Plan</source>
+        <translation>計画</translation>
+    </message>
+    <message>
+        <source>Keep planning</source>
+        <translation>計画を続ける</translation>
+    </message>
+</context>
+<context>
+    <name>AskQuestions</name>
+    <message>
+        <source>Send</source>
+        <translation>送信</translation>
+    </message>
+</context>
+<context>
     <name>BlockPersonDialog</name>
     <message>
         <source>Block %1?</source>
@@ -394,6 +415,13 @@
     <message>
         <source>They cannot send you friend requests. If you are friends, you stop sharing sessions with each other, and each of you leaves the projects that the other owns.</source>
         <translation>この人はあなたにフレンドリクエストを送れなくなります。フレンドの場合は、お互いにセッションを共有しなくなり、それぞれ相手が所有するプロジェクトから退出します。</translation>
+    </message>
+</context>
+<context>
+    <name>BlockedCard</name>
+    <message>
+        <source>Unblock</source>
+        <translation>ブロックを解除</translation>
     </message>
 </context>
 <context>
@@ -888,6 +916,15 @@
     </message>
 </context>
 <context>
+    <name>ChangedFileBatch</name>
+    <message numerus="yes">
+        <source>Changed %n files</source>
+        <translation>
+            <numerusform>%n件のファイルを変更</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>ChangedFiles</name>
     <message numerus="yes">
         <source>Filter %n files</source>
@@ -903,36 +940,12 @@
 <context>
     <name>ChatAskCard</name>
     <message>
-        <source>Plan</source>
-        <translation>計画</translation>
-    </message>
-    <message>
-        <source>Allow once</source>
-        <translation>1回だけ許可</translation>
-    </message>
-    <message>
-        <source>Deny</source>
-        <translation>拒否</translation>
-    </message>
-    <message>
-        <source>Always %1</source>
-        <translation>常に %1</translation>
-    </message>
-    <message>
-        <source>Allow %1 for this session</source>
-        <translation>このセッションで%1を許可</translation>
-    </message>
-    <message>
         <source>Answer in terminal</source>
         <translation>ターミナルで回答</translation>
     </message>
     <message>
-        <source>Send</source>
-        <translation>送信</translation>
-    </message>
-    <message>
-        <source>Keep planning</source>
-        <translation>計画を続ける</translation>
+        <source>Plan</source>
+        <translation>計画</translation>
     </message>
 </context>
 <context>
@@ -1544,15 +1557,15 @@
 </context>
 <context>
     <name>ChatWork</name>
-    <message>
-        <source>Thought</source>
-        <translation>思考</translation>
-    </message>
     <message numerus="yes">
         <source>%n failed</source>
         <translation>
             <numerusform>%n件失敗</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>Thought</source>
+        <translation>思考</translation>
     </message>
     <message numerus="yes">
         <source>Changed %n files</source>
@@ -2404,6 +2417,103 @@
     </message>
 </context>
 <context>
+    <name>FriendCard</name>
+    <message>
+        <source>Verified</source>
+        <translation>確認済み</translation>
+    </message>
+    <message>
+        <source>Identity changed</source>
+        <translation>ID が変わりました</translation>
+    </message>
+    <message>
+        <source>Options for %1</source>
+        <translation>%1 のオプション</translation>
+    </message>
+    <message>
+        <source>Verify…</source>
+        <translation>確認…</translation>
+    </message>
+    <message>
+        <source>Remove…</source>
+        <translation>削除…</translation>
+    </message>
+    <message>
+        <source>Block…</source>
+        <translation>ブロック…</translation>
+    </message>
+    <message>
+        <source>Report…</source>
+        <translation>報告…</translation>
+    </message>
+    <message>
+        <source>Their identity changed. Verify it with a new invite from them.</source>
+        <translation>相手の ID が変わりました。相手からの新しい招待で確認してください。</translation>
+    </message>
+    <message>
+        <source>Their identity changed. Trust it only if they told you so.</source>
+        <translation>相手の ID が変わりました。相手から知らされた場合だけ信頼してください。</translation>
+    </message>
+    <message>
+        <source>Trust</source>
+        <translation>信頼</translation>
+    </message>
+    <message>
+        <source>Invite of this friend</source>
+        <translation>このフレンドの招待</translation>
+    </message>
+    <message>
+        <source>Paste the invite they sent you</source>
+        <translation>送られてきた招待を貼り付け</translation>
+    </message>
+    <message>
+        <source>Verify</source>
+        <translation>確認</translation>
+    </message>
+    <message>
+        <source>Open %1</source>
+        <translation>%1 を開く</translation>
+    </message>
+</context>
+<context>
+    <name>FriendOnlyNote</name>
+    <message>
+        <source>%1 shares sessions here with friends only.</source>
+        <translation>%1 さんはここのセッションをフレンドとだけ共有しています。</translation>
+    </message>
+    <message>
+        <source>Request sent</source>
+        <translation>リクエストを送信しました</translation>
+    </message>
+    <message>
+        <source>Add friend</source>
+        <translation>フレンドを追加</translation>
+    </message>
+</context>
+<context>
+    <name>FriendRequestCard</name>
+    <message>
+        <source>Wants to be your friend</source>
+        <translation>フレンドリクエストが届いています</translation>
+    </message>
+    <message>
+        <source>Accept…</source>
+        <translation>承認…</translation>
+    </message>
+    <message>
+        <source>Decline</source>
+        <translation>辞退</translation>
+    </message>
+    <message>
+        <source>Block…</source>
+        <translation>ブロック…</translation>
+    </message>
+    <message>
+        <source>Report…</source>
+        <translation>報告…</translation>
+    </message>
+</context>
+<context>
     <name>GeneralSettings</name>
     <message>
         <source>Language</source>
@@ -2580,6 +2690,32 @@
     </message>
 </context>
 <context>
+    <name>HistoryList</name>
+    <message>
+        <source>Show more</source>
+        <translation>もっと見る</translation>
+    </message>
+</context>
+<context>
+    <name>HistoryPreview</name>
+    <message>
+        <source>Show less</source>
+        <translation>表示を減らす</translation>
+    </message>
+    <message>
+        <source>Show tool output</source>
+        <translation>ツールの出力を表示</translation>
+    </message>
+    <message>
+        <source>Show more</source>
+        <translation>もっと見る</translation>
+    </message>
+    <message>
+        <source>Reading</source>
+        <translation>読み込み中</translation>
+    </message>
+</context>
+<context>
     <name>HistoryView</name>
     <message>
         <source>Resume a conversation</source>
@@ -2588,14 +2724,6 @@
     <message>
         <source>All folders</source>
         <translation>すべてのフォルダ</translation>
-    </message>
-    <message>
-        <source>Show more</source>
-        <translation>もっと見る</translation>
-    </message>
-    <message>
-        <source>Look for older conversations</source>
-        <translation>以前の会話を探す</translation>
     </message>
     <message>
         <source>Pick a conversation</source>
@@ -2614,16 +2742,8 @@
         <translation>別のフォルダを選ぶか、エージェントを切り替えてください。</translation>
     </message>
     <message>
-        <source>Show less</source>
-        <translation>表示を減らす</translation>
-    </message>
-    <message>
-        <source>Show tool output</source>
-        <translation>ツールの出力を表示</translation>
-    </message>
-    <message>
-        <source>Reading</source>
-        <translation>読み込み中</translation>
+        <source>Look for older conversations</source>
+        <translation>以前の会話を探す</translation>
     </message>
     <message>
         <source>Earlier</source>
@@ -2795,6 +2915,13 @@
     </message>
 </context>
 <context>
+    <name>LauncherFolderKey</name>
+    <message>
+        <source>Folder</source>
+        <translation>フォルダ</translation>
+    </message>
+</context>
+<context>
     <name>LauncherFolders</name>
     <message>
         <source>Home</source>
@@ -2861,6 +2988,21 @@
     <message>
         <source>Verbosity</source>
         <translation>詳細度</translation>
+    </message>
+</context>
+<context>
+    <name>LauncherProjectKey</name>
+    <message>
+        <source>Project unavailable</source>
+        <translation>プロジェクトを利用できません</translation>
+    </message>
+    <message>
+        <source>No project</source>
+        <translation>プロジェクトなし</translation>
+    </message>
+    <message>
+        <source>Project</source>
+        <translation>プロジェクト</translation>
     </message>
 </context>
 <context>
@@ -2984,18 +3126,14 @@
     </message>
 </context>
 <context>
-    <name>MachinesSheet</name>
+    <name>MachineHead</name>
     <message>
-        <source>Machines</source>
-        <translation>マシン</translation>
+        <source>Checking…</source>
+        <translation>確認中…</translation>
     </message>
     <message>
         <source>Waking…</source>
         <translation>スリープ解除中…</translation>
-    </message>
-    <message>
-        <source>Checking…</source>
-        <translation>確認中…</translation>
     </message>
     <message>
         <source>Wake</source>
@@ -3005,26 +3143,16 @@
         <source>Sleep…</source>
         <translation>スリープ…</translation>
     </message>
+</context>
+<context>
+    <name>MachineList</name>
     <message>
-        <source>Wake from sleep</source>
-        <translation>スリープからの復帰</translation>
+        <source>Machines</source>
+        <translation>マシン</translation>
     </message>
-    <message>
-        <source>Check…</source>
-        <translation>確認…</translation>
-    </message>
-    <message>
-        <source>Check that %1 wakes from sleep?</source>
-        <translation>%1 がスリープから復帰するか確認しますか？</translation>
-    </message>
-    <message>
-        <source>Check</source>
-        <translation>確認</translation>
-    </message>
-    <message>
-        <source>Kodosi puts it to sleep, then wakes it.</source>
-        <translation>Kodosi はこのコンピュータをスリープさせてから、復帰させます。</translation>
-    </message>
+</context>
+<context>
+    <name>MachinePower</name>
     <message>
         <source>Stay awake</source>
         <translation>スリープ防止</translation>
@@ -3046,16 +3174,43 @@
         <translation>なし</translation>
     </message>
     <message>
+        <source>Wake from sleep</source>
+        <translation>スリープからの復帰</translation>
+    </message>
+    <message>
+        <source>Check…</source>
+        <translation>確認…</translation>
+    </message>
+</context>
+<context>
+    <name>MachinesSheet</name>
+    <message>
+        <source>Machines</source>
+        <translation>マシン</translation>
+    </message>
+    <message>
         <source>Put %1 to sleep?</source>
         <translation>%1 をスリープさせますか？</translation>
+    </message>
+    <message>
+        <source>Its sessions pause until it wakes.</source>
+        <translation>スリープが解除されるまで、そのセッションは一時停止します。</translation>
     </message>
     <message>
         <source>Sleep</source>
         <translation>スリープ</translation>
     </message>
     <message>
-        <source>Its sessions pause until it wakes.</source>
-        <translation>スリープが解除されるまで、そのセッションは一時停止します。</translation>
+        <source>Check that %1 wakes from sleep?</source>
+        <translation>%1 がスリープから復帰するか確認しますか？</translation>
+    </message>
+    <message>
+        <source>Kodosi puts it to sleep, then wakes it.</source>
+        <translation>Kodosi はこのコンピュータをスリープさせてから、復帰させます。</translation>
+    </message>
+    <message>
+        <source>Check</source>
+        <translation>確認</translation>
     </message>
 </context>
 <context>
@@ -3172,6 +3327,17 @@
     </message>
 </context>
 <context>
+    <name>OutgoingRequestCard</name>
+    <message>
+        <source>Request sent to %1</source>
+        <translation>%1 さんにリクエストを送信しました</translation>
+    </message>
+    <message>
+        <source>Cancel request</source>
+        <translation>リクエストを取り消す</translation>
+    </message>
+</context>
+<context>
     <name>PasteAction</name>
     <message>
         <source>Paste</source>
@@ -3207,12 +3373,12 @@
         </translation>
     </message>
     <message>
-        <source>Username or invite</source>
-        <translation>ユーザー名または招待</translation>
-    </message>
-    <message>
         <source>Add a friend by username or invite</source>
         <translation>ユーザー名か招待でフレンドを追加</translation>
+    </message>
+    <message>
+        <source>Username or invite</source>
+        <translation>ユーザー名または招待</translation>
     </message>
     <message>
         <source>Add</source>
@@ -3227,88 +3393,8 @@
         <translation>招待をコピー</translation>
     </message>
     <message>
-        <source>Wants to be your friend</source>
-        <translation>フレンドリクエストが届いています</translation>
-    </message>
-    <message>
-        <source>Accept…</source>
-        <translation>承認…</translation>
-    </message>
-    <message>
-        <source>Decline</source>
-        <translation>辞退</translation>
-    </message>
-    <message>
-        <source>Block…</source>
-        <translation>ブロック…</translation>
-    </message>
-    <message>
-        <source>Report…</source>
-        <translation>報告…</translation>
-    </message>
-    <message>
-        <source>Request sent to %1</source>
-        <translation>%1 さんにリクエストを送信しました</translation>
-    </message>
-    <message>
-        <source>Cancel request</source>
-        <translation>リクエストを取り消す</translation>
-    </message>
-    <message>
-        <source>Verified</source>
-        <translation>確認済み</translation>
-    </message>
-    <message>
-        <source>Identity changed</source>
-        <translation>ID が変わりました</translation>
-    </message>
-    <message>
-        <source>Options for %1</source>
-        <translation>%1 のオプション</translation>
-    </message>
-    <message>
-        <source>Verify…</source>
-        <translation>確認…</translation>
-    </message>
-    <message>
-        <source>Remove…</source>
-        <translation>削除…</translation>
-    </message>
-    <message>
-        <source>Their identity changed. Verify it with a new invite from them.</source>
-        <translation>相手の ID が変わりました。相手からの新しい招待で確認してください。</translation>
-    </message>
-    <message>
-        <source>Their identity changed. Trust it only if they told you so.</source>
-        <translation>相手の ID が変わりました。相手から知らされた場合だけ信頼してください。</translation>
-    </message>
-    <message>
-        <source>Trust</source>
-        <translation>信頼</translation>
-    </message>
-    <message>
-        <source>Invite of this friend</source>
-        <translation>このフレンドの招待</translation>
-    </message>
-    <message>
-        <source>Paste the invite they sent you</source>
-        <translation>送られてきた招待を貼り付け</translation>
-    </message>
-    <message>
-        <source>Verify</source>
-        <translation>確認</translation>
-    </message>
-    <message>
-        <source>Open %1</source>
-        <translation>%1 を開く</translation>
-    </message>
-    <message>
         <source>Blocked</source>
         <translation>ブロック中</translation>
-    </message>
-    <message>
-        <source>Unblock</source>
-        <translation>ブロックを解除</translation>
     </message>
     <message>
         <source>No friends yet</source>
@@ -3323,12 +3409,12 @@
         <translation>%1 を削除しますか？</translation>
     </message>
     <message>
-        <source>Remove</source>
-        <translation>削除</translation>
-    </message>
-    <message>
         <source>You stop sharing sessions with each other, and each of you leaves the projects that the other owns. Kodosi does not undo the commands that they already ran.</source>
         <translation>お互いにセッションを共有しなくなり、それぞれ相手が所有するプロジェクトから退出します。相手がすでに実行したコマンドを Kodosi が元に戻すことはありません。</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>削除</translation>
     </message>
 </context>
 <context>
@@ -3580,6 +3666,33 @@
     </message>
 </context>
 <context>
+    <name>ProjectMember</name>
+    <message>
+        <source>%1 (you)</source>
+        <translation>%1（自分）</translation>
+    </message>
+    <message>
+        <source>Owner</source>
+        <translation>オーナー</translation>
+    </message>
+    <message>
+        <source>Options for %1</source>
+        <translation>%1 のオプション</translation>
+    </message>
+    <message>
+        <source>Remove from project</source>
+        <translation>プロジェクトから削除</translation>
+    </message>
+    <message>
+        <source>Block…</source>
+        <translation>ブロック…</translation>
+    </message>
+    <message>
+        <source>Report…</source>
+        <translation>報告…</translation>
+    </message>
+</context>
+<context>
     <name>ProjectMessageRow</name>
     <message>
         <source>Message deleted</source>
@@ -3633,30 +3746,6 @@
         <translation>このプロジェクト内</translation>
     </message>
     <message>
-        <source>%1 (you)</source>
-        <translation>%1（自分）</translation>
-    </message>
-    <message>
-        <source>Owner</source>
-        <translation>オーナー</translation>
-    </message>
-    <message>
-        <source>Options for %1</source>
-        <translation>%1 のオプション</translation>
-    </message>
-    <message>
-        <source>Remove from project</source>
-        <translation>プロジェクトから削除</translation>
-    </message>
-    <message>
-        <source>Block…</source>
-        <translation>ブロック…</translation>
-    </message>
-    <message>
-        <source>Report…</source>
-        <translation>報告…</translation>
-    </message>
-    <message>
         <source>Invite</source>
         <translation>招待</translation>
     </message>
@@ -3675,6 +3764,10 @@
     <message>
         <source>They lose its sessions and conversation until you invite them again.</source>
         <translation>再び招待するまで、相手はそのプロジェクトのセッションと会話を使えなくなります。</translation>
+    </message>
+    <message>
+        <source>Remove from project</source>
+        <translation>プロジェクトから削除</translation>
     </message>
 </context>
 <context>
@@ -3719,26 +3812,6 @@
 <context>
     <name>ProjectSessions</name>
     <message>
-        <source>%1 shares sessions here with friends only.</source>
-        <translation>%1 さんはここのセッションをフレンドとだけ共有しています。</translation>
-    </message>
-    <message>
-        <source>Request sent</source>
-        <translation>リクエストを送信しました</translation>
-    </message>
-    <message>
-        <source>Add friend</source>
-        <translation>フレンドを追加</translation>
-    </message>
-    <message>
-        <source>%1 on %2</source>
-        <translation>%2 の %1</translation>
-    </message>
-    <message>
-        <source>Session</source>
-        <translation>セッション</translation>
-    </message>
-    <message>
         <source>Add session</source>
         <translation>セッションを追加</translation>
     </message>
@@ -3772,6 +3845,17 @@
     <message>
         <source>Loading</source>
         <translation>読み込み中</translation>
+    </message>
+</context>
+<context>
+    <name>ProjectTab</name>
+    <message>
+        <source>%1 on %2</source>
+        <translation>%2 の %1</translation>
+    </message>
+    <message>
+        <source>Session</source>
+        <translation>セッション</translation>
     </message>
 </context>
 <context>
@@ -5162,6 +5246,13 @@
     </message>
 </context>
 <context>
+    <name>UsageAccount</name>
+    <message>
+        <source>Opens the launcher with this account</source>
+        <translation>このアカウントでランチャーを開きます</translation>
+    </message>
+</context>
+<context>
     <name>UsageDial</name>
     <message>
         <source>Not read yet</source>
@@ -5181,10 +5272,6 @@
     <message>
         <source>No plan limits to show</source>
         <translation>表示するプランの上限はありません</translation>
-    </message>
-    <message>
-        <source>Opens the launcher with this account</source>
-        <translation>このアカウントでランチャーを開きます</translation>
     </message>
 </context>
 <context>

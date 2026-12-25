@@ -229,20 +229,16 @@
         <translation>Dieser Computer</translation>
     </message>
     <message>
-        <source>Type a command</source>
-        <translation>Befehl eingeben</translation>
+        <source>Close</source>
+        <translation>Schließen</translation>
     </message>
     <message>
         <source>Type a task</source>
         <translation>Aufgabe eingeben</translation>
     </message>
     <message>
-        <source>Close</source>
-        <translation>Schließen</translation>
-    </message>
-    <message>
-        <source>Folder</source>
-        <translation>Ordner</translation>
+        <source>Type a command</source>
+        <translation>Befehl eingeben</translation>
     </message>
     <message>
         <source>First prompt</source>
@@ -257,28 +253,16 @@
         <translation>Terminal öffnen</translation>
     </message>
     <message>
-        <source>Start %1</source>
-        <translation>%1 starten</translation>
-    </message>
-    <message>
         <source>Install %1</source>
         <translation>%1 installieren</translation>
     </message>
     <message>
+        <source>Start %1</source>
+        <translation>%1 starten</translation>
+    </message>
+    <message>
         <source>Resume a conversation</source>
         <translation>Unterhaltung fortsetzen</translation>
-    </message>
-    <message>
-        <source>Project unavailable</source>
-        <translation>Projekt nicht verfügbar</translation>
-    </message>
-    <message>
-        <source>No project</source>
-        <translation>Kein Projekt</translation>
-    </message>
-    <message>
-        <source>Project</source>
-        <translation>Projekt</translation>
     </message>
 </context>
 <context>
@@ -383,6 +367,43 @@
     </message>
 </context>
 <context>
+    <name>AskPermission</name>
+    <message>
+        <source>Allow once</source>
+        <translation>Einmal erlauben</translation>
+    </message>
+    <message>
+        <source>Deny</source>
+        <translation>Ablehnen</translation>
+    </message>
+    <message>
+        <source>Allow %1 for this session</source>
+        <translation>%1 für diese Sitzung erlauben</translation>
+    </message>
+    <message>
+        <source>Always %1</source>
+        <translation>Immer %1</translation>
+    </message>
+</context>
+<context>
+    <name>AskPlan</name>
+    <message>
+        <source>Plan</source>
+        <translation>Planen</translation>
+    </message>
+    <message>
+        <source>Keep planning</source>
+        <translation>Weiter planen</translation>
+    </message>
+</context>
+<context>
+    <name>AskQuestions</name>
+    <message>
+        <source>Send</source>
+        <translation>Senden</translation>
+    </message>
+</context>
+<context>
     <name>BlockPersonDialog</name>
     <message>
         <source>Block %1?</source>
@@ -395,6 +416,13 @@
     <message>
         <source>They cannot send you friend requests. If you are friends, you stop sharing sessions with each other, and each of you leaves the projects that the other owns.</source>
         <translation>Die Person kann dir keine Freundschaftsanfragen mehr senden. Wenn ihr befreundet seid, teilt ihr keine Sessions mehr miteinander, und jeder von euch verlässt die Projekte, die dem anderen gehören.</translation>
+    </message>
+</context>
+<context>
+    <name>BlockedCard</name>
+    <message>
+        <source>Unblock</source>
+        <translation>Blockierung aufheben</translation>
     </message>
 </context>
 <context>
@@ -890,6 +918,16 @@
     </message>
 </context>
 <context>
+    <name>ChangedFileBatch</name>
+    <message numerus="yes">
+        <source>Changed %n files</source>
+        <translation>
+            <numerusform>%n Datei geändert</numerusform>
+            <numerusform>%n Dateien geändert</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>ChangedFiles</name>
     <message numerus="yes">
         <source>Filter %n files</source>
@@ -906,36 +944,12 @@
 <context>
     <name>ChatAskCard</name>
     <message>
-        <source>Plan</source>
-        <translation>Planen</translation>
-    </message>
-    <message>
-        <source>Allow once</source>
-        <translation>Einmal erlauben</translation>
-    </message>
-    <message>
-        <source>Deny</source>
-        <translation>Ablehnen</translation>
-    </message>
-    <message>
-        <source>Always %1</source>
-        <translation>Immer %1</translation>
-    </message>
-    <message>
-        <source>Allow %1 for this session</source>
-        <translation>%1 für diese Sitzung erlauben</translation>
-    </message>
-    <message>
         <source>Answer in terminal</source>
         <translation>Im Terminal antworten</translation>
     </message>
     <message>
-        <source>Send</source>
-        <translation>Senden</translation>
-    </message>
-    <message>
-        <source>Keep planning</source>
-        <translation>Weiter planen</translation>
+        <source>Plan</source>
+        <translation>Planen</translation>
     </message>
 </context>
 <context>
@@ -1554,16 +1568,16 @@
 </context>
 <context>
     <name>ChatWork</name>
-    <message>
-        <source>Thought</source>
-        <translation>Gedankengang</translation>
-    </message>
     <message numerus="yes">
         <source>%n failed</source>
         <translation>
             <numerusform>%n fehlgeschlagen</numerusform>
             <numerusform>%n fehlgeschlagen</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>Thought</source>
+        <translation>Gedankengang</translation>
     </message>
     <message numerus="yes">
         <source>Changed %n files</source>
@@ -2418,6 +2432,103 @@
     </message>
 </context>
 <context>
+    <name>FriendCard</name>
+    <message>
+        <source>Verified</source>
+        <translation>Verifiziert</translation>
+    </message>
+    <message>
+        <source>Identity changed</source>
+        <translation>Identität geändert</translation>
+    </message>
+    <message>
+        <source>Options for %1</source>
+        <translation>Optionen für %1</translation>
+    </message>
+    <message>
+        <source>Verify…</source>
+        <translation>Verifizieren…</translation>
+    </message>
+    <message>
+        <source>Remove…</source>
+        <translation>Entfernen…</translation>
+    </message>
+    <message>
+        <source>Block…</source>
+        <translation>Blockieren…</translation>
+    </message>
+    <message>
+        <source>Report…</source>
+        <translation>Melden…</translation>
+    </message>
+    <message>
+        <source>Their identity changed. Verify it with a new invite from them.</source>
+        <translation>Die Identität dieser Person hat sich geändert. Verifiziere sie mit einer neuen Einladung von ihr.</translation>
+    </message>
+    <message>
+        <source>Their identity changed. Trust it only if they told you so.</source>
+        <translation>Die Identität dieser Person hat sich geändert. Vertraue ihr nur, wenn die Person es dir gesagt hat.</translation>
+    </message>
+    <message>
+        <source>Trust</source>
+        <translation>Vertrauen</translation>
+    </message>
+    <message>
+        <source>Invite of this friend</source>
+        <translation>Einladung dieses Freundes</translation>
+    </message>
+    <message>
+        <source>Paste the invite they sent you</source>
+        <translation>Füge die Einladung ein, die du bekommen hast</translation>
+    </message>
+    <message>
+        <source>Verify</source>
+        <translation>Verifizieren</translation>
+    </message>
+    <message>
+        <source>Open %1</source>
+        <translation>%1 öffnen</translation>
+    </message>
+</context>
+<context>
+    <name>FriendOnlyNote</name>
+    <message>
+        <source>%1 shares sessions here with friends only.</source>
+        <translation>%1 teilt Sessions hier nur mit Freunden.</translation>
+    </message>
+    <message>
+        <source>Request sent</source>
+        <translation>Anfrage gesendet</translation>
+    </message>
+    <message>
+        <source>Add friend</source>
+        <translation>Freund hinzufügen</translation>
+    </message>
+</context>
+<context>
+    <name>FriendRequestCard</name>
+    <message>
+        <source>Wants to be your friend</source>
+        <translation>Möchte mit dir befreundet sein</translation>
+    </message>
+    <message>
+        <source>Accept…</source>
+        <translation>Annehmen…</translation>
+    </message>
+    <message>
+        <source>Decline</source>
+        <translation>Ablehnen</translation>
+    </message>
+    <message>
+        <source>Block…</source>
+        <translation>Blockieren…</translation>
+    </message>
+    <message>
+        <source>Report…</source>
+        <translation>Melden…</translation>
+    </message>
+</context>
+<context>
     <name>GeneralSettings</name>
     <message>
         <source>Language</source>
@@ -2595,6 +2706,32 @@
     </message>
 </context>
 <context>
+    <name>HistoryList</name>
+    <message>
+        <source>Show more</source>
+        <translation>Mehr anzeigen</translation>
+    </message>
+</context>
+<context>
+    <name>HistoryPreview</name>
+    <message>
+        <source>Show less</source>
+        <translation>Weniger anzeigen</translation>
+    </message>
+    <message>
+        <source>Show tool output</source>
+        <translation>Tool-Ausgabe anzeigen</translation>
+    </message>
+    <message>
+        <source>Show more</source>
+        <translation>Mehr anzeigen</translation>
+    </message>
+    <message>
+        <source>Reading</source>
+        <translation>Liest</translation>
+    </message>
+</context>
+<context>
     <name>HistoryView</name>
     <message>
         <source>Resume a conversation</source>
@@ -2603,14 +2740,6 @@
     <message>
         <source>All folders</source>
         <translation>Alle Ordner</translation>
-    </message>
-    <message>
-        <source>Show more</source>
-        <translation>Mehr anzeigen</translation>
-    </message>
-    <message>
-        <source>Look for older conversations</source>
-        <translation>Nach älteren Unterhaltungen suchen</translation>
     </message>
     <message>
         <source>Pick a conversation</source>
@@ -2629,16 +2758,8 @@
         <translation>Wähle einen anderen Ordner oder wechsle den Agent.</translation>
     </message>
     <message>
-        <source>Show less</source>
-        <translation>Weniger anzeigen</translation>
-    </message>
-    <message>
-        <source>Show tool output</source>
-        <translation>Tool-Ausgabe anzeigen</translation>
-    </message>
-    <message>
-        <source>Reading</source>
-        <translation>Liest</translation>
+        <source>Look for older conversations</source>
+        <translation>Nach älteren Unterhaltungen suchen</translation>
     </message>
     <message>
         <source>Earlier</source>
@@ -2810,6 +2931,13 @@
     </message>
 </context>
 <context>
+    <name>LauncherFolderKey</name>
+    <message>
+        <source>Folder</source>
+        <translation>Ordner</translation>
+    </message>
+</context>
+<context>
     <name>LauncherFolders</name>
     <message>
         <source>Home</source>
@@ -2876,6 +3004,21 @@
     <message>
         <source>Verbosity</source>
         <translation>Ausführlichkeit</translation>
+    </message>
+</context>
+<context>
+    <name>LauncherProjectKey</name>
+    <message>
+        <source>Project unavailable</source>
+        <translation>Projekt nicht verfügbar</translation>
+    </message>
+    <message>
+        <source>No project</source>
+        <translation>Kein Projekt</translation>
+    </message>
+    <message>
+        <source>Project</source>
+        <translation>Projekt</translation>
     </message>
 </context>
 <context>
@@ -2999,18 +3142,14 @@
     </message>
 </context>
 <context>
-    <name>MachinesSheet</name>
+    <name>MachineHead</name>
     <message>
-        <source>Machines</source>
-        <translation>Rechner</translation>
+        <source>Checking…</source>
+        <translation>Wird geprüft…</translation>
     </message>
     <message>
         <source>Waking…</source>
         <translation>Wird aufgeweckt…</translation>
-    </message>
-    <message>
-        <source>Checking…</source>
-        <translation>Wird geprüft…</translation>
     </message>
     <message>
         <source>Wake</source>
@@ -3020,26 +3159,16 @@
         <source>Sleep…</source>
         <translation>Ruhezustand…</translation>
     </message>
+</context>
+<context>
+    <name>MachineList</name>
     <message>
-        <source>Wake from sleep</source>
-        <translation>Aufwecken aus dem Ruhezustand</translation>
+        <source>Machines</source>
+        <translation>Rechner</translation>
     </message>
-    <message>
-        <source>Check…</source>
-        <translation>Prüfen…</translation>
-    </message>
-    <message>
-        <source>Check that %1 wakes from sleep?</source>
-        <translation>Prüfen, ob %1 aus dem Ruhezustand aufwacht?</translation>
-    </message>
-    <message>
-        <source>Check</source>
-        <translation>Prüfen</translation>
-    </message>
-    <message>
-        <source>Kodosi puts it to sleep, then wakes it.</source>
-        <translation>Kodosi versetzt ihn in den Ruhezustand und weckt ihn dann auf.</translation>
-    </message>
+</context>
+<context>
+    <name>MachinePower</name>
     <message>
         <source>Stay awake</source>
         <translation>Wach bleiben</translation>
@@ -3061,16 +3190,43 @@
         <translation>Nie</translation>
     </message>
     <message>
+        <source>Wake from sleep</source>
+        <translation>Aufwecken aus dem Ruhezustand</translation>
+    </message>
+    <message>
+        <source>Check…</source>
+        <translation>Prüfen…</translation>
+    </message>
+</context>
+<context>
+    <name>MachinesSheet</name>
+    <message>
+        <source>Machines</source>
+        <translation>Rechner</translation>
+    </message>
+    <message>
         <source>Put %1 to sleep?</source>
         <translation>%1 in den Ruhezustand versetzen?</translation>
+    </message>
+    <message>
+        <source>Its sessions pause until it wakes.</source>
+        <translation>Seine Sessions pausieren, bis er wieder aufwacht.</translation>
     </message>
     <message>
         <source>Sleep</source>
         <translation>Ruhezustand</translation>
     </message>
     <message>
-        <source>Its sessions pause until it wakes.</source>
-        <translation>Seine Sessions pausieren, bis er wieder aufwacht.</translation>
+        <source>Check that %1 wakes from sleep?</source>
+        <translation>Prüfen, ob %1 aus dem Ruhezustand aufwacht?</translation>
+    </message>
+    <message>
+        <source>Kodosi puts it to sleep, then wakes it.</source>
+        <translation>Kodosi versetzt ihn in den Ruhezustand und weckt ihn dann auf.</translation>
+    </message>
+    <message>
+        <source>Check</source>
+        <translation>Prüfen</translation>
     </message>
 </context>
 <context>
@@ -3187,6 +3343,17 @@
     </message>
 </context>
 <context>
+    <name>OutgoingRequestCard</name>
+    <message>
+        <source>Request sent to %1</source>
+        <translation>Anfrage an %1 gesendet</translation>
+    </message>
+    <message>
+        <source>Cancel request</source>
+        <translation>Anfrage zurückziehen</translation>
+    </message>
+</context>
+<context>
     <name>PasteAction</name>
     <message>
         <source>Paste</source>
@@ -3223,12 +3390,12 @@
         </translation>
     </message>
     <message>
-        <source>Username or invite</source>
-        <translation>Benutzername oder Einladung</translation>
-    </message>
-    <message>
         <source>Add a friend by username or invite</source>
         <translation>Freund per Benutzername oder Einladung hinzufügen</translation>
+    </message>
+    <message>
+        <source>Username or invite</source>
+        <translation>Benutzername oder Einladung</translation>
     </message>
     <message>
         <source>Add</source>
@@ -3243,88 +3410,8 @@
         <translation>Meine Einladung kopieren</translation>
     </message>
     <message>
-        <source>Wants to be your friend</source>
-        <translation>Möchte mit dir befreundet sein</translation>
-    </message>
-    <message>
-        <source>Accept…</source>
-        <translation>Annehmen…</translation>
-    </message>
-    <message>
-        <source>Decline</source>
-        <translation>Ablehnen</translation>
-    </message>
-    <message>
-        <source>Block…</source>
-        <translation>Blockieren…</translation>
-    </message>
-    <message>
-        <source>Report…</source>
-        <translation>Melden…</translation>
-    </message>
-    <message>
-        <source>Request sent to %1</source>
-        <translation>Anfrage an %1 gesendet</translation>
-    </message>
-    <message>
-        <source>Cancel request</source>
-        <translation>Anfrage zurückziehen</translation>
-    </message>
-    <message>
-        <source>Verified</source>
-        <translation>Verifiziert</translation>
-    </message>
-    <message>
-        <source>Identity changed</source>
-        <translation>Identität geändert</translation>
-    </message>
-    <message>
-        <source>Options for %1</source>
-        <translation>Optionen für %1</translation>
-    </message>
-    <message>
-        <source>Verify…</source>
-        <translation>Verifizieren…</translation>
-    </message>
-    <message>
-        <source>Remove…</source>
-        <translation>Entfernen…</translation>
-    </message>
-    <message>
-        <source>Their identity changed. Verify it with a new invite from them.</source>
-        <translation>Die Identität dieser Person hat sich geändert. Verifiziere sie mit einer neuen Einladung von ihr.</translation>
-    </message>
-    <message>
-        <source>Their identity changed. Trust it only if they told you so.</source>
-        <translation>Die Identität dieser Person hat sich geändert. Vertraue ihr nur, wenn die Person es dir gesagt hat.</translation>
-    </message>
-    <message>
-        <source>Trust</source>
-        <translation>Vertrauen</translation>
-    </message>
-    <message>
-        <source>Invite of this friend</source>
-        <translation>Einladung dieses Freundes</translation>
-    </message>
-    <message>
-        <source>Paste the invite they sent you</source>
-        <translation>Füge die Einladung ein, die du bekommen hast</translation>
-    </message>
-    <message>
-        <source>Verify</source>
-        <translation>Verifizieren</translation>
-    </message>
-    <message>
-        <source>Open %1</source>
-        <translation>%1 öffnen</translation>
-    </message>
-    <message>
         <source>Blocked</source>
         <translation>Blockiert</translation>
-    </message>
-    <message>
-        <source>Unblock</source>
-        <translation>Blockierung aufheben</translation>
     </message>
     <message>
         <source>No friends yet</source>
@@ -3339,12 +3426,12 @@
         <translation>%1 entfernen?</translation>
     </message>
     <message>
-        <source>Remove</source>
-        <translation>Entfernen</translation>
-    </message>
-    <message>
         <source>You stop sharing sessions with each other, and each of you leaves the projects that the other owns. Kodosi does not undo the commands that they already ran.</source>
         <translation>Ihr teilt keine Sessions mehr miteinander, und jeder von euch verlässt die Projekte, die dem anderen gehören. Kodosi macht bereits ausgeführte Befehle nicht rückgängig.</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>Entfernen</translation>
     </message>
 </context>
 <context>
@@ -3600,6 +3687,33 @@
     </message>
 </context>
 <context>
+    <name>ProjectMember</name>
+    <message>
+        <source>%1 (you)</source>
+        <translation>%1 (du)</translation>
+    </message>
+    <message>
+        <source>Owner</source>
+        <translation>Eigentümer</translation>
+    </message>
+    <message>
+        <source>Options for %1</source>
+        <translation>Optionen für %1</translation>
+    </message>
+    <message>
+        <source>Remove from project</source>
+        <translation>Aus dem Projekt entfernen</translation>
+    </message>
+    <message>
+        <source>Block…</source>
+        <translation>Blockieren…</translation>
+    </message>
+    <message>
+        <source>Report…</source>
+        <translation>Melden…</translation>
+    </message>
+</context>
+<context>
     <name>ProjectMessageRow</name>
     <message>
         <source>Message deleted</source>
@@ -3653,30 +3767,6 @@
         <translation>In diesem Projekt</translation>
     </message>
     <message>
-        <source>%1 (you)</source>
-        <translation>%1 (du)</translation>
-    </message>
-    <message>
-        <source>Owner</source>
-        <translation>Eigentümer</translation>
-    </message>
-    <message>
-        <source>Options for %1</source>
-        <translation>Optionen für %1</translation>
-    </message>
-    <message>
-        <source>Remove from project</source>
-        <translation>Aus dem Projekt entfernen</translation>
-    </message>
-    <message>
-        <source>Block…</source>
-        <translation>Blockieren…</translation>
-    </message>
-    <message>
-        <source>Report…</source>
-        <translation>Melden…</translation>
-    </message>
-    <message>
         <source>Invite</source>
         <translation>Einladen</translation>
     </message>
@@ -3695,6 +3785,10 @@
     <message>
         <source>They lose its sessions and conversation until you invite them again.</source>
         <translation>Sie verlieren seine Sessions und die Unterhaltung, bis du sie erneut einlädst.</translation>
+    </message>
+    <message>
+        <source>Remove from project</source>
+        <translation>Aus dem Projekt entfernen</translation>
     </message>
 </context>
 <context>
@@ -3739,26 +3833,6 @@
 <context>
     <name>ProjectSessions</name>
     <message>
-        <source>%1 shares sessions here with friends only.</source>
-        <translation>%1 teilt Sessions hier nur mit Freunden.</translation>
-    </message>
-    <message>
-        <source>Request sent</source>
-        <translation>Anfrage gesendet</translation>
-    </message>
-    <message>
-        <source>Add friend</source>
-        <translation>Freund hinzufügen</translation>
-    </message>
-    <message>
-        <source>%1 on %2</source>
-        <translation>%1 auf %2</translation>
-    </message>
-    <message>
-        <source>Session</source>
-        <translation>Session</translation>
-    </message>
-    <message>
         <source>Add session</source>
         <translation>Session hinzufügen</translation>
     </message>
@@ -3792,6 +3866,17 @@
     <message>
         <source>Loading</source>
         <translation>Wird geladen</translation>
+    </message>
+</context>
+<context>
+    <name>ProjectTab</name>
+    <message>
+        <source>%1 on %2</source>
+        <translation>%1 auf %2</translation>
+    </message>
+    <message>
+        <source>Session</source>
+        <translation>Session</translation>
     </message>
 </context>
 <context>
@@ -5187,6 +5272,13 @@
     </message>
 </context>
 <context>
+    <name>UsageAccount</name>
+    <message>
+        <source>Opens the launcher with this account</source>
+        <translation>Öffnet den Launcher mit diesem Konto</translation>
+    </message>
+</context>
+<context>
     <name>UsageDial</name>
     <message>
         <source>Not read yet</source>
@@ -5206,10 +5298,6 @@
     <message>
         <source>No plan limits to show</source>
         <translation>Keine Tariflimits anzuzeigen</translation>
-    </message>
-    <message>
-        <source>Opens the launcher with this account</source>
-        <translation>Öffnet den Launcher mit diesem Konto</translation>
     </message>
 </context>
 <context>

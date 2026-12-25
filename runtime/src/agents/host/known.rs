@@ -95,8 +95,6 @@ pub(crate) struct Known {
     pub chat_note: fn(&Path) -> Option<Text>,
     /// The questions on its screen that a typed line would answer.
     pub questions: &'static [&'static str],
-    /// The commands that only its terminal has, where its chat does not hear of them.
-    pub terminal_commands: &'static str,
     /// Its chat takes a new model, effort or permission also while it works or asks something.
     pub changes_any_time: bool,
     /// The model of the menu that its chat names so.
@@ -158,7 +156,6 @@ const PLAIN: Known = Known {
     chat: Chat::None,
     chat_note: |_| None,
     questions: &[],
-    terminal_commands: "",
     changes_any_time: false,
     model_named: |_| None,
     model_called: |_| None,
@@ -353,6 +350,13 @@ impl Agent {
             Self::Opencode => &opencode::KNOWN,
             Self::Antigravity => &antigravity::KNOWN,
         }
+    }
+
+    pub(crate) fn not_installed(self) -> Text {
+        text!(
+            "{agent} is not installed on this computer.",
+            agent = self.label()
+        )
     }
 
     pub(crate) fn runs_in_chat(self) -> bool {

@@ -19,6 +19,7 @@ Item {
     readonly property string scrollHint: stage.contentHeight > stage.height ? qsTr("Scroll for more sessions") : ""
 
     signal keysGiven()
+    signal keysOffered()
     signal keysReturned()
 
     /// The selected session takes the keyboard, because the person picked it.
@@ -31,7 +32,7 @@ Item {
     }
     function giveFreeKeys(): void {
         if (!Models.Workbench.dosiTakesKeys)
-            keysGiven();
+            keysOffered();
     }
     /// What had the keyboard is gone. It comes back to the selected session, and nobody picked the session by that.
     function returnKeys(): void {
@@ -139,6 +140,9 @@ Item {
                         Connections {
                             function onKeysGiven() {
                                 tile.forceTerminalFocus();
+                            }
+                            function onKeysOffered() {
+                                tile.takeOfferedKeys();
                             }
                             function onKeysReturned() {
                                 tile.returnKeys();

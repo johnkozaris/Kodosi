@@ -7,10 +7,10 @@ use crate::chat::{
     host::{
         MOST_TEXT,
         json::{list, number, text, words},
-        state::Chat,
+        state::{Chat, History},
     },
     items::ChatBody,
-    steps::{ChatTool, ToolState},
+    steps::ToolState,
 };
 
 pub(super) const HISTORY: usize = 20;
@@ -138,97 +138,38 @@ impl Codex {
     }
 
     fn history(&mut self, chat: &mut Chat, result: &Value, page: usize) {
-        let mut prior = Self {
-            reverted_by: std::mem::take(&mut self.reverted_by),
-            ..Self::default()
+        // The newest comes first.
+        let turns = list(result, "data").take(HISTORY).collect::<Vec<_>>();
+        if page == 0 {
+            self.recover_active_turn(&turns);
+        }
+        let mut past = Past {
+            read: Self {
+                reverted_by: std::mem::take(&mut self.reverted_by),
+                ..Self::default()
+            },
+            live: self,
+            whole: Vec::new(),
         };
-        let mut current = false;
-        let mut finished = Vec::new();
         chat.restore_history(|history| {
-            let mut turns = list(result, "data").take(HISTORY).collect::<Vec<_>>();
-            if page == 0 {
-                self.recover_active_turn(&turns);
-            }
-            while let Some(turn) = turns.pop() {
-                let active = text(turn, "status") == "inProgress";
-                let id = text(turn, "id");
-                if active
-                    && (page != 0 || !self.turn.as_ref().is_some_and(|known| known.includes(id)))
-                {
-                    continue;
+            for (place, turn) in turns.iter().enumerate().rev() {
+                let next = place.checked_sub(1).map(|newer| turns[newer]);
+                if !past.runs_elsewhere(turn, page) && !past.turn(history, turn, next) {
+                    break;
                 }
-                prior.plan = None;
-                current = active;
-                // A new thread can first become resumable after local command replies.
-                if current && let Some(tail) = &self.command_tail {
-                    history.after(tail);
-                }
-                let at = number(turn, "startedAt").saturating_mul(1000);
-                let mut overlap = false;
-                let mut items = list(turn, "items").peekable();
-                while let Some(item) = items.next() {
-                    if let Some(shown) = self.items.get(text(item, "id")) {
-                        if let Some(body) = history.after(shown) {
-                            overlap = true;
-                            if matches!(body, ChatBody::Text { live: true, .. })
-                                && text(item, "type") == "agentMessage"
-                                && (!active || item["completedAtMs"].is_u64())
-                            {
-                                finished.push((item, at));
-                            }
-                        }
-                        continue;
-                    }
-                    let at = item["startedAtMs"].as_u64().unwrap_or(at);
-                    let streaming = current
-                        && items.peek().is_none()
-                        && item["completedAtMs"].is_null()
-                        && matches!(text(item, "type"), "agentMessage" | "reasoning");
-                    let done = !streaming && (!active || text(item, "status") != "inProgress");
-                    prior.item(&mut history.chat, item, at, done);
-                    // The person stopped this command with its turn.
-                    if text(turn, "status") == "interrupted"
-                        && item["exitCode"] == -1
-                        && let Some(shown) = prior.items.get(text(item, "id"))
-                    {
-                        let stopped = |tool: &mut ChatTool| tool.state = ToolState::Stopped;
-                        history.chat.change_tool(shown, stopped);
-                    }
-                }
-                if active {
-                    continue;
-                }
-                if self.turn.as_ref().is_some_and(|turn| turn.includes(id)) {
-                    return;
-                }
-                if text(turn, "status") == "interrupted"
-                    && let Some(next) = turns.last()
-                    && text(turn, "rootTurnId") == text(next, "id")
-                    && !text(next, "id").is_empty()
-                    && starts_review(next)
-                {
-                    continue;
-                }
-                if overlap || self.last_ended.as_deref() == Some(id) {
-                    history.after_turn();
-                    continue;
-                }
-                let ended = turn["completedAt"]
-                    .as_u64()
-                    .map_or(at, |seconds| seconds.saturating_mul(1000));
-                history.chat.finish_open(false, |_, _| true);
-                prior.end_turn(&mut history.chat, turn, ended);
-                prior.last_ended = words(turn, "id");
             }
         });
-        for (item, at) in finished {
+        let Past {
+            mut read, whole, ..
+        } = past;
+        for (item, at) in whole {
             self.message(chat, item, at, true);
         }
-        if current && self.plan.is_none() {
-            self.plan = prior.plan.take();
+        if self.plan.is_none() {
+            self.plan = read.plan.take();
         }
-        self.reverted_by = std::mem::take(&mut prior.reverted_by);
-        self.adopt_history(chat, prior);
+        self.reverted_by = std::mem::take(&mut read.reverted_by);
+        self.adopt_history(chat, read);
     }
 
     fn adopt_history(&mut self, chat: &mut Chat, prior: Self) {
@@ -238,4 +179,118 @@ impl Codex {
             self.last_ended = prior.last_ended;
         }
     }
+}
+
+/// The turns of a page, read apart from the live chat.
+struct Past<'chat, 'page> {
+    /// What the chat shows already.
+    live: &'chat Codex,
+    read: Codex,
+    /// Messages that stand in the chat as far as somebody heard them, and that the page has whole.
+    whole: Vec<(&'page Value, u64)>,
+}
+
+impl<'page> Past<'_, 'page> {
+    /// A turn that runs, but is not the one that the chat follows.
+    fn runs_elsewhere(&self, turn: &Value, page: usize) -> bool {
+        runs(turn) && (page != 0 || !self.is_live(turn))
+    }
+
+    fn is_live(&self, turn: &Value) -> bool {
+        let live = self.live.turn.as_ref();
+        live.is_some_and(|live| live.includes(text(turn, "id")))
+    }
+
+    /// Adds a turn, with `next` after it. Says no at the turn that the chat follows: it hears the rest.
+    fn turn(
+        &mut self,
+        history: &mut History<'_>,
+        turn: &'page Value,
+        next: Option<&Value>,
+    ) -> bool {
+        let at = number(turn, "startedAt").saturating_mul(1000);
+        self.read.plan = None;
+        // A new thread can first become resumable after local command replies.
+        if runs(turn)
+            && let Some(tail) = &self.live.command_tail
+        {
+            history.after(tail);
+        }
+        let known = self.items(history, turn, at);
+        if runs(turn) {
+            return true;
+        }
+        // Only a turn that still runs has a plan to decide about.
+        self.read.plan = None;
+        if self.is_live(turn) {
+            return false;
+        }
+        if !next.is_some_and(|next| ends_with_its_review(turn, next)) {
+            self.ends(history, turn, at, known);
+        }
+        true
+    }
+
+    /// Adds the items that the chat does not show. Says whether it shows one of them already.
+    fn items(&mut self, history: &mut History<'_>, turn: &'page Value, at: u64) -> bool {
+        let mut known = false;
+        let mut items = list(turn, "items").peekable();
+        while let Some(item) = items.next() {
+            let Some(shown) = self.live.items.get(text(item, "id")) else {
+                let last = items.peek().is_none();
+                self.item(&mut history.chat, turn, item, at, last);
+                continue;
+            };
+            if let Some(body) = history.after(shown) {
+                known = true;
+                if matches!(body, ChatBody::Text { live: true, .. })
+                    && text(item, "type") == "agentMessage"
+                    && (!runs(turn) || item["completedAtMs"].is_u64())
+                {
+                    self.whole.push((item, at));
+                }
+            }
+        }
+        known
+    }
+
+    fn item(&mut self, chat: &mut Chat, turn: &Value, item: &Value, at: u64, last: bool) {
+        let at = item["startedAtMs"].as_u64().unwrap_or(at);
+        let being_written = runs(turn)
+            && last
+            && item["completedAtMs"].is_null()
+            && matches!(text(item, "type"), "agentMessage" | "reasoning");
+        let done = !being_written && (!runs(turn) || !runs(item));
+        self.read.item(chat, item, at, done);
+        // The person stopped this command with its turn.
+        if text(turn, "status") == "interrupted"
+            && item["exitCode"] == -1
+            && let Some(shown) = self.read.items.get(text(item, "id"))
+        {
+            chat.change_tool(shown, |tool| tool.state = ToolState::Stopped);
+        }
+    }
+
+    fn ends(&mut self, history: &mut History<'_>, turn: &Value, at: u64, known: bool) {
+        if known || self.live.last_ended.as_deref() == Some(text(turn, "id")) {
+            return history.after_turn();
+        }
+        let ended = turn["completedAt"].as_u64();
+        let ended = ended.map_or(at, |seconds| seconds.saturating_mul(1000));
+        history.chat.finish_open(false, |_, _| true);
+        self.read.end_turn(&mut history.chat, turn, ended);
+        self.read.last_ended = words(turn, "id");
+    }
+}
+
+fn runs(turn: &Value) -> bool {
+    text(turn, "status") == "inProgress"
+}
+
+/// A review works in a turn of its own. When that one is stopped, the review around it ends for the person.
+fn ends_with_its_review(turn: &Value, next: &Value) -> bool {
+    text(turn, "status") == "interrupted"
+        && !text(next, "id").is_empty()
+        && text(turn, "rootTurnId") == text(next, "id")
+        && starts_review(next)
 }

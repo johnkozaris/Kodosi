@@ -51,6 +51,8 @@ fun ProjectInfo(model: AppModel, projectId: String, left: () -> Unit) {
     val project = model.projects.project(projectId)
     val owner = project != null && project.ownerUserId == account.userId
     var prompt by remember(projectId, owner) { mutableStateOf<ProjectPrompt?>(null) }
+    // Whom the owner invited since this page opened.
+    var invited by remember(projectId) { mutableStateOf(emptySet<String>()) }
     val safety = remember { PersonSafety() }
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         if (owner) item { KodosiTextButton(stringResource(R.string.rename)) { prompt = ProjectPrompt.Rename } }
@@ -73,8 +75,11 @@ fun ProjectInfo(model: AppModel, projectId: String, left: () -> Unit) {
             }
         }
         if (owner) {
-            inviteFriends(people.friends, project) { friend ->
-                model.act { model.projects.invite(projectId, friend.userId) }
+            inviteFriends(people.friends, project, invited) { friend ->
+                model.act {
+                    model.projects.invite(projectId, friend.userId)
+                    invited += friend.userId
+                }
             }
         }
         item {
@@ -93,7 +98,12 @@ fun ProjectInfo(model: AppModel, projectId: String, left: () -> Unit) {
 }
 
 /** The friends of the owner who are not in the project yet. */
-private fun LazyListScope.inviteFriends(friends: List<Person>, project: Project, invite: (Person) -> Unit) {
+private fun LazyListScope.inviteFriends(
+    friends: List<Person>,
+    project: Project,
+    invited: Set<String>,
+    invite: (Person) -> Unit
+) {
     val invitable = friends.filter { friend -> project.members.none { it.userId == friend.userId } }
     item { SectionTitle(stringResource(R.string.invite_friends)) }
     if (invitable.isEmpty()) {
@@ -108,8 +118,9 @@ private fun LazyListScope.inviteFriends(friends: List<Person>, project: Project,
         }
     }
     items(invitable, key = { "friend-${it.userId}" }) { friend ->
+        val sent = friend.userId in invited
         ListLine(friend.name, leading = { PersonAvatar(friend.name, friend.userId) }) {
-            KodosiTextButton(stringResource(R.string.invite)) { invite(friend) }
+            KodosiTextButton(stringResource(if (sent) R.string.invited else R.string.invite), enabled = !sent) { invite(friend) }
         }
     }
 }

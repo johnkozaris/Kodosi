@@ -131,6 +131,7 @@
     <string name="all_friends_here">Tutti i tuoi amici sono qui.</string>
     <string name="add_friends_to_invite">Aggiungi amici in Impostazioni per invitarli.</string>
     <string name="invite">Invita</string>
+    <string name="invited">Invitato</string>
     <string name="leave_project">Esci dal progetto</string>
     <string name="leave_title">Uscire da %1$s?</string>
     <string name="delete_project">Elimina progetto</string>

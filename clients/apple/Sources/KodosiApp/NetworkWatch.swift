@@ -1,10 +1,10 @@
 import Network
 
 @MainActor
-public final class NetworkWatch {
+final class NetworkWatch {
     private let paths: Task<Void, Never>
 
-    public init(onChange: @escaping @MainActor () -> Void) {
+    init(onChange: @escaping @MainActor () -> Void) {
         paths = Task(name: "Network paths") {
             var known: NWPath?
             var settling: Task<Void, Never>?

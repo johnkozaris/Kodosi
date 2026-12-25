@@ -1,5 +1,7 @@
 //! What other devices ask of a terminal here.
 
+use std::path::Path;
+
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
@@ -24,6 +26,20 @@ fn accepted(result: Result<()>) -> std::result::Result<Value, Text> {
 
 fn tells(reply: Reply<Value>) -> Done {
     Box::new(|result| drop(reply.send(accepted(result))))
+}
+
+/// The key of a file that a paste can name now, or that this computer does not have it yet.
+fn paste_key(folder: &Path, file: HostFile) -> Result<Value> {
+    let kept = match file {
+        HostFile::Whole(file) => Some(crate::files::keep_file(folder, &file)?),
+        HostFile::Known { name, size, digest } => {
+            crate::files::kept_file(folder, &name, size, &digest)
+        }
+    };
+    Ok(match kept {
+        Some(path) => json!({"key": crate::files::name_of(&path)}),
+        None => json!({"missing": true}),
+    })
 }
 
 impl LocalActor {
@@ -111,27 +127,10 @@ impl LocalActor {
                 let folder = self.kept.folder.clone();
                 // An upload never types. Only the final paste control can touch the PTY.
                 self.kept.saving.spawn_blocking(move || {
-                    if authorization.is_cancelled() || reply.is_closed() {
-                        return;
+                    if !authorization.is_cancelled() && !reply.is_closed() {
+                        let key = paste_key(&folder, file).map_err(|error| error.text());
+                        drop(reply.send(key));
                     }
-                    let saved = match file {
-                        HostFile::Whole(file) => crate::files::keep_file(&folder, &file).map(Some),
-                        HostFile::Known { name, size, digest } => {
-                            Ok(crate::files::kept_file(&folder, &name, size, &digest))
-                        }
-                    };
-                    drop(
-                        reply.send(
-                            saved
-                                .map(|path| match path {
-                                    Some(path) => {
-                                        json!({"key": crate::files::name_of(&path)})
-                                    }
-                                    None => json!({"missing": true}),
-                                })
-                                .map_err(|error| error.text()),
-                        ),
-                    );
                 });
             }
             (HostFile::Whole(file), FileUse::Canvas | FileUse::Page) => {
@@ -220,7 +219,7 @@ impl LocalActor {
             }
             TerminalControl::Interrupt => self.interrupt(),
             TerminalControl::Close => {
-                self.ending.reason = Some(text!("The session was closed."));
+                self.ending.reason = Some(text!("The session closed."));
                 self.ending.done = Some(tells(reply));
                 return;
             }

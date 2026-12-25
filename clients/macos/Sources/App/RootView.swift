@@ -1,0 +1,96 @@
+import KodosiBridge
+import KodosiDesign
+import SwiftUI
+
+struct RootView: View {
+    @Environment(AppDependencies.self) private var deps
+    @Environment(\.theme) private var theme
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismissWindow) private var dismissWindow
+
+    var body: some View {
+        Group {
+            switch deps.phase {
+            case .launching:
+                VStack(spacing: 18) {
+                    KodosiWordmark(size: 30)
+                    Text("Starting").appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted).shimmer()
+                }
+                .accessibilityElement(children: .ignore).accessibilityLabel(Text("Starting Kodosi…"))
+            case .ready:
+                AppShell()
+            case let .failed(message):
+                EmptyState(title: "Kodosi could not start") {
+                    KodosiWordmark(size: 24)
+                } actions: {
+                    VStack(spacing: 16) {
+                        Text(message).appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
+                            .multilineTextAlignment(.center).frame(maxWidth: 460).textSelection(.enabled)
+                        Button("Start again") { deps.retry() }
+                            .buttonStyle(.kodosi(.primary, size: .large))
+                            .accessibilityIdentifier("root.error.retry")
+                    }
+                }
+            case let .hostOutdated(failure):
+                EmptyState(title: "Kodosi was updated") {
+                    KodosiWordmark(size: 24)
+                } actions: {
+                    VStack(spacing: 16) {
+                        Text(Self.describe(failure)).appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
+                            .multilineTextAlignment(.center).frame(maxWidth: 460)
+                        if let notice = deps.notice, !notice.done {
+                            ErrorNote(message: notice.message).frame(maxWidth: 460)
+                        }
+                        HStack(spacing: 8) {
+                            Button("Try again") { deps.retry() }
+                                .buttonStyle(.kodosi(.secondary, size: .large))
+                                .accessibilityIdentifier("root.hostOutdated.retry")
+                            if failure.hostKind != .foreground {
+                                Button(failure.hostTerminals == 0
+                                    ? String(localized: "Restart Kodosi")
+                                    : String(localized: "Restart it and end its sessions")) { deps.restartEarlierHost() }
+                                    .buttonStyle(.kodosi(.primary, size: .large))
+                                    .accessibilityIdentifier("root.hostOutdated.restart")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { GroundBackdrop() }
+        .containerBackground(theme.colors.ground, for: .window)
+        .titleBarDrag()
+        .onAppear {
+            deps.windows.openMain = { [openWindow] in openWindow(id: AppWindow.main.rawValue) }
+            deps.windows.openNotes = { [openWindow] in
+                openWindow(id: AppWindow.notes.rawValue)
+                AppWindow.notes.bringToFront()
+            }
+            deps.windows.closeNotes = { [dismissWindow] in
+                if AppWindow.notes.window?.isVisible == true {
+                    dismissWindow(id: AppWindow.notes.rawValue)
+                }
+            }
+        }
+    }
+
+    private static func describe(_ failure: RuntimeStartFailure) -> String {
+        let terminals = Int(failure.hostTerminals)
+        let pid = String(failure.hostPID)
+        switch failure.hostKind {
+        case .foreground:
+            return String(localized: """
+            The `kodosi host` command (process \(pid)) runs the earlier version. \
+            Stop it in its terminal and start it again.
+            """)
+        case .background:
+            return String(localized: """
+            The earlier version of Kodosi still runs \(terminals) sessions in the background. \
+            Restart it to use the update. Its sessions end.
+            """)
+        case .unknown:
+            return failure.message
+        }
+    }
+}

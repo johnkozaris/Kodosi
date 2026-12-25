@@ -1,6 +1,7 @@
 //! The chat of Copilot.
 
 mod asks;
+mod commands;
 mod facts;
 mod helpers;
 mod messages;
@@ -18,7 +19,7 @@ use crate::{
     chat::{
         facts::{ChatFacts, ChatMode, ChatNow},
         host::{
-            command::{is_command, native_command, plan_command},
+            command::{native_commands, slash},
             json::{list, number, text, words},
             mention::person,
             state::{Chat, Doing},
@@ -28,6 +29,7 @@ use crate::{
 };
 
 use asks::refusal;
+use commands::{OF_THE_PERSON, OWN};
 use facts::OF_THE_PRESENT;
 use helpers::Helper;
 use messages::Handed;
@@ -89,7 +91,7 @@ impl Copilot {
             ..ChatFacts::default()
         };
         chat.greeted(same, facts);
-        chat.set_commands(["compact", "plan"].map(native_command));
+        chat.set_commands(native_commands(OWN));
     }
 
     /// The conversation is shown again from its start.
@@ -211,7 +213,7 @@ impl Agent for Copilot {
             "ask" if event.get("plan").is_some() => self.plan(chat, event),
             "ask" => self.ask(chat, event),
             "tasks" => chat.tasks = tasks(list(event, "rows"), "title"),
-            "commands" => chat.set_commands(facts::commands(event)),
+            "commands" => chat.set_commands(commands::commands(event)),
             "did" => self.did(chat, event, at),
             "quota" => {
                 let limits = crate::agents::copilot_limits(&event["quota"]);
@@ -247,13 +249,11 @@ impl Agent for Copilot {
     }
 
     fn route(&self, text: &str, literal: bool) -> Result<Route, crate::text::Text> {
-        Ok(
-            if !literal && is_command(text) && plan_command(text).is_none() {
-                Route::Command
-            } else {
-                Route::Message
-            },
-        )
+        Ok(match slash(text).filter(|_| !literal) {
+            Some((name, _)) if OF_THE_PERSON.contains(&name) => Route::Terminal,
+            Some(("plan", _)) | None => Route::Message,
+            Some(_) => Route::Command,
+        })
     }
 
     fn commands(&mut self, chat: &mut Chat) -> Vec<Value> {

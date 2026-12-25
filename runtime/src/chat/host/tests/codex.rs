@@ -114,7 +114,8 @@ fn a_permission_of_codex_covers_the_command_that_it_asks_for_and_lasts_as_offere
             "type":"commandExecution","id":"job","command":"cat ./stamp.txt","status":"inProgress"
         }}));
         let mut request = json!({"k":"request","m":"item/commandExecution/requestApproval","id":7,"p":{
-            "threadId":"first","itemId":"job","command":"cargo check --all","availableDecisions":["cancel"]
+            "threadId":"first","itemId":"job","command":"/bin/zsh -lc 'cargo check --all'",
+            "availableDecisions":["cancel"]
         }});
         play.take(request.clone());
         assert_eq!(play.view.asks[0].body, AskBody::Terminal);
@@ -135,6 +136,38 @@ fn a_permission_of_codex_covers_the_command_that_it_asks_for_and_lasts_as_offere
         assert_eq!(*always, AskAlways::rule(label.into(), session));
         let hears = play.answer(&ChatAnswer::Always);
         assert_eq!(hears, Some(json!({"decision":chosen})));
+    }
+}
+
+#[test]
+fn a_permission_of_codex_leaves_out_its_own_shell_and_no_other() {
+    for (asked, shown) in [
+        ("/bin/zsh -lc 'rm -r build'", "rm -r build"),
+        (
+            r#"/bin/zsh -lc "bash -c 'rm -r build'""#,
+            "bash -c 'rm -r build'",
+        ),
+        ("/tmp/zsh -lc 'rm -r build'", "/tmp/zsh -lc 'rm -r build'"),
+        ("/bin/../tmp/zsh -lc ls", "/bin/../tmp/zsh -lc ls"),
+    ] {
+        let mut play = Play::new("codex");
+        play.note(
+            "item/started",
+            json!({"item":{
+                "type":"commandExecution","id":"job","command":asked,"status":"inProgress"
+            }}),
+        );
+        play.take(
+            json!({"k":"request","m":"item/commandExecution/requestApproval","id":7,"p":{
+                "threadId":"first","itemId":"job","command":asked
+            }}),
+        );
+        let AskBody::Permission { tool, .. } = &play.view.asks[0].body else {
+            panic!("a permission");
+        };
+        for tool in [&**tool, play.tools()[0]] {
+            assert_eq!(tool.detail, Some(ToolDetail::command(shown)));
+        }
     }
 }
 

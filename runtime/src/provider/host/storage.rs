@@ -9,11 +9,16 @@ use std::{
 
 use serde_json::Value;
 
-use crate::provider::Provider;
+use crate::{Error, Result, check::invalid, provider::Provider};
 
 pub(super) const MAX_DIRECTORY_ENTRIES: usize = 4_096;
 
-pub(super) fn canonical_directory(value: &str) -> Result<PathBuf, String> {
+/// The agent keeps this in a form that Kodosi does not know.
+pub(super) fn unknown(form: impl ToString) -> Error {
+    Error::Other(form.to_string())
+}
+
+pub(super) fn canonical_directory(value: &str) -> Result<PathBuf> {
     let path = Path::new(value);
     if value.is_empty()
         || value.len() > 4_096
@@ -21,41 +26,35 @@ pub(super) fn canonical_directory(value: &str) -> Result<PathBuf, String> {
         || !path.is_absolute()
         || path.components().any(|part| part == Component::ParentDir)
     {
-        return Err(
-            "Working directory must be a bounded absolute path without parent traversal".to_owned(),
+        return invalid(
+            "Working directory must be a bounded absolute path without parent traversal",
         );
     }
-    let canonical = kodosi_os::fs::canonicalize(path)
-        .map_err(|error| format!("Working directory unavailable: {error}"))?;
+    let canonical = kodosi_os::fs::canonicalize(path);
+    let canonical = canonical.map_err(|error| crate::folders::unreadable(&error))?;
     if !canonical.is_dir() {
-        return Err("Working directory is not a directory".to_owned());
+        return invalid("Working directory is not a directory");
     }
     Ok(canonical)
 }
 
-pub(super) fn conversation_id(value: &str) -> Result<String, String> {
-    let id = uuid::Uuid::parse_str(value)
-        .map_err(|_| "Conversation ID must be a canonical UUID".to_owned())?;
-    if id.is_nil()
-        || id
-            .hyphenated()
-            .encode_lower(&mut uuid::Uuid::encode_buffer())
-            != value
-    {
-        return Err("Conversation ID must be a canonical nonzero UUID".to_owned());
+pub(super) fn conversation_id(value: &str) -> Result<String> {
+    let written = |id: uuid::Uuid| {
+        let mut buffer = uuid::Uuid::encode_buffer();
+        !id.is_nil() && id.hyphenated().encode_lower(&mut buffer) == value
+    };
+    if !uuid::Uuid::parse_str(value).is_ok_and(written) {
+        return invalid("Conversation ID must be a canonical nonzero UUID");
     }
     Ok(value.to_owned())
 }
 
-fn provider_home(provider: Provider) -> Result<(&'static str, &'static str), String> {
-    provider
-        .agent()
-        .known()
-        .home
-        .ok_or_else(|| "This agent keeps no conversations".to_owned())
+fn provider_home(provider: Provider) -> Result<(&'static str, &'static str)> {
+    let home = provider.agent().known().home;
+    home.map_or_else(|| invalid("This agent keeps no conversations"), Ok)
 }
 
-pub(super) fn provider_root(home: &Path, provider: Provider) -> Result<PathBuf, String> {
+pub(super) fn provider_root(home: &Path, provider: Provider) -> Result<PathBuf> {
     let (_, variable) = provider_home(provider)?;
     resolve_provider_root(home, provider, std::env::var_os(variable).as_deref())
 }
@@ -64,20 +63,17 @@ pub(super) fn resolve_provider_root(
     home: &Path,
     provider: Provider,
     configured: Option<&std::ffi::OsStr>,
-) -> Result<PathBuf, String> {
+) -> Result<PathBuf> {
     let (folder, _) = provider_home(provider)?;
     let root = configured
         .filter(|value| !value.is_empty())
         .map_or_else(|| home.join(folder), PathBuf::from);
-    let value = root.to_str().ok_or("Provider root must be UTF-8")?;
+    let fits = |value: &str| value.len() <= 4096 && !value.chars().any(char::is_control);
     if !root.is_absolute()
-        || value.len() > 4096
-        || value.chars().any(char::is_control)
+        || !root.to_str().is_some_and(fits)
         || root.components().any(|part| part == Component::ParentDir)
     {
-        return Err(
-            "Provider root must be a bounded absolute path without parent traversal".to_owned(),
-        );
+        return invalid("Provider root must be a bounded absolute path without parent traversal");
     }
     Ok(root)
 }
@@ -88,16 +84,13 @@ pub(super) fn listed(folder: &Path) -> impl Iterator<Item = DirEntry> + use<> {
     entries.take(MAX_DIRECTORY_ENTRIES).flatten()
 }
 
-pub(super) fn open_directory(root: &Path, name: &str) -> Result<File, String> {
-    let root = kodosi_os::fs::open_dir(root)
-        .map_err(|error| format!("Provider history unavailable: {error}"))?;
-    kodosi_os::fs::open_dir_beneath(&root, name)
-        .map_err(|error| format!("Provider history directory unavailable: {error}"))
+pub(super) fn open_directory(root: &Path, name: &str) -> Result<File> {
+    let root = kodosi_os::fs::open_dir(root)?;
+    Ok(kodosi_os::fs::open_dir_beneath(&root, name)?)
 }
 
-pub(super) fn open_file(directory: &File, name: &str) -> Result<File, String> {
-    kodosi_os::fs::open_file_beneath(directory, name)
-        .map_err(|error| format!("Provider file unavailable: {error}"))
+pub(super) fn open_file(directory: &File, name: &str) -> Result<File> {
+    Ok(kodosi_os::fs::open_file_beneath(directory, name)?)
 }
 
 /// At most this many bytes from where the file stands.
@@ -126,9 +119,9 @@ pub(super) fn is_in(group: u32, pid: u32) -> bool {
     pid == group || kodosi_pty::process_group(pid) == Some(group)
 }
 
-pub(super) fn bounded(label: &str, value: usize, maximum: usize) -> Result<usize, String> {
+pub(super) fn bounded(label: &str, value: usize, maximum: usize) -> Result<usize> {
     if value == 0 || value > maximum {
-        return Err(format!("{label} must be between 1 and {maximum}"));
+        return invalid(format!("{label} must be between 1 and {maximum}"));
     }
     Ok(value)
 }

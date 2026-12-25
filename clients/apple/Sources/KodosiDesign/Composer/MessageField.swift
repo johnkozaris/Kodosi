@@ -79,6 +79,7 @@ public struct MessageField: View {
     struct Choices {
         let take: () -> Bool?
         let move: (Int) -> Bool?
+        let dismiss: () -> Bool?
     }
 
     @Environment(\.theme) private var theme
@@ -177,7 +178,7 @@ public struct MessageField: View {
     }
 
     private func escape() -> Bool {
-        mentions.dismiss(in: text, focused: focus.isFocused) || cancel()
+        choices?.dismiss() ?? (mentions.dismiss(in: text, focused: focus.isFocused) || cancel())
     }
 }
 

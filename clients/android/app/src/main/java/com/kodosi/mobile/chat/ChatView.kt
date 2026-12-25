@@ -86,7 +86,8 @@ internal data class ChatView(
 
 @Stable
 internal class QuestionDraft(val questions: List<ChatQuestion>) {
-    val picked = mutableStateMapOf<Int, List<String>>()
+    private val chosen = mutableStateMapOf<Int, List<String>>()
+    val picked: Map<Int, List<String>> = chosen
     val direct = questions.size == 1 && !questions[0].multiple && !questions[0].optional
     val fields = questions.map { if (!direct && it.options.isEmpty()) TextFieldState() else null }
 
@@ -94,6 +95,16 @@ internal class QuestionDraft(val questions: List<ChatQuestion>) {
         get() = questions.indices.all { index ->
             questions[index].optional || (fields[index]?.text?.isNotBlank() ?: !picked[index].isNullOrEmpty())
         }
+
+    fun pick(index: Int, label: String) {
+        val now = chosen[index].orEmpty()
+        val question = questions[index]
+        chosen[index] = when {
+            label in now && (question.optional || question.multiple) -> now - label
+            question.multiple -> now + label
+            else -> listOf(label)
+        }
+    }
 
     fun answers(): ChatAnswer.Answers = ChatAnswer.Answers(
         questions.indices.map { index ->

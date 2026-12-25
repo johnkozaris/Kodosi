@@ -5,6 +5,7 @@ import QtQuick
 import QtQuick.Layouts
 import Kodosi.Models 1.0 as Models
 
+/// What an agent did between two answers: one line that opens to its steps, its thoughts and the files that it changed.
 Column {
     id: root
 
@@ -193,15 +194,18 @@ Column {
                 onCountChanged: if (root.locating) Qt.callLater(root.locateStep)
 
                 Loader {
-                    id: entryLoader
+                    id: entry
+
                     required property var modelData
+
                     width: parent.width
-                    sourceComponent: modelData.kind === "fileBatch" ? batchComponent : stepComponent
+                    sourceComponent: modelData.kind === "fileBatch" ? batch : step
 
                     Component {
-                        id: stepComponent
+                        id: step
+
                         ChatStep {
-                            step: entryLoader.modelData
+                            step: entry.modelData
                             chat: root.chat
                             look: root.look
                             onHeld: root.held()
@@ -210,64 +214,15 @@ Column {
                         }
                     }
                     Component {
-                        id: batchComponent
-                        Column {
-                            id: batchCol
-                            readonly property var batch: entryLoader.modelData
-                            readonly property bool batchOpen: root.thread.opened.includes(batch.id)
-                            spacing: 4
+                        id: batch
 
-                            KKey {
-                                id: batchBtn
-                                width: parent.width
-                                implicitHeight: KodosiTheme.scaled(28)
-                                focusInk: root.look.accentStrong
-                                text: qsTr("Changed %n files", "", batchCol.batch.count || 0)
-                                onClicked: root.toggle(batchCol.batch.id)
-                                StepMark {
-                                    look: root.look
-                                    color: root.look.surface
-
-                                    KIcon {
-                                        anchors.centerIn: parent
-                                        size: 10
-                                        name: "edit"
-                                        color: root.look.inkMuted
-                                    }
-                                }
-                                fill: batchBtn.hovered ? root.look.raised : "transparent"
-                                contentItem: RowLayout {
-                                    spacing: 8
-                                    Footnote {
-                                        Layout.fillWidth: true
-                                        text: batchBtn.text
-                                        color: root.look.ink
-                                    }
-                                    ChangeCount {
-                                        added: batchCol.batch.added ?? 0
-                                        removed: batchCol.batch.removed ?? 0
-                                        look: root.look
-                                    }
-                                    FoldTriangle {
-                                        open: batchCol.batchOpen
-                                        color: root.look.inkFaint
-                                    }
-                                }
-                            }
-                            Loader {
-                                active: batchCol.batchOpen
-                                visible: active
-                                width: parent.width
-                                sourceComponent: ChangedFiles {
-                                    files: batchCol.batch.files || []
-                                    look: root.look
-                                    targetKey: {
-                                        const prefix = (batchCol.batch.id || "") + ":"
-                                        return root.findTarget.startsWith(prefix) ? root.findTarget.slice(prefix.length) : ""
-                                    }
-                                    onHeld: root.held()
-                                }
-                            }
+                        ChangedFileBatch {
+                            batch: entry.modelData
+                            open: root.thread.opened.includes(entry.modelData.id)
+                            look: root.look
+                            findTarget: root.findTarget
+                            onToggled: root.toggle(entry.modelData.id)
+                            onHeld: root.held()
                         }
                     }
                 }

@@ -154,7 +154,7 @@ impl Antigravity {
             (!values.is_empty()).then(|| ChatCommand {
                 opens: (name != "mode").then_some(ChatControl::Model),
                 hint: start_of(&values.join(" | "), MOST_TARGET).to_owned(),
-                ..native_command(name)
+                ..native_command((name, ""))
             })
         });
         chat.set_commands(self.advertised.iter().cloned().chain(controls));

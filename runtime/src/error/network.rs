@@ -56,9 +56,9 @@ impl Error {
             Self::EnrollmentRequired => {
                 text!("This device is not approved for your account. Approve it first.")
             }
-            Self::Stale => Text::plain("This request belongs to an earlier account connection."),
+            Self::Stale => stale(),
             Self::Busy => text!("The connection is busy. Try again."),
-            Self::Closed => Text::plain("The connection has closed."),
+            Self::Closed => connection_lost(),
             Self::Io(error) => Text::plain(error.to_string()),
             Self::Http(error) => Text::plain(error.to_string()),
             Self::Json(error) => Text::plain(error.to_string()),
@@ -224,9 +224,35 @@ pub(crate) fn invalid(reason: impl Into<String>) -> Error {
     }
 }
 
-pub(crate) fn unconfirmed() -> Error {
-    Error::Text(text!(
-        "The connection closed before the session's computer confirmed the operation, and Kodosi did not send it again."
+pub(crate) fn stale() -> Text {
+    text!("The session or the account changed. Try again.")
+}
+
+pub(crate) fn connection_lost() -> Text {
+    text!("The connection was lost.")
+}
+
+pub(crate) fn file_lost() -> Text {
+    text!(
+        "The connection to the other computer was lost, so the file did not arrive. Send it again."
+    )
+}
+
+/// Nobody knows whether the session's computer did what it was asked.
+pub(crate) fn unconfirmed() -> Text {
+    text!("The session's computer did not confirm the operation, and Kodosi did not send it again.")
+}
+
+pub(crate) fn new_identity() -> Error {
+    Error::Trust(text!(
+        "This friend has a new identity. Trust it in Friends before you share or connect."
+    ))
+}
+
+/// The device behind the session is none that its owner approved.
+pub(crate) fn foreign_host() -> Error {
+    Error::Trust(text!(
+        "The session's computer is not an approved device of its owner."
     ))
 }
 

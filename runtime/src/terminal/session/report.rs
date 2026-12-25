@@ -7,7 +7,7 @@ use ghostty_vt::ContextSignal;
 
 use super::LocalActor;
 use crate::{
-    agents::{QuietHold, SessionFace},
+    agents::{Agent, QuietHold, SessionFace},
     network::PublishedFrame,
     terminal::{SessionView, status::ProgramStatusRecords, title::titles_look_same},
 };
@@ -99,6 +99,20 @@ impl LocalActor {
         {
             self.program.shell_in_front(shell);
         }
+    }
+
+    /// An agent may ask something on its screen while it says that it rests.
+    pub(super) async fn see_question(&mut self) {
+        if !self.screen.has_news() {
+            return;
+        }
+        let agent = self.record.read().program.as_deref().and_then(Agent::named);
+        let question = match agent.filter(|_| self.program.says_it_rests()) {
+            Some(agent) => self.shown_question(agent).await,
+            None => None,
+        };
+        self.program.asks_on_screen(question);
+        self.tell_status();
     }
 
     pub(super) fn see_program(&mut self, group: Option<u32>) {

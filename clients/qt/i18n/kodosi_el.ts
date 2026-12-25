@@ -229,20 +229,16 @@
         <translation>Αυτός ο υπολογιστής</translation>
     </message>
     <message>
-        <source>Type a command</source>
-        <translation>Πληκτρολογήστε μια εντολή</translation>
+        <source>Close</source>
+        <translation>Κλείσιμο</translation>
     </message>
     <message>
         <source>Type a task</source>
         <translation>Πληκτρολογήστε μια εργασία</translation>
     </message>
     <message>
-        <source>Close</source>
-        <translation>Κλείσιμο</translation>
-    </message>
-    <message>
-        <source>Folder</source>
-        <translation>Φάκελος</translation>
+        <source>Type a command</source>
+        <translation>Πληκτρολογήστε μια εντολή</translation>
     </message>
     <message>
         <source>First prompt</source>
@@ -257,28 +253,16 @@
         <translation>Άνοιγμα τερματικού</translation>
     </message>
     <message>
-        <source>Start %1</source>
-        <translation>Εκκίνηση %1</translation>
-    </message>
-    <message>
         <source>Install %1</source>
         <translation>Εγκατάσταση %1</translation>
     </message>
     <message>
+        <source>Start %1</source>
+        <translation>Εκκίνηση %1</translation>
+    </message>
+    <message>
         <source>Resume a conversation</source>
         <translation>Συνέχιση συζήτησης</translation>
-    </message>
-    <message>
-        <source>Project unavailable</source>
-        <translation>Το έργο δεν είναι διαθέσιμο</translation>
-    </message>
-    <message>
-        <source>No project</source>
-        <translation>Χωρίς έργο</translation>
-    </message>
-    <message>
-        <source>Project</source>
-        <translation>Έργο</translation>
     </message>
 </context>
 <context>
@@ -383,6 +367,43 @@
     </message>
 </context>
 <context>
+    <name>AskPermission</name>
+    <message>
+        <source>Allow once</source>
+        <translation>Να επιτραπεί μία φορά</translation>
+    </message>
+    <message>
+        <source>Deny</source>
+        <translation>Απόρριψη</translation>
+    </message>
+    <message>
+        <source>Allow %1 for this session</source>
+        <translation>Να επιτρέπεται το %1 για αυτή τη συνεδρία</translation>
+    </message>
+    <message>
+        <source>Always %1</source>
+        <translation>Πάντα %1</translation>
+    </message>
+</context>
+<context>
+    <name>AskPlan</name>
+    <message>
+        <source>Plan</source>
+        <translation>Σχέδιο</translation>
+    </message>
+    <message>
+        <source>Keep planning</source>
+        <translation>Συνέχιση σχεδιασμού</translation>
+    </message>
+</context>
+<context>
+    <name>AskQuestions</name>
+    <message>
+        <source>Send</source>
+        <translation>Αποστολή</translation>
+    </message>
+</context>
+<context>
     <name>BlockPersonDialog</name>
     <message>
         <source>Block %1?</source>
@@ -395,6 +416,13 @@
     <message>
         <source>They cannot send you friend requests. If you are friends, you stop sharing sessions with each other, and each of you leaves the projects that the other owns.</source>
         <translation>Το άτομο δεν μπορεί να σας στέλνει αιτήματα φιλίας. Αν είστε φίλοι, σταματάτε να μοιράζεστε συνεδρίες μεταξύ σας, και ο καθένας φεύγει από τα έργα του άλλου.</translation>
+    </message>
+</context>
+<context>
+    <name>BlockedCard</name>
+    <message>
+        <source>Unblock</source>
+        <translation>Άρση αποκλεισμού</translation>
     </message>
 </context>
 <context>
@@ -890,6 +918,16 @@
     </message>
 </context>
 <context>
+    <name>ChangedFileBatch</name>
+    <message numerus="yes">
+        <source>Changed %n files</source>
+        <translation>
+            <numerusform>Άλλαξε %n αρχείο</numerusform>
+            <numerusform>Άλλαξαν %n αρχεία</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>ChangedFiles</name>
     <message numerus="yes">
         <source>Filter %n files</source>
@@ -906,36 +944,12 @@
 <context>
     <name>ChatAskCard</name>
     <message>
-        <source>Plan</source>
-        <translation>Σχέδιο</translation>
-    </message>
-    <message>
-        <source>Allow once</source>
-        <translation>Να επιτραπεί μία φορά</translation>
-    </message>
-    <message>
-        <source>Deny</source>
-        <translation>Απόρριψη</translation>
-    </message>
-    <message>
-        <source>Always %1</source>
-        <translation>Πάντα %1</translation>
-    </message>
-    <message>
-        <source>Allow %1 for this session</source>
-        <translation>Να επιτρέπεται το %1 για αυτή τη συνεδρία</translation>
-    </message>
-    <message>
         <source>Answer in terminal</source>
         <translation>Απάντηση στο τερματικό</translation>
     </message>
     <message>
-        <source>Send</source>
-        <translation>Αποστολή</translation>
-    </message>
-    <message>
-        <source>Keep planning</source>
-        <translation>Συνέχιση σχεδιασμού</translation>
+        <source>Plan</source>
+        <translation>Σχέδιο</translation>
     </message>
 </context>
 <context>
@@ -1152,7 +1166,7 @@
     </message>
     <message>
         <source>Sent by your</source>
-        <translation>Εστάλη από τον δικό σου</translation>
+        <translation>Εστάλη από τον δικό σας</translation>
     </message>
     <message>
         <source>%1 messages in %2</source>
@@ -1554,16 +1568,16 @@
 </context>
 <context>
     <name>ChatWork</name>
-    <message>
-        <source>Thought</source>
-        <translation>Σκέψη</translation>
-    </message>
     <message numerus="yes">
         <source>%n failed</source>
         <translation>
             <numerusform>%n απέτυχε</numerusform>
             <numerusform>%n απέτυχαν</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>Thought</source>
+        <translation>Σκέψη</translation>
     </message>
     <message numerus="yes">
         <source>Changed %n files</source>
@@ -2074,7 +2088,7 @@
     <name>DosiSettings</name>
     <message>
         <source>Your personal assistant in Kodosi</source>
-        <translation>Ο προσωπικός σου βοηθός στο Kodosi</translation>
+        <translation>Ο προσωπικός σας βοηθός στο Kodosi</translation>
     </message>
     <message>
         <source>Use Dosi</source>
@@ -2114,7 +2128,7 @@
     </message>
     <message>
         <source>Saved in SOUL.md and synced across your computers.</source>
-        <translation>Αποθηκεύεται στο SOUL.md και συγχρονίζεται σε όλους τους υπολογιστές σου.</translation>
+        <translation>Αποθηκεύεται στο SOUL.md και συγχρονίζεται σε όλους τους υπολογιστές σας.</translation>
     </message>
     <message>
         <source>Instructions</source>
@@ -2154,7 +2168,7 @@
     </message>
     <message>
         <source>Saved in MEMORY.md and synced across your computers.</source>
-        <translation>Αποθηκεύεται στο MEMORY.md και συγχρονίζεται σε όλους τους υπολογιστές σου.</translation>
+        <translation>Αποθηκεύεται στο MEMORY.md και συγχρονίζεται σε όλους τους υπολογιστές σας.</translation>
     </message>
     <message>
         <source>Empty</source>
@@ -2232,7 +2246,7 @@
     </message>
     <message>
         <source>Your personal assistant in Kodosi</source>
-        <translation>Ο προσωπικός σου βοηθός στο Kodosi</translation>
+        <translation>Ο προσωπικός σας βοηθός στο Kodosi</translation>
     </message>
     <message>
         <source>What needs me?</source>
@@ -2418,6 +2432,103 @@
     </message>
 </context>
 <context>
+    <name>FriendCard</name>
+    <message>
+        <source>Verified</source>
+        <translation>Επαληθεύτηκε</translation>
+    </message>
+    <message>
+        <source>Identity changed</source>
+        <translation>Η ταυτότητα άλλαξε</translation>
+    </message>
+    <message>
+        <source>Options for %1</source>
+        <translation>Επιλογές για %1</translation>
+    </message>
+    <message>
+        <source>Verify…</source>
+        <translation>Επαλήθευση…</translation>
+    </message>
+    <message>
+        <source>Remove…</source>
+        <translation>Αφαίρεση…</translation>
+    </message>
+    <message>
+        <source>Block…</source>
+        <translation>Αποκλεισμός…</translation>
+    </message>
+    <message>
+        <source>Report…</source>
+        <translation>Αναφορά…</translation>
+    </message>
+    <message>
+        <source>Their identity changed. Verify it with a new invite from them.</source>
+        <translation>Η ταυτότητα του ατόμου άλλαξε. Επαληθεύστε την με μια νέα πρόσκληση από αυτό.</translation>
+    </message>
+    <message>
+        <source>Their identity changed. Trust it only if they told you so.</source>
+        <translation>Η ταυτότητα του ατόμου άλλαξε. Ορίστε την ως αξιόπιστη μόνο αν σας το είπε το ίδιο.</translation>
+    </message>
+    <message>
+        <source>Trust</source>
+        <translation>Εμπιστοσύνη</translation>
+    </message>
+    <message>
+        <source>Invite of this friend</source>
+        <translation>Πρόσκληση αυτού του φίλου</translation>
+    </message>
+    <message>
+        <source>Paste the invite they sent you</source>
+        <translation>Επικολλήστε την πρόσκληση που σας έστειλε</translation>
+    </message>
+    <message>
+        <source>Verify</source>
+        <translation>Επαλήθευση</translation>
+    </message>
+    <message>
+        <source>Open %1</source>
+        <translation>Άνοιγμα %1</translation>
+    </message>
+</context>
+<context>
+    <name>FriendOnlyNote</name>
+    <message>
+        <source>%1 shares sessions here with friends only.</source>
+        <translation>Οι συνεδρίες του χρήστη %1 εδώ είναι μόνο για φίλους.</translation>
+    </message>
+    <message>
+        <source>Request sent</source>
+        <translation>Το αίτημα στάλθηκε</translation>
+    </message>
+    <message>
+        <source>Add friend</source>
+        <translation>Προσθήκη φίλου</translation>
+    </message>
+</context>
+<context>
+    <name>FriendRequestCard</name>
+    <message>
+        <source>Wants to be your friend</source>
+        <translation>Θέλει να γίνετε φίλοι</translation>
+    </message>
+    <message>
+        <source>Accept…</source>
+        <translation>Αποδοχή…</translation>
+    </message>
+    <message>
+        <source>Decline</source>
+        <translation>Απόρριψη</translation>
+    </message>
+    <message>
+        <source>Block…</source>
+        <translation>Αποκλεισμός…</translation>
+    </message>
+    <message>
+        <source>Report…</source>
+        <translation>Αναφορά…</translation>
+    </message>
+</context>
+<context>
     <name>GeneralSettings</name>
     <message>
         <source>Language</source>
@@ -2595,6 +2706,32 @@
     </message>
 </context>
 <context>
+    <name>HistoryList</name>
+    <message>
+        <source>Show more</source>
+        <translation>Εμφάνιση περισσότερων</translation>
+    </message>
+</context>
+<context>
+    <name>HistoryPreview</name>
+    <message>
+        <source>Show less</source>
+        <translation>Εμφάνιση λιγότερων</translation>
+    </message>
+    <message>
+        <source>Show tool output</source>
+        <translation>Εμφάνιση εξόδου εργαλείων</translation>
+    </message>
+    <message>
+        <source>Show more</source>
+        <translation>Εμφάνιση περισσότερων</translation>
+    </message>
+    <message>
+        <source>Reading</source>
+        <translation>Διαβάζει</translation>
+    </message>
+</context>
+<context>
     <name>HistoryView</name>
     <message>
         <source>Resume a conversation</source>
@@ -2603,14 +2740,6 @@
     <message>
         <source>All folders</source>
         <translation>Όλοι οι φάκελοι</translation>
-    </message>
-    <message>
-        <source>Show more</source>
-        <translation>Εμφάνιση περισσότερων</translation>
-    </message>
-    <message>
-        <source>Look for older conversations</source>
-        <translation>Αναζήτηση παλαιότερων συνομιλιών</translation>
     </message>
     <message>
         <source>Pick a conversation</source>
@@ -2629,16 +2758,8 @@
         <translation>Επιλέξτε άλλον φάκελο ή αλλάξτε agent.</translation>
     </message>
     <message>
-        <source>Show less</source>
-        <translation>Εμφάνιση λιγότερων</translation>
-    </message>
-    <message>
-        <source>Show tool output</source>
-        <translation>Εμφάνιση εξόδου εργαλείων</translation>
-    </message>
-    <message>
-        <source>Reading</source>
-        <translation>Διαβάζει</translation>
+        <source>Look for older conversations</source>
+        <translation>Αναζήτηση παλαιότερων συνομιλιών</translation>
     </message>
     <message>
         <source>Earlier</source>
@@ -2810,6 +2931,13 @@
     </message>
 </context>
 <context>
+    <name>LauncherFolderKey</name>
+    <message>
+        <source>Folder</source>
+        <translation>Φάκελος</translation>
+    </message>
+</context>
+<context>
     <name>LauncherFolders</name>
     <message>
         <source>Home</source>
@@ -2876,6 +3004,21 @@
     <message>
         <source>Verbosity</source>
         <translation>Λεπτομέρεια</translation>
+    </message>
+</context>
+<context>
+    <name>LauncherProjectKey</name>
+    <message>
+        <source>Project unavailable</source>
+        <translation>Το έργο δεν είναι διαθέσιμο</translation>
+    </message>
+    <message>
+        <source>No project</source>
+        <translation>Χωρίς έργο</translation>
+    </message>
+    <message>
+        <source>Project</source>
+        <translation>Έργο</translation>
     </message>
 </context>
 <context>
@@ -2999,18 +3142,14 @@
     </message>
 </context>
 <context>
-    <name>MachinesSheet</name>
+    <name>MachineHead</name>
     <message>
-        <source>Machines</source>
-        <translation>Υπολογιστές</translation>
+        <source>Checking…</source>
+        <translation>Γίνεται έλεγχος…</translation>
     </message>
     <message>
         <source>Waking…</source>
         <translation>Αφύπνιση…</translation>
-    </message>
-    <message>
-        <source>Checking…</source>
-        <translation>Γίνεται έλεγχος…</translation>
     </message>
     <message>
         <source>Wake</source>
@@ -3020,26 +3159,16 @@
         <source>Sleep…</source>
         <translation>Ύπνος…</translation>
     </message>
+</context>
+<context>
+    <name>MachineList</name>
     <message>
-        <source>Wake from sleep</source>
-        <translation>Αφύπνιση από ύπνο</translation>
+        <source>Machines</source>
+        <translation>Υπολογιστές</translation>
     </message>
-    <message>
-        <source>Check…</source>
-        <translation>Έλεγχος…</translation>
-    </message>
-    <message>
-        <source>Check that %1 wakes from sleep?</source>
-        <translation>Έλεγχος αφύπνισης του υπολογιστή %1;</translation>
-    </message>
-    <message>
-        <source>Check</source>
-        <translation>Έλεγχος</translation>
-    </message>
-    <message>
-        <source>Kodosi puts it to sleep, then wakes it.</source>
-        <translation>Το Kodosi τον βάζει σε ύπνο και μετά τον ξυπνά.</translation>
-    </message>
+</context>
+<context>
+    <name>MachinePower</name>
     <message>
         <source>Stay awake</source>
         <translation>Αποτροπή ύπνου</translation>
@@ -3061,16 +3190,43 @@
         <translation>Ποτέ</translation>
     </message>
     <message>
+        <source>Wake from sleep</source>
+        <translation>Αφύπνιση από ύπνο</translation>
+    </message>
+    <message>
+        <source>Check…</source>
+        <translation>Έλεγχος…</translation>
+    </message>
+</context>
+<context>
+    <name>MachinesSheet</name>
+    <message>
+        <source>Machines</source>
+        <translation>Υπολογιστές</translation>
+    </message>
+    <message>
         <source>Put %1 to sleep?</source>
         <translation>Να τεθεί ο υπολογιστής %1 σε ύπνο;</translation>
+    </message>
+    <message>
+        <source>Its sessions pause until it wakes.</source>
+        <translation>Οι συνεδρίες του σταματούν προσωρινά μέχρι να ξυπνήσει.</translation>
     </message>
     <message>
         <source>Sleep</source>
         <translation>Ύπνος</translation>
     </message>
     <message>
-        <source>Its sessions pause until it wakes.</source>
-        <translation>Οι συνεδρίες του σταματούν προσωρινά μέχρι να ξυπνήσει.</translation>
+        <source>Check that %1 wakes from sleep?</source>
+        <translation>Έλεγχος αφύπνισης του υπολογιστή %1;</translation>
+    </message>
+    <message>
+        <source>Kodosi puts it to sleep, then wakes it.</source>
+        <translation>Το Kodosi τον βάζει σε ύπνο και μετά τον ξυπνά.</translation>
+    </message>
+    <message>
+        <source>Check</source>
+        <translation>Έλεγχος</translation>
     </message>
 </context>
 <context>
@@ -3187,6 +3343,17 @@
     </message>
 </context>
 <context>
+    <name>OutgoingRequestCard</name>
+    <message>
+        <source>Request sent to %1</source>
+        <translation>Το αίτημα στάλθηκε στον χρήστη %1</translation>
+    </message>
+    <message>
+        <source>Cancel request</source>
+        <translation>Ακύρωση αιτήματος</translation>
+    </message>
+</context>
+<context>
     <name>PasteAction</name>
     <message>
         <source>Paste</source>
@@ -3223,12 +3390,12 @@
         </translation>
     </message>
     <message>
-        <source>Username or invite</source>
-        <translation>Όνομα χρήστη ή πρόσκληση</translation>
-    </message>
-    <message>
         <source>Add a friend by username or invite</source>
         <translation>Προσθήκη φίλου με όνομα χρήστη ή πρόσκληση</translation>
+    </message>
+    <message>
+        <source>Username or invite</source>
+        <translation>Όνομα χρήστη ή πρόσκληση</translation>
     </message>
     <message>
         <source>Add</source>
@@ -3243,88 +3410,8 @@
         <translation>Αντιγραφή της πρόσκλησής μου</translation>
     </message>
     <message>
-        <source>Wants to be your friend</source>
-        <translation>Θέλει να γίνετε φίλοι</translation>
-    </message>
-    <message>
-        <source>Accept…</source>
-        <translation>Αποδοχή…</translation>
-    </message>
-    <message>
-        <source>Decline</source>
-        <translation>Απόρριψη</translation>
-    </message>
-    <message>
-        <source>Block…</source>
-        <translation>Αποκλεισμός…</translation>
-    </message>
-    <message>
-        <source>Report…</source>
-        <translation>Αναφορά…</translation>
-    </message>
-    <message>
-        <source>Request sent to %1</source>
-        <translation>Το αίτημα στάλθηκε στον χρήστη %1</translation>
-    </message>
-    <message>
-        <source>Cancel request</source>
-        <translation>Ακύρωση αιτήματος</translation>
-    </message>
-    <message>
-        <source>Verified</source>
-        <translation>Επαληθεύτηκε</translation>
-    </message>
-    <message>
-        <source>Identity changed</source>
-        <translation>Η ταυτότητα άλλαξε</translation>
-    </message>
-    <message>
-        <source>Options for %1</source>
-        <translation>Επιλογές για %1</translation>
-    </message>
-    <message>
-        <source>Verify…</source>
-        <translation>Επαλήθευση…</translation>
-    </message>
-    <message>
-        <source>Remove…</source>
-        <translation>Αφαίρεση…</translation>
-    </message>
-    <message>
-        <source>Their identity changed. Verify it with a new invite from them.</source>
-        <translation>Η ταυτότητα του ατόμου άλλαξε. Επαληθεύστε την με μια νέα πρόσκληση από αυτό.</translation>
-    </message>
-    <message>
-        <source>Their identity changed. Trust it only if they told you so.</source>
-        <translation>Η ταυτότητα του ατόμου άλλαξε. Ορίστε την ως αξιόπιστη μόνο αν σας το είπε το ίδιο.</translation>
-    </message>
-    <message>
-        <source>Trust</source>
-        <translation>Εμπιστοσύνη</translation>
-    </message>
-    <message>
-        <source>Invite of this friend</source>
-        <translation>Πρόσκληση αυτού του φίλου</translation>
-    </message>
-    <message>
-        <source>Paste the invite they sent you</source>
-        <translation>Επικολλήστε την πρόσκληση που σας έστειλε</translation>
-    </message>
-    <message>
-        <source>Verify</source>
-        <translation>Επαλήθευση</translation>
-    </message>
-    <message>
-        <source>Open %1</source>
-        <translation>Άνοιγμα %1</translation>
-    </message>
-    <message>
         <source>Blocked</source>
         <translation>Αποκλεισμένοι</translation>
-    </message>
-    <message>
-        <source>Unblock</source>
-        <translation>Άρση αποκλεισμού</translation>
     </message>
     <message>
         <source>No friends yet</source>
@@ -3339,12 +3426,12 @@
         <translation>Αφαίρεση %1;</translation>
     </message>
     <message>
-        <source>Remove</source>
-        <translation>Αφαίρεση</translation>
-    </message>
-    <message>
         <source>You stop sharing sessions with each other, and each of you leaves the projects that the other owns. Kodosi does not undo the commands that they already ran.</source>
         <translation>Σταματάτε να μοιράζεστε συνεδρίες μεταξύ σας, και ο καθένας φεύγει από τα έργα του άλλου. Το Kodosi δεν αναιρεί τις εντολές που έχει ήδη εκτελέσει.</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>Αφαίρεση</translation>
     </message>
 </context>
 <context>
@@ -3600,6 +3687,33 @@
     </message>
 </context>
 <context>
+    <name>ProjectMember</name>
+    <message>
+        <source>%1 (you)</source>
+        <translation>%1 (εσείς)</translation>
+    </message>
+    <message>
+        <source>Owner</source>
+        <translation>Κάτοχος</translation>
+    </message>
+    <message>
+        <source>Options for %1</source>
+        <translation>Επιλογές για %1</translation>
+    </message>
+    <message>
+        <source>Remove from project</source>
+        <translation>Αφαίρεση από το έργο</translation>
+    </message>
+    <message>
+        <source>Block…</source>
+        <translation>Αποκλεισμός…</translation>
+    </message>
+    <message>
+        <source>Report…</source>
+        <translation>Αναφορά…</translation>
+    </message>
+</context>
+<context>
     <name>ProjectMessageRow</name>
     <message>
         <source>Message deleted</source>
@@ -3653,30 +3767,6 @@
         <translation>Σε αυτό το έργο</translation>
     </message>
     <message>
-        <source>%1 (you)</source>
-        <translation>%1 (εσείς)</translation>
-    </message>
-    <message>
-        <source>Owner</source>
-        <translation>Κάτοχος</translation>
-    </message>
-    <message>
-        <source>Options for %1</source>
-        <translation>Επιλογές για %1</translation>
-    </message>
-    <message>
-        <source>Remove from project</source>
-        <translation>Αφαίρεση από το έργο</translation>
-    </message>
-    <message>
-        <source>Block…</source>
-        <translation>Αποκλεισμός…</translation>
-    </message>
-    <message>
-        <source>Report…</source>
-        <translation>Αναφορά…</translation>
-    </message>
-    <message>
         <source>Invite</source>
         <translation>Πρόσκληση</translation>
     </message>
@@ -3695,6 +3785,10 @@
     <message>
         <source>They lose its sessions and conversation until you invite them again.</source>
         <translation>Χάνουν τις συνεδρίες και τη συζήτησή του μέχρι να τους προσκαλέσετε ξανά.</translation>
+    </message>
+    <message>
+        <source>Remove from project</source>
+        <translation>Αφαίρεση από το έργο</translation>
     </message>
 </context>
 <context>
@@ -3739,26 +3833,6 @@
 <context>
     <name>ProjectSessions</name>
     <message>
-        <source>%1 shares sessions here with friends only.</source>
-        <translation>Οι συνεδρίες του χρήστη %1 εδώ είναι μόνο για φίλους.</translation>
-    </message>
-    <message>
-        <source>Request sent</source>
-        <translation>Το αίτημα στάλθηκε</translation>
-    </message>
-    <message>
-        <source>Add friend</source>
-        <translation>Προσθήκη φίλου</translation>
-    </message>
-    <message>
-        <source>%1 on %2</source>
-        <translation>%1 στο %2</translation>
-    </message>
-    <message>
-        <source>Session</source>
-        <translation>Συνεδρία</translation>
-    </message>
-    <message>
         <source>Add session</source>
         <translation>Προσθήκη συνεδρίας</translation>
     </message>
@@ -3792,6 +3866,17 @@
     <message>
         <source>Loading</source>
         <translation>Φόρτωση</translation>
+    </message>
+</context>
+<context>
+    <name>ProjectTab</name>
+    <message>
+        <source>%1 on %2</source>
+        <translation>%1 στο %2</translation>
+    </message>
+    <message>
+        <source>Session</source>
+        <translation>Συνεδρία</translation>
     </message>
 </context>
 <context>
@@ -5187,6 +5272,13 @@
     </message>
 </context>
 <context>
+    <name>UsageAccount</name>
+    <message>
+        <source>Opens the launcher with this account</source>
+        <translation>Ανοίγει τον launcher με αυτόν τον λογαριασμό</translation>
+    </message>
+</context>
+<context>
     <name>UsageDial</name>
     <message>
         <source>Not read yet</source>
@@ -5206,10 +5298,6 @@
     <message>
         <source>No plan limits to show</source>
         <translation>Δεν υπάρχουν όρια προγράμματος για εμφάνιση</translation>
-    </message>
-    <message>
-        <source>Opens the launcher with this account</source>
-        <translation>Ανοίγει τον launcher με αυτόν τον λογαριασμό</translation>
     </message>
 </context>
 <context>

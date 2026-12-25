@@ -305,18 +305,7 @@ struct Sweep: Hashable {
         canvas.layer.cornerRadius = sweep.radius
         canvas.layer.cornerCurve = .continuous
         canvas.layer.masksToBounds = true
-        let light = canvas.color(sweep.color)
-        let band = CAGradientLayer()
-        band.colors = [light.copy(alpha: 0) ?? light, light, light.copy(alpha: 0) ?? light]
-        band.startPoint = CGPoint(x: 0, y: 0.5)
-        band.endPoint = CGPoint(x: 1, y: 0.5)
-        let width = canvas.size.width * 0.6
-        canvas.place(band, CGRect(x: -width, y: 0, width: width, height: canvas.size.height))
-        let pass = CABasicAnimation(keyPath: "position.x")
-        pass.fromValue = -width / 2
-        pass.toValue = canvas.size.width + width / 2
-        pass.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        band.add(pass.looping(period: 1.5), forKey: "sweep")
+        canvas.glide(canvas.band(of: sweep.color, width: canvas.size.width * 0.6), period: 1.5)
     }
 }
 

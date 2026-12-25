@@ -214,10 +214,41 @@ fn expired_pin_is_renewal_only_and_first_use_is_explicit() {
     let fixture = Fixture::new();
     let bundle = &started(&fixture.user, &fixture.a, 1000, Some(20_000));
     assert!(follows(&mut fixture.pins(), bundle).is_err());
-    assert!(fixture.pins().verify_for_renewal(bundle, 30_000).is_err());
+    let renews = |pins: &mut Pins| {
+        pins.verify_for_renewal(bundle, Anchor::Pinned, 30_000)
+            .is_ok()
+    };
+    assert!(!renews(&mut fixture.pins()));
     let mut pins = fixture.pinned(bundle);
     assert!(pins.verify(bundle, Anchor::Pinned, 30_000).is_err());
-    assert!(pins.verify_for_renewal(bundle, 30_000).is_ok());
+    assert!(renews(&mut pins));
+    let root = &bundle.root().unwrap();
+    let mut nothing = Fixture::new().pins();
+    let begun = nothing.verify_for_renewal(bundle, Anchor::Root(root), 30_000);
+    assert!(
+        begun.is_ok(),
+        "a device comes back late to the account that it began"
+    );
+}
+
+#[test]
+fn a_device_knows_an_identity_that_it_began_only_while_it_is_alone_in_it() {
+    let fixture = Fixture::new();
+    let (a, b) = (&fixture.a, &fixture.b);
+    let begun = |bundle: &IdentityBundle, id: &DeviceKeys, key: &DeviceKeys| {
+        bundle.begun_by(&id.device_id, key.signing_public())
+    };
+    assert_eq!(begun(&fixture.bundle, a, a), fixture.bundle.root().ok());
+    assert_eq!(begun(&fixture.bundle, b, b), None);
+    assert_eq!(begun(&fixture.bundle, a, b), None);
+    assert_eq!(begun(&fixture.bundle, b, a), None);
+    assert_eq!(begun(&fixture.with_both(), a, a), None);
+    assert_eq!(begun(&fixture.only_b(), b, b), None);
+    let others = IdentityBundle {
+        user_id: Uuid::now_v7().to_string(),
+        ..fixture.bundle.clone()
+    };
+    assert_eq!(begun(&others, a, a), None);
 }
 
 #[test]
@@ -252,7 +283,7 @@ fn own_identity_replacement_needs_an_explicit_forget_before_first_use() {
     assert!(!pins.own_identity_replaced(&fixture.bundle));
     assert!(pins.own_identity_replaced(&replaced));
     assert!(matches!(
-        pins.verify_for_renewal(&replaced, 1500),
+        pins.verify_for_renewal(&replaced, Anchor::Pinned, 1500),
         Err(Error::Trust(_))
     ));
     pins.forget(&fixture.user).unwrap();

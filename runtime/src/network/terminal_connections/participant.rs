@@ -12,7 +12,8 @@ use super::{
     wire::Frame,
 };
 use crate::network::{
-    BackendClient, Error, RemoteConnection, Result, http::Credentials, untrusted, wire::SessionDto,
+    BackendClient, Error, RemoteConnection, Result, foreign_host, http::Credentials, untrusted,
+    wire::SessionDto,
 };
 
 mod answers;
@@ -102,7 +103,7 @@ async fn open(
             &dto.host_device_id,
         )
         .await?
-        .ok_or_else(|| Error::Trust(text!("The hosting device is not approved.")))?;
+        .ok_or_else(foreign_host)?;
     let host = OtherEnd {
         key,
         pipe: id,
@@ -169,9 +170,7 @@ async fn host_trusted(
         .get(&dto.host_device_id)
         .is_none_or(|certificate| certificate.sig_public_key != public)
     {
-        return Err(Error::Trust(text!(
-            "The hosting device is no longer trusted."
-        )));
+        return Err(foreign_host());
     }
     Ok(())
 }

@@ -6,57 +6,53 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension as _, Transaction, param
 
 use super::{
     super::{
-        page::Page,
-        storage::{self, MAX_DIRECTORY_ENTRIES},
+        page::{Page, changed, too_many},
+        storage::{self, MAX_DIRECTORY_ENTRIES, unknown},
     },
     EVENTS, conversations,
 };
-use crate::provider::{ConversationListPage, ConversationRef, Provider};
+use crate::{
+    Result,
+    provider::{ConversationListPage, ConversationRef, Provider},
+};
 
 const FILE: &str = "session-store.db";
 const COLUMNS: [&str; 5] = ["id", "cwd", "summary", "created_at", "updated_at"];
 const MOST_TITLE_BYTES: usize = 1024;
 
-fn told(error: impl ToString) -> String {
-    error.to_string()
-}
-
-fn open(state_root: &Path) -> Result<Connection, String> {
+fn open(state_root: &Path) -> Result<Connection> {
     let path = state_root.join(FILE);
-    let metadata = std::fs::symlink_metadata(&path)
-        .map_err(|error| format!("Copilot index unavailable: {error}"))?;
-    if metadata.file_type().is_symlink() || !metadata.is_file() {
-        return Err("Copilot index must be a regular non-symlink file".to_owned());
+    if !std::fs::symlink_metadata(&path)?.is_file() {
+        return Err(unknown("the index of Copilot is no file"));
     }
     let flags = OpenFlags::SQLITE_OPEN_READ_ONLY
         | OpenFlags::SQLITE_OPEN_NO_MUTEX
         | OpenFlags::SQLITE_OPEN_PRIVATE_CACHE;
-    let connection = Connection::open_with_flags(path, flags)
-        .map_err(|error| format!("Could not open Copilot index: {error}"))?;
+    let connection = Connection::open_with_flags(path, flags).map_err(unknown)?;
     connection
         .busy_timeout(Duration::from_millis(250))
-        .map_err(told)?;
+        .map_err(unknown)?;
     connection
         .execute_batch("PRAGMA query_only = ON; PRAGMA trusted_schema = OFF;")
-        .map_err(told)?;
+        .map_err(unknown)?;
     let columns = connection
         .prepare("SELECT name FROM pragma_table_info('sessions')")
         .and_then(|mut statement| {
             let names = statement.query_map([], |row| row.get::<_, String>(0))?;
-            names.collect::<Result<Vec<_>, _>>()
+            names.collect::<rusqlite::Result<Vec<_>>>()
         })
-        .map_err(|error| format!("Could not inspect Copilot index: {error}"))?;
+        .map_err(unknown)?;
     if !COLUMNS
         .iter()
         .all(|required| columns.iter().any(|column| column == required))
     {
-        return Err("Copilot index is missing required conversation columns".to_owned());
+        return Err(unknown("the index of Copilot has other columns"));
     }
     Ok(connection)
 }
 
 /// Where a conversation worked.
-pub(super) fn directory(state_root: &Path, id: &str) -> Result<String, String> {
+pub(super) fn directory(state_root: &Path, id: &str) -> Result<String> {
     let connection = open(state_root)?;
     let directory: Option<String> = connection
         .query_row(
@@ -66,11 +62,10 @@ pub(super) fn directory(state_root: &Path, id: &str) -> Result<String, String> {
             |row| row.get(0),
         )
         .optional()
-        .map_err(|error| format!("Could not read Copilot conversation index: {error}"))?
+        .map_err(unknown)?
         .flatten();
-    directory.ok_or_else(|| {
-        "Copilot conversation is not indexed with a valid working directory".to_owned()
-    })
+    directory
+        .ok_or_else(|| unknown("the index of Copilot does not say where this conversation ran"))
 }
 
 pub(in super::super) fn list(
@@ -79,10 +74,10 @@ pub(in super::super) fn list(
     cursor: Option<&str>,
     limit: usize,
     budget: usize,
-) -> Result<ConversationListPage, String> {
-    if !state_root.join(FILE).try_exists().map_err(told)? {
+) -> Result<ConversationListPage> {
+    if !state_root.join(FILE).try_exists()? {
         return match cursor {
-            Some(_) => Err("History changed; reload the list".into()),
+            Some(_) => Err(changed()),
             None => Ok(ConversationListPage::default()),
         };
     }
@@ -92,23 +87,23 @@ pub(in super::super) fn list(
         Err(error) if error.kind() == ErrorKind::NotFound && cursor.is_none() => {
             return Ok(ConversationListPage::default());
         }
-        Err(error) => return Err(format!("Copilot history unavailable: {error}")),
+        Err(error) => return Err(error.into()),
     };
     let directory = directory.map(Path::to_string_lossy);
-    let transaction = connection.transaction().map_err(told)?;
+    let transaction = connection.transaction().map_err(unknown)?;
     let key = row_key(&transaction)?;
     let mut details = transaction
         .prepare(&format!(
             "SELECT cwd, substr(summary, 1, {MOST_TITLE_BYTES}), substr(created_at, 1, 128), substr(updated_at, 1, 128)
              FROM sessions WHERE {key} = ?1 AND id = ?2 AND (?3 IS NULL OR cwd = ?3)"
         ))
-        .map_err(told)?;
+        .map_err(unknown)?;
 
     let mut page = Page::new(budget);
     let found = newest_first(&transaction, key, directory.as_deref(), cursor)?;
     for (index, (id, key)) in found.into_iter().enumerate() {
         if index >= MAX_DIRECTORY_ENTRIES {
-            return Err("Copilot conversation index exceeds its entry limit".into());
+            return Err(too_many());
         }
         let is_kept = || {
             let folder = kodosi_os::fs::open_dir_beneath(&conversations, &id)?;
@@ -122,7 +117,7 @@ pub(in super::super) fn list(
         }
         let (working_directory, title, created_at, updated_at) = details
             .query_row(params![key, id, directory], |row| row.try_into())
-            .map_err(told)?;
+            .map_err(unknown)?;
         let mut item = ConversationRef {
             provider: Provider::Copilot,
             native_conversation_id: id,
@@ -143,14 +138,14 @@ pub(in super::super) fn list(
 }
 
 /// The column that finds a row again at once.
-fn row_key(transaction: &Transaction<'_>) -> Result<&'static str, String> {
+fn row_key(transaction: &Transaction<'_>) -> Result<&'static str> {
     let without_rowid = transaction
         .query_row(
             "SELECT wr FROM pragma_table_list('sessions') WHERE schema = 'main'",
             [],
             |row| row.get::<_, bool>(0),
         )
-        .map_err(told)?;
+        .map_err(unknown)?;
     Ok(if without_rowid { "id" } else { "_rowid_" })
 }
 
@@ -160,7 +155,7 @@ fn newest_first(
     key: &str,
     directory: Option<&str>,
     after: Option<&str>,
-) -> Result<Vec<(String, Value)>, String> {
+) -> Result<Vec<(String, Value)>> {
     let time = "COALESCE(updated_at, created_at, '')";
     let anchor = after.map(|id| {
         transaction.query_row(
@@ -169,9 +164,7 @@ fn newest_first(
             |row| row.get::<_, String>(0),
         )
     });
-    let anchor = anchor
-        .transpose()
-        .map_err(|_| "History changed; reload the list")?;
+    let anchor = anchor.transpose().map_err(|_| changed())?;
     let mut candidates = transaction
         .prepare(&format!(
             "SELECT id, {key}
@@ -183,11 +176,11 @@ fn newest_first(
              ORDER BY {time} DESC, id ASC
              LIMIT ?4"
         ))
-        .map_err(|error| format!("Could not query Copilot conversations: {error}"))?;
+        .map_err(unknown)?;
     let most = MAX_DIRECTORY_ENTRIES as i64 + 1;
     let rows = candidates.query_map(params![directory, anchor, after, most], |row| {
         row.try_into()
     });
-    let rows = rows.and_then(Iterator::collect::<Result<Vec<_>, _>>);
-    rows.map_err(told)
+    let rows = rows.and_then(Iterator::collect::<rusqlite::Result<Vec<_>>>);
+    rows.map_err(unknown)
 }

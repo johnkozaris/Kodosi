@@ -418,6 +418,17 @@ impl Runtime {
         !self.here.restore.is_under_way(app)
     }
 
+    /// Whether a session here goes on from this one, or will when it is back.
+    pub(super) fn goes_on_from(&self, id: Uuid) -> bool {
+        let app = self.clients.apps().next().is_some();
+        let mut back = self
+            .here
+            .local
+            .values()
+            .filter_map(|local| local.restored_from);
+        back.any(|earlier| earlier.id == id) || self.here.restore.expects(id, app)
+    }
+
     /// What follows here from a new list of all sessions.
     pub(super) fn listed_here(&mut self, entries: &[SessionEntry]) {
         for local in self.here.local.values() {

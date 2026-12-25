@@ -11,7 +11,7 @@ use tokio::{
 use super::*;
 use crate::{
     CommandEnvelope, Event,
-    network::{BackendReply, SessionSharing},
+    network::{BackendReply, Earlier, SessionSharing},
     runtime::tests::*,
     terminal::{NewSession, Subscription, Terminal as _, TerminalSession},
 };
@@ -322,7 +322,10 @@ async fn session_here(
         joined: None,
         program: local::Program::default(),
         closing: false,
-        restored_from: entry.restored_from.map(|id| Uuid::parse_str(&id).unwrap()),
+        restored_from: entry.restored_from.map(|id| Earlier {
+            id: Uuid::parse_str(&id).unwrap(),
+            run: Uuid::now_v7(),
+        }),
         creation: Command::ListSessions {
             request_id: Uuid::now_v7().to_string(),
         },

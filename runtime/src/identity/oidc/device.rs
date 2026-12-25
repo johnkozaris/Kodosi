@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use reqwest::Url;
 use serde::Deserialize;
-use zeroize::{Zeroize as _, Zeroizing};
+use zeroize::Zeroizing;
 
 use super::{Oidc, Tokens, challenge, random_text, tokens};
 use crate::{
@@ -14,7 +14,7 @@ use crate::{
 
 #[derive(Deserialize)]
 pub(crate) struct DeviceLogin {
-    pub device_code: String,
+    pub device_code: Zeroizing<String>,
     pub user_code: String,
     pub verification_uri: String,
     pub expires_in: u64,
@@ -28,12 +28,6 @@ pub(crate) struct DeviceLogin {
 impl DeviceLogin {
     pub(crate) fn code_page(&self) -> String {
         format!("{}#{}", self.verification_uri, self.user_code)
-    }
-}
-
-impl Drop for DeviceLogin {
-    fn drop(&mut self) {
-        self.device_code.zeroize();
     }
 }
 

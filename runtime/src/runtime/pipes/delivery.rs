@@ -16,6 +16,7 @@ use super::{
 use crate::{
     EventBody,
     chat::{ChatFrame, Frame},
+    clock::until,
     terminal::SessionChange,
     text::Text,
 };
@@ -308,13 +309,6 @@ async fn next_frame(frames: &mut Option<(Uuid, mpsc::Receiver<Vec<u8>>)>) -> Opt
 async fn room_on<T>(stream: Option<mpsc::Sender<T>>) -> Option<mpsc::OwnedPermit<T>> {
     match stream {
         Some(stream) => stream.reserve_owned().await.ok(),
-        None => std::future::pending().await,
-    }
-}
-
-async fn until(at: Option<Instant>) {
-    match at {
-        Some(at) => tokio::time::sleep_until(at).await,
         None => std::future::pending().await,
     }
 }

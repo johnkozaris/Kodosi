@@ -31,20 +31,11 @@ ColumnLayout {
         ?? (computer ? launcher.places.recent?.[0] ?? "" : Models.DesktopSettings.workingDirectory)
     readonly property bool installs: chosen.info !== null && !chosen.installed
     readonly property bool ready: available && (!chosen.info ? chosen.agent.length === 0 : installs ? !!chosen.info.install : !!chosen.plan?.start)
-    readonly property var projects: Models.Projects.projects
-    readonly property string projectName: projectId ? projects.find(project => project.id === projectId)?.name || qsTr("Project unavailable")
-        : qsTr("No project")
     readonly property string userId: Models.Account.userId
 
     signal closeRequested
     signal started
 
-    FolderNames {
-        id: folderNames
-
-        launcher: root.launcher
-        computer: root.computer
-    }
     AgentChoice {
         id: chosen
 
@@ -271,45 +262,15 @@ ColumnLayout {
                             + Math.max(0, ...shown.filter(child => child.y === commandLine.rowTop).map(child => child.x + child.width))
                     }
 
-                    PickerKey {
+                    LauncherFolderKey {
                         id: folderKey
 
                         enabled: root.available
-                        title: folderNames.name(root.directory)
-                        Accessible.name: qsTr("Folder")
-                        tip: open ? "" : folderNames.shown(root.directory)
-                        glyph: KIcon { size: KodosiTheme.scaled(13); name: "folder"; solid: true; color: KodosiTheme.tileTeal }
-                        menu: LauncherDropdown {
-                            id: folderMenu
-
-                            onOpened: {
-                                folders.reset()
-                                root.launcher.listFolders()
-                            }
-                            onClosed: {
-                                if (root.computer)
-                                    root.launcher.closeFolders()
-                            }
-
-                            contentItem: LauncherFolders {
-                                id: folders
-
-                                launcher: root.launcher
-                                names: folderNames
-                                computer: root.computer
-                                computerName: root.computerName
-                                directory: root.directory
-                                onPicked: path => {
-                                    root.draft.setFolder(root.computer, path)
-                                    folderMenu.close()
-                                }
-                                onChooseLocal: {
-                                    folderMenu.close()
-                                    Models.DesktopFiles.requestDirectory("launcher", root.directory)
-                                }
-                                onClosed: folderMenu.close()
-                            }
-                        }
+                        launcher: root.launcher
+                        computer: root.computer
+                        computerName: root.computerName
+                        directory: root.directory
+                        onPicked: path => root.draft.setFolder(root.computer, path)
                     }
                     CommandWord {
                         text: "❯"
@@ -396,24 +357,12 @@ ColumnLayout {
         Layout.alignment: root.centered ? Qt.AlignHCenter : Qt.AlignLeft
         spacing: 10
 
-        PickerKey {
+        LauncherProjectKey {
             id: projectKey
 
-            visible: root.projects.length > 0 || root.projectId.length > 0
             enabled: !Models.SessionActions.starting
-            title: root.projectName
-            Accessible.name: qsTr("Project")
-            tip: open ? "" : Accessible.name
-            glyph: KIcon { size: KodosiTheme.scaled(14); name: "projects"; color: root.look.inkMuted }
-            menu: PickerMenu {
-                listWidth: 250
-                rows: [{ id: "", title: qsTr("No project"), current: !root.projectId }]
-                    .concat(root.projects.map(project => ({ id: project.id, title: project.name, current: project.id === root.projectId })))
-                onPicked: id => {
-                    root.projectId = id
-                    close()
-                }
-            }
+            project: root.projectId
+            onPicked: id => root.projectId = id
         }
         KButton {
             variant: KButton.Primary

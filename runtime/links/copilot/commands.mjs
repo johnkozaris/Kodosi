@@ -5,14 +5,23 @@ import { copilot, tell } from './link.mjs'
 
 const STOP_MS = 5000
 const LATE = new Error()
-// What these two do shows in the chat by itself.
-const SHOW_THEMSELVES = ['autopilot', 'compact']
+// Its queue takes these two as well as what starts work.
+const QUEUED = ['autopilot', 'compact']
 // The terminal has these two and shows nothing for them: another conversation is there.
 const START_ANEW = ['clear', 'new']
+// What the chat shows of a command that went into the queue. For a message Copilot has words of its own.
+const SHOWN = new Set([
+  'user.message', 'session.mode_changed', 'session.model_change', 'session.permissions_changed', 'session.context_changed',
+  'session.compaction_start', 'session.compaction_complete', 'session.error',
+])
+const SHOWN_MS = 10_000
+const BEGINS_MS = 500
 
 // The messages into a running turn, which Copilot may not have read yet.
 const steered = new Map()
 let turns = 0
+// The command that went into the queue last, until something shows what became of it.
+let queued
 
 export function turnEnded() {
   turns += 1
@@ -58,18 +67,63 @@ async function send({ n, text, mode, steer, pictures = [] }) {
 }
 
 // Copilot gives the answer to a command of its own back. Its queue takes what starts work, and what only its terminal
-// has or leaves to the person there. The queue never says which of the two it was.
+// has or leaves to the person there. The queue never says which of the two it was, but the chat hears whether anything
+// comes of it. Otherwise a menu is open in the terminal, or its words for a command that it does not know.
 async function obey({ text }) {
   const { commands } = copilot.session.rpc
   const [, name, input] = /^\/(\S*)\s*([^]*)$/.exec(text)
   const command = offered.get(name)
-  const works = command && (command.kind !== 'builtin' || command.schedulable || SHOW_THEMSELVES.includes(command.name))
-  const result = command && !works ? await optional(() => commands.invoke({ name, input })) : undefined
-  if (result?.kind === 'text') return { said: display(result.text) }
-  if (result?.kind === 'completed') return { said: display(result.message ?? '') }
-  if (result?.kind === 'add-timeline-entry') return { said: display(result.entry.text) }
-  await commands.enqueue({ command: text })
-  return { terminal: !works && !START_ANEW.includes(name) && !['agent-prompt', 'set-model', 'set-plan-model'].includes(result?.kind) }
+  const works = command && (command.kind !== 'builtin' || command.schedulable || QUEUED.includes(command.name))
+  try {
+    const result = command && !works ? await invoke({ name, input }) : undefined
+    if (result?.kind === 'text') return { said: display(result.text) }
+    if (result?.kind === 'add-timeline-entry') return { said: display(result.entry.text) }
+    if (result?.kind === 'completed') {
+      return result.message || await shows(text, BEGINS_MS) !== 'user.message' ? { said: display(result.message ?? '') } : {}
+    }
+    if (START_ANEW.includes(name) || ['agent-prompt', 'set-model', 'set-plan-model'].includes(result?.kind)) {
+      await commands.enqueue({ command: text })
+      return {}
+    }
+    const [shown] = await Promise.all([command && shows(text, SHOWN_MS), commands.enqueue({ command: text })])
+    if (shown === 'user.message') return {}
+    return shown ? { said: '' } : { terminal: true }
+  } catch (error) {
+    if (keptFromExtensions(error)) return { terminal: true }
+    throw error
+  } finally {
+    queued = undefined
+  }
+}
+
+async function invoke(command) {
+  try {
+    return await copilot.session.rpc.commands.invoke(command)
+  } catch (error) {
+    if (keptFromExtensions(error)) throw error
+    return undefined
+  }
+}
+
+// What widens the permissions of a session Copilot takes only from the person at its terminal.
+function keptFromExtensions(error) {
+  return reason(error).includes('not available to extensions')
+}
+
+// The first thing that the chat shows of the command, or nothing when the queue is through with it and rests.
+function shows(text, ms) {
+  return new Promise(resolve => {
+    queued = { text, resolve }
+    setTimeout(resolve, ms)
+  })
+}
+
+export function follow({ type, agentId, data }) {
+  if (!queued || agentId) return
+  if (type === 'command.queued' && data.command === queued.text) queued.id = data.requestId
+  else if (type === 'command.completed' && data.requestId === queued.id) queued.done = true
+  else if (SHOWN.has(type)) queued.resolve(type)
+  else if (type === 'session.idle' && queued.done) queued.resolve()
 }
 
 // `/rename name`, or `/model name --effort=… --context=…` with at least one of the three.

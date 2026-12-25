@@ -9,7 +9,8 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{
-    CONTROL_TIMEOUT, Error, FileUse, RemoteSession, Result, TerminalControl, TerminalEnd, invalid,
+    CONTROL_TIMEOUT, Error, FileUse, RemoteSession, Result, TerminalControl, TerminalEnd,
+    file_lost,
     terminal_connections::{self, Carried, RemoteRequest, TypingLine},
     unconfirmed,
 };
@@ -95,10 +96,11 @@ impl RemoteControl {
             asked?;
             tokio::select! {
                 biased;
-                answer = tokio::time::timeout(within, answer) => answer
-                    .map_err(|_| Error::Text(text!("The session's computer did not confirm the operation, and Kodosi did not send it again.")))?
-                    .map_err(|_| unconfirmed()),
-                () = ended.cancelled() => Err(unconfirmed()),
+                answer = tokio::time::timeout(within, answer) => match answer {
+                    Ok(Ok(answer)) => Ok(answer),
+                    _ => Err(Error::Text(unconfirmed())),
+                },
+                () = ended.cancelled() => Err(Error::Text(unconfirmed())),
             }
         }
     }
@@ -138,9 +140,7 @@ impl RemoteControl {
         async move {
             asked.await.map_err(|error| match error {
                 Error::Busy => error,
-                _ => invalid(
-                    "The connection to the other computer was lost, so the file did not arrive. Send it again.",
-                ),
+                _ => Error::Text(file_lost()),
             })?
         }
     }

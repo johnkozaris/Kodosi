@@ -191,12 +191,8 @@ pub(super) async fn update(
     now: &Current,
 ) -> Result<CommandSpec, Text> {
     let known = agent.known();
-    let program = facts.executable(agent.program()).ok_or_else(|| {
-        text!(
-            "{agent} is not installed on this computer.",
-            agent = agent.label()
-        )
-    })?;
+    let program = facts.executable(agent.program());
+    let program = program.ok_or_else(|| agent.not_installed())?;
     match (now.route, known.brew, &known.package, known.winget) {
         (Route::HomebrewCask, Some(name), ..) => brew(facts, &["upgrade", "--cask", name]),
         (Route::HomebrewFormula, Some(name), ..) => brew(facts, &["upgrade", name]),

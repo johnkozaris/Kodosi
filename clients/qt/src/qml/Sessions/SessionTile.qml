@@ -85,6 +85,13 @@ Item {
         if (!(holder instanceof TextEdit) && !(holder instanceof TextInput))
             forceTerminalFocus();
     }
+    /// The session came to the front. When a click on a key or into a field of its chat did that, the keyboard stays there,
+    /// or the click is lost. A text that is only read needs no keyboard.
+    function takeOfferedKeys(): void {
+        const text = Window.activeFocusItem as TextEdit;
+        if ((chatView.item as SessionChatView)?.activeFocus !== true || text?.readOnly)
+            forceTerminalFocus();
+    }
     function focusIfFree(): void {
         if (keysAreFree())
             forceTerminalFocus();

@@ -94,6 +94,11 @@ pub(super) trait Agent: Send {
     /// Stops the turn. Gives the command for it, unless the answer to a question does it.
     fn stop(&mut self, chat: &mut Chat) -> Option<Value>;
 
+    /// Whether only an Escape in the terminal stops what it does now.
+    fn stops_by_key(&self) -> bool {
+        false
+    }
+
     /// Whether an Escape in the terminal closes what this command opened there.
     fn closes(&mut self, _chat: &mut Chat, _queued: &str) -> bool {
         false

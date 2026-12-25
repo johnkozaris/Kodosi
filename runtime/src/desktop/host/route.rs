@@ -17,6 +17,7 @@ use uuid::Uuid;
 use super::{
     CALL, Desktop, Host, Session,
     guest::{Answer, MAX_PENDING, Request, Update, WindowLink},
+    picture::unavailable,
     run::WindowRun,
     viewer::Viewer,
 };
@@ -161,7 +162,6 @@ impl Route {
         viewer: &Viewer,
         name: String,
     ) -> Result<PipeEnds, Text> {
-        let unavailable = || Text::plain("This window is not available.");
         if !viewer.live() || self.end.is_cancelled() {
             return Err(unavailable());
         }

@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using System.Text.Json;
 using Kodosi.Data;
+using Kodosi.Devices;
 using Kodosi.Sessions;
 using Kodosi.Security;
 using Microsoft.AspNetCore.Http;
@@ -262,6 +263,41 @@ public sealed class SharingTests(PostgresFixture postgres)
         Assert.Empty(again.SharedWith); Assert.Equal(1, again.AuthorizationRevision);
         Assert.Empty(await store.Sessions.ListAsync(friend.User.Id, friend.Device.Id, ct));
         Assert.Equal(id, Assert.Single(await store.Sessions.ListAsync(owner.User.Id, owner.Device.Id, ct)).Id);
+    }
+
+    [Fact]
+    public async Task ASessionTakesThePlaceOfTheOneItGoesOnFromOnlyOnTheComputerThatHadIt()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var store = await TestStore.CreateAsync(postgres);
+        var owner = await store.UserAsync("owner"); var friend = await store.UserAsync("friend");
+        await store.BefriendAsync(owner, friend);
+        var otherComputer = new Device { Id = "other-computer", UserId = owner.User.Id, SignerDeviceId = owner.Device.Id, SigningPublicKey = owner.Device.SigningPublicKey,
+            Certificate = owner.Device.Certificate, CertificateSignature = owner.Device.CertificateSignature, IssuedAtMs = owner.Device.IssuedAtMs };
+        store.Db.Devices.Add(otherComputer);
+        await store.Db.SaveChangesAsync(ct);
+        var first = Guid.CreateVersion7(); var incarnation = Guid.CreateVersion7();
+        await store.Sessions.CreateAsync(owner.User.Id, owner.Approved, new(first, incarnation, "Terminal", owner.Device.Id, "Host", null), ct);
+        await store.Sessions.ShareAsync(first, owner.User.Id, owner.Device.Id, new(incarnation, 1, [friend.User.Id]), ct);
+        Task<SessionService.SessionDto> GoOnAsync(TestUser person, Device computer, Guid from) => store.Sessions.CreateAsync(person.User.Id, ApprovedDevice.From(computer),
+            new(Guid.CreateVersion7(), Guid.CreateVersion7(), "Terminal", computer.Id, "Host", null, RestoredFrom: from), ct);
+        async Task<Guid[]> ListedAsync(TestUser person) => [.. (await store.Sessions.ListAsync(person.User.Id, person.Device.Id, ct)).Select(x => x.Id)];
+
+        var ofFriend = await GoOnAsync(friend, friend.Device, first);
+        var elsewhere = await GoOnAsync(owner, otherComputer, first);
+        Assert.Equal([first, elsewhere.Id], await ListedAsync(owner));
+        Assert.Empty(ofFriend.SharedWith); Assert.Empty(elsewhere.SharedWith);
+
+        var now = DateTimeOffset.UtcNow;
+        for (var index = 2; index < Limits.MaxSessionsPerUser; index++)
+            store.Db.Sessions.Add(new Session { Id = Guid.CreateVersion7(), IncarnationId = Guid.CreateVersion7(), OwnerUserId = owner.User.Id,
+                HostDeviceId = owner.Device.Id, HostName = "Host", Name = "Terminal", CreatedAt = now, ExpiresAt = now.AddMinutes(2) });
+        await store.Db.SaveChangesAsync(ct);
+        var second = await GoOnAsync(owner, owner.Device, first);
+        Assert.Equal([friend.User.Id], second.SharedWith);
+        Assert.DoesNotContain(first, await ListedAsync(owner));
+        Assert.Equal([second.Id, ofFriend.Id], await ListedAsync(friend));
+        await store.RefusedAsync(409, () => GoOnAsync(owner, owner.Device, first));
     }
 
     [Fact]

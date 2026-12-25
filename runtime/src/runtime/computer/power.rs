@@ -8,6 +8,7 @@ use tokio::{sync::watch, time::Instant};
 use super::{Here, Runtime};
 use crate::{
     Command, Error, Result,
+    clock::until,
     network::Moment,
     protocol::{KeepAwake, SessionEntry, SessionKind, WakeTest},
     saver::Saver,
@@ -309,7 +310,7 @@ async fn keep<Held: Send + 'static>(
                     break;
                 }
             }
-            () = wait_until(next) => {}
+            () = until(next) => {}
         }
     }
     release(&mut awake).await;
@@ -320,13 +321,6 @@ async fn runs_on_battery(on_battery: &OnBattery) -> bool {
     tokio::task::spawn_blocking(move || on_battery())
         .await
         .unwrap_or(false)
-}
-
-async fn wait_until(at: Option<Instant>) {
-    match at {
-        Some(at) => tokio::time::sleep_until(at).await,
-        None => std::future::pending().await,
-    }
 }
 
 async fn release<Held: Send + 'static>(awake: &mut Option<Held>) {

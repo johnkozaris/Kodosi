@@ -95,7 +95,7 @@ impl LocalActor {
             Key::Escape => (self.program.takes_escape(&self.pty, agent), b"\x1b"),
             Key::Answered => (
                 self.program.takes_escape(&self.pty, agent)
-                    && self.shows_question(press.agent).await,
+                    && self.shown_question(press.agent).await.is_some(),
                 b"\x1b",
             ),
         };
@@ -136,20 +136,20 @@ impl LocalActor {
     /// The agent in front and its process group, if a line would reach its composer now.
     async fn takes_message(&mut self, expected: Option<Agent>) -> Result<(u32, Agent)> {
         let there = self.program.takes_message(&self.pty, expected)?;
-        if self.shows_question(there.1).await {
+        if self.shown_question(there.1).await.is_some() {
             return Err(Error::Text(agent_asks()));
         }
         Ok(there)
     }
 
-    /// Whether the screen shows a question of this agent that a typed line would answer.
-    async fn shows_question(&mut self, agent: Agent) -> bool {
+    /// The question of this agent on the screen that a typed line would answer.
+    pub(super) async fn shown_question(&mut self, agent: Agent) -> Option<&'static str> {
         let questions = agent.known().questions;
         if questions.is_empty() {
-            return false;
+            return None;
         }
         let screen = self.screen.ask(|terminal| terminal.text(false)).await;
-        screen.is_ok_and(|screen| crate::agents::asks(questions, &screen))
+        crate::agents::asks(questions, &screen.ok()?)
     }
 
     pub(super) fn run_line(&mut self, line: &str, quiet: Option<QuietHold>) -> Result<()> {

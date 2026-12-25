@@ -38,14 +38,29 @@ impl Places {
             .then(|| path.replace('\\', "/"))
     }
 
+    /// A file in the folder goes by its name alone.
     pub(super) fn file(&self, path: &str) -> String {
+        self.named(path, false)
+    }
+
+    /// The file with the folders that it is in.
+    pub(super) fn whole(&self, path: &str) -> String {
+        self.named(path, true)
+    }
+
+    fn named(&self, path: &str, whole: bool) -> String {
         let (home, folder) = (self.home(), self.folder());
         let place = Place::named(path, home.as_ref(), folder.as_ref());
         let Some(place) = place.filter(|_| !path.is_empty()) else {
             return path.to_owned();
         };
-        if folder.is_some_and(|folder| place.within(&folder).is_some()) {
-            return (*place.names.last().unwrap_or(&path)).to_owned();
+        if let Some(inner) = folder.and_then(|folder| place.within(&folder)) {
+            let name = place.names.last().unwrap_or(&path);
+            return if whole && !inner.is_empty() {
+                inner.join("/")
+            } else {
+                (*name).to_owned()
+            };
         }
         let separator = if path.contains('\\') { "\\" } else { "/" };
         let names = place.names.join(separator);

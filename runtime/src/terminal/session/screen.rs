@@ -28,6 +28,8 @@ pub(super) struct Screen {
     cell: CellPixels,
     /// The place of the next output in the order.
     sequence: u64,
+    /// The output up to here was there when somebody read the screen for news.
+    seen: u64,
     /// The views on this device.
     views: Subscribers,
     /// Reaches the views on other devices.
@@ -49,6 +51,7 @@ impl Screen {
             size,
             cell,
             sequence: 0,
+            seen: 0,
             views: Subscribers::default(),
             output,
             output_at: None,
@@ -70,6 +73,11 @@ impl Screen {
     /// The views on this device, to ask them. Only the screen changes them.
     pub(super) const fn views(&self) -> &Subscribers {
         &self.views
+    }
+
+    /// Whether the program wrote something since this was asked last.
+    pub(super) fn has_news(&mut self) -> bool {
+        std::mem::replace(&mut self.seen, self.sequence) != self.sequence
     }
 
     /// Whether the program wrote something, and nothing more for a moment.

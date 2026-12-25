@@ -35,6 +35,7 @@ use turn::Turn;
 
 #[cfg(unix)]
 pub(super) use asks::unanswered;
+#[cfg(unix)]
 pub(super) use opening::{can_reopen, cannot_reopen, is_signed_out};
 
 pub(super) const SIGN_IN: &str = "kodosi/signIn";
@@ -152,7 +153,8 @@ impl Agent for Antigravity {
         }
         match kind {
             "hello" => self.hello(chat, event, at),
-            "note" => self.note(chat, event, at),
+            // What comes before the start is from the conversation that goes on, and nobody says when it was.
+            "note" => self.note(chat, event, if self.starting { 0 } else { at }),
             "request" => self.request(chat, event, at),
             "reply" => {
                 if let Some(then) = self.calls.answered(event) {

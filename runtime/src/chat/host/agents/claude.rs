@@ -1,6 +1,7 @@
 //! The chat of Claude Code.
 
 mod asks;
+mod commands;
 mod facts;
 mod helpers;
 mod messages;
@@ -57,6 +58,8 @@ pub(super) struct Claude {
     compacting: bool,
     /// Claude answers next that its conversation has a new name. The name stands above the chat.
     renaming: bool,
+    /// The item with the signs of the last `/context`, until Claude wrote them as a table.
+    context: Option<String>,
     handed: VecDeque<Handed>,
     sent: u64,
     changing: Option<HashMap<String, String>>,
@@ -177,6 +180,7 @@ impl Agent for Claude {
             "step" => {
                 self.end_writing(chat);
                 self.writing.clear();
+                self.compacting = false;
                 chat.change_facts(|facts| {
                     facts.model = words(event, "model").or_else(|| facts.model.take());
                     facts.effort = words(event, "effort").or_else(|| facts.effort.take());
@@ -212,6 +216,7 @@ impl Agent for Claude {
             "end" => self.end(chat, text(event, "reason")),
             "did" => self.did(chat, event, at),
             "recap" => self.recap(chat, event, at),
+            "works" => self.works_on(chat, event),
             "waits" => self.waits(chat, event),
             "commands" => self.publish_commands(chat, event),
             "settings" => chat.set_settings(list(event, "rows").filter_map(setting)),
@@ -250,7 +255,7 @@ impl Agent for Claude {
             Doing::Rests
         } else if self.compacting {
             Doing::Works(Some(ChatNow::Compacting))
-        } else if self.turn.is_some() {
+        } else if self.turn.is_some() || self.runs_command() {
             Doing::Works(self.now.clone())
         } else {
             Doing::Rests
@@ -300,6 +305,11 @@ impl Agent for Claude {
         changing.entry(key.to_owned()).or_insert(before);
         setting.refusal = None;
         Some(json!({"do": "set", "key": key, "value": typed}))
+    }
+
+    /// Claude takes a stop from the link for a turn only.
+    fn stops_by_key(&self) -> bool {
+        self.turn.is_none() && (self.compacting || self.runs_command())
     }
 
     fn stop(&mut self, chat: &mut Chat) -> Option<Value> {

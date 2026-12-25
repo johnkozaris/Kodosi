@@ -324,7 +324,7 @@ Item {
                     Keys.onDownPressed: event => {
                         event.accepted = root.move(1)
                     }
-                    Keys.onEscapePressed: event => event.accepted = names.dismiss()
+                    Keys.onEscapePressed: event => event.accepted = commandList.dismiss() || names.dismiss()
                     Keys.onTabPressed: {
                         if (!root.complete())
                             nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)

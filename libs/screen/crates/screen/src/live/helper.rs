@@ -3,7 +3,7 @@ use std::{collections::VecDeque, time::Duration};
 use bytes::Bytes;
 use tokio::{io::AsyncWriteExt as _, process::Child};
 
-use super::{Live, News, capture::reshaped, tokio_now};
+use super::{Live, News, capture::reshaped, control::Interruption, tokio_now};
 use crate::{
     host::Writing,
     link::{self, Access, Away, FromHelper, MOST_CLIPBOARD, Message, Pointer, Sources, ToHelper},
@@ -112,8 +112,8 @@ impl Live {
                     self.publish();
                 }
             }
-            FromHelper::Interrupted => self.interrupted(true, false),
-            FromHelper::Obstructed => self.interrupted(false, true),
+            FromHelper::Interrupted => self.interrupted(Interruption::Physical),
+            FromHelper::Obstructed => self.interrupted(Interruption::Obstructed),
             FromHelper::Fenced { serial, accepted } => self.fenced(serial, accepted),
             FromHelper::Stopped => {
                 if self.bound.is_some() {

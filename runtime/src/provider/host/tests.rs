@@ -70,7 +70,7 @@ impl Home {
         provider: Provider,
         folder: &Path,
         index: u128,
-    ) -> Result<ConversationPage, String> {
+    ) -> Result<ConversationPage> {
         read(
             &self.state(provider),
             provider,
@@ -83,7 +83,7 @@ impl Home {
         .await
     }
 
-    async fn resume(&self, provider: Provider, index: u128) -> Result<PathBuf, String> {
+    async fn resume(&self, provider: Provider, index: u128) -> Result<PathBuf> {
         let folder = self.folder.to_str().unwrap();
         validate_resume(&self.state(provider), provider, folder, &id(index)).await
     }
@@ -95,7 +95,8 @@ async fn a_conversation_opens_only_for_its_own_folder_and_never_through_a_link()
     let (first, second) = (home.folder.join("a-b"), home.folder.join("a/b"));
     fs::create_dir_all(&first).unwrap();
     fs::create_dir_all(&second).unwrap();
-    assert_eq!(claude::folder_of(&first), claude::folder_of(&second));
+    let name = |folder| claude::folder_of(folder).unwrap();
+    assert_eq!(name(&first), name(&second));
     let path = home.claude(&first, 1, "");
     let state = home.state(Provider::Claude);
     let listed = async |folder: &Path| {
@@ -159,8 +160,11 @@ async fn a_conversation_that_may_still_be_open_is_not_resumed() {
         "a Copilot that was killed has ended too"
     );
     fs::write(lock(std::process::id()), "").unwrap();
-    let refused = home.resume(Provider::Copilot, 1).await.unwrap_err();
-    assert!(refused.contains("may still be open"), "{refused}");
+    let still_open = async |provider: Provider| match home.resume(provider, 1).await {
+        Err(Error::Refused(text)) => text == still_open(),
+        _ => false,
+    };
+    assert!(still_open(Provider::Copilot).await);
 
     home.claude(&home.folder, 1, "");
     assert!(home.resume(Provider::Claude, 1).await.is_ok());
@@ -169,8 +173,7 @@ async fn a_conversation_that_may_still_be_open_is_not_resumed() {
     let active =
         serde_json::json!({"sessionId": id(1), "cwd": home.folder, "pid": std::process::id()});
     fs::write(sessions.join("active.json"), active.to_string()).unwrap();
-    let refused = home.resume(Provider::Claude, 1).await.unwrap_err();
-    assert!(refused.contains("may already be open"), "{refused}");
+    assert!(still_open(Provider::Claude).await);
 }
 
 #[cfg(unix)]

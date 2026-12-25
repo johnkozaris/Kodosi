@@ -89,7 +89,7 @@ impl Queued {
             drop(reply.send(match delivered.await {
                 Ok(Ok(true)) => Ok(Value::Null),
                 Ok(Ok(false)) => Err(Error::Text(input_lost()).before_send()),
-                _ => Err(Error::from(unconfirmed())),
+                _ => Err(Error::Text(unconfirmed())),
             }));
         });
     }
@@ -388,17 +388,16 @@ impl Controls {
                 error,
                 crate::network::Error::Closed | crate::network::Error::Stale
             );
-        let words = error.text();
+        let goes_on = if unsure {
+            tracing::info!(%error, "nobody knows whether a control arrived");
+            Err(Error::Text(unconfirmed()))
+        } else {
+            Ok(())
+        };
         if let Some(reply) = sent.reply {
             drop(reply.send(Err(error.into())));
         }
-        if unsure {
-            return Err(Error::Text(text!(
-                "The session's computer did not confirm the control ({error}), and Kodosi did not send it again.",
-                error = words
-            )));
-        }
-        Ok(())
+        goes_on
     }
 
     /// The connection is gone. What was sent has no answer, and a paste must not wait.

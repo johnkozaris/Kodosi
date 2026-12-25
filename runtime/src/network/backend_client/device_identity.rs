@@ -1,6 +1,10 @@
 //! Gives this device its place in the person's identity, and checks the identity of others.
 
-use std::{collections::BTreeSet, sync::MutexGuard, time::Duration};
+use std::{
+    collections::BTreeSet,
+    sync::{Arc, MutexGuard},
+    time::Duration,
+};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use reqwest::Method;
@@ -77,10 +81,11 @@ impl BackendClient {
     }
 
     pub(super) async fn enroll_fresh(&self, credentials: &Credentials) -> Result<()> {
-        let (bundle, root) = self.bootstrap_identity(credentials).await?;
+        // First, because the answer of the server can get lost, and then the device finds itself in the account later.
         if let Err(error) = self.mark_relist(credentials) {
             tracing::warn!(%error, "this device did not note that it lists the friends again");
         }
+        let (bundle, root) = self.bootstrap_identity(credentials).await?;
         self.verify_bundle(&bundle, Some(root)).await.map(drop)
     }
 
@@ -192,13 +197,21 @@ impl BackendClient {
         };
         let now = crate::clock::now_ms();
         let (credentials, replaced) = self.adopt_replaced_identity(credentials, &bundle).await?;
+        let own = Arc::clone(&credentials.keys);
         let mut verified = self
-            .check_with_pins(move |pins| match created {
-                Some(root) => pins.verify(&bundle, Anchor::Root(&root), now).map(Some),
-                None if pins.contains(&bundle.user_id) => {
-                    pins.verify_for_renewal(&bundle, now).map(Some)
+            .check_with_pins(move |pins| {
+                if pins.contains(&bundle.user_id) {
+                    return pins
+                        .verify_for_renewal(&bundle, Anchor::Pinned, now)
+                        .map(Some);
                 }
-                None => Ok(None),
+                // The server can have taken this device as the first one of the account, and its answer got lost.
+                let begun = || bundle.begun_by(&own.device_id, own.signing_public());
+                let Some(root) = created.or_else(begun) else {
+                    return Ok(None);
+                };
+                pins.verify_for_renewal(&bundle, Anchor::Root(&root), now)
+                    .map(Some)
             })
             .await?;
         let soon = now + 6 * 60 * 60_000;

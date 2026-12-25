@@ -14441,7 +14441,7 @@
         "el" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Εστάλη από τον δικό σου"
+            "value" : "Εστάλη από τον δικό σας"
           }
         },
         "es" : {
@@ -14453,7 +14453,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Envoyé par ton"
+            "value" : "Envoyé par votre"
           }
         },
         "it" : {
@@ -20583,7 +20583,7 @@
         "el" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ο προσωπικός σου βοηθός στο Kodosi"
+            "value" : "Ο προσωπικός σας βοηθός στο Kodosi"
           }
         },
         "es" : {

@@ -21,7 +21,8 @@ use crate::{
     files::SentFile,
     network::{
         CONTROL_TIMEOUT, FileUse, Moment, RECONNECT_WAIT, RemoteConnection, RemoteControl,
-        RemoteUpdate, TerminalControl, TerminalEnd, is_too_old,
+        RemoteUpdate, TerminalControl, TerminalEnd, connection_lost, file_lost, is_too_old,
+        unconfirmed,
     },
     text::Text,
 };
@@ -62,9 +63,7 @@ impl RemoteTerminal {
         let instance_id = Uuid::now_v7();
         let cancellation = CancellationToken::new();
         let (mailbox, steps) = Mailbox::new(cancellation.clone(), CONTROL_TIMEOUT, || {
-            Error::Text(text!(
-                "The session's computer did not confirm the request, and Kodosi did not send it again."
-            ))
+            Error::Text(unconfirmed())
         });
         let (hidden, hidden_seen) = watch::channel(false);
         let actor = RemoteActor {
@@ -483,10 +482,7 @@ impl RemoteActor {
         self.disconnected();
         self.screen.refuse(&loss);
         self.controls.interrupted(&loss);
-        self.stop_file(text!(
-            "The connection to the other computer was lost, so the file did not arrive. Send it again."
-        ))
-        .await;
+        self.stop_file(file_lost()).await;
         self.files.refuse(Some(FileUse::Paste), &reconnecting());
         self.tell(Told::Interrupted(loss)).await;
         None
@@ -558,7 +554,7 @@ impl RemoteActor {
             return Turn::Failed(error.text());
         }
         let outcome = match update {
-            None => return Turn::Failed(text!("The remote host disconnected.")),
+            None => return Turn::Failed(connection_lost()),
             Some(RemoteUpdate::Ended(end)) => return Turn::Ended(end),
             Some(RemoteUpdate::Closed(reason)) => return Turn::Failed(reason),
             Some(RemoteUpdate::Raw { sequence, bytes }) => self.screen.output(sequence, bytes),
@@ -658,7 +654,7 @@ impl RemoteActor {
             timer.as_mut().reset(at);
         }
         let outcome = tokio::select! {
-            () = self.cancellation.cancelled() => return Turn::Stop(text!("Disconnected from the session.")),
+            () = self.cancellation.cancelled() => return Turn::Stop(connection_lost()),
             answer = self.controls.answer() => self.controls.answered(answer),
             () = self.connection.typing.room(), if open && self.controls.waits_for_room(&self.connection.typing) => Ok(()),
             (file, result) = self.files.sent() => { self.file_sent(file, result).await; Ok(()) }
@@ -668,7 +664,7 @@ impl RemoteActor {
             },
             step = self.steps.recv() => match step {
                 Some(step) => step(self).await,
-                None => return Turn::Stop(text!("Disconnected from the session.")),
+                None => return Turn::Stop(connection_lost()),
             },
             () = self.screen.views().stirred() => {
                 if self.screen.views().behind() {
@@ -694,7 +690,7 @@ impl RemoteActor {
             if self.cancellation.is_cancelled()
                 || self.link.is_lost() && self.screen.views().is_empty()
             {
-                break (text!("Disconnected from the session."), None);
+                break (connection_lost(), None);
             }
             match self.turn(timer.as_mut()).await {
                 Turn::Next => {}
