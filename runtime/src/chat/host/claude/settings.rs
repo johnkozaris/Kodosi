@@ -69,13 +69,14 @@ pub(super) fn setting_value(setting: &ChatSetting, words: &str) -> Option<Value>
     }
 }
 
-/// The commands that open a view in the terminal and wait for a key there. Claude does not say so
+/// The commands that show their answer only in the terminal, most of them until a key. Claude does not say so
 /// itself: each was typed into Claude Code 2.1.358 without arguments. Only `chrome`,
 /// `privacy-settings`, `remote-control` and `upgrade`, which need a subscription, stand here untried.
-const VIEWS: [&str; 41] = [
+const VIEWS: [&str; 42] = [
     "add-dir",
     "auto-mode-setup",
     "autocompact",
+    "btw",
     "bug",
     "chrome",
     "config",

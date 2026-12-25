@@ -17,10 +17,11 @@ use super::{
     agent::{Agent, Route, is_command, list, number, text, words},
     cut::{ends_of, start_of},
     items::Items,
-    mention::with_pictures,
+    mention::with_attached_pictures,
     state::{Chat, Doing},
 };
 use crate::{
+    agents::AgentSettings,
     chat::{
         facts::{ChatContext, ChatFacts, ChatNow},
         items::{ChatBody, ChatGiven, ChatNote, TurnEnd},
@@ -61,6 +62,8 @@ pub(super) struct Claude {
     switches: bool,
     conversation: String,
     model: Option<String>,
+    /// The effort that a command has set. Claude does not say which one it started with.
+    effort: Option<String>,
     ways: Ways,
 }
 
@@ -201,6 +204,7 @@ impl Claude {
             handed: std::mem::take(&mut self.handed),
             sent: self.sent,
             conversation: std::mem::take(&mut self.conversation),
+            effort: self.effort.take(),
             ways: self.ways.clone(),
             ..Self::default()
         };
@@ -259,8 +263,12 @@ impl Agent for Claude {
         Self::NAME
     }
 
-    fn runs<'a>(&'a self, _facts: &'a ChatFacts) -> Option<(&'a str, Option<&'a str>)> {
-        self.model.as_deref().map(|model| (model, None))
+    fn runs(&self, _facts: &ChatFacts) -> AgentSettings {
+        AgentSettings {
+            model: self.model.clone(),
+            effort: self.effort.clone(),
+            ..AgentSettings::default()
+        }
     }
 
     fn apply(&mut self, chat: &mut Chat, event: &Value) {
@@ -295,7 +303,7 @@ impl Agent for Claude {
             "tool" => self.begin(chat, event, at),
             "stepEnd" => self.end_step(chat, event, at),
             "turnEnd" if helper.is_empty() => self.end_turn(chat, event, at),
-            "turnEnd" => self.end_helper(chat, helper, text(event, "reason")),
+            "turnEnd" => self.end_helper(chat, helper, event),
             "ask" => self.ask(chat, event),
             "releaseAsk" => {
                 let id = text(event, "ask");
@@ -315,6 +323,10 @@ impl Agent for Claude {
             }
             "measure" => measure(chat, event),
             "model" => self.switched(chat, event),
+            "effort" => {
+                self.effort = words(event, "effort");
+                chat.change_facts(|facts| facts.effort.clone_from(&self.effort));
+            }
             "cwd" => chat.change_facts(|facts| {
                 facts.folder = words(event, "cwd").or_else(|| facts.folder.take());
             }),
@@ -439,7 +451,7 @@ impl Agent for Claude {
             let text = if command {
                 next.said.clone()
             } else {
-                with_pictures(&next.said, &next.pictured)
+                with_attached_pictures(&next.said, &next.pictured)
             };
             self.sent += 1;
             let what = if command { "command" } else { "prompt" };

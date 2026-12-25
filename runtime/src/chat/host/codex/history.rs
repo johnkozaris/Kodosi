@@ -11,7 +11,6 @@ use crate::chat::{
 };
 
 pub(super) const HISTORY: usize = 20;
-const HISTORY_PAGES: usize = 16;
 
 impl Codex {
     pub(super) fn completed_items(&mut self, chat: &mut Chat, turn: &Value, at: u64) {
@@ -53,7 +52,7 @@ impl Codex {
         }
     }
 
-    /// Loads a page of the turns before, from the newest one on.
+    /// Loads a page of the turns before, from the newest one on, until the chat has no room for their words.
     pub(super) fn load_history(
         &mut self,
         chat: &Chat,
@@ -79,8 +78,7 @@ impl Codex {
                     codex.history(chat, turns, page);
                     // Full pages keep progress messages that the summary view omits.
                     let cursor = text(turns, "nextCursor");
-                    if page + 1 < HISTORY_PAGES
-                        && !chat.dialogue_full
+                    if !chat.dialogue_full
                         && !cursor.is_empty()
                         && cursor.len() <= MOST_TEXT
                         && list(turns, "data").next().is_some()
