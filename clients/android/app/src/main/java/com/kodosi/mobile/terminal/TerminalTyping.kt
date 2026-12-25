@@ -7,12 +7,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.kodosi.mobile.runtime.Ffi
+import com.kodosi.mobile.runtime.whileBusy
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -106,15 +106,12 @@ internal class TerminalTyping(scope: CoroutineScope) {
     private suspend fun deliver(typed: Typed): Boolean {
         val link = typed.link
         if (!link.ready()) return false
-        for (wait in BACKOFF_MS + listOf(0L)) {
+        val result = whileBusy(times = 6) {
             if (run != typed.run || !link.takesKeys()) return false
-            val result = link.input(typed.bytes)
-            if (result == Ffi.OK) return true
-            if (result != Ffi.BUSY || wait == 0L) break
-            delay(wait)
+            link.input(typed.bytes)
         }
-        link.fellBehind()
-        return false
+        if (result != Ffi.OK) link.fellBehind()
+        return result == Ffi.OK
     }
 
     /** A long loss or a change of focus ends a run of keys, also on the same link. */
@@ -151,7 +148,6 @@ internal class TerminalTyping(scope: CoroutineScope) {
     }
 
     private companion object {
-        val BACKOFF_MS = listOf(5L, 10L, 20L, 40L, 80L, 160L)
         const val CAPACITY = 256
     }
 }

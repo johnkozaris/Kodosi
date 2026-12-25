@@ -1,6 +1,7 @@
 package com.kodosi.mobile.runtime
 
 import android.content.Context
+import kotlinx.coroutines.delay
 
 internal object NativeRuntime {
     init {
@@ -130,4 +131,19 @@ object Ffi {
     const val TALK_SOUND = 0
     const val TALK_SENTENCE_END = 1
     const val TALK_HUSH = 2
+}
+
+/**
+ * Asks again while a queue of the engine is full, each time after twice as long: the engine does not say when there is
+ * room again. Gives its last answer.
+ */
+internal suspend inline fun whileBusy(times: Int, ask: () -> Int): Int {
+    var wait = 5L
+    repeat(times) {
+        val answer = ask()
+        if (answer != Ffi.BUSY) return answer
+        delay(wait)
+        wait *= 2
+    }
+    return ask()
 }

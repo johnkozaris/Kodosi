@@ -11,6 +11,7 @@ import com.kodosi.mobile.runtime.Words
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.runtime.number
 import com.kodosi.mobile.runtime.string
+import com.kodosi.mobile.runtime.whileBusy
 import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.sessions.SessionStore
 import java.nio.ByteBuffer
@@ -18,7 +19,6 @@ import java.util.Base64
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -282,20 +282,11 @@ class TerminalConnection(
         size.forget()
         state.value = State.Connecting
         scope.launch {
-            for (wait in CONNECT_BACKOFF_MS + listOf(0L)) {
+            val result = whileBusy(times = 4) {
                 if (link !== next) return@launch
-                val result = runtime.connect(sessionId, next)
-                when {
-                    result == Ffi.OK -> return@launch
-
-                    result == Ffi.BUSY && wait > 0 -> delay(wait)
-
-                    else -> {
-                        fail(next, words.rejected(result))
-                        return@launch
-                    }
-                }
+                runtime.connect(sessionId, next)
             }
+            if (result != Ffi.OK) fail(next, words.rejected(result))
         }
     }
 
@@ -464,9 +455,5 @@ class TerminalConnection(
                 }
             }
         }
-    }
-
-    private companion object {
-        val CONNECT_BACKOFF_MS = listOf(5L, 10L, 20L, 40L)
     }
 }
