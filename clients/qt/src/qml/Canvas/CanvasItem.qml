@@ -24,6 +24,8 @@ Item {
     /// The version to read here. A document reads itself.
     readonly property string wanted: file && file.missing !== true && documentView.length === 0 ? String(file.revision) : ""
     property bool loaded: false
+    /// Qt cannot read its picture.
+    property bool unreadable: false
     property int round: 0
     property string failure: ""
 
@@ -151,6 +153,7 @@ Item {
                 readonly property string address: root.round > 0 ? Models.CanvasFiles.pictureAddress(root.sessionId, root.key) : ""
 
                 onAddressChanged: if (address.length > 0) source = address
+                onStatusChanged: root.unreadable = status === Image.Error
                 anchors.centerIn: parent
                 width: Math.min(implicitWidth, parent.width)
                 height: Math.min(implicitHeight, parent.height)
@@ -160,6 +163,11 @@ Item {
                 smooth: true
                 Accessible.role: Accessible.Graphic
                 Accessible.name: root.file ? root.file.name : ""
+            }
+            Loader {
+                anchors.fill: parent
+                active: root.unreadable
+                sourceComponent: fileView
             }
         }
     }
