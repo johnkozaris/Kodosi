@@ -85,6 +85,7 @@ class TerminalView(
         if (connection.showsKeptScreen.value) return
         connection.act()
         requestFocus()
+        keyboard.resume()
         context.getSystemService(InputMethodManager::class.java)?.showSoftInput(this, 0)
     }
 
@@ -194,7 +195,7 @@ class TerminalView(
 
     override fun onFocusChanged(gained: Boolean, direction: Int, previous: Rect?) {
         super.onFocusChanged(gained, direction, previous)
-        if (!gained) keyboard.end()
+        if (gained) keyboard.resume() else keyboard.end()
         invalidate()
     }
 
