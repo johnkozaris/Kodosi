@@ -16,6 +16,7 @@ use crate::network::{
 };
 
 mod answers;
+mod pipes;
 mod screen;
 mod upload;
 mod viewer;
