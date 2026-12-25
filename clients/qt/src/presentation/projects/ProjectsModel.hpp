@@ -97,6 +97,7 @@ signals:
     void issuesChanged();
     void presentationChanged();
     void created(const QString& projectId);
+    void invited(const QString& userId);
     void catalogChanged();
     void selectionChanged();
     void repositoryChoicesChanged();
