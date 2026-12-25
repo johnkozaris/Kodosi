@@ -2278,6 +2278,7 @@ dependencies = [
  "serde",
  "serde_json",
  "shared-browser",
+ "shlex",
  "socket2",
  "specta",
  "stream",

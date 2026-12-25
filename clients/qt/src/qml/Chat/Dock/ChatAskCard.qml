@@ -118,7 +118,7 @@ Item {
             id: permissionCard
 
             readonly property real detailRoom: root.room - 22 - 24 - keys.implicitHeight - 20
-                - (helperRow.visible ? helperRow.implicitHeight + 10 : 0)
+                - (helperRow.visible ? helperRow.implicitHeight + 10 : 0) - (reason.visible ? reason.implicitHeight + 10 : 0)
             readonly property real commandRoom: detailRoom >= 150 ? 140 : 56
             readonly property int lineRoom: detailRoom >= 16 * changeLine.height + 30 ? 14 : 4
 
@@ -163,6 +163,15 @@ Item {
                     text: root.ask.helper || ""
                     color: root.look.inkFaint
                 }
+            }
+            Footnote {
+                id: reason
+
+                Layout.fillWidth: true
+                visible: text.length > 0
+                text: root.ask.reason || ""
+                color: root.look.inkMuted
+                wraps: true
             }
             CodeWell {
                 Layout.fillWidth: true

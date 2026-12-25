@@ -1,19 +1,14 @@
 import QuartzCore
 import SwiftUI
 
+/// The way from one step of a sign-in to the next.
 struct LightLine: View {
-    enum Mode: Hashable, Sendable {
+    enum Mode {
         case waiting, flowing, done
     }
 
     @Environment(\.theme) private var theme
     let mode: Mode
-    var lineWidth: CGFloat
-
-    init(_ mode: Mode, lineWidth: CGFloat = 3) {
-        self.mode = mode
-        self.lineWidth = lineWidth
-    }
 
     var body: some View {
         Capsule()
@@ -24,12 +19,12 @@ struct LightLine: View {
                         .clipShape(Capsule())
                 }
             }
-            .frame(height: lineWidth)
+            .frame(height: 3)
             .animation(theme.motion.fade, value: mode)
     }
 }
 
-struct GlidingLight: Hashable {
+private struct GlidingLight: Hashable {
     static let period: TimeInterval = 2.4
 
     let light: Color

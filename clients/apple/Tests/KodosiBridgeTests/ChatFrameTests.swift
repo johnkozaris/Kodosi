@@ -33,7 +33,7 @@ import Testing
          "always":{"kind":"rule","text":"python3","session":\(session)}}
         """
         let decoded = try JSONDecoder().decode(AskBody.self, from: Data(body.utf8))
-        guard case let .permission(_, offer?, _) = decoded else {
+        guard case let .permission(_, offer?, _, _) = decoded else {
             Issue.record("Expected a rule")
             return
         }

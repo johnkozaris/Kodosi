@@ -4,7 +4,10 @@
 use serde_json::Value;
 use tokio::sync::oneshot;
 
-use super::{MOST_OUTPUT, mcp::called_with, mention::person, state::Chat};
+use super::{
+    MOST_OUTPUT, MOST_TARGET, cut::start_of, mcp::called_with, mention::person, places::Places,
+    state::Chat,
+};
 use crate::chat::{
     items::ChatPerson,
     questions::{AskAlways, AskBody, ChatAnswer, ChatAsk},
@@ -233,7 +236,16 @@ impl Asks {
 }
 
 impl Chat {
-    pub(super) fn ask(&mut self, ask: Ask) {
+    pub(super) fn ask(&mut self, mut ask: Ask) {
+        // Two files can have one name, and a person decides about this one.
+        if let AskBody::Permission { tool, .. } = &mut ask.body
+            && let Some(ToolDetail::Change { files }) = &tool.detail
+        {
+            let places = Places::of(self);
+            let files = files.iter().map(|file| places.whole(&file.path));
+            let files = files.collect::<Vec<_>>().join(", ");
+            tool.target = start_of(&files, MOST_TARGET).to_owned();
+        }
         if let Some(item) = &ask.item {
             self.change_tool(item, |tool| {
                 tool.state = ToolState::Asking;
@@ -348,6 +360,7 @@ impl AskBody {
         arguments: &Value,
         always: Option<AskAlways>,
         helper: String,
+        reason: &str,
     ) -> Option<Self> {
         if command.is_some()
             || tool.kind == ToolKind::Command
@@ -389,6 +402,7 @@ impl AskBody {
             tool: Box::new(tool),
             always,
             helper,
+            reason: start_of(reason.trim(), MOST_TARGET * 2).to_owned(),
         })
     }
 }

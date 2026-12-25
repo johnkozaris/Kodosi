@@ -20,6 +20,23 @@ QVariantMap closing(const QJsonObject& end)
     return { { u"end"_s, text(end, "how") }, { u"worked"_s, ms > 0 ? ChatWords::worked(ms) : QString {} } };
 }
 
+/// The items of a row: the one that it is about, and those that belong to it.
+QList<QJsonObject> itemsOf(const QJsonObject& row, const QList<QJsonObject>& all)
+{
+    const auto index = row.value(u"item"_s).toInt(-1);
+    if (index < 0 || index >= all.size())
+        return {};
+    QList<QJsonObject> items { all.at(index) };
+    for (const auto& value : row.value(u"rest"_s).toArray()) {
+        const auto span = value.toObject();
+        const auto first = span.value(u"start"_s).toInt(-1);
+        const auto last = span.value(u"end"_s).toInt(-1);
+        if (first > index && first < last && last <= all.size())
+            items.append(all.sliced(first, last - first));
+    }
+    return items;
+}
+
 QString nowWords(const ChatSnapshot& chat)
 {
     if (text(chat.now, "kind") == "tool"_L1) {
@@ -56,12 +73,45 @@ QVariantList chatPictures(const QJsonValue& pictures, const QString& place, cons
     return shown;
 }
 
-ChatPage::ChatPage(const ChatSnapshot& chat, ChatTranscript& thread)
+void ChatLines::add(const ChatLines& more)
+{
+    for (auto [id, place] : more.written.asKeyValueRange()) {
+        auto shifted = place;
+        shifted.line += lines.size();
+        written.insert(id, shifted);
+    }
+    lines += more.lines;
+    album.add(more.album.pictures);
+    kept.unite(more.kept);
+    expandable.unite(more.expandable);
+    day = more.day;
+    agentBefore = more.agentBefore;
+}
+
+ChatPage::ChatPage(const ChatSnapshot& chat, ChatTranscript& thread, const ChatRowLines::Source& source)
     : m_chat(chat)
     , m_thread(thread)
 {
-    for (const auto& row : chat.rows)
-        addRow(row.toObject());
+    day = source.day;
+    agentBefore = source.agentBefore;
+    if (!source.items.isEmpty())
+        addRow(source.row, source.items);
+}
+
+ChatPage::ChatPage(const ChatSnapshot& chat, ChatTranscript& thread, QList<ChatRowLines>& rows)
+    : m_chat(chat)
+    , m_thread(thread)
+{
+    rows.resize(chat.rows.size());
+    for (qsizetype index = 0; index < rows.size(); ++index) {
+        const auto row = chat.rows.at(index).toObject();
+        ChatRowLines::Source source { .row = row, .items = itemsOf(row, chat.items), .peers = chat.peers, .folder = thread.folder(),
+            .files = thread.files(), .day = day, .agentBefore = agentBefore };
+        auto& known = rows[index];
+        if (known.source != source)
+            known = { .source = source, .made = ChatPage(chat, thread, source) };
+        add(known.made);
+    }
     const auto starts = [](const QJsonValue& message) { return message.toObject().value(u"starting"_s).toBool(); };
     if (const auto starting = std::ranges::find_if(chat.queued, starts); starting != chat.queued.end())
         addMessage(text(starting->toObject(), "id"), 0, starting->toObject());
@@ -91,23 +141,20 @@ ChatPage::ChatPage(const ChatSnapshot& chat, ChatTranscript& thread)
 QVariantMap ChatPage::begin(const QString& id, const QString& kind, qint64 at, bool agents)
 {
     if (at > 0) {
-        const auto day = QDateTime::fromMSecsSinceEpoch(at).date();
-        if (m_day.isValid() && m_day != day) {
+        const auto date = QDateTime::fromMSecsSinceEpoch(at).date();
+        if (day.isValid() && day != date) {
             lines.append(QVariantMap { { u"id"_s, u"day."_s + id }, { u"kind"_s, u"day"_s }, { u"at"_s, at } });
-            m_agentBefore = false;
+            agentBefore = false;
         }
-        m_day = day;
+        day = date;
     }
-    const bool goesOn = std::exchange(m_agentBefore, agents);
+    const bool goesOn = std::exchange(agentBefore, agents);
     return { { u"id"_s, id }, { u"kind"_s, kind }, { u"at"_s, at }, { u"agents"_s, agents }, { u"lead"_s, agents && !goesOn } };
 }
 
-void ChatPage::addRow(const QJsonObject& row)
+void ChatPage::addRow(const QJsonObject& row, const QList<QJsonObject>& items)
 {
-    const auto index = row.value(u"item"_s).toInt(-1);
-    if (index < 0 || index >= m_chat.items.size())
-        return;
-    const auto& item = m_chat.items.at(index);
+    const auto& item = items.first();
     const auto values = body(item);
     const auto id = text(item, "id");
     const auto kind = text(values, "kind");
@@ -128,17 +175,9 @@ void ChatPage::addRow(const QJsonObject& row)
         lines.append(line);
         return;
     }
-    QList<QJsonObject> members { item };
-    for (const auto& value : row.value(u"rest"_s).toArray()) {
-        const auto span = value.toObject();
-        const auto first = span.value(u"start"_s).toInt(-1);
-        const auto last = span.value(u"end"_s).toInt(-1);
-        if (first > index && first < last && last <= m_chat.items.size())
-            members.append(m_chat.items.sliced(first, last - first));
-    }
     if (!trail.isEmpty()) {
         auto line = begin(u"work."_s + id, u"work"_s, at, true);
-        addTrail(line, trail, members);
+        addTrail(line, trail, items);
         lines.append(line);
         return;
     }
@@ -168,7 +207,7 @@ void ChatPage::addRow(const QJsonObject& row)
     } else if (kind == "sources"_L1) {
         expandable.insert(id);
         QVariantList sources;
-        for (const auto& member : std::as_const(members))
+        for (const auto& member : items)
             sources += body(member).value(u"sources"_s).toArray().toVariantList();
         line.insert(u"sources"_s, sources);
     } else if (kind == "canvasFile"_L1) {

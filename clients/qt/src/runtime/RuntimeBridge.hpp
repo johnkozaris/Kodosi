@@ -153,7 +153,7 @@ private:
     void* m_handle = nullptr;
     /// Changes with each start and stop, so that a start that takes long knows whether anybody still waits for it.
     std::uint64_t m_run = 0;
-    void readEvent();
+    void readEvents();
     void deliverEvent(const QByteArray& payload);
     static void runtimeEvents(void* userdata) noexcept;
     static std::shared_ptr<TerminalSink> terminalSink(std::uint64_t view, void* userdata) noexcept;

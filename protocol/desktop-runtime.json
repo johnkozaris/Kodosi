@@ -650,7 +650,7 @@
     "AskAlways": {"by kind":{"mode":{"mode":"ChatMode","session":"boolean"},"rule":{"session":"boolean","text":"string"}}},
     "AskBody": {
       "by kind": {
-        "permission": {"always?":"AskAlways | null","helper?":"string","tool":"ChatTool"},
+        "permission": {"always?":"AskAlways | null","helper?":"string","reason?":"string","tool":"ChatTool"},
         "plan": {"choices":"[PlanChoice]","text":"string"},
         "question": {"questions":"[ChatQuestion]"},
         "terminal": {}

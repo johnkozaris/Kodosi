@@ -44,6 +44,8 @@ class ChatTranscript : public KeyedListModel {
 public:
     /// Where a path in the words starts, and the files that the words can name without one.
     void setPlace(const QString& folder, const QStringList& files);
+    [[nodiscard]] QString folder() const { return m_folder; }
+    [[nodiscard]] QStringList files() const { return m_files; }
     KeyedListModel* show(const QString& id, const QString& text);
     /// A short text in one go. It is read again only when it changed.
     [[nodiscard]] ProseLines said(const QString& id, const QString& text);

@@ -21,7 +21,12 @@ sealed interface AskBody {
 
     @Serializable
     @SerialName("permission")
-    data class Permission(val tool: ChatTool, val always: AskAlways? = null, val helper: String = "") : AskBody
+    data class Permission(
+        val tool: ChatTool,
+        val always: AskAlways? = null,
+        val helper: String = "",
+        val reason: String = ""
+    ) : AskBody
 
     @Serializable
     @SerialName("question")

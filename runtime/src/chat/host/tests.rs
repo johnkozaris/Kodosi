@@ -123,6 +123,21 @@ fn a_permission_for_an_unknown_tool_shows_each_value_but_no_secret() {
 }
 
 #[test]
+fn a_permission_names_a_file_with_its_folders() {
+    for (path, shown) in [
+        ("/home/sam/shop/src/index.html", "src/index.html"),
+        ("/home/sam/index.html", "~/index.html"),
+    ] {
+        let mut play = Play::new("claude");
+        play.take(json!({"k":"ask","ask":"a","tool":"Write","input":{"file_path":path}}));
+        let AskBody::Permission { tool, .. } = &play.view.asks[0].body else {
+            panic!("a permission");
+        };
+        assert_eq!(tool.target, shown);
+    }
+}
+
+#[test]
 fn a_full_list_of_questions_keeps_the_first_and_leaves_the_rest_to_the_agent() {
     for (name, record, kind, key) in [
         ("claude", record!("claude/always"), "ask", "ask"),
