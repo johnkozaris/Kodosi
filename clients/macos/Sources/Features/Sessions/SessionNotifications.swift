@@ -1,131 +1,71 @@
 import Foundation
 import KodosiBridge
+import KodosiDesign
 import os
 @preconcurrency import UserNotifications
 
+/// The notifications of sessions that wait for the person, or whose program sent one. A session shows one at a time.
 final class SessionNotifications {
-    enum Cue: String {
+    private enum Cue: String {
         case sound, banner, list
     }
 
+    struct Shown {
+        let identifier: String
+        /// The run whose program sent it. Nil when the session itself waits for the person.
+        let run: String?
+        let delivery: Task<Void, Never>
+    }
+
     nonisolated static let terminalKey = "terminal"
+    private static let prefix = "terminal-"
 
     private let driver: any DesktopNotificationDriving
-    private var lifetime = UUID().uuidString
-    private var incarnations: [String: String] = [:]
-    private var pending: Set<String> = []
-    private var issued: Set<String> = []
-    private var alerts: Set<String> = []
-    private var accountEpoch: UInt64 = 0
-    private var activated = false
+    private var sessions: [String: RuntimeSession] = [:]
+    /// By session.
+    private(set) var shown: [String: Shown] = [:]
     private var authorization: Task<Bool, any Error>?
 
-    init(driver: any DesktopNotificationDriving = SystemNotificationDriver()) {
+    init(driver: any DesktopNotificationDriving) {
         self.driver = driver
     }
 
-    func reconcile(sessions: [RuntimeSession], accountEpoch: UInt64) {
-        if self.accountEpoch != accountEpoch {
-            clear()
-            self.accountEpoch = accountEpoch
-        }
-        incarnations = Dictionary(uniqueKeysWithValues: sessions.lazy.map { ($0.id, $0.incarnationId) })
-        guard !issued.isEmpty else { return }
-        let live = Set(sessions.map(identifier))
-        let obsolete = issued.subtracting(live)
-        issued.subtract(obsolete)
-        alerts.subtract(obsolete)
-        if !obsolete.isEmpty {
-            driver.remove(identifiers: Array(obsolete))
-        }
-    }
-
-    func activate() {
-        guard !activated else { return }
-        activated = true
+    /// Removes what the app left behind when it ended without a goodbye.
+    func removeLeftovers() {
         Task { [weak self, driver] in
-            let identifiers = await driver.identifiers()
+            let present = await driver.identifiers()
             guard let self else { return }
-            let obsolete = identifiers.filter { $0.hasPrefix("terminal-") && !issued.contains($0) }
-            if !obsolete.isEmpty { driver.remove(identifiers: obsolete) }
+            let current = shown.values.map(\.identifier)
+            driver.remove(identifiers: present.filter { $0.hasPrefix(Self.prefix) && !current.contains($0) })
         }
     }
 
-    func clear() {
-        lifetime = UUID().uuidString
-        incarnations.removeAll()
-        if !issued.isEmpty {
-            driver.remove(identifiers: Array(issued))
-            issued.removeAll()
+    /// Takes the list of the sessions, and takes back each notification that the person no longer needs.
+    func follow(_ sessions: [RuntimeSession]) {
+        self.sessions = Dictionary(uniqueKeysWithValues: sessions.lazy.map { ($0.id, $0) })
+        for (id, shown) in shown where !stands(id, run: shown.run) {
+            withdraw(id)
         }
-        alerts.removeAll()
     }
 
-    func alert(_ text: String?, session: RuntimeSession, cue: Cue) {
-        post(heading: nil, body: text, session: session, cue: cue, alert: true)
-    }
-
-    func withdrawEnded(_ session: RuntimeSession) {
-        guard !issued.isEmpty else { return }
-        let identifier = identifier(session)
-        guard issued.contains(identifier), !session.attention || (alerts.contains(identifier) && session.waiting == nil) else { return }
-        alerts.remove(identifier)
-        issued.remove(identifier)
-        driver.remove(identifiers: [identifier])
-    }
-
-    @discardableResult
-    func post(heading: String?, body: String?, session: RuntimeSession, cue: Cue, alert: Bool = false) -> Task<Void, Never>? {
-        let identifier = identifier(session)
-        let id = session.id
-        let incarnation = session.incarnationId
-        guard incarnations[id] == incarnation,
-              issued.contains(identifier) || issued.count < 256,
-              pending.count < 32, pending.insert(identifier).inserted else { return nil }
-        issued.insert(identifier)
-        if alert {
-            alerts.insert(identifier)
-        } else {
-            alerts.remove(identifier)
-        }
-        let heading = nonEmpty(heading).flatMap { $0 == session.name ? nil : $0 }
-        let body = nonEmpty(body)
+    /// A session calls for the person, or a program in it sent them something.
+    func receive(_ event: RuntimeEvent) {
+        let run = event.string("runtimeIncarnationId")
+        guard let id = event.string("sessionId"), let session = sessions[id], stands(id, run: run),
+              let cue = event.string("cue").flatMap(Cue.init) else { return }
+        withdraw(id)
+        let heading = event.string("title").flatMap { $0.isEmpty || $0 == session.name ? nil : $0 }
+        let body = run == nil ? session.alert : event.string("body").flatMap { $0.isEmpty ? nil : $0 }
         let content = UNMutableNotificationContent()
-        content.title = String(session.name.prefix(1024))
+        content.title = session.name
         content.subtitle = [body == nil ? nil : heading, session.otherComputer].compactMap(\.self).joined(separator: " · ")
         content.body = body ?? heading ?? ""
         content.sound = cue == .sound ? .default : nil
         content.interruptionLevel = cue == .list ? .passive : .active
         content.threadIdentifier = session.hostDeviceId ?? ""
-        content.userInfo = [Self.terminalKey: session.id]
-        let epoch = accountEpoch
-        let request = UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
-        return Task { [weak self, driver, authorization] in
-            @MainActor func current() -> Bool {
-                self?.accountEpoch == epoch && self?.issued.contains(identifier) == true && self?.incarnations[id] == incarnation
-            }
-            defer {
-                self?.pending.remove(identifier)
-                if !current() { driver.remove(identifiers: [identifier]) }
-            }
-            let status = await driver.authorizationStatus()
-            guard current() else { return }
-            switch status {
-            case .authorized, .provisional, .ephemeral: break
-            case .notDetermined:
-                // A background notice may wait for an existing prompt, never start one.
-                guard let authorization, await (try? authorization.value) == true, current() else { return }
-            case .denied:
-                Logger.app.info("Terminal notification skipped because notifications are disabled")
-                return
-            @unknown default:
-                Logger.app.warning("Terminal notification skipped for an unknown authorization status")
-                return
-            }
-            do { try await driver.add(request) } catch {
-                Logger.app.warning("Terminal notification failed: \(error.localizedDescription)")
-            }
-        }
+        content.userInfo = [Self.terminalKey: id]
+        let request = UNNotificationRequest(identifier: Self.prefix + UUID().uuidString, content: content, trigger: nil)
+        shown[id] = Shown(identifier: request.identifier, run: run, delivery: deliver(request))
     }
 
     func authorizationStatus() async -> UNAuthorizationStatus {
@@ -140,12 +80,32 @@ final class SessionNotifications {
         return try await request.value
     }
 
-    private func identifier(_ session: RuntimeSession) -> String {
-        "terminal-\(lifetime)-\(accountEpoch)-\(session.id)-\(session.incarnationId)"
+    private func deliver(_ request: UNNotificationRequest) -> Task<Void, Never> {
+        Task { [driver, authorization] in
+            let allowed = switch await driver.authorizationStatus() {
+            case .authorized, .provisional, .ephemeral: true
+            // It can wait for a question that is on the screen, and never asks one itself.
+            case .notDetermined: await (try? authorization?.value) == true
+            default: false
+            }
+            guard allowed, !Task.isCancelled else { return }
+            do { try await driver.add(request) } catch {
+                Logger.app.warning("Terminal notification failed: \(error.localizedDescription)")
+            }
+            // It was taken back while it was on its way.
+            if Task.isCancelled { driver.remove(identifiers: [request.identifier]) }
+        }
     }
 
-    private func nonEmpty(_ value: String?) -> String? {
-        guard let value, !value.isEmpty else { return nil }
-        return String(value.prefix(1024))
+    private func withdraw(_ id: String) {
+        guard let gone = shown.removeValue(forKey: id) else { return }
+        gone.delivery.cancel()
+        driver.remove(identifiers: [gone.identifier])
+    }
+
+    /// Whether the person needs it: the session waits for them, or they have not seen what this run of its program sent.
+    private func stands(_ id: String, run: String?) -> Bool {
+        guard let session = sessions[id], session.attention else { return false }
+        return run.map { $0 == session.incarnationId } ?? (session.waiting != nil)
     }
 }

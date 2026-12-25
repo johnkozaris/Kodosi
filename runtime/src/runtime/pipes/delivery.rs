@@ -2,7 +2,6 @@
 
 use std::time::Duration;
 
-use base64::Engine as _;
 use bytes::Bytes;
 use tokio::{
     sync::{mpsc, oneshot},
@@ -52,7 +51,6 @@ pub(super) struct Delivery {
     pub(super) ended: mpsc::Sender<SessionChange>,
     pub(super) frames: Option<(Uuid, mpsc::Receiver<Vec<u8>>)>,
     pub(super) carried: bool,
-    pub(super) sequence: u64,
     pub(super) lost_at: Option<Instant>,
     pub(super) reason: Option<Text>,
     pub(super) told: bool,
@@ -141,7 +139,6 @@ impl Delivery {
                 self.scope = scope;
                 self.frames = Some((attempt, frames));
                 self.carried = false;
-                self.sequence = 0;
                 if let Some(video) = &mut self.video {
                     video.opened(Some(sender));
                 }
@@ -180,7 +177,7 @@ impl Delivery {
             return true;
         }
         let Some(reader) = &mut self.chat else {
-            return self.deliver(&frame).await;
+            return self.deliver(frame).await;
         };
 
         // Skip items and message bodies. Only a snapshot or a facts change names a
@@ -245,7 +242,7 @@ impl Delivery {
             return true;
         };
         let frame = crate::text::rendered(frame, crate::text::language());
-        self.deliver(frame.as_bytes()).await
+        self.deliver(frame.into_bytes()).await
     }
 
     async fn tell_draft(&mut self, key: String) -> bool {
@@ -260,26 +257,13 @@ impl Delivery {
         }
         let draft = draft.await.unwrap_or_default();
         match serde_json::to_vec(&ChatFrame::Draft { key, draft }) {
-            Ok(frame) => self.deliver(&frame).await,
+            Ok(frame) => self.deliver(frame).await,
             Err(_) => true,
         }
     }
 
-    async fn deliver(&mut self, frame: &[u8]) -> bool {
-        let parts = frame.len().div_ceil(crate::pipe::PART_BYTES);
-        for (index, part) in frame.chunks(crate::pipe::PART_BYTES).enumerate() {
-            let frame = EventBody::PipeFrame {
-                pipe: self.pipe.to_string(),
-                sequence: self.sequence,
-                more: index + 1 < parts,
-                data: crate::pipe::BASE64.encode(part),
-            };
-            if !self.send(frame).await {
-                return false;
-            }
-            self.sequence += 1;
-        }
-        true
+    async fn deliver(&self, frame: Vec<u8>) -> bool {
+        self.carrier.frame(self.pipe, frame.into()).await
     }
 
     async fn lost(&mut self) -> bool {

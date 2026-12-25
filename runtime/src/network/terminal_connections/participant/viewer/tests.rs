@@ -39,12 +39,8 @@ async fn view_of(terminal: bool, room: usize) -> View {
             requests,
             updates_tx,
             Finder::idle(),
+            &Paths::idle(),
             Arc::clone(&typing),
-            (
-                watch::channel(false).1,
-                watch::channel(Path::Relay).1,
-                watch::channel(None).1,
-            ),
             terminal,
         )
         .unwrap(),

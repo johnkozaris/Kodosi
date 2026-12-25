@@ -3,7 +3,7 @@
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     mem::DropGuard,
-    sync::{Arc, Mutex, Weak},
+    sync::{Arc, Mutex},
 };
 
 use futures_util::{FutureExt as _, StreamExt as _, future::BoxFuture, stream::FuturesUnordered};
@@ -15,25 +15,30 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{CALL, Caller, Desktop, Host, Session, lock, run::WindowRun, short, viewer::Viewer};
+use super::{CALL, Caller, Desktop, Session, lock, run::WindowRun, short, viewer::Viewer};
 use crate::{
-    canvas::CanvasAnswer,
+    check::Checked as _,
     desktop::{
         DesktopCode as Code, DesktopComputer, DesktopIntent as Intent, DesktopReply as Reply,
         DesktopState as State, DesktopTool as Tool,
     },
     network::BackendClient,
     pipe::PipeEnds,
-    protocol::check::Checked as _,
 };
 
 pub(super) const MAX_PENDING: usize = 16;
 
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "kind", deny_unknown_fields)]
-pub(crate) enum WindowLink {
+pub(super) enum WindowLink {
     Control { run: Uuid },
     View { run: Uuid, seat: Uuid, name: String },
+}
+
+impl WindowLink {
+    pub(super) fn text(&self) -> String {
+        serde_json::to_string(self).unwrap_or_default()
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -46,10 +51,17 @@ pub(super) enum Request {
 
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "kind", deny_unknown_fields)]
+pub(super) enum Answer {
+    Owner { state: State },
+    Agent { result: Reply },
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "kind", deny_unknown_fields)]
 pub(super) enum Update {
     Answer {
         id: Uuid,
-        value: Box<CanvasAnswer>,
+        value: Box<Answer>,
     },
     Changed {
         state: Box<State>,
@@ -81,7 +93,7 @@ impl Origin {
 
     pub(super) fn viewer(&self, seat: Uuid) -> Option<Viewer> {
         let mut viewers = lock(&self.viewers);
-        let full = viewers.len() > crate::protocol::TERMINAL_VIEWERS_MOST;
+        let full = viewers.len() > crate::limits::TERMINAL_VIEWERS_MOST;
         if seat.is_nil() || full && !viewers.contains_key(&seat) {
             return None;
         }
@@ -107,11 +119,18 @@ impl Origin {
     }
 }
 
-pub(crate) struct Listener(Weak<Host>);
-
 impl Desktop {
     pub(crate) fn connect(&self, network: &BackendClient) {
-        network.listen_for_windows(Listener(Arc::downgrade(&self.0)));
+        let host = Arc::downgrade(&self.0);
+        network.listen_for_windows(Arc::new(move |device, open, ended| {
+            let host = host.clone();
+            async move {
+                let link = serde_json::from_str(&open).ok()?;
+                let host = Desktop(host.upgrade()?);
+                host.accept(device, link, ended).await
+            }
+            .boxed()
+        }));
         let _configured = self.0.network.set(network.clone());
     }
 
@@ -142,21 +161,18 @@ impl Desktop {
         };
         self.held(removed, |run| run.end(Code::Refused));
     }
-}
 
-impl Listener {
     // Only reached after the encrypted device call has proved the owner's
     // identity. A video attachment must also match its original control link.
-    pub(crate) async fn accept(
-        &self,
+    async fn accept(
+        self,
         device: String,
         link: WindowLink,
         ended: CancellationToken,
     ) -> Option<PipeEnds> {
-        let host = Desktop(self.0.upgrade()?);
         match link {
             WindowLink::Control { run } => {
-                let session = host.channel(Some(Origin::new(run, device, ended)));
+                let session = self.channel(Some(Origin::new(run, device, ended)));
                 let (to_actor, receiver) = mpsc::channel(8);
                 let (sender, from_actor) = mpsc::channel(8);
                 tokio::spawn(serve(
@@ -177,12 +193,13 @@ impl Listener {
                         origin.run == run && origin.device == device && !origin.ended.is_cancelled()
                     })
                 };
-                let channel = host.held(asks, |held| Arc::clone(&held.channel))?;
+                let channel = self.held(asks, |held| Arc::clone(&held.channel))?;
                 let viewer = Viewer::Remote {
                     connection: seat,
                     device: device.clone(),
                     lifetime: ended,
                 };
+                let host = self;
                 Session { host, channel }
                     .native_watch(viewer, device, name)
                     .await
@@ -198,14 +215,15 @@ fn respond<'a>(
     session: &'a Session,
     origin: &Origin,
     request: Request,
-) -> Option<BoxFuture<'a, CanvasAnswer>> {
+) -> Option<BoxFuture<'a, Answer>> {
     Some(match request {
         Request::Owner {
             intent: Intent::LiveReady {} | Intent::LiveChoose { .. } | Intent::LiveWindow { .. },
             ..
         } => return None,
         Request::Owner { seat, intent } if intent.is_valid() => {
-            session.owner(origin.viewer(seat)?, intent).boxed()
+            let asked = session.owner(origin.viewer(seat)?, intent);
+            asked.map(|state| Answer::Owner { state }).boxed()
         }
         Request::Agent { request, tool } if short(&request) => async move {
             let result = if session.watchable() {
@@ -213,7 +231,7 @@ fn respond<'a>(
             } else {
                 Err(Code::SharingOff)
             };
-            CanvasAnswer::DesktopTool {
+            Answer::Agent {
                 result: result.unwrap_or_else(Reply::failed),
             }
         }

@@ -236,7 +236,7 @@ struct MessageKeys: View {
 struct PersonBubble: View {
     @Environment(\.theme) private var theme
     let text: String
-    var targets: [ProjectMention] = []
+    var targets: [MentionTarget] = []
     var pictures: [ChatPicture] = []
     var files: [String] = []
     var copies = false

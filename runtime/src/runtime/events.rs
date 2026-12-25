@@ -5,8 +5,8 @@ use uuid::Uuid;
 use super::{Runtime, sessions::catalog};
 use crate::{
     Command, Error, Event, EventBody,
-    canvas::CanvasAnswer,
-    protocol::{ErrorCause, PRESENCE_AWAY_SECONDS, Reply, VERSION},
+    limits::PRESENCE_AWAY_SECONDS,
+    protocol::{self, ErrorCause, Reply},
 };
 
 fn failed(command: &Command, error: &Error) -> EventBody {
@@ -29,15 +29,7 @@ fn cause(command: &Command, error: &Error) -> Option<ErrorCause> {
             | Command::Paste { .. },
             Error::Refused(_),
         ) => Some(ErrorCause::NotSent),
-        (
-            Command::ListSessions { .. }
-            | Command::ListProjects { .. }
-            | Command::RefreshDevices { .. }
-            | Command::RefreshFriends { .. }
-            | Command::ChatPicture { .. },
-            _,
-        ) => Some(ErrorCause::Refresh),
-        _ => None,
+        _ => protocol::only_renews(command.operation()).then_some(ErrorCause::Refresh),
     }
 }
 
@@ -61,13 +53,11 @@ impl Runtime {
             };
             event.recipient = Some(asker);
         }
+        // It can hold a picture of the window, which nobody else needs in their queue.
         let of_the_desktop = matches!(
             &event.event,
             EventBody::CommandResult {
-                reply: Reply::CanvasDesktop { .. }
-                    | Reply::CanvasAnswer {
-                        answer: CanvasAnswer::Desktop { .. }
-                    },
+                reply: Reply::CanvasDesktop { .. },
                 ..
             }
         );
@@ -140,7 +130,6 @@ impl Runtime {
 
     pub(super) const fn ready_event(&self) -> EventBody {
         EventBody::SystemReady {
-            protocol_version: VERSION,
             host: self.host,
             away_seconds: PRESENCE_AWAY_SECONDS,
         }

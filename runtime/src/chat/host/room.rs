@@ -27,14 +27,14 @@ use super::{
     viewer::{Pictures, Viewer, encoded},
 };
 use crate::{
-    agents::PlanReading,
+    agents::{PlanReading, SessionFace},
     chat::{
+        AgentRuns, ChatAgent,
         frames::{ChatFrame, ChatRequest},
         items::{ChatBody, ChatPerson},
         questions::{AskBody, ChatAnswer},
     },
     pipe::PipeEnds,
-    terminal::{AgentRuns, ChatAgent, ProgramState, TerminalFace, TerminalMetadata},
 };
 
 use handle::Step;
@@ -96,8 +96,8 @@ struct Room {
     retired: VecDeque<String>,
     process_session: Option<u32>,
     keys: Option<mpsc::Sender<Press>>,
-    /// What the session says about the program in front, such as that it waits for a person.
-    session: Option<watch::Receiver<TerminalMetadata>>,
+    /// Whether the program in front of the terminal waits for a person.
+    waits: Option<watch::Receiver<bool>>,
     /// Since when it waits for something that the chat does not know.
     waits_since: Option<Instant>,
     opens: Option<&'static str>,
@@ -141,8 +141,8 @@ impl Room {
                 changed = changed(self.peers.as_mut()) => {
                     if changed { self.know_peers() } else { self.peers = None }
                 }
-                changed = changed(self.session.as_mut()) => {
-                    if !changed { self.session = None }
+                changed = changed(self.waits.as_mut()) => {
+                    if !changed { self.waits = None }
                 }
             }
             self.tell();
@@ -439,12 +439,7 @@ impl Room {
     /// Sends the person to the terminal when the agent waits there for something that the chat does
     /// not know. Only while it works, because at rest it waits for the next message.
     fn ask_in_terminal(&mut self) {
-        let waits = self.session.as_ref().is_some_and(|session| {
-            let status = &session.borrow().status;
-            status
-                .as_ref()
-                .is_some_and(|status| status.state == ProgramState::Blocked)
-        });
+        let waits = self.waits.as_ref().is_some_and(|waits| *waits.borrow());
         let agent = self.linked_agent();
         let works = agent.is_some_and(|agent| matches!(agent.does(), Doing::Works(_)));
         let known = self.chat.asks.iter().any(|ask| ask.id != IN_TERMINAL);
@@ -480,7 +475,7 @@ impl Room {
             .filter(|agent| agent.can_show_chat())
             .map(|agent| ChatAgent {
                 face: if self.opens == Some(agent.name()) {
-                    TerminalFace::Chat
+                    SessionFace::Chat
                 } else {
                     agent.works_in()
                 },

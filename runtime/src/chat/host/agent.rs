@@ -1,5 +1,7 @@
 //! What every agent's translation can do, and the small pieces that all of them use.
 
+use std::sync::Arc;
+
 use serde_json::Value;
 
 use super::{
@@ -13,6 +15,7 @@ use super::{
     state::{Chat, Doing},
 };
 use crate::{
+    agents::{AgentSettings, GroupedPlan, SessionFace},
     chat::{
         MOST_MESSAGE,
         facts::{ChatCommand, ChatControl, ChatFacts},
@@ -21,7 +24,6 @@ use crate::{
         steps::{ChatTask, TaskState, ToolDetail},
     },
     files::MOST_MESSAGE_FILES,
-    terminal::TerminalFace,
 };
 
 const MOST_VALUES: usize = 16;
@@ -32,6 +34,21 @@ pub(super) enum Route {
     Message,
     Command,
     Terminal,
+}
+
+/// What the session hears of the agent in its chat.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ChatAgent {
+    pub face: SessionFace,
+    pub helpers: u8,
+    pub runs: Option<AgentRuns>,
+    pub plan: Option<Arc<GroupedPlan>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AgentRuns {
+    pub agent: crate::agents::Agent,
+    pub settings: AgentSettings,
 }
 
 /// The translation of an agent's words into its chat, and of what people do there into words for it.
@@ -93,8 +110,8 @@ pub(super) trait Agent: Send {
         None
     }
 
-    fn works_in(&self) -> TerminalFace {
-        TerminalFace::Terminal
+    fn works_in(&self) -> SessionFace {
+        SessionFace::Terminal
     }
 
     fn runs<'a>(&'a self, _facts: &'a ChatFacts) -> Option<(&'a str, Option<&'a str>)> {

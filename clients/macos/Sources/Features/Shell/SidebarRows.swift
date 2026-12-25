@@ -109,7 +109,7 @@ struct SidebarFolderHeader: View {
     let folder: SessionFolder
     let directory: String
     let collapsed: Bool
-    var underCaption = false
+    let underCaption: Bool
     let toggle: () -> Void
 
     private var branches: Bool {
@@ -219,7 +219,7 @@ struct SidebarComputerHeader: View {
     @FocusState private var focused: Bool
     let computer: SessionComputer
     let collapsed: Bool
-    var first = false
+    let first: Bool
     let toggle: () -> Void
 
     private var machine: ComputerPower? {

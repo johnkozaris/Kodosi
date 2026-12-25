@@ -8,7 +8,8 @@ use super::{Here, Runtime, terminal};
 use crate::{
     Command, Error, Result,
     agents::{AgentStart, AgentTaskKind},
-    protocol::{Reply, WakeTest, parse_id},
+    ids::parse_id,
+    protocol::{Reply, WakeTest},
     runtime::commands::run_on_host,
 };
 
@@ -165,10 +166,8 @@ impl Runtime {
         self.job_capacity()?;
         let folders = self.here.repository_folders(project);
         let client = self.network.web().clone();
-        let reading = async move {
-            let choices = crate::projects::providers::choices(&client, folders).await;
-            choices.map_err(Error::from)
-        };
+        let reading =
+            async move { Ok(crate::projects::providers::choices(&client, folders).await) };
         self.spawn_for(command, reading, |runtime, command, repositories| {
             runtime.reply(command, Reply::Repositories { repositories });
             Ok(())

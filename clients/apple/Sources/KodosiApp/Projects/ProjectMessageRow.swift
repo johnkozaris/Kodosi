@@ -12,7 +12,7 @@ struct ProjectMessageRow: View {
     let pending: Bool
     let previous: ProjectMessage?
     let next: ProjectMessage?
-    let targets: [ProjectMention]
+    let targets: [MentionTarget]
     @State private var madeTasks = 0
     @State private var confirmingDelete = false
     #if os(macOS)
@@ -130,7 +130,7 @@ struct ProjectMessageRow: View {
     }
 
     private var theirs: some View {
-        let mentioned = ProjectMentions.mentionsSelf(message.text, targets: targets)
+        let mentioned = Mentions.mentionsSelf(message.text, targets: targets)
         return HStack(alignment: .top, spacing: 10) {
             ZStack(alignment: .top) {
                 if startsGroup {
@@ -262,7 +262,7 @@ struct ProjectMessageRow: View {
     #endif
 
     private func open(_ terminal: RuntimeSession) {
-        if let link = ProjectMentions.terminalLink(terminal.id) { openURL(link) }
+        if let link = Mentions.terminalLink(terminal.id) { openURL(link) }
     }
 
     private func delete() {

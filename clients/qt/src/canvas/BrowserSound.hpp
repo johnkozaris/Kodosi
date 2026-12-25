@@ -17,7 +17,7 @@ public:
     const std::uint32_t stream;
     using Clock = std::chrono::steady_clock;
     [[nodiscard]] bool push(std::span<const std::int16_t> samples, Clock::time_point now = Clock::now()) noexcept;
-    void pull(std::span<std::int16_t> output, Clock::time_point now = Clock::now()) noexcept;
+    void pull(std::span<std::int16_t> output) noexcept;
     [[nodiscard]] bool idle() noexcept;
     void discardBuffered() noexcept;
     void mute() noexcept { m_muted = true; }

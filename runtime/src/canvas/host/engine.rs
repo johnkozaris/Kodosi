@@ -14,10 +14,11 @@ use tokio_util::task::AbortOnDropHandle;
 
 use super::browser::KEPT_PROFILE;
 use crate::{
-    protocol::{BrowserCopyScope, BrowserSource, Reply},
+    canvas::{BrowserCopyScope, BrowserSource, BrowserStatus},
     saver::Saver,
     text::Text,
 };
+
 use install::Installer;
 
 const ENGINE_PROGRAM_VARIABLE: &str = "KODOSI_BROWSER_ENGINE";
@@ -117,7 +118,7 @@ impl BrowserHost {
         }
     }
 
-    pub(crate) async fn status(&self) -> Result<Reply, Text> {
+    pub(crate) async fn status(&self) -> Result<BrowserStatus, Text> {
         let engine = match own_program() {
             Some(program) => Some(program.display().to_string()),
             None => (self.installer.version().await).map(|version| format!("Chromium {version}")),
@@ -138,7 +139,7 @@ impl BrowserHost {
         .await
         .map_err(|problem| Text::plain(problem.to_string()))?;
         let privacy = self.browsers.privacy();
-        Ok(Reply::Browser {
+        Ok(BrowserStatus {
             sources,
             sites: sites.map_err(copy_problem)? as u64,
             engine,

@@ -6,10 +6,7 @@ use std::sync::{
 use serde_json::json;
 
 use super::{
-    admission::{
-        Admitted, Seat, VIEWERS, Viewers, access, admit, close_when_asked, current_publication,
-        review, run,
-    },
+    admission::{Admission, Admitted, Seat, VIEWERS, Viewers, run},
     *,
 };
 use crate::{
@@ -557,6 +554,18 @@ fn owner_on_a_laptop(
     (root, network, credentials, laptop, owner)
 }
 
+fn admission(
+    network: &BackendClient,
+    publication: Publication,
+    credentials: &Credentials,
+) -> Admission {
+    Admission {
+        network: network.clone(),
+        publication: Arc::new(publication),
+        credentials: credentials.clone(),
+    }
+}
+
 async fn asks_to_close(publication: &Publication, user: &str, device: &str, signer: &DeviceKeys) {
     use crate::{
         identity::crypto,
@@ -581,11 +590,8 @@ async fn a_delayed_device_check_cannot_replace_a_viewer_or_use_a_revoked_grant()
         &listed(&owner, &laptop.device_id, None, &["friend"]),
         &["friend"],
     );
-    let checked = async || {
-        access(&network, &session, &credentials, "friend")
-            .await
-            .unwrap()
-    };
+    let admission = admission(&network, session, &credentials);
+    let checked = async || admission.access("friend").await.unwrap();
     let viewers = Viewers::default();
     let seat = |channel| Seat {
         viewers: Arc::clone(&viewers),
@@ -600,13 +606,13 @@ async fn a_delayed_device_check_cannot_replace_a_viewer_or_use_a_revoked_grant()
     };
     let mut first = seat(Uuid::now_v7());
     first
-        .join(&session, &credentials, checked().await, viewer())
+        .join(&admission, checked().await, viewer())
         .await
         .unwrap();
     let mut duplicate = seat(first.channel);
     assert!(
         duplicate
-            .join(&session, &credentials, checked().await, viewer())
+            .join(&admission, checked().await, viewer())
             .await
             .is_err()
     );
@@ -614,24 +620,17 @@ async fn a_delayed_device_check_cannot_replace_a_viewer_or_use_a_revoked_grant()
     let last = checked().await;
     for _ in 1..VIEWERS {
         seat(Uuid::now_v7())
-            .join(&session, &credentials, checked().await, viewer())
+            .join(&admission, checked().await, viewer())
             .await
             .unwrap();
     }
     let mut late = seat(Uuid::now_v7());
-    assert!(
-        late.join(&session, &credentials, last, viewer())
-            .await
-            .is_err()
-    );
+    assert!(late.join(&admission, last, viewer()).await.is_err());
     assert!(first.leave());
     let before = checked().await;
-    session.sharing.write().await.local.shared_with.clear();
-    assert!(
-        late.join(&session, &credentials, before, viewer())
-            .await
-            .is_err()
-    );
+    let sharing = &admission.publication.sharing;
+    sharing.write().await.local.shared_with.clear();
+    assert!(late.join(&admission, before, viewer()).await.is_err());
 }
 
 #[tokio::test]
@@ -639,8 +638,10 @@ async fn only_a_device_with_the_key_that_the_identity_of_its_person_names_enters
     let address = server(|_| (304, Value::Null)).await;
     let (_root, network, credentials, laptop, owner) = owner_on_a_laptop(&address, &[]);
     let (publication, _host) = publication(&listed(&owner, &laptop.device_id, None, &[]), &[]);
+    let admission = admission(&network, publication, &credentials);
     let enters = async |device: &str, key: &[u8]| {
-        admit(&network, &publication, &credentials, (&owner, device), key)
+        admission
+            .admit(&owner, device, key)
             .await
             .map(drop)
             .map_err(|refused| refused.code)
@@ -678,11 +679,10 @@ async fn the_host_serves_a_terminal_only_while_the_server_names_this_computer_th
     let (_root, network, credentials, laptop, owner) = owner_on_a_laptop(&address, &[]);
     let terminal = listed(&owner, &laptop.device_id, None, &[]);
     let (publication, _host) = publication(&terminal, &[]);
+    let admission = admission(&network, publication, &credentials);
 
     *said.lock().unwrap() = terminal.clone();
-    current_publication(&network, &publication, &credentials)
-        .await
-        .unwrap();
+    admission.current().await.unwrap();
     for (field, another) in [
         ("incarnationId", json!(Uuid::now_v7())),
         ("hostDeviceId", json!("another computer")),
@@ -692,10 +692,7 @@ async fn the_host_serves_a_terminal_only_while_the_server_names_this_computer_th
         changed[field] = another;
         *said.lock().unwrap() = changed;
         assert!(
-            matches!(
-                current_publication(&network, &publication, &credentials).await,
-                Err(Error::Stale)
-            ),
+            matches!(admission.current().await, Err(Error::Stale)),
             "{field}"
         );
     }
@@ -721,6 +718,7 @@ async fn the_review_cuts_each_view_that_lost_its_access_and_keeps_the_views_whil
         *answers.lock().unwrap() = [terminal, identity];
     };
     let (publication, _host) = publication(&terminal, &[]);
+    let admission = admission(&network, publication, &credentials);
     let viewers = Viewers::default();
     let view = |user: &str, device: &str, key: &[u8]| {
         let cancel = CancellationToken::new();
@@ -742,9 +740,7 @@ async fn the_review_cuts_each_view_that_lost_its_access_and_keeps_the_views_whil
     let not_chosen = view("friend", "phone", &[1; 32]);
 
     answer((200, terminal.clone()), (304, Value::Null));
-    review(&network, &publication, &credentials, &viewers)
-        .await
-        .unwrap();
+    admission.review(&viewers).await.unwrap();
     assert!(!own.is_cancelled());
     assert!(
         another_key.is_cancelled(),
@@ -764,9 +760,7 @@ async fn the_review_cuts_each_view_that_lost_its_access_and_keeps_the_views_whil
         ((200, terminal.clone()), (503, Value::Null)),
     ] {
         answer(silent.0, silent.1);
-        review(&network, &publication, &credentials, &viewers)
-            .await
-            .unwrap();
+        admission.review(&viewers).await.unwrap();
         assert!(
             !own.is_cancelled(),
             "a check that got no answer ends no view"
@@ -777,9 +771,7 @@ async fn the_review_cuts_each_view_that_lost_its_access_and_keeps_the_views_whil
         (200, terminal.clone()),
         (200, serde_json::to_value(&another_account).unwrap()),
     );
-    review(&network, &publication, &credentials, &viewers)
-        .await
-        .unwrap();
+    admission.review(&viewers).await.unwrap();
     assert!(
         own.is_cancelled(),
         "a view ends when the server gives an identity that does not hold"
@@ -787,9 +779,7 @@ async fn the_review_cuts_each_view_that_lost_its_access_and_keeps_the_views_whil
 
     answer((404, Value::Null), (304, Value::Null));
     assert!(
-        review(&network, &publication, &credentials, &viewers)
-            .await
-            .is_err(),
+        admission.review(&viewers).await.is_err(),
         "a terminal that the server refuses ends the review"
     );
 }
@@ -813,11 +803,10 @@ async fn a_terminal_closes_only_on_a_request_that_a_device_of_a_person_with_acce
         &listed(&owner, &laptop.device_id, None, &["friend"]),
         &["friend"],
     );
+    let admission = admission(&network, publication, &credentials);
     let asked = async |user: &str, device: &str, signer: &DeviceKeys| {
-        asks_to_close(&publication, user, device, signer).await;
-        close_when_asked(&network, &publication, &credentials)
-            .await
-            .unwrap();
+        asks_to_close(&admission.publication, user, device, signer).await;
+        admission.close_when_asked().await.unwrap();
     };
 
     asked("friend", "phone", &phone).await;
@@ -883,31 +872,16 @@ async fn a_person_enters_only_by_the_choice_of_the_owner_and_never_by_the_list_o
                     &listed("owner", "laptop", published_project, people),
                     chosen,
                 );
-                session.sharing.write().await.local.project_id = chosen_project;
+                let admission = admission(&network, session, &credentials);
+                let sharing = &admission.publication.sharing;
+                sharing.write().await.local.project_id = chosen_project;
                 let may_enter =
                     people.contains(&"friend") && (chosen.contains(&"friend") || same_project);
-                assert_eq!(
-                    access(&network, &session, &credentials, "friend")
-                        .await
-                        .is_some(),
-                    may_enter
-                );
-                assert!(
-                    access(&network, &session, &credentials, "listed")
-                        .await
-                        .is_none()
-                );
-                session.sharing.write().await.local.dosi = true;
-                assert!(
-                    access(&network, &session, &credentials, "friend")
-                        .await
-                        .is_none()
-                );
-                assert!(
-                    access(&network, &session, &credentials, "owner")
-                        .await
-                        .is_some()
-                );
+                assert_eq!(admission.access("friend").await.is_some(), may_enter);
+                assert!(admission.access("listed").await.is_none());
+                sharing.write().await.local.dosi = true;
+                assert!(admission.access("friend").await.is_none());
+                assert!(admission.access("owner").await.is_some());
             }
         }
     }
@@ -946,7 +920,7 @@ async fn an_unapproved_host_refuses_to_publish_without_calling_the_server() {
 
 struct CanvasView {
     viewer: Channel<Pipe>,
-    _place: crate::canvas::Place,
+    _place: crate::terminal::CanvasOnly,
     _folder: tempfile::TempDir,
     _changes: mpsc::Receiver<crate::terminal::SessionChange>,
 }
@@ -976,7 +950,7 @@ async fn canvas_view(user: &str) -> CanvasView {
     let id = Uuid::now_v7();
     let canvas = crate::canvas::CanvasHandle::spawn(id, folder.path(), services);
     let (told, _changes) = mpsc::channel(8);
-    let place = crate::canvas::Place::open(
+    let place = crate::terminal::CanvasOnly::open(
         id,
         kodosi_os::fs::canonicalize(folder.path()).unwrap(),
         canvas,

@@ -30,7 +30,7 @@ pub enum Frame<Snapshot, Update> {
     /// the session's host.
     Draft {
         key: String,
-        draft: crate::protocol::ChatDraft,
+        draft: crate::chat::ChatDraft,
     },
 }
 

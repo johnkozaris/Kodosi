@@ -88,6 +88,7 @@ struct MeetingStart: View {
 
     var body: some View {
         @Bindable var listener = deps.listener
+        @Bindable var models = listener.models
         let offered = sources + [.everything, .room]
         let choice = chosen ?? sources.first(where: \.playing)?.kind
         let selected = offered.first { $0.kind == choice }
@@ -112,9 +113,9 @@ struct MeetingStart: View {
                 Toggle("Use on-device speech for this meeting", isOn: $local)
                     .toggleStyle(TickStyle())
             }
-            if speech == nil, CallListener.languages.count > 1 {
-                Picker("Language", selection: $listener.language) {
-                    ForEach(CallListener.languages, id: \.self) { code in
+            if speech == nil, SpeechModels.languages.count > 1 {
+                Picker("Language", selection: $models.language) {
+                    ForEach(SpeechModels.languages, id: \.self) { code in
                         Text(verbatim: Locale.current.localizedString(forIdentifier: code)?.localizedCapitalized ?? code).tag(code)
                     }
                 }
@@ -140,19 +141,19 @@ struct MeetingStart: View {
             .toggleStyle(TickStyle())
             .disabled(selected == nil)
             .accessibilityIdentifier("\(identifier).known")
-            if speech == nil, let share = listener.downloading {
-                ModelDownloadProgress(share: share, label: Text("Downloading the speech models (\(listener.downloadSize))"))
+            if speech == nil, let share = models.downloading {
+                ModelDownloadProgress(share: share, label: Text("Downloading the speech models (\(models.size))"))
                     .accessibilityIdentifier("\(identifier).downloading")
-            } else if speech == nil, let error = listener.downloadError {
+            } else if speech == nil, let error = models.failure {
                 HStack {
                     Text(verbatim: error.message).appTextStyle(.footnote).foregroundStyle(theme.colors.caution)
                     if error.retryable {
-                        Button("Try again") { Task { await listener.prepare(retry: true) } }
+                        Button("Try again") { Task { await models.prepare(retry: true) } }
                             .buttonStyle(.kodosi(.secondary, size: .small))
                     }
                 }
-            } else if speech == nil, listener.modelsReady == false {
-                Text("The first start downloads the speech models (\(listener.downloadSize)).")
+            } else if speech == nil, models.ready == false {
+                Text("The first start downloads the speech models (\(models.size)).")
                     .appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted).fixedSize(horizontal: false, vertical: true)
             }
             HStack {
@@ -167,7 +168,7 @@ struct MeetingStart: View {
                 }
                 .buttonStyle(.kodosi(.primary, size: .small))
                 .keyboardShortcut(.defaultAction)
-                .disabled(selected == nil || acknowledged != selected?.kind || (speech == nil && listener.downloadError?.retryable == false))
+                .disabled(selected == nil || acknowledged != selected?.kind || (speech == nil && models.failure?.retryable == false))
                 .accessibilityIdentifier("\(identifier).start")
             }
         }
@@ -183,8 +184,8 @@ struct MeetingStart: View {
                 try? await Task.sleep(for: .seconds(2))
             }
         }
-        .task(id: speech == nil ? listener.language : nil) {
-            if speech == nil { await listener.prepare() }
+        .task(id: speech == nil ? models.language : nil) {
+            if speech == nil { await models.prepare() }
         }
     }
 
@@ -303,9 +304,9 @@ private struct MeetingBar: View {
         let listener = deps.listener
         HStack(spacing: 8) {
             switch listener.phase {
-            case let .preparing(share):
+            case .preparing:
                 sessionKey(compact: true)
-                if share < 1 {
+                if let share = listener.models.downloading, !listener.usingSoniox {
                     ModelDownloadProgress(share: share, label: Text("Downloading the speech models"))
                 } else {
                     Spinner(size: 14)

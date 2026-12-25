@@ -102,16 +102,19 @@ internal fun BrowserPrompt(dialog: BrowserWindow.Dialog, send: (JsonObject) -> U
     val kind = dialog.kind
     val answer = remember { TextFieldState(dialog.text) }
     fun reply(accept: Boolean) {
-        val text = if (accept && kind == "prompt") answer.text.toString() else null
+        val text = if (accept && kind == BrowserWindow.Dialog.Kind.PROMPT) answer.text.toString() else null
         send(fields("kind" to "dialog", "id" to dialog.id, "accept" to accept, "text" to text))
     }
     val title = dialog.origin.ifEmpty { stringResource(R.string.browser_dialog) }
-    KodosiDialog(title, { reply(kind == "alert") }, keys = {
-        if (kind != "alert") KodosiTextButton(stringResource(R.string.cancel)) { reply(false) }
+    KodosiDialog(title, { reply(kind == BrowserWindow.Dialog.Kind.ALERT) }, keys = {
+        if (kind != BrowserWindow.Dialog.Kind.ALERT) {
+            KodosiTextButton(stringResource(R.string.cancel)) { reply(false) }
+        }
         KodosiTextButton(stringResource(R.string.ok)) { reply(true) }
     }) {
         // Chromium asks to leave in English.
-        Text(if (kind == "beforeunload") stringResource(R.string.browser_leave) else dialog.message)
-        if (kind == "prompt") KodosiField(answer)
+        val leaves = kind == BrowserWindow.Dialog.Kind.BEFOREUNLOAD
+        Text(if (leaves) stringResource(R.string.browser_leave) else dialog.message)
+        if (kind == BrowserWindow.Dialog.Kind.PROMPT) KodosiField(answer)
     }
 }

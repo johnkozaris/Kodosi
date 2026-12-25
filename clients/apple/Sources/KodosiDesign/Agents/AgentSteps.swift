@@ -67,7 +67,7 @@ struct Trail<Summary: View, Below: View, Chips: View, Details: View, Steps: View
                         }
                     }
                     if folds.thought || !chipped, !thoughts.isEmpty {
-                        ReasoningBox(texts: thoughts).chatFindOutline(foundThought).transition(.opacity)
+                        ReasoningBox(texts: thoughts).foundOutline(foundThought).transition(.opacity)
                     }
                     details()
                     if folds.rail || !chipped, steps > 0 {
@@ -182,7 +182,7 @@ struct StepRow<Badge: View, Status: View, Detail: View>: View {
 struct TrailSummary: View {
     let steps: Int
     let decisions: Int
-    var hasThought = false
+    let hasThought: Bool
 
     var body: some View {
         Text(verbatim: title).appTextStyle(.footnote).lineLimit(1)

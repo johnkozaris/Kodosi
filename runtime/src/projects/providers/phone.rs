@@ -1,7 +1,7 @@
 use reqwest::Client;
 
 use crate::{
-    network::{Error, Result},
+    error::network::{Error, Result},
     projects::{Issue, Repository, TaskChange},
 };
 

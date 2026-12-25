@@ -16,10 +16,16 @@ data class Person(
     val handle: String,
     val displayName: String,
     val verified: Boolean = false,
-    val identityState: String = ""
+    val identityState: Identity? = null
 ) {
+    @Serializable
+    enum class Identity { FIXED, CHANGED }
+
     val name: String get() = displayName.ifBlank { handle }
-    val trusted: Boolean get() = verified && identityState != "changed"
+
+    /** This device knew another identity of them before. */
+    val identityChanged: Boolean get() = identityState == Identity.CHANGED
+    val trusted: Boolean get() = verified && !identityChanged
 }
 
 data class Invite(val text: String, val code: List<String>)

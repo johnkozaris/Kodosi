@@ -11,7 +11,7 @@ use crate::runtime::Runtime;
 use crate::{
     Command, CommandEnvelope, Error, Result,
     files::{MOST_PASTED_FILES, Picture},
-    terminal::Answer,
+    terminal::{Answer, CellPixels, ViewSize},
 };
 
 const MAX_TYPING: usize = 32;
@@ -316,8 +316,18 @@ impl Runtime {
         self.job_capacity()?;
         let target = || self.target(self.command_session(&envelope.command)?);
         match &envelope.command {
-            Command::Resize { identity, .. } => {
-                Ok(target()?.resize(connection, identity.size()?, false))
+            Command::Resize {
+                cols,
+                rows,
+                cell_width_pixels: width,
+                cell_height_pixels: height,
+                ..
+            } => {
+                let cell = CellPixels {
+                    width: *width,
+                    height: *height,
+                };
+                Ok(target()?.resize(connection, ViewSize::new(*rows, *cols, cell)?, false))
             }
             Command::Focus { returning, .. } => Ok(target()?.focus(connection, true, *returning)),
             Command::Blur { .. } => Ok(target()?.focus(connection, false, false)),

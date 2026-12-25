@@ -11,7 +11,7 @@ use tokio::{
 };
 
 use super::oidc::BrowserLogin;
-use crate::network::Result;
+use crate::error::network::Result;
 use crate::text::{Language, Text};
 
 const MAX_REQUEST: usize = 8 * 1024;

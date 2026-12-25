@@ -135,8 +135,7 @@ public final class InMemoryTerminalSession: @unchecked Sendable {
     /// The host lends the snapshot on its output thread until restore returns.
     /// Return the generation actually restored, even if the view has since changed.
     @discardableResult
-    public func restoreCheckpointSynchronously(_ snapshot: Span<UInt8>, console: Bool, maximumBytes: Int) -> UInt64? {
-        guard !snapshot.isEmpty, snapshot.count <= maximumBytes else { return nil }
+    public func restoreCheckpointSynchronously(_ snapshot: Span<UInt8>, console: Bool) -> UInt64? {
         let restored = surfaceAccess.restoreCheckpointSynchronously(snapshot, console: console)
         TerminalDebugLog.log(
             .lifecycle,

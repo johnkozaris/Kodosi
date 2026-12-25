@@ -3,7 +3,6 @@ pragma ComponentBehavior: Bound
 import Kodosi 1.0
 import QtQuick
 import QtQuick.Controls.Basic
-import QtQuick.Layouts
 import QtQuick.Templates as T
 import Kodosi.Models 1.0 as Models
 
@@ -27,17 +26,9 @@ Flickable {
         ? Identity.sessions([].concat(...Object.values(Models.Sessions.ofProject))).find(session => session.needsYou === true) || null
         : null
     property string renamingId: ""
-    property Item pillTarget: null
     property var collapsedFolders: ({})
     property var collapsedComputers: ({})
 
-    function landed(sessions: var, landing: var): var {
-        if (!sessions.includes(landing.sessionId))
-            return sessions
-        const arranged = sessions.filter(id => id !== landing.sessionId)
-        arranged.splice(Math.min(landing.place, arranged.length), 0, landing.sessionId)
-        return arranged
-    }
     function computerSessions(computer: string): var {
         return root.groups.filter(group => group.computer?.id === computer)
             .reduce((all, group) => all.concat(group.sessions), [])
@@ -62,29 +53,16 @@ Flickable {
         next[key] = next[key] !== true
         return next
     }
-    function claimPill(item: Item, selected: bool): void {
-        if (selected)
-            pillTarget = item
-        else if (pillTarget === item)
-            pillTarget = null
-    }
 
     contentHeight: content.implicitHeight + 16
     clip: true
     boundsBehavior: Flickable.StopAtBounds
     ScrollBar.vertical: KScrollBar {}
 
-    SelectionPill {
-        x: content.x
-        y: content.y + Place.within(root.pillTarget, content).y
-        width: content.width
-        height: root.pillTarget?.height ?? 0
-        visible: !!root.pillTarget && !root.collapsed
-        radius: KodosiTheme.radiusMd
-        fill: KodosiTheme.raised
-
-        Behavior on y { NumberAnimation { duration: KodosiTheme.motionSpring; easing.type: Easing.OutBack; easing.overshoot: KodosiTheme.overshoot } }
-        Behavior on height { NumberAnimation { duration: KodosiTheme.motionSnappy; easing.type: Easing.OutCubic } }
+    SidebarPill {
+        id: highlight
+        column: content
+        visible: target !== null && !root.collapsed
     }
     Column {
         id: content
@@ -147,9 +125,9 @@ Flickable {
                 approvalSign: root.approvalSign
                 view: root
 
-                onSelectedChanged: root.claimPill(project, selected)
-                Component.onCompleted: root.claimPill(project, selected)
-                Component.onDestruction: root.claimPill(project, false)
+                onSelectedChanged: highlight.claim(project, selected)
+                Component.onCompleted: highlight.claim(project, selected)
+                Component.onDestruction: highlight.claim(project, false)
 
                 onClicked: Models.Projects.show(entry.id)
                 T.ContextMenu.onRequested: position => {
@@ -223,262 +201,39 @@ Flickable {
                         height: 6
                         visible: folder.named && !folder.computerFolded && !(root.titled && folder.group.first === true) && !folder.firstComputer
                     }
-                    KKey {
-                        id: folderHeader
+                    SidebarFolder {
                         width: parent.width
-                        height: 24
                         visible: folder.pinned || (folder.named && !folder.computerFolded)
-                        underlined: true
-                        Accessible.name: folder.computer.name ? qsTr("%1 on %2").arg(folderLabel.text, folder.computer.name) : folderLabel.text
-                        contentItem: RowLayout {
-                            spacing: 6
-                            KIcon {
-                                Layout.leftMargin: 8
-                                size: KodosiTheme.scaled(12)
-                                name: folder.pinned ? "pin" : "folder"
-                                solid: true
-                                color: KodosiTheme.inkFaint
-                            }
-                            Caption {
-                                id: folderLabel
-                                Layout.fillWidth: true
-                                Layout.maximumWidth: Math.ceil(implicitWidth)
-                                Layout.minimumWidth: Math.min(implicitWidth, 40)
-                                text: folder.group.name || ""
-                                color: folderHeader.hovered ? KodosiTheme.inkMuted : KodosiTheme.inkFaint
-                                font.weight: Font.Medium
-                            }
-                            FoldTriangle { size: KodosiTheme.scaled(8); open: !folder.folded }
-                            Item { Layout.fillWidth: true }
-                            Loader {
-                                Layout.rightMargin: 2
-                                active: folder.folded
-                                visible: active
-                                sourceComponent: FoldMarks { sessions: folder.group.sessions || [] }
-                            }
-                            Loader {
-                                readonly property bool open: folder.named && branchPopover.directory === folder.place.directory
-
-                                active: folder.computer.id === "local" && folder.place.repository === true && (folderHover.hovered || open)
-                                visible: active
-                                sourceComponent: KIconButton {
-                                    id: branchButton
-                                    size: 20
-                                    glyph: "branch"
-                                    open: folder.named && branchPopover.directory === folder.place.directory
-                                    Accessible.name: qsTr("New session on a new branch in %1").arg(folder.group.name)
-                                    tip: open ? "" : qsTr("New session on a new branch")
-                                    onClicked: (branchPopover.made() as BranchPopover).openAt(branchButton, folder.place.directory)
-                                }
-                            }
-                            Loader {
-                                Layout.rightMargin: 2
-                                active: folder.named && folder.computer.canStart === true && folderHover.hovered
-                                visible: active
-                                sourceComponent: KIconButton {
-                                    readonly property string agent: Models.Sessions.of(folder.place.like || "").fields.program || ""
-
-                                    size: 20
-                                    glyph: "add"
-                                    Accessible.name: agent.length > 0
-                                        ? qsTr("New %1 in %2").arg(Models.Agents.label(agent), folder.group.name)
-                                        : qsTr("New session in %1").arg(folder.group.name)
-                                    onClicked: Models.SessionActions.createInFolder(folder.place.id)
-                                }
-                            }
-                            Loader {
-                                Layout.rightMargin: 2
-                                active: folder.computer.away === true && folderHover.hovered
-                                visible: active
-                                sourceComponent: KIconButton {
-                                    size: 20
-                                    glyph: "close"
-                                    destructive: true
-                                    Accessible.name: qsTr("Close sessions")
-                                    onClicked: Ask.close(folder.group.sessions || [])
-                                }
-                            }
-                        }
-                        HoverHandler { id: folderHover }
-                        Item {
-                            anchors.fill: parent
-                            z: -1
-                            Drag.dragType: Drag.Automatic
-                            Drag.supportedActions: Qt.MoveAction
-                            Drag.mimeData: ({
-                                "application/x-kodosi-sidebar-folder": folder.place.id || "",
-                                "application/x-kodosi-sidebar-folder-computer": folder.computer.id || ""
-                            })
-                            Drag.active: folderDrag.active
-
-                            DragHandler {
-                                id: folderDrag
-                                enabled: folder.named && root.computerFolders(folder.computer.id).length > 1
-                                target: null
-                            }
-                        }
+                        group: folder.group
+                        folded: folder.folded
+                        movable: root.computerFolders(folder.computer.id).length > 1
+                        branching: folder.named && branchPopover.directory === folder.place.directory
+                        onBranchAsked: key => (branchPopover.made() as BranchPopover).openAt(key, folder.place.directory)
                         onClicked: root.collapsedFolders = root.toggled(root.collapsedFolders, folder.place.id || "pinned")
                     }
-                    DropArea {
-                        id: rows
-
-                        property var moving: null
-                        property bool settling: false
-                        readonly property bool shuffling: moving !== null || settling
-                        readonly property var sessions: folder.group.sessions || []
-                        readonly property var shown: moving ? root.landed(sessions, moving) : sessions
-
-                        function place(y: real): int {
-                            return Math.max(0, Math.min(Math.floor(y / (rows.height + rowColumn.spacing) * rows.sessions.length), rows.sessions.length - 1))
-                        }
-                        function dragged(drag: var): string {
-                            if (folder.unreads)
-                                return ""
-                            const sessionId = drag.getDataAsString("application/x-kodosi-sidebar-session")
-                            return rows.sessions.length > 1 && rows.sessions.includes(sessionId) ? sessionId : ""
-                        }
-                        function settle(): void {
-                            rows.settling = true
-                            rows.moving = null
-                            Qt.callLater(() => {
-                                rows.settling = false
-                            })
-                        }
-
+                    SidebarRows {
                         width: parent.width
-                        height: rowColumn.height
-                        visible: rowRepeater.count > 0
-                        keys: ["application/x-kodosi-sidebar-session"]
-                        onEntered: drag => {
-                            const sessionId = rows.dragged(drag)
-                            drag.accepted = sessionId.length > 0
-                            if (drag.accepted)
-                                rows.moving = { sessionId, place: rows.place(drag.y) }
-                        }
-                        onPositionChanged: drag => {
-                            const place = rows.place(drag.y)
-                            if (rows.moving && rows.moving.place !== place)
-                                rows.moving = { sessionId: rows.moving.sessionId, place }
-                        }
-                        onExited: rows.settle()
-                        onDropped: drop => {
-                            const sessionId = rows.dragged(drop)
-                            const ids = sessionId.length > 0 ? root.landed(rows.sessions, { sessionId, place: rows.place(drop.y) }) : []
-                            if (ids.length > 0)
-                                drop.accept(Qt.MoveAction)
-                            if (ids.length > 0 && ids.join() !== rows.sessions.join()) {
-                                const focused = Array.from({ length: rowRepeater.count }, (_, at) => rowRepeater.itemAt(at)).find(row => row && row.activeFocus)?.sessionId
-                                if (folder.pinned)
-                                    Models.Stage.arrangePins(ids)
-                                else
-                                    Models.Sessions.arrange(folder.place.id, ids)
-                                if (focused)
-                                    Qt.callLater(() => rowRepeater.itemAt(rows.shown.indexOf(focused))?.forceActiveFocus())
-                            }
-                            rows.settle()
-                        }
-
-                        Column {
-                            id: rowColumn
-
-                            width: parent.width
-                            spacing: 2
-
-                            Repeater {
-                                id: rowRepeater
-
-                                model: folder.folded || folder.computerFolded ? 0 : rows.sessions.length
-
-                                SidebarSession {
-                                    id: row
-
-                                    required property int index
-                                    readonly property bool holdsPill: selected && !lifted
-
-                                    width: parent ? parent.width : 0
-                                    sessionId: rows.shown[index] ?? ""
-                                    selected: root.selection === "terminal:" + sessionId
-                                    sharedBy: (folder?.unreads || folder?.pinned) === true && session.isOwner === false && !!session.ownerName
-                                    renaming: root.renamingId === sessionId && sessionId.length > 0
-                                    lifted: rows.moving !== null && rows.moving.sessionId === sessionId
-                                    instant: rows.shuffling
-                                    view: root
-
-                                    onHoldsPillChanged: root.claimPill(row, holdsPill)
-                                    Component.onCompleted: root.claimPill(row, holdsPill)
-                                    Component.onDestruction: root.claimPill(row, false)
-
-                                    onClicked: Models.SessionOpener.activate(sessionId)
-                                    onDoubleClicked: {
-                                        if (session.isOwner === true)
-                                            root.renamingId = sessionId
-                                    }
-                                    onRenameEnded: root.renamingId = ""
-                                    T.ContextMenu.onRequested: position => {
-                                        const menu = sessionMenu.made() as SidebarSessionMenu
-                                        menu.sessionId = row.sessionId
-                                        menu.popupFor(row, position)
-                                    }
-                                }
-                            }
+                        group: folder.group
+                        folded: folder.folded || folder.computerFolded
+                        selection: root.selection
+                        renamingId: root.renamingId
+                        pill: highlight
+                        view: root
+                        onRenameAsked: sessionId => root.renamingId = sessionId
+                        onRenameEnded: root.renamingId = ""
+                        onMenuAsked: (row, sessionId, position) => {
+                            const menu = sessionMenu.made() as SidebarSessionMenu
+                            menu.sessionId = sessionId
+                            menu.popupFor(row, position)
                         }
                     }
                 }
-                DropArea {
-                    id: folderDrop
-
-                    property bool dropAfter: false
-                    readonly property bool reorderable: folder.named && !folder.computerFolded
-
-                    function accepts(drag: var): bool {
-                        if (!reorderable)
-                            return false
-                        const draggedKey = drag.getDataAsString("application/x-kodosi-sidebar-folder")
-                        const draggedComputer = drag.getDataAsString("application/x-kodosi-sidebar-folder-computer")
-                        return draggedKey.length > 0 && draggedKey !== folder.place.id && draggedComputer === folder.computer.id
-                    }
-
+                SidebarFolderDrop {
                     anchors.fill: parent
-                    keys: ["application/x-kodosi-sidebar-folder"]
-                    onEntered: drag => {
-                        drag.accepted = accepts(drag)
-                        if (drag.accepted)
-                            dropAfter = drag.y >= height / 2
-                    }
-                    onPositionChanged: drag => {
-                        if (containsDrag)
-                            dropAfter = drag.y >= height / 2
-                    }
-                    onDropped: drop => {
-                        if (!accepts(drop))
-                            return
-                        drop.accept(Qt.MoveAction)
-                        root.moveFolder(folder.computer.id, drop.getDataAsString("application/x-kodosi-sidebar-folder"),
-                            folder.place.id, drop.y >= height / 2)
-                    }
-
-                    Rectangle {
-                        visible: folderDrop.containsDrag && !folderDrop.dropAfter
-                        anchors.top: parent.top
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.leftMargin: 6
-                        anchors.rightMargin: 6
-                        height: 2
-                        radius: 1
-                        color: KodosiTheme.accent
-                    }
-                    Rectangle {
-                        visible: folderDrop.containsDrag && folderDrop.dropAfter
-                        anchors.bottom: parent.bottom
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.leftMargin: 6
-                        anchors.rightMargin: 6
-                        height: 2
-                        radius: 1
-                        color: KodosiTheme.accent
-                    }
+                    folderId: folder.place.id || ""
+                    computerId: folder.computer.id || ""
+                    reorderable: folder.named && !folder.computerFolded
+                    onLanded: (dragged, below) => root.moveFolder(folder.computer.id, dragged, folder.place.id, below)
                 }
             }
         }

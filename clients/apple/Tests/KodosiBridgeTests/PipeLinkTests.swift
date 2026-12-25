@@ -46,6 +46,10 @@ struct CanvasRig {
             log.append(data)
             return 0
         }
+        commands.frames = { frame, pipe in
+            log.append(frame, to: pipe)
+            return 0
+        }
         store = canvasStore(commands: commands, videoPipes: video)
     }
 
@@ -55,8 +59,8 @@ struct CanvasRig {
 
     /// What the app sent through a picture's pipe, if anything.
     func sent() throws -> [String: Any]? {
-        guard let message = log.take("pipe.send")?["data"] as? String else { return nil }
-        return try JSONSerialization.jsonObject(with: #require(Data(base64Encoded: message)).dropFirst()) as? [String: Any]
+        guard let message = log.take("frame")?["data"] as? Data else { return nil }
+        return try JSONSerialization.jsonObject(with: message.dropFirst()) as? [String: Any]
     }
 
     func input() throws -> [String: Any]? {
@@ -72,8 +76,8 @@ struct CanvasRig {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)), arguments: [1, 2, 3])
-func `a rejected part retires the whole pipe before another edit can complete the broken frame`(part: Int) async throws {
+@Test(.timeLimit(.minutes(1)))
+func `a frame that the runtime did not take starts the pipe again before another edit can follow`() async throws {
     let rig = CanvasRig()
     let log = rig.log
     let link = try rig.store.document(canvasFile("draft"), in: "session")
@@ -84,27 +88,20 @@ func `a rejected part retires the whole pipe before another edit can complete th
     let old = try await rig.open()
     try await opening.value
 
-    var attempt = 0
-    rig.commands.transport = { data in
-        log.append(data)
-        return MainActor.assumeIsolated {
-            attempt += 1
-            return attempt == part || attempt == part + 1 ? Int32(KODOSI_FFI_BUSY) : 0
-        }
-    }
-    #expect(!link.send(Data(repeating: 1, count: 2 * 256 * 1024 + 1)))
+    let frames = rig.commands.frames
+    rig.commands.frames = { _, _ in Int32(KODOSI_FFI_BUSY) }
+    #expect(!link.send(Data([1])))
+    rig.commands.frames = frames
     #expect(!link.send(Data([2])))
-    for index in 1 ... part {
-        #expect(log.take("pipe.send")?["more"] as? Bool == (index < 3))
-    }
-    #expect(log.take("pipe.send") == nil)
     let reopening = try await log.next("pipe.open")
     try rig.store.links.receive(pipeEvent("pipe.opened", ["pipe": old]))
     #expect(!link.send(Data([3])))
     let fresh = try opened(reopening, on: rig.commands, in: rig.store.links)
     #expect(fresh != old && news == [.open, .lost(nil), .open])
     #expect(link.send(Data([4])))
-    #expect(log.take("pipe.send")?["pipe"] as? String == fresh)
+    let sent = log.take("frame")
+    #expect(sent?["pipe"] as? String == fresh && sent?["data"] as? Data == Data([4]))
+    #expect(log.take("frame") == nil)
 }
 
 @MainActor
@@ -116,7 +113,7 @@ func `a rejected part retires the whole pipe before another edit can complete th
     let watching = Task { await feed.watch() }
     defer { watching.cancel() }
     let pipe = try await rig.open()
-    _ = try await rig.log.next("pipe.send")
+    _ = try await rig.log.next("frame")
     rig.video[pipe]?.message(Data(#"""
     {"source":{"kind":"display","id":2},"width":640,"height":480,"pointer":{"x":1,"y":10,"shape":1},
      "access":{"screen":true,"input":true},"control":true}
@@ -137,7 +134,7 @@ func `a rejected part retires the whole pipe before another edit can complete th
     feed.send(.key(.keyDown, key: "b", code: "KeyB"))
     feed.send(.mouse(.mousePressed, x: 40, y: 10, button: .right))
     feed.paste("clipboard")
-    #expect(rig.log.take("pipe.send") == nil)
+    #expect(rig.log.take("frame") == nil)
     feed.send(.mouse(.mouseReleased, x: 20, y: 10, button: .left))
     feed.send(.key(.keyUp, key: "a", code: "KeyA"))
     #expect(try rig.input()?["action"] as? String == "release")
@@ -148,7 +145,7 @@ func `a rejected part retires the whole pipe before another edit can complete th
     for text in ["cut\0here", String(repeating: "é", count: 512 * 1024 + 1)] {
         feed.paste(text)
     }
-    #expect(rig.log.take("pipe.send") == nil)
+    #expect(rig.log.take("frame") == nil)
     feed.paste("the whole message")
     #expect(try rig.sent()?["text"] as? String == "the whole message")
 }
@@ -160,7 +157,7 @@ func `a rejected part retires the whole pipe before another edit can complete th
     let watching = Task { await feed.watch() }
     defer { watching.cancel() }
     let pipe = try await rig.open()
-    _ = try await rig.log.next("pipe.send")
+    _ = try await rig.log.next("frame")
     func late(_ stale: Bool) async throws {
         rig.video[pipe]?.stale(stale)
         try await waitForUpdate { feed.showing == (stale ? .resting : .live) }
@@ -194,7 +191,7 @@ func `a rejected part retires the whole pipe before another edit can complete th
     let watching = Task { await feed.watch() }
     defer { watching.cancel() }
     let pipe = try await rig.open()
-    _ = try await rig.log.next("pipe.send")
+    _ = try await rig.log.next("frame")
     func choose(_ id: String) async throws -> BrowserWindow.Chooser {
         rig.video[pipe]?.message(Data(#"""
         {"width":800,"height":600,"shape":"text","pointers":[],"chooser":{"id":"\#(id)","several":false}}

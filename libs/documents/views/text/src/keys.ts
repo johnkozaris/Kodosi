@@ -19,7 +19,7 @@ const lineBreak: Command = (state, dispatch) => {
 };
 
 /** The keys that every text has, after the ones of its own. */
-export function textKeys(own: Readonly<Record<string, Command>> = {}): Plugin[] {
+export function textKeys(own: Readonly<Record<string, Command>>): Plugin[] {
   return [
     keymap(own),
     keymap({

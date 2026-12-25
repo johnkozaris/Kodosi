@@ -26,7 +26,7 @@ use tokio::{
 
 pub(crate) use ears::Microphone;
 pub(crate) use script::Heard;
-pub use voice::{RATE, Sound, Speaker};
+pub use voice::{Sound, Speaker};
 
 use crate::{
     dosi::DosiItem,

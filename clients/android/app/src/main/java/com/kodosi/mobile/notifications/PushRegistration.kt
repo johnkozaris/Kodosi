@@ -4,12 +4,12 @@ import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.fields
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 
+/** Registers this phone for the alerts of an account, or takes it off. One at a time, and only the newest wish counts. */
 class PushRegistration(
     private val commands: CommandSink,
     private val scope: CoroutineScope,
@@ -17,77 +17,57 @@ class PushRegistration(
     private val unregister: suspend () -> Unit
 ) {
     private data class Target(val user: String?, val epoch: Long, val enabled: Boolean)
-    private data class Outcome(val version: Long, val success: Boolean)
 
     private var target: Target? = null
-    private var reported: String? = null
-    private var version = 0L
-    private var worker: Job? = null
-    private val outcome = MutableStateFlow(Outcome(0, true))
+    private var attempt: Deferred<Boolean>? = null
     val issue: StateFlow<String?>
         field = MutableStateFlow<String?>(null)
 
-    fun update(user: String?, epoch: Long, enabled: Boolean, force: Boolean = false, registered: String? = null): Long {
+    /** Answers whether it worked. */
+    fun update(
+        user: String?,
+        epoch: Long,
+        enabled: Boolean,
+        force: Boolean = false,
+        registered: String? = null
+    ): Deferred<Boolean> {
         val next = Target(user, epoch, enabled && user != null)
-        if (next != target || force) {
-            target = next
-            reported = registered?.takeIf { next.enabled }
-            version += 1
-            issue.value = null
-        }
-        val last = outcome.value
-        if (worker?.isActive != true && (last.version != version || !last.success)) {
-            worker = scope.launch { synchronize() }
-        }
-        return version
-    }
-
-    fun stop() {
-        worker?.cancel()
-        worker = null
-        target = null
-        reported = null
+        val before = attempt
+        if (before != null && next == target && !force && issue.value == null) return before
+        target = next
         issue.value = null
-        outcome.value = Outcome(++version, false)
+        return scope.async {
+            before?.join()
+            synchronize(next, registered)
+        }.also { attempt = it }
     }
 
-    suspend fun await(version: Long): Boolean = outcome.first { it.version >= version }.success
+    /** What is under way ends without a word. */
+    fun stop() {
+        target = null
+        issue.value = null
+    }
 
-    private fun Target.current() = epoch == commands.accountEpoch && (user == null || user == commands.accountUserId)
+    private fun Target.current() =
+        this === target && epoch == commands.accountEpoch && (user == null || user == commands.accountUserId)
 
-    private suspend fun synchronize() {
-        while (true) {
-            val next = target ?: return
-            val pending = version
-            val given = reported
-            reported = null
+    private suspend fun synchronize(next: Target, registered: String?): Boolean = try {
+        val id = if (next.enabled && next.current()) registered ?: register() else null
+        val current = next.current()
+        if (current && id != null) {
+            commands.request("push.register", fields("platform" to "fcm", "token" to id))
+        } else if (current) {
             try {
-                val id = if (next.enabled && next.current()) given ?: register() else null
-                if (pending != version) continue
-                if (!next.current()) {
-                    outcome.value = Outcome(pending, false)
-                    return
-                }
-                if (id != null) {
-                    commands.request("push.register", fields("platform" to "fcm", "token" to id))
-                } else {
-                    try {
-                        if (next.user != null) commands.request("push.unregister")
-                    } finally {
-                        unregister()
-                    }
-                }
-                if (pending != version) continue
-                issue.value = null
-                outcome.value = Outcome(pending, true)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                if (pending != version) continue
-                issue.value = failure.localizedMessage ?: failure.javaClass.simpleName
-                outcome.value = Outcome(pending, false)
+                if (next.user != null) commands.request("push.unregister")
+            } finally {
+                unregister()
             }
-            if (pending == version) return
         }
+        current
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        if (next === target) issue.value = failure.localizedMessage ?: failure.javaClass.simpleName
+        false
     }
 }

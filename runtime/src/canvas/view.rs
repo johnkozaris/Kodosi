@@ -55,6 +55,8 @@ pub struct Held {
     pub open: Option<CanvasOpen>,
     /// The last thing that changed on its own.
     pub change: Option<CanvasOpen>,
+    /// Nothing that had changed by then is new: it came back with the session.
+    pub restored: Option<u64>,
 }
 
 impl Held {
@@ -268,7 +270,8 @@ impl View {
     }
 
     fn is_new(&self, key: &str, changed: u64) -> bool {
-        changed > self.seen.get(key).copied().or(self.since).unwrap_or(0)
+        let seen = self.seen.get(key).copied().or(self.since);
+        changed > seen.max(self.held.restored).unwrap_or(0)
     }
 
     fn observe(&mut self, canvas: Option<Held>, started: Option<u64>, connected: bool) {

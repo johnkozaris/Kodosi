@@ -20,13 +20,12 @@ use super::{
     state::{Chat, Doing},
 };
 use crate::{
-    agents::GroupedPlan,
+    agents::{GroupedPlan, SessionFace},
     chat::{
         facts::{ChatCommand, ChatContext, ChatFacts, ChatNow},
         items::{ChatBody, ChatGiven, ChatNote, ChatPicture, TurnEnd},
     },
     files::Picture,
-    terminal::TerminalFace,
     text::Text,
 };
 
@@ -457,8 +456,8 @@ impl Agent for Antigravity {
         self.conversation.as_deref()
     }
 
-    fn works_in(&self) -> TerminalFace {
-        TerminalFace::Chat
+    fn works_in(&self) -> SessionFace {
+        SessionFace::Chat
     }
 
     fn plan(&self) -> Option<Arc<GroupedPlan>> {

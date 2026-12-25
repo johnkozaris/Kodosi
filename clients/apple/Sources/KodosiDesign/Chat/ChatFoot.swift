@@ -17,7 +17,7 @@ struct ChatTurnFoot: View {
     let end: ChatEnd
     let row: String
     var words: String?
-    var showKeys = true
+    let showKeys: Bool
 
     var body: some View {
         HStack(spacing: 8) {

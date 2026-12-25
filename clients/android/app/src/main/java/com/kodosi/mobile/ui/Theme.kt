@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kodosi.mobile.AppFont
 import com.kodosi.mobile.R
 import com.kodosi.mobile.sessions.TerminalLook
 
@@ -252,7 +253,7 @@ object KodosiType {
     )
 }
 
-fun appFamily(font: String): FontFamily? = if (font == "kodosi") KodosiType.kodosi else null
+fun appFamily(font: AppFont): FontFamily? = if (font == AppFont.KODOSI) KodosiType.kodosi else null
 
 private val LocalColors = staticCompositionLocalOf { DarkColors }
 

@@ -45,6 +45,7 @@ mod sharing;
 #[cfg(test)]
 mod tests;
 
+pub use clients::Direct;
 pub use handle::RuntimeHandle;
 pub(crate) use sharing::Origin;
 

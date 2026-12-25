@@ -18,11 +18,11 @@ use tokio::runtime::Runtime as Executor;
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    ActivationCb, KODOSI_ACTIVATION_MAX_BYTES, KODOSI_APP_FORWARDED, KODOSI_APP_OWNER,
-    KODOSI_APP_SECONDARY, KODOSI_CLI_FAILED, KODOSI_CLI_NOT_INVOKED, KODOSI_FFI_DESER_FAILED,
-    KODOSI_HOST_STOP_ACCEPTED, KODOSI_HOST_STOP_FAILED, KODOSI_HOST_STOP_REFUSED,
-    KODOSI_HOST_STOP_UNREACHABLE, KODOSI_START_ALREADY_ACTIVE, KODOSI_START_FAILED,
-    KODOSI_START_INVALID_CALLBACKS, KODOSI_START_REJECTED, Started,
+    ActivationCb, CLI_FAILED, KODOSI_APP_FORWARDED, KODOSI_APP_OWNER, KODOSI_APP_SECONDARY,
+    KODOSI_CLI_NOT_INVOKED, KODOSI_FFI_DESER_FAILED, KODOSI_HOST_STOP_ACCEPTED,
+    KODOSI_HOST_STOP_FAILED, KODOSI_HOST_STOP_REFUSED, KODOSI_HOST_STOP_UNREACHABLE,
+    KODOSI_START_ALREADY_ACTIVE, KODOSI_START_FAILED, KODOSI_START_INVALID_CALLBACKS,
+    KODOSI_START_REJECTED, Started,
     callbacks::{CallbackScope, Gate, UserData, lock},
     instance::{self, caught, payload},
     start_error, start_failure,
@@ -110,7 +110,7 @@ unsafe fn prepare(
 }
 
 pub(super) unsafe fn forward_activation(json: *const u8, length: usize) -> Started<i32> {
-    let activation = (length <= KODOSI_ACTIVATION_MAX_BYTES)
+    let activation = (length <= local_host::MAX_ACTIVATION_BYTES)
         .then(|| unsafe { payload(json, length) }.ok())
         .flatten()
         .and_then(|bytes| serde_json::from_slice::<Value>(bytes).ok())
@@ -279,8 +279,8 @@ pub(super) fn run_cli(invocation: Vec<OsString>) -> i32 {
         return KODOSI_CLI_NOT_INVOKED;
     }
     kodosi_os::process::reset_signals();
-    caught(KODOSI_CLI_FAILED, || {
-        Executor::new().map_or(KODOSI_CLI_FAILED, |executor| {
+    caught(CLI_FAILED, || {
+        Executor::new().map_or(CLI_FAILED, |executor| {
             i32::from(executor.block_on(kodosi_runtime::cli::run_with(invocation)))
         })
     })

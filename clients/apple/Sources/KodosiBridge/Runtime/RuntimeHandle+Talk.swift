@@ -20,9 +20,6 @@
     }
 
     public extension RuntimeHandle {
-        static let talkMicrophoneRate = Double(KODOSI_TALK_MICROPHONE_RATE)
-        static let talkVoiceRate = Double(KODOSI_TALK_VOICE_RATE)
-
         @MainActor
         func talkPlay(through speaker: any TalkSpeaker) -> Bool {
             let userdata = Unmanaged.passUnretained(self).toOpaque()
@@ -40,14 +37,7 @@
         }
 
         func talkHear(_ samples: UnsafeBufferPointer<Float>) {
-            call { handle in
-                var start = 0
-                while start < samples.count {
-                    let count = min(samples.count - start, Int(KODOSI_TALK_HEAR_MAX_SAMPLES))
-                    _ = kodosi_talk_hear(handle, samples.baseAddress.map { $0 + start }, UInt(count))
-                    start += count
-                }
-            }
+            call { kodosi_talk_hear($0, samples.baseAddress, UInt(samples.count)) }
         }
 
         func talkWords(done: String, pending: String, from: Double, to: Double, settled: Bool) {

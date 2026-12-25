@@ -20,13 +20,13 @@ use crate::{
     Error,
     agents::PlanReading,
     chat::{
+        ChatAgent,
         frames::ChatRequest,
         host::{mention::Peers, pictures::Cache, state::Chat},
         items::ChatPerson,
     },
     files::Attached,
     pipe::PipeEnds,
-    terminal::{ChatAgent, TerminalMetadata},
     text::Text,
 };
 
@@ -101,7 +101,7 @@ impl ChatHandle {
             retired: VecDeque::new(),
             process_session: None,
             keys: None,
-            session: None,
+            waits: None,
             waits_since: None,
             opens: None,
             shown: None,
@@ -194,17 +194,17 @@ impl ChatHandle {
     }
 
     /// The terminal of the agent: the session of its processes, if the system has such, how to ask
-    /// for a key, and what the session says about the program in front.
+    /// for a key, and whether the program in front waits for a person.
     pub(crate) async fn runs_in(
         &self,
         process_session: Option<u32>,
         keys: mpsc::Sender<Press>,
-        session: watch::Receiver<TerminalMetadata>,
+        waits: watch::Receiver<bool>,
     ) {
         self.step(move |room| {
             room.process_session = process_session;
             room.keys = Some(keys);
-            room.session = Some(session);
+            room.waits = Some(waits);
         })
         .await;
     }

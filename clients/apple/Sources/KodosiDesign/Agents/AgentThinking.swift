@@ -21,7 +21,7 @@ struct ThinkingDisclosure: View {
     let live: Bool
     var writing: ChatWriting?
     var seconds: Int?
-    var reveal = false
+    let reveal: Bool
     var hold: (() -> Void)?
     var onToggle: ((Bool) -> Void)?
     @State private var userOpen: Bool?

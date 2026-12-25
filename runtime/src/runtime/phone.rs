@@ -20,7 +20,8 @@ use crate::{
     dosi::{Account, Chat, Output},
     network::{BackendClient, RemoteSession},
     projects::Snapshot,
-    protocol::{ComputerPower, KeepAwake, ListenSide, ListenWord, Reply, SessionEntry},
+    protocol::{ComputerPower, KeepAwake, Reply, SessionEntry},
+    speech::{ListenSide, ListenWord},
     terminal::Board,
 };
 

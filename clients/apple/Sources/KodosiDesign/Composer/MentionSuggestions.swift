@@ -1,7 +1,7 @@
 import KodosiBridge
 import SwiftUI
 
-public struct ProjectMentionSuggestions: View {
+public struct MentionSuggestions: View {
     #if os(iOS)
         private static let face: CGFloat = 26
         private static let spacing: CGFloat = 10
@@ -18,15 +18,15 @@ public struct ProjectMentionSuggestions: View {
 
     @Environment(\.theme) private var theme
     @Namespace private var pill
-    let suggestions: [ProjectMention]
-    let highlighted: ProjectMention?
+    let suggestions: [MentionTarget]
+    let highlighted: MentionTarget?
     let identifier: String
-    let pick: (ProjectMention) -> Void
-    let handOff: ((ProjectMention) -> Void)?
+    let pick: (MentionTarget) -> Void
+    let handOff: ((MentionTarget) -> Void)?
 
     public init(
-        suggestions: [ProjectMention], highlighted: ProjectMention?, identifier: String, pick: @escaping (ProjectMention) -> Void,
-        handOff: ((ProjectMention) -> Void)? = nil,
+        suggestions: [MentionTarget], highlighted: MentionTarget?, identifier: String, pick: @escaping (MentionTarget) -> Void,
+        handOff: ((MentionTarget) -> Void)? = nil,
     ) {
         self.suggestions = suggestions
         self.highlighted = highlighted
@@ -57,7 +57,7 @@ public struct ProjectMentionSuggestions: View {
         .transition(.scale(scale: 0.96, anchor: .bottomLeading).combined(with: .opacity))
     }
 
-    private func row(_ target: ProjectMention, highlighted: Bool) -> some View {
+    private func row(_ target: MentionTarget, highlighted: Bool) -> some View {
         HStack(spacing: Self.spacing) {
             switch target.kind {
             case .person: PersonAvatar(name: target.name, key: target.id, size: Self.face)
@@ -85,10 +85,15 @@ public struct ProjectMentionSuggestions: View {
     }
 }
 
+public enum MentionSymbol {
+    public static let mention = KodosiIcon.at
+    public static let handOff = KodosiIcon.turn
+}
+
 private struct HandOffChoice: ViewModifier {
-    let target: ProjectMention
-    let pick: (ProjectMention) -> Void
-    let handOff: ((ProjectMention) -> Void)?
+    let target: MentionTarget
+    let pick: (MentionTarget) -> Void
+    let handOff: ((MentionTarget) -> Void)?
 
     func body(content: Content) -> some View {
         if let handOff {
@@ -97,10 +102,10 @@ private struct HandOffChoice: ViewModifier {
             #if os(iOS)
                 .contextMenu {
                     Button { pick(target) } label: {
-                        Label { Text("Mention", bundle: .module) } icon: { Image(icon: ChatSymbol.mention) }
+                        Label { Text("Mention", bundle: .module) } icon: { Image(icon: MentionSymbol.mention) }
                     }
                     Button { handOff(target) } label: {
-                        Label { Text("Hand off", bundle: .module) } icon: { Image(icon: ChatSymbol.handOff) }
+                        Label { Text("Hand off", bundle: .module) } icon: { Image(icon: MentionSymbol.handOff) }
                     }
                 }
             #endif

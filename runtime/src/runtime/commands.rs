@@ -6,7 +6,8 @@ use super::{Client, Origin, Runtime};
 use crate::{
     Command, CommandEnvelope, Error, EventBody, Result,
     files::SentFile,
-    protocol::{AppLifecycle, PowerBusy, Reply, parse_id},
+    ids::parse_id,
+    protocol::{AppLifecycle, PowerBusy, Reply},
 };
 
 // Android cuts an app's network access five seconds after the app moves to the background.
@@ -130,15 +131,6 @@ impl Runtime {
                 self.result(command);
                 Ok(())
             }
-            Command::Resync { .. } => {
-                for mut event in self.snapshot_events() {
-                    event.recipient = Some(client.id);
-                    self.send_event(event);
-                }
-                self.show_approvals(client.id);
-                self.result(command);
-                Ok(())
-            }
             _ => self.apply(command),
         }
     }
@@ -192,9 +184,6 @@ impl Runtime {
                     Ok(crate::canvas::CanvasAnswer::Attached { key })
                 });
             }
-            Command::PipeSend {
-                pipe, more, data, ..
-            } => self.pipes.send(parse_id(pipe)?, *more, data, &self.scope)?,
             Command::PipeClose { pipe, .. } => {
                 self.pipes.close(parse_id(pipe)?);
             }
@@ -318,8 +307,7 @@ impl Runtime {
             Command::OpenRemote { .. }
             | Command::DisconnectRemote { .. }
             | Command::Shows { .. }
-            | Command::Presence { .. }
-            | Command::Resync { .. } => {
+            | Command::Presence { .. } => {
                 return Err(Error::Invalid(
                     "remote view commands require a current client".to_owned(),
                 ));

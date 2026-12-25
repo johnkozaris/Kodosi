@@ -53,22 +53,22 @@ class TerminalKernel : AutoCloseable {
     val animationDelay: Long?
         get() = animationDue.takeIf { it != NO_ANIMATION }?.let { (it - SystemClock.uptimeMillis()).coerceAtLeast(0) }
 
-    fun install(snapshot: ByteBuffer, nextSequence: Long, rows: Int, cols: Int, console: Boolean): Int =
-        synchronized(this) {
-            changed = true
-            whole = true
-            if (handle == 0L) CLOSED else nativeInstall(handle, snapshot, nextSequence, rows, cols, console)
-        }
-
-    fun write(bytes: ByteBuffer, sequence: Long): Int = synchronized(this) {
-        changed = true
-        if (handle == 0L) CLOSED else nativeWrite(handle, bytes, sequence)
-    }
-
-    fun resize(atSequence: Long, rows: Int, cols: Int, cellWidth: Int, cellHeight: Int): Int = synchronized(this) {
+    /** False when the kernel cannot follow the terminal. Then it needs a new checkpoint. */
+    fun install(snapshot: ByteBuffer, rows: Int, cols: Int, console: Boolean): Boolean = synchronized(this) {
         changed = true
         whole = true
-        if (handle == 0L) CLOSED else nativeResize(handle, atSequence, rows, cols, cellWidth, cellHeight)
+        handle != 0L && nativeInstall(handle, snapshot, rows, cols, console)
+    }
+
+    fun write(bytes: ByteBuffer): Boolean = synchronized(this) {
+        changed = true
+        handle != 0L && nativeWrite(handle, bytes)
+    }
+
+    fun resize(rows: Int, cols: Int, cellWidth: Int, cellHeight: Int): Boolean = synchronized(this) {
+        changed = true
+        whole = true
+        handle != 0L && nativeResize(handle, rows, cols, cellWidth, cellHeight)
     }
 
     fun look(next: TerminalLook): Boolean = synchronized(this) {
@@ -92,7 +92,7 @@ class TerminalKernel : AutoCloseable {
     fun frame(reader: Any, holding: Boolean = false): TerminalFrame? = synchronized(this) {
         if (handle == 0L) return null
         if (reader !== this.reader) return shown
-        if (holding && heldFor() in 0 until HOLD_LIMIT_MILLIS) return shown
+        if (holding && holdLeft() > 0) return shown
         val now = SystemClock.uptimeMillis()
         if (!changed && now < animationDue) return shown
         changed = false
@@ -107,7 +107,7 @@ class TerminalKernel : AutoCloseable {
 
     private fun read(previous: TerminalFrame?, every: Boolean): TerminalFrame? {
         var written = nativeFrame(handle, output, every)
-        if (written < -FAILURE_CODES) {
+        if (written < 0) {
             output = ByteBuffer.allocateDirect(-written * 2).order(ByteOrder.LITTLE_ENDIAN)
             written = nativeFrame(handle, output, every)
         }
@@ -119,7 +119,8 @@ class TerminalKernel : AutoCloseable {
         return frames.read(output, previous, pictures)
     }
 
-    fun heldFor(): Long = synchronized(this) { if (handle == 0L) -1 else nativeHeldFor(handle) }
+    /** How many milliseconds longer the program holds its picture back. */
+    fun holdLeft(): Long = synchronized(this) { if (handle == 0L) 0 else nativeHoldLeft(handle) }
 
     private fun pictures(): List<TerminalImage> {
         val placements = nativeImages(handle) ?: return emptyList()
@@ -227,9 +228,6 @@ class TerminalKernel : AutoCloseable {
     }
 
     companion object {
-        const val OK = 0
-        const val HOLD_LIMIT_MILLIS = 1000L
-        private const val CLOSED = 1
         private const val NO_ANIMATION = Long.MAX_VALUE
 
         init {
@@ -237,7 +235,6 @@ class TerminalKernel : AutoCloseable {
         }
 
         private const val INITIAL_FRAME_BYTES = 256 * 1024
-        private const val FAILURE_CODES = 3
         private const val MAX_IMAGE_PIXELS = 16 * 1024 * 1024
 
         @JvmStatic private external fun nativeCreate(): Long
@@ -247,22 +244,15 @@ class TerminalKernel : AutoCloseable {
         @JvmStatic private external fun nativeInstall(
             handle: Long,
             snapshot: ByteBuffer,
-            nextSequence: Long,
             rows: Int,
             cols: Int,
             console: Boolean
-        ): Int
+        ): Boolean
 
-        @JvmStatic private external fun nativeWrite(handle: Long, data: ByteBuffer, sequence: Long): Int
+        @JvmStatic private external fun nativeWrite(handle: Long, data: ByteBuffer): Boolean
 
-        @JvmStatic private external fun nativeResize(
-            handle: Long,
-            atSequence: Long,
-            rows: Int,
-            cols: Int,
-            cellWidth: Int,
-            cellHeight: Int
-        ): Int
+        @JvmStatic
+        private external fun nativeResize(handle: Long, rows: Int, cols: Int, cellWidth: Int, cellHeight: Int): Boolean
 
         @JvmStatic private external fun nativeLook(handle: Long, light: Boolean)
 
@@ -304,7 +294,7 @@ class TerminalKernel : AutoCloseable {
 
         @JvmStatic private external fun nativeTick(handle: Long, now: Long): Long
 
-        @JvmStatic private external fun nativeHeldFor(handle: Long): Long
+        @JvmStatic private external fun nativeHoldLeft(handle: Long): Long
 
         @JvmStatic private external fun nativeClipboard(handle: Long): ByteArray?
     }

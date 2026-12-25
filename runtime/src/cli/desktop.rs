@@ -18,8 +18,8 @@ use super::{
 };
 use crate::{
     Error, Result,
+    check::Checked as _,
     desktop::{DesktopCode as Code, DesktopReply, DesktopTool},
-    protocol::check::Checked as _,
 };
 
 #[derive(Clone, Copy, ValueEnum)]

@@ -228,7 +228,7 @@ internal data class HeardWords(val settled: String = "", val tentative: String =
 
     fun hearing(words: String): HeardWords = copy(tentative = opening(words))
 
-    fun settling(words: String, requireFinal: Boolean = false): HeardWords {
+    fun settling(words: String, requireFinal: Boolean): HeardWords {
         val heard = opening(words).takeIf { spokenOf(it).isNotEmpty() } ?: if (requireFinal) "" else tentative
         return copy(settled = joinedWords(settled, heard), tentative = "")
     }

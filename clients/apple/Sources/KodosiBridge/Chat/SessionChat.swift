@@ -149,7 +149,7 @@ public final class SessionChat {
     public func watch() async {
         link.attach()
         defer { link.detach() }
-        try? await Task.sleep(nanoseconds: .max)
+        await untilCancelled()
     }
 
     /// SwiftUI can retain the previous tile after it leaves the session list.

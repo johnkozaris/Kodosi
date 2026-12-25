@@ -17,8 +17,8 @@ use super::{
     wire_codec::ML_DSA_65_SIGNATURE_LEN,
 };
 use crate::{
+    error::network::{Error, Result, invalid, untrusted},
     hex::{hash_from_hex, hex, sha256_hex},
-    network::{Error, Result, invalid, untrusted},
 };
 use kodosi_os::fs::write_private;
 
@@ -328,8 +328,8 @@ pub(crate) fn parse_invite(text: &str) -> Option<(String, Root)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::error::network::Error;
     use crate::identity::{device_cert::build_self_cert, keys::DeviceKeys};
-    use crate::network::Error;
 
     const USER: &str = "11111111-1111-1111-1111-111111111111";
 

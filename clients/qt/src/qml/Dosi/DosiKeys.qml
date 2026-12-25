@@ -45,7 +45,7 @@ Row {
         compact: true
         variant: KButton.Tinted
         text: qsTr("Answer")
-        onClicked: Models.Workbench.openDosi()
+        onClicked: Models.Dosi.openConversation()
     }
     Row {
         id: options
@@ -79,7 +79,7 @@ Row {
         underlined: true
         Accessible.name: answer.text
         Accessible.description: tip
-        onClicked: Models.Workbench.openDosi()
+        onClicked: Models.Dosi.openConversation()
 
         contentItem: Item {
             DosiFace {

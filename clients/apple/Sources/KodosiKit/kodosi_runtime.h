@@ -14,13 +14,9 @@
 
 #define KODOSI_FFI_ABI_VERSION 22
 
-#define KODOSI_MAX_FRAME_BYTES 8388608
-
-#define KODOSI_TERMINAL_SNAPSHOT_MAX_BYTES 281018368
+#define KODOSI_PROTOCOL_VERSION 174
 
 #define KODOSI_TERMINAL_IMAGE_STORAGE_MAX_BYTES 67108864
-
-#define KODOSI_TERMINAL_CONTROL_MAX_BYTES 65536
 
 #define KODOSI_FFI_OK 0
 
@@ -36,7 +32,7 @@
 
 #define KODOSI_FFI_SESSION_NOT_FOUND 7
 
-#define KODOSI_FFI_STALE_SUBSCRIPTION 8
+#define KODOSI_FFI_STALE 8
 
 #define KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED 9
 
@@ -74,8 +70,6 @@
 
 #define KODOSI_CLI_NOT_INVOKED -1
 
-#define KODOSI_CLI_FAILED 70
-
 #define KODOSI_APP_OWNER 0
 
 #define KODOSI_APP_SECONDARY 1
@@ -83,8 +77,6 @@
 #define KODOSI_APP_FORWARDED 2
 
 #define KODOSI_APP_FAILED 3
-
-#define KODOSI_ACTIVATION_MAX_BYTES 16384
 
 #define KODOSI_LOG_INFO 0
 
@@ -112,6 +104,14 @@
 
 #define KODOSI_DETAIL_RESET 2
 
+#define KODOSI_VIDEO_SOUND_RATE 48000
+
+#define KODOSI_PIPE_NAME_BYTES 37
+
+#define KODOSI_MICROPHONE_RATE 16000
+
+#define KODOSI_VOICE_RATE 24000
+
 #define KODOSI_PICTURE_QUALITY 80
 
 #define KODOSI_PICTURE_HEAD_BYTES 65536
@@ -127,14 +127,6 @@
 #define KODOSI_MESSAGE_MAX_BYTES 33554432
 
 #if defined(KODOSI_PHONE)
-#define KODOSI_TALK_MICROPHONE_RATE 16000
-#endif
-
-#if defined(KODOSI_PHONE)
-#define KODOSI_TALK_VOICE_RATE 24000
-#endif
-
-#if defined(KODOSI_PHONE)
 #define KODOSI_TALK_SOUND 0
 #endif
 
@@ -144,10 +136,6 @@
 
 #if defined(KODOSI_PHONE)
 #define KODOSI_TALK_HUSH 2
-#endif
-
-#if defined(KODOSI_PHONE)
-#define KODOSI_TALK_HEAR_MAX_SAMPLES 16000
 #endif
 
 typedef struct kodosi_memory_usage_t {
@@ -167,33 +155,15 @@ typedef struct kodosi_start_failure_t {
 
 typedef void (*kodosi_activation_cb_t)(const uint8_t*, uintptr_t, void*);
 
-typedef void (*kodosi_event_cb_t)(const uint8_t*, uintptr_t, void*);
+typedef void (*kodosi_events_cb_t)(void*);
 
-typedef void (*kodosi_terminal_data_cb_t)(const char*,
-                                          const char*,
-                                          uint64_t,
-                                          uint64_t,
-                                          const uint8_t*,
-                                          uintptr_t,
-                                          void*);
+typedef void (*kodosi_terminal_data_cb_t)(uint64_t, const uint8_t*, uintptr_t, void*);
 
-typedef void (*kodosi_terminal_control_cb_t)(const char*,
-                                             const char*,
-                                             uint64_t,
-                                             const uint8_t*,
-                                             uintptr_t,
-                                             void*);
+typedef void (*kodosi_terminal_control_cb_t)(uint64_t, const uint8_t*, uintptr_t, void*);
 
-typedef void (*kodosi_terminal_connect_result_cb_t)(const char*,
-                                                    const char*,
-                                                    uint64_t,
-                                                    int32_t,
-                                                    void*);
+typedef void (*kodosi_terminal_connect_result_cb_t)(uint64_t, int32_t, void*);
 
-typedef int32_t (*kodosi_terminal_checkpoint_cb_t)(const char*,
-                                                   const char*,
-                                                   uint64_t,
-                                                   uint64_t,
+typedef int32_t (*kodosi_terminal_checkpoint_cb_t)(uint64_t,
                                                    uint16_t,
                                                    uint16_t,
                                                    bool,
@@ -247,7 +217,7 @@ typedef struct kodosi_video_detail_t {
 typedef void (*kodosi_video_detail_cb_t)(const char*, const struct kodosi_video_detail_t*, void*);
 
 typedef struct kodosi_callbacks_t {
-  kodosi_event_cb_t on_event;
+  kodosi_events_cb_t on_events;
   kodosi_terminal_data_cb_t on_terminal_data;
   kodosi_terminal_control_cb_t on_terminal_control;
   kodosi_terminal_connect_result_cb_t on_terminal_connect_result;
@@ -296,6 +266,8 @@ extern "C" {
  int32_t kodosi_cli_main(int32_t length, const char *const *values) ;
 
  int32_t kodosi_send_command(void *handle, const uint8_t *bytes, uintptr_t len) ;
+
+ int32_t kodosi_pipe_send(void *handle, const char *pipe, const uint8_t *bytes, uintptr_t len) ;
 
 #if defined(__ANDROID__)
  int32_t kodosi_android_init(void *env, void *context) ;
@@ -350,6 +322,8 @@ int64_t kodosi_joined_words(const uint8_t *before,
                             uint8_t *out,
                             uintptr_t capacity)
 ;
+
+ int64_t kodosi_next_event(void *handle, char *pipe, uint8_t *out, uintptr_t capacity) ;
 
 
 void *kodosi_start(const struct kodosi_callbacks_t *callbacks,
@@ -455,36 +429,13 @@ int32_t kodosi_talk_words(void *handle,
  int32_t kodosi_talk_sounded(void *handle, uint64_t sentence, int32_t ended) ;
 #endif
 
+ int32_t kodosi_terminal_connect(void *handle, const char *session_id, uint64_t view) ;
 
-int32_t kodosi_terminal_input(void *handle,
-                              const char *session_id,
-                              const char *expected_runtime_incarnation_id,
-                              const char *subscription_id,
-                              uint64_t subscription_generation,
-                              const uint8_t *bytes,
-                              uintptr_t len)
-;
+ int32_t kodosi_terminal_input(void *handle, uint64_t view, const uint8_t *bytes, uintptr_t len) ;
 
+ int32_t kodosi_terminal_refresh(void *handle, uint64_t view) ;
 
-int32_t kodosi_terminal_connect(void *handle,
-                                const char *session_id,
-                                const char *subscription_id,
-                                uint64_t generation)
-;
-
-
-int32_t kodosi_terminal_refresh(void *handle,
-                                const char *session_id,
-                                const char *subscription_id,
-                                uint64_t generation)
-;
-
-
-int32_t kodosi_terminal_disconnect(void *handle,
-                                   const char *session_id,
-                                   const char *subscription_id,
-                                   uint64_t generation)
-;
+ int32_t kodosi_terminal_disconnect(void *handle, uint64_t view) ;
 
  struct kodosi_terminal_colors_t kodosi_terminal_colors(bool light) ;
 

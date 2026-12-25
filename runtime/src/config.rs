@@ -123,7 +123,7 @@ impl Config {
 fn server(variable: &str, built_in: &str, what: &str) -> Result<(String, Url)> {
     let address = std::env::var(variable).unwrap_or_else(|_| built_in.to_owned());
     let url = Url::parse(&address).map_err(|error| Error::Invalid(error.to_string()))?;
-    crate::network::validate_url(&url)?;
+    crate::web::validate_url(&url)?;
     if url.query().is_some() {
         return Err(Error::Invalid(format!("{what} must not contain a query")));
     }

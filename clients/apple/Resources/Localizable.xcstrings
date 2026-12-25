@@ -43386,58 +43386,6 @@
         }
       }
     },
-    "This message is too long to send at once." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diese Nachricht ist zu lang, um sie auf einmal zu senden."
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Αυτό το μήνυμα είναι πολύ μεγάλο για να σταλεί με τη μία."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Este mensaje es demasiado largo para enviarlo de una vez."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ce message est trop long pour être envoyé en une fois."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Questo messaggio è troppo lungo per inviarlo in una volta."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このメッセージは長すぎて一度に送信できません。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이 메시지는 한 번에 보내기에 너무 길어요."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此消息太长，无法一次发送。"
-          }
-        }
-      }
-    },
     "This session has ended." : {
       "localizations" : {
         "de" : {

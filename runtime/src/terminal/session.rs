@@ -20,16 +20,16 @@ use super::emulator::{SessionTerminal, TerminalEffect};
 use super::mailbox::{Answer, Mailbox, refused};
 use super::subscribers::MAX_RAW_BYTES;
 use super::views::Views;
-use super::{
-    AgentRuns, ChatAgent, Said, Subscription, Terminal, TerminalLook, TerminalMetadata, ViewSize,
-};
+use super::{Said, Subscription, Terminal, TerminalLook, TerminalMetadata, ViewSize};
+use crate::chat::{AgentRuns, ChatAgent};
 use crate::{
     Error, Result,
     agents::{Agent, QuietHold},
-    canvas::{Canvas, CanvasHandle, screen::ScreenState},
+    canvas::{Canvas, CanvasHandle},
     chat::{ChatHandle, Press},
     files::{self, SentFile},
     network::{HostRequest, PublishedFrame},
+    shared_screen::ScreenState,
     text::Text,
 };
 
@@ -358,12 +358,14 @@ struct Ending {
     done: Option<Done>,
 }
 
-/// What lies beside the terminal: its canvas and the screen of its computer.
+/// What lies beside the terminal: its canvas, the window that its agent uses and the screen of its
+/// computer.
 struct Beside {
     canvas: CanvasHandle,
     state: watch::Receiver<Canvas>,
     /// The canvas changed since the record told it last.
     due: bool,
+    window: watch::Receiver<Option<u64>>,
     screen: watch::Receiver<ScreenState>,
 }
 
@@ -496,6 +498,7 @@ impl LocalActor {
                 Some(_) = self.kept.saving.join_next(), if !self.kept.saving.is_empty() => false,
                 () = self.screen.views().stirred() => false,
                 Ok(()) = self.beside.state.changed() => { self.beside.due = true; self.publish_view(); false }
+                Ok(()) = self.beside.window.changed() => false,
                 Ok(()) = self.beside.screen.changed() => false,
                 Ok(()) = self.linked.agent.changed() => { self.publish_view(); false }
                 Some(press) = self.linked.keys.recv() => { self.press(press); false }

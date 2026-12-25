@@ -24,7 +24,7 @@ public struct ProjectConversation: View {
     }
 
     public var body: some View {
-        let targets = ProjectMentions.targets(
+        let targets = Mentions.targets(
             members: projects.members(of: projectId),
             sessions: sessions.inProject(projectId),
             userId: projects.userId,
@@ -55,7 +55,7 @@ public struct ProjectConversation: View {
         }
     }
 
-    private func transcript(_ targets: [ProjectMention]) -> some View {
+    private func transcript(_ targets: [MentionTarget]) -> some View {
         @Bindable var state = state
         let messages = state.displayedMessages(snapshot.messages)
         let pending = state.pendingPost?.id

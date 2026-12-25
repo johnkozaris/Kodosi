@@ -10,26 +10,9 @@
 
 #include <functional>
 #include <memory>
-#include <optional>
 
 namespace kodosi {
 class SessionCatalogModel;
-
-class PipeParts {
-public:
-    struct Taken {
-        bool broken = false;
-        std::optional<QByteArray> frame;
-    };
-
-    void open();
-    void close();
-    [[nodiscard]] Taken take(const QJsonObject& part);
-
-private:
-    QByteArray m_filling;
-    qint64 m_next = -1;
-};
 
 /// The pipes to things of sessions: files, the browser, the screen and chats. One opens again when it breaks.
 class Pipes final : public QObject {
@@ -43,9 +26,11 @@ public:
     Q_INVOKABLE [[nodiscard]] QString open(const QString& sessionId, const QString& key);
     [[nodiscard]] QString openChat(const QString& sessionId);
     [[nodiscard]] QString openVideo(const QString& sessionId, const QString& key, std::shared_ptr<VideoSink> sink);
-    Q_INVOKABLE bool send(const QString& pipe, const QString& frame);
+    /// Sends a whole frame. A motion can stay behind when the runtime is busy, because the next one says more.
+    bool sendFrame(const QString& pipe, const QByteArray& frame, bool motion = false);
+    /// The same for a page, which gives and takes its frames in base64.
+    Q_INVOKABLE void send(const QString& pipe, const QString& frame);
     [[nodiscard]] QString connection(const QString& pipe) const;
-    void sendVideo(const QString& pipe, const QByteArray& bytes, bool motion);
     Q_INVOKABLE void close(const QString& pipe);
     void renew(const QString& pipe);
     void renewPipes();
@@ -63,10 +48,11 @@ private:
     struct Pipe {
         QString sessionId;
         QString key;
-        PipeParts parts;
         std::shared_ptr<VideoSink> video;
         bool watched = false;
         QString connection;
+        /// Frames go both ways.
+        bool isOpen = false;
     };
 
     QString openPipe(const QString& sessionId, const QString& key, std::shared_ptr<VideoSink> video);
@@ -74,7 +60,7 @@ private:
     void connectPipe(const QString& pipe, const QString& connection);
     void disconnectPipe(Pipe& open);
     void hear(QLatin1StringView type, std::function<void(const QString& pipe, Pipe& open, const QJsonObject& event)> heard);
-    bool transmit(const QString& pipe, const QString& frame, bool motion);
+    [[nodiscard]] QHash<QString, Pipe>::iterator byConnection(const QString& connection);
     void unwatch(Pipe& open);
     void remove(const QString& pipe);
     void observe();

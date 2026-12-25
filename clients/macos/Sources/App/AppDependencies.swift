@@ -59,7 +59,7 @@ final class AppDependencies: AppCore {
         let runtime = RuntimeHandle()
         let sessions = SessionStore(
             commands: commands, runtime: runtime,
-            style: { TerminalStyle(settings: settings.terminalSettings, look: $0) }, beep: { NSSound.beep() },
+            style: { TerminalStyle(settings: settings.terminalSettings, look: $0) },
         )
         let dosi = DosiStore(commands: commands)
         let presence = PresenceReporter(source: presenceSource) { state in
@@ -149,7 +149,7 @@ final class AppDependencies: AppCore {
         switch outcome {
         case .started:
             if !storageBootstrap.isIsolated {
-                sessionNotifications.activate()
+                sessionNotifications.removeLeftovers()
             }
         case .incompatibleRuntime:
             super.finishStart(outcome)
@@ -161,7 +161,7 @@ final class AppDependencies: AppCore {
     override func shutdown(completion: @escaping @MainActor () -> Void = {}) {
         updater.quiet = false
         signInPresented = false
-        sessionNotifications.clear()
+        sessionNotifications.follow([])
         presence.disconnected()
         restoreAsked = false
         super.shutdown(completion: completion)
@@ -183,7 +183,7 @@ final class AppDependencies: AppCore {
         if event.type == "system.ready" {
             restoreAsked = false
         }
-        sessionNotifications.reconcile(sessions: [], accountEpoch: accountEpoch)
+        sessionNotifications.follow([])
         workbench.switchAccount(account.userId)
         newSession.reset()
     }

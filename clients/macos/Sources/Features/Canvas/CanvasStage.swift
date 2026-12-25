@@ -52,28 +52,12 @@ struct CanvasStage<Terminal: View>: View {
     let look: TerminalLook
     @Binding var arrangement: CanvasArrangement
     var tab: CGRect?
-    var always = false
+    let always: Bool
     var chat = false
     var isFocused = false
     var projectEmbedded = false
     let hide: () -> Void
-    let terminal: Terminal
-
-    init(canvas: RuntimeSession?, look: TerminalLook, arrangement: Binding<CanvasArrangement>,
-         tab: CGRect? = nil, always: Bool = false, chat: Bool = false, isFocused: Bool = false, projectEmbedded: Bool = false,
-         hide: @escaping () -> Void, @ContentBuilder terminal: () -> Terminal)
-    {
-        self.canvas = canvas
-        self.look = look
-        _arrangement = arrangement
-        self.tab = tab
-        self.always = always
-        self.chat = chat
-        self.isFocused = isFocused
-        self.projectEmbedded = projectEmbedded
-        self.hide = hide
-        self.terminal = terminal()
-    }
+    @ContentBuilder let terminal: Terminal
 
     var body: some View {
         GeometryReader { geometry in

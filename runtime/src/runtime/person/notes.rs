@@ -151,18 +151,8 @@ impl Runtime {
         });
         let read = async move {
             match read.await {
-                Ok(CanvasAnswer::Part {
-                    kind: CanvasKind::Picture,
-                    key,
-                    revision,
-                    offset: 0,
-                    total,
-                    data,
-                    ..
-                }) if key == item.key
-                    && revision == item.revision
-                    && total == item.bytes
-                    && data.len() as u64 == total.div_ceil(3) * 4 =>
+                Ok(CanvasAnswer::Part { total, data })
+                    if data.len() as u64 == total.div_ceil(3) * 4 =>
                 {
                     Some(data)
                 }

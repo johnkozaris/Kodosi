@@ -1,7 +1,6 @@
 import KodosiBridge
 import KodosiDesign
 import SwiftUI
-import UIKit
 
 struct PeopleRoute: Hashable {}
 
@@ -77,7 +76,7 @@ struct OutgoingRequestRow: View {
             Button { people.cancel(request) } label: {
                 Label("Cancel request", icon: .close)
             }
-            Button { UIPasteboard.general.string = request.handle } label: {
+            Button { Pasteboard.copy(request.handle) } label: {
                 Label("Copy username", icon: .copy)
             }
         }

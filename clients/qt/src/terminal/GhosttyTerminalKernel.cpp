@@ -3,10 +3,9 @@
 #include "terminal/TerminalFrameReader.hpp"
 
 #include <ghostty/vt.h>
-#include <kodosi_runtime.h>
+#include <kodosi_vt.h>
 
 #include <algorithm>
-#include <array>
 #include <chrono>
 #include <iterator>
 #include <optional>
@@ -17,9 +16,7 @@ using namespace Qt::StringLiterals;
 namespace kodosi {
 namespace {
 
-constexpr std::chrono::seconds renderHoldLimit { 1 };
-constexpr std::size_t maximumKeyBytes = 4'096;
-constexpr std::size_t maximumHyperlinkBytes = 8'192;
+constexpr std::chrono::milliseconds renderHoldLimit { KODOSI_VT_HOLD_MILLIS };
 constexpr std::ptrdiff_t maximumClipboardReads = 8;
 
 using Failure = GhosttyTerminalKernel::Failure;
@@ -43,7 +40,6 @@ void freeGesture(GhosttySelectionGesture gesture)
 }
 
 using TerminalHandle = GhosttyHandle<GhosttyTerminal, ghostty_terminal_free>;
-using SnapshotDecoderHandle = GhosttyHandle<GhosttySnapshotDecoder, ghostty_snapshot_decoder_free>;
 using RenderStateHandle = GhosttyHandle<GhosttyRenderState, ghostty_render_state_free>;
 using KeyEncoderHandle = GhosttyHandle<GhosttyKeyEncoder, ghostty_key_encoder_free>;
 using KeyEventHandle = GhosttyHandle<GhosttyKeyEvent, ghostty_key_event_free>;
@@ -66,60 +62,11 @@ GhosttyMods ghosttyModifiers(Qt::KeyboardModifiers modifiers)
         | (modifiers.testFlag(Qt::MetaModifier) ? GHOSTTY_MODS_SUPER : 0));
 }
 
-/// Reads the history of a snapshot to its end. A snapshot without history may end before it says so.
-GhosttyResult restoreHistory(GhosttySnapshotDecoder decoder, std::size_t size)
-{
-    std::size_t consumed = 0;
-    const auto measure
-        = [&] { return ghostty_snapshot_decoder_get(decoder, GHOSTTY_SNAPSHOT_DECODER_DATA_SOURCE_OFFSET, &consumed); };
-    for (bool history = false;;) {
-        auto result = measure();
-        if (result != GHOSTTY_SUCCESS || (!history && consumed == size))
-            return result;
-        result = ghostty_snapshot_decoder_next(decoder);
-        if (result == GHOSTTY_NO_VALUE) {
-            result = measure();
-            return result == GHOSTTY_SUCCESS && consumed != size ? GHOSTTY_INVALID_VALUE : result;
-        }
-        GhosttySnapshotDecoderProgressKind kind {};
-        if (result == GHOSTTY_SUCCESS)
-            result = ghostty_snapshot_decoder_get(decoder, GHOSTTY_SNAPSHOT_DECODER_DATA_PROGRESS_KIND, &kind);
-        if (result != GHOSTTY_SUCCESS)
-            return result;
-        history = history || kind == GHOSTTY_SNAPSHOT_DECODER_PROGRESS_KIND_PAGE;
-    }
-}
-
-GhosttyColorRgb ghosttyColor(std::uint32_t color)
-{
-    return { static_cast<std::uint8_t>(color >> 16U), static_cast<std::uint8_t>(color >> 8U), static_cast<std::uint8_t>(color) };
-}
-
 GhosttyResult applySettings(GhosttyTerminal terminal, const TerminalKernelSettings& settings)
 {
-    std::array<GhosttyColorRgb, 256> palette {};
-    const auto known = ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_COLOR_PALETTE_DEFAULT, palette.data());
-    if (known != GHOSTTY_SUCCESS)
-        return known;
-    const auto colors = kodosi_terminal_colors(settings.look == TerminalLook::Light);
-    std::ranges::transform(colors.ansi, palette.begin(), ghosttyColor);
-    const auto foreground = ghosttyColor(colors.foreground);
-    const auto background = ghosttyColor(colors.background);
-    const auto cursor = ghosttyColor(colors.cursor);
-    const auto cursorStyle = static_cast<GhosttyCursorStyle>(settings.cursorStyle);
-    const auto scrollbackBytes = kodosi_terminal_scrollback_bytes(settings.scrollbackLines);
-    return each(ghostty_terminal_set, terminal,
-        { { GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_STYLE, &cursorStyle },
-            { GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_BLINK, &settings.cursorBlink },
-            { GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &scrollbackBytes },
-            { GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_LINES, &settings.scrollbackLines },
-            { GHOSTTY_TERMINAL_OPT_COLOR_FOREGROUND, &foreground }, { GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND, &background },
-            { GHOSTTY_TERMINAL_OPT_COLOR_CURSOR, &cursor }, { GHOSTTY_TERMINAL_OPT_COLOR_PALETTE, palette.data() } });
-}
-
-bool isTextMime(QByteArrayView mime)
-{
-    return mime == "text/plain" || mime == "text/plain;charset=utf-8" || mime == "UTF8_STRING" || mime == "TEXT" || mime == "STRING";
+    const KodosiVtSettings shared { .light = settings.look == TerminalLook::Light, .scrollback_lines = settings.scrollbackLines,
+        .cursor = static_cast<GhosttyCursorStyle>(settings.cursorStyle), .cursor_blinks = settings.cursorBlink };
+    return kodosi_vt_configure(terminal, &shared);
 }
 
 }
@@ -150,7 +97,6 @@ struct GhosttyTerminalKernel::Screen {
     bool pressing = false;
     TerminalImages images;
     TerminalClipboardOperations clipboard;
-    std::uint64_t nextSequence = 0;
     std::uint64_t viewportRevision = 1;
     std::uint64_t displayRevision = 0;
     Frame shown;
@@ -160,28 +106,14 @@ struct GhosttyTerminalKernel::Screen {
     /// What the terminal holds is not known any more. Only a new checkpoint helps.
     bool failed = false;
 
-    GhosttyResult restore(const TerminalCheckpoint& checkpoint, const TerminalKernelSettings& settings)
+    GhosttyResult restore(const TerminalSink::Checkpoint& checkpoint, const TerminalKernelSettings& settings)
     {
         const auto size = static_cast<std::size_t>(checkpoint.snapshot.size());
         const auto* bytes = reinterpret_cast<const std::uint8_t*>(checkpoint.snapshot.constData());
-        const std::uint64_t imageBytes = KODOSI_TERMINAL_IMAGE_STORAGE_MAX_BYTES;
-        const bool compresses = true;
-        const bool glyphs = false;
-        const bool pullsScrollback = !checkpoint.console;
-        SnapshotDecoderHandle decoder;
-        return inOrder([&] { return ghostty_snapshot_decoder_new_buf(nullptr, std::out_ptr(decoder), bytes, size); },
-            [&] {
-                return each(ghostty_snapshot_decoder_set, decoder.get(),
-                    { { GHOSTTY_SNAPSHOT_DECODER_OPT_COMPRESS_HISTORY, &compresses },
-                        { GHOSTTY_SNAPSHOT_DECODER_OPT_KITTY_IMAGE_STORAGE_LIMIT, &imageBytes } });
-            },
-            [&] { return ghostty_snapshot_decoder_ready(decoder.get(), std::out_ptr(terminal)); },
-            [&] { return restoreHistory(decoder.get(), size); },
+        return inOrder([&] { return kodosi_vt_restore(bytes, size, checkpoint.console, std::out_ptr(terminal)); },
             [&] {
                 return each(ghostty_terminal_set, terminal.get(),
-                    { { GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_STORAGE_LIMIT, &imageBytes },
-                        { GHOSTTY_TERMINAL_OPT_GLYPH_PROTOCOL, &glyphs },
-                        { GHOSTTY_TERMINAL_OPT_RESIZE_PULL_SCROLLBACK, &pullsScrollback }, { GHOSTTY_TERMINAL_OPT_USERDATA, this },
+                    { { GHOSTTY_TERMINAL_OPT_USERDATA, this },
                         { GHOSTTY_TERMINAL_OPT_CLIPBOARD_WRITE, reinterpret_cast<const void*>(&Screen::clipboardWritten) },
                         { GHOSTTY_TERMINAL_OPT_CLIPBOARD_READ, reinterpret_cast<const void*>(&Screen::clipboardAsked) },
                         { GHOSTTY_TERMINAL_OPT_WRITE_PTY, reinterpret_cast<const void*>(&Screen::answered) },
@@ -212,7 +144,7 @@ struct GhosttyTerminalKernel::Screen {
             text = QString {};
         for (std::size_t index = 0; !text && index < write->contents_len; ++index) {
             const auto& [mime, data] = write->contents[index];
-            if (isTextMime({ mime.ptr, static_cast<qsizetype>(mime.len) }))
+            if (kodosi_vt_is_text(mime))
                 text = QString::fromUtf8(QByteArrayView(data.ptr, static_cast<qsizetype>(data.len)));
         }
         if (text) {
@@ -342,18 +274,12 @@ bool GhosttyTerminalKernel::ready() const
     return m_screen && !m_screen->failed;
 }
 
-GhosttyTerminalKernel::Result GhosttyTerminalKernel::installCheckpoint(const TerminalCheckpoint& checkpoint)
+GhosttyTerminalKernel::Result GhosttyTerminalKernel::installCheckpoint(const TerminalSink::Checkpoint& checkpoint)
 {
-    const auto cells = static_cast<qsizetype>(checkpoint.rows) * checkpoint.columns;
-    if (cells == 0 || cells > maximumVisibleCells || checkpoint.snapshot.isEmpty()
-        || checkpoint.snapshot.size() > KODOSI_TERMINAL_SNAPSHOT_MAX_BYTES)
-        return refused(Failure::Code::ResourceLimit, u"The checkpoint of the terminal is empty or too large."_s);
-
     const std::scoped_lock lock(m_mutex);
     auto screen = std::make_unique<Screen>();
     if (const auto result = screen->restore(checkpoint, m_settings); result != GHOSTTY_SUCCESS)
         return ghosttyFailed(u"terminal checkpoint", result);
-    screen->nextSequence = checkpoint.nextSequence;
     if (m_screen) {
         screen->viewportRevision = m_screen->viewportRevision + 1;
         screen->displayRevision = m_screen->displayRevision;
@@ -366,22 +292,19 @@ GhosttyTerminalKernel::Result GhosttyTerminalKernel::installCheckpoint(const Ter
     return frame;
 }
 
-std::expected<bool, Failure> GhosttyTerminalKernel::writeData(const TerminalData& data)
+std::expected<bool, Failure> GhosttyTerminalKernel::writeData(QByteArrayView bytes)
 {
     const std::scoped_lock lock(m_mutex);
     if (!ready())
         return needsCheckpoint();
-    if (data.sequence != m_screen->nextSequence)
-        return refused(Failure::Code::SequenceMismatch, u"The output of the terminal does not follow what came before."_s);
-    ghostty_terminal_vt_write(m_screen->terminal.get(), reinterpret_cast<const std::uint8_t*>(data.bytes.constData()),
-        static_cast<std::size_t>(data.bytes.size()));
+    ghostty_terminal_vt_write(m_screen->terminal.get(), reinterpret_cast<const std::uint8_t*>(bytes.data()),
+        static_cast<std::size_t>(bytes.size()));
     bool stopped = false;
     const auto status = ghostty_terminal_get(m_screen->terminal.get(), GHOSTTY_TERMINAL_DATA_VT_PROCESSING_ERROR, &stopped);
     if (status != GHOSTTY_SUCCESS || stopped)
         return m_screen->broken(u"terminal write", status);
     if (const auto result = m_screen->endExpiredHold(); result != GHOSTTY_SUCCESS)
         return m_screen->broken(u"render hold release", result);
-    ++m_screen->nextSequence;
     if (m_screen->holdUntil && !m_screen->held)
         return false;
     ++m_screen->viewportRevision;
@@ -402,13 +325,11 @@ TerminalClipboardOperations GhosttyTerminalKernel::takeClipboardOperations()
 }
 
 GhosttyTerminalKernel::Result GhosttyTerminalKernel::applyResize(
-    std::uint64_t atSequence, std::uint16_t rows, std::uint16_t columns, std::uint32_t cellWidth, std::uint32_t cellHeight)
+    std::uint16_t rows, std::uint16_t columns, std::uint32_t cellWidth, std::uint32_t cellHeight)
 {
     const std::scoped_lock lock(m_mutex);
     if (!ready())
         return needsCheckpoint();
-    if (rows == 0 || columns == 0 || atSequence != m_screen->nextSequence)
-        return refused(Failure::Code::SequenceMismatch, u"The size of the terminal does not follow what came before."_s);
     const auto terminal = m_screen->terminal.get();
     ghostty_selection_gesture_reset(m_screen->gesture.get(), terminal);
     m_screen->pressing = false;
@@ -438,7 +359,7 @@ std::expected<QByteArray, Failure> GhosttyTerminalKernel::encodeKey(TerminalKeyE
     }
     if (key.key.character != 0)
         ghostty_key_event_set_unshifted_codepoint(event.get(), key.key.character);
-    return bytesOf(u"key encoding", maximumKeyBytes, ghostty_key_encoder_encode, encoder, event.get());
+    return bytesOf(u"key encoding", ghostty_key_encoder_encode, encoder, event.get());
 }
 
 std::expected<QByteArray, Failure> GhosttyTerminalKernel::encodePaste(QByteArray text)
@@ -452,8 +373,7 @@ std::expected<QByteArray, Failure> GhosttyTerminalKernel::encodePaste(QByteArray
     if (const auto result = ghostty_terminal_get(m_screen->terminal.get(), GHOSTTY_TERMINAL_DATA_MODE, &bracketed);
         result != GHOSTTY_SUCCESS)
         return ghosttyFailed(u"bracketed paste mode", result);
-    return bytesOf(u"paste encoding", KODOSI_MAX_FRAME_BYTES, ghostty_paste_encode, text.data(),
-        static_cast<std::size_t>(text.size()), bracketed.value);
+    return bytesOf(u"paste encoding", ghostty_paste_encode, text.data(), static_cast<std::size_t>(text.size()), bracketed.value);
 }
 
 std::expected<QByteArray, Failure> GhosttyTerminalKernel::encodeMouse(TerminalMouseEvent mouse)
@@ -484,7 +404,7 @@ std::expected<QByteArray, Failure> GhosttyTerminalKernel::encodeMouse(TerminalMo
         ghostty_mouse_event_set_button(event.get(), static_cast<GhosttyMouseButton>(mouse.button));
     ghostty_mouse_event_set_mods(event.get(), ghosttyModifiers(mouse.modifiers));
     ghostty_mouse_event_set_position(event.get(), { .x = mouse.x, .y = mouse.y });
-    return bytesOf(u"mouse encoding", KODOSI_MAX_FRAME_BYTES, ghostty_mouse_encoder_encode, encoder, event.get());
+    return bytesOf(u"mouse encoding", ghostty_mouse_encoder_encode, encoder, event.get());
 }
 
 GhosttyTerminalKernel::Result GhosttyTerminalKernel::scroll(TerminalScroll scroll)
@@ -531,7 +451,7 @@ std::expected<QString, Failure> GhosttyTerminalKernel::linkAt(
     const auto cell = m_screen->cellAt(viewportRevision, column, row);
     if (!cell)
         return std::unexpected(cell.error());
-    const auto uri = bytesOf(u"link", maximumHyperlinkBytes, ghostty_grid_ref_hyperlink_uri, &*cell);
+    const auto uri = bytesOf(u"link", ghostty_grid_ref_hyperlink_uri, &*cell);
     if (!uri)
         return std::unexpected(uri.error());
     const auto link = QString::fromUtf8(*uri);
@@ -643,7 +563,7 @@ std::expected<QString, Failure> GhosttyTerminalKernel::selectedText()
         });
     if (result != GHOSTTY_SUCCESS)
         return ghosttyFailed(u"selected text", result);
-    return bytesOf(u"selected text", KODOSI_MAX_FRAME_BYTES, ghostty_formatter_format_buf, formatter.get())
+    return bytesOf(u"selected text", ghostty_formatter_format_buf, formatter.get())
         .transform([](const QByteArray& text) { return QString::fromUtf8(text); });
 }
 
@@ -656,12 +576,6 @@ GhosttyTerminalKernel::Result GhosttyTerminalKernel::configure(const TerminalKer
     if (const auto result = applySettings(m_screen->terminal.get(), settings); result != GHOSTTY_SUCCESS)
         return m_screen->broken(u"terminal settings", result);
     return settings.scrollbackLines == previous.scrollbackLines ? m_screen->repaint() : m_screen->moved();
-}
-
-std::optional<std::uint64_t> GhosttyTerminalKernel::nextSequence() const
-{
-    const std::scoped_lock lock(m_mutex);
-    return m_screen ? std::optional { m_screen->nextSequence } : std::nullopt;
 }
 
 bool GhosttyTerminalKernel::compressHistory()

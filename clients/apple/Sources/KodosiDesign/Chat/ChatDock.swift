@@ -50,8 +50,8 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
         return ChatCommandMatch.commands(chat.commands, for: chat.draft)
     }
 
-    private var peers: [ProjectMention] {
-        chat.peers.map(ProjectMention.init(peer:))
+    private var peers: [MentionTarget] {
+        chat.peers.map(MentionTarget.init(peer:))
     }
 
     private var inline: Bool {
@@ -184,7 +184,7 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
                     ChatCommandList(commands: commands, picked: $picked, choose: choose)
                         .transition(AnyTransition.rise.animation(theme.motion.snappy))
                 } else if !found.isEmpty {
-                    ProjectMentionSuggestions(
+                    MentionSuggestions(
                         suggestions: found, highlighted: mentions.current(in: found), identifier: "chat.mention",
                         pick: mention, handOff: handOff,
                     )
@@ -360,12 +360,12 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
         if width == .compact { focus.leave() }
     }
 
-    private func mention(_ target: ProjectMention) {
+    private func mention(_ target: MentionTarget) {
         mentions.pick(target, in: &chat.draft)
         takeKeys()
     }
 
-    private func handOff(_ target: ProjectMention) {
+    private func handOff(_ target: MentionTarget) {
         guard let peer = chat.peers.first(where: { $0.terminal == target.id }), chat.handOff(peer) else { return }
         mentions.remove(from: &chat.draft)
         didSend()

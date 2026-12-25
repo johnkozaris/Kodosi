@@ -93,7 +93,7 @@ pub(crate) fn message_line(from: &Sender, text: &str) -> String {
     format!(
         "{PREFIX}{FROM}{}: \"{}\"{answer}{JUDGMENT}it.",
         describe(from, true),
-        plain(text, crate::protocol::MESSAGE_MAX_BYTES)
+        plain(text, crate::chat::MOST_RELAYED)
     )
 }
 

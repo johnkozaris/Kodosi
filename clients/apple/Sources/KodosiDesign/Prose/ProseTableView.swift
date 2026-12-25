@@ -35,7 +35,7 @@ struct ProseTableView: View {
         case .center: .center
         case .end: .trailing
         }
-        return ChatFindText(words: runs.marked(code: theme.colors.ink.opacity(0.08)))
+        return FoundText(words: runs.marked(code: theme.colors.ink.opacity(0.08)))
             .font(mac: 13, ios: .subheadline, weight: title ? .semibold : .regular).lineSpacing(2)
             .foregroundStyle(theme.colors.ink).messageTextSelection().tint(theme.colors.accentStrong)
             .multilineTextAlignment(side == .end ? .trailing : side == .center ? .center : .leading)

@@ -186,8 +186,8 @@ fun CheckRow(
     title: String,
     checked: Boolean,
     change: (Boolean) -> Unit,
+    enabled: Boolean,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true,
     subtitle: String? = null,
     leading: (@Composable () -> Unit)? = null
 ) {

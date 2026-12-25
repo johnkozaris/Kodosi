@@ -1,12 +1,11 @@
 //! Which sessions of this computer the server lists for other devices.
 
-use tokio::sync::{broadcast, mpsc};
 use uuid::Uuid;
 
 use super::{MAX_JOBS, Runtime};
 use crate::{
     Error, Result,
-    network::{self, LocalPublication, SessionSharing},
+    network::{self, SessionSharing, ToPublish},
 };
 
 pub(crate) fn not_published() -> crate::text::Text {
@@ -54,25 +53,16 @@ impl Runtime {
         }
     }
 
-    fn publish(
-        &mut self,
-        id: Uuid,
-        (info, host_requests, output, status): (
-            LocalPublication,
-            mpsc::Sender<crate::network::HostRequest>,
-            broadcast::Receiver<crate::network::PublishedFrame>,
-            crate::network::PublishedStatus,
-        ),
-    ) {
+    fn publish(&mut self, id: Uuid, publication: ToPublish) {
         let network = self.network.clone();
         let generation = self.scope.network_generation;
         self.publications.publish(id);
-        let incarnation = info.incarnation_id;
+        let incarnation = publication.session.incarnation_id;
         let publishing = async move {
             if network.generation() != generation {
                 return Err(network::Error::Stale);
             }
-            network.publish(info, host_requests, output, status).await
+            network.publish(publication).await
         };
         self.spawn_for_person(publishing, move |runtime, result| {
             runtime.published(id, incarnation, result);

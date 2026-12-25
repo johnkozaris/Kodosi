@@ -109,7 +109,7 @@ public final class MessageReader: NSObject {
         private var completion: ((any Error?) -> Void)?
 
         init() throws {
-            guard let format = AVAudioFormat(standardFormatWithSampleRate: 24000, channels: 1) else { throw RuntimeError.unavailable }
+            guard let format = AVAudioFormat(standardFormatWithSampleRate: SoundRate.voice, channels: 1) else { throw RuntimeError.unavailable }
             self.format = format
             let output = engine.outputNode.outputFormat(forBus: 0)
             guard output.channelCount > 0, output.sampleRate > 0 else { throw RuntimeError.unavailable }
@@ -162,7 +162,7 @@ public final class MessageReader: NSObject {
         private func play(_ data: Data) {
             guard engine.isRunning else { return interrupted() }
             let frames = data.count / 2
-            guard frames > 0, data.count.isMultiple(of: 2), waiting + frames <= 24000 * 5,
+            guard frames > 0, data.count.isMultiple(of: 2), waiting + frames <= Int(format.sampleRate) * 5,
                   let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames)),
                   let samples = buffer.floatChannelData?[0]
             else {

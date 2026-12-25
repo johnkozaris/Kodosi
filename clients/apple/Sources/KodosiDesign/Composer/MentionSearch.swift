@@ -17,33 +17,33 @@ public struct MentionSearch {
 
     private func index(in text: String) -> String.Index? {
         #if os(macOS)
-            caret.flatMap { ProjectMentions.index(utf16Offset: $0, in: text) } ?? text.endIndex
+            caret.flatMap { Mentions.index(utf16Offset: $0, in: text) } ?? text.endIndex
         #else
             Self.caret(in: text, selection: selection)
         #endif
     }
 
     func query(in text: String, focused: Bool) -> String? {
-        guard focused, let caret = index(in: text), let query = ProjectMentions.query(in: text, upTo: caret), query != dismissed else { return nil }
+        guard focused, let caret = index(in: text), let query = Mentions.query(in: text, upTo: caret), query != dismissed else { return nil }
         return query
     }
 
-    public func found(in text: String, focused: Bool, targets: @autoclosure () -> [ProjectMention]) -> [ProjectMention] {
-        query(in: text, focused: focused).map { ProjectMentions.suggestions(for: $0, in: targets()) } ?? []
+    public func found(in text: String, focused: Bool, targets: @autoclosure () -> [MentionTarget]) -> [MentionTarget] {
+        query(in: text, focused: focused).map { Mentions.suggestions(for: $0, in: targets()) } ?? []
     }
 
-    public func current(in found: [ProjectMention]) -> ProjectMention? {
+    public func current(in found: [MentionTarget]) -> MentionTarget? {
         found.isEmpty ? nil : found[min(highlighted, found.count - 1)]
     }
 
-    public mutating func pick(_ target: ProjectMention, in text: inout String) {
+    public mutating func pick(_ target: MentionTarget, in text: inout String) {
         guard let caret = index(in: text) else { return }
-        let picked = ProjectMentions.completion(in: text, at: caret, with: target)
+        let picked = Mentions.completion(in: text, at: caret, with: target)
         text = picked.text
         let end = text.index(text.startIndex, offsetBy: picked.offset)
         moveCaret(to: end, in: text)
         // The name that was written would be found again.
-        dismissed = ProjectMentions.query(in: text, upTo: end)
+        dismissed = Mentions.query(in: text, upTo: end)
         highlighted = 0
     }
 
@@ -51,7 +51,7 @@ public struct MentionSearch {
     public mutating func start(in text: inout String) {
         dismissed = nil
         let caret = index(in: text) ?? text.endIndex
-        guard ProjectMentions.query(in: text, upTo: caret) == nil else { return }
+        guard Mentions.query(in: text, upTo: caret) == nil else { return }
         let sign = text[..<caret].last.map { $0 == " " || $0.isNewline } ?? true ? "@" : " @"
         let end = text.distance(from: text.startIndex, to: caret) + sign.count
         text.insert(contentsOf: sign, at: caret)
@@ -60,7 +60,7 @@ public struct MentionSearch {
 
     /// Takes out the `@` and what was typed after it.
     mutating func remove(from text: inout String) {
-        guard let caret = index(in: text), let query = ProjectMentions.query(in: text, upTo: caret) else { return }
+        guard let caret = index(in: text), let query = Mentions.query(in: text, upTo: caret) else { return }
         text.removeSubrange(text.index(caret, offsetBy: -query.count - 1) ..< caret)
     }
 
@@ -93,7 +93,7 @@ public struct MentionSearch {
         highlighted = 0
     }
 
-    mutating func move(by offset: Int, in found: [ProjectMention]) -> Bool {
+    mutating func move(by offset: Int, in found: [MentionTarget]) -> Bool {
         guard !found.isEmpty else { return false }
         highlighted = (min(highlighted, found.count - 1) + offset + found.count) % found.count
         return true

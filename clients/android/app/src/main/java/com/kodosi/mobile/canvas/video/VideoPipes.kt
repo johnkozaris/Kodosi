@@ -5,9 +5,9 @@ import android.net.wifi.WifiManager
 import android.os.PowerManager
 import android.util.Log
 import androidx.compose.ui.unit.IntSize
+import com.kodosi.mobile.canvas.CanvasPart
 import com.kodosi.mobile.canvas.browser.BrowserFeed
 import com.kodosi.mobile.canvas.screen.ScreenFeed
-import com.kodosi.mobile.canvas.screen.hasDesktopRun
 import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.PipeLink
 import com.kodosi.mobile.runtime.RuntimeEvent
@@ -145,8 +145,6 @@ class VideoPipes(
         execute { links.toList().forEach { it.receive(event) } }
     }
 
-    fun renewPipes() = execute { links.toList().forEach(PipeLink::renewAfterLoss) }
-
     fun choose(session: String, part: String) = execute {
         chosen[session] = part
         feeds.firstOrNull { it.session == session && it.part == part }?.chosen()
@@ -164,8 +162,9 @@ class VideoPipes(
         feeds -= feed
     }
 
-    fun screen(session: String): ScreenFeed =
-        kept.getOrPut(session to SCREEN) { ScreenFeed(this, session, work, VideoCodec.decodable) } as ScreenFeed
+    fun screen(session: String): ScreenFeed = kept.getOrPut(session to CanvasPart.SCREEN.key) {
+        ScreenFeed(this, session, work, VideoCodec.decodable)
+    } as ScreenFeed
 
     internal fun window(session: String, run: String): ScreenFeed {
         val key = session to WINDOW_PIPE
@@ -175,8 +174,9 @@ class VideoPipes(
         return ScreenFeed(this, session, work, VideoCodec.decodable, run).also { kept[key] = it }
     }
 
-    fun browser(session: String): BrowserFeed =
-        kept.getOrPut(session to BROWSER) { BrowserFeed(this, session, work, VideoCodec.decodable) } as BrowserFeed
+    fun browser(session: String): BrowserFeed = kept.getOrPut(session to CanvasPart.BROWSER.key) {
+        BrowserFeed(this, session, work, VideoCodec.decodable)
+    } as BrowserFeed
 
     fun keep(sessions: List<RuntimeSession>) {
         if (kept.isEmpty()) return
@@ -184,9 +184,9 @@ class VideoPipes(
         kept.entries.removeAll { (key, feed) ->
             val session = byId[key.first]
             val gone = when (key.second) {
-                SCREEN -> session?.canvas?.screen == null
-                WINDOW_PIPE -> session?.hasDesktopRun != true
-                BROWSER -> session?.canvas?.browser == null
+                CanvasPart.SCREEN.key -> session?.canvas?.screen == null
+                WINDOW_PIPE -> session?.window == null
+                CanvasPart.BROWSER.key -> session?.canvas?.browser == null
                 else -> true
             }
             if (gone) drop(feed)
@@ -233,8 +233,6 @@ class VideoPipes(
     private companion object {
         const val MAX_PREVIEWS = 2
         val QUIET = 5.seconds
-        const val SCREEN = "screen"
-        const val BROWSER = "browser"
         val LIFECYCLE = setOf("pipe.opened", "pipe.lost", "pipe.closed")
     }
 }

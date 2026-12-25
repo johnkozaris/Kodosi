@@ -30,7 +30,6 @@
 #include "presentation/settings/ScreenSharingModel.hpp"
 #include "presentation/settings/ShortcutsModel.hpp"
 #include "runtime/RuntimeBridge.hpp"
-#include "terminal/TerminalSessionRegistry.hpp"
 #include "terminal/TerminalSurfaceController.hpp"
 #ifdef Q_OS_LINUX
 #include "platform/linux/PackageUpdate.hpp"
@@ -65,8 +64,7 @@ public:
 
 private:
     DesktopSettings& m_settings;
-    TerminalSessionRegistry m_terminalSessions;
-    RuntimeBridge m_runtime { m_terminalSessions };
+    RuntimeBridge m_runtime;
     ApplicationLifecycleModel m_lifecycle { m_runtime };
     SessionCatalogModel m_sessions { m_runtime };
     Links m_links;
@@ -95,7 +93,7 @@ private:
     SessionNotifications m_notifications { m_runtime, m_sessions, m_notificationDriver };
     SystemPresenceSource m_presenceSource;
     PresenceReporter m_presence { m_runtime, m_presenceSource };
-    TerminalSurfaceController m_surfaces { m_terminalSessions, m_runtime, m_sessions };
+    TerminalSurfaceController m_surfaces { m_runtime, m_sessions };
     DesktopTray m_tray { m_settings };
     std::unique_ptr<QQmlApplicationEngine> m_engine;
     PackageUpdate m_update;

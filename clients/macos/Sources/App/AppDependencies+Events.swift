@@ -66,8 +66,7 @@ extension AppDependencies {
         if listener.busy, let target = listener.target, session(target.sessionId).flatMap(MeetingTarget.init) != target {
             listener.drop()
         }
-        sessionNotifications.reconcile(sessions: received, accountEpoch: accountEpoch)
-        received.forEach(sessionNotifications.withdrawEnded)
+        sessionNotifications.follow(received)
         opener.followSessions()
         openAsked()
     }

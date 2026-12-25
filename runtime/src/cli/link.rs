@@ -252,7 +252,7 @@ pub(super) fn referred<'a>(
             entry[name].as_str().unwrap_or_default(),
         ))
     });
-    crate::protocol::referred(reference, entries)
+    crate::ids::referred(reference, entries)
 }
 
 pub(super) fn only<'a>(

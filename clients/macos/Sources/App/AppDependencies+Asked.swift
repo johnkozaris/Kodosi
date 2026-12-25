@@ -1,5 +1,7 @@
+import AppKit
 import KodosiBridge
 import KodosiDesign
+import KodosiTerminalSessions
 
 /// What the person chose outside the window, until it can open.
 enum Asked: Equatable {
@@ -42,8 +44,10 @@ extension AppDependencies {
             openProject(id: id)
         case "session.notice":
             event.string("message").map(show)
+        case "term.bell":
+            if let id = event.string("sessionId"), sessions.live[id] != nil { NSSound.beep() }
         case "term.attention", "term.notification":
-            receiveCue(event)
+            sessionNotifications.receive(event)
         default:
             return false
         }
@@ -55,16 +59,6 @@ extension AppDependencies {
             windows.showMain()
         } else {
             windows.askAttention()
-        }
-    }
-
-    private func receiveCue(_ event: RuntimeEvent) {
-        guard let cue = event.string("cue").flatMap(SessionNotifications.Cue.init),
-              let current = event.string("sessionId").flatMap(session) else { return }
-        if event.type == "term.attention" {
-            sessionNotifications.alert(current.alert, session: current, cue: cue)
-        } else if current.kind == .local, current.incarnationId == event.string("runtimeIncarnationId") {
-            sessionNotifications.post(heading: event.string("title"), body: event.string("body"), session: current, cue: cue)
         }
     }
 }

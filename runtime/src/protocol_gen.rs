@@ -476,7 +476,7 @@ fn envelope(around: &Value, body: &Value, names: &Names) -> Value {
 }
 
 fn rendered() -> Result<String> {
-    use kodosi_runtime::{chat, terminal};
+    use kodosi_runtime::chat;
     let names = Names::default();
     let part = |shape: Result<Value>| {
         shape.inspect(|shape| drop(names.borrow_mut().remove(&shape.to_string())))
@@ -499,7 +499,6 @@ fn rendered() -> Result<String> {
     types.remove("Reply");
     let value = json!({
         "protocolVersion":protocol::VERSION,
-        "ffiAbiVersion":22,
         "types":types,
         "everyCommand":envelope(&command, &commands, &names),
         "commands":shown(&commands, &names),
@@ -507,7 +506,6 @@ fn rendered() -> Result<String> {
         "events":shown(&events, &names),
         "chat":{"pipe":pipe::CHAT_PIPE,"frames":shown(&frames, &names),"requests":shown(&requests, &names)},
         "video":video(),
-        "terminal":{"rawInputMaxBytes":terminal::TERMINAL_INPUT_MAX_BYTES},
     });
     let mut out = String::new();
     write(&value, 0, &mut out);
@@ -515,12 +513,8 @@ fn rendered() -> Result<String> {
 }
 
 fn video() -> Value {
-    use kodosi_runtime::video::Codec;
     json!({
-        "codecs":{"h264":Codec::H264.wire(),"hevc":Codec::Hevc.wire()},
-        "kinds":{"delta":0,"key":1,"anchor":2},
         "detail":"on_video_detail receives a borrowed binary Selkies still update (8). A reset or clear applies to the immediately following video frame. A partially superseded tile has local kind 3: after the tile rectangle, a big-endian u16 count and that many tile-relative (x,y,width,height) u16 rectangles restrict the following PNG to unchanged pixels. The runtime returns tile receipts separately. The app acknowledges video only.",
-        "results":{"taken":0,"failed":1},
         "calls":"after kodosi_video_watch the runtime calls on_video_message, on_video_detail, on_video_sound and on_video_frame of the pipe in pipe order, on a thread of that pipe and never two at once, and on_video_frame only with frames that the decoder can take; the app waits for a slow decoder up to about a second and returns failed only when the decoder cannot go on",
         "acknowledgements":"the runtime acknowledges each frame of the pipe in arrival order: a frame that the decoder cannot take when it arrives, a frame handed to the app when on_video_frame returns; it asks for a keyframe after failed and kodosi_video_restart, and once a second while it waits and frames keep coming",
         "stale":"on_video_stale says true when the picture is not the stream's newest any more, because a repair took longer than a moment or the stream went silent, so the app rests it; false when it is the newest again without a frame; the next on_video_frame ends a rest too",
@@ -644,11 +638,7 @@ mod tests {
         let schema = schema::<protocol::Event>(Direction::Output, &Names::default()).unwrap();
         let variants = leaves(&schema);
         for variant in variants {
-            let mut value = sample(variant);
-            // The contract calls this a string, but the engine knows each of its words.
-            if let Some(result) = value.pointer_mut("/answer/state/result") {
-                *result = json!("stopped");
-            }
+            let value = sample(variant);
             let event: protocol::Event = serde_json::from_value(value.clone())
                 .unwrap_or_else(|error| panic!("{value}: {error}"));
             let mut encoded = serde_json::to_value(&event).unwrap();
@@ -708,8 +698,6 @@ mod tests {
                 ("branch", json!("fix/login")),
                 ("rows", json!(24)),
                 ("cols", json!(80)),
-                ("widthPixels", json!(800)),
-                ("heightPixels", json!(480)),
                 ("cellWidthPixels", json!(10)),
                 ("cellHeightPixels", json!(20)),
                 ("hardware", json!("02:11:22:33:44:55")),

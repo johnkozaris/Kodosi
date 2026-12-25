@@ -16,7 +16,6 @@ pub const MOST_ITEMS: usize = 20;
 /// What a person can send can also be shown.
 pub const MOST_FILE_BYTES: u64 = crate::files::MOST_FILE_BYTES as u64;
 pub const MOST_PATHS: usize = MOST_ITEMS;
-pub const MOST_ARGUMENTS: usize = 512;
 const MOST_TABS: usize = 10;
 const MOST_ID: usize = 64;
 const MOST_TITLE: usize = 512;
@@ -30,8 +29,6 @@ const MOST_TEXT: usize = 1024 * 1024;
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type, Checked)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Canvas {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub desktop_revision: Option<u64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[check(at_most(MOST_ITEMS), each_one)]
     pub items: Vec<CanvasItem>,
@@ -46,6 +43,9 @@ pub struct Canvas {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[check]
     pub change: Option<CanvasOpen>,
+    /// What had changed by then came back with the session after a start, so it is new to nobody.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restored: Option<u64>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     #[check(bounded(MOST_KEY))]
     pub home: String,
@@ -279,25 +279,6 @@ pub struct CanvasScreen {
     pub shared: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ScreenAccess {
-    pub screen: bool,
-    pub input: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(
-    tag = "kind",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
-)]
-pub enum ScreenShown {
-    Screen,
-    Window { words: String },
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(
     tag = "do",
@@ -333,22 +314,13 @@ pub enum CanvasAnswer {
         code: i32,
     },
     Part {
-        #[check(bounded(MOST_KEY))]
-        key: String,
-        #[check(bounded(MOST_NAME))]
-        name: String,
-        kind: CanvasKind,
-        revision: u64,
-        #[check(that(|offset| offset <= total, "this part begins after the end"))]
-        offset: u64,
         #[check(that(|total| *total <= MOST_FILE_BYTES * 4, "the file is too long"))]
         total: u64,
         #[check(that(|data| data.len() <= ENCODED_PART_BYTES, "this part is too long"))]
         data: String,
     },
+    /// The file changed. This is what it is now.
     Stale {
-        #[check(bounded(MOST_KEY))]
-        key: String,
         revision: u64,
     },
     Attached {
@@ -400,4 +372,35 @@ pub fn kind_of(path: &std::path::Path) -> Option<CanvasKind> {
         "pptx" | "ppt" | "odp" | "key" => CanvasKind::Presentation,
         _ => return None,
     })
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub enum BrowserCopyScope {
+    Site(String),
+    All,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BrowserSource {
+    pub name: String,
+    pub browser: String,
+    pub protected: bool,
+}
+
+/// The shared browser of this computer, for the settings.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserStatus {
+    pub sources: Vec<BrowserSource>,
+    pub sites: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub getting: Option<u8>,
+    pub form_predictions: bool,
+    pub cross_site_cookies: bool,
+    pub adblock: bool,
+    pub excluded_hosts: Vec<String>,
 }

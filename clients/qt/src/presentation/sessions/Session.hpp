@@ -44,13 +44,12 @@ public:
     bool unread = false;
     bool hidden = false;
     bool dosi = false;
-    // What the runtime says of it: its terminal reaches this computer, its computer is offline, and a person can open it,
-    // type in it, and let an agent work with its windows.
+    // What the runtime says of it: its terminal reaches this computer, its computer is offline, and a person can open it
+    // and type in it.
     bool connected = false;
     bool away = false;
     bool canOpen = false;
     bool canControl = false;
-    bool hasPrivateDesktop = false;
     /// The computer that it runs on, as a person calls it.
     QString hostLabel;
     /// What the views show of it.

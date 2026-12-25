@@ -540,7 +540,7 @@ impl Runtime {
                 };
                 let chat = line
                     .as_ref()
-                    .filter(|_| local.record.face == Some(crate::terminal::TerminalFace::Chat))
+                    .filter(|_| local.record.face == Some(crate::agents::SessionFace::Chat))
                     .and_then(|_| local.agent());
                 let canvas = local.terminal.canvas.saved();
                 Saved {

@@ -68,8 +68,7 @@ public final class LauncherState {
         let view = UUID()
         looks[view] = Look(models: Set([models].compactMap(\.self)), plans: Set([plan].compactMap(\.self)), usage: usage, updates: updates)
         lookAgain()
-        // The view ends it.
-        try? await Task.sleep(for: .seconds(1 << 32))
+        await untilCancelled()
         looks[view] = nil
         if looks.isEmpty { lookAgain() }
     }

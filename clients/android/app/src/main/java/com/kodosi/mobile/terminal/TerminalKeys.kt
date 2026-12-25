@@ -43,23 +43,25 @@ internal fun KeyRow(view: TerminalView?, control: Boolean, look: TerminalLook, a
         horizontalArrangement = Arrangement.SpaceBetween,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp)
     ) {
-        KeyCap("esc", stringResource(R.string.key_escape), look = look) { view?.press(TerminalKernel.Key.ESCAPE) }
-        KeyCap("tab", stringResource(R.string.key_tab), look = look) { view?.press(TerminalKernel.Key.TAB) }
+        KeyCap("esc", stringResource(R.string.key_escape), look = look) {
+            view?.keyboard?.press(TerminalKernel.Key.ESCAPE)
+        }
+        KeyCap("tab", stringResource(R.string.key_tab), look = look) { view?.keyboard?.press(TerminalKernel.Key.TAB) }
         KeyCap("ctrl", stringResource(R.string.key_control), on = control, look = look) {
-            view?.let { it.control = !it.control }
+            view?.keyboard?.let { it.control = !it.control }
         }
         Spacer(Modifier.width(2.dp))
         KeyCap("", stringResource(R.string.key_left), symbol = AppSymbol.ARROW_LEFT, look = look) {
-            view?.press(TerminalKernel.Key.LEFT)
+            view?.keyboard?.press(TerminalKernel.Key.LEFT)
         }
         KeyCap("", stringResource(R.string.key_up), symbol = AppSymbol.ARROW_UP, look = look) {
-            view?.press(TerminalKernel.Key.UP)
+            view?.keyboard?.press(TerminalKernel.Key.UP)
         }
         KeyCap("", stringResource(R.string.key_down), symbol = AppSymbol.ARROW_DOWN, look = look) {
-            view?.press(TerminalKernel.Key.DOWN)
+            view?.keyboard?.press(TerminalKernel.Key.DOWN)
         }
         KeyCap("", stringResource(R.string.key_right), symbol = AppSymbol.ARROW_RIGHT, look = look) {
-            view?.press(TerminalKernel.Key.RIGHT)
+            view?.keyboard?.press(TerminalKernel.Key.RIGHT)
         }
         Spacer(Modifier.width(2.dp))
         actions()

@@ -86,7 +86,7 @@ async fn main() -> io::Result<()> {
             biased;
             stop = &mut stopping => {
                 if effectful {
-                    drained = tokio::time::timeout(std::time::Duration::from_secs(1),&mut work).await.is_ok();
+                    drained = tokio::time::timeout(std::time::Duration::from_secs(1), &mut work).await.is_ok();
                 }
                 break stop.ok();
             }

@@ -14,9 +14,9 @@ use tokio::{
 use tokio_tungstenite::tungstenite::Message;
 use uuid::Uuid;
 
-use super::{Client, Emotion, Result, Socket, TTS, failure, language, unavailable};
+use super::{Client, Emotion, Result, Socket, TTS, VOICE_RATE, failure, language, unavailable};
 
-const BYTES_PER_SECOND: usize = 24_000 * 2;
+const BYTES_PER_SECOND: usize = VOICE_RATE as usize * 2;
 const PACKET: usize = BYTES_PER_SECOND * 80 / 1000;
 const MAX_AUDIO: usize = 120 * BYTES_PER_SECOND;
 const MAX_PACKETS: usize = MAX_AUDIO / PACKET * 4;
@@ -162,7 +162,7 @@ impl Synthesis {
     ) -> Result<()> {
         let id = Uuid::now_v7().to_string();
         let start = json!({"stream_id":id,"model":TTS,"voice":self.client.voice,"language":language,
-            "audio_format":"pcm_s16le","sample_rate":24000,"return_timestamps":timed});
+            "audio_format":"pcm_s16le","sample_rate":VOICE_RATE,"return_timestamps":timed});
         self.active = Some(id.clone());
         self.socket
             .feed(Message::text(start.to_string()))

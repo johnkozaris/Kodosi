@@ -8,8 +8,9 @@ use super::{super::Runtime, Origin, shown};
 use crate::{
     Command, Error, EventBody, Result,
     identity::friends::{FriendList, parse_invite},
+    ids::{parse_id, short_id},
     network::{BackendClient, ProjectMember, RemoteSession},
-    protocol::{FriendEntry, FriendRequestEntry, parse_id, short_id},
+    protocol::{FriendEntry, FriendRequestEntry},
     text::Text,
 };
 

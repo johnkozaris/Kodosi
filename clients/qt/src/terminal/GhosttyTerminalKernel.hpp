@@ -112,8 +112,6 @@ public:
         enum class Code {
             MissingCheckpoint,
             StaleFrame,
-            SequenceMismatch,
-            ResourceLimit,
             GhosttyRejected,
         };
 
@@ -127,13 +125,13 @@ public:
     explicit GhosttyTerminalKernel(TerminalKernelSettings settings = {});
     ~GhosttyTerminalKernel();
 
-    [[nodiscard]] Result installCheckpoint(const TerminalCheckpoint& checkpoint);
+    [[nodiscard]] Result installCheckpoint(const TerminalSink::Checkpoint& checkpoint);
     /// Answers whether there is something new to show.
-    [[nodiscard]] std::expected<bool, Failure> writeData(const TerminalData& data);
+    [[nodiscard]] std::expected<bool, Failure> writeData(QByteArrayView bytes);
     [[nodiscard]] Result latestFrame();
     [[nodiscard]] TerminalClipboardOperations takeClipboardOperations();
-    [[nodiscard]] Result applyResize(std::uint64_t atSequence, std::uint16_t rows, std::uint16_t columns,
-        std::uint32_t cellWidth, std::uint32_t cellHeight);
+    [[nodiscard]] Result applyResize(
+        std::uint16_t rows, std::uint16_t columns, std::uint32_t cellWidth, std::uint32_t cellHeight);
     [[nodiscard]] std::expected<QByteArray, Failure> encodeKey(TerminalKeyEvent event);
     [[nodiscard]] std::expected<QByteArray, Failure> encodePaste(QByteArray text);
     [[nodiscard]] std::expected<QByteArray, Failure> encodeMouse(TerminalMouseEvent event);
@@ -148,7 +146,6 @@ public:
     [[nodiscard]] std::expected<QString, Failure> selectedText();
     /// The frame is empty before the first checkpoint.
     [[nodiscard]] Result configure(const TerminalKernelSettings& settings);
-    [[nodiscard]] std::optional<std::uint64_t> nextSequence() const;
     /// Answers whether there is more to compress.
     [[nodiscard]] bool compressHistory();
 
@@ -158,7 +155,7 @@ private:
 
     [[nodiscard]] bool ready() const;
 
-    mutable std::mutex m_mutex;
+    std::mutex m_mutex;
     TerminalKernelSettings m_settings;
     std::unique_ptr<Screen> m_screen;
 };

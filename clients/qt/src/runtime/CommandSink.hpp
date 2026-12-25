@@ -17,18 +17,13 @@ namespace kodosi {
 /// Why a command was not done.
 struct Refusal {
     QString message;
-    /// What the runtime names as the cause. The app itself says "lost" for an answer that it dropped, and "ended" for a
-    /// question of an account or a runtime that is gone.
+    /// What the runtime names as the cause. The app itself says "ended" for a question of an account or a runtime that is gone.
     QString cause;
     /// The code of a command that the runtime did not take.
     std::int32_t code = 0;
 
     /// Nobody has to read about it. The person said No themselves, or Kodosi tries again by itself.
     [[nodiscard]] bool quiet() const;
-    /// The command may have been done all the same.
-    [[nodiscard]] bool unknown() const;
-    /// The app asks for everything again by itself, so what was only to be read comes later.
-    [[nodiscard]] bool renewed() const;
 };
 
 /// The app's one line to the runtime: what it sends, asks and hears.
@@ -58,6 +53,8 @@ public:
 
     /// Sends a command that nobody waits for.
     [[nodiscard]] Sent send(QLatin1StringView type, QJsonObject fields = {});
+    /// Sends a whole frame through a pipe.
+    [[nodiscard]] virtual Sent sendFrame(const QString& pipe, const QByteArray& frame) = 0;
     /// Sends a command, and says in the window when it was not done. Answers whether the runtime took it.
     bool perform(QLatin1StringView type, QJsonObject fields = {});
     /// Sends a command and gives its one answer to the owner, never before this returns. An owner that is gone hears nothing.
@@ -80,6 +77,8 @@ public:
     void report(const QString& message) { emit failed(message); }
 
 signals:
+    /// A whole frame came through a pipe.
+    void frameCame(const QString& pipe, const QByteArray& frame);
     /// Something was not done, and a person should read it.
     void failed(const QString& message);
     /// Another account came, or none. Everything that the app holds of the one before goes. Its questions have ended.

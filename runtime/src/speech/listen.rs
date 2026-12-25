@@ -13,13 +13,13 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    Client, Frame, Result, STT, Socket, close, failure, unavailable,
+    Client, Frame, MICROPHONE_RATE, Result, STT, Socket, close, failure, unavailable,
     words::{Token, Words},
 };
 
 const IDLE: Duration = Duration::from_secs(20);
 const PING: Duration = Duration::from_secs(IDLE.as_secs() / 4);
-const MAX_BACKLOG: usize = 16_000 * 2 * 22 + 64 * 1024;
+const MAX_BACKLOG: usize = MICROPHONE_RATE as usize * 2 * 22 + 64 * 1024;
 
 pub(crate) enum Input {
     Audio(Vec<u8>),
@@ -82,7 +82,7 @@ pub(crate) fn hints(languages: &[String]) -> Vec<String> {
 impl Recognition {
     fn configuration(self, languages: &[String]) -> Value {
         let mut config = json!({
-            "model": STT, "audio_format":"pcm_s16le", "sample_rate":16000, "num_channels":1,
+            "model": STT, "audio_format":"pcm_s16le", "sample_rate":MICROPHONE_RATE, "num_channels":1,
             "enable_language_identification":true, "enable_reconnect":true,
             "context":{"terms":["Kodosi","Dosi"]},
         });

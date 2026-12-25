@@ -50,17 +50,15 @@ public:
     void listen(std::shared_ptr<BrowserSound> sound) { m_listener.store(std::move(sound)); }
     [[nodiscard]] Shown takeShown();
     void forget();
-    void caughtUp() { m_behind = false; }
     void readingLayer() { m_paintPending = false; }
-    /// Whether the view still wants this message.
-    [[nodiscard]] bool tookState(quint64 generation, qsizetype bytes);
+    /// Whether nothing was forgotten since a message of this generation came.
+    [[nodiscard]] bool current(quint64 generation) const { return generation == m_generation.load(); }
 
 signals:
     void received(quint64 generation, const QByteArray& message);
     void pictureReady();
     void layerReady();
     void soundReady(quint32 stream);
-    void fellBehind();
 
 private:
     [[nodiscard]] VideoDecoder* decoderFor(quint8 wire, bool key);
@@ -76,10 +74,7 @@ private:
     std::optional<Patch> m_damage;
     QSize m_size;
     bool m_pictured = false;
-    std::atomic<bool> m_behind { false };
     std::atomic<bool> m_paintPending { false };
-    std::atomic<int> m_waitingStates { 0 };
-    std::atomic<qsizetype> m_waitingStateBytes { 0 };
-    std::atomic<quint64> m_stateGeneration { 0 };
+    std::atomic<quint64> m_generation { 0 };
 };
 }

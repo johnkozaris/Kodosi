@@ -21,8 +21,11 @@ plugins {
 }
 
 val productVersion = rootDir.resolve("../../VERSION").readText().trim()
-val protocol = JsonSlurper().parse(rootDir.resolve("../../protocol/desktop-runtime.json")) as Map<*, *>
-val terminalLimits = protocol["terminal"] as Map<*, *>
+
+/** The numbers that the app and the runtime agree on, under the names of the C header. */
+val runtimeNumbers = Regex("#define (KODOSI_\\w+) (-?\\d+)")
+    .findAll(rootDir.resolve("../apple/Sources/KodosiKit/kodosi_runtime.h").readText())
+    .map { it.destructured }
 val buildNumber = providers.environmentVariable("KODOSI_BUILD").orElse("1").get().toIntOrNull()?.takeIf { it in 1..99 }
     ?: error("KODOSI_BUILD must be a number from 1 to 99.")
 val ghostty = rootDir.resolve("../../third_party/ghostty")
@@ -84,7 +87,7 @@ android {
 
     defaultConfig {
         applicationId = "com.kodosi.mobile"
-        buildConfigField("int", "TERMINAL_INPUT_MAX_BYTES", terminalLimits["rawInputMaxBytes"].toString())
+        runtimeNumbers.forEach { (name, number) -> buildConfigField("int", name, number) }
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

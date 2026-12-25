@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, hash_map::Entry};
 
+use bytes::Bytes;
 use futures_util::{StreamExt as _, stream::FuturesUnordered};
 use tokio::sync::{broadcast, mpsc};
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
@@ -36,6 +37,14 @@ impl Client {
     }
 }
 
+/// What goes to one client alone.
+#[derive(Debug)]
+pub enum Direct {
+    Event(Event),
+    /// A frame of a pipe that it has open.
+    Frame(Uuid, Bytes),
+}
+
 /// Who waits for the answer to a request.
 struct Asker {
     client: Client,
@@ -50,7 +59,7 @@ pub(super) struct Clients {
     known: HashMap<Uuid, Client>,
     leaving: FuturesUnordered<WaitForCancellationFutureOwned>,
     /// A queue of its own for each client that may miss nothing.
-    direct: HashMap<Uuid, mpsc::Sender<Event>>,
+    direct: HashMap<Uuid, mpsc::Sender<Direct>>,
     askers: HashMap<String, Asker>,
 }
 
@@ -105,7 +114,7 @@ impl Clients {
         self.events.subscribe()
     }
 
-    pub(super) fn listen_directly(&mut self, id: Uuid) -> mpsc::Receiver<Event> {
+    pub(super) fn listen_directly(&mut self, id: Uuid) -> mpsc::Receiver<Direct> {
         let (sender, receiver) = mpsc::channel(DIRECT_QUEUE);
         self.direct.retain(|_, sender| !sender.is_closed());
         self.direct.insert(id, sender);
@@ -119,20 +128,13 @@ impl Clients {
     /// Only a client with a queue of its own gets this event.
     pub(super) fn send_directly(&self, event: Event) {
         if let Some(queue) = event.recipient.and_then(|id| self.direct.get(&id)) {
-            drop(queue.try_send(event));
+            drop(queue.try_send(Direct::Event(event)));
         }
     }
 
-    pub(super) fn carrier(&self, id: Uuid) -> Carrier {
-        Carrier {
-            events: self.events.clone(),
-            direct: self
-                .direct
-                .get(&id)
-                .filter(|direct| !direct.is_closed())
-                .cloned(),
-            client: id,
-        }
+    pub(super) fn carrier(&self, client: Uuid) -> Result<Carrier> {
+        let direct = self.direct.get(&client).ok_or(Error::Stale)?.clone();
+        Ok(Carrier { direct, client })
     }
 
     pub(super) fn expect_answer(&mut self, request: &str, client: &Client) -> Result<()> {
@@ -196,23 +198,22 @@ impl Clients {
     }
 }
 
-/// Brings the events of a pipe to the one client that has it open.
+/// Brings what comes through a pipe to the one client that has it open. Each says whether the client
+/// still takes it.
 #[derive(Clone)]
 pub(super) struct Carrier {
-    events: broadcast::Sender<Event>,
-    direct: Option<mpsc::Sender<Event>>,
+    direct: mpsc::Sender<Direct>,
     client: Uuid,
 }
 
 impl Carrier {
-    /// Says whether the client still takes them.
     pub(super) async fn send(&self, scope: &Scope, event: EventBody) -> bool {
         let mut event = Event::new(scope.user.clone(), scope.epoch, event);
         event.recipient = Some(self.client);
-        if let Some(direct) = &self.direct {
-            return direct.send(event).await.is_ok();
-        }
-        drop(self.events.send(event));
-        true
+        self.direct.send(Direct::Event(event)).await.is_ok()
+    }
+
+    pub(super) async fn frame(&self, pipe: Uuid, frame: Bytes) -> bool {
+        self.direct.send(Direct::Frame(pipe, frame)).await.is_ok()
     }
 }

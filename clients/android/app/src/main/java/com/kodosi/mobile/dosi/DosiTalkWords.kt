@@ -8,7 +8,7 @@ import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import android.util.Log
-import com.kodosi.mobile.runtime.Ffi
+import com.kodosi.mobile.BuildConfig.KODOSI_MICROPHONE_RATE
 import com.kodosi.mobile.talk.SpeechHearing
 import com.kodosi.mobile.talk.TalkNote
 import com.kodosi.mobile.talk.spokenLanguages
@@ -21,9 +21,9 @@ private const val TAG = "Kodosi"
 
 private const val SETTLE_MILLIS = 1_500L
 
-private val SILENCE = ByteArray(Ffi.TALK_MICROPHONE_RATE / 2 * Short.SIZE_BYTES)
+private val SILENCE = ByteArray(KODOSI_MICROPHONE_RATE / 2 * Short.SIZE_BYTES)
 
-private const val UNREAD_BYTES = Ffi.TALK_MICROPHONE_RATE * Short.SIZE_BYTES * 2
+private const val UNREAD_BYTES = KODOSI_MICROPHONE_RATE * Short.SIZE_BYTES * 2
 
 internal class DosiTalkWords(
     context: Context,
@@ -79,7 +79,7 @@ internal class DosiTalkWords(
         }
     }
 
-    private val hearing = SpeechHearing(context, Heard(), Ffi.TALK_MICROPHONE_RATE) {
+    private val hearing = SpeechHearing(context, Heard(), KODOSI_MICROPHONE_RATE) {
         synchronized(feeds) { feeds.first().also { heard = it } }.source
     }
     private val english = english(context)
@@ -141,7 +141,7 @@ internal class DosiTalkWords(
         if (!clock.hasCallbacks(settled)) clock.postDelayed(settled, SETTLE_MILLIS)
     }
 
-    private fun position(): Double = samples.toDouble() / Ffi.TALK_MICROPHONE_RATE
+    private fun position(): Double = samples.toDouble() / KODOSI_MICROPHONE_RATE
 
     private fun tell(feed: Feed, done: String, pending: String, settled: Boolean = false) {
         val to = synchronized(feeds) { feed.to ?: position() }

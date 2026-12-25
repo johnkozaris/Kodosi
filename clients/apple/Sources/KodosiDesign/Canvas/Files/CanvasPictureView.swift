@@ -191,7 +191,7 @@
             pictureView.setScale(window?.backingScaleFactor ?? 2)
         }
 
-        func setZoom(_ target: CGFloat, centeredAt documentPoint: NSPoint? = nil, animated: Bool = false) {
+        func setZoom(_ target: CGFloat, centeredAt documentPoint: NSPoint? = nil, animated: Bool) {
             let clamped = min(max(target, Self.minZoom), Self.maxZoom)
             let center = documentPoint ?? NSPoint(x: documentVisibleRect.midX, y: documentVisibleRect.midY)
             if animated, !reduceMotion {

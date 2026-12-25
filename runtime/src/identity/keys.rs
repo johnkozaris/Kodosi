@@ -12,7 +12,7 @@ use uuid::Uuid;
 use zeroize::{Zeroize as _, Zeroizing};
 
 use super::storage::Secrets;
-use crate::network::{Result, invalid};
+use crate::error::network::{Result, invalid};
 
 pub(crate) const PROJECT_KEM_PUBLIC_BYTES: usize = 1184;
 pub(crate) const PROJECT_PUBLIC_BYTES: usize = PROJECT_KEM_PUBLIC_BYTES + AGREEMENT_BYTES;

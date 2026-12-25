@@ -42,7 +42,7 @@ object LinkPolicy {
         InText(found.range.first until found.range.first + address.length, address)
     }
 
-    fun review(raw: String, computer: String? = null): LinkReview {
+    fun review(raw: String, computer: String?): LinkReview {
         val decision = NativeRuntime.linkDecision(raw.encodeToByteArray(), (computer ?: "").encodeToByteArray())
             ?.let { runCatching { JSONObject(it.decodeToString()) }.getOrNull() }
             ?: return LinkReview.Invalid

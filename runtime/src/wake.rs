@@ -3,16 +3,15 @@
 use std::{collections::BTreeSet, net::Ipv4Addr, time::Duration};
 
 use futures_util::{StreamExt as _, stream::FuturesUnordered};
-use kodosi_os::network::{Hardware, Link};
+use kodosi_os::network::{Hardware, Link, hardware};
 use tokio::{sync::watch, time::Instant};
 use uuid::Uuid;
 
 use crate::{
     Command, Error, Result,
+    check::Checked as _,
     network::BackendClient,
-    protocol::{
-        Reply, WakeDetails, WakeMedium, WakeSetting, WakeSignal, WakeTest, check::Checked as _,
-    },
+    protocol::{Reply, WakeDetails, WakeMedium, WakeSetting, WakeSignal, WakeTest},
     text::Text,
 };
 
@@ -21,21 +20,6 @@ pub(crate) const WAKE_WAIT: Duration = Duration::from_secs(90);
 const TEST_SLEEP_WAIT: Duration = Duration::from_mins(1);
 const TEST_SETTLE: Duration = Duration::from_secs(20);
 const TEST_WAKE_WAIT: Duration = Duration::from_mins(2);
-
-pub(crate) fn hardware(text: &str) -> Option<Hardware> {
-    let mut hardware = [0; 6];
-    let mut parts = text.split(':');
-    for byte in &mut hardware {
-        let part = parts.next().filter(|part| part.len() == 2)?;
-        *byte = u8::from_str_radix(part, 16).ok()?;
-    }
-    parts.next().is_none().then_some(hardware)
-}
-
-#[cfg(feature = "host")]
-fn hardware_text(hardware: Hardware) -> String {
-    hardware.map(|byte| format!("{byte:02x}")).join(":")
-}
 
 #[derive(Clone, Copy)]
 struct Place {
@@ -82,9 +66,9 @@ fn places(details: &WakeDetails) -> Vec<(Hardware, Place)> {
         .links
         .iter()
         .filter_map(|link| {
-            let router = link.router.as_deref().and_then(hardware);
+            let router = link.router.as_deref().and_then(|text| hardware(text, ':'));
             let place = Place::of(link.address.parse().ok()?, link.prefix, router, public);
-            Some((hardware(&link.hardware)?, place))
+            Some((hardware(&link.hardware, ':')?, place))
         })
         .collect()
 }
@@ -153,7 +137,7 @@ impl OwnNetwork {
         keep_awake: crate::protocol::KeepAwake,
         tested: Option<WakeTest>,
     ) -> WakeDetails {
-        use kodosi_os::network::{Medium, Wakes};
+        use kodosi_os::network::{Medium, Wakes, hardware_text};
 
         use crate::protocol::{ComputerSystem, WAKE_LINKS_MOST, WakeLink};
 

@@ -7,6 +7,7 @@
 #include <QRawFont>
 
 #include <kodosi_runtime.h>
+#include <kodosi_vt.h>
 
 #include <algorithm>
 #include <array>
@@ -148,43 +149,11 @@ void drawSeparator(QPainter& painter, const QRectF& bounds, char16_t character, 
     painter.restore();
 }
 
-double luminance(const QColor& color)
-{
-    static const auto linear = [] {
-        std::array<double, 256> channels {};
-        for (std::size_t index = 0; index < channels.size(); ++index) {
-            const auto encoded = static_cast<double>(index) / 255;
-            channels[index] = encoded <= 0.04045 ? encoded / 12.92 : std::pow((encoded + 0.055) / 1.055, 2.4);
-        }
-        return channels;
-    }();
-    const auto channel = [](int value) { return linear[static_cast<std::size_t>(value)]; };
-    return 0.2126 * channel(color.red()) + 0.7152 * channel(color.green()) + 0.0722 * channel(color.blue());
-}
-
-double contrast(double first, double second)
-{
-    return (std::max(first, second) + 0.05) / (std::min(first, second) + 0.05);
-}
-
-/// Lines, blocks and prompt marks keep their colour, because they join their neighbours.
-bool isGraphics(const QString& grapheme)
+char32_t firstCharacter(const QString& grapheme)
 {
     const auto first = grapheme.front();
-    const auto character = first.isHighSurrogate() && grapheme.size() > 1 ? QChar::surrogateToUcs4(first, grapheme.at(1))
-                                                                          : static_cast<char32_t>(first.unicode());
-    return (character >= 0x2500 && character <= 0x259F) || (character >= 0xE0B0 && character <= 0xE0D7)
-        || (character >= 0x1FB00 && character <= 0x1FBFF) || (character >= 0x1CC00 && character <= 0x1CEBF);
-}
-
-QColor legibleForeground(const TerminalCell& cell, double minimumContrast)
-{
-    const auto background = luminance(cell.background);
-    if (isGraphics(cell.grapheme) || contrast(luminance(cell.foreground), background) >= minimumContrast)
-        return cell.foreground;
-    QColor legible(contrast(1, background) > contrast(0, background) ? Qt::white : Qt::black);
-    legible.setAlpha(cell.foreground.alpha());
-    return legible;
+    return first.isHighSurrogate() && grapheme.size() > 1 ? QChar::surrogateToUcs4(first, grapheme.at(1))
+                                                          : static_cast<char32_t>(first.unicode());
 }
 
 bool cursorShows(const TerminalFrame& frame, const Options& options)
@@ -250,6 +219,17 @@ private:
     const Options& m_options;
     std::array<Face, 4> m_faces;
     QPainter m_painter;
+    KodosiVtLegible m_legible {};
+
+    [[nodiscard]] QColor colorOf(const TerminalCell& cell)
+    {
+        if (cell.selected)
+            return m_options.palette.selectionForeground;
+        if (kodosi_vt_is_graphic(firstCharacter(cell.grapheme)))
+            return cell.foreground;
+        return QColor::fromRgba(kodosi_vt_legible(
+            &m_legible, m_options.palette.minimumContrast, cell.foreground.rgba(), cell.background.rgba()));
+    }
 
     [[nodiscard]] const TerminalCell& cell(int column, int row) const
     {
@@ -289,7 +269,7 @@ private:
             if (shown.width == 0 || shown.grapheme.isEmpty() || shown.grapheme.startsWith(kittyPlaceholder))
                 continue;
             const auto bounds = m_cell.bounds(column, row, shown.width);
-            const auto color = shown.selected ? m_options.palette.selectionForeground : legibleForeground(shown, m_options.palette.minimumContrast);
+            const auto color = colorOf(shown);
             const auto character = shown.grapheme.size() == 1 ? shown.grapheme.front().unicode() : char16_t {};
             if (character >= 0x2580 && character <= 0x259F) {
                 drawBlockElement(m_painter, bounds, character, color);

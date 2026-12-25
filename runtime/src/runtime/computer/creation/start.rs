@@ -94,7 +94,9 @@ impl Start {
         // The agent's line and the terminal both take their time, and neither needs the other.
         let line = first_line(
             &launcher,
-            (like, agent, line),
+            like,
+            agent,
+            line,
             &name,
             prompt.as_deref(),
             restored.quiet_settings,
@@ -161,7 +163,9 @@ impl Start {
 /// the person's own.
 async fn first_line(
     launcher: &Arc<Launcher>,
-    (like, agent, line): (Option<RunningAgent>, Option<AgentStart>, Option<String>),
+    like: Option<RunningAgent>,
+    agent: Option<AgentStart>,
+    line: Option<String>,
     name: &str,
     prompt: Option<&str>,
     quiet_settings: Option<PathBuf>,

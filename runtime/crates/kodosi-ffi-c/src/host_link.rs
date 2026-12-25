@@ -1,12 +1,8 @@
 //! The way of a computer's app to its host, which is a process of its own and may start again.
 
 use std::{
-    collections::VecDeque,
     path::{Path, PathBuf},
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicU64, Ordering},
-    },
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
@@ -29,16 +25,16 @@ use tokio::{
 use uuid::Uuid;
 
 use super::{
-    KODOSI_FFI_BUSY, KODOSI_FFI_OK, KODOSI_FFI_PAYLOAD_TOO_LARGE, KODOSI_FFI_RUNTIME_STOPPED,
-    KODOSI_FFI_SESSION_NOT_FOUND, KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED, STOP_BUDGET,
+    KODOSI_FFI_BUSY, KODOSI_FFI_OK, KODOSI_FFI_RUNTIME_STOPPED, KODOSI_FFI_SESSION_NOT_FOUND,
+    KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED, STOP_BUDGET,
     callbacks::{State, lock},
     instance::{Done, Instance, code},
     pending::Pending,
-    subscriptions::SubscriptionState,
+    typing::Typing,
     video,
+    views::View,
 };
 
-const TERMINAL_QUEUE: usize = 64;
 const VIDEO_QUEUE: usize = 4;
 const RECONNECT_FIRST: Duration = Duration::from_millis(250);
 const RECONNECT_LAST: Duration = Duration::from_secs(30);
@@ -57,6 +53,7 @@ fn give<T>(queue: &mpsc::Sender<T>, item: T, closed: i32) -> Done {
 
 enum ToHost {
     Command(Box<CommandEnvelope>),
+    Frame(Uuid, Bytes),
     QuietStop(Instant, oneshot::Sender<bool>),
 }
 
@@ -73,20 +70,8 @@ pub(super) struct Runner {
 }
 
 pub(super) struct Connected {
-    pub(super) incarnation: Uuid,
-    outbox: mpsc::Sender<Outgoing>,
-    unacknowledged: Arc<Mutex<Unacknowledged>>,
-}
-
-enum Outgoing {
-    Input(Bytes),
-    Control(Box<CommandEnvelope>),
-}
-
-#[derive(Default)]
-struct Unacknowledged {
-    bytes: usize,
-    frames: VecDeque<usize>,
+    controls: mpsc::Sender<Box<CommandEnvelope>>,
+    typing: Arc<Typing>,
 }
 
 impl Link {
@@ -132,21 +117,30 @@ impl Link {
         })
     }
 
+    pub(super) fn frame(&self, pipe: Uuid, frame: Bytes) -> Done {
+        let queue = lock(&self.queue);
+        give(
+            &queue,
+            ToHost::Frame(pipe, frame),
+            KODOSI_FFI_RUNTIME_STOPPED,
+        )
+    }
+
     pub(super) fn connect_terminal(
         &self,
         instance: &Instance,
         session: Uuid,
-        subscription: Arc<SubscriptionState>,
+        view: Arc<View>,
     ) -> Done {
         let root = self.root.clone();
         let state = Arc::clone(&instance.state);
         instance.spawn(async move {
             tokio::select! {
                 biased;
-                () = subscription.cancel.cancelled() => {}
-                () = stream_terminal(&root, &state, session, &subscription) => {}
+                () = view.cancel.cancelled() => {}
+                () = stream_terminal(&root, &state, session, &view) => {}
             }
-            state.ended(session, &subscription);
+            state.ended(&view);
         })
     }
 
@@ -182,26 +176,15 @@ impl Connected {
     pub(super) fn control(
         &self,
         _instance: &Instance,
-        _subscription: &Arc<SubscriptionState>,
+        _view: &Arc<View>,
         envelope: CommandEnvelope,
     ) -> Done {
-        let control = Outgoing::Control(Box::new(envelope));
-        give(&self.outbox, control, KODOSI_FFI_SESSION_NOT_FOUND)
+        let control = Box::new(envelope);
+        give(&self.controls, control, KODOSI_FFI_SESSION_NOT_FOUND)
     }
 
-    pub(super) fn input(&self, _instance: &Instance, _session: Uuid, bytes: &[u8]) -> Done {
-        if bytes.len() > terminal::TERMINAL_INPUT_MAX_BYTES {
-            return Err(KODOSI_FFI_PAYLOAD_TOO_LARGE);
-        }
-        let mut waiting = lock(&self.unacknowledged);
-        if waiting.bytes + bytes.len() > terminal::TERMINAL_INPUT_MAX_BYTES {
-            return Err(KODOSI_FFI_BUSY);
-        }
-        let input = Outgoing::Input(Bytes::copy_from_slice(bytes));
-        give(&self.outbox, input, KODOSI_FFI_SESSION_NOT_FOUND)?;
-        waiting.bytes += bytes.len();
-        waiting.frames.push_back(bytes.len());
-        Ok(())
+    pub(super) fn input(&self, _instance: &Instance, bytes: &[u8]) -> Done {
+        self.typing.put(bytes)
     }
 }
 
@@ -253,6 +236,7 @@ async fn serve(
     loop {
         let reading = async {
             loop {
+                state.events.room().await;
                 match events.next().await {
                     Ok(said) => receive(said, pending, state),
                     Err(error) => {
@@ -266,6 +250,13 @@ async fn serve(
             while let Some(request) = queue.recv().await {
                 let command = match request {
                     ToHost::Command(command) => command,
+                    ToHost::Frame(pipe, frame) => {
+                        if let Err(error) = commands.frame(pipe, &frame).await {
+                            tracing::warn!(%error, "could not write to the Kodosi host; reconnecting");
+                            return None;
+                        }
+                        continue;
+                    }
                     ToHost::QuietStop(deadline, reply) => return Some((deadline, reply)),
                 };
                 if !pending.waiting(&command) {
@@ -314,6 +305,7 @@ async fn serve(
 fn receive(said: FromHost, pending: &Pending, state: &State) {
     match said {
         FromHost::Event { event } => pending.deliver(state, event),
+        FromHost::Frame { pipe, frame } => state.tell(Some(pipe), frame),
         FromHost::Resync => {
             tracing::warn!(
                 "the app fell behind the host's events, so answers in between may come late"
@@ -340,91 +332,63 @@ async fn reconnect(root: &Path) -> local_host::Client {
     }
 }
 
-async fn stream_terminal(root: &Path, state: &State, session: Uuid, token: &SubscriptionState) {
+async fn stream_terminal(root: &Path, state: &State, session: Uuid, view: &View) {
     let mut client = match local_host::TerminalClient::connect(root, session, ClientKind::App).await
     {
         Ok(client) => client,
         Err(error) => {
-            state.result(token, connect_code(&error));
+            state.result(view, connect_code(&error));
             return;
         }
     };
-    let restored = match local_host::read_terminal(&mut client.reader).await {
-        Ok(TerminalFrame::Checkpoint {
-            bytes,
-            console,
-            next_sequence,
-        }) => restore(state, token, bytes, console, next_sequence).then_some(next_sequence),
-        _ => None,
+    let shown = match local_host::read_terminal(&mut client.reader).await {
+        Ok(TerminalFrame::Checkpoint { bytes, console, .. }) => {
+            restore(state, view, bytes, console)
+        }
+        _ => false,
     };
-    let Some(first) = restored else {
-        state.result(token, KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED);
+    if !shown {
+        state.result(view, KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED);
         return;
-    };
-    let next = AtomicU64::new(first);
-    let (outbox, mut outgoing) = mpsc::channel(TERMINAL_QUEUE);
-    let unacknowledged = Arc::new(Mutex::new(Unacknowledged::default()));
-    *lock(&token.connected) = Some(Connected {
-        incarnation: client.incarnation_id,
-        outbox,
-        unacknowledged: Arc::clone(&unacknowledged),
+    }
+    let (controls, mut asked) = mpsc::channel(WAITING_COMMANDS);
+    let typing = Arc::new(Typing::default());
+    *lock(&view.connected) = Some(Connected {
+        controls,
+        typing: Arc::clone(&typing),
     });
-    state.result(token, KODOSI_FFI_OK);
+    state.result(view, KODOSI_FFI_OK);
     let local_host::TerminalClient {
         mut reader,
         mut writer,
-        ..
     } = client;
-    let (reason, final_sequence) = tokio::select! {
-        closed = read_frames(&mut reader, state, token, &next, &unacknowledged) => closed,
-        () = write_frames(&mut writer, session, token, &mut outgoing) => (text!("The connection to the session ended."), next.load(Ordering::Acquire)),
+    let reason = tokio::select! {
+        closed = read_frames(&mut reader, state, view, &typing) => closed,
+        () = write_frames(&mut writer, session, view, &mut asked, &typing) => text!("The connection to the session ended."),
     };
-    state.closed(token, &reason, final_sequence);
+    state.closed(view, &reason);
 }
 
 async fn read_frames<R: tokio::io::AsyncRead + Unpin>(
     reader: &mut local_host::FrameReader<R>,
     state: &State,
-    token: &SubscriptionState,
-    next: &AtomicU64,
-    unacknowledged: &Mutex<Unacknowledged>,
-) -> (Text, u64) {
+    view: &View,
+    typing: &Typing,
+) -> Text {
     loop {
-        let frame = match local_host::read_terminal(reader).await {
-            Ok(frame) => frame,
-            Err(error) => return (error.text(), next.load(Ordering::Acquire)),
-        };
-        match frame {
-            TerminalFrame::Data { bytes, sequence } => {
-                next.store(sequence.saturating_add(1), Ordering::Release);
-                state.data(token, sequence, &bytes);
-            }
-            TerminalFrame::Resize(resize) => state.resized(token, resize),
-            TerminalFrame::Checkpoint {
-                bytes,
-                console,
-                next_sequence,
-            } => {
-                if !restore(state, token, bytes, console, next_sequence) {
-                    return (
-                        Text::plain("the terminal snapshot could not be restored"),
-                        next.load(Ordering::Acquire),
-                    );
+        match local_host::read_terminal(reader).await {
+            Err(error) => return error.text(),
+            Ok(TerminalFrame::Data { bytes, .. }) => state.data(view, &bytes),
+            Ok(TerminalFrame::Resize(resize)) => state.resized(view, resize),
+            Ok(TerminalFrame::Checkpoint { bytes, console, .. }) => {
+                if !restore(state, view, bytes, console) {
+                    return Text::plain("the terminal snapshot could not be restored");
                 }
-                next.store(next_sequence, Ordering::Release);
             }
-            TerminalFrame::Closed {
-                reason,
-                final_sequence,
-            } => return (reason, final_sequence),
-            TerminalFrame::Answer(answer) => state.control(token, answer),
-            TerminalFrame::InputAck(ack) => {
-                {
-                    let mut waiting = lock(unacknowledged);
-                    if let Some(size) = waiting.frames.pop_front() {
-                        waiting.bytes -= size;
-                    }
-                }
+            Ok(TerminalFrame::Closed { reason, .. }) => return reason,
+            Ok(TerminalFrame::Answer(answer)) => state.control(view, answer),
+            Ok(TerminalFrame::InputAck(ack)) => {
+                typing.confirmed();
                 if !ack.accepted && !ack.ended && !ack.shown {
                     tracing::warn!(message = ?ack.message, "the terminal did not take the input");
                 }
@@ -436,15 +400,16 @@ async fn read_frames<R: tokio::io::AsyncRead + Unpin>(
 async fn write_frames<W: tokio::io::AsyncWrite + Unpin>(
     writer: &mut W,
     session: Uuid,
-    token: &SubscriptionState,
-    outgoing: &mut mpsc::Receiver<Outgoing>,
+    view: &View,
+    asked: &mut mpsc::Receiver<Box<CommandEnvelope>>,
+    typing: &Typing,
 ) {
     loop {
         let written = tokio::select! {
-            () = token.refresh.notified() => local_host::write_refresh(writer).await,
-            item = outgoing.recv() => match item {
-                Some(Outgoing::Input(bytes)) => local_host::write_input(writer, &bytes).await,
-                Some(Outgoing::Control(command)) => local_host::write_control(writer, &command).await,
+            () = view.refresh.notified() => local_host::write_refresh(writer).await,
+            typed = typing.next() => local_host::write_input(writer, &typed).await,
+            control = asked.recv() => match control {
+                Some(control) => local_host::write_control(writer, &control).await,
                 None => return,
             },
         };
@@ -509,15 +474,9 @@ async fn stream_video(
     );
 }
 
-fn restore(
-    state: &State,
-    token: &SubscriptionState,
-    bytes: Bytes,
-    console: bool,
-    next_sequence: u64,
-) -> bool {
+fn restore(state: &State, view: &View, bytes: Bytes, console: bool) -> bool {
     terminal::Checkpoint::new(bytes, console)
-        .is_ok_and(|checkpoint| state.checkpoint(token, &checkpoint, next_sequence))
+        .is_ok_and(|checkpoint| state.checkpoint(view, &checkpoint))
 }
 
 fn connect_code(error: &Error) -> i32 {

@@ -33,20 +33,20 @@ struct DosiRow: Identifiable, Equatable {
         }
     }
 
-    @MainActor func matches(_ query: String, in dosi: DosiStore?) -> [ChatFindHit] {
+    @MainActor func matches(_ query: String, in dosi: DosiStore?) -> [FindHit] {
         switch kind {
         case .divider, .footer:
             return []
         case let .item(item):
-            return Self.itemMatches(item, query: query, in: dosi) ? [ChatFindHit(row: id, target: item.id)] : []
+            return Self.itemMatches(item, query: query, in: dosi) ? [FindHit(row: id, target: item.id)] : []
         case let .work(items, _):
-            return items.compactMap { Self.itemMatches($0, query: query, in: dosi) ? ChatFindHit(row: id, target: $0.id) : nil }
+            return items.compactMap { Self.itemMatches($0, query: query, in: dosi) ? FindHit(row: id, target: $0.id) : nil }
         case let .file(_, name, items):
-            let matched = items.compactMap { Self.itemMatches($0, query: query, in: dosi) ? ChatFindHit(row: id, target: $0.id) : nil }
+            let matched = items.compactMap { Self.itemMatches($0, query: query, in: dosi) ? FindHit(row: id, target: $0.id) : nil }
             if !matched.isEmpty {
                 return matched
             }
-            return name.localizedCaseInsensitiveContains(query) ? [ChatFindHit(row: id, target: id)] : []
+            return name.localizedCaseInsensitiveContains(query) ? [FindHit(row: id, target: id)] : []
         }
     }
 

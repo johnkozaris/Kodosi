@@ -9,6 +9,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
+import com.kodosi.mobile.BuildConfig.KODOSI_VIDEO_SOUND_RATE
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -72,7 +73,7 @@ internal class BrowserSound(
     }
 
     private companion object {
-        const val RATE = 48_000
+        const val RATE = KODOSI_VIDEO_SOUND_RATE
         const val PACKET_MS = 10
         const val FRAMES = RATE * PACKET_MS / 1000
         const val SAMPLES = FRAMES * 2

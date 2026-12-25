@@ -18,7 +18,7 @@ func runtimeEvent(_ type: String, epoch: UInt64 = 1, userId: String? = "owner", 
 
 func runtimeReady(epoch: UInt64 = 1, userId: String? = "owner") throws -> RuntimeEvent {
     try runtimeEvent("system.ready", epoch: epoch, userId: userId, fields: [
-        "protocolVersion": .int(Int64(RuntimeHandle.expectedProtocolVersion)), "awaySeconds": .uint(180),
+        "awaySeconds": .uint(180),
     ])
 }
 

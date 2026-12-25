@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.createBitmap
 import com.kodosi.mobile.canvas.BrowserWindow
+import com.kodosi.mobile.canvas.CanvasPart
 import com.kodosi.mobile.canvas.video.VideoFeed
 import com.kodosi.mobile.canvas.video.VideoPipes
 import com.kodosi.mobile.runtime.decoded
@@ -28,7 +29,7 @@ private class BrowserNews(
 )
 
 class BrowserFeed(pipes: VideoPipes, session: String, scope: CoroutineScope, decoders: List<JsonObject>) :
-    VideoFeed(pipes, session, "browser", scope, decoders) {
+    VideoFeed(pipes, session, CanvasPart.BROWSER.key, scope, decoders) {
     internal val files = BrowserFiles()
     internal val sound: StateFlow<BrowserSound?>
         field = MutableStateFlow<BrowserSound?>(null)

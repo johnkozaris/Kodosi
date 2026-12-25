@@ -1,8 +1,8 @@
 #pragma once
 
 #include "presentation/settings/TerminalSettings.hpp"
+#include "terminal/TerminalFeed.hpp"
 #include "terminal/TerminalRasterizer.hpp"
-#include "terminal/TerminalSessionRegistry.hpp"
 
 #include <QClipboard>
 #include <QFont>
@@ -55,10 +55,10 @@ public:
     /// How much smaller the terminal is drawn, because another view gave it more cells than fit here.
     [[nodiscard]] qreal viewportScale() const;
 
-    /// Shows a terminal. When that cannot begin, the answer says why.
-    [[nodiscard]] CommandSink::Sent attach(TerminalSessionRegistry& registry, TerminalChannel& runtime, const TerminalSubscription& subscription,
-        const QString& incarnationId, std::uint64_t surfaceGeneration = 1);
+    /// Shows the terminal of a session. When that cannot begin, the answer says why.
+    [[nodiscard]] CommandSink::Sent attach(TerminalChannel& runtime, const QString& sessionId, const QString& incarnationId);
     void detach();
+    [[nodiscard]] bool attached() const { return m_terminal != nullptr; }
 
     [[nodiscard]] bool hasSelection() const;
     Q_INVOKABLE void copySelectionToClipboard() { copySelection(QClipboard::Clipboard); }
@@ -79,11 +79,10 @@ signals:
     void asksBeforeClipboardReadChanged();
     void frameChanged();
     void focused();
-    /// The view let its terminal go, because it could not follow it any further.
-    void fellBehind();
     void operationError(const QString& message);
     void contextMenuRequested(qreal x, qreal y);
     void connectionCompleted(std::int32_t result);
+    /// The terminal is over, or the view cannot follow it any further. The view has let it go.
     void terminalClosed(const QString& reason);
     void clipboardReadRequested();
     void linkActivated(const QString& link);
@@ -122,20 +121,15 @@ private:
     };
     /// The terminal that the view shows, and what its runtime was told. All of it goes when the view lets the terminal go.
     struct Attachment {
-        TerminalSessionRegistry& registry;
         TerminalChannel& runtime;
-        TerminalSurfaceIdentity surface;
+        QString sessionId;
         QString incarnationId;
-        std::shared_ptr<GhosttyTerminalKernel> kernel = nullptr;
-        TerminalInbox inbox = {};
+        std::shared_ptr<TerminalFeed> feed;
 
         bool focused = false;
         bool returning = false;
         std::optional<ViewGrid> grid = {};
         QString sizeRequest = {};
-        std::deque<QByteArray> input = {};
-        qsizetype inputBytes = 0;
-        bool inputWaits = false;
     };
 
     std::shared_ptr<Attachment> m_terminal;
@@ -157,9 +151,8 @@ private:
     QTimer m_cursorBlinkTimer;
     QTimer m_historyCompressionTimer;
     QTimer m_refreshTimer;
-    /// Tells the runtime what it does not know yet: at the end of this turn, or later when its queue was full.
+    /// Tells the runtime at the end of this turn what it does not know yet.
     QTimer m_catchUp;
-    int m_busyWait = 0;
     QMetaObject::Connection m_windowVisibilityConnection;
 
     /// The person moved the keyboard here, and the runtime does not know it yet.
@@ -188,7 +181,7 @@ private:
     [[nodiscard]] bool interactionAvailable() const;
     [[nodiscard]] bool takesInput() const { return m_canType && m_terminal && m_frame && interactionAvailable(); }
 
-    void takeEvents();
+    void takeNews();
     void present(GhosttyTerminalKernel::Frame frame);
     /// Shows the frame that the kernel made for this view, or lets the terminal go. A click on a frame that is gone does neither.
     bool show(const GhosttyTerminalKernel::Result& made);
@@ -211,16 +204,13 @@ private:
 
     void catchUpLater();
     void tellFocus(bool returning = false);
-    void sendFocus(Attachment& terminal, bool focused);
     void tellSize();
-    void sendInput();
-    void notTaken(const Refusal& refusal);
+    /// Tells the runtime something about this view. What it does not take now, as before the connection, the view tells again.
+    [[nodiscard]] bool tell(QLatin1StringView command, QJsonObject fields);
 
     bool pressKey(QKeyEvent& event);
     [[nodiscard]] bool sendKey(const QKeyEvent& event, TerminalKeyAction action);
-    [[nodiscard]] bool roomForInput(qsizetype bytes);
-    bool enqueueInput(QByteArray bytes);
-    void clearInput();
+    bool sendInput(const QByteArray& bytes);
     [[nodiscard]] auto inputTarget();
     bool copySelection(QClipboard::Mode mode);
     void paste(QClipboard::Mode mode);

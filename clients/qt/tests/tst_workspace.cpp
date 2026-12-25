@@ -109,7 +109,7 @@ private slots:
         reply(write, u"second"_s);
         QVERIFY(file->dirty() && !file->saving());
         file->save();
-        f.commands.lose(u"Unknown"_s);
+        f.commands.refuse(f.commands.values.last(), u"Unknown"_s);
         QVERIFY(file->dirty() && !file->saving());
         QCOMPARE(file->text(), u"third"_s);
 
@@ -243,10 +243,10 @@ private slots:
         QCOMPARE(message.text(), u"Second"_s);
         QCOMPARE(kept(), u"Second"_s);
 
-        post(u"  Third\nline"_s);
+        const auto third = post(u"  Third\nline"_s);
         message.setText(u"Next"_s);
         QCOMPARE(kept(), u"  Third\nline"_s);
-        f.commands.lose(u"Unknown"_s);
+        f.commands.refuse(third, u"Unknown"_s);
         QCOMPARE(projects.messages().size(), 1);
         QCOMPARE(message.text(), u"  Third\nline\nNext"_s);
         QCOMPARE(kept(), message.text());
