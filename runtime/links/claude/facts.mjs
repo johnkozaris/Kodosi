@@ -10,6 +10,8 @@ const CHANGE_COMMANDS = new Set(['reload-plugins', 'plugin', 'skills', 'mcp'])
 let mode = ''
 let bypass = false
 let lists = 0
+// What Claude's own list says of each command. `$.command.list` leaves out what a command takes and that it is hidden.
+const described = new Map()
 
 export async function facts($) {
   lists += 1
@@ -48,6 +50,10 @@ function commandsOf($) {
   })
 }
 
+export function isKnown(command) {
+  return described.has(command)
+}
+
 async function refreshCommands($) {
   if (!isOpen()) return
   const own = ++lists
@@ -82,6 +88,12 @@ function modeIs(to, from, fields) {
 }
 
 export function hearFacts(on) {
+  on('command.describe', async ($, e, next) => {
+    const shown = await next(e)
+    described.set(e.command, shown)
+    return shown
+  })
+
   on('session.measure', async ($, e, next) => {
     tell('measure', { context: e.context, limits: e.rateLimits, cost: e.cost })
     return next(e)

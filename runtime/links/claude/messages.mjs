@@ -1,6 +1,6 @@
 // The messages and commands of people, from the chat and from Claude's own prompt box, and what became of them.
 import { optional } from '../chat.mjs'
-import { ran } from './facts.mjs'
+import { isKnown, ran } from './facts.mjs'
 import { claude, isOpen, pause, post, reason, tell } from './link.mjs'
 
 const COMMAND = /^\s*\/(\S+)\s*([\s\S]*)$/
@@ -141,14 +141,14 @@ function leave(list, one) {
 }
 
 export function hearMessages(on) {
-  // The Enter took what was in the box. Claude keeps what it cannot take up now, and it says nothing of a command
-  // that it does not know.
+  // The Enter took what was in the box, so Claude has it, and nothing may bring it a second time. It can take it up
+  // much later: after its turn, or after its hooks for the start. It says nothing of a command that it does not know.
   on('prompt.change', { origin: { kind: 'clear' } }, ($, e, next) => {
     const sent = boxed.at(-1)
     if (sent) {
       sent.left = true
-      if (claude.turn) sent.taken(true)
-      else if (sent.kind === 'command') pause($, UNKNOWN_MS).then(() => sent.taken(false))
+      if (claude.turn || sent.kind !== 'command' || isKnown(COMMAND.exec(sent.text)?.[1])) sent.taken(true)
+      else pause($, UNKNOWN_MS).then(() => sent.taken(false))
     }
     return next(e)
   })
