@@ -223,6 +223,43 @@ fn a_command_to_copilot_goes_once_and_the_next_message_waits_for_its_work() {
     );
 }
 
+#[test]
+fn a_command_that_copilot_left_in_the_background_ends_with_what_it_printed() {
+    let mut play = Play::new("copilot");
+    let ran = |play: &Play| {
+        let tool = play.tools()[0].clone();
+        let Some(ToolDetail::Command {
+            output, background, ..
+        }) = tool.detail
+        else {
+            panic!("a command");
+        };
+        (tool.state, background, output)
+    };
+    play.take(wrote("a", "Build it"));
+    let build = json!({"toolCallId":"b","toolName":"bash","arguments":{"command":"make"}});
+    play.take(event("tool.execution_start", build));
+    play.take(event(
+        "tool.execution_complete",
+        json!({"toolCallId":"b","success":true,"shell":"0","result":{
+            "content":"<command started in background with shellId: 0>"
+        }}),
+    ));
+    play.take(event("assistant.idle", json!({})));
+    assert_eq!(ran(&play), (ToolState::Running, true, String::new()));
+    let ended = json!({"kind":{"type":"shell_completed","shellId":"0","exitCode":2}});
+    play.take(event("system.notification", ended));
+    let read = json!({"toolCallId":"r","toolName":"read_bash","arguments":{"shellId":"0"}});
+    play.take(event("tool.execution_start", read));
+    play.take(event(
+        "tool.execution_complete",
+        json!({"toolCallId":"r","success":true,"shell":"0","result":{
+            "content":"no rule\n<shellId: 0 completed with exit code 2>"
+        }}),
+    ));
+    assert_eq!(ran(&play), (ToolState::Failed, false, "no rule".to_owned()));
+}
+
 /// Copilot writes the words of an answer down only in what it tells its model.
 #[test]
 fn what_a_person_answered_comes_back_from_the_record_of_copilot() {

@@ -37,6 +37,7 @@ const READ = {
   'tool.shell_output': ['toolCallId', 'text'],
   'tool.execution_progress': ['toolCallId', 'progressMessage'],
   'tool.execution_complete': ['toolCallId', 'success'],
+  'system.notification': ['kind'],
   'permission.completed': ['toolCallId', 'result'],
   'elicitation.requested': ['requestId', 'toolCallId'],
   'elicitation.completed': ['requestId', 'action', 'content'],
@@ -146,6 +147,7 @@ function shaped(event, assets) {
     const exitCode = raw.shellExecution?.exitCode
     if (Number.isSafeInteger(exitCode)) data.shellExecution = { exitCode }
     data.sources = sourcesOf(pagesOf(result?.content))
+    data.shell = display(result?.structuredContent?.shellId, 400)
     if (result) {
       data.result = {}
       for (const key of ['content', 'detailedContent']) {

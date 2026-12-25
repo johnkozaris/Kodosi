@@ -96,6 +96,8 @@ pub(super) struct Copilot {
     people: Items,
     picture_rows: Items,
     thoughts: Items,
+    /// The commands that went on without the agent, by the shell of each.
+    shells: HashMap<String, String>,
     helpers: HashMap<String, Helper>,
     /// The requests of forms and plans, each with the call that waits for it.
     requests: VecDeque<(String, String)>,
@@ -312,6 +314,7 @@ impl Copilot {
                 }
             }
             "tool.execution_complete" => self.complete(chat, data, at),
+            "system.notification" => self.shell_ended(chat, &data["kind"]),
             "session.usage_info" => {
                 chat.change_facts(|facts| facts.context = context(data));
             }

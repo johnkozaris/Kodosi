@@ -31,7 +31,12 @@ pub(crate) fn tool_succeeded(data: &Value) -> bool {
 /// What a command printed, without the line about it that Copilot adds for its model.
 fn printed(shown: &str) -> &str {
     let (before, last) = shown.rsplit_once('\n').unwrap_or(("", shown));
-    let tells = ["<shellId: ", "<command with shellId: ", "<detached command with shellId: "];
+    let tells = [
+        "<shellId: ",
+        "<command with shellId: ",
+        "<command started in background with shellId: ",
+        "<detached command with shellId: ",
+    ];
     if tells.iter().any(|start| last.starts_with(start)) && last.ends_with('>') {
         before
     } else {
@@ -87,6 +92,18 @@ impl Copilot {
         if !success {
             self.helpers.retain(|_, helper| helper.item != item);
         }
+        let shell = words(data, "shell");
+        let runs_on =
+            tool.kind == ToolKind::Command && success && data["shellExecution"].is_null();
+        let runs_on = shell.clone().filter(|_| runs_on);
+        let reads = tool.name == "read_bash" || tool.name == "read_powershell";
+        if let Some(command) = shell.filter(|_| reads).and_then(|shell| self.shells.get(&shell)) {
+            chat.change_tool(command, |tool| {
+                if let Some(ToolDetail::Command { output, .. }) = &mut tool.detail {
+                    *output = ends_of(&format!("{output}{}", printed(shown)), MOST_OUTPUT);
+                }
+            });
+        }
         chat.change_tool(&item, |tool| {
             if tool.kind == ToolKind::Agent
                 && self.helpers.values().any(|helper| helper.item == item)
@@ -106,7 +123,7 @@ impl Copilot {
                 }
                 _ => false,
             };
-            if tool.state.is_open() {
+            if tool.state.is_open() && runs_on.is_none() {
                 tool.state = if refused {
                     ToolState::Denied
                 } else if success {
@@ -126,7 +143,7 @@ impl Copilot {
                 Some(ToolDetail::Command {
                     output, background, ..
                 }) => {
-                    *background = false;
+                    *background = runs_on.is_some();
                     if output.is_empty() && tool.state != ToolState::Denied {
                         *output = ends_of(printed(shown), MOST_OUTPUT);
                     }
@@ -153,6 +170,9 @@ impl Copilot {
                 }
             }
         });
+        if let Some(shell) = runs_on.filter(|_| self.shells.len() < MOST_STEPS) {
+            self.shells.insert(shell, item.clone());
+        }
         chat.set_sources(&item, at, sources(list(data, "sources")));
         if !for_person.is_empty() {
             let shown = ChatBody::Pictures {
@@ -162,6 +182,26 @@ impl Copilot {
             self.picture_rows.show(chat, call, at, shown);
         }
         self.close_finished(chat, Some(call))
+    }
+
+    /// A command that went on without the agent is over. The agent reads what it printed after that.
+    pub(super) fn shell_ended(&self, chat: &mut Chat, told: &Value) {
+        let Some(item) = self.shells.get(text(told, "shellId")) else {
+            return;
+        };
+        let Some(code) = told["exitCode"].as_i64() else {
+            return;
+        };
+        chat.change_tool(item, |tool| {
+            tool.state = if code == 0 {
+                ToolState::Done
+            } else {
+                ToolState::Failed
+            };
+            if let Some(ToolDetail::Command { background, .. }) = &mut tool.detail {
+                *background = false;
+            }
+        });
     }
 
     pub(super) fn picture(&self, chat: &mut Chat, event: &Value) {
