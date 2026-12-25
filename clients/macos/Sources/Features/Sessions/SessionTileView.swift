@@ -210,6 +210,7 @@ struct SessionTileView: View, Equatable {
                 renderer: live.renderer, sessionId: session.id, sessionName: session.name, connection: live.connection,
                 isFocused: isSelected && state == .rendered && !renaming,
                 focusRequest: isSelected ? deps.stage.keyRequest : 0,
+                picks: deps.stage.picks,
                 allowsInput: takesKeys,
                 asksBeforeClipboardRead: !session.isOwner,
                 otherComputer: session.otherComputer,

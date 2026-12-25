@@ -10,7 +10,7 @@ struct DosiCanvasResult: View {
     let name: String
     let steps: [DosiItem]
     let hold: () -> Void
-    @State private var open = false
+    @RowState("open") private var open = false
 
     private var hasDetails: Bool {
         steps.contains { step in

@@ -107,10 +107,9 @@ struct AccountSettingsView: View {
                     .accessibilityIdentifier("settings.devices.code")
                 Button("Approve", action: approve)
                     .buttonStyle(.kodosi(.primary))
-                    .disabled(!DeviceCode.isComplete(code))
+                    .disabled(!DeviceCode.isComplete(code) || account.approval?.isBusy == true)
                     .accessibilityIdentifier("settings.devices.approve")
             }
-            .disabled(account.approval?.isBusy == true)
             .onChange(of: code) {
                 // The error was about the code that stood here before.
                 if case .failed = account.approval { account.finishApproval() }

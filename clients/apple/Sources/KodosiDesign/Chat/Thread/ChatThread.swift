@@ -119,7 +119,7 @@ private struct ChatTranscript: View {
                 FindBar(query: $query, hits: hits, selection: $match, close: { finding = false })
             }
             SteadyScrollView(page: .top) {
-                ConversationPage(parts: parts, following: following && !finding, position: $position) { part in
+                ConversationPage(parts: parts, following: following && !finding, position: $position, found: found, head: {}) { part in
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(part.rows) { line in
                             lineView(line, waiting: line.id == starting, latest: line.id == latest)
@@ -136,7 +136,6 @@ private struct ChatTranscript: View {
                 .chatColumn()
             }
             .followsEnd($following, position: $position, holding: $finding, atEnd: $endShown)
-            .goesToFoundPart(found, token: reveal, reached: $reached, position: $position)
             .scrollDismissesKeyboard(.interactively)
             .overlay {
                 let empty = chat.loaded && lines.isEmpty && !chat.working
@@ -158,7 +157,7 @@ private struct ChatTranscript: View {
                 }
             }
             .onChange(of: reveal) {
-                if reveal != nil { following = false }
+                if reveal != nil { following = false } else { reached = nil }
             }
             .onChange(of: newest?.id) { _, id in
                 let own = newest?.by == nil || me == nil || newest?.by?.id == me

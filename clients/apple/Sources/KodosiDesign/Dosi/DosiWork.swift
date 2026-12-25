@@ -8,7 +8,7 @@ struct DosiWork: View {
     @Environment(\.findTarget) private var findTarget
     let items: [DosiItem]
     let hold: () -> Void
-    @State private var folds = TrailFolds()
+    @RowState("folds") private var folds = TrailFolds()
 
     private let work: DosiRowPlan.Work
     private let marks: [DosiTool]
@@ -63,6 +63,7 @@ struct DosiWork: View {
         } rail: {
             ForEach(rail) { item in
                 DosiStepLine(item: item, reveal: item.id == folds.step || item.id == findTarget, hold: hold)
+                    .environment(\.rowName, item.id)
             }
         }
         .onChange(of: findTarget, initial: true) { _, target in

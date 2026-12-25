@@ -10,8 +10,17 @@ public struct ProjectConversation: View {
     let projectId: String
     let snapshot: ProjectSnapshot
     let steps: [ProjectWelcome.Step]
-    @State private var position = ScrollPosition(idType: String.self, edge: .bottom)
-    @State private var restoringEarlier = false
+    @State private var position = ScrollPosition(edge: .bottom)
+
+    private struct Row: Identifiable {
+        let message: ProjectMessage
+        let previous: ProjectMessage?
+        let next: ProjectMessage?
+
+        var id: String {
+            message.id
+        }
+    }
 
     public init(projectId: String, snapshot: ProjectSnapshot, steps: [ProjectWelcome.Step]) {
         self.projectId = projectId
@@ -50,14 +59,17 @@ public struct ProjectConversation: View {
             position.scrollTo(id: reading, anchor: .top)
         }
         .onDisappear {
-            restoringEarlier = false
-            state.readingMessage = state.followsLatest ? nil : position.viewID(type: String.self)
+            if state.followsLatest { state.readingMessage = nil }
         }
     }
 
     private func transcript(_ targets: [MentionTarget]) -> some View {
         @Bindable var state = state
         let messages = state.displayedMessages(snapshot.messages)
+        let rows = messages.indices.map { index in
+            Row(message: messages[index], previous: index > 0 ? messages[index - 1] : nil,
+                next: index + 1 < messages.count ? messages[index + 1] : nil)
+        }
         let pending = state.pendingPost?.id
         let new = projects.newMessages(in: projectId)
         return SteadyScrollView(page: messages.isEmpty ? .center : .top) {
@@ -65,7 +77,10 @@ public struct ProjectConversation: View {
                 ProjectWelcome(name: projects.project(projectId)?.name ?? "", key: projectId, steps: steps)
                     .frame(maxWidth: .infinity)
             }
-            LazyVStack(alignment: .leading, spacing: 0) {
+            // Each message is a part of its own, so older ones that come in above change none of them.
+            ConversationPage(parts: ConversationPart.parts(rows) { _ in true }, following: state.followsLatest, position: $position,
+                             arrives: .rise, reading: { state.readingMessage = $0 })
+            {
                 if snapshot.hasOlder, let first = snapshot.messages.first {
                     EarlierKey(loading: state.loading, identifier: "project.messages.earlier") { showEarlier(than: first) }
                         .padding(.bottom, 10)
@@ -77,22 +92,22 @@ public struct ProjectConversation: View {
                         .frame(maxWidth: .infinity)
                         .padding(.bottom, 10)
                 }
-                ForEach(messages.enumerated(), id: \.element.id) { index, message in
-                    ProjectMessageRow(
-                        projectId: projectId, message: message, pending: message.id == pending,
-                        previous: index > 0 ? messages[index - 1] : nil,
-                        next: index + 1 < messages.count ? messages[index + 1] : nil, targets: targets,
-                    )
+                if let first = messages.first, let date = ProjectDates.parse(first.createdAt) {
+                    DayDivider(date: date)
+                }
+            } content: { part in
+                ForEach(part.rows) { row in
+                    ProjectMessageRow(projectId: projectId, message: row.message, pending: row.id == pending,
+                                      previous: row.previous, next: row.next, targets: targets)
                 }
             }
-            .scrollTargetLayout()
             .padding(.horizontal, 14)
             .padding(.vertical, messages.isEmpty ? 0 : 10)
             .frame(maxWidth: 760)
             .frame(maxWidth: .infinity)
         }
         .showsMessageWords()
-        .followsEnd($state.followsLatest, position: $position) { restoringEarlier = false }
+        .followsEnd($state.followsLatest, position: $position)
         .scrollDismissesKeyboard(.interactively)
         .onChange(of: messages.last?.id) { _, _ in
             guard state.followsLatest else { return }
@@ -107,7 +122,6 @@ public struct ProjectConversation: View {
             ZStack {
                 if !state.followsLatest, !messages.isEmpty {
                     LatestKey(unread: new) {
-                        restoringEarlier = false
                         state.followsLatest = true
                         withAnimation(theme.motion.soft) { position.scrollTo(edge: .bottom) }
                     }
@@ -119,14 +133,8 @@ public struct ProjectConversation: View {
         }
     }
 
-    /// Loads the messages before the first one, and keeps that one where it is unless the person scrolls meanwhile.
     private func showEarlier(than first: ProjectMessage) {
         state.followsLatest = false
-        restoringEarlier = true
-        Task {
-            defer { restoringEarlier = false }
-            guard await projects.readEarlier(projectId, before: first), restoringEarlier else { return }
-            withTransaction(\.disablesAnimations, true) { position.scrollTo(id: first.id, anchor: .top) }
-        }
+        Task { _ = await projects.readEarlier(projectId, before: first) }
     }
 }
