@@ -22,8 +22,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kodosi.mobile.R
 import com.kodosi.mobile.talk.VoiceLevel
-import com.kodosi.mobile.ui.DosiFace
-import com.kodosi.mobile.ui.DosiMood
 import com.kodosi.mobile.ui.Elevation
 import com.kodosi.mobile.ui.KodosiStopKey
 import com.kodosi.mobile.ui.KodosiTheme

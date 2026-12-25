@@ -1,4 +1,4 @@
-package com.kodosi.mobile.ui
+package com.kodosi.mobile.dosi
 
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloat
@@ -28,6 +28,13 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import com.kodosi.mobile.R
+import com.kodosi.mobile.ui.DarkColors
+import com.kodosi.mobile.ui.LocalPowerSaving
+import com.kodosi.mobile.ui.fade
+import com.kodosi.mobile.ui.moving
+import com.kodosi.mobile.ui.outline
+import com.kodosi.mobile.ui.reducedMotion
+import com.kodosi.mobile.ui.snappy
 import kotlinx.serialization.Serializable
 
 /** What Dosi's face shows. An app itself says when Dosi listens, while the person writes or speaks. */

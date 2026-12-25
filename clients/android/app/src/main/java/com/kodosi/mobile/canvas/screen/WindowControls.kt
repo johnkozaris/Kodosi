@@ -29,14 +29,14 @@ import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
 import com.kodosi.mobile.canvas.video.FrameRegion
 import com.kodosi.mobile.canvas.video.Placement
+import com.kodosi.mobile.dosi.DosiFace
+import com.kodosi.mobile.dosi.DosiMood
 import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AgentMark
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.ButtonSize
-import com.kodosi.mobile.ui.DosiFace
-import com.kodosi.mobile.ui.DosiMood
 import com.kodosi.mobile.ui.KodosiButton
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType

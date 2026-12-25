@@ -43,8 +43,6 @@ import com.kodosi.mobile.chat.thread.matchMark
 import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
-import com.kodosi.mobile.ui.DosiFace
-import com.kodosi.mobile.ui.DosiMood
 import com.kodosi.mobile.ui.Elevation
 import com.kodosi.mobile.ui.EndFollowing
 import com.kodosi.mobile.ui.KodosiTextButton

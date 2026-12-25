@@ -3,7 +3,6 @@
 package com.kodosi.mobile.dosi
 
 import com.kodosi.mobile.chat.ChatFile
-import com.kodosi.mobile.ui.DosiMood
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
