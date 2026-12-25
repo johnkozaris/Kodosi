@@ -25,11 +25,12 @@ const FORMULAS: Record<string, string> = {
   "IFERROR(SUM(table1[[#All],[Item]:[amount]]),0)": "2280",
   'INDEX(Table1[Amount],MATCH("Food",Table1[Item],0))': "460",
   "C9*2": "4560",
+  "SUM(Plain)*Rate+SUM(Amounts)": "9120",
   // The library cannot read this, so the number of the file stays.
   "SUM(Table1[[#Headers],[#Data],[Amount]])": "2280",
 };
 
-/** The sheet library without a page, and a sheet with a table in B2:D6 and formulas over it in C9:C13. */
+/** The sheet library without a page, and a sheet with a table in B2:D6 and formulas over it in C9:C14. */
 function open() {
   const rows = [
     [0, "Item", "Amount", "Note"],
@@ -47,7 +48,7 @@ function open() {
   }
   const nothing = { merges: [], widths: {}, columnStyles: {}, heights: {}, links: [] };
   const frozen = { top: 0, left: 0, rows: 0, columns: 0 };
-  const shown = { ...nothing, hiddenRows: [], hiddenColumns: [], frozen, rows: 13, columns: 4 };
+  const shown = { ...nothing, hiddenRows: [], hiddenColumns: [], frozen, rows: 14, columns: 4 };
   const table: Table = {
     name: "Table1",
     sheet: "1",
@@ -64,9 +65,14 @@ function open() {
   ]);
   const injector = univer.__getInjector();
   injector.replace([ISuperTableService, { useClass: Tables }]);
-  const sheets = [{ id: "1", name: "Budget", cells, ...shown }];
+  const sheets = [{ id: "1", number: 1, name: "Budget", cells, ...shown }];
+  const names = Object.entries({
+    Plain: "Budget!$C$3:$C$6",
+    Amounts: "Table1[Amount]",
+    Rate: "3",
+  }).map(([name, text]) => ({ name, sheetNumber: null, text }));
   const defaultFont = { name: "Arial", size: 11 };
-  const snapshot = { sheets, tables: [table], looks: [], defaultFont, date1904: false };
+  const snapshot = { sheets, names, tables: [table], looks: [], defaultFont, date1904: false };
   univer.createUnit(2, workbookData(snapshot));
   const commands = injector.get(ICommandService);
   const book = injector.get(IUniverInstanceService).getUnit<Workbook>(WORKBOOK);
@@ -119,12 +125,12 @@ function open() {
   };
 }
 
-test("a total over a table follows its amounts, its rows and its columns", async () => {
+test("a total over a table or a name follows its amounts, and the table its rows and columns", async () => {
   const sheet = open();
   await sheet.opened();
   expect(sheet.results()).toEqual(Object.values(FORMULAS));
   await sheet.set(2, 2, 1300);
-  expect(sheet.results()).toEqual(["2380", "2380", "460", "4760", "2280"]);
+  expect(sheet.results()).toEqual(["2380", "2380", "460", "4760", "9520", "2280"]);
   await sheet.insertRow(3);
   await sheet.set(3, 2, 100);
   const totals = () => sheet.results(TOTAL[0] + 1);

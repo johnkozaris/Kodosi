@@ -485,8 +485,8 @@ impl Model {
         let sheets: Vec<serde_json::Value> = self.sheets.iter().map(Sheet::snapshot).collect();
         let (font, size) = self.default_font();
         json!({
-            "sheets": sheets, "looks": self.looks, "tables": self.tables, "date1904": self.dates_from_1904,
-            "defaultFont": { "name": font, "size": size }
+            "sheets": sheets, "looks": self.looks, "names": self.names, "tables": self.tables,
+            "date1904": self.dates_from_1904, "defaultFont": { "name": font, "size": size }
         })
     }
 }
@@ -502,6 +502,7 @@ impl Sheet {
         let (last_row, last_column) = self.size();
         json!({
             "id": self.id,
+            "number": self.number,
             "name": self.name,
             "rows": last_row,
             "columns": last_column.max(self.column_styles.last_key_value().map_or(0, |(index, _)| index + 1)),

@@ -1,5 +1,6 @@
 import type { LinkTarget } from "./links";
 import type { Look } from "./look";
+import type { DefinedName } from "./names";
 import type { Table } from "./tables";
 
 type Value = number | boolean | string | { error: string };
@@ -12,6 +13,8 @@ export interface Cell {
 
 export interface Sheet {
   id: string;
+  /** What the file calls it. */
+  number: number;
   name: string;
   rows: number;
   columns: number;
@@ -35,6 +38,7 @@ export interface Frozen {
 
 export interface Snapshot {
   sheets: Sheet[];
+  names: DefinedName[];
   tables: Table[];
   looks: Look[];
   defaultFont: { name: string; size: number };
@@ -75,7 +79,7 @@ export type Change =
       columns?: Record<string, boolean>;
     }
   | ({ kind: "freeze"; sheet: string } & Frozen)
-  | { kind: "workbook"; order?: number[]; tables?: Table[] };
+  | { kind: "workbook"; order?: number[]; names?: DefinedName[]; tables?: Table[] };
 
 export type Bounds = [number, number, number, number];
 export type Merge = Bounds;

@@ -232,7 +232,7 @@ class XlsxEditor implements Editor, Pictures, Hand {
 
   private answered({ changes }: Ordered): void {
     this.outbox.answered();
-    this.learnTables(changes);
+    this.learn(changes);
     if (this.placeWaits) this.sendPlace();
   }
 
@@ -250,16 +250,19 @@ class XlsxEditor implements Editor, Pictures, Hand {
       this.grid?.show(change, this.outbox.unanswered(), changes);
       this.follow(change, rev);
     }
-    this.learnTables(changes);
+    this.learn(changes);
   }
 
-  /** Takes over the tables as the host has them. What it had not heard of by then moves them again. */
-  private learnTables(changes: readonly Change[]): void {
-    const at = changes.findLastIndex((change) => "tables" in change);
+  /** Takes over names and tables as the host has them. What it had not heard of by then moves them again. */
+  private learn(changes: readonly Change[]): void {
+    const at = changes.findLastIndex(({ kind }) => kind === "workbook");
     const told = changes[at];
-    if (told?.kind !== "workbook" || !told.tables) return;
-    this.grid?.learnTables(told.tables);
+    if (told?.kind !== "workbook") return;
     const later = [...changes.slice(at + 1), ...this.outbox.unanswered()];
+    // Moves on their way have moved the names in the library, and nothing here could do that again.
+    if (told.names && !later.some(movesLines)) this.grid?.learnNames(told.names);
+    if (!told.tables) return;
+    this.grid?.learnTables(told.tables);
     for (const change of later) this.grid?.followTables(change);
   }
 
