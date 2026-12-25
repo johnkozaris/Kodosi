@@ -17,6 +17,8 @@ set_tests_properties(kodosi-runtime-tests PROPERTIES
     ENVIRONMENT_MODIFICATION "${KODOSI_TEST_ENVIRONMENT_MODIFICATION}")
 
 kodosi_test(kodosi-workspace-tests tst_workspace.cpp)
+target_compile_definitions(kodosi-workspace-tests PRIVATE
+    KODOSI_CONTRACT="${CMAKE_CURRENT_SOURCE_DIR}/../../../protocol/desktop-runtime.json")
 kodosi_test(kodosi-canvas-model-tests tst_canvas_model.cpp)
 target_link_libraries(kodosi-canvas-model-tests PRIVATE kodosi-canvas-web Kodosi::RustRuntime)
 set(KODOSI_PICTURE_FIXTURES "${CMAKE_CURRENT_SOURCE_DIR}/../../../runtime/src/files/fixtures")

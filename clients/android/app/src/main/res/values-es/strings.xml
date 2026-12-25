@@ -191,6 +191,8 @@
     <string name="invite_matches_identity">La invitación que te ha enviado %1$s coincide con esta identidad.</string>
     <string name="identity_changed">Su identidad ha cambiado</string>
     <string name="trust_identity">Confiar en la nueva identidad</string>
+    <string name="identity_changed_trust">Su identidad ha cambiado. Confía en ella solo si esta persona te lo dijo.</string>
+    <string name="identity_changed_invite">Su identidad ha cambiado. Verifícala con una invitación nueva de esta persona.</string>
     <string name="verify_invite">Pega su invitación</string>
     <string name="remove_friend">Quitar amigo</string>
     <string name="remove_friend_message">Se deja de compartir sesiones en ambos sentidos, y cada persona sale de los proyectos de la otra. Kodosi no deshace los comandos que ya ha ejecutado.</string>

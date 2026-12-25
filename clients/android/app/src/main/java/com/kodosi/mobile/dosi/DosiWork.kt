@@ -332,7 +332,7 @@ private fun DosiMiniMark(target: DosiTarget, named: Named) {
     val shape = RoundedCornerShape(size * 0.3f)
     Box(Modifier.size(size).border(1.5.dp, colors.surface, shape).clip(shape), contentAlignment = Alignment.Center) {
         when {
-            named.session != null -> AgentMark(named.session.agent, size, account = named.session.programAccount)
+            named.session != null -> AgentMark(named.session, size)
 
             target.kind == DosiTarget.Kind.PROJECT -> ProjectMark(named.project?.id ?: target.value, size)
 
@@ -350,8 +350,7 @@ private fun DosiTargetChip(target: DosiTarget, named: Named, onClick: () -> Unit
         named.session?.name ?: named.project?.name ?: target.value,
         lead = {
             when {
-                named.session != null ->
-                    AgentMark(named.session.agent, 14.dp, account = named.session.programAccount)
+                named.session != null -> AgentMark(named.session, 14.dp)
 
                 target.kind == DosiTarget.Kind.TERMINAL ->
                     AppIcon(AppSymbol.TERMINAL, Modifier.size(12.dp), tint = colors.inkMuted)
@@ -431,7 +430,7 @@ private fun DosiRailBadge(tool: DosiBody.Tool, named: Named?) {
     val project = named?.project
     when {
         failed -> RailBadge(tool.symbol, SessionSign.FAILED)
-        session != null -> RailBadge { AgentMark(session.agent, 20.dp, account = session.programAccount) }
+        session != null -> RailBadge { AgentMark(session, 20.dp) }
         project != null -> RailBadge { ProjectMark(project.id, 20.dp) }
         else -> RailBadge(tool.symbol)
     }

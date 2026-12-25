@@ -131,6 +131,7 @@ impl Runtime {
         self.start_open(id, Some(command))
     }
 
+    /// Somebody asks for the session with a command. Without one Kodosi tries by itself.
     fn start_open(&mut self, id: Uuid, command: Option<&Command>) -> Result<()> {
         if let Some(view) = self.views.open.get_mut(&id) {
             if let Phase::Opening(opening) = &mut view.phase {
@@ -139,6 +140,10 @@ impl Runtime {
                         return Err(Error::Busy);
                     }
                     opening.commands.push(command.clone());
+                    // From now on somebody waits for this try.
+                    if opening.commands.len() == 1 {
+                        self.publish_catalog();
+                    }
                 }
                 return Ok(());
             }
@@ -174,7 +179,6 @@ impl Runtime {
             commands: command.into_iter().cloned().collect(),
             handing_off: false,
         });
-        view.problem = None;
         let typing = Arc::clone(&view.typing);
         self.publish_catalog();
         self.ask_server(
@@ -318,7 +322,8 @@ impl Runtime {
         let Some(view) = self.views.open.get_mut(&id) else {
             return;
         };
-        view.linked(Link::Lost(Instant::now()));
+        let began = view.late.unwrap_or_else(Instant::now);
+        view.linked(Link::Lost(began));
         if !interrupted || view.clients.is_empty() {
             view.disconnect();
             // The actor reports interruptions in order. A lost transport before

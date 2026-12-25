@@ -191,6 +191,8 @@
     <string name="invite_matches_identity">%1$s 发给你的邀请与此身份一致。</string>
     <string name="identity_changed">对方的身份已更改</string>
     <string name="trust_identity">信任新身份</string>
+    <string name="identity_changed_trust">对方的身份已变更。仅在对方告诉过你时才信任新身份。</string>
+    <string name="identity_changed_invite">对方的身份已变更。请用对方发来的新邀请验证新身份。</string>
     <string name="verify_invite">粘贴对方的邀请</string>
     <string name="remove_friend">移除好友</string>
     <string name="remove_friend_message">你们将不再互相共享会话，并且各自退出对方拥有的项目。Kodosi 不会撤销对方已执行的命令。</string>

@@ -20,7 +20,7 @@ KSheet {
     readonly property bool changed: projectId !== currentProjectId || !samePeople(people, originalPeople)
     readonly property var friends: visible ? Models.People.friends : []
     readonly property var projects: visible ? Models.Projects.projects : []
-    readonly property bool canSave: accountReady && changed && validAudience() && !Models.SessionActions.busy
+    readonly property bool canSave: accountReady && changed && validAudience() && !Models.SessionActions.sharing
     readonly property var here: Identity.viewers(session)
     readonly property string actionTitle: {
         if (projectId !== currentProjectId) {

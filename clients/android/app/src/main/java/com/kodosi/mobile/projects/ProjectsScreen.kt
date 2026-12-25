@@ -184,9 +184,8 @@ private fun ProjectCard(
                 Row(horizontalArrangement = Arrangement.spacedBy((-4).dp)) {
                     sessions.distinctBy { it.agent to it.programAccount }.take(3).forEach {
                         AgentMark(
-                            it.agent,
+                            it,
                             18.dp,
-                            account = it.programAccount,
                             activity = if (it.isWorking) MarkActivity.WORKING else MarkActivity.AWAKE
                         )
                     }

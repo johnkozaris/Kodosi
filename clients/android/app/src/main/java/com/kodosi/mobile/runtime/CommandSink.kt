@@ -61,7 +61,8 @@ class CommandSink(private val words: Words) {
 
     fun setAccount(userId: String?, epoch: Long) {
         if (epoch == accountEpoch && userId == accountUserId) return
-        cancelPending(RuntimeFailure(words.accountChanged))
+        // The questions stay, because their answers still come and are no news.
+        for (question in pending.values) question.answer.completeExceptionally(RuntimeFailure(words.accountChanged))
         accountUserId = userId
         accountEpoch = epoch
     }
@@ -108,6 +109,7 @@ class CommandSink(private val words: Words) {
     /** Gives the end of a command to whoever waits for it. False when nobody ever did. */
     fun receive(event: RuntimeEvent): Boolean {
         val waiting = event.string("requestId")?.let(pending::remove) ?: return false
+        if (waiting.answer.isCompleted) return true
         if (event.type != "command.error") {
             // A caller that gave up runs its own end only after this event.
             if (waiting.caller.isActive) waiting.answered(event)
@@ -125,7 +127,9 @@ class CommandSink(private val words: Words) {
         return true
     }
 
-    fun cancelPending(error: Throwable = RuntimeFailure(words.unavailable)) {
+    /** The runtime stopped, so no answer comes any more. */
+    fun cancelPending() {
+        val error = RuntimeFailure(words.unavailable)
         for (request in pending.keys) pending.remove(request)?.answer?.completeExceptionally(error)
     }
 

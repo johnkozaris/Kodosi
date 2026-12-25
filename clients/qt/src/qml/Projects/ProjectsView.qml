@@ -59,8 +59,8 @@ Item {
                     id: submit
                     text: qsTr("Create project")
                     variant: KButton.Primary
-                    working: Models.Projects.busy
-                    enabled: name.text.trim().length > 0 && !Models.Projects.busy
+                    working: Models.Projects.creating
+                    enabled: name.text.trim().length > 0 && !Models.Projects.creating
                     onClicked: Models.Projects.create(name.text)
                 }
             }
