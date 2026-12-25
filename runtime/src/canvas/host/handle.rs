@@ -18,6 +18,7 @@ use super::{
     attach,
     browser::Opened,
     browser_agent::{self, AgentBrowser},
+    documents::{DocumentAction, DocumentHost, RenderArguments},
     engine::BrowserHost,
     files::key_of,
     render,
@@ -29,7 +30,6 @@ use super::{
 use crate::{
     canvas::{BROWSER_PIPE, BrowserAct, Canvas, CanvasAnswer, CanvasRequest, SCREEN_PIPE},
     desktop::Viewer,
-    documents::{DocumentAction, DocumentHost, RenderArguments},
     files::SentFile,
     pipe::{self, PipeEnds},
     text::Text,
@@ -307,7 +307,7 @@ impl CanvasHandle {
             name,
             can_edit: true,
         };
-        let command = match crate::documents::parse(arguments) {
+        let command = match DocumentAction::parse(arguments) {
             Ok(DocumentAction::Edit(command)) => command.rooted(&folder),
             Ok(DocumentAction::Render(parsed)) => {
                 return self.render(viewer, &folder, parsed).await;

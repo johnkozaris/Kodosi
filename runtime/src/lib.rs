@@ -40,8 +40,6 @@ mod config;
 mod deeds;
 pub mod desktop;
 pub mod diagnostics;
-#[cfg(feature = "host")]
-mod documents;
 pub mod dosi;
 pub mod files;
 #[cfg(feature = "host")]

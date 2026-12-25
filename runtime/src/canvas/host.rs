@@ -6,6 +6,7 @@ mod attach;
 mod browser;
 mod browser_agent;
 mod browser_command;
+mod documents;
 mod driving;
 mod engine;
 mod files;
@@ -22,6 +23,7 @@ mod tests;
 mod viewers;
 
 pub(crate) use browser_command::BrowserCommand;
+pub(crate) use documents::DocumentAction;
 pub(crate) use files::MOST_PAGE_SOURCE;
 pub(crate) use handle::{CanvasHandle, CanvasServices, SavedCanvas};
 pub(crate) use place::Place;

@@ -38,9 +38,11 @@ pub(crate) struct RenderArguments {
     pub out: Option<PathBuf>,
 }
 
-pub(crate) fn parse(arguments: Vec<String>) -> Result<DocumentAction, clap::Error> {
-    DocumentCommand::try_parse_from(std::iter::once("doc".to_owned()).chain(arguments))
-        .map(|command| command.action)
+impl DocumentAction {
+    pub(crate) fn parse(arguments: Vec<String>) -> Result<Self, clap::Error> {
+        DocumentCommand::try_parse_from(std::iter::once("doc".to_owned()).chain(arguments))
+            .map(|command| command.action)
+    }
 }
 
 #[derive(Clone)]

@@ -12,10 +12,9 @@ use serde::Deserialize;
 use serde_json::json;
 use shared_browser::HostPage;
 
-use super::engine::BrowserHost;
+use super::{documents::DocumentHost, engine::BrowserHost};
 use crate::{
     canvas::{CanvasAnswer, DocumentView, view_of},
-    documents::DocumentHost,
     pipe::PipeEnds,
     text::Text,
 };
