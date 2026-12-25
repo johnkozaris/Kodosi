@@ -62,7 +62,7 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
         #if os(iOS)
             if height == .compact || focus.isFocused { return 176 }
         #endif
-        return 320
+        return AskRoom.card(theme)
     }
 
     private var placeholder: String {
