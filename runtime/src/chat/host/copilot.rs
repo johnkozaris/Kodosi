@@ -20,7 +20,7 @@ use super::{
 use crate::{
     agents::AgentSettings,
     chat::{
-        facts::{ChatContext, ChatCredits, ChatFacts, ChatMode, ChatNow},
+        facts::{ChatCommand, ChatContext, ChatCredits, ChatFacts, ChatMode, ChatNow},
         items::{ChatBody, ChatGiven, ChatNote, ChatPerson, TurnEnd},
         steps::ChatTool,
     },
@@ -29,6 +29,54 @@ use crate::{
 use asks::{helper_call, refusal};
 
 pub(crate) use steps::tool_succeeded;
+
+/// The commands that only the terminal of Copilot has, by its own help of 1.0.130. It does not tell its
+/// extensions of them.
+const IN_TERMINAL: [&str; 43] = [
+    "agent",
+    "ahp",
+    "app",
+    "ask",
+    "changelog",
+    "collect-debug-logs",
+    "config",
+    "copy",
+    "delegate",
+    "diagnose",
+    "diff",
+    "environments",
+    "exit",
+    "experimental",
+    "feedback",
+    "fork",
+    "help",
+    "ide",
+    "instructions",
+    "keep-alive",
+    "limits",
+    "login",
+    "logout",
+    "lsp",
+    "move",
+    "pr",
+    "refine",
+    "restart",
+    "resume",
+    "rewind",
+    "search",
+    "settings",
+    "statusline",
+    "subagents",
+    "tasks",
+    "terminal-setup",
+    "theme",
+    "update",
+    "user",
+    "version",
+    "vim",
+    "voice",
+    "worktree",
+];
 
 const MOST_HELPERS: usize = 256;
 const MOST_REQUESTS: usize = 8;
@@ -470,7 +518,12 @@ impl Agent for Copilot {
             "tasks" => chat.tasks = tasks(list(event, "rows"), "title"),
             "commands" => {
                 let offered = list(event, "commands").filter_map(offered);
-                chat.set_commands(offered.chain(["compact", "plan"].map(native_command)));
+                let own = ["compact", "plan", "clear", "new"].map(native_command);
+                let in_terminal = IN_TERMINAL.map(|name| ChatCommand {
+                    terminal: true,
+                    ..native_command(name)
+                });
+                chat.set_commands(offered.chain(own).chain(in_terminal));
             }
             "did" => self.did(chat, event, at),
             "quota" => {

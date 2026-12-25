@@ -57,6 +57,8 @@ const NANO_PER_CREDIT = 1e9
 const SCHEDULED = /^\[Scheduled prompt #\d+\]\n/
 // What these two do shows in the chat by itself.
 const SHOW_THEMSELVES = ['autopilot', 'compact']
+// The terminal has these two and shows nothing for them: another conversation is there.
+const START_ANEW = ['clear', 'new']
 
 let socket = process.env.KODOSI_AGENT_PIPE || process.env.KODOSI_AGENT_LINK || ''
 const sessionId = process.env.KODOSI_SESSION_ID || ''
@@ -434,7 +436,7 @@ async function obey(text) {
   if (result?.kind === 'completed') return { said: display(result.message ?? '') }
   if (result?.kind === 'add-timeline-entry') return { said: display(result.entry.text) }
   await session.rpc.commands.enqueue({ command: text })
-  return { terminal: !works && !['agent-prompt', 'set-model', 'set-plan-model'].includes(result?.kind) }
+  return { terminal: !works && !START_ANEW.includes(name) && !['agent-prompt', 'set-model', 'set-plan-model'].includes(result?.kind) }
 }
 
 async function run(command) {
