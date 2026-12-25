@@ -5,7 +5,7 @@ import {
   type IObjectMatrixPrimitiveType,
   type Nullable,
 } from "@univerjs/presets";
-import type { Cell, Change } from "./change";
+import type { Cell, CellChange, Change } from "./change";
 import { toUniver } from "./look";
 
 export type CellUpdate = Extract<Change, { kind: "cells" | "clear" | "format" | "columnStyle" }>;
@@ -38,6 +38,11 @@ export function cellOf(cell: Cell): ICellData {
   if (cell.formula) shown.f = `=${cell.formula}`;
   if (cell.style !== undefined) shown.s = String(cell.style);
   return shown;
+}
+
+/** Whether the result that came with a formula stays. The library knows no tables, and cannot work it out. */
+export function keepsResult({ formula, value }: CellChange): boolean {
+  return value != null && Boolean(formula?.includes("["));
 }
 
 export function wholeColumns(change: CellUpdate): boolean {

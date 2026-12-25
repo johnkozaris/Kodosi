@@ -340,6 +340,7 @@ fn cells_change(old: &Sheet, new: &Sheet) -> Option<Change> {
             formula: formula_changed.then(|| after.formula.clone()),
             style: (before.style != after.style).then_some(after.style),
             look: None,
+            follows: false,
             kept: after.kept.clone(),
         });
     }

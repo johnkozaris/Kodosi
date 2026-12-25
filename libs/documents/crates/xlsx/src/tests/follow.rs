@@ -312,14 +312,111 @@ fn a_table_has_a_name_for_each_column_and_the_cell_above_it_says_the_same() {
     let headless = part(&open.save(&saved), TABLE);
     assert!(headless.contains(r#" ref="B2:D3""#) && headless.contains(r#" headerRowCount="0""#));
     assert!(!headless.contains("autoFilter"));
+}
 
-    // A formula finds the column by the name that it has.
-    let cells = part(&file, SHEET).replace("SUM(C3:C4)", "SUM(Table1[Amount])");
-    let file = with(&file, &[(SHEET, &cells)]);
+/// The book with formulas that name columns of its table, wherever a file can have a formula.
+fn book_with_named_columns() -> Vec<u8> {
+    let file = rich_book();
+    let put = |name: &'static str, from: &str, to: &str| {
+        let text = part(&file, name);
+        assert!(text.contains(from), "{from} in {text}");
+        (name, text.replacen(from, to, 1))
+    };
+    let (_, cells) = put(
+        SHEET,
+        r#"<c r="C4"><v>3</v></c></row><row r="6">"#,
+        r#"<c r="C4"><v>3</v></c><c r="D4"><f>SUBTOTAL(109,[Amount])</f><v>5</v></c></row><row r="6"><c r="A6"><f>SUM(Table1[Amount])+COUNTA(Table1[[#Data],[Note]])</f><v>6</v></c>"#,
+    );
+    let parts = [
+        (SHEET, cells.replace("C3&gt;$C$6", "C3&gt;Table1[Amount]")),
+        put(
+            "xl/worksheets/sheet2.xml",
+            "</row>",
+            r#"<c r="B1"><f>SUM(table1[[#All],[amount]:[Note]])&amp;"Table1[Amount]"</f><v>5</v></c></row>"#,
+        ),
+        put(
+            WORKBOOK,
+            "</sheets>",
+            r#"</sheets><definedNames><definedName name="Amounts">Table1[Amount]</definedName></definedNames>"#,
+        ),
+        put(CHART, "Data!$C$3:$C$4", "Table1[Amount]"),
+        put(
+            TABLE,
+            r#"name="Note"/>"#,
+            r#"name="Note"><calculatedColumnFormula>Table1[[#This Row],[Amount]]*2</calculatedColumnFormula><totalsRowFormula>SUM([Amount])</totalsRowFormula></tableColumn>"#,
+        ),
+    ];
+    let parts = parts.iter().map(|(name, text)| (*name, &**text));
+    with(&file, &parts.collect::<Vec<_>>())
+}
+
+/// The formulas in the file that name a column, or did so once.
+fn named_columns(file: &[u8]) -> Vec<String> {
+    let mut found = Vec::new();
+    let sheet = "xl/worksheets/sheet2.xml";
+    for name in [SHEET, sheet, WORKBOOK, CHART, TABLE] {
+        let xml = part(file, name);
+        let parsed = Document::parse(&xml).unwrap();
+        let elements = parsed.descendants().filter(package::Xml::is_element);
+        let formulas = elements.filter(|element| element.tag_name().name() != "t");
+        let texts = formulas.filter_map(|element| element.text());
+        found.extend(
+            texts
+                .filter(|text| text.contains(['[', '#']))
+                .map(str::to_owned),
+        );
+    }
+    found
+}
+
+#[test]
+fn every_formula_follows_the_new_name_of_a_column_and_a_deleted_one_is_gone() {
+    let file = book_with_named_columns();
     let mut open = Open::<Xlsx>::new(&file);
-    open.edit(ops(json!([set("C2", "Sum"), set("D2", "Remark")])));
-    let xml = part(&open.save(&file), TABLE);
-    assert!(xml.contains(r#"name="Amount""#) && xml.contains(r#"name="Remark""#));
+    // The name that one column had goes to another one at the same time.
+    open.edit(ops(json!([set("C2", "Net [€]"), set("D2", "Amount")])));
+    let renamed = open.save(&file);
+    changed_parts(&file, &renamed);
+    let xml = part(&renamed, TABLE);
+    assert!(xml.contains(r#"id="2" name="Net [€]""#) && xml.contains(r#"id="3" name="Amount""#));
+    let total = "SUM(Table1[[Net '[€']]])+COUNTA(Table1[[#Data],[Amount]])";
+    let everywhere = [
+        "SUBTOTAL(109,[[Net '[€']]])",
+        total,
+        "C3>Table1[[Net '[€']]]",
+        r#"SUM(table1[[#All],[Net '[€']]:[Amount]])&"Table1[Amount]""#,
+        "Table1[[Net '[€']]]",
+        "Table1[[Net '[€']]]",
+        "Table1[[#This Row],[Net '[€']]]*2",
+        "SUM([[Net '[€']]])",
+    ];
+    assert_eq!(named_columns(&renamed), everywhere);
+    // Who has the book open sees the same, and the next save leaves it so.
+    assert_eq!(formula(open.model(), "Data", "A6"), total);
+    open.edit(ops(json!([set("A1", 7)])));
+    let next = open.save(&renamed);
+    assert_eq!(changed_parts(&renamed, &next), [SHEET]);
+    assert_eq!(named_columns(&next), everywhere);
+
+    // A formula that lost its column says so in the file. In the open book it keeps its words, so that
+    // it works again when someone takes the deletion back.
+    open.edit(change("columns", "1", json!({ "at": 2, "count": -1 })));
+    let gone = open.save(&next);
+    let lost = "SUM(#REF!)+COUNTA(Table1[[#Data],[Amount]])";
+    assert_eq!(formula(&read(&gone), "Data", "A6"), lost);
+    assert!(
+        named_columns(&gone)
+            .iter()
+            .all(|text| !text.contains("Net"))
+    );
+    assert_eq!(formula(open.model(), "Data", "A6"), total);
+    open.edit(ops(json!([set("A1", 8)])));
+    let still = open.save(&gone);
+    assert_eq!(formula(&read(&still), "Data", "A6"), lost);
+    open.edit(change("columns", "1", json!({ "at": 2, "count": 1 })));
+    open.edit(ops(json!([set("C2", "Net [€]")])));
+    let back = open.save(&still);
+    assert_eq!(formula(&read(&back), "Data", "A6"), total);
 }
 
 #[test]

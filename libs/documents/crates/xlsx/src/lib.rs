@@ -100,6 +100,10 @@ impl Format for Xlsx {
         write::write(model, file, since, calculate::CALCULATION_TIME)
     }
 
+    fn follow_up(model: &Model, file: &[u8], since: &[Ordered<Change>]) -> Option<Change> {
+        write::follow_up(model, file, since)
+    }
+
     fn place_of(model: &Model, part: &Part) -> Option<serde_json::Value> {
         let sheet = match &part.sheet {
             Some(name) => model.named(name)?,

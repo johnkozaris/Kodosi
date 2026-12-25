@@ -150,6 +150,16 @@ pub trait Format: 'static {
         assets: &Assets,
     ) -> Result<Vec<u8>, Unwritable>;
 
+    /// What the document takes over from the file once it is written there, because only the file knows it,
+    /// such as the columns of a table that got another name.
+    fn follow_up(
+        _model: &Self::Model,
+        _file: &[u8],
+        _since: &[Ordered<Self::Change>],
+    ) -> Option<Self::Change> {
+        None
+    }
+
     /// Where the others see an agent that reads this part.
     fn place_of(_model: &Self::Model, _part: &Self::Part) -> Option<Value> {
         None

@@ -6,6 +6,8 @@ use crate::{
 };
 
 const MOST_SAVED_STATES: usize = 32;
+/// Who makes the changes that follow from a save.
+const ITSELF: &str = "document";
 
 impl<F: Format> Document<F> {
     pub(super) fn file_changed(&mut self, file: &[u8], writer: &str, whole: bool) -> Vec<Effect> {
@@ -71,6 +73,7 @@ impl<F: Format> Document<F> {
 
     /// The write goes in, so nobody has to choose any more.
     fn taken(&mut self) -> Vec<Effect> {
+        self.follow_up = None;
         let mut effects = vec![Effect::FileTaken];
         if std::mem::take(&mut self.asks) {
             effects.push(self.tell(&self.waiting_to_save()));
@@ -121,10 +124,13 @@ impl<F: Format> Document<F> {
             if cost > distance {
                 continue;
             }
+            // Who read the file before a save does not know what followed from that.
+            let is_known = since.iter().all(|ordered| ordered.client != ITSELF);
             // Saved revisions are oldest first. A conflict in the closest
             // version must not make us apply a diff from a less likely base.
-            nearest = (!has_local || F::can_merge(base, &self.model, new, &changes, since))
-                .then_some((saved, changes));
+            nearest = (!has_local
+                || (is_known && F::can_merge(base, &self.model, new, &changes, since)))
+            .then_some((saved, changes));
             distance = cost;
         }
         nearest
@@ -141,13 +147,27 @@ impl<F: Format> Document<F> {
     }
 
     pub(super) fn saved(&mut self, rev: Rev) -> Vec<Effect> {
+        let follow_up = self.follow_up.take();
+        let follow_up = follow_up
+            .and_then(|change| F::apply(&mut self.model, change, &[], &mut self.assets).ok());
+        let (mut effects, rev) = match follow_up {
+            Some(change) => {
+                let (author, client) = ("The document".to_owned(), ITSELF.to_owned());
+                let mut effects = self.ordered(change, author, client, 0, None, None);
+                // The file has it already.
+                effects.retain(|effect| *effect != Effect::Unsaved);
+                (effects, self.rev)
+            }
+            None => (Vec::new(), rev),
+        };
         self.remember_save(rev);
         (self.waits, self.asks) = (false, false);
-        vec![self.tell(&ToClient::Saved {
+        effects.push(self.tell(&ToClient::Saved {
             rev,
             waits: false,
             asks: false,
-        })]
+        }));
+        effects
     }
 
     pub(super) fn save_waits(&mut self) -> Vec<Effect> {

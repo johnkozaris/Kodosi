@@ -41,6 +41,8 @@ pub struct Document<F: Format> {
     saved_states: Vec<Rev>,
     waits: bool,
     asks: bool,
+    /// What the document takes over from the file that it was just written into.
+    follow_up: Option<F::Change>,
 }
 
 impl<F: Format> Live for Document<F> {
@@ -99,6 +101,7 @@ impl<F: Format> Live for Document<F> {
         let saved = file.and_then(|_| self.log_index(self.saved_rev));
         let since = &self.log[saved.unwrap_or(0)..];
         let file = file.unwrap_or(&self.original);
+        self.follow_up = F::follow_up(&self.model, file, since);
         match F::write(&self.model, file, since, &self.assets) {
             Ok(file) => vec![Effect::Write {
                 rev: self.rev,
@@ -183,6 +186,7 @@ impl<F: Format> Document<F> {
             saved_states: vec![first_rev],
             waits: false,
             asks: false,
+            follow_up: None,
         })
     }
 

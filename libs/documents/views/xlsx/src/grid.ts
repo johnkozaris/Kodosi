@@ -24,6 +24,7 @@ import {
   SetRowVisibleMutation,
   SetScrollOperation,
   SetSelectionsOperation,
+  SetStyleCommand,
   SetWorksheetActiveOperation,
   SetWorksheetColWidthMutation,
   SetWorksheetNameCommand,
@@ -46,7 +47,7 @@ import {
   mergeWorksheetSnapshotWithDefault,
   RANGE_TYPE,
 } from "@univerjs/presets";
-import { type CellUpdate, cellPatch, wholeColumns } from "./cells";
+import { type CellUpdate, cellPatch, keepsResult, wholeColumns } from "./cells";
 import {
   type CellChange,
   type Change,
@@ -314,6 +315,13 @@ export class Grid {
     if ("sheet" in change && !this.sheet(change.sheet)) return;
     switch (change.kind) {
       case "cells":
+        for (const keeps of [false, true]) {
+          const cells = change.cells.filter((cell) => keepsResult(cell) === keeps);
+          // Told that this is only a look, the library works nothing out.
+          const trigger = keeps ? SetStyleCommand.id : undefined;
+          if (cells.length > 0) this.showCells({ ...change, cells }, waiting, trigger);
+        }
+        break;
       case "clear":
       case "columnStyle":
       case "format":
@@ -351,7 +359,7 @@ export class Grid {
     }
   }
 
-  private showCells(change: CellUpdate, waiting: readonly Change[]): void {
+  private showCells(change: CellUpdate, waiting: readonly Change[], trigger?: string): void {
     const { sheet } = change;
     const target = this.sheet(sheet)?.getSheet();
     const styles = this.workbook?.getWorkbook().getStyles();
@@ -366,7 +374,8 @@ export class Grid {
       for (let column = left; column <= right; column++) target.setColumnStyle(column, style);
     }
     const cellValue = cellPatch(change, waiting, target.getCellMatrix().getMatrix(), style);
-    const params = { unitId: WORKBOOK, subUnitId: sheet, cellValue, isOverrideStyle: true };
+    const place = { unitId: WORKBOOK, subUnitId: sheet };
+    const params = { ...place, cellValue, isOverrideStyle: true, trigger };
     this.run([{ id: SetRangeValuesMutation.id, params }]);
   }
 

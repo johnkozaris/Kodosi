@@ -430,7 +430,7 @@ fn set_cell(sheet: &mut Sheet, change: &CellChange) {
     if let Some(formula) = &change.formula {
         cell.formula.clone_from(formula);
     }
-    if change.value.is_some() || change.formula.is_some() {
+    if (change.value.is_some() || change.formula.is_some()) && !change.follows {
         cell.kept.clone_from(&change.kept);
     }
     if let Some(style) = change.style {
