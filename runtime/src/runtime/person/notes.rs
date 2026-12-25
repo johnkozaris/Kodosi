@@ -1,6 +1,9 @@
 //! The notebook and the account that it belongs to, and the pictures of canvases that a note can
 //! take.
 
+use std::sync::Arc;
+
+use base64::Engine as _;
 use notes::{Answer, Artwork, ArtworkRequest, Reach, ToView};
 use uuid::Uuid;
 
@@ -9,15 +12,53 @@ use crate::{
     EventBody,
     canvas::{CanvasAnswer, CanvasItem, CanvasKind, CanvasRequest},
     network::{Over, SavedSignIn},
+    pipe::{BASE64, append_part},
+    terminal::Board,
 };
 
 const MOST_CHOICES: usize = 24;
-const MOST_ARTWORK_BYTES: u64 = 160 * 1024;
+const MOST_DRAWING_BYTES: u64 = 160 * 1024;
+const MOST_PICTURE_BYTES: u64 = 4 * 1024 * 1024;
 
 struct Choice {
     artwork: Artwork,
     session: Uuid,
     item: CanvasItem,
+}
+
+/// Whether a note can take it. A drawing goes into the page itself, and a picture gets smaller first.
+fn fits(item: &CanvasItem) -> bool {
+    let drawing = item.name.to_ascii_lowercase().ends_with(".svg");
+    let most = if drawing {
+        MOST_DRAWING_BYTES
+    } else {
+        MOST_PICTURE_BYTES
+    };
+    item.kind == CanvasKind::Picture && !item.missing && (1..=most).contains(&item.bytes)
+}
+
+/// All of an item, as long as it stays as it was offered.
+async fn whole(canvas: Arc<dyn Board>, item: CanvasItem) -> Option<Vec<u8>> {
+    let mut bytes = Vec::new();
+    while (bytes.len() as u64) < item.bytes {
+        let read = CanvasRequest::Read {
+            preview: false,
+            key: item.key.clone(),
+            revision: item.revision,
+            offset: bytes.len() as u64,
+        };
+        let Ok(CanvasAnswer::Part { total, data }) = canvas.ask(read).await else {
+            return None;
+        };
+        let had = bytes.len();
+        if total != item.bytes
+            || append_part(&data, &mut bytes, item.bytes as usize).is_err()
+            || bytes.len() == had
+        {
+            return None;
+        }
+    }
+    Some(bytes)
 }
 
 impl Runtime {
@@ -92,10 +133,7 @@ impl Runtime {
                 continue;
             }
             for item in &canvas.items {
-                if item.kind != CanvasKind::Picture
-                    || item.missing
-                    || !(1..=MOST_ARTWORK_BYTES).contains(&item.bytes)
-                {
+                if !fits(item) {
                     continue;
                 }
                 let revision = format!(
@@ -119,69 +157,40 @@ impl Runtime {
     }
 
     fn artwork(&mut self, request: ArtworkRequest) {
-        let choices = self.gallery();
-        let Some(id) = &request.id else {
-            self.notes_reply(&ToView::Gallery {
-                to: request.view,
-                request: request.request,
-                items: choices.into_iter().map(|choice| choice.artwork).collect(),
-            });
-            return;
-        };
-        // Never turn a name from a note into a file read. Only the exact revision
-        // still offered by the person's own canvas can cross into Notes.
         let Some(notebook) = self.notes.state() else {
             return;
         };
-        let Some(choice) = choices.into_iter().find(|choice| choice.artwork.id == *id) else {
-            return self.artwork_answer(request, None);
+        let choices = self.gallery();
+        let Some(id) = &request.id else {
+            let gallery = ToView::Gallery {
+                to: request.view,
+                request: request.request,
+                items: choices.into_iter().map(|choice| choice.artwork).collect(),
+            };
+            return self.notes.tell(notebook, gallery);
         };
-        let Ok(target) = self.canvas_target(choice.session) else {
-            return self.artwork_answer(request, None);
+        // Never turn a name from a note into a file read. Only the exact revision
+        // still offered by the person's own canvas can cross into Notes.
+        let choice = choices.into_iter().find(|choice| choice.artwork.id == *id);
+        let chosen = choice
+            .and_then(|choice| Some((self.canvas_target(choice.session).ok()?, choice.item)))
+            .filter(|_| self.job_capacity().is_ok());
+        let Some((canvas, item)) = chosen else {
+            return self.bring_artwork(notebook, request, None);
         };
-        if self.job_capacity().is_err() {
-            return self.artwork_answer(request, None);
-        }
-        let item = choice.item;
-        let read = target.ask(CanvasRequest::Read {
-            preview: false,
-            key: item.key.clone(),
-            revision: item.revision,
-            offset: 0,
-        });
-        let read = async move {
-            match read.await {
-                Ok(CanvasAnswer::Part { total, data })
-                    if data.len() as u64 == total.div_ceil(3) * 4 =>
-                {
-                    Some(data)
-                }
-                _ => None,
-            }
-        };
-        self.spawn_for_person(read, move |runtime, data| {
-            if runtime.notes.state() == Some(notebook) {
-                runtime.artwork_answer(request, data);
-            }
+        self.spawn_for_person(whole(canvas, item), move |runtime, bytes| {
+            runtime.bring_artwork(notebook, request, bytes);
         });
     }
 
-    fn artwork_answer(&mut self, request: ArtworkRequest, data: Option<String>) {
-        let data = data.filter(|_| {
-            self.gallery()
-                .iter()
-                .any(|choice| Some(&choice.artwork.id) == request.id.as_ref())
-        });
-        self.notes_reply(&ToView::Artwork {
+    fn bring_artwork(&self, notebook: u64, request: ArtworkRequest, bytes: Option<Vec<u8>>) {
+        let offered = |choice: Choice| Some(choice.artwork.id) == request.id;
+        let bytes = bytes.filter(|_| self.gallery().into_iter().any(offered));
+        let artwork = ToView::Artwork {
             to: request.view,
             request: request.request,
-            data,
-        });
-    }
-
-    fn notes_reply(&mut self, reply: &ToView) {
-        if let Ok(frame) = serde_json::to_string(reply) {
-            self.emit(EventBody::NotesFrame { frame });
-        }
+            data: bytes.map(|bytes| BASE64.encode(bytes)),
+        };
+        self.notes.tell(notebook, artwork);
     }
 }

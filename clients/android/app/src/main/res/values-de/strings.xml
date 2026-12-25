@@ -751,4 +751,9 @@
         <item quantity="one">%d Datei</item>
         <item quantity="other">%d Dateien</item>
     </plurals>
+    <string name="markup">Markieren</string>
+    <string name="markup_note_hint">Notiz zur Markierung hinzufügen…</string>
+    <string name="send_to_chat">An Chat senden</string>
+    <string name="undo">Rückgängig</string>
+    <string name="clear">Leeren</string>
 </resources>

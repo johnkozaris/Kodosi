@@ -758,4 +758,9 @@
         <item quantity="one">%d file</item>
         <item quantity="other">%d files</item>
     </plurals>
+    <string name="markup">Markup</string>
+    <string name="markup_note_hint">Add a note about your markup…</string>
+    <string name="send_to_chat">Send to chat</string>
+    <string name="undo">Undo</string>
+    <string name="clear">Clear</string>
 </resources>

@@ -228,5 +228,19 @@
   "Saved on this device. Sync storage is full.": "Αποθηκεύτηκε σε αυτή τη συσκευή. Ο χώρος συγχρονισμού γέμισε.",
   "Your notes open when Kodosi has connected.": "Οι σημειώσεις σας ανοίγουν μόλις συνδεθεί το Kodosi.",
   "{count} days written": "{count} ημέρες με σημειώσεις",
-  "{count} notes": "{count} σημειώσεις"
+  "{count} notes": "{count} σημειώσεις",
+  "Added below": "Προστέθηκε παρακάτω",
+  "Append below": "Προσθήκη παρακάτω",
+  "Ask": "Ερώτηση",
+  "Ask about your note or ink…": "Ρωτήστε για τη σημείωση ή το χειρόγραφό σας…",
+  "Cancel": "Ακύρωση",
+  "Could not get a reply from {name}.": "Δεν ελήφθη απάντηση από {name}.",
+  "Dismiss": "Απόρριψη",
+  "Draft in chat": "Πρόχειρο στη συνομιλία",
+  "From canvas": "Από τον καμβά",
+  "New chat": "Νέα συνομιλία",
+  "Open chat": "Άνοιγμα συνομιλίας",
+  "Reply ready from {name}": "Έτοιμη απάντηση από {name}",
+  "Retry": "Δοκιμή ξανά",
+  "Working…": "Εργάζεται…"
 }

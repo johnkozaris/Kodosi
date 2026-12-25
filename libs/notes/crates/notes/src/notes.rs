@@ -183,7 +183,8 @@ impl Notes {
         })
     }
 
-    fn said(&mut self, out: &[ToView]) -> Vec<String> {
+    /// What every open view hears.
+    pub fn tell(&mut self, out: &[ToView]) -> Vec<String> {
         if self.views.is_empty() {
             return Vec::new();
         }

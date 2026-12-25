@@ -273,11 +273,21 @@ export class Sheet {
         this.editor.hand.eraserRadius = this.toolbox.eraserRadius;
         this.pen?.update();
       },
+      toggled: () => {
+        this.syncLayout();
+        this.pen?.refresh();
+      },
       selection: () => this.editor.hand.selectedStrokes(),
       painted: (color) => this.editor.hand.paint(color),
       paperChanged: (paper) => this.editor.setPaper(paper),
-      undo: () => this.editor.undo(),
-      redo: () => this.editor.redo(),
+      undo: () => {
+        this.editor.undo();
+        this.pen?.refresh();
+      },
+      redo: () => {
+        this.editor.redo();
+        this.pen?.refresh();
+      },
     });
 
     this.head = new Head({
@@ -304,6 +314,7 @@ export class Sheet {
           editor: this.editor,
           scroll: this.scroll,
           said: this.said.root,
+          floating: [this.toolbox.root],
           covered: () => this.covered,
         })
       : undefined;
@@ -592,13 +603,19 @@ export class Sheet {
     this.syncInput();
     const narrow = this.narrow;
     const tablet = !narrow && this.penPaper;
+    const tucked =
+      this.toolbox.collapsed &&
+      !this.toolbox.root.hidden &&
+      (tablet || this.drawMode || this.editor.input === "handwriting");
     this.shell.toggleAttribute("data-pen-tablet", tablet);
+    this.shell.toggleAttribute("data-tucked", tucked);
     if (tablet && this.head.root.parentElement === this.sheetInner) {
       this.chrome.inlineHeading(this.head.root);
     } else if (!tablet && this.head.root.parentElement !== this.sheetInner) {
       this.sheetInner.prepend(this.head.root);
     }
-    if (tablet || narrow || this.touch.matches) this.chrome.inlineToggle(this.toolbox.toggle);
+    if (!tucked && (tablet || narrow || this.touch.matches))
+      this.chrome.inlineToggle(this.toolbox.toggle);
     else if (this.toolbox.toggle.parentElement !== this.toolbox.root)
       this.toolbox.root.append(this.toolbox.toggle);
     const bottom = tablet && this.toolsAtBottom;
@@ -780,6 +797,8 @@ export class Sheet {
   /** Begins a page that was turned at its top. */
   private turn(moves: boolean): void {
     this.gallery.root.hidePopover();
+    this.editor.writing.resetRunway();
+    this.pen?.refresh();
     this.scroll.scrollTop = 0;
     this.bubble.hide();
     this.slash.hide();

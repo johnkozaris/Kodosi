@@ -228,5 +228,19 @@
   "Saved on this device. Sync storage is full.": "Enregistré sur cet appareil. L’espace de synchronisation est plein.",
   "Your notes open when Kodosi has connected.": "Vos notes s'ouvrent dès que Kodosi est connecté.",
   "{count} days written": "{count} jours rédigés",
-  "{count} notes": "{count} notes"
+  "{count} notes": "{count} notes",
+  "Added below": "Ajouté en dessous",
+  "Append below": "Ajouter en dessous",
+  "Ask": "Demander",
+  "Ask about your note or ink…": "Poser une question sur votre note ou dessin…",
+  "Cancel": "Annuler",
+  "Could not get a reply from {name}.": "Impossible d’obtenir une réponse de {name}.",
+  "Dismiss": "Fermer",
+  "Draft in chat": "Brouillon dans le chat",
+  "From canvas": "Depuis le canevas",
+  "New chat": "Nouveau chat",
+  "Open chat": "Ouvrir le chat",
+  "Reply ready from {name}": "Réponse prête de {name}",
+  "Retry": "Réessayer",
+  "Working…": "En cours…"
 }

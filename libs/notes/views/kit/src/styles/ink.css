@@ -51,6 +51,30 @@
   contain: paint;
 }
 
+/* While a pen writes, the paper goes from edge to edge. */
+:is(:root[data-draw] .shell, .shell[data-handwriting], .shell[data-pen-tablet]) {
+  .scroll {
+    scrollbar-gutter: auto;
+  }
+
+  .sheet-inner {
+    max-inline-size: none;
+    padding: 0.25rem 0 0;
+  }
+
+  .column {
+    --inset: clamp(0.75rem, 2.5cqi, 1.5rem);
+  }
+
+  :is(.stationery, .page-ink) {
+    inset: 0;
+  }
+
+  :is(.text, .head) {
+    margin-inline: var(--inset);
+  }
+}
+
 :root[data-draw] .lines,
 :root[data-draw] .ln[data-kind="ink"],
 :root[data-draw] .file-img,

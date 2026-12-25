@@ -751,4 +751,9 @@
         <item quantity="one">%d αρχείο</item>
         <item quantity="other">%d αρχεία</item>
     </plurals>
+    <string name="markup">Σημείωση</string>
+    <string name="markup_note_hint">Προσθέστε μια σημείωση για τη σήμανσή σας…</string>
+    <string name="send_to_chat">Αποστολή στη συνομιλία</string>
+    <string name="undo">Αναίρεση</string>
+    <string name="clear">Εκκαθάριση</string>
 </resources>

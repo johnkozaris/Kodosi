@@ -8,7 +8,7 @@ use std::{
     time::Duration,
 };
 
-use notes::{Answer, Notes, Push, Reach};
+use notes::{Answer, Notes, Push, Reach, ToView};
 use serde::{Deserialize, Serialize};
 use tokio::{
     sync::{Notify, mpsc, oneshot},
@@ -412,6 +412,15 @@ impl Notebook {
                 }
             }
         });
+    }
+
+    /// Tells the views of a notebook something that it does not know itself.
+    pub(crate) fn tell(&self, notebook: u64, news: ToView) {
+        if let Some(open) = self.open.as_ref().filter(|_| notebook == self.generation) {
+            let desk = Arc::clone(&open.desk);
+            open.desk
+                .give(move |notes| desk.voice.say(notes.tell(&[news])));
+        }
     }
 
     pub(crate) fn project_changed(&self, sequence: Option<u64>) {

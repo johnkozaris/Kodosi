@@ -73,9 +73,13 @@ members who are friends of its owner, and a member who is not one sees whose ses
 friendship.
 
 ### Canvas
-Every session has a canvas beside it where the agent can display files and use a shared browser.
+Every session has a canvas beside it where the agent can display files (including `.svg` and
+`.ink.svg` sketches) and use a shared browser.
 Choosing Files with no files shows an empty page until someone adds a file or the person leaves it.
 If the browser stops unexpectedly, the viewer waits for a retry before opening it again.
+**Markup** freezes the current picture, HTML page, or shared browser frame so pen strokes draw
+over an inert snapshot without activating the underlying UI, and sends the annotated PNG directly
+back to that session's chat.
 Each person chooses whether to hear the active browser tab on their device. Everyone shares
 playback controls. Switching tabs mutes the browser on each device.
 A page's question shows while its tab is in front. Closing a tab asks the page first, so unsaved
@@ -124,8 +128,10 @@ before anyone signs in, a device keeps its notebook open with no connection and 
 and the notes that it wrote with no account join the account that signs in. It is never shared with
 anyone.
 
-A pen writes across typed lines and empty space on the same page. The page grows below the last
-stroke. A finger scrolls or places the cursor, and Draw mode lets a mouse, trackpad or finger draw.
+A pen writes across typed lines and empty space edge to edge on the same page. Scrolling down
+grows the paper automatically below existing text and handwriting. Collapsing the pen toolbox in
+handwriting or draw mode tucks the top chrome away into a compact corner pill so the page stays
+clear. A finger scrolls or places the cursor, and Draw mode lets a mouse, trackpad or finger draw.
 The collapsible pen toolbox holds Pen, Fineliner, Marker, Shapes (line, arrow, rectangle, circle,
 triangle and diamond), Eraser, Lasso, paper, artwork from the canvas, and undo and redo.
 Pens and markers have separate color and width presets. The eraser has three sizes and can return
@@ -136,12 +142,15 @@ still at its end straightens, the lasso moves, duplicates, recolors, or removes 
 surrounds, and a tap of two fingers undoes, of three redoes. The page's ink or a lasso selection
 can be saved as a PNG without the typed text or paper template.
 
-**AI agents** opens a draft from the note or selection, or a separate request for a sketch.
-Only ink the person chooses and previews goes into the draft as a PNG. They choose Dosi or
-one of their own agent chats and review the message there. **New session** opens the launcher
-without passing it the draft. The new chat becomes a choice, not an automatic recipient.
-Picking a sketch or picture inserts a separate block. **Replace sketch** changes only the
-selected sketch's paths, never the person's ink.
+**AI agents** opens a one-step Ask popover that previews and includes the page's or selection's
+ink by default, remembers your last target (Dosi or a running agent chat), and sends in place
+without leaving Notes while keeping **Draft in chat** as an option. An inline bar tracks status,
+retry, and the reply strictly for that originating request and note so you can keep writing in
+place and never mix replies across chats or notes. **Append below** adds the answer (text and any
+`.ink.svg` sketch or picture) as a new section below all existing handwriting in one undoable edit
+without covering ink. **New chat** opens the launcher without passing it the draft; the new chat
+becomes a choice, not an automatic recipient. Picking a sketch or picture from the canvas inserts a
+separate block, and **Replace sketch** changes only the selected sketch's paths, never your ink.
 
 ### Dosi
 Dosi is your independent personal assistant in Kodosi. It runs on one of your computers with full

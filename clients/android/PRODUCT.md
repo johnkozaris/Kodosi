@@ -184,13 +184,15 @@ On a phone, **Notes** is a place of the bar when it has a key there, and else a 
 list of the bar's last key that fills the screen until Back lowers it. On a tablet or another wide
 window it is a place of the rail. While nobody is signed in, a device that kept a notebook has a
 **Notes** key on the sign-in pages, which opens the notebook over them until Back lowers it.
-On an e-paper tablet with a pen, a note opens ready to write. The drawing tools can sit above
-or below the page. A finger scrolls the page without
+On an e-paper tablet with a pen, a note opens ready to write edge to edge, and scrolling down
+grows the paper automatically. The drawing tools can sit above or below the page, and collapsing
+them tucks the top bar away into a small corner pill. A finger scrolls the page without
 bringing up the keyboard. Tap **Keyboard** to type or edit the title, and again to return to the pen.
 Crossing strokes and holding the nib still leave the handwriting alone. Use Eraser, Shapes, Undo
 and Redo in the toolbar instead of gestures. Switching notes and back returns to the same line.
 On supported BOOX readers, Notes automatically uses the panel for Pen, Fineliner, Marker and
-Eraser. The strokes stay editable. If the pen reader cannot start, Android takes over.
+Eraser, pausing raw drawing cleanly across tool and toolbar changes so the screen never freezes.
+The strokes stay editable. If the pen reader cannot start, Android takes over.
 
 ## E-paper displays
 

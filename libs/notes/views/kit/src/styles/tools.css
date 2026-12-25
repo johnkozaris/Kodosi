@@ -30,9 +30,35 @@
   flex: none;
 }
 
+.tools-tuck {
+  display: none;
+  align-items: center;
+  gap: 0.125rem;
+}
+
 .tools.is-collapsed {
   align-self: flex-end;
   margin-inline-end: 0.75rem;
+}
+
+.shell[data-tucked] .topbar {
+  display: none;
+}
+
+.shell[data-tucked] .tools.is-collapsed {
+  position: absolute;
+  inset-block-start: calc(var(--kept-top) + 0.5rem);
+  inset-inline-end: calc(var(--kept-right) + 0.5rem);
+  z-index: 6;
+  margin: 0;
+}
+
+.shell[data-tucked] .tools[data-bottom].is-collapsed {
+  inset-block: auto calc(var(--kept-bottom) + 0.5rem);
+}
+
+.shell[data-tucked] .tools-tuck {
+  display: flex;
 }
 
 .tool.tools-toggle {

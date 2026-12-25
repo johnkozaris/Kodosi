@@ -258,11 +258,6 @@
     block-size: 1rem;
   }
 
-  .shell[data-pen-tablet] .sheet-inner {
-    max-inline-size: none;
-    padding: 0.5rem calc(var(--margin) + var(--gap)) 0.625rem 0;
-  }
-
   .shell[data-pen-tablet] .tools:not(.is-collapsed) {
     inline-size: 100%;
     max-inline-size: none;

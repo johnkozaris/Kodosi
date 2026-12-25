@@ -7,6 +7,7 @@ import { type Line, print } from "./lines";
 import { lowest, shifted, strokeBox } from "./shapes";
 
 const EMPTY: Ink = { height: WIDE, strokes: [] };
+const MOST_RUNWAY = 24_000;
 
 function crosses(stroke: Stroke, top: number, bottom: number): boolean {
   const box = strokeBox(stroke);
@@ -101,6 +102,8 @@ export class Writing {
   private band: { top: number; bottom: number; strokes: Stroke[] } | undefined;
   pinned: ReadonlySet<number> | undefined;
   private bottom = 0;
+  /** The paper that scrolling added below the writing. */
+  private runway = 0;
   private day = "";
 
   constructor(text: HTMLElement, rest: HTMLElement) {
@@ -121,9 +124,44 @@ export class Writing {
 
   watch(scroll: HTMLElement): void {
     this.scroll = scroll;
-    const update = () => this.viewport();
-    scroll.addEventListener("scroll", update, { passive: true });
-    new ResizeObserver(update).observe(scroll);
+    scroll.addEventListener(
+      "scroll",
+      () => {
+        this.viewport();
+        this.lengthen(scroll);
+      },
+      { passive: true },
+    );
+    new ResizeObserver(() => {
+      this.sizeRest();
+      this.viewport();
+    }).observe(scroll);
+  }
+
+  /** More paper comes when its end comes near. */
+  private lengthen({ scrollTop, clientHeight, scrollHeight }: HTMLElement): void {
+    const left = scrollHeight - scrollTop - clientHeight;
+    if (!scrollTop || left >= Math.max(220, clientHeight * 0.45) || this.runway >= MOST_RUNWAY)
+      return;
+    this.runway += Math.max(320, Math.round(clientHeight * 0.75));
+    this.sizeRest();
+  }
+
+  /** Another page begins with the paper that it needs. */
+  resetRunway(): void {
+    this.runway = 0;
+    this.sizeRest();
+  }
+
+  /** Where the lowest stroke ends, in the pixels of the page. */
+  get bottomPx(): number {
+    return (this.bottom * this.layer.clientWidth) / WIDE;
+  }
+
+  private sizeRest(): void {
+    const extra = Math.max(0, Math.ceil(this.bottomPx - this.text.offsetHeight));
+    const tail = Math.max(360, Math.round((this.scroll?.clientHeight ?? 0) * 0.85));
+    this.rest.style.minBlockSize = `${extra + tail + this.runway}px`;
   }
 
   template(paper: Paper | undefined, day: string): void {
@@ -147,6 +185,8 @@ export class Writing {
   private layout(): void {
     if (!this.stored.strokes.length && !this.visible.strokes.length) {
       this.visible = this.stored;
+      this.bottom = 0;
+      this.sizeRest();
       return;
     }
     const box = this.layer.getBoundingClientRect();
@@ -207,8 +247,6 @@ export class Writing {
     this.bottom = added
       ? Math.max(this.bottom, strokeBox(added)?.bottom ?? 0)
       : lowest(ink.strokes);
-    const reach = (this.bottom * this.layer.clientWidth) / WIDE;
-    const extra = Math.max(0, Math.ceil(reach - this.text.offsetHeight));
     this.visible = ink;
     if (added && this.band) {
       const band = this.band;
@@ -221,7 +259,7 @@ export class Writing {
       this.viewport();
     }
     this.text.toggleAttribute("data-written", ink.strokes.length > 0);
-    this.rest.style.minBlockSize = extra ? `calc(8rem + ${extra}px)` : "";
+    this.sizeRest();
   }
 
   private viewport(): void {

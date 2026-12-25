@@ -23,6 +23,8 @@ internal class InkState(
     val unit: Double,
     val width: Double,
     eraserWidth: Double,
+    /** A new number says that the page changed without the pen. */
+    val paint: Long,
     val color: Int,
     val tool: InkTool
 ) {
@@ -65,6 +67,7 @@ internal class InkState(
                 unit = state.decimal("unit")?.takeIf { it > 0 } ?: return null,
                 width = state.decimal("width")?.takeIf { it > 0 } ?: return null,
                 eraserWidth = state.decimal("eraserWidth")?.takeIf { it > 0 } ?: return null,
+                paint = state.number("paint") ?: return null,
                 color = state.number("color")?.toInt() ?: return null,
                 tool = when (state.string("tool")) {
                     "pen" -> InkTool.PEN

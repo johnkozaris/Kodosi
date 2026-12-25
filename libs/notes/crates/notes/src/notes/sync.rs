@@ -30,7 +30,7 @@ impl Notes {
             return Vec::new();
         }
         self.full = full;
-        self.said(&[ToView::Room { full }])
+        self.tell(&[ToView::Room { full }])
     }
 
     pub fn reach(&mut self, reach: Reach) {
@@ -54,7 +54,7 @@ impl Notes {
             return Vec::new();
         }
         self.told = Some(now.clone());
-        self.said(&[ToView::Sync(now)])
+        self.tell(&[ToView::Sync(now)])
     }
 
     /// Whether the other devices can have this unit now: what it names has to be there first.
@@ -179,7 +179,7 @@ impl Notes {
         if unit.starts_with("ink:") {
             self.resume_waiting(&mut out)?;
         }
-        Ok(self.said(&out))
+        Ok(self.tell(&out))
     }
 
     /// Takes the pages whose last block of ink has come.

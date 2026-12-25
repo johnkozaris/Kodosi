@@ -1,3 +1,4 @@
+use base64::Engine as _;
 use futures_util::FutureExt as _;
 
 use super::*;
@@ -33,12 +34,12 @@ async fn notes_can_only_pick_a_current_picture_from_the_owners_canvas() {
     runtime.keep_dosi_canvas();
     let sketch = root.path().join("studio.ink.svg");
     std::fs::write(&sketch, "<svg/>").unwrap();
-    let show = async |runtime: &mut Runtime| {
+    let show = async |runtime: &mut Runtime, path: &Path| {
         let id = runtime.here.dosi_canvas.id().unwrap();
         let canvas = runtime.here.dosi_canvas.canvas().unwrap();
         canvas
             .show(crate::canvas::Show {
-                paths: vec![sketch.clone()],
+                paths: vec![path.to_owned()],
                 address: None,
                 browser_as_it_is: false,
                 screen: None,
@@ -50,10 +51,9 @@ async fn notes_can_only_pick_a_current_picture_from_the_owners_canvas() {
             .unwrap();
         runtime.sync_dosi_canvas(id);
     };
-    show(&mut runtime).await;
+    show(&mut runtime, &sketch).await;
 
     let ask = async |runtime: &mut Runtime, id: Option<&str>| {
-        let mut events = runtime.clients.listen();
         let message = json!({"type":"artwork","view":"v","request":23,"id":id});
         runtime.notes_send(notebook, &message.to_string());
         let answer = timeout(Duration::from_secs(5), runtime.notes.said())
@@ -63,11 +63,12 @@ async fn notes_can_only_pick_a_current_picture_from_the_owners_canvas() {
         if runtime.jobs.len() > 0 {
             complete_next_job(runtime).await;
         }
-        loop {
-            if let crate::EventBody::NotesFrame { frame } = events.try_recv().unwrap().event {
-                break serde_json::from_str::<Value>(&frame).unwrap();
-            }
+        let frames = notes_frames(runtime).await;
+        if frames[0]["type"] != "part" {
+            return frames[0].clone();
         }
+        let parts = frames.iter().map(|frame| frame["part"].as_str().unwrap());
+        serde_json::from_str(&parts.collect::<String>()).unwrap()
     };
     let gallery = ask(&mut runtime, None).await;
     assert_eq!(gallery["items"][0]["name"], "studio.ink.svg", "{gallery}");
@@ -82,8 +83,21 @@ async fn notes_can_only_pick_a_current_picture_from_the_owners_canvas() {
         Value::Null
     );
     std::fs::write(&sketch, "<svg>different revision</svg>").unwrap();
-    show(&mut runtime).await;
+    show(&mut runtime, &sketch).await;
     assert_eq!(ask(&mut runtime, Some(item)).await["data"], Value::Null);
+
+    let photo = root.path().join("photo.png");
+    let bytes = (0..2_000_000u32).map(|at| at as u8).collect::<Vec<_>>();
+    std::fs::write(&photo, &bytes).unwrap();
+    show(&mut runtime, &photo).await;
+    let gallery = ask(&mut runtime, None).await;
+    let items = gallery["items"].as_array().unwrap();
+    let item = items.iter().find(|item| item["name"] == "photo.png");
+    let item = item.unwrap()["id"].as_str().unwrap();
+    assert!(
+        ask(&mut runtime, Some(item)).await["data"] == *crate::pipe::BASE64.encode(&bytes),
+        "a large picture arrives whole"
+    );
     runtime.here.dosi_canvas.stop().await;
     runtime.notes.shutdown().await;
 }

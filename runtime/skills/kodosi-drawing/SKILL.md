@@ -60,9 +60,11 @@ ending and the pencil's exact output: it doubles as the preview and the vector d
 under 160 KiB, with room in the note for handwriting. A few hundred well-placed marks usually
 read better than thousands of tiny ones. Show only material intended for that conversation.
 
-In Notes the person chooses **AI agents** in the pen toolbar and picks your sketch to insert
-it separately. **Draw** opens the toolbar on a computer. For revisions change the program, show
-the same file again and have them choose **Replace sketch** beside it. Only your paths change.
-Their ink stays. An ordinary image goes in as a picture they can draw on.
+In Notes the person can ask inline from **AI agents** in the pen toolbar and click **Append below**
+to add your reply and `.ink.svg` sketch below their handwriting in one undoable edit, or pick your
+sketch from the canvas list to insert it separately. **Draw** opens the toolbar on a computer. For
+revisions change the program, show the same file again and have them choose **Replace sketch**
+beside it. Only your paths change. Their ink stays. An ordinary image goes in as a picture they can
+draw on.
 
 Showing the drawing does not insert it. Never read or write the private notebook store.

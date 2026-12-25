@@ -770,4 +770,9 @@
         <item quantity="many">%d archivos</item>
         <item quantity="other">%d archivos</item>
     </plurals>
+    <string name="markup">Anotar</string>
+    <string name="markup_note_hint">Añade una nota sobre tu anotación…</string>
+    <string name="send_to_chat">Enviar al chat</string>
+    <string name="undo">Deshacer</string>
+    <string name="clear">Borrar</string>
 </resources>

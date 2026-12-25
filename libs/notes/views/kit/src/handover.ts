@@ -11,6 +11,8 @@ interface Parts {
   readonly editor: Editor;
   readonly scroll: HTMLElement;
   readonly said: HTMLElement;
+  /** What floats over the paper, where the pen does not draw. */
+  readonly floating: readonly HTMLElement[];
   covered(): boolean;
 }
 
@@ -43,6 +45,7 @@ export class Handover {
   private readonly probe = make("span", "probe");
   private sent = "";
   private waiting = false;
+  private painted = 0;
 
   constructor(host: InkHost, parts: Parts) {
     this.host = host;
@@ -58,6 +61,12 @@ export class Handover {
 
   resume(): void {
     this.sent = "";
+    this.update();
+  }
+
+  /** What is on the paper changed without the pen, so the screen of the pen starts from it again. */
+  refresh(): void {
+    this.painted++;
     this.update();
   }
 
@@ -87,7 +96,7 @@ export class Handover {
   }
 
   private state(): object {
-    const { editor, scroll, said } = this.parts;
+    const { editor, scroll, said, floating } = this.parts;
     if (
       document.documentElement.dataset.shown === undefined ||
       !editor.writable ||
@@ -101,11 +110,14 @@ export class Handover {
     const page = editor.writing.layer.getBoundingClientRect();
     const area = within(page, view);
     if (!area) return { areas: [] };
-    const action = said.querySelector(".act");
-    const holes = action ? [rectOf(said.getBoundingClientRect())] : [];
-    for (const control of editor.root.querySelectorAll(
-      ".file-card, .file-img-bar, .code-block, .table-wrap, .hr-block",
-    )) {
+    const holes: Rect[] = [];
+    for (const control of [
+      ...(said.querySelector(".act") ? [said] : []),
+      ...floating,
+      ...editor.root.querySelectorAll(
+        ".file-card, .file-img-bar, .code-block, .table-wrap, .hr-block",
+      ),
+    ]) {
       const seen = within(control.getBoundingClientRect(), area);
       if (seen) holes.push(rectOf(seen));
     }
@@ -120,6 +132,7 @@ export class Handover {
       unit: page.width / WIDE,
       width: nib.width,
       eraserWidth: 2 * eraserRadius,
+      paint: this.painted,
       tool: mode === "shape" ? shapeKind : mode,
       color: mode === "eraser" ? 0xff000000 : argb(getComputedStyle(this.probe)),
     };

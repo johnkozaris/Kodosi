@@ -144,6 +144,8 @@ internal class InkLayer(context: Context, private val web: WebView, private val 
     }
 
     fun cancelPanel() {
+        // The pen reader takes the end of a hover, too. Without it a finger would count as a palm.
+        hovering = false
         if (panelContact) {
             panelContact = false
             page.penCancel()
@@ -172,7 +174,6 @@ internal class InkLayer(context: Context, private val web: WebView, private val 
     }
 
     fun panelDown(ink: InkState, x: Float, y: Float) {
-        hovering = false
         cancelPanel()
         if (gesture is Pen || !ink.within(x, y)) return
         penSeenAt = SystemClock.uptimeMillis()
