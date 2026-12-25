@@ -310,7 +310,7 @@ open class AppCore {
         case "devices": try account.receiveDevices(event)
         case "connection": try account.receiveConnection(event)
         case "power": try power.receive(event)
-        case "sessions", "session", "document": try sessions.receive(event)
+        case "sessions", "session", "pipe": try sessions.receive(event)
         case "friends": try people.receive(event)
         case "project", "projects": try projects.receive(event)
         case "dosi":
