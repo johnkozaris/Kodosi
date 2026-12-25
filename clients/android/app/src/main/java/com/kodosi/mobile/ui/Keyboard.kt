@@ -2,9 +2,14 @@ package com.kodosi.mobile.ui
 
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.window.core.layout.WindowSizeClass
@@ -20,6 +25,16 @@ internal fun rememberHideKeyboard(): () -> Unit {
             keyboard?.hide()
         }
     }
+}
+
+/** Whether the keyboard on the screen is on its way up or down. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun rememberKeyboardMoves(): () -> Boolean {
+    val density = LocalDensity.current
+    val now = WindowInsets.ime
+    val end = WindowInsets.imeAnimationTarget
+    return remember(density, now, end) { { now.getBottom(density) != end.getBottom(density) } }
 }
 
 /** A window as narrow as a phone. */

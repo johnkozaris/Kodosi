@@ -35,6 +35,7 @@ class TerminalView(
     var onFailure: () -> Unit = {}
     var onClipboardRead: (((String) -> Boolean) -> Unit) = { if (!it("")) onFailure() }
     var onPasteFiles: (List<Uri>) -> Unit = {}
+    var keyboardMoves: () -> Boolean = { false }
 
     private val kernel = connection.kernel
     private val painter = TerminalPainter(resources)
@@ -177,7 +178,7 @@ class TerminalView(
         if (width <= 0 || height <= 0) return
         val cols = max(1, width / painter.cellWidth)
         val rows = max(MINIMUM_ROWS, height / painter.cellHeight)
-        connection.setViewport(Viewport(cols, rows, painter.cellWidth, painter.cellHeight))
+        connection.setViewport(Viewport(cols, rows, painter.cellWidth, painter.cellHeight)) { keyboardMoves() }
     }
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
