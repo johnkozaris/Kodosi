@@ -12,10 +12,10 @@ use serde::{Deserialize, Serialize};
 use shared_browser::Viewer;
 use tokio::sync::watch;
 
-use super::pipe;
 use crate::{
-    canvas::{PipeEnds, ScreenAccess, ScreenShown},
-    runtime::saver::Saver,
+    canvas::{ScreenAccess, ScreenShown},
+    pipe::{self, PipeEnds},
+    saver::Saver,
     text::Text,
 };
 
@@ -280,7 +280,7 @@ mod tests {
     use tokio::sync::watch;
 
     use super::{ScreenState, Shared, Sharing};
-    use crate::runtime::saver::Saver;
+    use crate::saver::Saver;
 
     #[tokio::test]
     async fn devices_watch_a_virtual_screen_at_once_and_a_display_only_once_it_is_shared() {

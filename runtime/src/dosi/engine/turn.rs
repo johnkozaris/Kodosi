@@ -269,7 +269,7 @@ impl Engine {
         text: String,
         voice: Option<DosiVoice>,
     ) {
-        let at = conversation::now();
+        let at = crate::clock::now_signed_ms();
         let retired = self.retire_at(at);
         let conversation = self.chat.current();
         let id = conversation.id.clone();
@@ -342,7 +342,7 @@ impl Engine {
         if let Some(id) = self.chat.conversation_id()
             && let Some(work) = self.saved.last_turn(id)
         {
-            work.active = conversation::now();
+            work.active = crate::clock::now_signed_ms();
             self.save();
         }
         let computer = self.chat.computer();

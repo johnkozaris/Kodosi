@@ -11,6 +11,7 @@ import {
 import { cellOf, cellValue } from "./cells";
 import type { CellChange, Frozen, Line, Merge, Snapshot } from "./change";
 import { toUniver } from "./look";
+import { namesOf } from "./names";
 
 export interface CellReader {
   look(row: number, column: number): CellChange;
@@ -124,6 +125,13 @@ export function workbookData(snapshot: Snapshot): IWorkbookData {
     sheetOrder: snapshot.sheets.map((sheet) => sheet.id),
     styles,
     sheets,
+    // Under this name the library looks for them. Told later, it would work out every formula that uses one.
+    resources: [
+      {
+        name: "SHEET_DEFINED_NAME_PLUGIN",
+        data: JSON.stringify(namesOf(snapshot.names, snapshot.sheets)),
+      },
+    ],
   };
 }
 

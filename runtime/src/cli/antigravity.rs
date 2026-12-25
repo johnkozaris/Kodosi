@@ -119,7 +119,7 @@ pub(super) fn context() -> Result<()> {
         ));
     }
     let reply = if this_session().is_some() {
-        let note = crate::agents::CONTEXT.trim();
+        let note = crate::skills::CONTEXT.trim();
         json!({"injectSteps": [{"systemMessage": {"systemMessage": note}}]})
     } else {
         json!({})

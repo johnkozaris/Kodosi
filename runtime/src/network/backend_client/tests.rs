@@ -95,7 +95,7 @@ async fn a_saved_sign_in_that_the_server_refuses_is_renewed_and_never_blocks_a_n
         json!({"access_token":"new","refresh_token":"next","expires_in":600,"token_type":"Bearer"});
     let refused = || (401, json!({}));
     let (_root, network) = client(address);
-    let saved = json!({"access_token":"old","refresh_token":"refresh","expires_at":identity::now_ms() + 600_000});
+    let saved = json!({"access_token":"old","refresh_token":"refresh","expires_at":crate::clock::now_ms() + 600_000});
     network
         .inner
         .secrets

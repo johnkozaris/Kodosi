@@ -24,10 +24,8 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 
 const ORIGIN: &str = "https://kodosi.invalid/";
 const BINDING: &str = "kodosiHost";
-/// The page shows files that others wrote, so it loads only what its folder and those files hold.
-const POLICY: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; \
-    style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; \
-    connect-src 'self'; form-action 'none'; base-uri 'none'";
+/// The page shows files that others wrote. In this file its folder says what it may load.
+const POLICY: &str = "content-security-policy.txt";
 const MESSAGES: usize = 256;
 const MOST_SIDE: u32 = 8192;
 const RESIZE_LIMIT: Duration = Duration::from_secs(5);
@@ -49,12 +47,14 @@ impl HostPage {
         height: u32,
         script: &str,
     ) -> Result<Self, Error> {
+        let policy = policy_of(&folder).await?;
         let opened = engine.open_page(width, height).await?;
         let (said, messages) = mpsc::channel(MESSAGES);
         tokio::spawn(serve(
             engine.devtools.clone(),
             opened.session.clone(),
             folder,
+            policy,
             opened.events,
             said,
         ));
@@ -194,13 +194,14 @@ async fn serve(
     devtools: Devtools,
     session: String,
     folder: PathBuf,
+    policy: String,
     mut events: mpsc::UnboundedReceiver<devtools::Event>,
     said: mpsc::Sender<String>,
 ) {
     while let Some(event) = events.recv().await {
         match event.method.as_str() {
             "Fetch.requestPaused" => {
-                let answer = answer_of(&folder, &event.params).await;
+                let answer = answer_of(&folder, &policy, &event.params).await;
                 if let Err(problem) = devtools
                     .call("Fetch.fulfillRequest", answer, Some(&session))
                     .await
@@ -220,7 +221,17 @@ async fn serve(
     }
 }
 
-async fn answer_of(folder: &Path, params: &Value) -> Value {
+async fn policy_of(folder: &Path) -> Result<String, Error> {
+    let policy = tokio::fs::read_to_string(folder.join(POLICY)).await;
+    match policy.unwrap_or_default().trim() {
+        "" => Err(Error::InvalidParameters(format!(
+            "The page has no {POLICY}, so it stays closed."
+        ))),
+        policy => Ok(policy.to_owned()),
+    }
+}
+
+async fn answer_of(folder: &Path, policy: &str, params: &Value) -> Value {
     let request = params["requestId"].clone();
     let address = params["request"]["url"].as_str().unwrap_or_default();
     let file = file_of(folder, address);
@@ -234,7 +245,7 @@ async fn answer_of(folder: &Path, params: &Value) -> Value {
             "responseCode": 200,
             "responseHeaders": [
                 { "name": "Content-Type", "value": kind_of(&path) },
-                { "name": "Content-Security-Policy", "value": POLICY },
+                { "name": "Content-Security-Policy", "value": policy },
             ],
             "body": BASE64.encode(body),
         }),
@@ -284,5 +295,21 @@ mod tests {
         assert_eq!(file_of(folder, "https://kodosi.invalid/../secret"), None);
         assert_eq!(file_of(folder, "https://kodosi.invalid//etc/passwd"), None);
         assert_eq!(file_of(folder, "https://example.com/index.html"), None);
+    }
+
+    #[tokio::test]
+    async fn a_page_opens_only_with_the_rule_of_its_folder_and_every_file_has_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let folder = folder.path();
+        assert!(policy_of(folder).await.is_err());
+        std::fs::write(folder.join(POLICY), "\n").unwrap();
+        assert!(policy_of(folder).await.is_err());
+        std::fs::write(folder.join(POLICY), "default-src 'none'\n").unwrap();
+        let policy = policy_of(folder).await.unwrap();
+        std::fs::write(folder.join("worker.js"), "").unwrap();
+        let asked = json!({ "requestId": "1", "request": { "url": format!("{ORIGIN}worker.js") } });
+        let answer = answer_of(folder, &policy, &asked).await;
+        let rule = json!({ "name": "Content-Security-Policy", "value": "default-src 'none'" });
+        assert_eq!(answer["responseHeaders"][1], rule);
     }
 }

@@ -281,13 +281,13 @@ fn is_app_name(app: &str) -> bool {
 pub(crate) fn is_display_text(text: &str, max_chars: usize) -> bool {
     !text.is_empty()
         && text.chars().count() <= max_chars
-        && !text.chars().any(crate::links::is_hidden)
+        && !text.chars().any(crate::text::is_hidden)
 }
 
 pub(crate) fn display_text(text: &str, max_chars: usize) -> Option<String> {
     let text = text
         .chars()
-        .filter(|character| !crate::links::is_hidden(*character))
+        .filter(|character| !crate::text::is_hidden(*character))
         .take(max_chars)
         .collect::<String>();
     let text = text.trim();

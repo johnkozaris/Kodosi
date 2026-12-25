@@ -19,7 +19,6 @@ import com.kodosi.mobile.launcher.AgentTask
 import com.kodosi.mobile.launcher.Launcher
 import com.kodosi.mobile.launcher.LauncherState
 import com.kodosi.mobile.sessions.SessionSign
-import com.kodosi.mobile.sessions.agentLabel
 import com.kodosi.mobile.ui.AgentMark
 import com.kodosi.mobile.ui.BreathingDot
 import com.kodosi.mobile.ui.ButtonKind
@@ -34,6 +33,7 @@ import com.kodosi.mobile.ui.ListLine
 import com.kodosi.mobile.ui.MarkActivity
 import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.StatusSign
+import com.kodosi.mobile.ui.agentLabel
 
 /** The agents of a computer. What a person starts here goes on when they leave the page. */
 @Composable

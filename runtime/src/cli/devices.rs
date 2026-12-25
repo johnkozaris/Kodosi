@@ -297,7 +297,7 @@ fn other_reset(reset: &Value) -> Option<String> {
 }
 
 fn after(ready_at: i64) -> String {
-    let now = crate::identity::now_ms().cast_signed();
+    let now = crate::clock::now_signed_ms();
     let left = ready_at.saturating_sub(now);
     match left.saturating_add(59_999) / 60_000 {
         ..=0 => "now".to_owned(),

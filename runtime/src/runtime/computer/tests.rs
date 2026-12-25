@@ -181,6 +181,21 @@ async fn a_terminal_on_a_new_branch_keeps_its_folder_until_it_closes_unchanged()
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_host_with_data_of_its_own_writes_nothing_into_the_home_of_the_person() {
+    let (storage, home) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mut config =
+        Config::isolated(&kodosi_os::fs::canonicalize(storage.path()).unwrap()).unwrap();
+    config.home = kodosi_os::fs::canonicalize(home.path()).unwrap();
+    config.initial_shell = Some(SHELL.to_owned());
+    let dosi = config.dosi_folder();
+    let handle = crate::runtime::start(config).await.unwrap();
+    handle.snapshot().await.unwrap();
+    handle.shutdown().await;
+    assert!(dosi.join("MEMORY.md").is_file(), "Dosi has its folder");
+    assert_eq!(std::fs::read_dir(home.path()).unwrap().count(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn another_device_gets_answers_only_to_the_choices_of_a_new_terminal() {
     let runtime = TestRuntime::new().await;
     runtime.create().await;

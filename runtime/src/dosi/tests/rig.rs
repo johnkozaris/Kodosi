@@ -216,8 +216,8 @@ impl Rig {
     }
 
     fn engine(base: &Path, agent: Agent) -> Engine {
-        let (data, home) = (base.join("data"), base.join("home"));
-        Engine::load(&data, &home, Arc::new(Stub::new(base, agent)))
+        let folder = base.join("home/.kodosi/dosi");
+        Engine::load(&base.join("data"), folder, Arc::new(Stub::new(base, agent)))
     }
 
     pub(super) fn shared(net: &Net, user: Uuid, name: &'static str) -> Self {

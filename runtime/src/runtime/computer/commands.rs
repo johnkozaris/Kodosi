@@ -20,7 +20,7 @@ impl Here {
     /// Where the pictures of a session's chat are on this computer.
     pub(in crate::runtime) fn picture_folders(&self, id: Uuid) -> Vec<PathBuf> {
         self.local.get(&id).map_or_else(Vec::new, |local| {
-            let pictures = crate::terminal::pictures_root(&self.config.data_root);
+            let pictures = crate::files::pictures_root(&self.config.data_root);
             vec![local.files.1.clone(), pictures.join(id.to_string())]
         })
     }

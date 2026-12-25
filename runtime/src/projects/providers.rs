@@ -41,7 +41,7 @@ pub(crate) fn repository(remote: &str, provider: Option<&str>) -> Result<Reposit
     };
     let mut url = Url::parse(&normalized)
         .map_err(|_| Error::Text(text!("Use a repository URL or Git remote.")))?;
-    crate::identity::oidc::validate_url(&url)?;
+    crate::network::validate_url(&url)?;
     if !url.username().is_empty() || url.password().is_some() {
         return Err(Error::Text(text!(
             "Use a repository address without credentials."

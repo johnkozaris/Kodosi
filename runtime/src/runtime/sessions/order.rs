@@ -11,8 +11,7 @@ use super::{
     entry::keep_newest,
     groups::{device_of, folder_of, is_on},
 };
-use crate::protocol::SessionEntry;
-use crate::runtime::saver::Saver;
+use crate::{protocol::SessionEntry, saver::Saver};
 
 const MOST_PLACES: usize = 128;
 

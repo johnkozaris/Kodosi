@@ -1,4 +1,4 @@
-use std::ops::RangeInclusive;
+use std::{ops::RangeInclusive, sync::Arc};
 
 use package::Pieces;
 use roxmltree::Document;
@@ -40,6 +40,9 @@ pub(crate) fn sendable_fields(fields: &ShapeFields) -> Result<(), String> {
 pub(crate) fn writable_change(before: &Model, after: &Model) -> Result<(), String> {
     for slide in &after.slides {
         let old = before.slide(&slide.id);
+        if old.is_some_and(|old| Arc::ptr_eq(old, slide)) {
+            continue;
+        }
         for shape in &slide.shapes {
             let kept = old.and_then(|old| old.shapes.iter().find(|known| known.id == shape.id));
             if kept != Some(shape) {

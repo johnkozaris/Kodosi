@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::terminal::{SentFile, numbered, numbers};
+use crate::files::{SentFile, numbered, numbers};
 
 pub(super) async fn place(folder: &Path, file: &SentFile) -> io::Result<PathBuf> {
     let (folder, name, bytes) = (folder.to_owned(), file.name.clone(), file.bytes.clone());

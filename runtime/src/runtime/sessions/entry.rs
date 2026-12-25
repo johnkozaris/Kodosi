@@ -9,7 +9,7 @@ use crate::{
     },
     terminal::{
         BlockedKind, PlaceKind, ProgramState, ProgramStatus, TerminalFace, TerminalMetadata,
-        Waiting, folder_name, title_spins, title_words,
+        Waiting, title_spins, title_words,
     },
     text::Text,
 };
@@ -186,7 +186,7 @@ pub(in crate::runtime) fn shown(entry: &SessionEntry, online: bool) -> SessionSh
         folder_name: entry
             .working_dir
             .as_deref()
-            .map(folder_name)
+            .map(crate::paths::name)
             .map(str::to_owned),
         summary: entry.activity.clone().filter(|_| reports),
     }
@@ -257,7 +257,7 @@ pub(in crate::runtime) fn newcomer(
     let new = |user: &&String| !before.contains(user) && Some(user.as_str()) != me;
     now.iter().find(new).map(|user| Joined {
         user_id: user.clone(),
-        at: crate::identity::now_ms(),
+        at: crate::clock::now_ms(),
     })
 }
 

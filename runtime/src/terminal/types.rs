@@ -292,8 +292,14 @@ impl TerminalMetadata {
                 .connected_users
                 .iter()
                 .all(|id| uuid::Uuid::parse_str(id).is_ok())
-            && self.directory.as_deref().is_none_or(is_valid_folder)
-            && self.repository_dir.as_deref().is_none_or(is_valid_folder)
+            && self
+                .directory
+                .as_deref()
+                .is_none_or(crate::paths::is_folder)
+            && self
+                .repository_dir
+                .as_deref()
+                .is_none_or(crate::paths::is_folder)
             && self
                 .title
                 .as_ref()
@@ -319,24 +325,6 @@ impl TerminalMetadata {
                 .as_deref()
                 .is_none_or(crate::protocol::check::Checked::is_valid)
     }
-}
-
-pub(crate) fn is_valid_folder(value: &str) -> bool {
-    value.len() <= 4096
-        && !value.chars().any(char::is_control)
-        && (value.starts_with('/') || (value.len() > 2 && is_windows_path(value)))
-}
-
-fn is_windows_path(path: &str) -> bool {
-    path.starts_with(r"\\")
-        || matches!(path.as_bytes(), [drive, b':', b'\\' | b'/', ..] if drive.is_ascii_alphabetic())
-}
-
-/// The last name in the path of a folder on any computer. The root goes by its path.
-pub(crate) fn folder_name(path: &str) -> &str {
-    let windows = is_windows_path(path);
-    let mut names = path.rsplit(|sign| sign == '/' || (windows && sign == '\\'));
-    names.find(|name| !name.is_empty()).unwrap_or(path)
 }
 
 #[cfg(test)]

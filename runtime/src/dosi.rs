@@ -17,6 +17,7 @@ mod status;
 mod store;
 #[cfg(all(test, feature = "host"))]
 mod tests;
+mod words;
 
 #[cfg(feature = "phone")]
 pub(crate) use chat::Account;
@@ -38,7 +39,10 @@ pub use status::{DosiMood, DosiState, DosiStatus};
 
 use serde::{Deserialize, Serialize};
 
-use crate::agents::{Agent, AgentChoice};
+use crate::{
+    agents::{Agent, AgentChoice},
+    deeds::{Deed, DeedTarget},
+};
 
 pub const MAX_MESSAGE_BYTES: usize = 24 * 1024;
 pub const MAX_QUESTION_BYTES: usize = 1024;
@@ -46,8 +50,6 @@ pub const MAX_OPTION_BYTES: usize = 200;
 pub const MAX_OPTIONS: usize = 8;
 pub const MAX_ANSWER_BYTES: usize = 1024;
 pub const TOKEN_VARIABLE: &str = "KODOSI_DOSI_TOKEN";
-
-pub const AGENTS: [Agent; 3] = [Agent::Claude, Agent::Codex, Agent::Copilot];
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -206,7 +208,7 @@ pub enum DosiBody {
         seconds: Option<u32>,
     },
     Tool {
-        action: DosiAction,
+        action: Deed,
         target: Option<DosiTarget>,
         text: Option<String>,
         status: DosiToolStatus,
@@ -237,33 +239,10 @@ pub struct DosiWords {
     pub said: crate::text::Text,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub enum DosiAction {
-    Look,
-    Read,
-    Type,
-    Press,
-    Start,
-    Interrupt,
-    Close,
-    Show,
-    Wait,
-    Post,
-    Run,
-    Write,
-    Edit,
-    Search,
-    Fetch,
-    Plan,
-    Delegate,
-    Other,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DosiTarget {
-    pub kind: DosiTargetKind,
+    pub kind: DeedTarget,
     pub value: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub canvas: Option<CanvasTarget>,
@@ -276,21 +255,6 @@ pub struct CanvasTarget {
     pub key: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device: Option<String>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub enum DosiTargetKind {
-    Terminal,
-    Terminals,
-    Project,
-    Projects,
-    Agent,
-    File,
-    Url,
-    Query,
-    Command,
-    Tool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
@@ -396,9 +360,4 @@ pub struct DosiLog {
     pub files: PerFile<Option<SharedText>>,
     pub reset: bool,
     pub devices: std::collections::BTreeSet<String>,
-}
-
-#[cfg(feature = "host")]
-pub(crate) fn runs_on(agent: Agent) -> bool {
-    AGENTS.contains(&agent)
 }

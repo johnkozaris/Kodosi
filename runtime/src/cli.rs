@@ -10,7 +10,7 @@ use clap::{CommandFactory as _, Parser as _};
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::{Config, Error, HostKind, Result};
+use crate::{Config, Error, HostKind, Result, skills};
 
 mod account;
 mod agents;
@@ -278,16 +278,16 @@ async fn dispatch(args: Arguments) -> Result<u8> {
 
 const fn skill(action: &Action) -> Option<&'static str> {
     Some(match action {
-        Action::Skill { topic: None } => crate::agents::SKILL,
+        Action::Skill { topic: None } => skills::KODOSI,
         Action::Skill { topic: Some(topic) } => match topic {
-            SkillTopic::Context => crate::agents::CONTEXT,
-            SkillTopic::Canvas => crate::agents::CANVAS_SKILL,
-            SkillTopic::Desktop => crate::agents::DESKTOP_SKILL,
-            SkillTopic::Documents => crate::agents::DOCUMENTS_SKILL,
-            SkillTopic::Meeting => crate::agents::MEETING_SKILL,
-            SkillTopic::Drawing => crate::agents::DRAWING_SKILL,
-            SkillTopic::Pencil => crate::agents::PENCIL,
-            SkillTopic::Page => crate::agents::PAGE,
+            SkillTopic::Context => skills::CONTEXT,
+            SkillTopic::Canvas => skills::CANVAS,
+            SkillTopic::Desktop => skills::DESKTOP,
+            SkillTopic::Documents => skills::DOCUMENTS,
+            SkillTopic::Meeting => skills::MEETING,
+            SkillTopic::Drawing => skills::DRAWING,
+            SkillTopic::Pencil => skills::PENCIL,
+            SkillTopic::Page => skills::PAGE,
         },
         Action::Dosi(DosiAction::Skill) => crate::dosi::SKILL,
         _ => return None,

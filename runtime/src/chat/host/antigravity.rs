@@ -25,7 +25,8 @@ use crate::{
         facts::{ChatCommand, ChatContext, ChatFacts, ChatNow},
         items::{ChatBody, ChatGiven, ChatNote, ChatPicture, TurnEnd},
     },
-    terminal::{Picture, TerminalFace},
+    files::Picture,
+    terminal::TerminalFace,
     text::Text,
 };
 
@@ -376,7 +377,7 @@ impl Antigravity {
             chat.queue.goes_out(queued);
             chat.give(queued, ChatGiven::Step);
         } else {
-            let at = crate::identity::now_ms();
+            let at = crate::clock::now_ms();
             self.turn = Some(Turn {
                 at,
                 stopped: false,
@@ -420,7 +421,7 @@ impl Agent for Antigravity {
             }
             "typed" => self.typed(chat, text(event, "text").trim()),
             "usage" if self.conversation.is_some() => {
-                let now = crate::identity::now_ms();
+                let now = crate::clock::now_ms();
                 let plan = crate::agents::antigravity_plan(&event["usage"], at, now);
                 self.plan = plan.map(Arc::new);
                 self.show_options(chat);
@@ -521,6 +522,6 @@ fn image(file: &str) -> Option<Value> {
     Some(json!({
         "type": "image",
         "mimeType": picture.format.media_type(),
-        "data": crate::canvas::BASE64.encode(&picture.bytes),
+        "data": crate::pipe::BASE64.encode(&picture.bytes),
     }))
 }

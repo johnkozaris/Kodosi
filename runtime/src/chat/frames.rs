@@ -246,10 +246,10 @@ impl ChatRequest {
         text: String,
         prompt_for: Option<crate::agents::Agent>,
         literal: bool,
-        attached: &crate::terminal::Attached,
+        attached: &crate::files::Attached,
     ) -> Vec<u8> {
         use base64::Engine as _;
-        let base64 = |bytes: &[u8]| crate::canvas::BASE64.encode(bytes);
+        let base64 = |bytes: &[u8]| crate::pipe::BASE64.encode(bytes);
         let message = Self::Send {
             destination,
             id,

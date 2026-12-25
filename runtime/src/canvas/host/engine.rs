@@ -15,7 +15,7 @@ use tokio_util::task::AbortOnDropHandle;
 use super::browser::KEPT_PROFILE;
 use crate::{
     protocol::{BrowserCopyScope, BrowserSource, Reply},
-    runtime::saver::Saver,
+    saver::Saver,
     text::Text,
 };
 use install::Installer;

@@ -258,7 +258,7 @@ impl Engine {
                 .then(|| mirrored_text(self.text(file)))
         });
         folder::prepare(&self.folder, &texts)?;
-        self.skills_text = Some(folder::skills(&self.folder));
+        self.skills_text = Some(folder::listed_skills(&self.folder));
         let user = self.chat.book_user();
         let mut changed = false;
         for file in DosiFile::ALL {
@@ -338,7 +338,7 @@ impl Engine {
             self.save();
         }
         if let Some(known) = &self.skills_text {
-            let skills = folder::skills(&self.folder);
+            let skills = folder::listed_skills(&self.folder);
             if skills != *known {
                 self.skills_text = Some(skills);
                 self.renew_agent();

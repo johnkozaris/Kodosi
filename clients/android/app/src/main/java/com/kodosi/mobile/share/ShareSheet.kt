@@ -42,7 +42,6 @@ import com.kodosi.mobile.dosi.computers
 import com.kodosi.mobile.runtime.string
 import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.sessions.SessionFace
-import com.kodosi.mobile.sessions.agentLabel
 import com.kodosi.mobile.terminal.TerminalConnection
 import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AgentMark
@@ -59,6 +58,7 @@ import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.OneLine
 import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.SpacedRow
+import com.kodosi.mobile.ui.agentLabel
 import com.kodosi.mobile.ui.raised
 import kotlinx.coroutines.launch
 

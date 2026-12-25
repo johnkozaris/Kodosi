@@ -165,7 +165,7 @@ impl Launcher {
             fast: !known.fast.starts.is_empty(),
             chat: agent.has_chat(),
             own_chat: agent.runs_in_chat(),
-            dosi: crate::dosi::runs_on(agent),
+            dosi: Agent::FOR_DOSI.contains(&agent),
             models: None,
             models_pending: false,
             task: task.filter(|task| task.failure.is_none() || !came_right(task.kind)),

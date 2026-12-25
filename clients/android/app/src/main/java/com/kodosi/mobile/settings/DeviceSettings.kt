@@ -23,7 +23,6 @@ import com.kodosi.mobile.account.AccountState
 import com.kodosi.mobile.account.Device
 import com.kodosi.mobile.account.DeviceCode
 import com.kodosi.mobile.machines.RemoveDeviceDialog
-import com.kodosi.mobile.machines.computerSymbol
 import com.kodosi.mobile.machines.name
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
@@ -45,6 +44,7 @@ import com.kodosi.mobile.ui.RowArrow
 import com.kodosi.mobile.ui.TextEntryDialog
 import com.kodosi.mobile.ui.TileTint
 import com.kodosi.mobile.ui.canScanCodes
+import com.kodosi.mobile.ui.computerSymbol
 
 /** What someone is asked about their devices. The page holds it, because the list drops what scrolls away. */
 @Stable

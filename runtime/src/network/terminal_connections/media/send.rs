@@ -31,7 +31,7 @@ pub(crate) struct Flow {
 }
 
 impl Flow {
-    pub(crate) fn start(media: &Media, document: mpsc::Sender<Vec<u8>>) -> Option<Self> {
+    pub(crate) fn start(media: &Media, pipe: mpsc::Sender<Vec<u8>>) -> Option<Self> {
         let (number, reports) = media.host()?;
         let (frames, waiting) = mpsc::channel(WAITING_FRAMES);
         let (sound, audio) = mpsc::channel(3);
@@ -42,7 +42,7 @@ impl Flow {
             sound: audio,
             reports,
             dropped,
-            document,
+            pipe,
         };
         tokio::spawn(send(media.clone(), number, pipes, Arc::clone(&ready)));
         Some(Self {
@@ -83,7 +83,7 @@ struct Pipes {
     sound: mpsc::Receiver<(Instant, Bytes)>,
     reports: mpsc::Receiver<Bytes>,
     dropped: mpsc::Receiver<u32>,
-    document: mpsc::Sender<Vec<u8>>,
+    pipe: mpsc::Sender<Vec<u8>>,
 }
 
 #[derive(Serialize)]
@@ -115,11 +115,11 @@ async fn send(media: Media, number: u16, mut pipes: Pipes, ready: Arc<AtomicBool
         owed.push_back(id);
     }
     for id in owed {
-        if pipes.document.send(lost(id)).await.is_err() {
+        if pipes.pipe.send(lost(id)).await.is_err() {
             return;
         }
     }
-    drop(pipes.document.send(rate(0).to_vec()).await);
+    drop(pipes.pipe.send(rate(0).to_vec()).await);
 }
 
 fn rate(bitrate: u64) -> Bytes {
@@ -207,7 +207,7 @@ async fn send_frames(
                 packer.sent(Instant::now().into_std());
             }
             Some(id) = pipes.dropped.recv() => owed.push_back(id),
-            room = pipes.document.reserve(), if !owed.is_empty() => {
+            room = pipes.pipe.reserve(), if !owed.is_empty() => {
                 let Ok(room) = room else { return };
                 if let Some(id) = owed.pop_front() {
                     room.send(lost(id));
@@ -231,7 +231,7 @@ async fn send_frames(
             }
             .max(1);
             let due = told.is_none_or(|(before, at)| rate_due(before, share, now - at));
-            if due && pipes.document.try_send(rate(share).to_vec()).is_ok() {
+            if due && pipes.pipe.try_send(rate(share).to_vec()).is_ok() {
                 told = Some((share, now));
             }
         }

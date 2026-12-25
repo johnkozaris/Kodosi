@@ -17,12 +17,13 @@ use uuid::Uuid;
 
 use super::{CALL, Caller, Desktop, Host, Session, lock, run::WindowRun, short, viewer::Viewer};
 use crate::{
-    canvas::{CanvasAnswer, PipeEnds},
+    canvas::CanvasAnswer,
     desktop::{
         DesktopCode as Code, DesktopComputer, DesktopIntent as Intent, DesktopReply as Reply,
         DesktopState as State, DesktopTool as Tool,
     },
     network::BackendClient,
+    pipe::PipeEnds,
     protocol::check::Checked as _,
 };
 

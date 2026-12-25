@@ -109,7 +109,7 @@ impl Pipes {
             let opening = async {
                 let (reply, response) = oneshot::channel();
                 requests
-                    .send(HostRequest::Document {
+                    .send(HostRequest::Pipe {
                         connection_id,
                         key,
                         name,

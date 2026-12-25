@@ -77,7 +77,7 @@ impl Links {
     pub(crate) async fn serve(root: &Path) -> Self {
         let rooms = Rooms::default();
         let stop = CancellationToken::new();
-        let pictures: Arc<Path> = crate::terminal::pictures_root(root).into();
+        let pictures: Arc<Path> = crate::files::pictures_root(root).into();
         let (addresses, codex) = match listen(root, Arc::clone(&rooms), stop.clone()).await {
             Ok((addresses, namespace)) => (addresses, CodexAddresses::new(namespace, root).await),
             Err(error) => {
@@ -236,7 +236,7 @@ async fn listen(
     stop: CancellationToken,
 ) -> std::io::Result<(Variables, Arc<str>)> {
     let root = kodosi_os::fs::canonicalize(root)?;
-    let namespace = crate::local_host::namespace(&root);
+    let namespace = crate::config::namespace(&root);
     let slots = Arc::new(Semaphore::new(MOST_CONNECTIONS));
     let mut addresses = Vec::new();
     for (variable, endpoint) in endpoints(&namespace)? {
@@ -398,7 +398,7 @@ impl Asked {
             }
             "/v1/conversation" => {
                 let plan = self.body.get("status").and_then(|status| {
-                    crate::agents::antigravity_status(status, crate::identity::now_ms())
+                    crate::agents::antigravity_status(status, crate::clock::now_ms())
                 });
                 let shown = name(&self.body, "conversation");
                 chat.shows(shown, plan, process_session).await;

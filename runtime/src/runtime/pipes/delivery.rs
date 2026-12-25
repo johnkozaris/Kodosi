@@ -266,13 +266,13 @@ impl Delivery {
     }
 
     async fn deliver(&mut self, frame: &[u8]) -> bool {
-        let parts = frame.len().div_ceil(crate::canvas::PART_BYTES);
-        for (index, part) in frame.chunks(crate::canvas::PART_BYTES).enumerate() {
+        let parts = frame.len().div_ceil(crate::pipe::PART_BYTES);
+        for (index, part) in frame.chunks(crate::pipe::PART_BYTES).enumerate() {
             let frame = EventBody::PipeFrame {
                 pipe: self.pipe.to_string(),
                 sequence: self.sequence,
                 more: index + 1 < parts,
-                data: crate::canvas::BASE64.encode(part),
+                data: crate::pipe::BASE64.encode(part),
             };
             if !self.send(frame).await {
                 return false;

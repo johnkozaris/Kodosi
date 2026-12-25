@@ -5,8 +5,8 @@ use std::{borrow::Cow, collections::HashSet, path::PathBuf, time::Duration};
 use super::{Client, Origin, Runtime};
 use crate::{
     Command, CommandEnvelope, Error, EventBody, Result,
+    files::SentFile,
     protocol::{AppLifecycle, PowerBusy, Reply, parse_id},
-    terminal::SentFile,
 };
 
 // Android cuts an app's network access five seconds after the app moves to the background.
@@ -82,7 +82,7 @@ impl Runtime {
                 key,
                 ..
             } => {
-                self.open_document(parse_id(session_id)?, parse_id(pipe)?, key, client)?;
+                self.open_pipe(parse_id(session_id)?, parse_id(pipe)?, key, client)?;
                 self.result(command);
                 self.keep_pipes();
                 Ok(())

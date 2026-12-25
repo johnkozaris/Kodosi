@@ -16,10 +16,11 @@ use tokio::{sync::watch, time::Instant};
 use uuid::Uuid;
 
 use super::wake::attempt::{Attempt, FailedWake};
-use crate::runtime::{MAX_JOBS, Runtime, asking::Question, saver::Saver};
 use crate::{
     Command, Error, Result,
     protocol::{ComputerPower, KeepAwake, Reply, WakeDetails, WakeTest, check::Checked as _},
+    runtime::{MAX_JOBS, Runtime, asking::Question},
+    saver::Saver,
     wake::{self, Hosts, OwnNetwork},
 };
 

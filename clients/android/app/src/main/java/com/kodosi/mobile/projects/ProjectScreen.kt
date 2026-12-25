@@ -56,7 +56,6 @@ import com.kodosi.mobile.ui.Unfolding
 import com.kodosi.mobile.ui.fade
 import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.rememberLoading
-import com.kodosi.mobile.ui.tint
 
 /** The pages of a project, in the order of its dock. What there is to know about the project opens over them. */
 private enum class ProjectPage(@param:StringRes val title: Int, val symbol: AppSymbol) {

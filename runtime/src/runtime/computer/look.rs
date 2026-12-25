@@ -4,8 +4,7 @@ use std::path::Path;
 
 use tokio::sync::watch;
 
-use super::saver::Saver;
-use crate::terminal::TerminalLook;
+use crate::{saver::Saver, terminal::TerminalLook};
 
 pub(super) struct HostLook {
     look: watch::Sender<TerminalLook>,

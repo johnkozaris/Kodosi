@@ -230,7 +230,7 @@ pub(crate) enum Frame {
 }
 
 fn pipe_id(body: &[u8]) -> Result<Uuid> {
-    Uuid::from_slice(&body[..16]).map_err(|_| invalid("Document frame is invalid."))
+    Uuid::from_slice(&body[..16]).map_err(|_| invalid("Pipe frame is invalid."))
 }
 
 #[cfg(feature = "host")]
@@ -351,7 +351,7 @@ impl Frame {
             }
             Self::PipeData { pipe, more, part } => {
                 if part.len() > PIPE_PART {
-                    return Err(invalid("Document part exceeds its bound."));
+                    return Err(invalid("Pipe part exceeds its bound."));
                 }
                 framed(23, &[pipe.as_bytes(), &[u8::from(*more)], part])
             }
@@ -511,7 +511,7 @@ impl Frame {
             21 => Self::FileArrival(serde_json::from_slice(json(4096)?)?),
             22 => {
                 if body.len() < 16 || body.len() > 16 + CONTROL_LIMIT {
-                    return Err(invalid("Document open frame is invalid."));
+                    return Err(invalid("Pipe open frame is invalid."));
                 }
                 let (key, name) = serde_json::from_slice(&body[16..])?;
                 Self::PipeOpen {
@@ -522,7 +522,7 @@ impl Frame {
             }
             23 => {
                 if body.len() < 17 || body.len() > 17 + PIPE_PART || body[16] > 1 {
-                    return Err(invalid("Document part is invalid."));
+                    return Err(invalid("Pipe part is invalid."));
                 }
                 Self::PipeData {
                     pipe: pipe_id(body)?,

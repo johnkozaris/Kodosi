@@ -8,10 +8,11 @@ use tokio::time::Instant;
 use uuid::Uuid;
 
 use super::entry::continues;
-use crate::runtime::{Runtime, saver::Saver};
 use crate::{
     Error, Result,
     protocol::{ChatDraft, ConnectionState, DraftPlace, SessionEntry, SessionKind},
+    runtime::Runtime,
+    saver::Saver,
 };
 
 const MOST_DRAFTS: usize = 32;

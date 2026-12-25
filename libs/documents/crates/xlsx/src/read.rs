@@ -127,6 +127,7 @@ pub(crate) fn read(file: &[u8]) -> Result<Model, Unreadable> {
         looks,
         names,
         tables,
+        moves: Vec::new(),
         last_number,
         dates_from_1904,
     })

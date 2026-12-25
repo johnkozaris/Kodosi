@@ -17,7 +17,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{
-    BackendConfig, BackendEvent, Error, NetworkEvent, RemoteConnection, Result, TypingLine, crypto,
+    BackendConfig, BackendEvent, Error, NetworkEvent, RemoteConnection, Result, TypingLine,
     http::{Credentials, Http},
     invalid, terminal_connections,
     wire::{self, SessionDto},

@@ -75,7 +75,6 @@ import androidx.compose.ui.unit.round
 import com.kodosi.mobile.R
 import com.kodosi.mobile.sessions.AgentKind
 import com.kodosi.mobile.sessions.SessionSign
-import com.kodosi.mobile.sessions.agentLabel
 import com.kodosi.mobile.talk.MessageReader
 import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AgentMark
@@ -90,6 +89,7 @@ import com.kodosi.mobile.ui.ProjectMark
 import com.kodosi.mobile.ui.SelectableWords
 import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.StatusSign
+import com.kodosi.mobile.ui.agentLabel
 import com.kodosi.mobile.ui.compactIme
 import com.kodosi.mobile.ui.copyText
 import com.kodosi.mobile.ui.moving

@@ -1,4 +1,4 @@
-package com.kodosi.mobile.sessions
+package com.kodosi.mobile.notifications
 
 import android.Manifest
 import android.annotation.SuppressLint
@@ -16,9 +16,12 @@ import com.kodosi.mobile.AppPreferences
 import com.kodosi.mobile.MainActivity
 import com.kodosi.mobile.R
 import com.kodosi.mobile.account.AccountState
-import com.kodosi.mobile.chat.plain
-import com.kodosi.mobile.notifications.PushedSession
 import com.kodosi.mobile.runtime.RuntimeJson
+import com.kodosi.mobile.sessions.AgentKind
+import com.kodosi.mobile.sessions.RuntimeSession
+import com.kodosi.mobile.sessions.SessionSign
+import com.kodosi.mobile.sessions.SessionsState
+import com.kodosi.mobile.ui.labelResource
 import com.kodosi.mobile.ui.words
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow

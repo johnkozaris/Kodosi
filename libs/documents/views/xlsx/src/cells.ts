@@ -41,9 +41,19 @@ export function cellOf(cell: Cell): ICellData {
   return shown;
 }
 
-/** Whether the result that came with a formula stays, because the library cannot work it out. */
-export function keepsResult({ formula, value }: CellChange): boolean {
-  return value != null && Boolean(formula?.includes("[")) && !isKnown(formula ?? "");
+/** The formula of a cell, in the words of the library. Cells that were filled together share one. */
+function formulaOf(cell: Nullable<ICellData>): ICellData {
+  const formula: ICellData = {};
+  if (cell?.f != null) formula.f = cell.f;
+  if (cell?.si != null) formula.si = cell.si;
+  return formula;
+}
+
+/** Whether a result stays as it came: the library cannot work it out, or its formula stays what it was. */
+export function keepsResult({ row, column, formula, value }: CellChange, matrix: Matrix): boolean {
+  if (value == null) return false;
+  if (formula === undefined) return Object.keys(formulaOf(matrix[row]?.[column])).length > 0;
+  return Boolean(formula?.includes("[")) && !isKnown(formula ?? "");
 }
 
 export function wholeColumns(change: CellUpdate): boolean {
@@ -93,6 +103,9 @@ export function cellPatch(
       if (cell.value === null) Object.assign(shown, { v: null, t: null });
       else if (cell.value !== undefined) Object.assign(shown, cellOf({ value: cell.value }));
       if (cell.formula !== undefined) shown.f = cell.formula ? `=${cell.formula}` : null;
+      // A formula that lost its result is worked out again. Unnamed, the library would drop it.
+      else if (cell.value === null)
+        Object.assign(shown, formulaOf(matrix[cell.row]?.[cell.column]));
       if (cell.style !== undefined) shown.s = cell.style === null ? null : String(cell.style);
       else if (cell.look) shown.s = toUniver(cell.look);
       put(cell.row, cell.column, shown);

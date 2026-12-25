@@ -18,7 +18,7 @@ use super::{
     projects,
 };
 use crate::{
-    identity::{self, keys::DeviceKeys, storage::Secrets},
+    identity::{keys::DeviceKeys, storage::Secrets},
     network::{AccountNews, Error, Identity, Result, http::Credentials, wire::SessionDto},
     text::Text,
 };
@@ -265,7 +265,7 @@ impl BackendClient {
             return self.restore_saved(&account).await;
         }
         let credentials = self.credentials()?;
-        let now = identity::now_ms();
+        let now = crate::clock::now_ms();
         if now.saturating_sub(account.state().enrollment_checked) >= ENROLLMENT_CHECK_MS {
             if let Err(error) = self.ensure_enrolled().await {
                 if !error.unanswered() {

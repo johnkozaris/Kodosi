@@ -10,11 +10,13 @@ use uuid::Uuid;
 use super::{Here, MAX_SESSIONS, Runtime, target::Target};
 use crate::{
     EventBody,
-    canvas::{CanvasAnswer, CanvasHandle, CanvasRequest, PipeEnds},
+    canvas::{CanvasAnswer, CanvasHandle, CanvasRequest},
     chat::ChatHandle,
+    files::SentFile,
     network::TerminalStatus,
+    pipe::PipeEnds,
     protocol::{SessionDetail, SessionEntry, SessionKind},
-    terminal::{Answer, Board, ProgramState, Said, SentFile, TerminalMetadata},
+    terminal::{Answer, Board, ProgramState, Said, TerminalMetadata},
 };
 
 impl Here {

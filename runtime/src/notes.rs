@@ -301,7 +301,7 @@ impl Notebook {
             saying,
             sayings,
             // A page of an app can outlive this run, so no number comes again for another notebook.
-            generation: crate::identity::now_ms(),
+            generation: crate::clock::now_ms(),
             open: None,
             unopened: Arc::new(Mutex::new(Repeats::new())),
         }

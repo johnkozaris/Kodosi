@@ -1,4 +1,7 @@
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 use document::{Ordered, Refused};
 use package::Pieces;
@@ -324,7 +327,7 @@ fn apply_one(model: &mut Model, change: &Change) -> Result<(), Refused> {
                 .slides
                 .first()
                 .map_or(Value::Null, |first| first.text_look.clone());
-            model.slides.push(Slide {
+            model.slides.push(Arc::new(Slide {
                 id: slide.clone(),
                 part: None,
                 position: *position,
@@ -334,7 +337,7 @@ fn apply_one(model: &mut Model, change: &Change) -> Result<(), Refused> {
                 text_look,
                 last_shape: ROOT_SHAPE,
                 sources: HashMap::new(),
-            });
+            }));
             model.sort_slides();
         }
         Change::RemoveSlide { slide } => {

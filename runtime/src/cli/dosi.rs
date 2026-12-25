@@ -70,7 +70,7 @@ pub(super) async fn run(action: DosiAction, cli: &mut Cli) -> Result<()> {
 /// Words of the conversation: the newest matches of a search, or what stands around a message.
 fn found(event: &Value, search: bool) -> String {
     const MOST: usize = crate::dosi::SEARCH_LIMIT;
-    let now = i64::try_from(crate::identity::now_ms()).unwrap_or(i64::MAX);
+    let now = crate::clock::now_signed_ms();
     let hits = rows(event, "found").map(|hit| {
         let ago = now - hit["at"].as_i64().unwrap_or(now);
         let ago = countdown(u64::try_from(ago).unwrap_or_default());

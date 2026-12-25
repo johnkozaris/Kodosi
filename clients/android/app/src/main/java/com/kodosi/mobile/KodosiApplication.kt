@@ -7,7 +7,7 @@ import androidx.compose.runtime.Composer
 import androidx.compose.runtime.tooling.ComposeStackTraceMode
 import com.kodosi.mobile.dosi.DosiTalkService
 import com.kodosi.mobile.notifications.FirebaseConfiguration
-import com.kodosi.mobile.sessions.SessionNotifications
+import com.kodosi.mobile.notifications.SessionNotifications
 
 class KodosiApplication : Application() {
     val preferences: AppPreferences by lazy { AppPreferences(this) }

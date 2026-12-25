@@ -92,10 +92,6 @@ pub(super) struct Conversation {
     writers: VecDeque<(String, String)>,
 }
 
-pub(super) fn now() -> i64 {
-    i64::try_from(crate::identity::now_ms()).unwrap_or(i64::MAX)
-}
-
 pub(super) fn time_of(id: &str) -> Option<i64> {
     let (seconds, nanos) = Uuid::parse_str(id).ok()?.get_timestamp()?.to_unix();
     i64::try_from(seconds)
@@ -128,7 +124,7 @@ pub(super) fn append_clipped(current: &mut String, text: &str, bytes: usize) -> 
 
 impl Conversation {
     pub(super) fn begun(id: String) -> Self {
-        let started_at = time_of(&id).unwrap_or_else(now);
+        let started_at = time_of(&id).unwrap_or_else(crate::clock::now_signed_ms);
         Self {
             confirmed: true,
             ..Self::new(id, started_at)

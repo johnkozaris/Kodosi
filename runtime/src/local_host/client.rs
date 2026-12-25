@@ -17,7 +17,7 @@ use super::{
     framing::{
         FrameReader, TERMINAL_FRAME_MAX, VIDEO_FRAME_MAX, read_json, write_frame, write_json,
     },
-    server::{endpoint, local_error, lock_root, root_identity},
+    server::{endpoint, local_error, lock_root},
 };
 use crate::{CommandEnvelope, Error, Result, protocol::ClientKind};
 
@@ -218,7 +218,7 @@ async fn handshake(
         &mut stream,
         &Hello {
             version: VERSION,
-            root: root_identity(&root),
+            root: crate::config::root_identity(&root),
             session_id,
             pipe,
             client,

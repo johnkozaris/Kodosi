@@ -2,11 +2,10 @@
 //! declares its fields. What several fields owe each other stands in `validate.rs`.
 
 use super::{MAX_COMMAND_BYTES, parse_id};
-use crate::{Error, Result, canvas::MOST_ARGUMENTS};
+use crate::{Error, Result, canvas::MOST_ARGUMENTS, paths};
 
 const MOST_NAME: usize = 128;
 const MOST_CHOICE: usize = 128;
-const MOST_PATH: usize = 4096;
 const MOST_COMMAND: usize = 1024;
 
 /// What says its own limits.
@@ -204,16 +203,10 @@ pub(crate) fn directory(value: &(impl Texts + ?Sized), name: &str) -> Result<()>
 
 /// A path of any system, without a step up.
 pub(crate) fn path(value: &(impl Texts + ?Sized), _name: &str, label: &str) -> Result<()> {
-    text(value, label, MOST_PATH)?;
-    let absolute = |path: &str| {
-        path.starts_with('/')
-            || path.starts_with(r"\\")
-            || matches!(path.as_bytes(), [letter, b':', b'\\' | b'/', ..] if letter.is_ascii_alphabetic())
-    };
-    let straight = |path: &str| path.split(['/', '\\']).all(|part| part != "..");
+    text(value, label, paths::MOST_PATH)?;
     each(
         value,
-        |path| absolute(path) && straight(path),
+        |path| paths::is_absolute(path) && paths::is_straight(path),
         || format!("{label} must be absolute without parent traversal"),
     )
 }

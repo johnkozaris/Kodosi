@@ -117,7 +117,7 @@ pub(super) fn binary() -> PathBuf {
 
 pub(super) fn sockets(data_root: &Path) -> PathBuf {
     #[cfg(unix)]
-    if let Ok(folder) = kodosi_os::ipc::private_dir(&crate::local_host::namespace(data_root)) {
+    if let Ok(folder) = kodosi_os::ipc::private_dir(&crate::config::namespace(data_root)) {
         return folder.join("browser");
     }
     data_root.join("browser").join("sockets")

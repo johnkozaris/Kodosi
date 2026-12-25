@@ -5,7 +5,6 @@ import androidx.compose.ui.unit.IntSize
 import com.kodosi.mobile.canvas.video.VideoPatch
 import com.kodosi.mobile.canvas.video.VideoPipes
 import com.kodosi.mobile.dosi.TalkPlayback
-import com.kodosi.mobile.launcher.detail
 import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong

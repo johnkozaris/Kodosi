@@ -20,7 +20,8 @@ use crate::{
         questions::{ChatAnswer, ChatOption, ChatQuestion},
         steps::{ChatTask, TaskState, ToolDetail},
     },
-    terminal::{MOST_MESSAGE_FILES, TerminalFace},
+    files::MOST_MESSAGE_FILES,
+    terminal::TerminalFace,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -264,7 +265,7 @@ pub(super) fn sources<'a>(entries: impl Iterator<Item = &'a Value>) -> Vec<ChatS
             continue;
         }
         let title = text(entry, "title").trim();
-        let label = if title.is_empty() || title.chars().any(crate::links::is_hidden) {
+        let label = if title.is_empty() || title.chars().any(crate::text::is_hidden) {
             url.host_str().unwrap_or_default()
         } else {
             title

@@ -56,7 +56,6 @@ import com.kodosi.mobile.R
 import com.kodosi.mobile.launcher.AgentModels
 import com.kodosi.mobile.sessions.AgentKind
 import com.kodosi.mobile.sessions.SessionSign
-import com.kodosi.mobile.sessions.agentLabel
 import com.kodosi.mobile.talk.ChatTalk
 import com.kodosi.mobile.talk.TalkBar
 import com.kodosi.mobile.talk.TalkBubble
@@ -74,6 +73,7 @@ import com.kodosi.mobile.ui.MessageComposer
 import com.kodosi.mobile.ui.ProgressCaption
 import com.kodosi.mobile.ui.StatusSign
 import com.kodosi.mobile.ui.Unfolding
+import com.kodosi.mobile.ui.agentLabel
 import com.kodosi.mobile.ui.compactIme
 import com.kodosi.mobile.ui.fade
 import com.kodosi.mobile.ui.reducedMotion

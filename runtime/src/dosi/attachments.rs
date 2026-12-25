@@ -10,7 +10,7 @@ use uuid::Uuid;
 use super::DosiAttachment;
 use crate::{
     Error, Result,
-    terminal::{
+    files::{
         MOST_MESSAGE_BYTES, MOST_MESSAGE_FILES, SentFile, is_file_name, numbered, numbers,
         verified_size,
     },
@@ -51,7 +51,7 @@ impl DosiAttachment {
 
 pub(super) fn for_provider(root: &Path, files: &[DosiAttachment]) -> Result<String> {
     if files.len() > MOST_MESSAGE_FILES {
-        return Err(Error::Text(crate::terminal::too_many_files()));
+        return Err(Error::Text(crate::files::too_many_files()));
     }
     let mut remaining = MOST_MESSAGE_BYTES as u64;
     let mut paths = Vec::with_capacity(files.len());

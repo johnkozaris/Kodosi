@@ -311,7 +311,7 @@ impl SignIn {
 
 /// How long a device still waits before it may start fresh.
 fn left(reset: &DeviceReset) -> Duration {
-    let now = crate::identity::now_ms().cast_signed();
+    let now = crate::clock::now_signed_ms();
     let left = reset.ready_at_ms.saturating_sub(now);
     Duration::from_millis(u64::try_from(left).unwrap_or_default())
 }

@@ -64,7 +64,7 @@ impl Copilot {
             return;
         }
         if let Some(error) = error {
-            chat.push(crate::identity::now_ms(), failed_note(&error, ""));
+            chat.push(crate::clock::now_ms(), failed_note(&error, ""));
         }
     }
 

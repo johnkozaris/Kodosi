@@ -14,7 +14,7 @@ use crate::{
 pub(super) fn folder_of(repository: Option<PathBuf>) -> Option<String> {
     repository
         .map(|path| path.to_string_lossy().into_owned())
-        .filter(|folder| crate::terminal::is_valid_folder(folder))
+        .filter(|folder| crate::paths::is_folder(folder))
 }
 
 /// The one record of a session, and who has heard of its changes.

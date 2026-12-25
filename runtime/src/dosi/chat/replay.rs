@@ -277,7 +277,7 @@ impl Chat {
 
     fn adopt(&mut self, id: String) {
         self.leave();
-        let started = conversation::time_of(&id).unwrap_or_else(conversation::now);
+        let started = conversation::time_of(&id).unwrap_or_else(crate::clock::now_signed_ms);
         self.conversation = Some(Conversation::new(id, started));
         self.out.snapshot = true;
     }

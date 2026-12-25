@@ -13,6 +13,7 @@ use super::{
     *,
 };
 use crate::{
+    files::SentFile,
     identity::keys::DeviceKeys,
     network::{
         BackendClient, CheckpointCut, HostFile,
@@ -24,7 +25,7 @@ use crate::{
             wire::{FileArrival, FileOffer, FileStep, FileUse},
         },
     },
-    terminal::{Checkpoint, SentFile},
+    terminal::Checkpoint,
 };
 
 struct Terminal {
@@ -557,17 +558,15 @@ fn owner_on_a_laptop(
 }
 
 async fn asks_to_close(publication: &Publication, user: &str, device: &str, signer: &DeviceKeys) {
-    use crate::network::{crypto, wire::CloseRequest};
+    use crate::{
+        identity::crypto,
+        network::{proofs, wire::CloseRequest},
+    };
     use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
     let dto = &mut publication.sharing.write().await.reported;
-    let preimage = crypto::terminal_close_preimage(
-        &dto.owner_user_id,
-        dto.id,
-        dto.incarnation_id,
-        user,
-        device,
-    )
-    .unwrap();
+    let preimage =
+        proofs::terminal_close(&dto.owner_user_id, dto.id, dto.incarnation_id, user, device)
+            .unwrap();
     dto.close_request = Some(CloseRequest {
         user_id: user.to_owned(),
         device_id: device.to_owned(),
@@ -1072,13 +1071,13 @@ async fn only_the_owner_can_stage_an_attachment_on_dosis_channel() {
 async fn answer_pipe(
     requests: &mut mpsc::Receiver<HostRequest>,
 ) -> (mpsc::Receiver<Vec<u8>>, mpsc::Sender<Vec<u8>>) {
-    let HostRequest::Document { reply, .. } = requests.recv().await.unwrap() else {
+    let HostRequest::Pipe { reply, .. } = requests.recv().await.unwrap() else {
         panic!("open canvas")
     };
     let (sender, commands) = mpsc::channel(4);
     let (frames, receiver) = mpsc::channel(4);
     reply
-        .send(Ok(crate::canvas::PipeEnds { sender, receiver }))
+        .send(Ok(crate::pipe::PipeEnds { sender, receiver }))
         .unwrap();
     (commands, frames)
 }

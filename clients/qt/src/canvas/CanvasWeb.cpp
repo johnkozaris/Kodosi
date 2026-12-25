@@ -74,13 +74,11 @@ bool sandboxed()
 struct Bundle {
     QByteArray scheme;
     QString folder;
+    // Empty for the page that shows files of others: its folder says what it may load.
     QByteArray policy;
 };
 const std::array bundles {
-    Bundle { "kodosi-document"_ba, u"DocumentViews"_s,
-        "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; "
-                          "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; "
-                          "connect-src 'self'; form-action 'none'; base-uri 'none'"_ba },
+    Bundle { "kodosi-document"_ba, u"DocumentViews"_s, {} },
     Bundle { "kodosi-notes"_ba, u"NotesViews"_s,
         "default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; "
                           "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; form-action 'none'; "
@@ -125,7 +123,7 @@ public:
     ViewHandler(const Bundle& bundle, QObject* parent)
         : QWebEngineUrlSchemeHandler(parent)
         , m_root(QCoreApplication::applicationDirPath() + u'/' + bundle.folder)
-        , m_policy(bundle.policy)
+        , m_policy(bundle.policy.isEmpty() ? policyIn(m_root) : bundle.policy)
     {
     }
 
@@ -133,7 +131,8 @@ public:
     {
         const auto url = job->requestUrl();
         const auto path = QDir::cleanPath(m_root.filePath(url.path().mid(1)));
-        if (job->requestMethod() != "GET"_ba || !path.startsWith(m_root.path() + u'/')) {
+        // Without its rule no page is served.
+        if (m_policy.isEmpty() || job->requestMethod() != "GET"_ba || !path.startsWith(m_root.path() + u'/')) {
             job->fail(QWebEngineUrlRequestJob::UrlNotFound);
             return;
         }
@@ -148,6 +147,12 @@ public:
     }
 
 private:
+    static QByteArray policyIn(const QDir& folder)
+    {
+        QFile file(folder.filePath(u"content-security-policy.txt"_s));
+        return file.open(QIODevice::ReadOnly) ? file.readAll().trimmed() : QByteArray();
+    }
+
     static QByteArray typeOf(const QString& path)
     {
         static const QHash<QString, QByteArray> types {

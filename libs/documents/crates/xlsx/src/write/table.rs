@@ -1,6 +1,6 @@
 //! A table of a sheet: where it stands, and the names of its columns, which are its headings as well.
 
-use std::collections::HashSet;
+use std::{collections::HashSet, iter::repeat_n};
 
 use package::{Edit, Xml, child, children, escape, tag_name};
 
@@ -43,13 +43,18 @@ pub(super) fn table(
         return Some(Vec::new());
     };
     let before = was.cells;
-    let mut shifts = moves.in_sheet(sheet.number);
-    let [top, left, mut bottom, right] =
-        shifts.try_fold(before, |range, shift| shift.range(range))?;
-    let stays = |line: u32| moves.line(sheet.number, true, line).is_some();
-    let (had_head, had_totals) = (was.has_headings, was.has_totals);
-    let head = had_head && stays(before[0]);
-    let mut totals = had_totals && stays(before[2]);
+    let mut followed = was.clone();
+    if !moves
+        .in_sheet(sheet.number)
+        .all(|shift| followed.follow(shift))
+    {
+        return None;
+    }
+    // The workbook also knows what came back since the file was written.
+    let known = model.tables.iter().find(|table| table.name == was.name);
+    let known = known.unwrap_or(&followed);
+    let [top, left, mut bottom, right] = known.cells;
+    let (head, mut totals) = (known.has_headings, known.has_totals);
     // Excel wants a line between the headings and the totals.
     if bottom - top < u32::from(head) + u32::from(totals) {
         totals = false;
@@ -62,22 +67,25 @@ pub(super) fn table(
         .tables
         .iter()
         .find(|known| known.table.name == was.name);
-    if now != before || head != had_head {
+    if now != before || head != was.has_headings {
         edits.push(set_attribute(root, "ref", &range_name(now)));
         let filter = [top, left, bottom - u32::from(totals), right];
         follower.filter = Some(head.then(|| range_name(filter)).unwrap_or_default());
     }
     for (name, had, stays) in [
-        ("headerRowCount", had_head, head),
-        ("totalsRowCount", had_totals, totals),
+        ("headerRowCount", was.has_headings, head),
+        ("totalsRowCount", was.has_totals, totals),
     ] {
-        if had && !stays {
-            edits.push(set_attribute(root, name, "0"));
+        if had != stays {
+            edits.push(set_attribute(root, name, if stays { "1" } else { "0" }));
         }
     }
 
     let columns: Vec<Xml<'_, '_>> = children(list, "tableColumn").collect();
-    let order = order_of(columns.len(), before[1], moves.in_sheet(sheet.number));
+    let mut order = order_of(columns.len(), before[1], moves.in_sheet(sheet.number));
+    let [_, start, _, end] = followed.cells;
+    order.splice(..0, repeat_n(None, start.saturating_sub(left) as usize));
+    order.extend(repeat_n(None, right.saturating_sub(end) as usize));
     follower.gone = columns
         .iter()
         .enumerate()

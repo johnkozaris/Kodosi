@@ -145,7 +145,7 @@ impl Launcher {
         let folder = account.folder_in(&self.home);
         let quiet_settings = folder
             .as_deref()
-            .filter(|_| pick.output == Some(Output::Quiet))
+            .filter(|_| self.manages_home && pick.output == Some(Output::Quiet))
             .and_then(agent.known().quiet_settings);
         self.keep(
             &before,

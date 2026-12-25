@@ -1,6 +1,6 @@
 //! The one host of a data folder, and the socket over which apps and commands reach it.
 
-use std::{path::Path, time::Duration};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -179,12 +179,8 @@ pub use framing::{
     FrameReader, InputAck, TerminalFrame, read_shown, read_terminal, write_control, write_input,
     write_refresh, write_resize, write_took,
 };
+use server::role_endpoint;
 pub use server::{HostLock, LocalServer, lock_data_root, serve};
-use server::{role_endpoint, root_identity};
-
-pub(crate) fn namespace(root: &Path) -> String {
-    root_identity(root)[..24].to_owned()
-}
 
 #[cfg(test)]
 mod tests;

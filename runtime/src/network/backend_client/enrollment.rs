@@ -10,9 +10,7 @@ use serde_json::{Value, json};
 use super::{BackendClient, device_identity, host_label, path_segment};
 use crate::{
     EventBody,
-    identity::{
-        self, device_cert::DeviceCertificate, keys::DeviceKeys, recovery::is_recovery_device,
-    },
+    identity::{device_cert::DeviceCertificate, keys::DeviceKeys, recovery::is_recovery_device},
     names,
     network::{AccountNews, Error, NetworkEvent, Result, http::Credentials},
     protocol::{DeviceEntry, DeviceLinkRequest, DeviceReset},
@@ -296,7 +294,7 @@ impl BackendClient {
             entries,
             &credentials.keys.device_id,
             credentials.keys.signing_key(),
-            verified.list.successor_issued_at(identity::now_ms())?,
+            verified.list.successor_issued_at(crate::clock::now_ms())?,
         )?;
         self.block_device(own, id).await?;
         #[cfg(feature = "host")]

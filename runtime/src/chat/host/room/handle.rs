@@ -19,13 +19,14 @@ use super::{Enter, Room, STEPS};
 use crate::{
     Error,
     agents::PlanReading,
-    canvas::PipeEnds,
     chat::{
         frames::ChatRequest,
         host::{mention::Peers, pictures::Cache, state::Chat},
         items::ChatPerson,
     },
-    terminal::{Attached, ChatAgent},
+    files::Attached,
+    pipe::PipeEnds,
+    terminal::ChatAgent,
     text::Text,
 };
 

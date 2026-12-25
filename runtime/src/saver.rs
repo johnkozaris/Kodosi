@@ -10,7 +10,7 @@ use bytes::Bytes;
 use serde::{Serialize, de::DeserializeOwned};
 use tokio::sync::watch;
 
-pub(super) const MOST_SETTINGS_BYTES: usize = 1024 * 1024;
+pub(crate) const MOST_SETTINGS_BYTES: usize = 1024 * 1024;
 
 pub(crate) fn read_json<T: DeserializeOwned>(path: &Path, limit: usize) -> io::Result<T> {
     let file = std::fs::File::open(path)?;
@@ -27,7 +27,7 @@ pub(crate) fn read_json<T: DeserializeOwned>(path: &Path, limit: usize) -> io::R
 
 #[cfg(feature = "host")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum SaveState {
+pub(crate) enum SaveState {
     Pending,
     Saved,
     Failed,
@@ -87,7 +87,7 @@ impl Saver {
         }
     }
 
-    pub(super) fn save(&self, bytes: Vec<u8>) {
+    pub(crate) fn save(&self, bytes: Vec<u8>) {
         self.newest.send_modify(|(number, newest)| {
             *number += 1;
             *newest = Bytes::from(bytes);
@@ -95,7 +95,7 @@ impl Saver {
     }
 
     #[cfg(feature = "host")]
-    pub(super) fn state(&self) -> SaveState {
+    pub(crate) fn state(&self) -> SaveState {
         let number = self.newest.borrow().0;
         let (done, failed) = *self.done.borrow();
         if done < number {
@@ -108,7 +108,7 @@ impl Saver {
     }
 
     #[cfg(feature = "host")]
-    pub(super) fn retry_failed(&self) -> bool {
+    pub(crate) fn retry_failed(&self) -> bool {
         if self.state() != SaveState::Failed {
             return false;
         }

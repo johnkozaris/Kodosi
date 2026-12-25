@@ -1,4 +1,4 @@
-//! A pipe inside a connection, such as one document: its frames go in parts and come together
+//! A pipe inside a connection, such as a chat or a file: its frames go in parts and come together
 //! again.
 
 use bytes::Bytes;
@@ -7,7 +7,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{RemoteRequest, Result, invalid, wire};
-use crate::canvas::{MOST_PIPE_FRAME, PIPE_QUEUE, PipeEnds};
+use crate::pipe::{MOST_PIPE_FRAME, PIPE_QUEUE, PipeEnds};
 
 /// Opens a pipe to a session on another computer, and carries its frames until one side ends it.
 pub(in crate::network) fn open_pipe(
@@ -88,7 +88,7 @@ impl Incoming {
 
     pub(super) fn accept(&mut self, part: Bytes, more: bool) -> Result<bool> {
         if part.len() > MOST_PIPE_FRAME - self.filling.len() {
-            return Err(invalid("A document frame exceeds its bound."));
+            return Err(invalid("A pipe frame exceeds its bound."));
         }
         if more && self.frames.is_closed() {
             return Ok(false);

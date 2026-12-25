@@ -239,7 +239,7 @@ fn kodosi_variables(
         ("KODOSI_VERSION", crate::PRODUCT_VERSION.to_owned()),
         (
             crate::agents::CONTEXT_VARIABLE,
-            crate::agents::CONTEXT.trim().to_owned(),
+            crate::skills::CONTEXT.trim().to_owned(),
         ),
     ];
     variables.extend(chat);

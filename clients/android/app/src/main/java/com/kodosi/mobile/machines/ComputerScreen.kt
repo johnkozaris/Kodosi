@@ -52,6 +52,7 @@ import com.kodosi.mobile.ui.RuntimePermission
 import com.kodosi.mobile.ui.StatusSign
 import com.kodosi.mobile.ui.TileTint
 import com.kodosi.mobile.ui.WhileResumed
+import com.kodosi.mobile.ui.computerSymbol
 import com.kodosi.mobile.ui.rememberLocalNetworkPermission
 import com.kodosi.mobile.ui.rememberWakeGate
 

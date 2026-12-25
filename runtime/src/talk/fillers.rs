@@ -1,7 +1,10 @@
 //! What a talk says by itself: while Dosi thinks and works, of the person's sessions, and when it ends.
 
 use super::News;
-use crate::dosi::{DosiAction, DosiTarget, DosiTargetKind};
+use crate::{
+    deeds::{Deed, DeedTarget},
+    dosi::DosiTarget,
+};
 
 const THINKING: [&str; 3] = ["Let me think.", "Let me see.", "One moment."];
 
@@ -38,16 +41,16 @@ impl Fillers {
 }
 
 /// What Dosi does now, from a step of its work.
-pub(super) fn step(action: DosiAction, target: Option<&DosiTarget>) -> String {
+pub(super) fn step(action: Deed, target: Option<&DosiTarget>) -> String {
     let kind = target.map(|target| target.kind);
     let name = target.map_or("", |target| target.value.trim());
     let named = match kind {
-        Some(DosiTargetKind::Terminal) if !name.is_empty() => Some(format!("the session {name}")),
-        Some(DosiTargetKind::Project) if !name.is_empty() => Some(format!("the project {name}")),
-        Some(DosiTargetKind::Terminals) => Some("your sessions".to_owned()),
-        Some(DosiTargetKind::Projects) => Some("your projects".to_owned()),
-        Some(DosiTargetKind::Agent) if action == DosiAction::Look => Some("your agents".to_owned()),
-        Some(DosiTargetKind::Agent) if action == DosiAction::Start && !name.is_empty() => {
+        Some(DeedTarget::Terminal) if !name.is_empty() => Some(format!("the session {name}")),
+        Some(DeedTarget::Project) if !name.is_empty() => Some(format!("the project {name}")),
+        Some(DeedTarget::Terminals) => Some("your sessions".to_owned()),
+        Some(DeedTarget::Projects) => Some("your projects".to_owned()),
+        Some(DeedTarget::Agent) if action == Deed::Look => Some("your agents".to_owned()),
+        Some(DeedTarget::Agent) if action == Deed::Start && !name.is_empty() => {
             Some(format!("the agent {name}"))
         }
         _ => None,
@@ -55,33 +58,31 @@ pub(super) fn step(action: DosiAction, target: Option<&DosiTarget>) -> String {
     let (phrase, prefix) = spoken(action);
     match prefix.zip(named) {
         Some((prefix, named)) => format!("{prefix} {named}."),
-        _ if action == DosiAction::Read && kind == Some(DosiTargetKind::File) => {
-            "Reading a file.".to_owned()
-        }
+        _ if action == Deed::Read && kind == Some(DeedTarget::File) => "Reading a file.".to_owned(),
         _ => format!("{phrase}."),
     }
 }
 
 /// The full phrase, and how it begins when a target follows.
-const fn spoken(action: DosiAction) -> (&'static str, Option<&'static str>) {
+const fn spoken(action: Deed) -> (&'static str, Option<&'static str>) {
     match action {
-        DosiAction::Look => ("Taking a look", Some("Looking at")),
-        DosiAction::Read => ("Reading", Some("Reading")),
-        DosiAction::Type => ("Writing", Some("Writing to")),
-        DosiAction::Press => ("Pressing keys", Some("Pressing keys in")),
-        DosiAction::Start => ("Starting it", Some("Starting")),
-        DosiAction::Interrupt => ("Interrupting it", Some("Interrupting")),
-        DosiAction::Close => ("Closing it", Some("Closing")),
-        DosiAction::Show => ("Showing it", Some("Showing")),
-        DosiAction::Wait => ("Waiting", Some("Waiting for")),
-        DosiAction::Post => ("Posting", Some("Posting in")),
-        DosiAction::Run => ("Running a command", None),
-        DosiAction::Write => ("Writing a file", None),
-        DosiAction::Edit => ("Changing a file", None),
-        DosiAction::Search => ("I'm looking that up", None),
-        DosiAction::Fetch => ("Reading a web page", None),
-        DosiAction::Plan => ("Making a plan", None),
-        DosiAction::Delegate => ("Asking a helper agent", None),
-        DosiAction::Other => ("Working on it", None),
+        Deed::Look => ("Taking a look", Some("Looking at")),
+        Deed::Read => ("Reading", Some("Reading")),
+        Deed::Type => ("Writing", Some("Writing to")),
+        Deed::Press => ("Pressing keys", Some("Pressing keys in")),
+        Deed::Start => ("Starting it", Some("Starting")),
+        Deed::Interrupt => ("Interrupting it", Some("Interrupting")),
+        Deed::Close => ("Closing it", Some("Closing")),
+        Deed::Show => ("Showing it", Some("Showing")),
+        Deed::Wait => ("Waiting", Some("Waiting for")),
+        Deed::Post => ("Posting", Some("Posting in")),
+        Deed::Run => ("Running a command", None),
+        Deed::Write => ("Writing a file", None),
+        Deed::Edit => ("Changing a file", None),
+        Deed::Search => ("I'm looking that up", None),
+        Deed::Fetch => ("Reading a web page", None),
+        Deed::Plan => ("Making a plan", None),
+        Deed::Delegate => ("Asking a helper agent", None),
+        Deed::Other => ("Working on it", None),
     }
 }

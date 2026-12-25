@@ -5,10 +5,11 @@ use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
-use super::{
-    DosiAction, DosiBody, DosiItem, DosiTarget, DosiTargetKind as Target, DosiToolStatus as Status,
+use super::{DosiBody, DosiItem, DosiTarget, DosiToolStatus as Status};
+use crate::{
+    deeds::{self, Deed, DeedTarget as Target},
+    protocol::{SessionEntry, SessionKind},
 };
-use crate::protocol::{SessionEntry, SessionKind};
 
 const MOST_MARKS: usize = 4;
 const MOST_TOUCHED: usize = 3;
@@ -72,7 +73,7 @@ pub struct DosiWork {
 /// of that step counts.
 fn place(item: &DosiItem, canvases: &[SessionEntry]) -> Option<DosiPlace> {
     let DosiBody::Tool {
-        action: DosiAction::Show,
+        action: Deed::Show,
         target: Some(DosiTarget {
             canvas: Some(target),
             ..
@@ -139,7 +140,7 @@ impl DosiWork {
             };
             let named = !value.is_empty();
             if *kind == Target::File {
-                let changed = matches!(action, DosiAction::Write | DosiAction::Edit);
+                let changed = matches!(action, Deed::Write | Deed::Edit);
                 if changed && status == Status::Done && named && seen.insert((kind, value)) {
                     work.edits.push(id.clone());
                 }
@@ -149,7 +150,7 @@ impl DosiWork {
             let mark = match kind {
                 Target::Terminals => !names_session,
                 Target::Projects => !names_project,
-                Target::Agent => named || action == DosiAction::Look,
+                Target::Agent => named || action == Deed::Look,
                 _ => touched,
             };
             if !mark || !seen.insert((kind, value)) {
@@ -163,10 +164,10 @@ impl DosiWork {
             }
         }
         if work.running {
-            work.summary = Some(crate::deeds::doing(
-                steps().map(|(_, action, ..)| action),
-                steps().filter_map(|(_, _, target, _)| target),
-            ));
+            let places = steps().filter_map(|(_, _, target, _)| {
+                target.and_then(|target| deeds::place(target.kind, &target.value))
+            });
+            work.summary = Some(deeds::doing(steps().map(|(_, action, ..)| action), places));
         }
         work.seconds = items
             .iter()

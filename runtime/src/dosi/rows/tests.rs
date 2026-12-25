@@ -35,7 +35,7 @@ fn question(answer: Option<&str>) -> DosiBody {
 
 fn shows(key: &str, device: Option<&str>, status: Status) -> DosiBody {
     DosiBody::Tool {
-        action: DosiAction::Show,
+        action: Deed::Show,
         target: Some(DosiTarget {
             kind: Target::File,
             value: "report.md".to_owned(),

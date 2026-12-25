@@ -29,7 +29,7 @@ impl CachedProject {
         item: &Item,
         limit: usize,
     ) -> Result<(&VerifiedState, project_crypto::Content, usize)> {
-        let bytes = identity::pins::decode(&item.body, limit)?;
+        let bytes = identity::crypto::decode(&item.body, limit)?;
         let content: project_crypto::Content = serde_json::from_slice(&bytes)?;
         if content.project_id != project
             || content.id != item.id

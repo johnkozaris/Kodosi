@@ -59,7 +59,6 @@ import com.kodosi.mobile.canvas.CanvasArrival
 import com.kodosi.mobile.canvas.CanvasKey
 import com.kodosi.mobile.canvas.screen.WindowControls
 import com.kodosi.mobile.chat.SessionChatView
-import com.kodosi.mobile.launcher.symbol
 import com.kodosi.mobile.people.rememberViewers
 import com.kodosi.mobile.runtime.Limits
 import com.kodosi.mobile.runtime.RuntimeFailure

@@ -27,6 +27,7 @@ import com.kodosi.mobile.notes.NotesPages
 import com.kodosi.mobile.notifications.FirebaseConfiguration
 import com.kodosi.mobile.notifications.MessagingService
 import com.kodosi.mobile.notifications.PushRegistration
+import com.kodosi.mobile.notifications.SessionNotifications
 import com.kodosi.mobile.people.PeopleStore
 import com.kodosi.mobile.projects.ProjectStore
 import com.kodosi.mobile.runtime.CommandSink
@@ -43,7 +44,6 @@ import com.kodosi.mobile.runtime.Words
 import com.kodosi.mobile.runtime.failureOf
 import com.kodosi.mobile.runtime.string
 import com.kodosi.mobile.sessions.RuntimeSession
-import com.kodosi.mobile.sessions.SessionNotifications
 import com.kodosi.mobile.sessions.SessionStore
 import com.kodosi.mobile.sessions.SessionVisits
 import com.kodosi.mobile.share.IncomingShares

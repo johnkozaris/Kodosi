@@ -20,19 +20,18 @@ use super::{
     browser_agent::{self, AgentBrowser},
     engine::BrowserHost,
     files::key_of,
-    pipe, render,
+    render,
     screen::{ScreenHost, ScreenState},
     show::{Show, ShowResult},
     task::Task,
     viewers::not_the_owner,
 };
 use crate::{
-    canvas::{
-        BROWSER_PIPE, BrowserAct, Canvas, CanvasAnswer, CanvasRequest, PipeEnds, SCREEN_PIPE,
-    },
+    canvas::{BROWSER_PIPE, BrowserAct, Canvas, CanvasAnswer, CanvasRequest, SCREEN_PIPE},
     desktop::Viewer,
     documents::{DocumentAction, DocumentHost, RenderArguments},
-    terminal::SentFile,
+    files::SentFile,
+    pipe::{self, PipeEnds},
     text::Text,
 };
 

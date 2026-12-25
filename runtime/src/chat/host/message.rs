@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use super::agent::is_command;
 use crate::{
     chat::MOST_MESSAGE,
-    terminal::{Attached, MOST_MESSAGE_FILES, SentFile, keep_file},
+    files::{Attached, MOST_MESSAGE_FILES, SentFile, keep_file},
     text::Text,
 };
 
