@@ -3,14 +3,18 @@ use std::{path::PathBuf, sync::Arc, time::Duration};
 use base64::Engine as _;
 use tokio::sync::{mpsc, oneshot, watch};
 
-use super::*;
-use crate::chat::{
-    MOST_MESSAGE,
-    facts::ChatPeer,
-    frames::{ChatFrame, ChatRequest, ChatSentFile, ChatSnapshot},
-    questions::{ChatAnswer, ChatAsk},
+use crate::{
+    agents,
+    chat::{
+        MOST_MESSAGE,
+        facts::ChatPeer,
+        frames::{ChatFrame, ChatRequest, ChatSentFile, ChatSnapshot},
+        questions::{ChatAnswer, ChatAsk},
+    },
+    pipe::PipeEnds,
 };
-use crate::{agents, pipe::PipeEnds};
+
+use super::*;
 
 /// The chat of a session with the link of its agent, and Sam, who looks at it.
 struct Room {
@@ -153,7 +157,7 @@ async fn an_agent_reaches_the_chat_of_its_session_at_the_addresses_that_the_sess
             "terminal": session.to_string(), "link": "greeting",
             "batch": 1, "events": hello("claude", "first"),
         });
-        let answer = super::super::http::ask(&mut stream, "/v1/events", &body).await;
+        let answer = http::ask(&mut stream, "/v1/events", &body).await;
         answer.expect("an answer").0
     }
 

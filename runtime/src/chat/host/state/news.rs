@@ -7,7 +7,7 @@ use crate::{
     agents::Agent,
     chat::{
         ChatChange, ChatUpdate,
-        host::{cut::units, rows},
+        host::{cut::units, state::rows},
     },
 };
 

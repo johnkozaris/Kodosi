@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
 use super::*;
-use super::{agent::Agent, room::ChatHandle, state::Chat};
+use super::{agents::Agent, asks::MOST_ASKS, room::ChatHandle, state::Chat};
 use crate::chat::{
     frames::ChatFrame,
     items::{ChatBody, ChatSource, TurnEnd},
@@ -35,6 +35,13 @@ mod room;
 
 use play::{AGENTS, Play, json_of, lines, sam, until};
 
+fn said(words: &str) -> ChatBody {
+    ChatBody::Text {
+        text: words.to_owned(),
+        live: false,
+    }
+}
+
 #[test]
 fn the_reply_replay_matches_the_reconnected_transcript() {
     let mut frames = record!("clients/replies")
@@ -54,7 +61,7 @@ fn the_reply_replay_matches_the_reconnected_transcript() {
             ChatFrame::Snapshot(next) => view = next,
             _ => panic!("expected a transcript frame"),
         }
-        assert_eq!(view.rows, rows::rows(&view.items, view.state));
+        assert_eq!(view.rows, state::rows(&view.items, view.state));
     }
     assert!(reconnected);
 }
@@ -285,22 +292,27 @@ fn steps_give_way_to_the_conversation_and_a_snapshot_fits_the_pipe() {
         label: "Reference".into(),
         url: "https://example.org".into(),
     };
-    let live = play.chat.push(1, agent::answer("Live", false));
+    let live = play.chat.push(1, said("Live"));
     play.follow();
     play.chat.restore_history(|history| {
-        history.chat.push(0, agent::person("Asked first", None));
-        let reply = history.chat.push(0, agent::answer("Said first", false));
+        history.chat.push(0, mention::person("Asked first", None));
+        let reply = history.chat.push(0, said("Said first"));
         history.chat.set_sources(&reply, 0, vec![source]);
         history.after(&live);
-        history.chat.push(2, agent::answer("Said next", false));
+        history.chat.push(2, said("Said next"));
         for _ in 0..1024 {
             history.chat.push(3, step());
         }
     });
     for _ in 0..240 {
         play.chat.push(4, step());
-        play.chat
-            .push(4, agent::reasoning(&"a".repeat(MOST_TEXT), false));
+        play.chat.push(
+            4,
+            ChatBody::Reasoning {
+                text: "a".repeat(MOST_TEXT),
+                live: false,
+            },
+        );
         play.follow();
     }
     assert_eq!(
@@ -340,9 +352,9 @@ fn a_sentence_before_every_step_never_pushes_out_what_a_person_wrote() {
     let mut play = Play::alone("claude");
     for turn in 0..260 {
         play.chat
-            .push(1, agent::person(&format!("Ask {turn}"), None));
+            .push(1, mention::person(&format!("Ask {turn}"), None));
         for _ in 0..5 {
-            play.chat.push(1, agent::answer("Now this one.", false));
+            play.chat.push(1, said("Now this one."));
             let step = ChatTool::new("Read", ToolKind::Read, ToolState::Done);
             play.chat.push(1, step);
         }
@@ -427,7 +439,7 @@ fn a_relayed_message_names_who_wrote_it_and_its_words_cannot_forge_that() {
         assert_eq!(relay.session_id, Some(id.to_string()));
         assert!(
             matches!(
-                agent::person(&line, Some(sam())),
+                mention::person(&line, Some(sam())),
                 ChatBody::Person { relay: None, .. }
             ),
             "a person who types such a line stays its author"

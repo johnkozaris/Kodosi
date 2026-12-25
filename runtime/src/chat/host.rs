@@ -1,39 +1,28 @@
 //! The chat of an agent that runs in a session here, translated from the agent's own words.
 
-#[cfg(unix)]
-mod acp;
-mod agent;
-mod antigravity;
+mod agents;
 mod asks;
-mod calls;
-mod claude;
-mod codex;
-mod codex_link;
-mod copilot;
+mod command;
 mod cut;
-mod diff;
-mod form;
 mod http;
-mod items;
+mod json;
 mod link;
+mod mcp;
 mod mention;
-mod message;
 mod pictures;
 mod places;
+mod private;
 mod queue;
 pub(crate) mod relay;
 mod room;
-mod rows;
 mod state;
 #[cfg(test)]
 mod tests;
 mod tool;
-mod viewer;
 
 #[cfg(unix)]
-pub(crate) use acp::{Choices as AcpChoices, run as run_acp};
-pub(crate) use agent::{AgentRuns, ChatAgent};
-pub(crate) use copilot::tool_succeeded as copilot_tool_succeeded;
+pub(crate) use agents::{AcpChoices, run_acp};
+pub(crate) use agents::{AgentRuns, ChatAgent, copilot_tool_succeeded};
 pub(crate) use link::{Links, SessionChat, report_shown};
 pub(crate) use mention::Peer;
 pub(crate) use room::{ChatHandle, Key, Press};
@@ -48,9 +37,5 @@ const MOST_OPTIONS: usize = 16;
 const MOST_TEXT: usize = 48 * 1024;
 const MOST_OUTPUT: usize = 4 * 1024;
 pub(super) const MOST_TARGET: usize = 400;
-const MOST_LINES: usize = 160;
-const MOST_ASKS: usize = 16;
-const MOST_TASKS: usize = 64;
 const MOST_COMMANDS: usize = 256;
-const MOST_SETTINGS: usize = 256;
 const MOST_CHOICES: usize = 64;
