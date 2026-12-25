@@ -173,6 +173,9 @@ impl Runtime {
     pub(super) fn is_back(&self) -> bool {
         true
     }
+    pub(super) fn goes_on_from(&self, _id: Uuid) -> bool {
+        false
+    }
     pub(super) fn listed_here(&mut self, _entries: &[SessionEntry]) {}
     pub(super) fn server_listed(&mut self, _remotes: &[RemoteSession]) {}
     pub(super) fn changed_here(&mut self, _id: Uuid, _command: &Command) {}

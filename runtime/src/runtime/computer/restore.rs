@@ -16,6 +16,7 @@ use super::{Here, MAX_JOBS, Runtime, local::Local, restart};
 use crate::{
     Command,
     agents::{Agent, AgentLine, Front, only_shows},
+    network::Earlier,
     saver::{SaveState, Saver, read_json},
     text::Text,
     worktree::Worktree,
@@ -38,6 +39,8 @@ const MOST_BYTES: usize = super::MAX_SESSIONS * 64 * 1024;
 #[serde(rename_all = "camelCase")]
 pub(super) struct Saved {
     pub id: Uuid,
+    #[serde(default)]
+    pub run: Uuid,
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<String>,
@@ -65,6 +68,15 @@ pub(super) struct Saved {
     pub chat: Option<Agent>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub busy: bool,
+}
+
+impl Saved {
+    pub(super) fn earlier(&self) -> Earlier {
+        Earlier {
+            id: self.id,
+            run: self.run,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -213,6 +225,13 @@ impl Restore {
         app && self.unasked || !self.waiting.is_empty() || !self.starting.is_empty()
     }
 
+    /// Whether this session of the last host is still to come.
+    pub(super) fn expects(&self, id: Uuid, app: bool) -> bool {
+        let unasked = self.pending.iter().filter(|_| app && self.unasked);
+        let coming = unasked.chain(&self.waiting).chain(self.starting.values());
+        coming.map(|saved| saved.id).any(|coming| coming == id)
+    }
+
     /// Lets the sessions of the last host wait for their start.
     fn queue(&mut self) {
         self.unasked = false;
@@ -241,9 +260,9 @@ impl Restore {
         self.starting.insert(id, saved);
     }
 
-    /// Whether the session that starts with this id comes back from the last host.
-    pub(super) fn brings_back(&self, id: Uuid) -> bool {
-        self.starting.contains_key(&id)
+    /// The session of the last host that comes back as this one, while it starts.
+    pub(super) fn brings_back(&self, id: Uuid) -> Option<Earlier> {
+        self.starting.get(&id).map(Saved::earlier)
     }
 
     /// The session runs again. Gives what it was saved with.
@@ -445,6 +464,7 @@ impl Runtime {
                 let canvas = local.terminal.canvas.saved();
                 Saved {
                     id,
+                    run: local.terminal.incarnation_id,
                     name: local.name.clone(),
                     folder: local.record.directory.clone(),
                     sharing: local.sharing(self.scope.user.as_deref()),

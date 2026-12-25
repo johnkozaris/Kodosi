@@ -415,7 +415,10 @@ impl Admission {
             publication,
             credentials,
         } = self;
-        let dto = publication.sharing.read().await.reported.clone();
+        let (dto, earlier) = {
+            let sharing = publication.sharing.read().await;
+            (sharing.reported.clone(), sharing.local.restored_from)
+        };
         let Some(request) = &dto.close_request else {
             return Ok(());
         };
@@ -430,7 +433,9 @@ impl Admission {
             {
                 Ok(key) => {
                     if key.is_some_and(|public| {
-                        crate::network::backend_client::close_signature_holds(&dto, &public)
+                        crate::network::backend_client::close_signature_holds(
+                            &dto, earlier, &public,
+                        )
                     }) {
                         return close(publication).await;
                     }

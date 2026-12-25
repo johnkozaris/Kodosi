@@ -64,7 +64,7 @@ impl BackendClient {
         if !info.matches(&dto, &credentials) {
             return Err(Error::Stale);
         }
-        // A retried create may return a session where someone has already left.
+        // Someone can have left before this answer, or while this computer was away.
         if dto.authorization_revision > 1 {
             info.shared_with
                 .retain(|user| dto.shared_with.contains(user));
@@ -379,7 +379,7 @@ pub(crate) fn publication_body(
         "hostDeviceId": device_id,
         "hostName": host_label(),
         "projectId": project,
-        "restoredFrom": info.restored_from,
+        "restoredFrom": info.restored_from.map(|earlier| earlier.id),
         "dosi": info.dosi,
     })
 }

@@ -95,10 +95,14 @@ public sealed class SessionService(KodosiDbContext db, ConnectionDirectory conne
                 throw ApiException.Conflict("This session ID is already in use.");
             if (!existing.Ended) return await DescribeAsync(existing, userId, ct);
         }
+        // Dosi's earlier session, or the one that this session goes on from after its computer started again.
+        var replaced = await db.Sessions.Where(x => !x.Ended && x.OwnerUserId == userId && x.HostDeviceId == device.Id
+            && (body.Dosi ? x.Dosi : !x.Dosi && x.Id == body.RestoredFrom)).ToListAsync(ct);
         var live = db.Sessions.Where(x => x.OwnerUserId == userId && !x.Ended && !x.Dosi);
-        if (!body.Dosi && await live.CountAsync(x => x.CloseSignature == null, ct) >= Limits.MaxSessionsPerUser)
+        var isOneMore = !body.Dosi && replaced.Count == 0;
+        if (isOneMore && await live.CountAsync(x => x.CloseSignature == null, ct) >= Limits.MaxSessionsPerUser)
             throw ApiException.Conflict("You have too many sessions.");
-        if (!body.Dosi && await live.CountAsync(ct) >= Limits.MaxLiveSessionsPerUser)
+        if (isOneMore && await live.CountAsync(ct) >= Limits.MaxLiveSessionsPerUser)
             throw ApiException.Conflict("Too many of your sessions wait to close on offline computers. Remove the computers that do not come back.");
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         if (body.ProjectId is { } projectId) ProjectService.RefuseHidden(await projects.RequireMemberForUpdateAsync(projectId, userId, ct));
@@ -109,8 +113,8 @@ public sealed class SessionService(KodosiDbContext db, ConnectionDirectory conne
             await db.SaveChangesAsync(ct);
         }
         var now = clock.GetUtcNow();
-        var replaced = !body.Dosi ? [] : await db.Sessions.Where(x => x.Dosi && !x.Ended && x.OwnerUserId == userId && x.HostDeviceId == device.Id).ToListAsync(ct);
-        foreach (var earlier in replaced) End(earlier, now);
+        foreach (var before in replaced) End(before, now);
+        var earlier = replaced.FirstOrDefault();
         var session = new Session
         {
             Id = body.Id,
@@ -122,18 +126,32 @@ public sealed class SessionService(KodosiDbContext db, ConnectionDirectory conne
             RestoredFrom = body.RestoredFrom,
             ProjectId = body.ProjectId,
             Dosi = body.Dosi,
+            // The computer signs its choice of a project anew, and checks a wish to close by the session that it was for.
+            CloseUserId = earlier?.CloseUserId,
+            CloseDeviceId = earlier?.CloseDeviceId,
+            CloseSignature = earlier?.CloseSignature,
+            AuthorizationRevision = earlier?.AuthorizationRevision ?? 1,
             ExpiresAt = now + EndedRecordLife,
-            CreatedAt = now
+            CreatedAt = earlier?.CreatedAt ?? now
         };
         db.Sessions.Add(session);
+        var people = earlier is null ? [] : await SessionAccess.PeopleAsync(db, earlier.Id, ct);
+        if (earlier is not null && body.ProjectId is null)
+        {
+            var members = await db.SessionMembers.Where(x => x.SessionId == earlier.Id).Select(x => x.UserId).ToArrayAsync(ct);
+            db.SessionMembers.AddRange((await LockFriendshipsAsync(userId, members, ct)).Select(x => new SessionMember { SessionId = body.Id, UserId = x }));
+        }
         if (body.RestoredFrom is { } restored)
             db.UnreadSessions.AddRange(await db.UnreadSessions
                 .Where(x => x.SessionId == restored && db.Sessions.Any(s => s.Id == restored && s.OwnerUserId == userId && s.HostDeviceId == device.Id))
                 .Select(x => new UnreadSession { UserId = x.UserId, SessionId = body.Id }).ToListAsync(ct));
         await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
-        foreach (var earlier in replaced) connections.RemoveSession(earlier.Id, userId);
-        var described = await DescribeAndNotifyAsync(session, ct);
-        await projects.NotifyFriendOnlyAsync(session.ProjectId, described.SharedWith.Append(userId), ct);
+        foreach (var before in replaced) connections.RemoveSession(before.Id, userId);
+        var described = await DescribeAsync(session, userId, ct);
+        people.UnionWith([userId, .. described.SharedWith]);
+        connections.Notify(people, "sessions");
+        await projects.NotifyFriendOnlyAsync(session.ProjectId, people, ct);
+        if (earlier?.ProjectId != session.ProjectId) await projects.NotifyFriendOnlyAsync(earlier?.ProjectId, people, ct);
         return described;
     }
 

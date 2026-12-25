@@ -57,6 +57,10 @@ Item {
     implicitWidth: Models.Workbench.sidebarWidth
 
     Component.onCompleted: Fold.stage = root
+    onCollapsedChanged: {
+        if (!collapsed)
+            arrive.play();
+    }
 
     Shown {
         anchors.fill: parent
@@ -75,6 +79,9 @@ Item {
     ColumnLayout {
         anchors.fill: parent
         visible: !root.collapsed
+        // The words come when the marks of the thin form are on their way to them.
+        opacity: arrive.progress
+        transform: Arrive { id: arrive; delay: 200; rise: 0 }
         spacing: 0
 
         RowLayout {

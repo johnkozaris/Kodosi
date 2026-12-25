@@ -26,6 +26,8 @@ const STARTING: Duration = Duration::from_secs(20);
 pub(in crate::runtime) struct Remote {
     /// What the server says about it.
     pub(in crate::runtime) listed: RemoteSession,
+    /// Its first id. By that it stands among the others, also after its computer started again.
+    pub(in crate::runtime) place: Uuid,
     /// What it last said itself, or what was known when its view opened.
     pub(in crate::runtime) record: TerminalMetadata,
     pub(in crate::runtime) joined: Option<Joined>,
@@ -33,11 +35,16 @@ pub(in crate::runtime) struct Remote {
 }
 
 impl Remote {
-    pub(in crate::runtime) fn new(listed: RemoteSession, before: Option<Self>) -> Self {
+    pub(in crate::runtime) fn new(
+        listed: RemoteSession,
+        place: Uuid,
+        before: Option<Self>,
+    ) -> Self {
         let run = listed.incarnation_id;
         let Some(before) = before.filter(|before| before.listed.incarnation_id == run) else {
             return Self {
                 listed,
+                place,
                 record: TerminalMetadata::default(),
                 joined: None,
                 window: Window::default(),
@@ -86,7 +93,7 @@ impl Remotes {
     /// Keeps a session that a link opened before the server listed it.
     pub(in crate::runtime) fn meet(&mut self, session: &RemoteSession) {
         if !self.has(session.id) {
-            self.know(Remote::new(session.clone(), None));
+            self.know(Remote::new(session.clone(), session.id, None));
         }
     }
 
@@ -196,11 +203,14 @@ impl Runtime {
             }
         }
         let mut known = std::mem::take(&mut self.remotes.known);
-        self.remotes.known = remotes
-            .into_iter()
-            .map(|listed| (listed.id, known.remove(&listed.id), listed))
-            .map(|(id, before, listed)| (id, Remote::new(listed, before)))
-            .collect();
+        for listed in remotes {
+            let earlier = listed.restored_from.and_then(|id| known.get(&id));
+            let place = earlier
+                .filter(|earlier| earlier.listed.host_device_id == listed.host_device_id)
+                .map_or(listed.id, |earlier| earlier.place);
+            let before = known.remove(&listed.id);
+            self.remotes.know(Remote::new(listed, place, before));
+        }
         self.remotes.name_own_computers(&self.lists.device_names());
         for id in returned {
             self.views.retry_now(id);
@@ -285,20 +295,24 @@ impl Runtime {
             remote.host_device_id == identity.device_id && !self.here.serves(&remote.id)
         });
         for remote in orphaned {
-            if remote.owner_user_id != identity.user_id
-                || self.publications.unpublishes(remote.id)
-                || self.job_capacity().is_err()
-            {
-                continue;
+            // The server ends an earlier session itself, when the one that goes on from it is there.
+            if remote.owner_user_id == identity.user_id && !self.goes_on_from(remote.id) {
+                self.end_publication(remote.id, remote.incarnation_id);
             }
-            self.publications.unpublish(remote.id);
-            let (id, run) = (remote.id, remote.incarnation_id);
-            self.ask_server(
-                move |network| async move { network.end_hosted(id, run).await },
-                move |runtime, result| runtime.unpublished(id, result),
-            );
         }
         remotes
+    }
+
+    /// Ends a session at the server that this computer does not have any more.
+    pub(in crate::runtime) fn end_publication(&mut self, id: Uuid, run: Uuid) {
+        if self.publications.unpublishes(id) || self.job_capacity().is_err() {
+            return;
+        }
+        self.publications.unpublish(id);
+        self.ask_server(
+            move |network| async move { network.end_hosted(id, run).await },
+            move |runtime, result| runtime.unpublished(id, result),
+        );
     }
 
     pub(in crate::runtime) fn unpublished(&mut self, id: Uuid, result: network::Result<()>) {

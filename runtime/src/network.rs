@@ -170,6 +170,14 @@ pub(crate) enum Answered {
     With(Reply),
 }
 
+/// A session of before this computer started again, and its run.
+#[cfg(feature = "host")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Earlier {
+    pub id: Uuid,
+    pub run: Uuid,
+}
+
 #[cfg(feature = "host")]
 #[derive(Debug, Clone)]
 pub(crate) struct LocalPublication {
@@ -179,7 +187,7 @@ pub(crate) struct LocalPublication {
     pub project_id: Option<Uuid>,
     pub project_sequence: u64,
     pub shared_with: std::collections::BTreeSet<String>,
-    pub restored_from: Option<Uuid>,
+    pub restored_from: Option<Earlier>,
     pub dosi: bool,
 }
 
