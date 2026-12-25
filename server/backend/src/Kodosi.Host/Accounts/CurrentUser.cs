@@ -49,7 +49,8 @@ public sealed class CurrentUser(KodosiDbContext db, TimeProvider clock)
             Issuer = issuer,
             Subject = subject,
             Handle = handle,
-            DisplayName = Truncate(context.User.FindFirstValue("name") ?? handle, 128),
+            DisplayName = NameOf(context.User, handle),
+            NamedAt = IssuedAt(context.User),
         };
         db.Users.Add(created);
         try
@@ -66,7 +67,12 @@ public sealed class CurrentUser(KodosiDbContext db, TimeProvider clock)
         }
     }
 
+    // The name that the person has at the sign-in service, or their user name when they have none there.
+    internal static string NameOf(ClaimsPrincipal principal, string handle) =>
+        Truncate(principal.FindFirstValue("name"), 128) is { Length: > 0 } name ? name : handle;
+
     public static DateTimeOffset? SignedInAt(ClaimsPrincipal principal) => ClaimTime(principal, "auth_time");
+    internal static DateTimeOffset? IssuedAt(ClaimsPrincipal principal) => ClaimTime(principal, "iat");
     internal static DateTimeOffset? ExpiresAt(ClaimsPrincipal principal) => ClaimTime(principal, "exp");
 
     private static DateTimeOffset? ClaimTime(ClaimsPrincipal principal, string claim) =>

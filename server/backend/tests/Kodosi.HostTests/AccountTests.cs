@@ -48,6 +48,24 @@ public sealed class AccountTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task AChangedNameReachesKodosiAndAnOlderTokenDoesNotBringTheOldOneBack()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var app = new BackendApplication(await postgres.CreateDatabaseAsync(ct));
+        var start = DateTimeOffset.UtcNow.AddMinutes(-5);
+        async Task<string?> NameAsync(string? name, int minute)
+        {
+            using var client = app.CreateClient();
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", app.Token("ada", name: name, issued: start.AddMinutes(minute)));
+            return (await client.GetFromJsonAsync<JsonElement>("/api/me", ct)).GetProperty("displayName").GetString();
+        }
+        Assert.Equal("Ada", await NameAsync("Ada", 0));
+        Assert.Equal("Ada Byron", await NameAsync("Ada Byron", 2));
+        Assert.Equal("Ada Byron", await NameAsync("Ada", 1));
+        Assert.Equal("ada", await NameAsync(null, 3));
+    }
+
+    [Fact]
     public async Task ConcurrentAccountCreationPreservesIssuerAndSubjectIdentity()
     {
         var connection = await postgres.CreateDatabaseAsync(TestContext.Current.CancellationToken);

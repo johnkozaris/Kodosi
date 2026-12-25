@@ -1,5 +1,7 @@
+using System.Security.Claims;
 using Kodosi.Admission;
 using Kodosi.Data;
+using Kodosi.Friends;
 using Kodosi.Projects;
 using Kodosi.Security;
 using Kodosi.Sessions;
@@ -11,6 +13,23 @@ namespace Kodosi.Accounts;
 public sealed class AccountService(KodosiDbContext db, ConnectionDirectory connections, DeviceSessions deviceSessions, AccountGate gate, TimeProvider clock)
 {
     internal static readonly TimeSpan DeletionMemory = TimeSpan.FromDays(30);
+
+    // The person can change their name on the account page. The tokens that their other devices hold say the old one until they end.
+    public async Task FollowNameAsync(User user, ClaimsPrincipal token, CancellationToken ct)
+    {
+        // A token without the person's profile says nothing about their name.
+        if (token.FindFirstValue("preferred_username") is null || CurrentUser.IssuedAt(token) is not { } issued) return;
+        var name = CurrentUser.NameOf(token, user.Handle);
+        if (name == user.DisplayName) return;
+        var changed = await db.Users.Where(x => x.Id == user.Id && (x.NamedAt == null || x.NamedAt < issued))
+            .ExecuteUpdateAsync(set => set.SetProperty(x => x.DisplayName, name).SetProperty(x => x.NamedAt, issued), ct);
+        if (changed == 0) return;
+        user.DisplayName = name;
+        var friends = await FriendService.FriendsOf(db, user.Id).ToListAsync(ct);
+        connections.Notify(friends, "friends");
+        connections.Notify(friends, "sessions");
+        await ProjectMembership.NotifyProjectsOfAsync(db, connections, user.Id, ct);
+    }
 
     public async Task DeleteSignedInAsync(User user, DateTimeOffset? authenticatedAt, CancellationToken ct)
     {

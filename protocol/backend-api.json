@@ -16,6 +16,10 @@
     "storage": "in the memory of the one serving process; 12 hours; removed with the device",
     "changes": "one change at a time for each account, and a change checks its device in its turn; reads do not wait"
   },
+  "displayName": {
+    "source": "the name claim of the access token without control and invisible characters, cut to 128 bytes, or the user name when the token has no name",
+    "change": "GET /api/me takes the name of a token that was issued (iat) after the one that gave the last name; the server then tells the friends (surfaces friends and sessions) and the members of the person's projects; a token without preferred_username changes nothing"
+  },
   "accountDeletion": {
     "signInService": "with Auth:AccountDeletion set, GET /api/me gives deletionUri: the Keycloak action delete_account through the issuer's account-console client with a fresh PKCE challenge that nobody redeems; the person confirms there and Keycloak deletes the sign-in account",
     "feed": "every 15 seconds the server reads DELETE_ACCOUNT user events and DELETE USER admin events of the last day with a client that has only the realm-management role view-events and asks for the scope kc-admin-api of Keycloak's Admin API, and deletes the Kodosi account of each subject; after a start it reads 30 days",

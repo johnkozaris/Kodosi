@@ -59,15 +59,18 @@ internal sealed class BackendApplication(string connection, Action<IServiceColle
         if (configure is not null) builder.ConfigureTestServices(configure);
     }
 
-    public string Token(string subject, string audience = "kodosi-app", DateTimeOffset? authenticatedAt = null, DateTimeOffset? expires = null)
+    public string Token(string subject, string audience = "kodosi-app", DateTimeOffset? authenticatedAt = null, DateTimeOffset? expires = null,
+        string? name = null, DateTimeOffset? issued = null)
     {
         Dictionary<string, object> claims = new() { ["sub"] = subject, ["preferred_username"] = subject };
         if (authenticatedAt is { } at) claims["auth_time"] = at.ToUnixTimeSeconds();
+        if (name is not null) claims["name"] = name;
         return new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
         {
             Issuer = Issuer,
             Audience = audience,
             Claims = claims,
+            IssuedAt = issued?.UtcDateTime,
             NotBefore = DateTime.UtcNow.AddMinutes(-1),
             Expires = expires?.UtcDateTime ?? DateTime.UtcNow.AddMinutes(10),
             SigningCredentials = new SigningCredentials(SigningKey(), SecurityAlgorithms.RsaSha256),
