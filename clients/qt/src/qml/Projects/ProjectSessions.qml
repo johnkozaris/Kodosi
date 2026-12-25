@@ -346,7 +346,8 @@ ColumnLayout {
                                         ActivityLine {
                                             Layout.fillWidth: true
                                             session: card.session
-                                            words: card.summary.length > 0 ? card.session.name || "" : card.session.activity || card.session.hostLabel || ""
+                                            words: card.session.condition || (card.summary.length > 0 ? card.session.name : card.session.activity || card.session.hostLabel) || ""
+                                            color: card.session.wrong === true ? KodosiTheme.caution : KodosiTheme.inkMuted
                                         }
                                     }
                                 }

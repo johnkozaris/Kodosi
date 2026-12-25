@@ -131,6 +131,9 @@ pub struct SessionShown {
     /// How it is, in a word or two.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status_label: Option<Text>,
+    /// What stands under its name in a list, while that matters more than what its agent does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub condition: Option<SessionCondition>,
     /// What stands under its name about its computer and the way there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_line: Option<Text>,
@@ -142,6 +145,15 @@ pub struct SessionShown {
     /// What its agent does, when that is worth the first line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary: Option<String>,
+}
+
+/// Why a person cannot use a session as usual.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionCondition {
+    pub words: Text,
+    /// Something is wrong. Otherwise it is on its way, such as a view that opens.
+    pub wrong: bool,
 }
 
 /// Who came to look at a session last, while this device looked on.

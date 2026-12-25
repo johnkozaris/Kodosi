@@ -21,10 +21,7 @@ KKey {
     readonly property bool staged: Models.Stage.staged.indexOf(sessionId) >= 0
     readonly property var viewers: Identity.viewers(session)
     readonly property bool connected: session.connected === true
-    readonly property bool unreachable: session.unreachable === true && (session.away === true || !connected)
-    readonly property string detail: unreachable || session.away ? qsTr("Offline")
-        : session.activity || (connected ? "" : session.message || session.trouble || "")
-    readonly property string summary: Models.DesktopSettings.summaryFirst && !unreachable ? session.summary || "" : ""
+    readonly property string summary: Models.DesktopSettings.summaryFirst ? session.summary || "" : ""
     readonly property bool signed: !!session.sign
     /// The keys take the place of what the row says at its end.
     readonly property bool offers: (rowHover.hovered || visualFocus) && !renaming
@@ -85,7 +82,7 @@ KKey {
             SidebarCaption {
                 Layout.fillWidth: true
                 session: root.session
-                words: root.summary.length > 0 ? root.session.name || "" : root.detail
+                words: root.session.condition || (root.summary.length > 0 ? root.session.name : root.session.activity) || ""
                 instant: root.instant
             }
         }

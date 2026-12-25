@@ -337,25 +337,8 @@ fun SessionCard(
     }
 }
 
-internal enum class CaptionState { OFFLINE, TROUBLED, RECONNECTING, CLOSING, NOTICE }
-
-internal fun RuntimeSession.captionState(): CaptionState? {
-    val troubled = isTroubled || connectionState == RuntimeSession.Connection.CONNECTING
-    val reconnecting = status == RuntimeSession.Status.RECONNECTING
-    val closing = status == RuntimeSession.Status.CLOSING
-    val cutOff = unreachable && (isConnected || troubled || reconnecting || closing)
-    return when {
-        hostOffline || cutOff -> CaptionState.OFFLINE
-        troubled -> CaptionState.TROUBLED
-        reconnecting -> CaptionState.RECONNECTING
-        closing -> CaptionState.CLOSING
-        message != null && isConnected -> CaptionState.NOTICE
-        else -> null
-    }
-}
-
 internal fun RuntimeSession.cardLines(summaryFirst: Boolean): Pair<String, String?> {
-    val first = summary?.takeIf { summaryFirst && captionState() == null }
+    val first = summary?.takeIf { summaryFirst && !(isConnected && message != null) }
     return if (first != null) first to name else name to activity
 }
 
@@ -365,6 +348,7 @@ fun SessionCaption(session: RuntimeSession, detail: String? = session.activity, 
     OneLine(words, KodosiType.footnote, color)
 }
 
+/** What stands below the name: why a person cannot use the session as usual, a message, or what its agent does. */
 @Composable
 fun captionOf(
     session: RuntimeSession,
@@ -372,19 +356,12 @@ fun captionOf(
     showsFolder: Boolean = true
 ): Pair<String, Color> {
     val colors = KodosiTheme.colors
-    return when (session.captionState()) {
-        CaptionState.OFFLINE -> stringResource(R.string.offline) to colors.caution
-
-        CaptionState.TROUBLED -> session.statusLabel to if (session.isTroubled) colors.caution else colors.inkFaint
-
-        CaptionState.RECONNECTING -> stringResource(R.string.reconnecting) to colors.caution
-
-        CaptionState.CLOSING -> session.statusLabel to colors.inkFaint
-
-        CaptionState.NOTICE -> session.message.orEmpty() to colors.caution
-
-        null -> (detail ?: session.folderName.takeIf { showsFolder } ?: agentLabel(session.agent)) to
-            if (detail == null) colors.inkFaint else colors.inkMuted
+    val condition = session.condition
+    return when {
+        condition != null -> condition.words to if (condition.wrong) colors.caution else colors.inkFaint
+        session.message != null && session.isConnected -> session.message to colors.caution
+        detail != null -> detail to colors.inkMuted
+        else -> (session.folderName.takeIf { showsFolder } ?: agentLabel(session.agent)) to colors.inkFaint
     }
 }
 

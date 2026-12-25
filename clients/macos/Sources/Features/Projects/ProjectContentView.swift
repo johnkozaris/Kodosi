@@ -108,8 +108,10 @@ private struct ProjectSessions: View {
                                 } detail: {
                                     HStack(spacing: 4) {
                                         Image(icon: .computer(deps.hostSystem(session.hostDeviceId))).font(scaled: 9, weight: .medium)
-                                        SessionActivityText(session: session, fallback: session.hostLabel,
-                                                            naming: session.leadingSummary(summaryFirst) != nil)
+                                        SessionLine(session) {
+                                            SessionActivityText(session: session, fallback: session.hostLabel,
+                                                                naming: session.leadingSummary(summaryFirst) != nil)
+                                        }
                                     }
                                 } accessory: {
                                     if session.workingHelpers > 0 {

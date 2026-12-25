@@ -3,7 +3,7 @@ pragma ComponentBehavior: Bound
 import Kodosi 1.0
 import QtQuick
 
-/// The small line below the name of a session: where it works, and what it does.
+/// The small line below the name of a session: why a person cannot use it as usual, or where it works and what it does.
 Loader {
     id: root
 
@@ -11,7 +11,7 @@ Loader {
     required property string words
     /// The list arranges itself. The words change without their motion then.
     required property bool instant
-    readonly property bool placed: !!session.placeKind
+    readonly property bool placed: !!session.placeKind && !session.condition
     readonly property bool busy: words.length > 0 || session.progress >= 0
 
     active: placed || busy
@@ -42,7 +42,7 @@ Loader {
             height: line.height
             session: root.session
             words: root.words
-            color: KodosiTheme.inkFaint
+            color: root.session.wrong === true ? KodosiTheme.caution : KodosiTheme.inkFaint
             pixelSize: KodosiTheme.fontCaption
             instant: root.instant
         }

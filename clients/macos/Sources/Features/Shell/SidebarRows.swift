@@ -383,24 +383,24 @@ struct SidebarSessionRow: View {
                         .contentTransition(.interpolate)
                 }
                 let active = session.activity != nil || session.progress != nil
-                if session.status == .offline {
-                    Text("Offline").appTextStyle(.caption).fontWeight(.regular).foregroundStyle(theme.colors.inkFaint)
-                        .lineLimit(1)
-                } else if session.place != nil || active {
-                    HStack(spacing: 4) {
-                        if let place = session.place {
-                            SessionPlace(place: place, glyphFont: .system(size: theme.scaled(9), weight: .semibold)).layoutPriority(1)
-                                .help(session.placeLabel ?? "")
-                        }
-                        if active {
-                            if session.place != nil {
-                                Text(verbatim: "·")
+                SessionLine(session) {
+                    if session.place != nil || active {
+                        HStack(spacing: 4) {
+                            if let place = session.place {
+                                SessionPlace(place: place, glyphFont: .system(size: theme.scaled(9), weight: .semibold)).layoutPriority(1)
+                                    .help(session.placeLabel ?? "")
                             }
-                            SessionActivityText(session: session, naming: session.leadingSummary(summaryFirst) != nil)
+                            if active {
+                                if session.place != nil {
+                                    Text(verbatim: "·")
+                                }
+                                SessionActivityText(session: session, naming: session.leadingSummary(summaryFirst) != nil)
+                            }
                         }
+                        .foregroundStyle(theme.colors.inkFaint)
                     }
-                    .appTextStyle(.caption).fontWeight(.regular).foregroundStyle(theme.colors.inkFaint)
                 }
+                .appTextStyle(.caption).fontWeight(.regular)
             }
             Spacer(minLength: 0)
         }

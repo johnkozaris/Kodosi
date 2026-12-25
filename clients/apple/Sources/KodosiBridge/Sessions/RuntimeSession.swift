@@ -72,6 +72,13 @@ public enum SessionFace: String, Decodable, Hashable, Sendable {
     case terminal, chat
 }
 
+/// Why a person cannot use a session as usual.
+public struct SessionCondition: Decodable, Equatable, Sendable {
+    public let words: String
+    /// Something is wrong. Otherwise it is on its way, such as a view that opens.
+    public let wrong: Bool
+}
+
 /// What a session wants from the person, for the sign beside its name.
 public enum SessionSign: String, Decodable, Sendable {
     case hand, question, key, done, failed, changed
@@ -150,6 +157,8 @@ public struct RuntimeSession: Decodable, Equatable, Identifiable, Sendable {
     public let hasPrivateDesktop: Bool
     public let hostLabel: String
     public let statusLabel: String
+    /// What stands under its name in a list, while that matters more than what its agent does.
+    public let condition: SessionCondition?
     /// What stands under its name about its computer and the way there.
     public let hostLine: String?
     public let placeLabel: String?

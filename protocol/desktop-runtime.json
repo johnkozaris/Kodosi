@@ -1300,6 +1300,7 @@
       "owner?": "SessionOwner | null",
       "title?": "string | null"
     },
+    "SessionCondition": {"words":"string","wrong":"boolean"},
     "SessionDetail": {
       "program?": "string | null",
       "repositoryDir?": "string | null",
@@ -1316,6 +1317,7 @@
       "canSwitchFace": "boolean",
       "canvas?": "Canvas | null",
       "changes?": "WorktreeChanges | null",
+      "condition?": "SessionCondition | null",
       "connectedUsers": "[string]",
       "connectionState": "ConnectionState",
       "context?": "TerminalContext | null",
@@ -1394,6 +1396,7 @@
       "canControl": "boolean",
       "canOpen": "boolean",
       "canSwitchFace": "boolean",
+      "condition?": "SessionCondition | null",
       "folderName?": "string | null",
       "hasPrivateDesktop": "boolean",
       "hostLabel?": "string | null",

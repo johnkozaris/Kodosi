@@ -73,6 +73,8 @@ data class RuntimeSession(
     val hasPrivateDesktop: Boolean = false,
     val hostLabel: String = "",
     val statusLabel: String = "",
+    /** What stands under its name in a list, while that matters more than what its agent does. */
+    val condition: Condition? = null,
     val folderName: String? = null,
     /** What its agent does, when that is worth the first line. */
     val summary: String? = null,
@@ -90,6 +92,10 @@ data class RuntimeSession(
 
     @Serializable
     enum class Connection { LOCAL, CONNECTING, CONNECTED, OFFLINE, BLOCKED }
+
+    /** Why a person cannot use it as usual. [wrong] means that something is wrong, otherwise it is on its way. */
+    @Serializable
+    data class Condition(val words: String, val wrong: Boolean)
 
     val asks: Boolean get() = if (dosi) isConnected else canControl && agent.isAgent
     val isShared: Boolean get() = projectId != null || (isOwner && sharedWith.isNotEmpty())

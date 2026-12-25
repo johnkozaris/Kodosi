@@ -36,3 +36,29 @@ public struct SessionActivityText: View {
         }
     }
 }
+
+/// The line below the name of a session in a list: why a person cannot use it as usual, or else `activity`.
+public struct SessionLine<Activity: View>: View {
+    @Environment(\.theme) private var theme
+    private let session: RuntimeSession
+    private let activity: Activity
+
+    public init(_ session: RuntimeSession, @ContentBuilder activity: () -> Activity) {
+        self.session = session
+        self.activity = activity()
+    }
+
+    private var opens: Bool {
+        !session.unreachable && (session.connectionState == .connecting || session.status == .reconnecting)
+    }
+
+    public var body: some View {
+        if let condition = session.condition {
+            Text(condition.words).lineLimit(1)
+                .foregroundStyle(condition.wrong ? theme.colors.caution : theme.colors.inkFaint)
+                .shimmer(opens)
+        } else {
+            activity
+        }
+    }
+}

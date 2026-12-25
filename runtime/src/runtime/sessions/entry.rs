@@ -4,8 +4,8 @@ use std::collections::BTreeSet;
 
 use crate::{
     protocol::{
-        ConnectionState, Joined, SessionEntry, SessionKind, SessionShown, SessionSign,
-        SessionStatus,
+        ConnectionState, Joined, SessionCondition, SessionEntry, SessionKind, SessionShown,
+        SessionSign, SessionStatus,
     },
     terminal::{
         BlockedKind, PlaceKind, ProgramState, ProgramStatus, TerminalFace, TerminalMetadata,
@@ -102,6 +102,17 @@ pub(in crate::runtime) fn shown(entry: &SessionEntry, online: bool) -> SessionSh
     } else {
         status_label(entry, &host_label)
     };
+    let connecting = entry.connection_state == ConnectionState::Connecting;
+    let wrong = unreachable || troubled || entry.status == SessionStatus::Reconnecting;
+    let condition = (wrong || connecting || closing).then(|| SessionCondition {
+        // Its computer stands above it in the list.
+        words: if offline {
+            text!("Offline")
+        } else {
+            status_label.clone()
+        },
+        wrong,
+    });
     let host_line = if offline || unreachable {
         Some(status_label.clone())
     } else if connected {
@@ -116,10 +127,7 @@ pub(in crate::runtime) fn shown(entry: &SessionEntry, online: bool) -> SessionSh
     };
     // A session that is listed but not open here still says what its agent does.
     let agent = entry.program.as_deref();
-    let reports = running
-        && !troubled
-        && entry.connection_state != ConnectionState::Connecting
-        && agent.is_some_and(crate::agents::is_agent_name);
+    let reports = running && condition.is_none() && agent.is_some_and(crate::agents::is_agent_name);
     SessionShown {
         is_connected: connected,
         can_open: !closing && !blocked,
@@ -143,6 +151,7 @@ pub(in crate::runtime) fn shown(entry: &SessionEntry, online: bool) -> SessionSh
             && entry.project_id.is_none(),
         host_label: Some(host_label),
         status_label: Some(status_label),
+        condition,
         host_line,
         place_label: entry.context.as_ref().and_then(|context| {
             let place = context.place.as_ref()?;

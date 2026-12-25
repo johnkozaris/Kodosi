@@ -15,6 +15,7 @@ QVariantMap shownFields(const Session& session)
     const auto context = entry["context"_L1].toObject();
     const auto place = context["place"_L1].toObject();
     const auto changes = entry["changes"_L1].toObject();
+    const auto condition = entry["condition"_L1].toObject();
     const bool local = session.local();
     const bool away = flag("hostOffline"_L1);
     const bool working = flag("working"_L1);
@@ -34,6 +35,7 @@ QVariantMap shownFields(const Session& session)
         { u"unreachable"_s, flag("unreachable"_L1) },
         { u"noAccess"_s, session.blocked() }, { u"away"_s, away }, { u"trouble"_s, trouble },
         { u"troubled"_s, flag("isTroubled"_L1) },
+        { u"condition"_s, condition["words"_L1].toString() }, { u"wrong"_s, condition["wrong"_L1].toBool() },
         { u"activity"_s, text("activity"_L1) }, { u"summary"_s, text("summary"_L1) },
         { u"working"_s, working }, { u"progress"_s, working ? report["progress"_L1].toInt(-1) : -1 },
         { u"sign"_s, sign }, { u"signLabel"_s, Session::signLabel(sign) }, { u"waiting"_s, session.waiting },
