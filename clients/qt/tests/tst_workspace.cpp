@@ -1,6 +1,10 @@
 #include "SessionFixture.hpp"
+#include "app/ApplicationLifecycleModel.hpp"
+#include "platform/SessionNotifications.hpp"
 #include "presentation/AppWindows.hpp"
 #include "presentation/Link.hpp"
+#include "presentation/Notes.hpp"
+#include "presentation/Pipes.hpp"
 #include "presentation/WorkbenchModel.hpp"
 #include "presentation/Workspace.hpp"
 #include "presentation/agents/AgentPictures.hpp"
@@ -8,6 +12,7 @@
 #include "presentation/sessions/StageModel.hpp"
 #include "presentation/settings/DesktopSettings.hpp"
 
+#include <QFile>
 #include <QImage>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -43,6 +48,11 @@ struct Fixture {
         commands.say(u"dosi.item"_s, { { u"item"_s, QJsonObject { { u"id"_s, id }, { u"turn"_s, u"turn"_s }, { u"at"_s, 1000 },
                                            { u"computer"_s, computer.isEmpty() ? QJsonValue() : QJsonValue(computer) }, { u"body"_s, body } } } });
     }
+};
+
+struct NoNotifications final : kodosi::DesktopNotificationDriver {
+    void post(const kodosi::DesktopNotification&) override { }
+    void withdraw(const QString&) override { }
 };
 
 QString value(const QVariant& map, const QString& key)
@@ -324,6 +334,34 @@ private slots:
         const auto decision = kodosi::decideLink(u"/home/ana/plan.md"_s, computer);
         QCOMPARE(decision.action, kodosi::LinkDecision::Action::Refuse);
         QVERIFY(decision.reason.contains(u"studio"_s));
+    }
+
+    void everyEventOfTheContractIsHeardOrLeftAloneOnPurpose()
+    {
+        Fixture f;
+        const kodosi::Pipes pipes { f.commands, f.commands, f.sessions };
+        const kodosi::Notes notes { f.commands, true };
+        NoNotifications driver;
+        const kodosi::SessionNotifications notifications { f.commands, f.sessions, driver };
+        kodosi::RuntimeBridge runtime;
+        const kodosi::ApplicationLifecycleModel lifecycle { runtime };
+        QFile contract(QStringLiteral(KODOSI_CONTRACT));
+        QVERIFY(contract.open(QIODevice::ReadOnly));
+        auto unheard = QJsonDocument::fromJson(contract.readAll())["events"_L1]["by type"_L1].toObject().keys();
+        unheard.removeIf([&](const QString& type) { return f.commands.hears(type) || runtime.hears(type); });
+        const QStringList leftAlone {
+            // An answer goes to who asked.
+            u"command.done"_s, u"command.error"_s, u"command.result"_s,
+            // This app records no meetings.
+            u"meeting.notice"_s, u"meeting.request"_s, u"meeting.state"_s,
+            // For the kodosi command. The app itself shows the owner's question.
+            u"sharing.waiting"_s,
+            // This app has no speech.
+            u"speech.frame"_s, u"speech.state"_s, u"talk.finish"_s, u"talk.state"_s,
+            // No terminal rings here.
+            u"term.bell"_s,
+        };
+        QCOMPARE(unheard, leftAlone);
     }
 };
 QTEST_MAIN(WorkspaceTest)
