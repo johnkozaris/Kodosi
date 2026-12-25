@@ -181,7 +181,7 @@ private fun LazyListScope.destinations(
         TargetRow(session.name, subtitle(session), true, {
             choose(ShareDestination.Session(session.id, session.incarnationId))
         }) {
-            AgentMark(session.agent, 22.dp, account = session.programAccount)
+            AgentMark(session, 22.dp)
         }
     }
 }

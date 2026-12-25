@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kodosi.mobile.R
 import com.kodosi.mobile.sessions.AgentKind
+import com.kodosi.mobile.sessions.RuntimeSession
 
 enum class MarkActivity { ASLEEP, AWAKE, WORKING }
 
@@ -53,13 +54,23 @@ private fun AgentKind.glyph(): Int? = when (this) {
     AgentKind.SHELL -> null
 }
 
+/** What runs in a session. A shell that works as root shows it. */
+@Composable
+fun AgentMark(
+    session: RuntimeSession,
+    size: Dp,
+    modifier: Modifier = Modifier,
+    activity: MarkActivity = MarkActivity.AWAKE
+) = AgentMark(session.agent, size, modifier, session.programAccount, activity, session.context?.root == true)
+
 @Composable
 fun AgentMark(
     kind: AgentKind,
     size: Dp,
     modifier: Modifier = Modifier,
     account: Int? = null,
-    activity: MarkActivity = MarkActivity.AWAKE
+    activity: MarkActivity = MarkActivity.AWAKE,
+    root: Boolean = false
 ) {
     val colors = KodosiTheme.colors
     val tint = kind.tint(account)
@@ -93,6 +104,12 @@ fun AgentMark(
         val glyph = kind.glyph()
         if (glyph != null) {
             Icon(painterResource(glyph), contentDescription = null, tint = ink, modifier = Modifier.size(size * 0.6f))
+        } else if (root) {
+            SpacedRow(size * 0.05f) {
+                val hash = DarkColors.caution.copy(alpha = if (asleep) 0.7f else 1f)
+                AppIcon(AppSymbol.HASH, Modifier.size(size * 0.5f), tint = hash)
+                Box(Modifier.size(size * 0.15f, size * 0.36f).background(ink, RoundedCornerShape(size * 0.03f)))
+            }
         } else {
             AppIcon(AppSymbol.PROMPT, Modifier.size(size * 0.66f), tint = ink)
         }

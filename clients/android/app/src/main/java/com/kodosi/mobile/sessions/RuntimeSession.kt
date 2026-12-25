@@ -13,6 +13,16 @@ enum class SessionSign { HAND, QUESTION, KEY, DONE, FAILED, CHANGED }
 @Serializable
 data class BranchChanges(val added: Int, val removed: Int)
 
+/** Where the shell of a session works when that is not its own computer, and whether it works as root. */
+@Serializable
+data class ShellContext(val place: Place? = null, val root: Boolean = false) {
+    @Serializable
+    data class Place(val kind: Kind, val name: String)
+
+    @Serializable
+    enum class Kind { REMOTE, CONTAINER, VM }
+}
+
 @Serializable
 data class RuntimeSession(
     val id: String,
@@ -24,6 +34,7 @@ data class RuntimeSession(
     val programSettings: AgentSettings? = null,
     val programLive: AgentLive? = null,
     val programPending: AgentSettings? = null,
+    val context: ShellContext? = null,
     val workingDir: String? = null,
     val repositoryDir: String? = null,
     val ownerUserId: String? = null,

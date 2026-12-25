@@ -199,6 +199,8 @@
     <string name="invite_matches_identity">The invite that %1$s sent you matches this identity.</string>
     <string name="identity_changed">Their identity changed</string>
     <string name="trust_identity">Trust new identity</string>
+    <string name="identity_changed_trust">Their identity changed. Trust it only if they told you so.</string>
+    <string name="identity_changed_invite">Their identity changed. Verify it with a new invite from them.</string>
     <string name="verify_invite">Paste their invite</string>
     <string name="remove_friend">Remove friend</string>
     <string name="remove_friend_message">You stop sharing sessions with each other, and each of you leaves the projects that the other owns. Kodosi does not undo the commands that they already ran.</string>

@@ -103,8 +103,12 @@ private fun <T : Any> NameSign(value: T?, content: @Composable (T) -> Unit) = Po
 private sealed interface HeaderLine {
     data class Notice(val words: String) : HeaderLine
 
-    data class Place(val host: String, val folder: String?, val system: String?) : HeaderLine
+    /** A session on its computer, and there in a folder or on a machine that its shell reached from there. */
+    data class Place(val host: String, val system: String?, val symbol: AppSymbol, val name: String?) : HeaderLine
 }
+
+private val ShellContext.Place.symbol: AppSymbol
+    get() = if (kind == ShellContext.Kind.REMOTE) AppSymbol.SERVER else AppSymbol.CONTAINER
 
 @Composable
 internal fun SessionHeader(
@@ -122,9 +126,8 @@ internal fun SessionHeader(
     ) {
         ActionIcon(AppSymbol.BACK, R.string.back, back)
         AgentMark(
-            session.agent,
+            session,
             24.dp,
-            account = session.programAccount,
             activity = if (session.isWorking) MarkActivity.WORKING else MarkActivity.AWAKE
         )
         Spacer(Modifier.width(8.dp))
@@ -149,10 +152,12 @@ internal fun SessionHeader(
                 NameSign(session.sign) { sign -> StatusSign(sign, 13.dp) }
             }
             val host = session.hostLabel
+            val place = session.context?.place
             val line = session.notice?.let { HeaderLine.Notice(it) } ?: HeaderLine.Place(
                 if (session.direct) "$host · ${stringResource(R.string.straight_connection)}" else host,
-                session.folderName,
-                system
+                system,
+                place?.symbol ?: AppSymbol.FOLDER,
+                place?.name ?: session.folderName
             )
             Crossfade(line, animationSpec = fade(), label = "line") { shown ->
                 when (shown) {
@@ -161,9 +166,9 @@ internal fun SessionHeader(
                     is HeaderLine.Place -> SpacedRow(4.dp) {
                         AppIcon(computerSymbol(shown.system), Modifier.size(10.dp), tint = colors.inkFaint)
                         OneLine(shown.host, KodosiType.caption, colors.inkFaint, Modifier.weight(1f, fill = false))
-                        shown.folder?.let {
+                        shown.name?.let {
                             AppIcon(AppSymbol.FORWARD, Modifier.size(7.dp), tint = colors.inkFaint)
-                            AppIcon(AppSymbol.FOLDER, Modifier.size(10.dp))
+                            AppIcon(shown.symbol, Modifier.size(10.dp))
                             OneLine(
                                 it,
                                 KodosiType.caption,

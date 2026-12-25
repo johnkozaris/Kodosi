@@ -301,9 +301,8 @@ fun SessionCard(
         ) {
             Box {
                 AgentMark(
-                    session.agent,
+                    session,
                     34.dp,
-                    account = session.programAccount,
                     activity = when {
                         session.isWorking -> MarkActivity.WORKING
                         session.canOpen -> MarkActivity.AWAKE

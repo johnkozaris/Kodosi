@@ -16,10 +16,13 @@ data class Person(
     val handle: String,
     val displayName: String,
     val verified: Boolean = false,
-    val identityState: String = ""
+    val identityState: String = "",
+    /** Their identity changed, and only a new invite from them can show that it is theirs. */
+    val inviteNeeded: Boolean = false
 ) {
     val name: String get() = displayName.ifBlank { handle }
-    val trusted: Boolean get() = verified && identityState != "changed"
+    val changed: Boolean get() = identityState == "changed"
+    val trusted: Boolean get() = verified && !changed
 }
 
 data class Invite(val text: String, val code: List<String>)

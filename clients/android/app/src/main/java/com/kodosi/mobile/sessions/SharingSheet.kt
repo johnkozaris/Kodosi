@@ -78,9 +78,8 @@ fun SharingSheet(model: AppModel, session: RuntimeSession, dismiss: () -> Unit, 
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AgentMark(
-                    session.agent,
+                    session,
                     34.dp,
-                    account = session.programAccount,
                     activity = if (session.isWorking) MarkActivity.WORKING else MarkActivity.AWAKE
                 )
                 Column(Modifier.weight(1f).padding(start = 11.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -234,7 +233,7 @@ private fun ProjectPills(projects: List<Project>, chosen: String?, enabled: Bool
 /** A friend whose identity changed can lose the session, but not get it. */
 @Composable
 private fun FriendRow(friend: Person, selected: Boolean, enabled: Boolean, choose: (Boolean) -> Unit) {
-    val changedIdentity = friend.identityState == "changed"
+    val changedIdentity = friend.changed
     val blocked = changedIdentity && !selected
     CheckRow(
         friend.name,
