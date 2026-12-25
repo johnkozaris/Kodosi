@@ -96,12 +96,12 @@ internal fun Reasoning(
                 )
             }
         }
-        if (open && text.isNotEmpty()) Thought(text, live, writing)
+        if (open && text.isNotEmpty()) Thought(text, live = live, writing = writing)
     }
 }
 
 @Composable
-private fun Thought(text: String, live: Boolean, writing: ChatWriting?) {
+internal fun Thought(text: String, modifier: Modifier = Modifier, live: Boolean = false, writing: ChatWriting? = null) {
     val colors = KodosiTheme.colors
     val words = when {
         writing == null -> text
@@ -123,7 +123,7 @@ private fun Thought(text: String, live: Boolean, writing: ChatWriting?) {
         }
     }
     Box(
-        Modifier.fillMaxWidth()
+        modifier.fillMaxWidth()
             .heightIn(max = 160.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(colors.well)

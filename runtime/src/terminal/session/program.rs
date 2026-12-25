@@ -27,7 +27,10 @@ const LINE_STARTS_WITHIN: Duration = if kodosi_pty::CONSOLE_HOST {
     Duration::from_secs(2)
 };
 const PROGRAM_STARTS: Duration = Duration::from_millis(200);
+/// The time between two looks at the program in front: while something is typed or printed, and the
+/// longest while nothing is.
 const PROGRAM_CHECK: Duration = Duration::from_secs(1);
+const RESTING_CHECK: Duration = Duration::from_secs(8);
 
 /// An agent that a typed line starts, with settings that stay quiet until it ends.
 struct QuietAgent {
@@ -51,8 +54,9 @@ pub(super) struct Program {
     /// may name another one.
     folder: Option<PathBuf>,
     quiet: Option<QuietAgent>,
-    /// When the session looks at the program in front again.
-    next_check: Instant,
+    /// When the session looked at the program in front, and how long it waits until it looks again.
+    looked: Instant,
+    pause: Duration,
 }
 
 impl Program {
@@ -67,26 +71,35 @@ impl Program {
             title: None,
             folder: None,
             quiet: None,
-            next_check: Instant::now() + PROGRAM_CHECK,
+            looked: Instant::now(),
+            pause: PROGRAM_CHECK,
         }
     }
 
-    /// Whether it is time to look at the program in front. The next look is a moment later.
+    /// Whether it is time to look at the program in front. The next look comes later each time,
+    /// until something stirs.
     pub(super) fn check_due(&mut self) -> bool {
-        let due = Instant::now() >= self.next_check;
+        let due = Instant::now() >= self.next_check();
         if due {
-            self.next_check = Instant::now() + PROGRAM_CHECK;
+            self.looked = Instant::now();
+            self.pause = (self.pause * 2).min(RESTING_CHECK);
         }
         due
     }
 
     pub(super) fn next_check(&self) -> Instant {
-        self.next_check
+        self.looked + self.pause
+    }
+
+    /// Something was typed or printed, so another program may be in front.
+    pub(super) fn stirs(&mut self) {
+        self.pause = self.pause.min(PROGRAM_CHECK);
     }
 
     /// An agent was started just now, so the next look comes soon.
     pub(super) fn check_soon(&mut self) {
-        self.next_check = Instant::now() + PROGRAM_STARTS;
+        self.looked = Instant::now();
+        self.pause = PROGRAM_STARTS;
     }
 
     /// What the program says about itself. It waits for a person too while its chat or its screen

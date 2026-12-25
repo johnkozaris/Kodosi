@@ -156,7 +156,7 @@ final class BrowserSound: @unchecked Sendable {
         private let format: AVAudioFormat
         private var primed = false
         #if os(iOS)
-            private var audioBefore: (AVAudioSession.Category, AVAudioSession.Mode, AVAudioSession.CategoryOptions)?
+            private var audioBefore: SoundSetup?
         #endif
 
         init?() {
@@ -165,7 +165,7 @@ final class BrowserSound: @unchecked Sendable {
             #if os(iOS)
                 let session = AVAudioSession.sharedInstance()
                 guard session.category != .playAndRecord, session.category != .record else { return nil }
-                audioBefore = (session.category, session.mode, session.categoryOptions)
+                audioBefore = SoundSetup()
                 try? session.setCategory(.playback, mode: .default)
                 try? session.setActive(true)
             #endif
@@ -201,12 +201,7 @@ final class BrowserSound: @unchecked Sendable {
                 // A voice conversation or the message reader may have taken
                 // the session since. Only undo what `init` set.
                 let session = AVAudioSession.sharedInstance()
-                if let (category, mode, options) = audioBefore,
-                   session.category == .playback, session.mode == .default, session.categoryOptions.isEmpty
-                {
-                    try? session.setActive(false, options: .notifyOthersOnDeactivation)
-                    try? session.setCategory(category, mode: mode, options: options)
-                }
+                if session.category == .playback, session.mode == .default, session.categoryOptions.isEmpty { audioBefore?.putBack() }
                 audioBefore = nil
             #endif
         }

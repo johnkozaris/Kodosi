@@ -29,7 +29,7 @@ public struct ListGroup<Content: View>: View {
                     ForEach(subviews.enumerated(), id: \.element.id) { index, subview in
                         subview
                         if index < subviews.count - 1 {
-                            Rectangle().fill(theme.colors.hairline.opacity(0.55)).frame(height: 0.5)
+                            Hairline(0.55)
                             #if os(iOS)
                                 .padding(.leading, 54)
                             #else

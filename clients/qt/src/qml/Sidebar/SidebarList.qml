@@ -28,6 +28,8 @@ Flickable {
     property string renamingId: ""
     property var collapsedFolders: ({})
     property var collapsedComputers: ({})
+    /// Somebody chose another row, and it did not come into sight yet.
+    property bool chosen: false
 
     function computerSessions(computer: string): var {
         return root.groups.filter(group => group.computer?.id === computer)
@@ -53,16 +55,31 @@ Flickable {
         next[key] = next[key] !== true
         return next
     }
+    /// Brings the chosen row into sight as soon as the list has it.
+    function bringChosen(): void {
+        const row = highlight.target
+        if (!chosen || !row)
+            return
+        chosen = false
+        for (let at = row.parent; at && at !== root; at = at.parent)
+            (at as Column)?.forceLayout()
+        positionViewAtChild(row, Flickable.Contain)
+    }
 
     contentHeight: content.implicitHeight + 16
     clip: true
     boundsBehavior: Flickable.StopAtBounds
     ScrollBar.vertical: KScrollBar {}
+    onSelectionChanged: {
+        chosen = true
+        Qt.callLater(bringChosen)
+    }
 
     SidebarPill {
         id: highlight
         column: content
         visible: target !== null && !root.collapsed
+        onTargetChanged: Qt.callLater(root.bringChosen)
     }
     Column {
         id: content

@@ -197,7 +197,7 @@ struct BrowserAdblockKey: View {
             }
             .accessibilityIdentifier(siteMode ? "canvas.browser.adblock.site" : "canvas.browser.adblock.global")
             if host != nil {
-                Rectangle().fill(theme.colors.hairline.opacity(0.6)).frame(height: 0.5)
+                Hairline()
                 HStack(spacing: 8) {
                     if adblock.enabled {
                         Button {

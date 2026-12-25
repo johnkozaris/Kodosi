@@ -170,7 +170,10 @@ Column {
             active: root.thoughtOpen && root.thoughts.length > 0
             visible: active
             width: parent.width
-            sourceComponent: TrailThought { thoughts: root.thoughts }
+            sourceComponent: TrailThought {
+                thoughts: root.thoughts
+                onLinkActivated: link => root.linkActivated(link)
+            }
         }
         Loader {
             active: root.decisionsOpen && root.decisions.length > 0

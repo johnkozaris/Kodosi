@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -27,6 +28,7 @@ import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.AppModel
@@ -40,6 +42,7 @@ import com.kodosi.mobile.ui.KodosiButton
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.PageHeader
 import com.kodosi.mobile.ui.ProgressCaption
+import com.kodosi.mobile.ui.ReconnectingNotice
 import com.kodosi.mobile.ui.colors
 import com.kodosi.mobile.ui.compactIme
 import com.kodosi.mobile.ui.rememberHideKeyboard
@@ -134,6 +137,7 @@ fun SessionScreen(
             chatShown -> Box(Modifier.weight(1f).fillMaxWidth()) {
                 CanvasArrival(model.canvas, session) { canvas(it) }
                 SessionChatView(model, session, terminal, canvas, finding, { finding = false }, Modifier.fillMaxSize())
+                ReconnectingNotice(session.waitsForConnection, Modifier.align(Alignment.TopCenter).padding(10.dp))
             }
 
             else -> SessionTerminal(

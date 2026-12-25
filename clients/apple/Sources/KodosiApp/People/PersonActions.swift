@@ -30,8 +30,9 @@ public extension View {
 }
 
 public extension PeopleStore {
-    var facts: String {
-        guard loaded, !friends.isEmpty || !incoming.isEmpty else { return "" }
+    /// How many friends there are and who waits. Nothing while there is nobody.
+    var facts: String? {
+        guard loaded, !friends.isEmpty || !incoming.isEmpty else { return nil }
         let count = Counted.friends(friends.count)
         return incoming.isEmpty ? count : count + " · " + String(localized: "\(incoming.count) waiting")
     }

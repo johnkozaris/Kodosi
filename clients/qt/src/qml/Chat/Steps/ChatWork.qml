@@ -167,6 +167,7 @@ Column {
             sourceComponent: TrailThought {
                 thoughts: root.reasoning
                 look: root.look
+                onLinkActivated: link => root.linkActivated(link)
             }
         }
 

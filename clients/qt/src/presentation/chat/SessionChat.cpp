@@ -28,7 +28,7 @@ SessionChat::SessionChat(CommandSink& runtime, Pipes& pipes, QString sessionId, 
 
 SessionChat::~SessionChat()
 {
-    if (m_pipes && !m_pipe.isEmpty())
+    if (m_pipes)
         m_pipes->close(m_pipe);
 }
 
@@ -86,7 +86,7 @@ void SessionChat::closeIfIdle()
 {
     if (watched() || sending())
         return;
-    if (m_pipes && !m_pipe.isEmpty())
+    if (m_pipes)
         m_pipes->close(m_pipe);
     m_pipe.clear();
     setLinked(false);
@@ -160,9 +160,7 @@ void SessionChat::set(const QString& key, const QString& value)
 
 bool SessionChat::request(const QJsonObject& request)
 {
-    if (!m_pipes || m_pipe.isEmpty())
-        return false;
-    if (m_pipes->sendFrame(m_pipe, QJsonDocument(request).toJson(QJsonDocument::Compact)))
+    if (m_pipes && m_pipes->sendFrame(m_pipe, QJsonDocument(request).toJson(QJsonDocument::Compact)))
         return true;
     setLinked(false);
     return false;
@@ -196,10 +194,9 @@ void SessionChat::setLinked(bool linked)
 
 void SessionChat::renew()
 {
-    if (!m_pipes || m_pipe.isEmpty())
-        return;
     setLinked(false);
-    m_pipes->renew(m_pipe);
+    if (m_pipes)
+        m_pipes->renew(m_pipe);
 }
 
 void SessionChat::retire()

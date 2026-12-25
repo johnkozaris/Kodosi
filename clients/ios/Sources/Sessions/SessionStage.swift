@@ -136,7 +136,7 @@ struct SessionStage: View {
     }
 
     private func waitsForConnection(_ session: RuntimeSession) -> Bool {
-        if controller.showsChat, !session.isConnected { return true }
+        if controller.showsChat { return session.waitsForConnection || !session.isConnected }
         return session.waitsForConnection && controller.live?.state == .rendered
     }
 

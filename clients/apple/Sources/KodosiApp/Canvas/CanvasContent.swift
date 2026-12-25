@@ -34,7 +34,6 @@ public extension AppCore {
 /// What a session's canvas holds, under the header that each app gives it: the bar of its files, and what is open.
 public struct CanvasContent: View {
     @Environment(AppCore.self) private var app
-    @Environment(\.theme) private var theme
     @State private var frames = CanvasFrames()
     private let session: RuntimeSession
     private let typing: Bool
@@ -69,7 +68,7 @@ public struct CanvasContent: View {
             if current?.section == .files {
                 CanvasFilesBar(session: session, store: store, chosen: current?.key, add: session.canControl ? add : nil, pick: pick,
                                remove: remove, actions: menu)
-                Rectangle().fill(theme.colors.hairline.opacity(0.6)).frame(height: 0.5)
+                Hairline()
             }
             ZStack {
                 if store.watchingWindow(session), !app.locked {

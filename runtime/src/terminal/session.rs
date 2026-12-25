@@ -514,11 +514,12 @@ impl LocalActor {
                 transfer = self.reader.transfer(buffer, input.as_deref()) => match transfer {
                     Ok(Transfer::Read(0)) => break text!("The session ended."),
                     Ok(Transfer::Read(count)) => {
+                        self.program.stirs();
                         let count = self.reader.read_rest(buffer, count).await;
                         if let Err(error) = self.apply_output(Bytes::copy_from_slice(&buffer[..count]), true).await { break error.text(); }
                         false
                     }
-                    Ok(Transfer::Wrote(count)) => { self.typing.wrote(count); false }
+                    Ok(Transfer::Wrote(count)) => { self.program.stirs(); self.typing.wrote(count); false }
                     Err(error) if error.raw_os_error() == Some(5) => break text!("The session ended."),
                     Err(error) => break Text::plain(error.to_string()),
                 },

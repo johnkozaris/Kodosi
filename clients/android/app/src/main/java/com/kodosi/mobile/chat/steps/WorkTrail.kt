@@ -16,11 +16,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -250,22 +247,10 @@ private fun TrailToggle(open: Boolean, count: Int, toggle: () -> Unit) {
     }
 }
 
+/** The thoughts of a finished turn, as they were shown while the agent wrote them. */
 @Composable
-internal fun TrailThoughts(reasoning: List<String>, match: String?) {
-    val colors = KodosiTheme.colors
-    Box(
-        Modifier.fillMaxWidth().stepMatch(match)
-            .heightIn(max = 160.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(colors.well)
-            .verticalScroll(rememberScrollState())
-            .padding(10.dp)
-    ) {
-        SelectionContainer {
-            Text(reasoning.joinToString("\n\n"), style = KodosiType.footnote, color = colors.inkMuted)
-        }
-    }
-}
+internal fun TrailThoughts(reasoning: List<String>, match: String?) =
+    Thought(reasoning.joinToString("\n\n"), Modifier.stepMatch(match))
 
 @Composable
 internal fun TrailRail(content: @Composable ColumnScope.() -> Unit) {

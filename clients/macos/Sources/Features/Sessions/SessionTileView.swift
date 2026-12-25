@@ -131,6 +131,16 @@ struct SessionTileView: View, Equatable {
                     chatView
                 }
             }
+            .overlay(alignment: .top) {
+                let waits = session.waitsForConnection && (chatting || live.state == .rendered)
+                ZStack {
+                    if waits {
+                        ReconnectingNotice(identifier: "terminal.reconnecting")
+                    }
+                }
+                .padding(10)
+                .animation(theme.motion.spring, value: waits)
+            }
         }
     }
 
@@ -239,16 +249,6 @@ struct SessionTileView: View, Equatable {
             case let .closed(message): card(.unavailable(message))
             case let .failed(message): card(.unavailable(message))
             }
-        }
-        .overlay(alignment: .top) {
-            let waits = session.waitsForConnection && state == .rendered
-            ZStack {
-                if waits {
-                    ReconnectingNotice(identifier: "terminal.reconnecting")
-                }
-            }
-            .padding(10)
-            .animation(theme.motion.spring, value: waits)
         }
         .overlay(alignment: .bottomTrailing) {
             let file = live.file

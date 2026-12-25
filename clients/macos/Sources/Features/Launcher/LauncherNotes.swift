@@ -53,7 +53,7 @@ struct LauncherNotes: View {
             .padding(.vertical, 7)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(fill)
-            .overlay(alignment: .top) { Rectangle().fill(theme.colors.hairline.opacity(0.6)).frame(height: 0.5) }
+            .overlay(alignment: .top) { Hairline() }
             .transition(.opacity)
     }
 }

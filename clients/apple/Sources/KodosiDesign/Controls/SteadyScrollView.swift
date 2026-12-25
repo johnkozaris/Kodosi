@@ -86,9 +86,11 @@ public struct SteadyScrollView<Content: View>: View {
         case let .page(alignment):
             #if os(macOS)
                 // A scroll view aligns with an inset. That comes one step after the content, and calls the bar as well.
+                // A stack in the height of the page would give each part the same share, and cut the words of a longer one.
                 GeometryReader { room in
                     scroll(
                         VStack(spacing: 0) { content }
+                            .fixedSize(horizontal: false, vertical: true)
                             .frame(width: max(0, room.size.width - ScrollBarRoom.shared.width))
                             .frame(minHeight: room.size.height.rounded(.down), alignment: Alignment(horizontal: .center, vertical: alignment)),
                     )

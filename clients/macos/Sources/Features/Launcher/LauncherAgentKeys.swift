@@ -110,7 +110,6 @@ struct LauncherModesKey: View {
 }
 
 private struct ModesMenu: View {
-    @Environment(\.theme) private var theme
     let info: AgentInfo
     let new: NewSession
 
@@ -124,7 +123,7 @@ private struct ModesMenu: View {
             }
             if !plan.outputs.isEmpty {
                 if info.permissions.count > 1 {
-                    Rectangle().fill(theme.colors.hairline.opacity(0.6)).frame(height: 0.5)
+                    Hairline()
                 }
                 ChoiceBar(plan.output, of: plan.outputs, identifier: "launcher.output") { picked in new.choose { $0.output = picked } }
             }

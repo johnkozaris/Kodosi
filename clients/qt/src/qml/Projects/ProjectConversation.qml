@@ -125,7 +125,6 @@ Item {
                 paused: !root.visible
                 spacing: 4
                 rightMargin: 10
-                reuseItems: true
                 onReadingChanged: root.page.reading = reading ?? ({})
                 header: Item {
                     readonly property bool trimmed: !root.content.hasOlder && !!root.content.historyTrimmed && root.confirmed.length > 0

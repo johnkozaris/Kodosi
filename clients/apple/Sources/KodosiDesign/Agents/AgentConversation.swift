@@ -344,21 +344,20 @@ private struct FollowsEnd: ViewModifier {
             }
         #endif
             .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { old, new in
-                let visible = max(0, new.containerSize.height - new.contentInsets.top - new.contentInsets.bottom)
-                let end = max(0, new.contentSize.height - visible)
-                let offset = new.contentOffset.y + new.contentInsets.top
                 // How far somebody scrolled. The page also moves itself, and knows its place then.
                 var movedUp: CGFloat = 0
-                if offset != old.contentOffset.y + old.contentInsets.top {
-                    movedUp = place.top - offset
-                    place.top = offset
+                if new.top != old.top {
+                    movedUp = place.top - new.top
+                    place.top = new.top
                 }
-                let fits = visible > 0 && new.contentSize.height <= visible
-                let nearEnd = fits || offset >= end - 40
-                if let atEnd { endUpdate.set(nearEnd, on: atEnd) }
-                if fits {
-                    if !following, !holding { following = true }
-                    return
+                if let atEnd { endUpdate.set(new.showsEnd, on: atEnd) }
+                // Who saw the end goes on to see it in a smaller page, also after a step opened and held the page.
+                if new.fits || (new.room < old.room && old.showsEnd) {
+                    if !following, !holding {
+                        following = true
+                        scheduleSnap()
+                    }
+                    if new.fits { return }
                 }
                 let sizeChanged = new.contentSize != old.contentSize
                     || new.containerSize != old.containerSize
@@ -370,10 +369,10 @@ private struct FollowsEnd: ViewModifier {
                         following = false
                     }
                 } else if sizeChanged || (following && !reading) {
-                    if following, !holding, phase == .idle, abs(offset - end) > 0.5 {
+                    if following, !holding, phase == .idle, abs(new.top - new.end) > 0.5 {
                         scheduleSnap()
                     }
-                } else if nearEnd, movedUp < -0.5,
+                } else if new.showsEnd, movedUp < -0.5,
                           !holding || phase == .interacting || phase == .decelerating
                 {
                     if !following {
@@ -408,6 +407,16 @@ private struct FollowsEnd: ViewModifier {
             #endif
         }
     }
+}
+
+private extension ScrollGeometry {
+    /// The height in which the page shows.
+    var room: CGFloat { max(0, containerSize.height - contentInsets.top - contentInsets.bottom) }
+    var top: CGFloat { contentOffset.y + contentInsets.top }
+    /// The top of a page that stands at its end.
+    var end: CGFloat { max(0, contentSize.height - room) }
+    var fits: Bool { room > 0 && contentSize.height <= room }
+    var showsEnd: Bool { fits || top >= end - 40 }
 }
 
 public extension View {

@@ -13,7 +13,7 @@ public final class MessageReader: NSObject {
     @ObservationIgnored private var soniox: SpokenAudio?
     @ObservationIgnored private var request = 0
     #if os(iOS)
-        @ObservationIgnored private var audioBefore: (AVAudioSession.Category, AVAudioSession.Mode, AVAudioSession.CategoryOptions)?
+        @ObservationIgnored private var audioBefore: SoundSetup?
     #endif
 
     override private init() {
@@ -50,9 +50,7 @@ public final class MessageReader: NSObject {
         soniox = nil
         #if os(iOS)
             let session = AVAudioSession.sharedInstance()
-            if audioBefore == nil {
-                audioBefore = (session.category, session.mode, session.categoryOptions)
-            }
+            if audioBefore == nil { audioBefore = SoundSetup() }
             try? session.setCategory(.playback, mode: .spokenAudio, options: .duckOthers)
             try? session.setActive(true)
         #endif
@@ -207,11 +205,8 @@ public final class MessageReader: NSObject {
     private func ended() {
         reading = nil
         #if os(iOS)
-            guard let (category, mode, options) = audioBefore else { return }
+            audioBefore?.putBack()
             audioBefore = nil
-            let session = AVAudioSession.sharedInstance()
-            try? session.setActive(false, options: .notifyOthersOnDeactivation)
-            try? session.setCategory(category, mode: mode, options: options)
         #endif
     }
 }
