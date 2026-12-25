@@ -27,6 +27,17 @@ pub(crate) fn tool_succeeded(data: &Value) -> bool {
             .is_none_or(|code| code == 0)
 }
 
+/// What a command printed, without the line about it that Copilot adds for its model.
+fn printed(shown: &str) -> &str {
+    let (before, last) = shown.rsplit_once('\n').unwrap_or(("", shown));
+    let tells = ["<shellId: ", "<detached command with shellId: "];
+    if tells.iter().any(|start| last.starts_with(start)) && last.ends_with('>') {
+        before
+    } else {
+        shown
+    }
+}
+
 impl Copilot {
     pub(super) fn tool(&mut self, chat: &mut Chat, data: &Value, at: u64) {
         let call = text(data, "toolCallId");
@@ -100,8 +111,8 @@ impl Copilot {
                     output, background, ..
                 }) => {
                     *background = false;
-                    if output.is_empty() {
-                        *output = ends_of(shown, MOST_OUTPUT);
+                    if output.is_empty() && tool.state != ToolState::Denied {
+                        *output = ends_of(printed(shown), MOST_OUTPUT);
                     }
                 }
                 None if matches!(tool.kind, ToolKind::Edit | ToolKind::Write) => {
