@@ -109,6 +109,7 @@ impl Listing {
                         || (entry.status == SessionStatus::Closing
                             && before.status != SessionStatus::Closing)
                         || entry.shown_face != before.shown_face
+                        || entry.window.is_some() != before.window.is_some()
                         || SessionView::new(entry.face, entry.canvas.as_ref())
                             != SessionView::new(before.face, before.canvas.as_ref())
                 })
