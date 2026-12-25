@@ -226,7 +226,6 @@ fn shift(action: KeyAction) -> Input {
         key: "Shift".into(),
         code: "ShiftLeft".into(),
         text: None,
-        key_code: 16,
         modifiers: 0,
     }
 }

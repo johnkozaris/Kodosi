@@ -14,17 +14,12 @@ final class TerminalSurfaceCoordinator {
         }
     }
 
-    var configuration: TerminalSurfaceOptions? {
+    var options: TerminalSurfaceOptions? {
         didSet {
-            switch (oldValue, configuration) {
-            case (nil, nil):
-                return
-            case let (old?, new?) where new.isEquivalent(to: old):
-                return
-            case let (old?, new?) where !new.requiresSurfaceRebuild(comparedTo: old):
-                applySurfaceConfiguration()
-            default:
+            if options?.session !== oldValue?.session {
                 rebuildIfReady()
+            } else if options?.configuration != oldValue?.configuration {
+                applySurfaceConfiguration()
             }
         }
     }
@@ -35,10 +30,6 @@ final class TerminalSurfaceCoordinator {
 
     var isAttached: () -> Bool = { false }
     var displayIDProvider: () -> UInt32? = { nil }
-    var applyDisplayID: (TerminalSurface, UInt32) -> Void = { surface, displayID in
-        surface.setDisplayID(displayID)
-    }
-
     var applyFocus: (TerminalSurface, Bool) -> Void = { surface, focused in
         surface.setFocus(focused)
     }
@@ -80,7 +71,7 @@ final class TerminalSurfaceCoordinator {
             TerminalDebugLog.log(.lifecycle, "surface rebuild skipped: missing controller")
             return
         }
-        guard let configuration else {
+        guard let options else {
             TerminalDebugLog.log(.lifecycle, "surface rebuild skipped: missing session")
             return
         }
@@ -100,7 +91,7 @@ final class TerminalSurfaceCoordinator {
         let scale = scaleFactor()
         TerminalDebugLog.log(
             .lifecycle,
-            "surface rebuild scale=\(String(format: "%.2f", scale)) \(configuration.debugSummary)"
+            "surface rebuild scale=\(String(format: "%.2f", scale))"
         )
         let bridge = TerminalCallbackBridge(delegate: delegate)
         bridge.hasFocus = isSurfaceFocused
@@ -112,7 +103,7 @@ final class TerminalSurfaceCoordinator {
         self.bridge = bridge
         let rawSurface = controller.createSurface(
             bridge: bridge,
-            configuration: configuration,
+            options: options,
             platformSetup: { [self] config in
                 platformSetup?(&config)
                 config.scale_factor = scale
@@ -123,7 +114,7 @@ final class TerminalSurfaceCoordinator {
             return
         }
 
-        let session = configuration.session
+        let session = options.session
         let attached = session.attach(rawSurface, onScreenChange: onScreenChange) { raw in
             ghostty_surface_free(raw)
             controller.remove(bridge)
@@ -141,20 +132,13 @@ final class TerminalSurfaceCoordinator {
         TerminalDebugLog.log(.lifecycle, "surface rebuild succeeded")
         synchronizeMetrics()
         guard surface === newSurface, session.shows(rawSurface) else { return }
-        (delegate as? any TerminalSurfaceLifecycleDelegate)?
-            .terminalDidAttachSurface(newSurface)
+        delegate?.terminalDidAttachSurface()
     }
 
     private func applySurfaceConfiguration() {
-        guard let controller,
-              let configuration,
-              let rawSurface = surface?.rawValue
+        guard let controller, let options, let rawSurface = surface?.rawValue,
+              controller.updateSurface(rawSurface, bridge: bridge, configuration: options.configuration)
         else { return }
-        guard controller.updateSurface(
-            rawSurface,
-            bridge: bridge,
-            configuration: configuration
-        ) else { return }
         synchronizeMetrics()
     }
 
@@ -167,7 +151,7 @@ final class TerminalSurfaceCoordinator {
             TerminalDebugLog.log(.lifecycle, "display sync skipped: missing display ID")
             return
         }
-        applyDisplayID(target, displayID)
+        target.setDisplayID(displayID)
     }
 
     @discardableResult
@@ -225,10 +209,11 @@ final class TerminalSurfaceCoordinator {
             return false
         }
 
-        let surfaceSize = (configuration?.terminalConfiguration ?? TerminalConfiguration()).grid(
-            widthPixels: pixelWidth,
-            heightPixels: pixelHeight,
+        let surfaceSize = TerminalGridMetrics(
+            fittingWidth: pixelWidth,
+            height: pixelHeight,
             scale: scale,
+            padding: (options?.configuration ?? TerminalConfiguration()).padding,
             cellWidthPixels: reported.cellWidthPixels,
             cellHeightPixels: reported.cellHeightPixels
         )
@@ -251,15 +236,14 @@ final class TerminalSurfaceCoordinator {
 
     private func reportViewport() {
         guard let surfaceSize = lastMetrics?.surfaceSize,
-              let session = configuration?.session
+              let session = options?.session
         else { return }
         guard session.shows(surface?.rawValue) else {
             TerminalDebugLog.log(.metrics, "size kept: this view does not show the terminal")
             return
         }
         session.updateViewport(surfaceSize)
-        (delegate as? any TerminalSurfaceGridResizeDelegate)?
-            .terminalDidResize(surfaceSize)
+        delegate?.terminalDidResize(surfaceSize)
     }
 
     func fitToSize() {
@@ -326,8 +310,6 @@ final class TerminalSurfaceCoordinator {
         lastReportedOcclusion = nil
         lastMetrics = nil
         onSurfaceFreed?()
-        (delegate as? any TerminalSurfaceLifecycleDelegate)?
-            .terminalDidDetachSurface()
     }
 
     isolated deinit {

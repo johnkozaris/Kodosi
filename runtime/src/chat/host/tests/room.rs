@@ -10,7 +10,7 @@ use crate::chat::{
     frames::{ChatFrame, ChatRequest, ChatSentFile, ChatSnapshot},
     questions::{ChatAnswer, ChatAsk},
 };
-use crate::{agents, canvas::PipeEnds};
+use crate::{agents, pipe::PipeEnds, terminal::TerminalMetadata};
 
 /// The chat of a session with the link of its agent, and Sam, who looks at it.
 struct Room {
@@ -47,7 +47,7 @@ fn with_file(mut message: ChatRequest) -> ChatRequest {
     if let ChatRequest::Send { files, .. } = &mut message {
         files.push(ChatSentFile {
             name: "notes.txt".into(),
-            data: crate::canvas::BASE64.encode("abc"),
+            data: crate::pipe::BASE64.encode("abc"),
         });
     }
     message
@@ -193,11 +193,44 @@ async fn only_the_session_s_own_program_names_the_conversation_that_its_app_show
         room.chat
             .shows(Some("shown".to_owned()), None, Some(program))
     };
-    room.chat.runs_in(Some(40), mpsc::channel(1).0).await;
+    room.chat
+        .runs_in(
+            Some(40),
+            mpsc::channel(1).0,
+            watch::channel(TerminalMetadata::default()).1,
+        )
+        .await;
     shows(41).await;
     assert_eq!(room.chat.app_conversation().await, None);
     shows(40).await;
     assert_eq!(room.chat.app_conversation().await.as_deref(), Some("shown"));
+}
+
+#[tokio::test]
+async fn taking_a_command_back_closes_its_view_and_answers_no_question() {
+    let mut room = Room::of("claude").await;
+    let (press, mut pressed) = mpsc::channel(1);
+    room.chat
+        .runs_in(None, press, watch::channel(TerminalMetadata::default()).1)
+        .await;
+    room.says("/theme").await;
+    assert_eq!(room.commands().await[0]["text"], "/theme");
+    room.hears(vec![json!({"k":"waits","n":1})]).await;
+    let id = room.seen().await.queued[0].id.clone();
+    for (event, closes) in [
+        (
+            json!({"k":"ask","ask":"a","tool":"Bash","input":{"command":"date"}}),
+            false,
+        ),
+        (json!({"k":"releaseAsk","ask":"a"}), true),
+    ] {
+        room.hears(vec![event]).await;
+        send(&room.sam, &ChatRequest::Unqueue { id: id.clone() }).await;
+        room.says("Next").await;
+        let escape = pressed.try_recv();
+        let escaped = escape.is_ok_and(|press| matches!(press.key, Key::Escape));
+        assert_eq!(escaped, closes);
+    }
 }
 
 #[tokio::test]

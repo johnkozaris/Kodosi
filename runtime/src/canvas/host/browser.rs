@@ -20,14 +20,15 @@ use super::{
     cut, files,
     handle::Reply,
     measure::Page,
-    pipe::Viewed,
     task::Task,
 };
 use crate::{
     canvas::{
-        BROWSER_PIPE, BrowserAction, BrowserHighlight, BrowserState, BrowserTab, CanvasBrowser,
-        MOST_ID, MOST_TABS, MOST_TITLE, MOST_URL,
+        BrowserAction, BrowserHighlight, BrowserState, BrowserTab, CanvasBrowser, MOST_ID,
+        MOST_TABS, MOST_TITLE, MOST_URL,
     },
+    pipe::BROWSER_PIPE,
+    pipe::Viewed,
     text::Text,
 };
 

@@ -488,7 +488,7 @@ fn the_pictures_of_codex_are_copied_and_its_own_files_stay_as_they_are() {
             .ok()
     };
     let before = changed();
-    let data = crate::canvas::BASE64.encode(PICTURE);
+    let data = crate::pipe::BASE64.encode(PICTURE);
 
     let mut private = json!({"type":"mcpToolCall","arguments":{"type":"localImage","path":shot},
         "result":{"content":[],"_meta":{"type":"image","data":data}}});

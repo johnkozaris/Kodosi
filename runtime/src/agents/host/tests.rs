@@ -132,7 +132,7 @@ fn a_prompt_reaches_the_program_as_one_word_and_types_no_line_break() {
     ] {
         assert_eq!(quote(Path::new(shell), text), word);
     }
-    assert!(!CONTEXT.trim().contains(['"', '%', '\n']));
+    assert!(!crate::skills::CONTEXT.trim().contains(['"', '%', '\n']));
 }
 
 #[test]

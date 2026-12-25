@@ -230,6 +230,21 @@ pub(crate) fn is_hidden(letter: char) -> bool {
     )
 }
 
+/// Words for one line of an app, with nothing hidden in them.
+pub(crate) fn is_display_text(text: &str, max_chars: usize) -> bool {
+    !text.is_empty() && text.chars().count() <= max_chars && !text.chars().any(is_hidden)
+}
+
+pub(crate) fn display_text(text: &str, max_chars: usize) -> Option<String> {
+    let text = text
+        .chars()
+        .filter(|character| !is_hidden(*character))
+        .take(max_chars)
+        .collect::<String>();
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.to_owned())
+}
+
 /// The hidden letters by their numbers, so that a person sees them.
 pub(crate) fn written_out(words: &str) -> String {
     let written = |letter: char| {

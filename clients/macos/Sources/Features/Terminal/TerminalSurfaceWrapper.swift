@@ -14,7 +14,7 @@ extension EnvironmentValues {
 }
 
 struct TerminalSurfaceWrapper: View {
-    @ObservedObject var renderer: TerminalRendererSession
+    let renderer: TerminalRendererSession
     let sessionId: String
     let sessionName: String
     let connection: TerminalConnection

@@ -14,7 +14,7 @@ use super::{
 };
 use crate::{
     Error, Result,
-    canvas::{BROWSER_PIPE, SCREEN_PIPE},
+    pipe::{BROWSER_PIPE, SCREEN_PIPE},
 };
 
 const NO_SESSION: &str =
@@ -55,7 +55,7 @@ fn dosi_canvas(context: &Context) -> Option<(Uuid, &Value)> {
 pub(super) async fn without_session(action: &Action, data_root: &Path) -> Result<Option<u8>> {
     match action {
         Action::Doc { arguments } => {
-            if let Err(usage) = crate::documents::parse(arguments.clone()) {
+            if let Err(usage) = crate::canvas::DocumentAction::parse(arguments.clone()) {
                 usage.print()?;
                 return Ok(Some(u8::try_from(usage.exit_code()).unwrap_or(2)));
             }

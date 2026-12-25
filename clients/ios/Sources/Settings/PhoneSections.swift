@@ -1,3 +1,4 @@
+import KodosiApp
 import KodosiDesign
 import KodosiTerminalSessions
 import SwiftUI

@@ -12,9 +12,9 @@ use serde::{Deserialize, Serialize};
 use shared_browser::Viewer;
 use tokio::sync::watch;
 
-use super::pipe;
 use crate::{
-    canvas::{PipeEnds, ScreenAccess, ScreenShown},
+    canvas::{ScreenAccess, ScreenShown},
+    pipe::{self, PipeEnds},
     saver::Saver,
     text::Text,
 };

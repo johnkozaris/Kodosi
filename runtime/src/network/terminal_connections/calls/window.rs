@@ -10,7 +10,6 @@ use uuid::Uuid;
 
 use super::connect;
 use crate::{
-    canvas::PipeEnds,
     desktop::{Listener, WindowLink},
     network::{
         BackendClient, Error, Result,
@@ -23,6 +22,7 @@ use crate::{
             wire::Frame,
         },
     },
+    pipe::PipeEnds,
 };
 
 const KEY: &str = "window.v1";

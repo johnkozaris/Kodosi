@@ -96,10 +96,9 @@ impl Chat {
                 } else if seen.mine
                     && let Some(shared) = &mut self.shared
                     && shared.outbox.confirmed(&item.turn)
+                    && let Some(current) = &mut self.conversation
                 {
-                    if let Some(current) = &mut self.conversation {
-                        current.clear_failure(&item.turn);
-                    }
+                    current.clear_failure(&item.turn);
                 }
                 let ask = Ask {
                     computer,

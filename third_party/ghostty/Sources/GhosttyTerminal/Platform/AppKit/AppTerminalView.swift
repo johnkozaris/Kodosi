@@ -33,9 +33,9 @@ open class AppTerminalView: NSView {
         set { core.controller = newValue }
     }
 
-    open var configuration: TerminalSurfaceOptions? {
-        get { core.configuration }
-        set { core.configuration = newValue }
+    open var options: TerminalSurfaceOptions? {
+        get { core.options }
+        set { core.options = newValue }
     }
 
     open func setSurfaceVisible(_ visible: Bool) {
@@ -45,7 +45,7 @@ open class AppTerminalView: NSView {
     }
 
     func drawIfCovered() {
-        guard let session = configuration?.session, let raw = surface?.rawValue, session.shows(raw) else { return }
+        guard let session = options?.session, let raw = surface?.rawValue, session.shows(raw) else { return }
         guard core.isDisplayVisible, !core.isWindowVisible,
               let window, window.isVisible, !window.isMiniaturized, !NSApp.isHidden
         else {
@@ -63,7 +63,7 @@ open class AppTerminalView: NSView {
     }
 
     public var showsSession: Bool {
-        configuration?.session.shows(surface?.rawValue) ?? false
+        options?.session.shows(surface?.rawValue) ?? false
     }
 
     var surface: TerminalSurface? {
@@ -153,17 +153,8 @@ open class AppTerminalView: NSView {
 
     @discardableResult
     open func copySelectedTextToPasteboard() -> Bool {
-        guard surface?.hasSelection() == true else {
-            return false
-        }
-        guard surface?.performBindingAction("copy_to_clipboard") == true else {
-            return false
-        }
-        TerminalDebugLog.log(
-            .input,
-            "selection copied to clipboard"
-        )
-        return true
+        guard let surface, surface.hasSelection() else { return false }
+        return surface.performBindingAction("copy_to_clipboard")
     }
 
     override open func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
@@ -178,7 +169,7 @@ open class AppTerminalView: NSView {
         let pasteboard = sender.draggingPasteboard
         let files = TerminalPasteboardContent.files(from: pasteboard)
         if !files.isEmpty {
-            guard let delegate = delegate as? any TerminalSurfacePasteDelegate else { return false }
+            guard let delegate else { return false }
             delegate.terminalDidPasteFiles(files)
             return true
         }

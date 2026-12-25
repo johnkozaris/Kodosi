@@ -13,9 +13,9 @@ use crate::canvas::{MOST_PATHS, ScreenShown, is_address};
 use crate::dosi::{
     DosiFile, MAX_INSTRUCTIONS_BYTES, MAX_MESSAGE_BYTES, MAX_OPTION_BYTES, MAX_OPTIONS,
 };
+use crate::files::{MOST_MESSAGE_FILES, MOST_PASTED_FILES, MOST_PASTED_PATHS, MOST_PASTED_TEXT};
 use crate::identity::friends::parse_invite;
 use crate::speech::{Feed, ProjectKey, Source};
-use crate::terminal::{MOST_MESSAGE_FILES, MOST_PASTED_FILES, MOST_PASTED_PATHS, MOST_PASTED_TEXT};
 use crate::{Error, Result};
 
 const MOST_WINDOW_WORDS: usize = 512;
@@ -233,7 +233,7 @@ fn shown(
 
 fn message_files(pictures: &[String], files: &[String]) -> Result<()> {
     if pictures.len() + files.len() > MOST_MESSAGE_FILES {
-        return Err(Error::Text(crate::terminal::too_many_files()));
+        return Err(Error::Text(crate::files::too_many_files()));
     }
     Ok(())
 }

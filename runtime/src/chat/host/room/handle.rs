@@ -15,17 +15,18 @@ use tokio::{
 };
 use tokio_util::sync::DropGuard;
 
-use super::{Enter, Room, STEPS};
+use super::{Key, Press, Room, STEPS};
 use crate::{
     Error,
     agents::PlanReading,
-    canvas::PipeEnds,
     chat::{
         frames::ChatRequest,
         host::{mention::Peers, pictures::Cache, state::Chat},
         items::ChatPerson,
     },
-    terminal::{Attached, ChatAgent},
+    files::Attached,
+    pipe::PipeEnds,
+    terminal::{ChatAgent, TerminalMetadata},
     text::Text,
 };
 
@@ -99,7 +100,9 @@ impl ChatHandle {
             link: None,
             retired: VecDeque::new(),
             process_session: None,
-            enter: None,
+            keys: None,
+            session: None,
+            waits_since: None,
             opens: None,
             shown: None,
             told: Instant::now(),
@@ -190,12 +193,18 @@ impl ChatHandle {
         sent.ok_or(Error::Stopped)?.map_err(Error::Text)
     }
 
-    /// The terminal of the agent: the session of its processes, if the system has such, and how to
-    /// ask for an Enter.
-    pub(crate) async fn runs_in(&self, process_session: Option<u32>, enter: mpsc::Sender<Enter>) {
+    /// The terminal of the agent: the session of its processes, if the system has such, how to ask
+    /// for a key, and what the session says about the program in front.
+    pub(crate) async fn runs_in(
+        &self,
+        process_session: Option<u32>,
+        keys: mpsc::Sender<Press>,
+        session: watch::Receiver<TerminalMetadata>,
+    ) {
         self.step(move |room| {
             room.process_session = process_session;
-            room.enter = Some(enter);
+            room.keys = Some(keys);
+            room.session = Some(session);
         })
         .await;
     }
@@ -288,13 +297,7 @@ impl ChatHandle {
     pub(in crate::chat::host) async fn enter(&self, link: String) -> bool {
         let asked = self.ask(move |room| {
             room.heard_from(&link)?;
-            let agent = crate::agents::Agent::named(room.linked_agent()?.name())?;
-            let (pressed, hears) = oneshot::channel();
-            room.enter
-                .as_ref()?
-                .try_send(Enter { agent, pressed })
-                .ok()?;
-            Some(hears)
+            room.press(Key::Enter)
         });
         match asked.await.flatten() {
             Some(hears) => hears.await.unwrap_or_default(),

@@ -13,13 +13,14 @@ use uuid::Uuid;
 use crate::{
     agents::AgentSettings,
     canvas::CanvasRequest,
+    files::SentFile,
     network::{Result, wire::FileUse},
-    terminal::{Checkpoint, SentFile, ViewSize},
+    terminal::{Checkpoint, ViewSize},
 };
 #[cfg(feature = "host")]
 use crate::{
-    canvas::PipeEnds,
     network::TerminalStatus,
+    pipe::PipeEnds,
     terminal::{Resize, TerminalMetadata},
     text::Text,
 };
@@ -133,7 +134,7 @@ pub(crate) enum HostRequest {
     Disconnected {
         connection_id: Uuid,
     },
-    Document {
+    Pipe {
         connection_id: Uuid,
         key: String,
         name: String,

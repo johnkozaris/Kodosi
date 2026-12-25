@@ -13,6 +13,7 @@ use super::{
     *,
 };
 use crate::{
+    files::SentFile,
     identity::keys::DeviceKeys,
     network::{
         BackendClient, CheckpointCut, HostFile,
@@ -24,7 +25,7 @@ use crate::{
             wire::{FileArrival, FileOffer, FileStep, FileUse},
         },
     },
-    terminal::{Checkpoint, SentFile},
+    terminal::Checkpoint,
 };
 
 struct Terminal {
@@ -1070,13 +1071,13 @@ async fn only_the_owner_can_stage_an_attachment_on_dosis_channel() {
 async fn answer_pipe(
     requests: &mut mpsc::Receiver<HostRequest>,
 ) -> (mpsc::Receiver<Vec<u8>>, mpsc::Sender<Vec<u8>>) {
-    let HostRequest::Document { reply, .. } = requests.recv().await.unwrap() else {
+    let HostRequest::Pipe { reply, .. } = requests.recv().await.unwrap() else {
         panic!("open canvas")
     };
     let (sender, commands) = mpsc::channel(4);
     let (frames, receiver) = mpsc::channel(4);
     reply
-        .send(Ok(crate::canvas::PipeEnds { sender, receiver }))
+        .send(Ok(crate::pipe::PipeEnds { sender, receiver }))
         .unwrap();
     (commands, frames)
 }

@@ -351,7 +351,7 @@ async fn remove_session_files(files: PathBuf) {
 }
 
 pub(super) async fn keep_files(data_root: &Path, returning: HashSet<Uuid>) {
-    let root = crate::terminal::files_root(data_root);
+    let root = crate::files::files_root(data_root);
     drop(
         tokio::task::spawn_blocking(move || {
             for folder in std::fs::read_dir(root).into_iter().flatten().flatten() {

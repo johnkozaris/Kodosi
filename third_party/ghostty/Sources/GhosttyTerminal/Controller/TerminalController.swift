@@ -9,36 +9,24 @@ public final class TerminalController {
         ghostty_init(0, CommandLine.unsafeArgv)
     }()
 
-    private(set) var app: ghostty_app_t?
-    private(set) var config: GhosttyConfig?
-    var retainedBridges: [TerminalCallbackBridge] = []
+    private var app: ghostty_app_t?
+    private let config: GhosttyConfig?
+    private weak var latestConfig: GhosttyConfig?
+    private(set) var retainedBridges: [TerminalCallbackBridge] = []
     private nonisolated let tickScheduled = Atomic(false)
-    private let base: String
-    private let theme: TerminalTheme
-    private var effectiveColorScheme: TerminalColorScheme = .light
 
-    public init(
-        configuration: TerminalConfiguration = .default,
-        theme: TerminalTheme = .default
-    ) {
+    public init(configuration: TerminalConfiguration = TerminalConfiguration {
+        $0.set("cursor-style", "block")
+        $0.set("cursor-style-blink", true)
+        $0.set("font-size", 14)
+        $0.set("font-thicken", true)
+        $0.set("copy-on-select", "none")
+    }) {
         _ = Self.initializeRuntime
-        self.theme = theme
-        let light = theme.configuration(for: .light)
-        let requested = configuration.rendered
-        if let prepared = Self.initialConfig(base: requested, theme: light) {
-            base = requested
-            config = prepared
-        } else {
-            base = TerminalConfiguration.default.rendered
-            if base != requested {
-                config = Self.initialConfig(base: base, theme: light)
-            }
-        }
+        config = GhosttyConfig(configuration.rendered)
         guard let config else { return }
-        let userdata = Unmanaged.passUnretained(self).toOpaque()
-
         var runtimeConfig = ghostty_runtime_config_s(
-            userdata: userdata,
+            userdata: Unmanaged.passUnretained(self).toOpaque(),
             supports_selection_clipboard: false,
             wakeup_cb: terminalControllerWakeupCallback,
             action_cb: terminalControllerActionCallback,
@@ -47,33 +35,13 @@ public final class TerminalController {
             write_clipboard_cb: terminalControllerWriteClipboardCallback,
             close_surface_cb: terminalControllerCloseSurfaceCallback
         )
-
         app = ghostty_app_new(&runtimeConfig, config.rawValue)
     }
 
-    private static func initialConfig(base: String, theme: TerminalConfiguration) -> GhosttyConfig? {
-        if !theme.isEmpty, let themed = GhosttyConfig(theme.rendered(over: base)) {
-            return themed
+    isolated deinit {
+        if let app {
+            ghostty_app_free(app)
         }
-        return GhosttyConfig(base)
-    }
-
-    func setColorScheme(_ scheme: TerminalColorScheme) {
-        guard let app else { return }
-        if scheme != effectiveColorScheme {
-            let contents = theme.configuration(for: scheme).rendered(over: base)
-            if contents != config?.contents {
-                guard let next = GhosttyConfig(contents) else { return }
-                ghostty_app_update_config(app, next.rawValue)
-                for bridge in retainedBridges {
-                    guard let surface = bridge.rawSurface else { continue }
-                    ghostty_surface_update_config(surface, (bridge.surfaceConfig ?? next).rawValue)
-                }
-                config = next
-            }
-            effectiveColorScheme = scheme
-        }
-        ghostty_app_set_color_scheme(app, scheme.ghosttyValue)
     }
 
     nonisolated func requestTick() {
@@ -85,14 +53,58 @@ public final class TerminalController {
         }
     }
 
-    public func tick() {
-        guard let app else { return }
-        ghostty_app_tick(app)
+    func tick() {
+        if let app { ghostty_app_tick(app) }
     }
 
-    isolated deinit {
-        if let app {
-            ghostty_app_free(app)
+    func createSurface(
+        bridge: TerminalCallbackBridge,
+        options: TerminalSurfaceOptions,
+        platformSetup: (inout ghostty_surface_config_s) -> Void
+    ) -> ghostty_surface_t? {
+        guard let app, let config = config(with: options.configuration) else { return nil }
+
+        var surfaceConfig = ghostty_surface_config_new()
+        surfaceConfig.userdata = Unmanaged.passUnretained(bridge).toOpaque()
+        surfaceConfig.context = GHOSTTY_SURFACE_CONTEXT_WINDOW
+        surfaceConfig.backend = GHOSTTY_SURFACE_IO_BACKEND_HOST_MANAGED
+        surfaceConfig.receive_userdata = surfaceConfig.userdata
+        surfaceConfig.receive_buffer = InMemoryTerminalSession.receiveBufferCallback
+        surfaceConfig.config = config.rawValue
+        platformSetup(&surfaceConfig)
+        guard let surface = ghostty_surface_new(app, &surfaceConfig) else { return nil }
+        bridge.config = config
+        bridge.attach(surface, to: options.session)
+        retainedBridges.append(bridge)
+        return surface
+    }
+
+    /// Whether the surface has these settings now.
+    func updateSurface(
+        _ surface: ghostty_surface_t,
+        bridge: TerminalCallbackBridge,
+        configuration: TerminalConfiguration
+    ) -> Bool {
+        guard let config = config(with: configuration) else { return false }
+        if config !== bridge.config {
+            ghostty_surface_update_config(surface, config.rawValue)
+            bridge.config = config
         }
+        return true
+    }
+
+    func remove(_ bridge: TerminalCallbackBridge) {
+        retainedBridges.removeAll { $0 === bridge }
+        bridge.config = nil
+    }
+
+    /// The app's settings with a surface's own after them. Surfaces that look the same share them.
+    private func config(with own: TerminalConfiguration) -> GhosttyConfig? {
+        guard let config, !own.isEmpty else { return config }
+        let contents = config.contents + "\n" + own.rendered
+        if let latestConfig, latestConfig.contents == contents { return latestConfig }
+        let read = GhosttyConfig(contents)
+        latestConfig = read
+        return read
     }
 }

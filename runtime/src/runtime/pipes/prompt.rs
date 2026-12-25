@@ -11,10 +11,11 @@ use super::super::Runtime;
 use crate::{
     Command, Error, Result,
     agents::Agent,
-    canvas::PipeEnds,
-    chat::{CHAT_PIPE, ChatRequest, Frame},
+    chat::{ChatRequest, Frame},
+    files::Attached,
+    pipe::CHAT_PIPE,
+    pipe::PipeEnds,
     protocol::{message_wait, parse_id},
-    terminal::Attached,
 };
 
 /// How long a chat has to link to its agent.

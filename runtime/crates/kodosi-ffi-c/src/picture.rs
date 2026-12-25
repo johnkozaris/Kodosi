@@ -1,4 +1,4 @@
-use kodosi_runtime::terminal;
+use kodosi_runtime::files;
 
 use super::instance::{caught, payload};
 
@@ -10,8 +10,8 @@ pub unsafe extern "C" fn kodosi_picture_side(
     height: u32,
     length: u64,
 ) -> u32 {
-    caught(terminal::MOST_PICTURE_SIDE, || {
+    caught(files::MOST_PICTURE_SIDE, || {
         let head = unsafe { payload(head, head_length) }.unwrap_or_default();
-        terminal::picture_side(head, width, height, length).unwrap_or(0)
+        files::picture_side(head, width, height, length).unwrap_or(0)
     })
 }

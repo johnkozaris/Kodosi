@@ -12,8 +12,8 @@ use super::{super::Runtime, Pipes};
 use crate::{
     Command, Error, Result,
     chat::{ChatRequest, PicturePart},
+    files::{MOST_FILE_BYTES, PictureFormat},
     protocol::Reply,
-    terminal::{MOST_FILE_BYTES, PictureFormat},
 };
 
 const FOLDER: &str = "chat-pictures";
@@ -179,7 +179,7 @@ impl Runtime {
         if part.total == 0
             || part.total > MOST_FILE_BYTES as u64
             || (part.data.is_empty() && part.offset != part.total)
-            || crate::canvas::append_part(&part.data, bytes, part.total as usize).is_err()
+            || crate::pipe::append_part(&part.data, bytes, part.total as usize).is_err()
         {
             self.finish_picture(index, Err(gone()));
             return;
@@ -290,7 +290,7 @@ fn kept(folder: &Path, name: &str, small: bool) -> Option<PathBuf> {
     .into_iter()
     .filter_map(|format| file_name(name, small, format))
     .map(|file| folder.join(file))
-    .find(|file| crate::terminal::mark_used(file))
+    .find(|file| crate::files::mark_used(file))
 }
 
 fn keep(folder: &Path, name: &str, small: bool, bytes: &[u8]) -> Result<PathBuf> {
@@ -301,7 +301,7 @@ fn keep(folder: &Path, name: &str, small: bool, bytes: &[u8]) -> Result<PathBuf>
     let file = folder.join(file_name(name, small, format).ok_or_else(gone)?);
     kodosi_os::fs::create_private_dir(folder)?;
     kodosi_os::fs::write_private(&file, bytes)?;
-    crate::terminal::keep_within(&[folder.to_path_buf()], MOST_KEPT_BYTES, &file);
+    crate::files::keep_within(&[folder.to_path_buf()], MOST_KEPT_BYTES, &file);
     Ok(file)
 }
 

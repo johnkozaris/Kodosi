@@ -314,8 +314,8 @@ async fn a_lost_connection_does_not_confirm_a_pending_control() {
     assert!(view.ended.await.unwrap().is_err());
 }
 
-fn sent_file(bytes: Vec<u8>) -> crate::terminal::SentFile {
-    crate::terminal::SentFile::new(Bytes::from(bytes), "plan.md".to_owned()).unwrap()
+fn sent_file(bytes: Vec<u8>) -> crate::files::SentFile {
+    crate::files::SentFile::new(Bytes::from(bytes), "plan.md".to_owned()).unwrap()
 }
 
 #[tokio::test]

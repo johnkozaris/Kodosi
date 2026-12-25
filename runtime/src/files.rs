@@ -1,12 +1,24 @@
-//! Files that people send into a session, and where they lie for it.
+//! Files and pictures that people send into a session, and where they lie for it.
 
 use std::path::{Path, PathBuf};
 
 use aws_lc_rs::digest::{SHA256, digest};
 use bytes::Bytes;
 
-use super::picture::{Picture, message_picture, unreadable_picture};
 use crate::{Error, Result, hex::hex, text::Text};
+use picture::{message_picture, unreadable_picture};
+
+mod picture;
+
+#[cfg(test)]
+pub(crate) use picture::fixtures as picture_fixtures;
+pub use picture::{
+    MOST_KEPT_PICTURE_BYTES, MOST_PICTURE_SIDE, PICTURE_HEAD_BYTES, PICTURE_QUALITY, Picture,
+    picture_side,
+};
+pub(crate) use picture::{PictureFormat, is_picture_name, keep_within, mark_used};
+#[cfg(feature = "host")]
+pub(crate) use picture::{picture_part, pictures_root, read_picture, save_picture};
 
 pub const MOST_FILE_BYTES: usize = 32 * 1024 * 1024;
 pub const MOST_PASTED_FILES: usize = 8;
@@ -41,7 +53,7 @@ pub(crate) fn too_many_files() -> Text {
     )
 }
 
-pub(super) fn unreadable(name: &str) -> Text {
+pub(crate) fn unreadable(name: &str) -> Text {
     text!("Kodosi cannot read {name}.", name = name)
 }
 
@@ -76,7 +88,7 @@ impl SentFile {
     }
 }
 
-pub(super) fn read_most(path: &Path, most: usize) -> std::io::Result<Vec<u8>> {
+fn read_most(path: &Path, most: usize) -> std::io::Result<Vec<u8>> {
     use std::io::Read as _;
     let mut bytes = Vec::new();
     std::fs::File::open(path)?
@@ -95,26 +107,6 @@ fn read_sent(path: &Path, most: usize) -> Result<Bytes> {
     read_most(path, most)
         .map(Bytes::from)
         .map_err(|_| Error::Text(unreadable(&name_of(path))))
-}
-
-#[cfg(feature = "host")]
-pub(crate) async fn all_there(paths: Vec<PathBuf>) -> Result<()> {
-    tokio::task::spawn_blocking(move || {
-        for path in &paths {
-            if path.to_string_lossy().contains(char::is_control) {
-                return Err(Error::Text(text!(
-                    "Kodosi cannot type the path of {name}, which has a line break or a tab in it. Rename it and paste it again.",
-                    name = name_of(path)
-                )));
-            }
-            if !path.exists() {
-                return Err(Error::Text(unreadable(&name_of(path))));
-            }
-        }
-        Ok(())
-    })
-    .await
-    .map_err(|error| Error::Other(format!("The files could not be found: {error}")))?
 }
 
 #[derive(Clone, Default)]
@@ -224,7 +216,7 @@ pub(crate) fn files_root(data_root: &Path) -> PathBuf {
 }
 
 #[cfg(feature = "host")]
-pub(crate) fn keep(folder: &Path, file: &SentFile) -> Result<PathBuf> {
+pub(crate) fn keep_file(folder: &Path, file: &SentFile) -> Result<PathBuf> {
     kodosi_os::fs::create_private_dir(folder)?;
     for number in numbers() {
         let path = folder.join(numbered(&file.name, number));
@@ -247,7 +239,12 @@ pub(crate) fn keep(folder: &Path, file: &SentFile) -> Result<PathBuf> {
 }
 
 #[cfg(feature = "host")]
-pub(crate) fn kept(folder: &Path, name: &str, size: u64, digest: &[u8; 32]) -> Option<PathBuf> {
+pub(crate) fn kept_file(
+    folder: &Path,
+    name: &str,
+    size: u64,
+    digest: &[u8; 32],
+) -> Option<PathBuf> {
     numbers()
         .map(|number| folder.join(numbered(name, number)))
         .take_while(|path| path.is_file())
@@ -296,36 +293,6 @@ pub(crate) fn verified_size(
     (read == size && hash.finish().as_ref() == sha256).then_some(size)
 }
 
-#[cfg(feature = "host")]
-pub(crate) fn paste_text<'a>(shell: &str, paths: impl IntoIterator<Item = &'a Path>) -> String {
-    paths
-        .into_iter()
-        .map(|path| escaped(shell, &path.to_string_lossy()))
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-#[cfg(feature = "host")]
-fn escaped(shell: &str, path: &str) -> String {
-    let plain = path
-        .chars()
-        .all(|character| character.is_ascii_alphanumeric() || "._-:\\/".contains(character));
-    match shell {
-        _ if plain => return path.to_owned(),
-        "pwsh" | "powershell" | "cmd" => return crate::agents::quote_part(shell, path),
-        _ if cfg!(windows) => return format!("\"{path}\""),
-        _ => {}
-    }
-    let mut escaped = String::with_capacity(path.len());
-    for character in path.chars() {
-        if "\\ ()[]{}<>\"'`!#$&;|*?".contains(character) {
-            escaped.push('\\');
-        }
-        escaped.push(character);
-    }
-    escaped
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -359,10 +326,10 @@ mod tests {
                 let file =
                     SentFile::new(Bytes::from_static(payload.as_bytes()), name.into()).unwrap();
                 assert_eq!(
-                    kept(&folder, name, payload.len() as u64, &file.digest),
+                    kept_file(&folder, name, payload.len() as u64, &file.digest),
                     None
                 );
-                let path = keep(&folder, &file).unwrap();
+                let path = keep_file(&folder, &file).unwrap();
                 assert!(!paths.contains(&path));
                 paths.push(path);
             }
@@ -370,9 +337,9 @@ mod tests {
             for (path, payload) in paths.iter().zip(payloads).rev() {
                 let file =
                     SentFile::new(Bytes::from_static(payload.as_bytes()), name.into()).unwrap();
-                assert_eq!(&keep(&folder, &file).unwrap(), path);
+                assert_eq!(&keep_file(&folder, &file).unwrap(), path);
                 assert_eq!(
-                    kept(&folder, name, payload.len() as u64, &file.digest).as_ref(),
+                    kept_file(&folder, name, payload.len() as u64, &file.digest).as_ref(),
                     Some(path)
                 );
                 assert_eq!(std::fs::read_to_string(path).unwrap(), payload);
@@ -382,40 +349,5 @@ mod tests {
             std::fs::read(folder.join("notes 2.txt")).unwrap(),
             b"second"
         );
-    }
-
-    #[cfg(all(feature = "host", unix))]
-    #[test]
-    fn a_path_goes_to_a_shell_as_ghostty_escapes_a_dropped_file() {
-        let paths = [
-            Path::new("/Users/me/Library/Application Support/kodosi/files/1/report.pdf"),
-            Path::new("/tmp/it's $HOME (1).txt"),
-            Path::new("/tmp/plain-name_2.md"),
-        ];
-        assert_eq!(
-            paste_text("zsh", paths),
-            [
-                r"/Users/me/Library/Application\ Support/kodosi/files/1/report.pdf",
-                r"/tmp/it\'s\ \$HOME\ \(1\).txt",
-                "/tmp/plain-name_2.md",
-            ]
-            .join(" ")
-        );
-    }
-
-    #[cfg(feature = "host")]
-    #[test]
-    fn a_path_reaches_powershell_and_cmd_as_they_take_it_without_running_it() {
-        let invoice = Path::new(r"C:\Users\me\invoice$(Start-Process calc) ’24.pdf");
-        assert_eq!(
-            paste_text("pwsh", [invoice]),
-            r"'C:\Users\me\invoice$(Start-Process calc) ’’24.pdf'"
-        );
-        assert_eq!(
-            paste_text("cmd", [Path::new(r"C:\Users\me\a b.txt")]),
-            r#""C:\Users\me\a b.txt""#
-        );
-        let plain = Path::new(r"C:\Users\me\plain-name_2.md");
-        assert_eq!(paste_text("powershell", [plain]), plain.to_string_lossy());
     }
 }

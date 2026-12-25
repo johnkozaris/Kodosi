@@ -62,7 +62,7 @@ async fn a_busy_restore_waits_for_capacity_and_a_failed_start_keeps_the_session(
 async fn an_unreadable_session_list_cannot_discard_the_files_and_screen_of_a_session() {
     let root = tempfile::tempdir().unwrap();
     let id = Uuid::now_v7();
-    let folder = crate::terminal::files_root(root.path()).join(id.to_string());
+    let folder = crate::files::files_root(root.path()).join(id.to_string());
     std::fs::create_dir_all(&folder).unwrap();
     restore::Restore::load(root.path())
         .keep_returning(root.path())
@@ -88,7 +88,7 @@ async fn an_unreadable_session_list_cannot_discard_the_files_and_screen_of_a_ses
 #[tokio::test]
 async fn the_files_sent_to_a_session_stay_where_its_agent_read_them_while_it_comes_back() {
     let root = tempfile::tempdir().unwrap();
-    let files = crate::terminal::files_root(root.path());
+    let files = crate::files::files_root(root.path());
     let (first, again, closed) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
     for folder in [first, closed] {
         std::fs::create_dir_all(files.join(folder.to_string())).unwrap();

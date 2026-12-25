@@ -27,11 +27,11 @@
             resize: { _, _ in },
         )
 
-        session.viewState.configuration.session.sendInput(Data("blocked".utf8))
+        session.options.session.sendInput(Data("blocked".utf8))
         #expect(writes.values.isEmpty)
 
         allowed.withLock { $0 = true }
-        session.viewState.configuration.session.sendInput(Data("allowed".utf8))
+        session.options.session.sendInput(Data("allowed".utf8))
         #expect(writes.values == [Data("allowed".utf8)])
     }
 

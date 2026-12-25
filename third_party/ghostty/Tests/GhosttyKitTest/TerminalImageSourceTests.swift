@@ -17,7 +17,7 @@ struct TerminalImageSourceTests {
         let bridge = TerminalCallbackBridge()
         let surface = try #require(controller.createSurface(
             bridge: bridge,
-            configuration: options(background: 0x00, session: session),
+            options: TerminalSurfaceOptions(session: session, configuration: configuration(background: 0x00)),
             platformSetup: { config in
                 config.platform_tag = GHOSTTY_PLATFORM_MACOS
                 config.platform = ghostty_platform_u(macos: ghostty_platform_macos_s(
@@ -44,7 +44,7 @@ struct TerminalImageSourceTests {
         #expect(session.receive(kittyImage(id: 1, medium: "f", payload: path)))
         #expect(try await !draws(surface, session: session, in: view, frames: 25) { $0.showsRed })
 
-        #expect(controller.updateSurface(surface, bridge: bridge, configuration: options(background: 0x30, session: session)))
+        #expect(controller.updateSurface(surface, bridge: bridge, configuration: configuration(background: 0x30)))
         #expect(try await draws(surface, session: session, in: view, frames: 150) { $0.background == 0x30 })
         #expect(session.receive(kittyImage(id: 2, medium: "f", payload: path)))
         #expect(try await !draws(surface, session: session, in: view, frames: 25) { $0.showsRed })
@@ -63,15 +63,12 @@ struct TerminalImageSourceTests {
         #expect(try await draws(surface, session: session, in: view, frames: 150) { $0.showsRed })
     }
 
-    private func options(background: UInt8, session: InMemoryTerminalSession) -> TerminalSurfaceOptions {
-        TerminalSurfaceOptions(
-            session: session,
-            terminalConfiguration: .init {
-                $0.withBackground(String(format: "%02x%02x%02x", background, background, background))
-                $0.withWindowPaddingX(0)
-                $0.withWindowPaddingY(0)
-            }
-        )
+    private func configuration(background: UInt8) -> TerminalConfiguration {
+        TerminalConfiguration {
+            $0.set("background", String(format: "%02x%02x%02x", background, background, background))
+            $0.set("window-padding-x", 0)
+            $0.set("window-padding-y", 0)
+        }
     }
 
     private func kittyImage(id: Int, medium: String, payload: Data) -> Data {

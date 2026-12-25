@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use super::{Stream, ask};
 use crate::{
+    files::{MOST_FILE_BYTES, SentFile},
     network::{
         HostFile, Result, invalid,
         terminal_connections::{
@@ -16,7 +17,6 @@ use crate::{
             wire::{FileArrival, FileOffer, FileStep, FileUse},
         },
     },
-    terminal::{MOST_FILE_BYTES, SentFile},
     text::Text,
 };
 
@@ -84,7 +84,7 @@ impl<T: Transport> Stream<'_, T> {
     pub(super) async fn offered(&mut self, offer: FileOffer) -> Result<()> {
         let digest = crate::hex::hash_from_hex(&offer.sha256)
             .filter(|_| {
-                offer.size <= MOST_FILE_BYTES as u64 && crate::terminal::is_file_name(&offer.name)
+                offer.size <= MOST_FILE_BYTES as u64 && crate::files::is_file_name(&offer.name)
             })
             .ok_or_else(|| invalid("The file offer is not valid."))?;
         self.files = Files::default();

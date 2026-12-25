@@ -61,7 +61,7 @@ impl LocalActor {
                     self.tell_presence();
                 }
             }
-            HostRequest::Document {
+            HostRequest::Pipe {
                 connection_id,
                 key,
                 name,
@@ -115,11 +115,9 @@ impl LocalActor {
                         return;
                     }
                     let saved = match file {
-                        HostFile::Whole(file) => {
-                            crate::terminal::keep_file(&folder, &file).map(Some)
-                        }
+                        HostFile::Whole(file) => crate::files::keep_file(&folder, &file).map(Some),
                         HostFile::Known { name, size, digest } => {
-                            Ok(crate::terminal::kept_file(&folder, &name, size, &digest))
+                            Ok(crate::files::kept_file(&folder, &name, size, &digest))
                         }
                     };
                     drop(
@@ -127,7 +125,7 @@ impl LocalActor {
                             saved
                                 .map(|path| match path {
                                     Some(path) => {
-                                        json!({"key": crate::terminal::name_of(&path)})
+                                        json!({"key": crate::files::name_of(&path)})
                                     }
                                     None => json!({"missing": true}),
                                 })
@@ -153,9 +151,9 @@ impl LocalActor {
         connection_id: Uuid,
         key: String,
         name: String,
-        reply: Reply<crate::canvas::PipeEnds>,
+        reply: Reply<crate::pipe::PipeEnds>,
     ) {
-        if key != crate::chat::CHAT_PIPE {
+        if key != crate::pipe::CHAT_PIPE {
             self.viewers.open(connection_id, key, name, reply);
             return;
         }

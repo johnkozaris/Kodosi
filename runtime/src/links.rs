@@ -119,7 +119,7 @@ pub fn on_canvas(link: &str, home: &str, files: &[&str], tabs: &[&str]) -> Optio
             .iter()
             .filter_map(|tab| Url::parse(tab).ok())
             .any(|tab| page(&tab) == page(&address));
-        return shown.then(|| crate::canvas::BROWSER_PIPE.to_owned());
+        return shown.then(|| crate::pipe::BROWSER_PIPE.to_owned());
     }
     let path = if let Ok(address) = Url::parse(link)
         && address.scheme() == "file"

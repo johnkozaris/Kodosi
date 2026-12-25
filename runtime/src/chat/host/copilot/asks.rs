@@ -114,7 +114,8 @@ impl Copilot {
             yes.push((ChatAnswer::Always, Reply::Hears(hears)));
         }
         let command = request["fullCommandText"].as_str().filter(|_| shell);
-        let Some(body) = AskBody::permission(tool, command, always, helper) else {
+        let Some(body) = AskBody::permission(tool, command, &request["args"], always, helper)
+        else {
             // Copilot handles requests the extension leaves unanswered.
             return;
         };

@@ -6,6 +6,7 @@ import Foundation
 import KodosiBridge
 import KodosiDesign
 import KodosiLinks
+import KodosiTerminal
 import KodosiTerminalSessions
 import Observation
 
@@ -58,7 +59,7 @@ final class AppDependencies: AppCore {
         let runtime = RuntimeHandle()
         let sessions = SessionStore(
             commands: commands, runtime: runtime,
-            style: { KodosiTerminalStyle.make(settings: settings.terminalSettings, look: $0) }, beep: { NSSound.beep() },
+            style: { TerminalStyle(settings: settings.terminalSettings, look: $0) }, beep: { NSSound.beep() },
         )
         let dosi = DosiStore(commands: commands)
         let presence = PresenceReporter(source: presenceSource) { state in

@@ -20,9 +20,8 @@ use super::{
     screen::ScreenState,
 };
 use crate::{
-    canvas::{
-        BROWSER_PIPE, Canvas, CanvasAnswer, CanvasOpen, CanvasScreen, SCREEN_PIPE, ScreenShown,
-    },
+    canvas::{Canvas, CanvasAnswer, CanvasOpen, CanvasScreen, ScreenShown},
+    pipe::{BROWSER_PIPE, SCREEN_PIPE},
     steps::Jobs,
     text::Text,
 };

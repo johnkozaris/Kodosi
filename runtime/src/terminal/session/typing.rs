@@ -226,7 +226,7 @@ impl Typing {
     /// What a paste of these files and this text types, with the files as the shell names them.
     pub(super) fn pasted(&self, paths: &[PathBuf], text: &str) -> String {
         let paths = paths.iter().map(PathBuf::as_path);
-        let mut paste = crate::terminal::paste_text(&self.shell, paths);
+        let mut paste = super::paste::paste_text(&self.shell, paths);
         if !paste.is_empty() && !text.is_empty() {
             paste.push(' ');
         }
@@ -377,14 +377,14 @@ impl Typing {
         }
     }
 
-    /// Presses Enter for words that nobody typed, unless somebody is at the keys or has a message
-    /// in the composer.
-    pub(super) fn enter(&mut self) -> Result<()> {
+    /// Presses a key that nobody typed, unless somebody is at the keys or has a message in the
+    /// composer.
+    pub(super) fn press(&mut self, key: &'static [u8]) -> Result<()> {
         self.nobody_types()?;
         if self.line.is_some_and(|(_, until)| Instant::now() < until) {
             return Err(Error::Busy);
         }
-        self.add(Bytes::from_static(b"\r"), None)
+        self.add(Bytes::from_static(key), None)
     }
 
     /// Nothing comes between the keys of a person.

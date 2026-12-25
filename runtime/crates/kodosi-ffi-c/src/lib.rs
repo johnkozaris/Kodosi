@@ -6,7 +6,9 @@ use std::{
     time::Duration,
 };
 
-use kodosi_runtime::{CommandEnvelope, Error, EventBody, HostKind, dosi, protocol, terminal, text};
+use kodosi_runtime::{
+    CommandEnvelope, Error, EventBody, HostKind, dosi, files, protocol, terminal, text,
+};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -32,6 +34,7 @@ mod subscriptions;
 #[cfg(feature = "phone")]
 mod talk;
 mod terminal_bridge;
+mod terminal_look;
 mod video;
 
 pub use app::{kodosi_close_app, kodosi_forward_activation, kodosi_log, kodosi_prepare};
@@ -42,6 +45,7 @@ use instance::{Done, Instance, caught, code_words, done, payload, with_instance}
 #[cfg(feature = "phone")]
 pub use talk::*;
 pub use terminal_bridge::*;
+pub use terminal_look::*;
 pub use video::{kodosi_video_restart, kodosi_video_unwatch, kodosi_video_watch};
 
 pub const KODOSI_FFI_ABI_VERSION: u32 = 22;
@@ -116,13 +120,13 @@ const _: () = assert!(
         && KODOSI_VIDEO_HEVC == kodosi_runtime::video::Codec::Hevc.wire()
 );
 const _: () = assert!(
-    KODOSI_PICTURE_QUALITY == terminal::PICTURE_QUALITY
-        && KODOSI_PICTURE_HEAD_BYTES == terminal::PICTURE_HEAD_BYTES
-        && KODOSI_PICTURE_MAX_BYTES == terminal::MOST_KEPT_PICTURE_BYTES
-        && KODOSI_FILE_MAX_BYTES == terminal::MOST_FILE_BYTES
-        && KODOSI_PASTE_MAX_FILES == terminal::MOST_PASTED_FILES
-        && KODOSI_MESSAGE_MAX_FILES == terminal::MOST_MESSAGE_FILES
-        && KODOSI_MESSAGE_MAX_BYTES == terminal::MOST_MESSAGE_BYTES
+    KODOSI_PICTURE_QUALITY == files::PICTURE_QUALITY
+        && KODOSI_PICTURE_HEAD_BYTES == files::PICTURE_HEAD_BYTES
+        && KODOSI_PICTURE_MAX_BYTES == files::MOST_KEPT_PICTURE_BYTES
+        && KODOSI_FILE_MAX_BYTES == files::MOST_FILE_BYTES
+        && KODOSI_PASTE_MAX_FILES == files::MOST_PASTED_FILES
+        && KODOSI_MESSAGE_MAX_FILES == files::MOST_MESSAGE_FILES
+        && KODOSI_MESSAGE_MAX_BYTES == files::MOST_MESSAGE_BYTES
 );
 
 const STOP_BUDGET: Duration = Duration::from_secs(10);

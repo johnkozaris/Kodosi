@@ -20,8 +20,12 @@ use crate::{
         questions::{ChatAnswer, ChatOption, ChatQuestion},
         steps::{ChatTask, TaskState, ToolDetail},
     },
-    terminal::{MOST_MESSAGE_FILES, TerminalFace},
+    files::MOST_MESSAGE_FILES,
+    terminal::TerminalFace,
 };
+
+const MOST_VALUES: usize = 16;
+const MOST_VALUE: usize = 200;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Route {
@@ -65,6 +69,11 @@ pub(super) trait Agent: Send {
 
     /// Stops the turn. Gives the command for it, unless the answer to a question does it.
     fn stop(&mut self, chat: &mut Chat) -> Option<Value>;
+
+    /// Whether an Escape in the terminal closes what this command opened there.
+    fn closes(&mut self, _chat: &mut Chat, _queued: &str) -> bool {
+        false
+    }
 
     /// What goes to the agent for a line that changes how it works. Nothing when only its terminal
     /// takes that line.
@@ -296,6 +305,15 @@ pub(super) fn for_person(block: &Value) -> bool {
     sees("user") && !sees("assistant")
 }
 
+/// Whether an address carries a secret.
+fn private_address(url: &url::Url) -> bool {
+    url.password().is_some()
+        || url.query_pairs().any(|(key, _)| private_key(&key))
+        || url.fragment().is_some_and(|fragment| {
+            url::form_urlencoded::parse(fragment.as_bytes()).any(|(key, _)| private_key(&key))
+        })
+}
+
 fn web_source(address: &str) -> Option<url::Url> {
     if address.len() > 2048 || address.contains(char::is_whitespace) || address.contains('\\') {
         return None;
@@ -304,11 +322,7 @@ fn web_source(address: &str) -> Option<url::Url> {
     if !matches!(url.scheme(), "http" | "https") {
         return None;
     }
-    let private = url.query_pairs().any(|(key, _)| private_key(&key))
-        || url.fragment().is_some_and(|fragment| {
-            url::form_urlencoded::parse(fragment.as_bytes()).any(|(key, _)| private_key(&key))
-        });
-    (!private
+    (!private_address(&url)
         && crate::links::decide(address, Some("session host")).action
             == crate::links::LinkAction::Open)
         .then_some(url)
@@ -336,12 +350,10 @@ fn private_key(key: &str) -> bool {
         || matches!(key.as_str(), "key" | "sig" | "auth" | "code")
 }
 
-pub(super) fn mcp_text(value: &str) -> &str {
-    let text = start_of(value.trim(), MOST_OUTPUT);
-    if text.lines().any(|line| {
-        let line = line.trim_start();
-        line.starts_with(['{', '['])
-            || line.contains("-----BEGIN ")
+/// Whether a text looks like it holds a secret or data. `address` says so of a web address in it.
+fn private_text(text: &str, address: impl Fn(&str) -> bool) -> bool {
+    text.lines().any(|line| {
+        line.contains("-----BEGIN ")
             || line
                 .split_once([':', '='])
                 .is_some_and(|(key, _)| private_key(key.trim()))
@@ -350,16 +362,100 @@ pub(super) fn mcp_text(value: &str) -> &str {
             || word.split_once(':').is_some_and(|(scheme, rest)| {
                 scheme.eq_ignore_ascii_case("data") && rest.contains(',')
                     || (scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https"))
-                        && web_source(word).is_none()
+                        && address(word)
             })
             || word.len() > 160
                 && word
                     .bytes()
                     .all(|c| c.is_ascii_alphanumeric() || b"+/=_-".contains(&c))
-    }) {
+    })
+}
+
+pub(super) fn mcp_text(value: &str) -> &str {
+    let text = start_of(value.trim(), MOST_OUTPUT);
+    let data = |line: &str| line.trim_start().starts_with(['{', '[']);
+    if text.lines().any(data) || private_text(text, |address| web_source(address).is_none()) {
         return "";
     }
     text
+}
+
+/// What a tool is called with, for the person who decides about it: a line for each value. The
+/// values can be anything. So a long one is cut, one of several lines becomes one line, because it
+/// would look like more values, and a secret only shows that it is there.
+pub(super) fn called_with(arguments: &Value) -> String {
+    let mut lines = Vec::new();
+    values(arguments, "", &mut lines);
+    let mut shown = String::new();
+    for (index, line) in lines.iter().enumerate() {
+        if index == MOST_VALUES || shown.len() + line.len() > MOST_OUTPUT - 4 {
+            shown.push('…');
+            break;
+        }
+        shown.push_str(line);
+        shown.push('\n');
+    }
+    shown.trim_end().to_owned()
+}
+
+fn values(value: &Value, name: &str, lines: &mut Vec<String>) {
+    let within = |part: &str| {
+        let part = one_line(part);
+        if name.is_empty() {
+            part
+        } else {
+            format!("{name}.{part}")
+        }
+    };
+    let plain = |value: &Value| match value {
+        Value::Null | Value::Object(_) | Value::Array(_) => None,
+        Value::String(text) => Some(one_line(text)),
+        number => Some(number.to_string()),
+    };
+    match value {
+        _ if lines.len() > MOST_VALUES => {}
+        Value::Object(fields) => {
+            for (key, value) in fields {
+                if private_key(key) {
+                    lines.push(format!("{}: …", within(key)));
+                } else {
+                    values(value, &within(key), lines);
+                }
+            }
+        }
+        Value::Array(entries) if entries.iter().any(|entry| plain(entry).is_none()) => {
+            for (index, entry) in entries.iter().enumerate() {
+                values(entry, &within(&(index + 1).to_string()), lines);
+            }
+        }
+        value => {
+            let entries = value
+                .as_array()
+                .map_or(std::slice::from_ref(value), Vec::as_slice);
+            let shown = entries.iter().filter_map(plain).collect::<Vec<_>>();
+            if !shown.is_empty() {
+                let shown = one_line(&shown.join(", "));
+                lines.push(if name.is_empty() {
+                    shown
+                } else {
+                    format!("{name}: {shown}")
+                });
+            }
+        }
+    }
+}
+
+fn one_line(text: &str) -> String {
+    let private = |address: &str| url::Url::parse(address).is_ok_and(|url| private_address(&url));
+    if private_text(text, private) {
+        return "…".to_owned();
+    }
+    let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let line = words.replace(crate::text::is_hidden, "");
+    match start_of(&line, MOST_VALUE) {
+        cut if cut.len() < line.len() => format!("{cut}…"),
+        _ => line,
+    }
 }
 
 pub(super) fn mcp(server: &str, tool: &str, arguments: &Value) -> ToolDetail {

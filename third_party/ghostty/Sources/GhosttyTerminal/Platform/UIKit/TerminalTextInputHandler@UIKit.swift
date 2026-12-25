@@ -20,10 +20,6 @@ final class TerminalTextInputHandler {
 
     func insertText(_ text: String) {
         guard let view else { return }
-        TerminalDebugLog.log(
-            .input,
-            "insertText text=\(TerminalDebugLog.describe(text)) marked=\(hasMarkedText)"
-        )
         let notifySelection = shouldNotifySelectionChange
         view.inputDelegate?.textWillChange(view)
         if notifySelection {
@@ -45,10 +41,6 @@ final class TerminalTextInputHandler {
 
     func setMarkedText(_ text: String?, selectedRange: NSRange) {
         guard let view else { return }
-        TerminalDebugLog.log(
-            .ime,
-            "setMarkedText text=\(TerminalDebugLog.describe(text ?? "")) selected=\(selectedRange.location)+\(selectedRange.length)"
-        )
         view.inputDelegate?.textWillChange(view)
         view.inputDelegate?.selectionWillChange(view)
 
@@ -62,10 +54,6 @@ final class TerminalTextInputHandler {
     func unmarkText() {
         guard let view else { return }
         let committedText = markedTextState.text
-        TerminalDebugLog.log(
-            .ime,
-            "unmarkText committed=\(TerminalDebugLog.describe(committedText ?? ""))"
-        )
         let notifySelection = shouldNotifySelectionChange
         view.inputDelegate?.textWillChange(view)
         if notifySelection {

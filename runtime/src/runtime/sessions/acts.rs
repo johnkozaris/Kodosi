@@ -44,7 +44,7 @@ impl Runtime {
             let chat = self.canvas_target(id)?.open(
                 Uuid::now_v7(),
                 Uuid::now_v7(),
-                crate::chat::CHAT_PIPE.to_owned(),
+                crate::pipe::CHAT_PIPE.to_owned(),
                 self.shown_name(),
             );
             Box::pin(read_conversation(chat, folders))
@@ -184,7 +184,7 @@ impl Runtime {
 }
 
 async fn read_conversation(
-    chat: impl Future<Output = Result<crate::canvas::PipeEnds>>,
+    chat: impl Future<Output = Result<crate::pipe::PipeEnds>>,
     folders: Vec<PathBuf>,
 ) -> Result<String> {
     let mut ends = chat.await?;

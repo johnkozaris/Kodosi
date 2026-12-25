@@ -86,7 +86,7 @@ internal abstract class StreamInput(context: Context, private val feed: VideoFee
     }
 
     /** Pastes what the other computer copied itself. */
-    protected fun pasteThere() = keys.press("v", "KeyV", 86, StreamKeys.CONTROL)
+    protected fun pasteThere() = keys.press("v", "KeyV", StreamKeys.CONTROL)
 
     protected fun placeDetail(x: Float, y: Float, width: Float, height: Float) {
         detailArea.set(x, y, x + width, y + height)

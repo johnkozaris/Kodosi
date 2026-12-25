@@ -108,11 +108,9 @@ impl Device {
                 key,
                 code,
                 text,
-                key_code,
                 modifiers,
             } => {
-                let text = text.as_deref();
-                let params = key_event(action, &key, &code, text, key_code, modifiers, mac);
+                let params = key_event(action, &key, &code, text.as_deref(), modifiers, mac);
                 tools.send(KEY, &params, session);
             }
             Input::Text { text } => {
@@ -208,7 +206,6 @@ fn key_event(
     key: &str,
     code: &str,
     text: Option<&str>,
-    key_code: u32,
     modifiers: u8,
     mac: bool,
 ) -> Value {
@@ -228,7 +225,7 @@ fn key_event(
         "type": if down { "keyDown" } else { "keyUp" },
         "key": key,
         "code": code,
-        "windowsVirtualKeyCode": key_code,
+        "windowsVirtualKeyCode": windows_key(key, code),
         "modifiers": host_modifiers(modifiers, mac),
     });
     if let Some(text) = text {
@@ -241,6 +238,58 @@ fn key_event(
         value["commands"] = json!([command]);
     }
     value
+}
+
+/// What Windows calls the key at this place, which pages read as `event.keyCode`.
+fn windows_key(key: &str, code: &str) -> u16 {
+    let last = code.bytes().next_back().map_or(0, u16::from);
+    match code {
+        "Backspace" => 8,
+        "Tab" => 9,
+        "Enter" | "NumpadEnter" => 13,
+        "ShiftLeft" | "ShiftRight" => 16,
+        "ControlLeft" | "ControlRight" => 17,
+        "AltLeft" | "AltRight" => 18,
+        "CapsLock" => 20,
+        "Escape" => 27,
+        "Space" => 32,
+        "PageUp" => 33,
+        "PageDown" => 34,
+        "End" => 35,
+        "Home" => 36,
+        "ArrowLeft" => 37,
+        "ArrowUp" => 38,
+        "ArrowRight" => 39,
+        "ArrowDown" => 40,
+        "Insert" => 45,
+        "Delete" => 46,
+        "MetaLeft" => 91,
+        "MetaRight" => 92,
+        "NumpadMultiply" => 106,
+        "NumpadAdd" => 107,
+        "NumpadSubtract" => 109,
+        "NumpadDecimal" => 110,
+        "NumpadDivide" => 111,
+        "NumLock" if key == "Clear" => 12,
+        "NumLock" => 144,
+        "Semicolon" => 186,
+        "Equal" | "NumpadEqual" => 187,
+        "Comma" => 188,
+        "Minus" => 189,
+        "Period" => 190,
+        "Slash" => 191,
+        "Backquote" => 192,
+        "BracketLeft" => 219,
+        "Backslash" => 220,
+        "BracketRight" => 221,
+        "Quote" => 222,
+        _ if code.starts_with("Key") || code.starts_with("Digit") => last,
+        _ if code.starts_with("Numpad") => 48 + last,
+        _ => code
+            .strip_prefix('F')
+            .and_then(|number| number.parse::<u16>().ok())
+            .map_or(0, |number| 111 + number),
+    }
 }
 
 fn editing_command(key: &str, modifiers: u8) -> Option<&'static str> {
