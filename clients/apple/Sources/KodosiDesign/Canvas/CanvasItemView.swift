@@ -162,15 +162,14 @@ struct CanvasLoading: View {
                     bar(0.94, 8)
                     bar(0.88, 8)
                     bar(0.7, 8).padding(.bottom, 8)
-                    RoundedRectangle(cornerRadius: Radius.md, style: .continuous).fill(theme.colors.well).frame(height: 84)
-                        .padding(.bottom, 8)
+                    SkeletonBlock(height: 84, radius: Radius.md).padding(.bottom, 8)
                     bar(0.9, 8)
                     bar(0.6, 8)
                 }
                 .padding(.horizontal, 32).padding(.top, 34)
                 .frame(maxWidth: 660, maxHeight: .infinity, alignment: .topLeading)
             } else {
-                RoundedRectangle(cornerRadius: Radius.sm, style: .continuous).fill(theme.colors.well)
+                SkeletonBlock(height: nil, radius: Radius.sm)
                     .aspectRatio(kind == .picture ? 4 / 3 : 3 / 4, contentMode: .fit)
                     .overlay {
                         Image(icon: kind.symbol)
@@ -179,7 +178,6 @@ struct CanvasLoading: View {
                     .padding(36)
             }
         }
-        .shimmer()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement()
         .accessibilityLabel(Text("Loading", bundle: .module))
@@ -187,7 +185,7 @@ struct CanvasLoading: View {
 
     private func bar(_ part: CGFloat, _ height: CGFloat) -> some View {
         GeometryReader { geometry in
-            Capsule().fill(theme.colors.well).frame(width: geometry.size.width * part, height: height)
+            SkeletonBlock(width: geometry.size.width * part, height: height, radius: height / 2)
         }
         .frame(height: height)
     }

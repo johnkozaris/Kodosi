@@ -1,11 +1,11 @@
 import KodosiDesign
 import SwiftUI
 
-struct SessionEnded: View {
+struct SessionGone: View {
     let back: () -> Void
 
     var body: some View {
-        SessionStateCard(symbol: .boltOff, title: String(localized: "This session has ended.")) {
+        SessionStateCard(symbol: .boltOff, title: String(localized: "This session is no longer available.")) {
             Button("Back to sessions", action: back)
                 .buttonStyle(.kodosi(.secondary))
                 .accessibilityIdentifier("terminal.ended.back")
