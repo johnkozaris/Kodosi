@@ -249,7 +249,7 @@ private struct DosiFileEditor: View {
                             .accessibilityIdentifier("\(identifier).usage")
                     }
                 }
-                .transition(.opacity)
+                .transition(AnyTransition.unfold)
             }
             if let message = draft.message ?? problem { ErrorNote(message: message) }
             if let latest = draft.latest {
@@ -268,7 +268,6 @@ private struct DosiFileEditor: View {
                 .well(Radius.lg)
             }
         }
-        .clipped()
         .animation(theme.motion.snappy, value: needsSave)
         .animation(theme.motion.fade, value: editing)
         .task(id: memory ? deps.dosi.snapshot?.memoryEdited : deps.dosi.snapshot?.instructionsEdited) { await load() }
