@@ -13,7 +13,7 @@ internal static class SessionEndpoints
         group.MapPost("/", async (SessionService.CreateSession body, DeviceCaller caller, SessionService sessions, CancellationToken ct) =>
             Results.Ok(await sessions.CreateAsync(caller.User.Id, caller.Device, body, ct)));
         group.MapGet("/{id:guid}", async (Guid id, DeviceCaller caller, SessionService sessions, CancellationToken ct) =>
-            Results.Ok(await sessions.DescribeAsync(await sessions.AuthorizedAsync(id, caller.User.Id, ct), caller.User.Id, ct)));
+            Results.Ok(await sessions.ReadAsync(id, caller.User.Id, caller.Device.Id, ct)));
         group.MapPatch("/{id:guid}", async (Guid id, SessionService.RenameSession body, DeviceCaller caller, SessionService sessions, CancellationToken ct) =>
             Results.Ok(await sessions.RenameAsync(id, caller.User.Id, body, ct)));
         group.MapPut("/{id:guid}/project", async (Guid id, SessionService.AttachSession body, DeviceCaller caller, SessionService sessions, CancellationToken ct) =>

@@ -31,21 +31,26 @@ public sealed class SessionService(KodosiDbContext db, ConnectionDirectory conne
         return session.HostDeviceId == deviceId ? session : throw ApiException.Forbidden("Only the computer that hosts this session can change it.");
     }
 
-    public async Task<SessionDto> DescribeAsync(Session session, Guid viewer, CancellationToken ct) =>
-        (await DescribeAsync(db.Sessions.Where(x => x.Id == session.Id), viewer, 1, ct)).Single();
+    public async Task<SessionDto> ReadAsync(Guid id, Guid userId, string deviceId, CancellationToken ct) =>
+        (await DescribeAsync(db.Sessions.Where(x => x.Id == id && !x.Ended).UsableBy(db, userId), userId, deviceId, 1, ct)).SingleOrDefault()
+        ?? throw ApiException.Missing();
 
     public async Task<IReadOnlyList<SessionDto>> ListAsync(Guid userId, string deviceId, CancellationToken ct)
     {
         var usable = SessionAccess.People(db).Where(x => x.UserId == userId).Select(x => x.SessionId);
         var listed = db.Sessions.Where(x => !x.Ended && usable.Contains(x.Id)
             && (x.CloseSignature == null || (x.OwnerUserId == userId && x.HostDeviceId == deviceId)));
-        var sessions = await DescribeAsync(listed.Where(x => !x.Dosi), userId, Limits.SessionCatalog + 1, ct);
+        var sessions = await DescribeAsync(listed.Where(x => !x.Dosi), userId, deviceId, Limits.SessionCatalog + 1, ct);
         if (sessions.Count > Limits.SessionCatalog) throw ApiException.Conflict("There are too many sessions to list.");
-        sessions.AddRange(await DescribeAsync(listed.Where(x => x.Dosi), userId, Limits.MaxDevicesPerUser, ct));
+        sessions.AddRange(await DescribeAsync(listed.Where(x => x.Dosi), userId, deviceId, Limits.MaxDevicesPerUser, ct));
         return sessions;
     }
 
-    private async Task<List<SessionDto>> DescribeAsync(IQueryable<Session> sessions, Guid viewer, int most, CancellationToken ct)
+    private async Task<SessionDto> DescribeAsync(Session session, Guid viewer, CancellationToken ct) =>
+        (await DescribeAsync(db.Sessions.Where(x => x.Id == session.Id), viewer, null, 1, ct)).Single();
+
+    // The signature under a session's project is large, and only the computer that hosts the session checks it.
+    private async Task<List<SessionDto>> DescribeAsync(IQueryable<Session> sessions, Guid viewer, string? reader, int most, CancellationToken ct)
     {
         var rows = await (from session in sessions.AsNoTracking()
                           join owner in db.Users on session.OwnerUserId equals owner.Id
@@ -67,7 +72,8 @@ public sealed class SessionService(KodosiDbContext db, ConnectionDirectory conne
             return new SessionDto(session.Id, session.IncarnationId, session.Name, session.OwnerUserId, row.OwnerName, session.HostDeviceId,
                 session.HostName, session.ProjectId, row.ProjectName, people[session.Id].Where(user => user != session.OwnerUserId).ToArray(),
                 session.AuthorizationRevision, online, viewer == session.OwnerUserId ? status : SessionStatus.ToOthers(status), session.ProjectSequence,
-                session.ProjectSignature is { } signature ? new ProjectChoice(session.ProjectDeviceId!, Convert.ToBase64String(signature), session.ProjectHistory ?? "") : null,
+                session.HostDeviceId == reader && session.ProjectSignature is { } signature
+                    ? new ProjectChoice(session.ProjectDeviceId!, Convert.ToBase64String(signature), session.ProjectHistory ?? "") : null,
                 row.Hidden && !online,
                 session.CloseSignature is { } closing ? new CloseRequest(session.CloseUserId!.Value, session.CloseDeviceId!, Convert.ToBase64String(closing)) : null,
                 session.RestoredFrom, row.MarkedUnread, session.Dosi);

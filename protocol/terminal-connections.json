@@ -398,7 +398,7 @@
     "binding": "the host binds its slot when it answers an offer and the viewer before it connects through the relay; a device binds again each second until the relay answers, at most 5 times, and then each 15 seconds while its socket lives; each bind is timed by the now of relayed and the time since the device heard it",
     "standIn": "the device's QUIC sees the other device at an address of its own for the allocation (in fd6b:6f64:6f73:6900::/64, or in 240.0.0.0/8 on an IPv4 socket); the socket wraps the packets for that address in the relay's header, and hands on relayed packets as from it, one allocation at a time when several arrive together",
     "data": "0x10, allocation (7 bytes), then a QUIC packet; the server forwards it unchanged from the address of one bound slot to the address of the other, and drops it from any other address",
-    "limits": "10 MB each second for an allocation in bursts of 2 MB; 10000 STUN answers and binds each second for all devices",
+    "limits": "10 MB and 2 binds each second for an allocation, in bursts of 2 MB and 10 binds; 2 STUN answers each second for an IP address, in bursts of 10",
     "graceSeconds": 30,
     "bindVector": {
       "allocationHex": "01020304050607",

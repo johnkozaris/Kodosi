@@ -75,6 +75,14 @@ impl Sharing {
             revision: self.reported.authorization_revision,
         }
     }
+
+    /// The server said something that this computer could not check and follow yet.
+    fn has_open_ends(&self) -> bool {
+        let (local, reported) = (&self.local, &self.reported);
+        reported.close_request.is_some()
+            || reported.project_id != local.project_id
+            || reported.project_sequence > local.project_sequence
+    }
 }
 
 impl Seat {
@@ -207,13 +215,21 @@ pub(super) async fn run(
         held: TerminalStatus::default(),
         due: tokio::time::Instant::now(),
     };
+    let look = async || review(network, publication, &network.credentials()?, &viewers).await;
     let result = async {
+        let mut up_to_date = true;
         loop {
             tokio::select! {
                 biased;
-                () = publication.refresh.notified() => review(network, publication, &network.credentials()?, &viewers).await?,
-                () = hosted.access_changed.notified() => review(network, publication, &network.credentials()?, &viewers).await?,
-                _ = trust.tick() => review(network, publication, &network.credentials()?, &viewers).await?,
+                () = publication.refresh.notified() => up_to_date = look().await?,
+                () = hosted.access_changed.notified() => up_to_date = look().await?,
+                // The server tells every change, so without viewers there is seldom a reason to ask.
+                _ = trust.tick() => {
+                    let watched = viewers.lock().is_ok_and(|viewers| !viewers.is_empty());
+                    if watched || !up_to_date || publication.sharing.read().await.has_open_ends() {
+                        up_to_date = look().await?;
+                    }
+                }
                 Some(_) = tasks.join_next(), if !tasks.is_empty() => {}
                 Ok(()) = shared.status.changed() => {}
                 () = tokio::time::sleep_until(shared.due), if shared.waiting() => shared.send(&hosted),
@@ -324,14 +340,16 @@ pub(super) async fn access(
     (checked.direct || project && network.signed_friend(credentials, user).await).then_some(checked)
 }
 
+/// Checks the session and everybody who looks at it. Says whether this computer now follows
+/// what the server says.
 pub(super) async fn review(
     network: &BackendClient,
     publication: &Publication,
     credentials: &Credentials,
     viewers: &Viewers,
-) -> Result<()> {
+) -> Result<bool> {
     let session = publication.sharing.read().await.local.session_id;
-    match network.read_session(credentials, session).await {
+    let up_to_date = match network.read_session(credentials, session).await {
         Ok(dto) => {
             network
                 .observe_publication(publication, credentials, &dto)
@@ -339,9 +357,10 @@ pub(super) async fn review(
         }
         Err(error) if error.unanswered() => {
             tracing::warn!(%error, "session access check got no answer; it will be tried again");
+            false
         }
         Err(error) => return Err(error),
-    }
+    };
     let connected = viewers
         .lock()
         .map_or_default(|viewers| viewers.values().cloned().collect::<Vec<_>>());
@@ -376,7 +395,8 @@ pub(super) async fn review(
             Err(_) => viewer.cancel.cancel(),
         }
     }
-    close_when_asked(network, publication, credentials).await
+    close_when_asked(network, publication, credentials).await?;
+    Ok(up_to_date)
 }
 
 pub(super) async fn close_when_asked(

@@ -22,7 +22,7 @@ Access tokens must be signed with `RS256` or `ES256`, include the issuer, audien
 start fresh). The backend identifies accounts by `(issuer, sub)`. Each account must also have a
 unique, immutable `preferred_username` of 3 to 64 characters using `a-z`, `0-9`, `_`, and `-`
 (uppercase is lowercased); logins missing a valid username or colliding with another account are
-rejected. The `name` claim supplies the display name.
+rejected. The `name` claim supplies the display name, and a new name in a newer token replaces it.
 
 ## Backend
 

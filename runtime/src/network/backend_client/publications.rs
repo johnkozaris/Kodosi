@@ -118,12 +118,14 @@ impl BackendClient {
         Ok(())
     }
 
+    /// Follows what the server says about a session of this computer. Says no when the answer
+    /// came in the middle of another change and was left out.
     pub(in crate::network) async fn observe_publication(
         &self,
         publication: &Publication,
         credentials: &Credentials,
         dto: &SessionDto,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let local = {
             let info = &publication.sharing.read().await.local;
             if !info.matches(dto, credentials) {
@@ -142,7 +144,7 @@ impl BackendClient {
             || (info.project_id, info.project_sequence) != local
             || publication.pending_revocations.try_lock().is_err()
         {
-            return Ok(());
+            return Ok(false);
         }
         info.name.clone_from(&dto.name);
         let changed = follow_sharing(info, dto, change)
@@ -153,7 +155,7 @@ impl BackendClient {
         if changed {
             publication.invalidate();
         }
-        Ok(())
+        Ok(true)
     }
 
     /// The project and the people that the apps show for a session which this computer hosts.

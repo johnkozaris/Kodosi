@@ -7,6 +7,7 @@ public sealed class User
     public string Subject { get; set; } = "";
     public string Handle { get; set; } = "";
     public string DisplayName { get; set; } = "";
+    public DateTimeOffset? NamedAt { get; set; }
     public Guid? IdentityIncarnationId { get; set; }
     public string? Plan { get; set; }
     public DateTimeOffset? NameChecksUntil { get; set; }

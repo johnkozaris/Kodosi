@@ -3,6 +3,7 @@ import {
   DoorClosed,
   LogOut,
   MessageSquareText,
+  NotebookPen,
   RotateCcw,
   SquareTerminal,
   Trash,
@@ -176,6 +177,7 @@ export function DeleteAccount({ url, triggered_from_aia }: Page<"delete-account-
   const form = "kc-delete-account";
   const lines = [
     { icon: UserRoundX, text: say("kdsDeleteGoes") },
+    { icon: NotebookPen, text: say("kdsDeleteNotes") },
     { icon: DoorClosed, text: say("kdsDeleteProjects") },
     { icon: MessageSquareText, text: say("kdsDeleteWords") },
     { icon: SquareTerminal, text: say("kdsDeleteSessions") },

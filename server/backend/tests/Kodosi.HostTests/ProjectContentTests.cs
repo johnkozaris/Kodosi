@@ -18,7 +18,6 @@ public sealed class ProjectContentTests(PostgresFixture postgres)
         var ct = TestContext.Current.CancellationToken;
         await using var store = await TestStore.CreateAsync(postgres);
         var db = store.Db;
-        await db.Database.MigrateAsync("20261216162748_KeepSpeechSettingsPrivate", ct);
         var reset = await store.UserAsync("reset");
         var linked = await store.UserAsync("linked");
 
@@ -44,6 +43,7 @@ public sealed class ProjectContentTests(PostgresFixture postgres)
         await db.SaveChangesAsync(ct);
         db.ChangeTracker.Clear();
 
+        await db.Database.MigrateAsync("20261216162748_KeepSpeechSettingsPrivate", ct);
         await DatabaseSetup.MigrateAsync(db, ct);
         await store.RefusedAsync(404, () => store.Projects.KeyHistoryAsync(old, reset.User.Id, 0, ct));
         await store.Projects.CreateAsync(reset.User.Id, new(Guid.CreateVersion7(), "Dosi", Dosi: true), ct);
