@@ -263,7 +263,7 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
             placeholder, text: words, mentions: $mentions, targets: { peers }, focus: focus, lines: 8,
             enabled: chat.canCompose, identifier: "chat.input", submit: send,
         )
-        .offering(.init(take: takeCommand, move: moveCommand, dismiss: dismissCommands))
+        .offering(.init(take: takeCommand, move: moveCommand, dismiss: dismissCommands), covered: modelOpen || usageOpen || settingsOpen)
         #if os(iOS)
             .task(id: editingReply) {
                 guard let reply = editingReply else { return }
@@ -384,7 +384,7 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
         mentions.reset()
         sends += 1
         sent()
-        if width == .compact { focus.leave() }
+        if width == .compact { focus.lower() }
     }
 
     private func mention(_ target: MentionTarget) {
