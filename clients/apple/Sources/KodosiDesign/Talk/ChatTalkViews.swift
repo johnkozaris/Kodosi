@@ -7,6 +7,7 @@ import SwiftUI
 #endif
 
 struct ChatTalkArea<Composer: View>: View {
+    @Environment(\.theme) private var theme
     let talk: ChatTalk
     let chat: SessionChat
     let stop: () -> Void
@@ -16,17 +17,17 @@ struct ChatTalkArea<Composer: View>: View {
     var body: some View {
         if let trouble = talk.trouble {
             TalkTroubleNote(trouble: trouble, identifier: "chat.talk") { talk.trouble = nil }
-                .transition(AnyTransition.rise)
+                .transition(AnyTransition.rise.animation(theme.motion.fade))
         }
         if talk.phase == .off {
-            composer.transition(.opacity)
+            composer.transition(.opacity.animation(theme.motion.snappy))
         } else {
             if !talk.turn.words.isEmpty || chat.typed {
                 ChatTalkBubble(typed: chat.draft, words: talk.turn.words, edit: edit)
-                    .transition(AnyTransition.rise)
+                    .transition(AnyTransition.rise.animation(theme.motion.spring))
             }
             ChatTalkBar(talk: talk, stop: stop)
-                .transition(.opacity)
+                .transition(.opacity.animation(theme.motion.snappy))
         }
     }
 }
@@ -44,7 +45,6 @@ extension View {
 }
 
 private struct ChatTalkLife: ViewModifier {
-    @Environment(\.theme) private var theme
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.onScreen) private var onScreen
     @Environment(\.takesKeys) private var takesKeys
@@ -59,9 +59,6 @@ private struct ChatTalkLife: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .animation(theme.motion.snappy, value: talk.phase == .off)
-            .animation(theme.motion.spring, value: talk.turn.words.isEmpty)
-            .animation(theme.motion.fade, value: talk.trouble)
             .onChange(of: chat.replyTarget) { _, _ in talk.end() }
             .onChange(of: shouldEnd) { _, stop in
                 if stop { talk.end() }

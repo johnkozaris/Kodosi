@@ -2,6 +2,7 @@ import KodosiBridge
 import SwiftUI
 
 struct ChatDockActivity: View {
+    @Environment(\.theme) private var theme
     let chat: SessionChat
     let agent: AgentKind
     let tasks: [ChatTask]
@@ -24,15 +25,16 @@ struct ChatDockActivity: View {
     }
 
     private var rows: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let rise = AnyTransition.rise.animation(theme.motion.spring)
+        return VStack(alignment: .leading, spacing: 8) {
             if !tasks.isEmpty {
-                ChatTasks(tasks: tasks, open: $tasksOpen).transition(AnyTransition.rise)
+                ChatTasks(tasks: tasks, open: $tasksOpen).transition(rise)
             }
             if !helpers.isEmpty {
-                ChatHelpers(helpers: helpers, agent: agent, open: $helpersOpen, saying: $saying).transition(AnyTransition.rise)
+                ChatHelpers(helpers: helpers, agent: agent, open: $helpersOpen, saying: $saying).transition(rise)
             }
             ForEach(waiting) { queued in
-                ChatQueuedRow(chat: chat, queued: queued, agent: agent, showTerminal: showTerminal).transition(AnyTransition.rise)
+                ChatQueuedRow(chat: chat, queued: queued, agent: agent, showTerminal: showTerminal).transition(rise)
             }
         }
     }
