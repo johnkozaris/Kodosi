@@ -1,5 +1,15 @@
 import SwiftUI
 
+/// The words of a key that copies something, and says that it did.
+struct CopyLabel: View {
+    let copied: Bool
+
+    var body: some View {
+        Label { Text(copied ? "Copied" : "Copy", bundle: .module) } icon: { Image(icon: copied ? .check : .copy) }
+            .contentTransition(.symbolEffect(.replace))
+    }
+}
+
 /// Copies and says so for a moment.
 public struct CopyKey: View {
     private let text: () -> String

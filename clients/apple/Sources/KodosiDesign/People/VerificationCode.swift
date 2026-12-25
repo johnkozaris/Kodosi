@@ -1,8 +1,3 @@
-#if canImport(AppKit)
-    import AppKit
-#else
-    import UIKit
-#endif
 import SwiftUI
 
 struct VerificationCode: View {
@@ -36,15 +31,9 @@ struct VerificationCode: View {
             .accessibilityLabel(Text("Code", bundle: .module))
             .accessibilityValue(Text(code))
             .accessibilityIdentifier(identifier)
-            Button(action: copy) {
-                Label(
-                    copied ? String(localized: "Copied", bundle: .module) : String(localized: "Copy", bundle: .module),
-                    icon: copied ? .check : .copy,
-                )
-                .contentTransition(.symbolEffect(.replace))
-            }
-            .buttonStyle(.kodosi(copied ? .tinted : .secondary, size: .small))
-            .accessibilityIdentifier("\(identifier).copy")
+            Button(action: copy) { CopyLabel(copied: copied) }
+                .buttonStyle(.kodosi(copied ? .tinted : .secondary, size: .small))
+                .accessibilityIdentifier("\(identifier).copy")
         }
         .animation(theme.motion.snappy, value: copied)
         .sensoryFeedback(.success, trigger: copied) { _, copied in copied }
@@ -52,12 +41,7 @@ struct VerificationCode: View {
     }
 
     private func copy() {
-        #if canImport(AppKit)
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(code, forType: .string)
-        #else
-            UIPasteboard.general.string = code
-        #endif
+        Pasteboard.copy(code)
         copied = true
         AccessibilityNotification.Announcement(String(localized: "Code copied", bundle: .module)).post()
     }
