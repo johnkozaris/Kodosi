@@ -5,7 +5,7 @@ import android.view.View
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** When a terminal draws on e-paper: at once after a key, otherwise a few times a second, and never half of a change. */
-internal class PaperPace(private val view: View, private val heldFor: () -> Long, private val draw: () -> Unit) {
+internal class PaperPace(private val view: View, private val holdLeft: () -> Long, private val draw: () -> Unit) {
     private val asked = AtomicBoolean()
     private var typedAt = 0L
     private var drawnAt = 0L
@@ -15,9 +15,9 @@ internal class PaperPace(private val view: View, private val heldFor: () -> Long
     }
     private val drawing = object : Runnable {
         override fun run() {
-            val held = heldFor()
-            if (held in 0 until TerminalKernel.HOLD_LIMIT_MILLIS) {
-                view.postDelayed(this, TerminalKernel.HOLD_LIMIT_MILLIS - held)
+            val left = holdLeft()
+            if (left > 0) {
+                view.postDelayed(this, left)
                 return
             }
             drawnAt = SystemClock.uptimeMillis()

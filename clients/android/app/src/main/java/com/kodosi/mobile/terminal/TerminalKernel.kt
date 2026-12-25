@@ -92,7 +92,7 @@ class TerminalKernel : AutoCloseable {
     fun frame(reader: Any, holding: Boolean = false): TerminalFrame? = synchronized(this) {
         if (handle == 0L) return null
         if (reader !== this.reader) return shown
-        if (holding && heldFor() in 0 until HOLD_LIMIT_MILLIS) return shown
+        if (holding && holdLeft() > 0) return shown
         val now = SystemClock.uptimeMillis()
         if (!changed && now < animationDue) return shown
         changed = false
@@ -119,7 +119,8 @@ class TerminalKernel : AutoCloseable {
         return frames.read(output, previous, pictures)
     }
 
-    fun heldFor(): Long = synchronized(this) { if (handle == 0L) -1 else nativeHeldFor(handle) }
+    /** How many milliseconds longer the program holds its picture back. */
+    fun holdLeft(): Long = synchronized(this) { if (handle == 0L) 0 else nativeHoldLeft(handle) }
 
     private fun pictures(): List<TerminalImage> {
         val placements = nativeImages(handle) ?: return emptyList()
@@ -228,7 +229,6 @@ class TerminalKernel : AutoCloseable {
 
     companion object {
         const val OK = 0
-        const val HOLD_LIMIT_MILLIS = 1000L
         private const val CLOSED = 1
         private const val NO_ANIMATION = Long.MAX_VALUE
 
@@ -304,7 +304,7 @@ class TerminalKernel : AutoCloseable {
 
         @JvmStatic private external fun nativeTick(handle: Long, now: Long): Long
 
-        @JvmStatic private external fun nativeHeldFor(handle: Long): Long
+        @JvmStatic private external fun nativeHoldLeft(handle: Long): Long
 
         @JvmStatic private external fun nativeClipboard(handle: Long): ByteArray?
     }

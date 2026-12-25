@@ -11,6 +11,7 @@
 #include <ghostty/vt.h>
 
 #include "kodosi_runtime.h"
+#include "kodosi_vt.h"
 
 // A function of TerminalKernel.
 #define NATIVE(result, name, ...) \
@@ -65,15 +66,7 @@ enum {
 #define FRAME_HEADER_BYTES 28
 #define CELL_BYTES 12
 #define MAX_GRAPHEME_BYTES 255
-#define MAX_VISIBLE_CELLS 1048576
 #define SCROLLBACK_LINES 10000
-#define CONTRAST_BITS 8
-
-typedef struct {
-    uint32_t foreground;
-    uint32_t background;
-    uint32_t shown;
-} Contrast;
 
 // TerminalKernel.kt makes one call at a time.
 typedef struct {
@@ -84,7 +77,7 @@ typedef struct {
     uint64_t next_sequence;
     bool admitted;
     bool light;
-    Contrast contrast[1u << CONTRAST_BITS];
+    KodosiVtLegible legible;
     uint8_t *clipboard;
     size_t clipboard_len;
     uint8_t clipboard_kind;
@@ -158,8 +151,7 @@ static void clipboard_write(GhosttyTerminal terminal, void *userdata, const Ghos
     const GhosttyString *data = NULL;
     for (size_t i = 0; i < write->contents_len; i++) {
         const GhosttyClipboardContent *part = &write->contents[i];
-        if (mime_is(part->mime, "text/plain") || mime_is(part->mime, "text/plain;charset=utf-8") ||
-            mime_is(part->mime, "UTF8_STRING") || mime_is(part->mime, "TEXT") || mime_is(part->mime, "STRING")) {
+        if (kodosi_vt_is_text(part->mime)) {
             kind = 1;
             data = &part->data;
             break;
@@ -215,41 +207,12 @@ static void clipboard_read(GhosttyTerminal terminal, void *userdata, const Ghost
     }
 }
 
-static const GhosttyColorRgb WHITE = {0xff, 0xff, 0xff};
-static const GhosttyColorRgb BLACK = {0x00, 0x00, 0x00};
-
 static Kernel *kernel_of(jlong handle) {
     return (Kernel *)(intptr_t)handle;
 }
 
 static uint32_t rgb(GhosttyColorRgb color) {
     return 0xFF000000u | ((uint32_t)color.r << 16) | ((uint32_t)color.g << 8) | color.b;
-}
-
-static GhosttyColorRgb channels(uint32_t color) {
-    return (GhosttyColorRgb){.r = (uint8_t)(color >> 16), .g = (uint8_t)(color >> 8), .b = (uint8_t)color};
-}
-
-static uint32_t contrasted(Kernel *kernel, double minimum, uint32_t foreground, uint32_t background) {
-    uint32_t key = (foreground * 0x9E3779B1u) ^ (background * 0x85EBCA77u);
-    Contrast *known = &kernel->contrast[key >> (32 - CONTRAST_BITS)];
-    if (known->foreground != foreground || known->background != background) {
-        const GhosttyColorRgb fg = channels(foreground);
-        const GhosttyColorRgb bg = channels(background);
-        uint32_t shown = foreground;
-        if (ghostty_color_contrast(&fg, &bg) < minimum) {
-            const uint32_t legible =
-                ghostty_color_contrast(&WHITE, &bg) > ghostty_color_contrast(&BLACK, &bg) ? 0x00FFFFFFu : 0;
-            shown = legible | (foreground & 0xFF000000u);
-        }
-        *known = (Contrast){.foreground = foreground, .background = background, .shown = shown};
-    }
-    return known->shown;
-}
-
-static bool graphic(uint32_t codepoint) {
-    return (codepoint >= 0x2500 && codepoint <= 0x259F) || (codepoint >= 0x1FB00 && codepoint <= 0x1FBFF) ||
-           (codepoint >= 0x1CC00 && codepoint <= 0x1CEBF) || (codepoint >= 0xE0B0 && codepoint <= 0xE0D7);
 }
 
 static void put16(uint8_t *at, uint16_t value) {
@@ -267,74 +230,17 @@ static void put64(uint8_t *at, uint64_t value) {
     put32(at + 4, (uint32_t)(value >> 32));
 }
 
-static GhosttyResult restore_history(GhosttySnapshotDecoder decoder, size_t size) {
-    bool history = false;
-    for (;;) {
-        size_t consumed = 0;
-        GhosttyResult result =
-            ghostty_snapshot_decoder_get(decoder, GHOSTTY_SNAPSHOT_DECODER_DATA_SOURCE_OFFSET, &consumed);
-        if (result != GHOSTTY_SUCCESS || (!history && consumed == size)) {
-            return result;
-        }
-        result = ghostty_snapshot_decoder_next(decoder);
-        if (result == GHOSTTY_NO_VALUE) {
-            result = ghostty_snapshot_decoder_get(decoder, GHOSTTY_SNAPSHOT_DECODER_DATA_SOURCE_OFFSET, &consumed);
-            if (result != GHOSTTY_SUCCESS) {
-                return result;
-            }
-            return consumed == size ? GHOSTTY_SUCCESS : GHOSTTY_INVALID_VALUE;
-        }
-        if (result != GHOSTTY_SUCCESS) {
-            return result;
-        }
-        GhosttySnapshotDecoderProgressKind kind;
-        result = ghostty_snapshot_decoder_get(decoder, GHOSTTY_SNAPSHOT_DECODER_DATA_PROGRESS_KIND, &kind);
-        if (result != GHOSTTY_SUCCESS) {
-            return result;
-        }
-        history = history || kind == GHOSTTY_SNAPSHOT_DECODER_PROGRESS_KIND_PAGE;
-    }
+static GhosttyResult configure(GhosttyTerminal terminal, bool light) {
+    const KodosiVtSettings settings = {
+        .light = light, .scrollback_lines = SCROLLBACK_LINES, .cursor = GHOSTTY_CURSOR_STYLE_BLOCK, .cursor_blinks = false};
+    return kodosi_vt_configure(terminal, &settings);
 }
 
-static GhosttyResult paint(GhosttyTerminal terminal, bool light) {
-    const kodosi_terminal_colors_t look = kodosi_terminal_colors(light);
-    const GhosttyColorRgb foreground = channels(look.foreground);
-    const GhosttyColorRgb background = channels(look.background);
-    const GhosttyColorRgb cursor = channels(look.cursor);
-    GhosttyResult result = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_COLOR_FOREGROUND, &foreground);
-    THEN(ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND, &background));
-    THEN(ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_COLOR_CURSOR, &cursor));
-    GhosttyColorRgb palette[256];
-    THEN(ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_COLOR_PALETTE_DEFAULT, palette));
-    if (result == GHOSTTY_SUCCESS) {
-        for (size_t index = 0; index < sizeof(look.ansi) / sizeof(*look.ansi); index++) {
-            palette[index] = channels(look.ansi[index]);
-        }
-        result = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_COLOR_PALETTE, palette);
-    }
-    return result;
-}
-
-static GhosttyResult configure(GhosttyTerminal terminal, bool console, Kernel *kernel) {
-    const uint64_t image_limit = KODOSI_TERMINAL_IMAGE_STORAGE_MAX_BYTES;
-    const bool glyphs = false;
-    const bool pull_scrollback = !console;
-    const bool blink = false;
-    const GhosttyCursorStyle cursor = GHOSTTY_CURSOR_STYLE_BLOCK;
-    const size_t scrollback_lines = SCROLLBACK_LINES;
-    const size_t scrollback_bytes = kodosi_terminal_scrollback_bytes(SCROLLBACK_LINES);
+static GhosttyResult set_callbacks(GhosttyTerminal terminal, Kernel *kernel) {
     GhosttyResult result = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_USERDATA, kernel);
     THEN(ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_CLIPBOARD_WRITE, (const void *)clipboard_write));
     THEN(ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_CLIPBOARD_READ, (const void *)clipboard_read));
     THEN(ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_RENDER_HOLD, (const void *)render_hold));
-    THEN(ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_STORAGE_LIMIT, &image_limit));
-    THEN(ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_GLYPH_PROTOCOL, &glyphs));
-    THEN(ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_RESIZE_PULL_SCROLLBACK, &pull_scrollback));
-    THEN(ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_STYLE, &cursor));
-    THEN(ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_BLINK, &blink));
-    THEN(ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &scrollback_bytes));
-    THEN(ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_LINES, &scrollback_lines));
-    THEN(paint(terminal, kernel->light));
     return result;
 }
 
@@ -369,23 +275,17 @@ NATIVE(jint, Install, jlong handle, jobject buffer, jlong next_sequence, jint ro
     uint8_t *snapshot = NULL;
     const size_t size = direct(env, buffer, &snapshot);
     if (size == 0 || size > KODOSI_TERMINAL_SNAPSHOT_MAX_BYTES || rows <= 0 || cols <= 0 ||
-        (uint64_t)rows * (uint64_t)cols > MAX_VISIBLE_CELLS) {
+        (uint64_t)rows * (uint64_t)cols > KODOSI_VT_MOST_CELLS) {
         return KERNEL_REJECTED;
     }
-    GhosttySnapshotDecoder decoder = NULL;
     GhosttyTerminal terminal = NULL;
     GhosttyRenderState render = NULL;
     GhosttyKeyEncoder keys = NULL;
     GhosttyMouseEncoder mouse = NULL;
-    const bool compress = true;
     const bool track_last_cell = true;
-    const uint64_t image_limit = KODOSI_TERMINAL_IMAGE_STORAGE_MAX_BYTES;
-    GhosttyResult result = ghostty_snapshot_decoder_new_buf(NULL, &decoder, snapshot, size);
-    THEN(ghostty_snapshot_decoder_set(decoder, GHOSTTY_SNAPSHOT_DECODER_OPT_COMPRESS_HISTORY, &compress));
-    THEN(ghostty_snapshot_decoder_set(decoder, GHOSTTY_SNAPSHOT_DECODER_OPT_KITTY_IMAGE_STORAGE_LIMIT, &image_limit));
-    THEN(ghostty_snapshot_decoder_ready(decoder, &terminal));
-    THEN(restore_history(decoder, size));
-    THEN(configure(terminal, console, kernel));
+    GhosttyResult result = kodosi_vt_restore(snapshot, size, console, &terminal);
+    THEN(set_callbacks(terminal, kernel));
+    THEN(configure(terminal, kernel->light));
     THEN(ghostty_render_state_new(NULL, &render));
     THEN(ghostty_render_state_update(render, terminal));
     uint16_t state_cols = 0;
@@ -398,7 +298,6 @@ NATIVE(jint, Install, jlong handle, jobject buffer, jlong next_sequence, jint ro
     THEN(ghostty_key_encoder_new(NULL, &keys));
     THEN(ghostty_mouse_encoder_new(NULL, &mouse));
     THEN(ghostty_mouse_encoder_set(mouse, GHOSTTY_MOUSE_ENCODER_OPT_TRACK_LAST_CELL, &track_last_cell));
-    ghostty_snapshot_decoder_free(decoder);
     if (result != GHOSTTY_SUCCESS) {
         ghostty_key_encoder_free(keys);
         ghostty_mouse_encoder_free(mouse);
@@ -513,7 +412,7 @@ NATIVE(jint, Frame, jlong handle, jobject buffer, jboolean whole) {
     THEN(ghostty_render_state_get(render, GHOSTTY_RENDER_STATE_DATA_DIRTY, &dirty));
     THEN(ghostty_render_state_get(render, GHOSTTY_RENDER_STATE_DATA_IMAGE_PLACEMENTS_GENERATION, &placements));
     THEN(ghostty_terminal_get(kernel->terminal, GHOSTTY_TERMINAL_DATA_MOUSE_TRACKING, &mouse_tracking));
-    if (result != GHOSTTY_SUCCESS || (uint64_t)cols * rows > MAX_VISIBLE_CELLS) {
+    if (result != GHOSTTY_SUCCESS || (uint64_t)cols * rows > KODOSI_VT_MOST_CELLS) {
         return -KERNEL_REJECTED;
     }
     const bool every = whole || dirty == GHOSTTY_RENDER_STATE_DIRTY_FULL;
@@ -611,7 +510,7 @@ NATIVE(jint, Frame, jlong handle, jobject buffer, jboolean whole) {
                 fg = swapped;
             }
             if (style.flags & GHOSTTY_STYLE_FLAG_FAINT) {
-                fg = (fg & 0x00FFFFFFu) | 0xA0000000u;
+                fg = (fg & 0x00FFFFFFu) | (uint32_t)KODOSI_VT_FAINT_ALPHA << 24;
             }
             if (selected == GHOSTTY_SUCCESS && index >= selection.start_x && index <= selection.end_x) {
                 reversed = true;
@@ -620,8 +519,8 @@ NATIVE(jint, Frame, jlong handle, jobject buffer, jboolean whole) {
             }
             uint32_t codepoint = 0;
             if (text_length != 0 && ghostty_cell_get(raw, GHOSTTY_CELL_DATA_CODEPOINT, &codepoint) == GHOSTTY_SUCCESS &&
-                !graphic(codepoint)) {
-                fg = contrasted(kernel, look.minimum_contrast, fg, bg != 0 ? bg : rgb(colors.background));
+                !kodosi_vt_is_graphic(codepoint)) {
+                fg = kodosi_vt_legible(&kernel->legible, look.minimum_contrast, fg, bg != 0 ? bg : rgb(colors.background));
             }
             uint16_t flags = (style.flags & GHOSTTY_STYLE_FLAG_BOLD ? CELL_BOLD : 0) |
                              (style.flags & GHOSTTY_STYLE_FLAG_ITALIC ? CELL_ITALIC : 0) |
@@ -769,8 +668,8 @@ NATIVE(jint, Resize, jlong handle, jlong at_sequence, jint rows, jint cols, jint
 NATIVE(void, Look, jlong handle, jboolean light) {
     Kernel *kernel = kernel_of(handle);
     kernel->light = light;
-    memset(kernel->contrast, 0, sizeof(kernel->contrast));
-    if (kernel->admitted) paint(kernel->terminal, light);
+    memset(&kernel->legible, 0, sizeof(kernel->legible));
+    if (kernel->admitted) configure(kernel->terminal, light);
 }
 
 // True when the screen moved.
@@ -947,9 +846,12 @@ NATIVE(jbyteArray, Clipboard, jlong handle) {
     return result;
 }
 
-NATIVE(jlong, HeldFor, jlong handle) {
+// How much longer the program may hold its picture back. Zero when it does not, or did so for too long.
+NATIVE(jlong, HoldLeft, jlong handle) {
     Kernel *kernel = kernel_of(handle);
-    return kernel->held_since == 0 ? -1 : (jlong)(monotonic_millis() - kernel->held_since);
+    if (kernel->held_since == 0) return 0;
+    const int64_t left = kernel->held_since + KODOSI_VT_HOLD_MILLIS - monotonic_millis();
+    return left > 0 ? (jlong)left : 0;
 }
 
 NATIVE(jlong, Tick, jlong handle, jlong now) {
@@ -976,7 +878,7 @@ NATIVE(jlongArray, Images, jlong handle) {
         ghostty_terminal_get(kernel->terminal, GHOSTTY_TERMINAL_DATA_KITTY_GRAPHICS, &graphics) == GHOSTTY_SUCCESS &&
         ghostty_render_state_image_iterator_new(NULL, &iterator) == GHOSTTY_SUCCESS &&
         ghostty_render_state_get(kernel->render, GHOSTTY_RENDER_STATE_DATA_IMAGE_ITERATOR, &iterator) == GHOSTTY_SUCCESS) {
-        while (ghostty_render_state_image_iterator_next(iterator) && count < MAX_VISIBLE_CELLS) {
+        while (ghostty_render_state_image_iterator_next(iterator) && count < KODOSI_VT_MOST_CELLS) {
             GhosttyImageProtocol protocol;
             GhosttyImageLayer layer;
             uint32_t id, ox, oy, width, height, sx, sy, sw, sh, iw = 0, ih = 0;

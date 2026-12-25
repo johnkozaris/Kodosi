@@ -1,6 +1,8 @@
 #include "terminal/TerminalFrameReader.hpp"
 #include "terminal/GhosttyCall.hpp"
 
+#include <kodosi_vt.h>
+
 #include <algorithm>
 #include <array>
 #include <memory>
@@ -138,7 +140,7 @@ std::expected<TerminalCell, Failure> readCell(GhosttyRenderStateRowCells cell, c
     if (has(GHOSTTY_STYLE_FLAG_INVERSE))
         std::swap(read.foreground, read.background);
     if (has(GHOSTTY_STYLE_FLAG_FAINT))
-        read.foreground.setAlpha(160);
+        read.foreground.setAlpha(KODOSI_VT_FAINT_ALPHA);
     if (has(GHOSTTY_STYLE_FLAG_INVISIBLE))
         return read;
     const auto utf8 = bytesOf(u"grapheme", maximumGraphemeBytes, [cell](std::uint8_t* bytes, std::size_t size, std::size_t* written) {
@@ -226,7 +228,7 @@ FrameRead readRows(GhosttyRenderState renderState, std::shared_ptr<TerminalFrame
             { GHOSTTY_RENDER_STATE_DATA_COLORS, &colors }, { GHOSTTY_RENDER_STATE_DATA_CURSOR, &cursor } });
     if (result != GHOSTTY_SUCCESS)
         return ghosttyFailed(u"terminal grid", result);
-    if (static_cast<qsizetype>(frame->columns) * frame->rows > maximumVisibleCells)
+    if (static_cast<qsizetype>(frame->columns) * frame->rows > KODOSI_VT_MOST_CELLS)
         return refused(Failure::Code::ResourceLimit, u"The terminal has more cells than Kodosi can show."_s);
 
     frame->foreground = color(colors.foreground);

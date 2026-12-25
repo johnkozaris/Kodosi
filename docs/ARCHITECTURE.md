@@ -46,6 +46,9 @@ reads them as `Models.<name>` and keeps only what belongs to a view. `terminal/`
 `canvas/` the pictures of the browser and the screen, and `platform/` holds what Linux and Windows do
 differently. The folders say which files belong to a part of the build.
 
+Android, Linux and Windows draw their terminals themselves. What they do alike with one, such as opening a
+checkpoint, its colors and its limits, is in [clients/terminal](../clients/terminal).
+
 What a person types at a session that they picked, before it has the keyboard, waits for it. It goes in as a
 whole or not at all, and the end of a line whose start came too early does not go in either, because half a
 command could still run ([TypeAhead.swift](../clients/apple/Sources/KodosiApp/Sessions/TypeAhead.swift),

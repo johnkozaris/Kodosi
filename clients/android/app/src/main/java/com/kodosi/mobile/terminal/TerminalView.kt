@@ -38,7 +38,7 @@ class TerminalView(
 
     private val kernel = connection.kernel
     private val painter = TerminalPainter(resources)
-    private val pace = if (epaper) PaperPace(this, kernel::heldFor, ::changed) else null
+    private val pace = if (epaper) PaperPace(this, kernel::holdLeft, ::changed) else null
     internal val keyboard = TerminalKeyboard(this, connection) { pace?.typed() }
     internal val selection = TerminalSelection(this, kernel, ::changed, paste = ::pasteClipboard)
     private val pointer = TerminalPointer(this, connection, painter, selection, { reading?.frame }, Pointed())
