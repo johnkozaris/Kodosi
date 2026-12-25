@@ -57,12 +57,15 @@ fn works(entry: &SessionEntry) -> bool {
     }
 }
 
-/// What its program does, in the program's own words.
+/// What its program does, in the program's own words. Copilot puts the name of its conversation before
+/// them, and its own after them.
 fn activity(entry: &SessionEntry) -> Option<String> {
     let status = entry.program_status.as_ref();
     status.and_then(ProgramStatus::caption).or_else(|| {
-        let title = entry.title.as_deref().and_then(title_words);
-        title.filter(|words| *words != entry.name)
+        let title = entry.title.as_deref().and_then(title_words)?;
+        let known = [entry.name.as_str(), "GitHub Copilot"];
+        let words = title.split(" - ").filter(|part| !known.contains(part));
+        Some(words.collect::<Vec<_>>().join(" - ")).filter(|words| !words.is_empty())
     })
 }
 
