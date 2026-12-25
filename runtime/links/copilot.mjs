@@ -53,6 +53,8 @@ const READ = {
 }
 const QUOTA = ['remainingPercentage', 'isUnlimitedEntitlement', 'usageAllowedWithExhaustedQuota', 'resetDateEpochMs']
 const NANO_PER_CREDIT = 1e9
+// What these two do shows in the chat by itself.
+const SHOW_THEMSELVES = ['autopilot', 'compact']
 
 let socket = process.env.KODOSI_AGENT_PIPE || process.env.KODOSI_AGENT_LINK || ''
 const sessionId = process.env.KODOSI_SESSION_ID || ''
@@ -60,6 +62,7 @@ const loaded = Date.now().toString(36)
 let asks = 0
 let session = null
 const steered = new Map()
+const offered = new Map()
 let idle = 0
 let early = []
 let restoring
@@ -271,6 +274,8 @@ const readTasks = readings('tasks', async () => {
 
 const readCommands = readings('commands', async () => {
   const { commands } = await session.rpc.commands.list()
+  offered.clear()
+  for (const command of commands) for (const name of [command.name, ...command.aliases ?? []]) offered.set(name, command)
   return { commands: commandList(commands).map(({ name, description, input, kind }) => ({
     name, description: display(description, 400), hint: display(input?.hint, 400), origin: display(kind, 400),
   })) }
@@ -404,13 +409,27 @@ async function change(command) {
   }
 }
 
+// Copilot gives the answer to a command of its own back. Its queue takes what starts work, and what only its terminal
+// has or leaves to the person there. The queue never says which of the two it was.
+async function obey(text) {
+  const [, name, input] = /^\/(\S*)\s*([^]*)$/.exec(text)
+  const command = offered.get(name)
+  const works = command && (command.kind !== 'builtin' || command.schedulable || SHOW_THEMSELVES.includes(command.name))
+  const result = command && !works ? await optional(() => session.rpc.commands.invoke({ name, input })) : undefined
+  if (result?.kind === 'text') return { said: display(result.text) }
+  if (result?.kind === 'completed') return { said: display(result.message ?? '') }
+  if (result?.kind === 'add-timeline-entry') return { said: display(result.entry.text) }
+  await session.rpc.commands.enqueue({ command: text })
+  return { terminal: !works && !['agent-prompt', 'set-model', 'set-plan-model'].includes(result?.kind) }
+}
+
 async function run(command) {
   const loadedHistory = restoring
   if (command.do === 'change') return change(command)
   if (command.do === 'command') {
     try {
-      const result = await session.rpc.commands.enqueue({ command: command.text })
-      if (loadedHistory === restoring) tell('did', { n: command.n, terminal: !result.queued })
+      const answer = await obey(String(command.text).trim())
+      if (loadedHistory === restoring) tell('did', { n: command.n, ...answer })
     } catch (error) {
       if (loadedHistory === restoring) tell('did', { n: command.n, error: reason(error) })
     }

@@ -216,11 +216,12 @@ impl Queue {
         self.take_back_all();
     }
 
-    /// Another conversation is there, and these messages are not for it.
+    /// Another conversation is there, and these messages are not for it. What a command opened in the
+    /// terminal ended with the old one, or led here.
     pub(super) fn give_back_all(&mut self) {
+        self.messages.retain(|message| !message.shown.terminal);
         let reason = text!("This message was not sent to the new conversation.").to_string();
         for message in &mut self.messages[self.returned..] {
-            message.shown.terminal = false;
             message.refuse(reason.clone());
         }
         self.returned = self.messages.len();

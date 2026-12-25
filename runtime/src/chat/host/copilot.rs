@@ -469,7 +469,7 @@ impl Agent for Copilot {
                 let offered = list(event, "commands").filter_map(offered);
                 chat.set_commands(offered.chain(["compact", "plan"].map(native_command)));
             }
-            "did" => self.did(chat, event),
+            "did" => self.did(chat, event, at),
             "quota" => {
                 let limits = crate::agents::copilot_limits(&event["quota"]);
                 chat.change_facts(|facts| facts.limits = limits);

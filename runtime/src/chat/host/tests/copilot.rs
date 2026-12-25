@@ -185,14 +185,25 @@ fn a_command_to_copilot_goes_once_and_the_next_message_waits_for_its_work() {
     play.take(wrote("a", "Later"));
     play.take(event("session.idle", json!({})));
 
+    play.says("/env");
+    play.did(json!({"said":"MCP servers: one"}));
+    assert_eq!(play.words()[2..], ["/env", "MCP servers: one"]);
+    assert!(play.waiting().is_empty());
+
     play.says("/picker");
     play.did(json!({"terminal":true}));
     let literal = play.writes("/review", true);
-    assert_eq!(literal, [json!({"do":"prompt","n":4,"text":"/review"})]);
+    assert_eq!(literal, [json!({"do":"prompt","n":5,"text":"/review"})]);
     play.loses();
     play.greets("first");
     assert_eq!(play.waiting(), [("/review", true), ("/picker", false)]);
-    assert_eq!(play.sent.len(), 5, "only the stop was in between");
+    assert_eq!(play.sent.len(), 6, "only the stop was in between");
+    play.greets("second");
+    assert_eq!(
+        play.waiting(),
+        [("/review", true)],
+        "the picker went with its conversation"
+    );
 }
 
 #[test]
