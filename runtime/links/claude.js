@@ -2,7 +2,7 @@ import {
   VERSION,
   answerTo, batches, brief, commandList, display, eventQueue, optional, runCommands,
 } from './chat.mjs'
-import { blocks, earlier, resultOf, toolInput } from './claude-rows.mjs'
+import { blocks, earlier, effortIn, resultOf, toolInput } from './claude-rows.mjs'
 
 const HISTORY_PART = 20
 const ASKED = 64
@@ -418,6 +418,8 @@ export function register(on) {
         agent: e.agentId,
         content: blocks(message.content, door === 'response' && !e.agentId),
       })
+      const effort = door === 'command' && effortIn(message.content)
+      if (effort) tell($, 'effort', { effort })
     } else if (message.type === 'system' && message.name === 'away_summary' && !e.agentId) {
       tell($, 'recap', { uuid: appended.uuid, content: blocks(message.content) })
     } else if (door === 'notice' || door === 'compaction') {

@@ -475,10 +475,10 @@ async fn changed(peers: Option<&mut watch::Receiver<Peers>>) -> bool {
 }
 
 fn runs(agent: &dyn Agent, chat: &Chat) -> Option<AgentRuns> {
-    let (model, context) = agent.runs(chat.facts())?;
+    let runs = agent.runs(chat.facts());
     let agent = crate::agents::Agent::named(agent.name())?;
     Some(AgentRuns {
         agent,
-        settings: agent.running(model, context)?,
+        settings: agent.running(runs)?,
     })
 }

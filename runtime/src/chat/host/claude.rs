@@ -21,6 +21,7 @@ use super::{
     state::{Chat, Doing},
 };
 use crate::{
+    agents::AgentSettings,
     chat::{
         facts::{ChatContext, ChatFacts, ChatNow},
         items::{ChatBody, ChatGiven, ChatNote, TurnEnd},
@@ -63,6 +64,8 @@ pub(super) struct Claude {
     switches: bool,
     conversation: String,
     model: Option<String>,
+    /// The effort that a command has set. Claude does not say which one it started with.
+    effort: Option<String>,
     ways: Ways,
 }
 
@@ -201,6 +204,7 @@ impl Claude {
             handed: std::mem::take(&mut self.handed),
             sent: self.sent,
             conversation: std::mem::take(&mut self.conversation),
+            effort: self.effort.take(),
             ways: self.ways.clone(),
             ..Self::default()
         };
@@ -260,8 +264,12 @@ impl Agent for Claude {
         Self::NAME
     }
 
-    fn runs<'a>(&'a self, _facts: &'a ChatFacts) -> Option<(&'a str, Option<&'a str>)> {
-        self.model.as_deref().map(|model| (model, None))
+    fn runs(&self, _facts: &ChatFacts) -> AgentSettings {
+        AgentSettings {
+            model: self.model.clone(),
+            effort: self.effort.clone(),
+            ..AgentSettings::default()
+        }
     }
 
     fn apply(&mut self, chat: &mut Chat, event: &Value) {
@@ -314,6 +322,10 @@ impl Agent for Claude {
             }
             "measure" => measure(chat, event),
             "model" => self.switched(chat, event),
+            "effort" => {
+                self.effort = words(event, "effort");
+                chat.change_facts(|facts| facts.effort.clone_from(&self.effort));
+            }
             "cwd" => chat.change_facts(|facts| {
                 facts.folder = words(event, "cwd").or_else(|| facts.folder.take());
             }),

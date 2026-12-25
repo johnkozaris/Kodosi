@@ -71,6 +71,11 @@ export function resultOf(name, result) {
   return { result: brief({ backgroundTaskId, answers, old_source, new_source }) }
 }
 
+// Claude says only in words which effort a command has set.
+export function effortIn(content) {
+  return /^<local-command-stdout>Set effort level to (\w+)/.exec(wordsIn(content))?.[1]
+}
+
 function joined(first, second) {
   const both = new Uint8Array(first.length + second.length)
   both.set(first)

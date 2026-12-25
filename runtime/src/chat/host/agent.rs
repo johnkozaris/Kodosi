@@ -13,6 +13,7 @@ use super::{
     state::{Chat, Doing},
 };
 use crate::{
+    agents::AgentSettings,
     chat::{
         MOST_MESSAGE,
         facts::{ChatCommand, ChatControl, ChatFacts},
@@ -88,8 +89,9 @@ pub(super) trait Agent: Send {
         TerminalFace::Terminal
     }
 
-    fn runs<'a>(&'a self, _facts: &'a ChatFacts) -> Option<(&'a str, Option<&'a str>)> {
-        None
+    /// The model, the effort and the size of the context that it runs with, as far as it says so.
+    fn runs(&self, _facts: &ChatFacts) -> AgentSettings {
+        AgentSettings::default()
     }
 
     fn plan(&self) -> Option<std::sync::Arc<crate::agents::GroupedPlan>> {
