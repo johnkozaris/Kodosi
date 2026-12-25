@@ -137,9 +137,6 @@ pub(super) fn finish(tool: &mut ChatTool, output: &str) {
             background: false,
             ..
         }) if output != NO_OUTPUT => *shown = ends_of(output, MOST_OUTPUT),
-        Some(ToolDetail::Agent { said, .. }) if said.is_empty() => {
-            start_of(output, MOST_TARGET).clone_into(said);
-        }
         None if matches!(
             tool.kind,
             ToolKind::Search | ToolKind::Web | ToolKind::Other

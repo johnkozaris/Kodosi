@@ -10,7 +10,7 @@ const PART = 4 * 1024 * 1024
 const MOST_READ = 64 * PART
 const TITLE = 160
 
-export function toolInput(name, input) {
+function toolInput(name, input) {
   if (typeof name !== 'string' || !name.startsWith('mcp__')) return brief(input)
   return mcpInput(input)
 }

@@ -2,7 +2,7 @@ import {
   VERSION,
   answerTo, batches, brief, commandList, display, eventQueue, optional, runCommands,
 } from './chat.mjs'
-import { blocks, earlier, effortIn, resultOf, toolInput } from './claude-rows.mjs'
+import { blocks, earlier, effortIn, resultOf } from './claude-rows.mjs'
 
 const HISTORY_PART = 20
 const ASKED = 64
