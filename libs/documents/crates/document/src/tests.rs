@@ -348,6 +348,7 @@ impl World {
         let effects = self.document.step(Input::FileChanged {
             file: self.disk.clone(),
             writer: "script".to_owned(),
+            whole: false,
         });
         self.run(effects);
     }
@@ -442,6 +443,7 @@ fn a_write_from_outside_says_what_the_program_had_read_also_after_a_reconnection
     let written = document.step(Input::FileChanged {
         file: serde_json::to_vec(&theirs).unwrap(),
         writer: "script".to_owned(),
+        whole: false,
     });
     let told = json!(heard(2, &written)[0]);
     assert_eq!((&told["rev"], &told["read"]), (&json!(3), &json!(1)));

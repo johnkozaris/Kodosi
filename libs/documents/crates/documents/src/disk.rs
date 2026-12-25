@@ -1,5 +1,5 @@
 use std::{
-    fs::{self, File, Metadata},
+    fs::{self, File, Metadata, Permissions},
     io::{self, Read, Write},
     path::Path,
     time::SystemTime,
@@ -95,6 +95,53 @@ pub(crate) fn replace(
     expected.check(&fs::symlink_metadata(path)?)?;
     let saved = staged.persist(path)?;
     Ok((bytes, Stamp::of(&saved.metadata()?)))
+}
+
+/// Puts another version of a file beside it, for the same people, under a name that nothing there has.
+pub(crate) fn put_beside(path: &Path, bytes: &[u8]) -> io::Result<String> {
+    let permissions = fs::metadata(path)?.permissions();
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    let extension = path.extension().unwrap_or_default().to_string_lossy();
+    let mut number = 2;
+    loop {
+        let name = format!("{stem} {number}.{extension}");
+        match publish_new(&path.with_file_name(&name), bytes, Some(&permissions)) {
+            Ok(()) => return Ok(name),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => number += 1,
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+/// Makes a file that never takes the place of another one, for the people whom these permissions name.
+pub fn publish_new(file: &Path, bytes: &[u8], like: Option<&Permissions>) -> io::Result<()> {
+    let fill = |mut made: &File| {
+        if let Some(like) = like {
+            made.set_permissions(like.clone())?;
+        }
+        made.write_all(bytes)?;
+        made.sync_data()
+    };
+    let mut staging = tempfile::Builder::new();
+    staging.prefix(".kodosi-");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        staging.permissions(Permissions::from_mode(0o666));
+    }
+    let staged = staging.tempfile_in(
+        file.parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new(".")),
+    )?;
+    fill(staged.as_file())?;
+    let Err(refused) = staged.persist_noclobber(file) else {
+        return Ok(());
+    };
+    if refused.error.kind() == io::ErrorKind::AlreadyExists {
+        return Err(refused.error);
+    }
+    fill(&File::create_new(file)?).inspect_err(|_| drop(fs::remove_file(file)))
 }
 
 #[cfg(test)]

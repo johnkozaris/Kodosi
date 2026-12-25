@@ -15,6 +15,7 @@ use std::{
     },
 };
 
+pub use disk::publish_new;
 pub use document::Viewer;
 use document::{ClosedReason, Input, PipeId};
 pub use formats::{Formats, Opener};

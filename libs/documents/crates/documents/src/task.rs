@@ -344,11 +344,14 @@ impl Task {
                         self.pipes.remove(pipe);
                     }
                     let next = self.document.step(input);
-                    let catchup = next
-                        .iter()
-                        .any(|e| matches!(e, Effect::Send { catchup: true, .. }));
+                    let at_once = next.iter().any(|effect| {
+                        matches!(
+                            effect,
+                            Effect::Send { catchup: true, .. } | Effect::Settle { .. }
+                        )
+                    });
                     effects.extend(next);
-                    if catchup {
+                    if at_once {
                         self.run_effects(std::mem::take(&mut effects))?;
                     }
                 }
@@ -431,6 +434,7 @@ impl Task {
                     let more = self.document.step(Input::Left { pipe });
                     self.send_all(more);
                 }
+                Effect::Settle { mine } => self.settle(mine)?,
                 _ => {}
             }
         }
@@ -504,18 +508,10 @@ impl Task {
     fn save_changes(&mut self, expected: Stamp) -> io::Result<bool> {
         for effect in self.document.save(self.disk.file()?) {
             match effect {
-                Effect::Write { rev, file } => {
-                    let (saved, stamp) = match disk::replace(&self.path, file, expected) {
-                        Ok(saved) => saved,
-                        Err(problem) => {
-                            tracing::debug!(%problem, "the save waits");
-                            return Ok(true);
-                        }
-                    };
-                    self.writable_log()?.saved(rev, &hash_of(&saved))?;
-                    self.disk = Disk::Current(saved, stamp);
-                    let effects = self.document.step(Input::Saved { rev });
-                    self.send_all(effects);
+                Effect::Write { file, .. } => {
+                    if !self.put(file, expected)? {
+                        return Ok(true);
+                    }
                 }
                 Effect::Unwritable(problem) => {
                     tracing::warn!(%problem, "an edited document stays unsaved");
@@ -525,6 +521,69 @@ impl Task {
             }
         }
         Ok(true)
+    }
+
+    /// Puts the document in its file. Says no if the disk does not let it now.
+    fn put(&mut self, file: Vec<u8>, expected: Stamp) -> io::Result<bool> {
+        match disk::replace(&self.path, file, expected) {
+            Ok((file, stamp)) => self.is_saved(file, stamp).map(|()| true),
+            Err(problem) => {
+                tracing::debug!(%problem, "the save waits");
+                Ok(false)
+            }
+        }
+    }
+
+    /// The file on the disk has everything that the document has.
+    fn is_saved(&mut self, file: Vec<u8>, stamp: Stamp) -> io::Result<()> {
+        let hash = hash_of(&file);
+        self.disk = Disk::Current(file, stamp);
+        self.refused = None;
+        let rev = self.document.rev();
+        let effects = self.document.step(Input::Saved { rev });
+        self.run_effects(effects)?;
+        self.first_unsaved = None;
+        self.last_unsaved = None;
+        let rev = self.document.rev();
+        self.writable_log()?.saved(rev, &hash)
+    }
+
+    /// Someone chose which version stays in the file. The other one goes beside it first, so none is
+    /// lost whatever fails here, and the question stays until all of it is done.
+    fn settle(&mut self, mine: bool) -> io::Result<()> {
+        let version = self.document.version(self.disk.file().ok()).pop();
+        let (Some(Effect::Write { file: ours, .. }), Ok((theirs, stamp))) =
+            (version, disk::read_file(&self.path))
+        else {
+            return Ok(());
+        };
+        let beside = if mine { &theirs } else { &ours };
+        let name = match disk::put_beside(&self.path, beside) {
+            Ok(name) => name,
+            Err(problem) => {
+                tracing::warn!(%problem, "no version could go beside the file");
+                return Ok(());
+            }
+        };
+        if mine {
+            if !self.put(ours, stamp)? {
+                return Ok(());
+            }
+        } else {
+            let effects = self.document.step(Input::FileChanged {
+                file: theirs.clone(),
+                writer: OUTSIDE.to_owned(),
+                whole: true,
+            });
+            if !effects.contains(&Effect::FileTaken) {
+                return Ok(());
+            }
+            self.run_effects(effects)?;
+            self.is_saved(theirs, stamp)?;
+        }
+        let effects = self.document.step(Input::Copied { name, mine });
+        self.send_all(effects);
+        Ok(())
     }
 
     fn start_new_journal(&mut self) -> io::Result<()> {
@@ -577,9 +636,11 @@ impl Task {
             let effects = self.document.step(Input::FileChanged {
                 file: file.clone(),
                 writer: OUTSIDE.to_owned(),
+                whole: false,
             });
             if !effects.contains(&Effect::FileTaken) {
                 self.refused = Some((stamp, self.document.rev(), digest));
+                self.send_all(effects);
                 return Ok(None);
             }
             self.run_effects(effects)?;

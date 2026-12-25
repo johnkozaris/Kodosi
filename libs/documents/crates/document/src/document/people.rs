@@ -63,6 +63,7 @@ impl<F: Format> Document<F> {
             ToDocument::Place { rev, body } if joined => self.place(pipe, rev, body),
             ToDocument::Query { id, body } if joined => self.query(pipe, id, body),
             ToDocument::People { id } if joined => self.people(pipe, id),
+            ToDocument::Settle { mine } if joined => self.settle(pipe, mine),
             _ => vec![Effect::Drop { pipe }],
         }
     }
@@ -237,6 +238,14 @@ impl<F: Format> Document<F> {
                 vec![refuse(pipe, seq, RefusedReason::Invalid, Some(detail))]
             }
         }
+    }
+
+    fn settle(&self, pipe: PipeId, mine: bool) -> Vec<Effect> {
+        let seat = self.seats.get(&pipe);
+        if self.asks && seat.is_some_and(|seat| seat.viewer.can_edit) {
+            return vec![Effect::Settle { mine }];
+        }
+        Vec::new()
     }
 
     pub(super) fn ordered(

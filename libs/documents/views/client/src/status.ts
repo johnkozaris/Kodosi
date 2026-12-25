@@ -35,6 +35,7 @@ export class Status {
   private readonly reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   private readonly notice = element("div", "");
   private readonly told = element("div", "document-told");
+  private question: HTMLElement | undefined;
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -74,9 +75,35 @@ export class Status {
     });
   }
 
-  saved(waits: boolean): void {
+  /** Whether the file has every change. Someone can have to choose first which version stays in it. */
+  saved(waits: boolean, choose?: (mine: boolean) => void): void {
     const text = waits ? say("Waiting to save") : say("Saved");
     if (this.state.value !== text) this.state.value = text;
+    if (!choose) this.letGo();
+    else {
+      this.question ??= this.ask(
+        say(
+          "Another program changed the same place in this file. The changes made here are not saved yet.",
+        ),
+        {
+          [say("Save them as a copy")]: () => choose(false),
+          [say("Put them in the file")]: () => choose(true),
+        },
+      );
+    }
+  }
+
+  private letGo(): void {
+    this.question?.remove();
+    this.question = undefined;
+  }
+
+  /** Says where the version is that did not stay in the file. */
+  copied(name: string, mine: boolean): void {
+    const words = mine
+      ? say("What the other program wrote is now in “{name}”, in the same folder.", { name })
+      : say("The changes made here are now in “{name}”, in the same folder.", { name });
+    this.leave(words);
   }
 
   joined(recovery: boolean): void {
@@ -88,6 +115,7 @@ export class Status {
       return;
     }
     this.notice.remove();
+    this.letGo();
     this.state.value = "";
   }
 
@@ -104,6 +132,7 @@ export class Status {
   }
 
   private showNotice(kind: string, text: string): void {
+    this.letGo();
     this.state.value = "";
     this.notice.className = kind;
     this.notice.textContent = text;

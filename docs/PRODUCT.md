@@ -82,6 +82,11 @@ A page's question shows while its tab is in front. Closing a tab asks the page f
 words can stay.
 Documents on the canvas are live, so people and agents can edit the same file simultaneously.
 If the edit history cannot be recovered, Kodosi keeps it intact and opens the saved file read-only.
+When another program changes the line of a text file that someone edits, the file keeps the
+program's line, because one with both lines can break a program that reads it. The person who
+wrote the other line sees it and can put it back. When a program changes the same place in a
+sheet, slides or a PDF, whoever can edit chooses which version stays in the file. The other one
+goes beside it as a copy, so neither is lost.
 
 Only the owner's devices can view and control a computer's screen, even in a shared session.
 Someone at the computer must enable screen sharing. On a headless Linux account the owner's

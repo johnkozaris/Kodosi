@@ -135,7 +135,7 @@ async fn a_new_document_never_takes_the_place_of_a_file() {
     let first = std::fs::read(&file).unwrap();
     assert!(rig.run(&agent("ben"), new).await.is_err());
     // The file can also appear after the first look.
-    let late = crate::publish_new(&file, b"second").unwrap_err();
+    let late = documents::publish_new(&file, b"second", None).unwrap_err();
     assert_eq!(late.kind(), std::io::ErrorKind::AlreadyExists);
     assert_eq!(std::fs::read(&file).unwrap(), first);
 }

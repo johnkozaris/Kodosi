@@ -118,6 +118,7 @@ impl<F: Format> Open<F> {
         let written = Input::FileChanged {
             file: file.to_vec(),
             writer: "Office".to_owned(),
+            whole: false,
         };
         let mut restarted = self.restarted();
         restarted.step(written.clone());

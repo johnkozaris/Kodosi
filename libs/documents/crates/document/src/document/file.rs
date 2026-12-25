@@ -8,22 +8,36 @@ use crate::{
 const MOST_SAVED_STATES: usize = 32;
 
 impl<F: Format> Document<F> {
-    pub(super) fn file_changed(&mut self, file: &[u8], writer: &str) -> Vec<Effect> {
+    pub(super) fn file_changed(&mut self, file: &[u8], writer: &str, whole: bool) -> Vec<Effect> {
         let mut assets = self.assets.clone();
+        // The program can be in the middle of its write.
         let Ok(mut new) = F::read(file, &mut assets) else {
             return Vec::new();
         };
-        let Some((saved, changes)) = self.nearest_changes(&mut new) else {
-            return Vec::new();
+        let merged = if whole {
+            None
+        } else {
+            self.nearest_changes(&mut new)
+        };
+        let merged = merged.or_else(|| {
+            F::match_ids(&mut new, &F::file_ids(&self.model));
+            let changes = F::compare(&self.model, &new);
+            (whole || changes.is_empty()).then_some((self.rev, changes))
+        });
+        let Some((saved, changes)) = merged else {
+            return self.ask();
         };
         if changes.is_empty() {
-            // Replacing the disk with an older save leaves no edit to broadcast,
-            // but that copy no longer contains the current revision.
-            let was_saved = std::mem::replace(&mut self.saved_rev, saved) == self.rev;
-            if was_saved && saved < self.rev {
-                return vec![Effect::FileTaken, Effect::Unsaved];
+            let mut effects = self.taken();
+            let before = std::mem::replace(&mut self.saved_rev, saved);
+            if before < saved && saved == self.rev {
+                effects.extend(self.saved(saved));
+            } else if before == self.rev && saved < self.rev {
+                // Replacing the disk with an older save leaves no edit to broadcast,
+                // but that copy no longer contains the current revision.
+                effects.push(Effect::Unsaved);
             }
-            return vec![Effect::FileTaken];
+            return effects;
         }
         let mut staged = (changes.len() > 1).then(|| self.model.clone());
         let model = staged.as_mut().unwrap_or(&mut self.model);
@@ -32,12 +46,12 @@ impl<F: Format> Document<F> {
             .map(|change| F::apply(model, change, &[], &mut assets))
             .collect::<Result<Vec<_>, _>>()
         else {
-            return Vec::new();
+            return self.ask();
         };
         if let Some(model) = staged {
             self.model = model;
         }
-        let mut effects = vec![Effect::FileTaken];
+        let mut effects = self.taken();
         let last = accepted.len() - 1;
         for (index, change) in accepted.into_iter().enumerate() {
             effects.extend(self.ordered(
@@ -53,6 +67,28 @@ impl<F: Format> Document<F> {
         self.saved_rev = saved;
         self.external = Some(External { saved, model: new });
         effects
+    }
+
+    /// The write goes in, so nobody has to choose any more.
+    fn taken(&mut self) -> Vec<Effect> {
+        let mut effects = vec![Effect::FileTaken];
+        if std::mem::take(&mut self.asks) {
+            effects.push(self.tell(&self.waiting_to_save()));
+        }
+        effects
+    }
+
+    /// The write does not go together with what was changed here, so someone has to choose.
+    fn ask(&mut self) -> Vec<Effect> {
+        if self.asks {
+            return Vec::new();
+        }
+        (self.waits, self.asks) = (true, true);
+        vec![self.tell(&self.waiting_to_save())]
+    }
+
+    fn tell(&self, message: &ToClient) -> Effect {
+        send_to(self.joined_pipes().collect(), message)
     }
 
     fn nearest_changes(&mut self, new: &mut F::Model) -> Option<(Rev, Vec<F::Change>)> {
@@ -106,9 +142,12 @@ impl<F: Format> Document<F> {
 
     pub(super) fn saved(&mut self, rev: Rev) -> Vec<Effect> {
         self.remember_save(rev);
-        self.waits = false;
-        let saved = ToClient::Saved { rev, waits: false };
-        vec![send_to(self.joined_pipes().collect(), &saved)]
+        (self.waits, self.asks) = (false, false);
+        vec![self.tell(&ToClient::Saved {
+            rev,
+            waits: false,
+            asks: false,
+        })]
     }
 
     pub(super) fn save_waits(&mut self) -> Vec<Effect> {
@@ -116,16 +155,14 @@ impl<F: Format> Document<F> {
             return Vec::new();
         }
         self.waits = true;
-        vec![send_to(
-            self.joined_pipes().collect(),
-            &self.waiting_to_save(),
-        )]
+        vec![self.tell(&self.waiting_to_save())]
     }
 
     pub(super) fn waiting_to_save(&self) -> ToClient {
         ToClient::Saved {
             rev: self.saved_rev,
             waits: true,
+            asks: self.asks,
         }
     }
 

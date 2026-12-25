@@ -2,7 +2,7 @@ mod seat;
 
 use std::{
     collections::HashMap,
-    io::{Read as _, Write as _},
+    io::Read as _,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard, PoisonError, Weak},
     time::Duration,
@@ -10,7 +10,7 @@ use std::{
 
 use clap::{Args, Subcommand};
 use document::Query;
-use documents::{Documents, Formats, OpenError, Viewer};
+use documents::{Documents, Formats, OpenError, Viewer, publish_new};
 use docx::Docx;
 use pdf::Pdf;
 use plain::Plain;
@@ -288,38 +288,11 @@ fn new_file(file: &Path, from: Option<&Path>) -> Result<String, Failed> {
         }
     }
     .map_err(Failed::Says)?;
-    publish_new(file, &bytes).map_err(|error| match error.kind() {
+    publish_new(file, &bytes, None).map_err(|error| match error.kind() {
         std::io::ErrorKind::AlreadyExists => exists(),
         _ => Failed::Io(error),
     })?;
     Ok(format!("Made {}.\n", file.display()))
-}
-
-fn publish_new(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let mut staging = tempfile::Builder::new();
-    staging.prefix(".kodosi-");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        staging.permissions(std::fs::Permissions::from_mode(0o666));
-    }
-    let mut staged = staging.tempfile_in(
-        file.parent()
-            .filter(|parent| !parent.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new(".")),
-    )?;
-    staged.write_all(bytes)?;
-    staged.as_file().sync_data()?;
-    let Err(refused) = staged.persist_noclobber(file) else {
-        return Ok(());
-    };
-    if refused.error.kind() == std::io::ErrorKind::AlreadyExists {
-        return Err(refused.error);
-    }
-    let mut made = std::fs::File::create_new(file)?;
-    made.write_all(bytes)
-        .and_then(|()| made.sync_data())
-        .inspect_err(|_| drop(std::fs::remove_file(file)))
 }
 
 fn read_text(path: &Path) -> Result<String, Failed> {

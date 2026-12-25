@@ -31,7 +31,10 @@ export type Sent = "none" | "taken" | "lost" | "refused" | "unknown";
 
 export interface Editor {
   readonly needsSnapshot?: boolean;
-  readonly status: Pick<Status, "away" | "closed" | "edited" | "joined" | "peers" | "saved">;
+  readonly status: Pick<
+    Status,
+    "away" | "closed" | "copied" | "edited" | "joined" | "peers" | "saved"
+  >;
   load(snapshot: unknown, person: Person, sent: Sent): void;
   apply(changed: Changed, own: boolean): void;
   batch(): unknown | null;
@@ -209,8 +212,13 @@ export class Client {
           this.reload();
         } else this.pull();
         break;
-      case "saved":
-        editor?.status.saved(message.waits);
+      case "saved": {
+        const choose = (mine: boolean) => void this.choose(mine).catch(console.error);
+        editor?.status.saved(message.waits, message.asks && this.canEdit ? choose : undefined);
+        break;
+      }
+      case "copied":
+        if (this.canEdit) editor?.status.copied(message.name, message.mine);
         break;
       case "peer":
         this.peers.set(message.id, message);
@@ -298,6 +306,13 @@ export class Client {
 
   private settle(): void {
     for (const resolve of this.settling.splice(0)) resolve();
+  }
+
+  /** Chooses which version stays in the file, with everything that was written here until now. */
+  private async choose(mine: boolean): Promise<void> {
+    await this.editor?.leave?.();
+    await this.settled();
+    await this.send({ type: "settle", mine });
   }
 
   place(body: unknown): void {
