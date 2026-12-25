@@ -15,9 +15,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kodosi.mobile.chat.ChatType
-import com.kodosi.mobile.chat.RailBadge
-import com.kodosi.mobile.chat.TrailStep
-import com.kodosi.mobile.chat.stepMatch
+import com.kodosi.mobile.chat.steps.RailBadge
+import com.kodosi.mobile.chat.steps.TrailStep
+import com.kodosi.mobile.chat.thread.stepMatch
 import com.kodosi.mobile.projects.Project
 import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.ui.AppSymbol

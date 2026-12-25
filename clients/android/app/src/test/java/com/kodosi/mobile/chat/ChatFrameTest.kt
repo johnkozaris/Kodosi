@@ -4,6 +4,8 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import com.kodosi.mobile.BuildConfig.KODOSI_FFI_BUSY
 import com.kodosi.mobile.BuildConfig.KODOSI_FFI_OK
+import com.kodosi.mobile.chat.draft.ChatDraft
+import com.kodosi.mobile.chat.draft.messageActions
 import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.runtime.SentCommands
 import com.kodosi.mobile.runtime.answer

@@ -10,8 +10,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
-import com.kodosi.mobile.chat.RailBadge
-import com.kodosi.mobile.chat.TrailChip
+import com.kodosi.mobile.chat.steps.RailBadge
+import com.kodosi.mobile.chat.steps.TrailChip
 import com.kodosi.mobile.projects.Project
 import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.sessions.SessionSign

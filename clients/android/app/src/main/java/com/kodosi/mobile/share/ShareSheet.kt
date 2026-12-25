@@ -33,7 +33,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
 import com.kodosi.mobile.account.AccountState
-import com.kodosi.mobile.chat.DraftRow
+import com.kodosi.mobile.chat.dock.DraftRow
 import com.kodosi.mobile.dosi.DosiComputer
 import com.kodosi.mobile.dosi.DosiState
 import com.kodosi.mobile.dosi.computer

@@ -13,8 +13,8 @@ import com.kodosi.mobile.canvas.files.DocumentPages
 import com.kodosi.mobile.canvas.video.StreamingWifi
 import com.kodosi.mobile.canvas.video.VideoPipes
 import com.kodosi.mobile.chat.ChatStore
-import com.kodosi.mobile.chat.DraftPlace
-import com.kodosi.mobile.chat.UnsentWords
+import com.kodosi.mobile.chat.draft.DraftPlace
+import com.kodosi.mobile.chat.draft.UnsentWords
 import com.kodosi.mobile.dosi.DosiStore
 import com.kodosi.mobile.dosi.DosiTalk
 import com.kodosi.mobile.dosi.DosiTalkService

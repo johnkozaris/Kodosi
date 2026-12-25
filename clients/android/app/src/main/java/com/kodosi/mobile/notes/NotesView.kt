@@ -51,9 +51,9 @@ import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
 import com.kodosi.mobile.SentFiles
 import com.kodosi.mobile.account.AccountState
-import com.kodosi.mobile.chat.ChatAttachments
-import com.kodosi.mobile.chat.DraftPicture
-import com.kodosi.mobile.chat.DraftThumbnailSide
+import com.kodosi.mobile.chat.dock.ChatAttachments
+import com.kodosi.mobile.chat.dock.DraftPicture
+import com.kodosi.mobile.chat.dock.DraftThumbnailSide
 import com.kodosi.mobile.dosi.DosiState
 import com.kodosi.mobile.dosi.computer
 import com.kodosi.mobile.launcher.NewSessionRequest

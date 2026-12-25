@@ -39,7 +39,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.kodosi.mobile.chat.LocalChatProse
+import com.kodosi.mobile.chat.prose.LocalChatProse
 import com.kodosi.mobile.notes.NotesKey
 import com.kodosi.mobile.notes.NotesScreen
 import com.kodosi.mobile.onboarding.OnboardingScreen

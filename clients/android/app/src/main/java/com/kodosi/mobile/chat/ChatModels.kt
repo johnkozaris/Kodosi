@@ -2,6 +2,7 @@
 
 package com.kodosi.mobile.chat
 
+import com.kodosi.mobile.chat.draft.MessageWords
 import com.kodosi.mobile.runtime.fields
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName

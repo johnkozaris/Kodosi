@@ -25,10 +25,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
 import com.kodosi.mobile.account.AccountState
-import com.kodosi.mobile.chat.ChatMentionMatch
 import com.kodosi.mobile.chat.ChatPeer
-import com.kodosi.mobile.chat.ChatPeerList
-import com.kodosi.mobile.chat.DockAttachments
+import com.kodosi.mobile.chat.dock.ChatMentionMatch
+import com.kodosi.mobile.chat.dock.ChatPeerList
+import com.kodosi.mobile.chat.dock.DockAttachments
 import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
