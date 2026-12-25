@@ -11,6 +11,7 @@ import com.kodosi.mobile.EpaperChoice
 import com.kodosi.mobile.EpaperMaker
 import com.kodosi.mobile.Preferences
 import com.kodosi.mobile.R
+import com.kodosi.mobile.canvas.CanvasItem
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.IconTile
 import com.kodosi.mobile.ui.KodosiTextButton
@@ -142,11 +143,11 @@ internal fun SessionSettings(model: AppModel, preferences: Preferences) {
 internal fun DocumentSettings(model: AppModel, preferences: Preferences) {
     ListGroup(title = stringResource(R.string.documents)) {
         val viewers = listOf(
-            Triple("docx", R.string.document_viewer, AppSymbol.LIVE_DOC),
-            Triple("xlsx", R.string.sheet_viewer, AppSymbol.SHEET),
-            Triple("pptx", R.string.presentation_viewer, AppSymbol.PRESENTATION),
-            Triple("pdf", R.string.pdf_viewer, AppSymbol.FILE),
-            Triple("text", R.string.text_viewer, AppSymbol.ALIGN)
+            Triple(CanvasItem.View.DOCX, R.string.document_viewer, AppSymbol.LIVE_DOC),
+            Triple(CanvasItem.View.XLSX, R.string.sheet_viewer, AppSymbol.SHEET),
+            Triple(CanvasItem.View.PPTX, R.string.presentation_viewer, AppSymbol.PRESENTATION),
+            Triple(CanvasItem.View.PDF, R.string.pdf_viewer, AppSymbol.FILE),
+            Triple(CanvasItem.View.TEXT, R.string.text_viewer, AppSymbol.ALIGN)
         )
         viewers.forEachIndexed { index, (kind, label, symbol) ->
             SwitchRow(

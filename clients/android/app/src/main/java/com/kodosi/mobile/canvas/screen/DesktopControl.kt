@@ -58,11 +58,14 @@ data class DesktopState(
         val y: Float,
         val width: Float,
         val height: Float,
-        val action: String,
+        val action: Action,
         val step: Int,
         val note: String?,
         val verified: Boolean
-    )
+    ) {
+        @Serializable
+        enum class Action { INSPECT, POINT, CLICK, SET, TYPE, PRESS, SCROLL, DRAG, WAIT }
+    }
 }
 
 internal class LiveTurn(val run: String, val generation: Long, val device: String?) {

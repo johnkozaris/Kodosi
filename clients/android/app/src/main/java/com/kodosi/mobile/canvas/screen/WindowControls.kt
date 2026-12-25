@@ -160,7 +160,7 @@ internal fun WindowPointer(
 ) {
     var visible by remember(marker.step) { mutableStateOf(true) }
     LaunchedEffect(marker.step) {
-        if (marker.action != "point") {
+        if (marker.action != DesktopState.Marker.Action.POINT) {
             delay(1600)
             visible = false
         }
@@ -174,12 +174,13 @@ internal fun WindowPointer(
         area.width.toFloat(),
         area.height.toFloat()
     )
-    val pointing = marker.action == "point"
+    val clicking =
+        marker.action == DesktopState.Marker.Action.CLICK || marker.action == DesktopState.Marker.Action.SET
     CanvasPointer(
         Rect(rect.x, rect.y, rect.x + rect.width, rect.y + rect.height),
         area,
-        pointing = pointing,
-        clicks = if (marker.action == "click" || marker.action == "set") marker.step else 0,
+        pointing = marker.action == DesktopState.Marker.Action.POINT,
+        clicks = if (clicking) marker.step else 0,
         verified = marker.verified
     ) {
         if (directed) return@CanvasPointer

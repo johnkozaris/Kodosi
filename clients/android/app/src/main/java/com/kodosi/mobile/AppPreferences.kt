@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.kodosi.mobile.canvas.BrowserPage
+import com.kodosi.mobile.canvas.CanvasItem
 import com.kodosi.mobile.runtime.RuntimeJson
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,7 +24,7 @@ data class Preferences(
     val textSize: Int,
     val keepScreenOn: Boolean,
     val lock: Boolean,
-    val disabledViewers: Set<String>,
+    val disabledViewers: Set<CanvasItem.View>,
     val documentPages: Boolean,
     val documentDark: Boolean,
     val notifications: Boolean,
@@ -41,6 +42,11 @@ private inline fun <reified Choice : Enum<Choice>> SharedPreferences.choice(key:
     return enumValues<Choice>().firstOrNull { it.saved == saved }
 }
 
+private inline fun <reified Choice : Enum<Choice>> SharedPreferences.choices(key: String): Set<Choice> {
+    val saved = getStringSet(key, null).orEmpty()
+    return enumValues<Choice>().filter { it.saved in saved }.toSet()
+}
+
 class AppPreferences(context: Context) {
     private val saved = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
     val state: StateFlow<Preferences>
@@ -53,7 +59,7 @@ class AppPreferences(context: Context) {
                 saved.getInt("textSize", 0),
                 saved.getBoolean("keepScreenOn", false),
                 saved.getBoolean("lock", false),
-                saved.getStringSet("disabledViewers", emptySet()).orEmpty().toSet(),
+                saved.choices<CanvasItem.View>("disabledViewers"),
                 saved.getBoolean("documentPages", true),
                 saved.getBoolean("documentDark", true),
                 saved.getBoolean("notifications", true),
@@ -124,7 +130,7 @@ class AppPreferences(context: Context) {
             putInt("textSize", next.textSize)
             putBoolean("keepScreenOn", next.keepScreenOn)
             putBoolean("lock", next.lock)
-            putStringSet("disabledViewers", next.disabledViewers)
+            putStringSet("disabledViewers", next.disabledViewers.map { it.saved }.toSet())
             putBoolean("documentPages", next.documentPages)
             putBoolean("documentDark", next.documentDark)
             putBoolean("notifications", next.notifications)

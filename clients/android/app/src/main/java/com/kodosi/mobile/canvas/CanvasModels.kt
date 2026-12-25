@@ -92,7 +92,8 @@ data class CanvasItem(
     val key: String,
     val name: String,
     val kind: Kind,
-    val view: String? = null,
+    /** The live editor that opens it, if one does. */
+    val view: View? = null,
     val revision: Long,
     val bytes: Long,
     val changed: Long,
@@ -101,6 +102,9 @@ data class CanvasItem(
 ) {
     @Serializable
     enum class Kind { PAGE, PICTURE, PDF, DOCUMENT, SHEET, PRESENTATION }
+
+    @Serializable
+    enum class View { DOCX, XLSX, PPTX, PDF, TEXT }
 
     val available: Boolean get() = !missing && key.isNotEmpty() && CanvasPart.of(key) == CanvasPart.FILES
 }
