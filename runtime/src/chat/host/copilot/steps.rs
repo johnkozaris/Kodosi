@@ -10,7 +10,7 @@ use super::{
 use crate::chat::{
     facts::ChatNow,
     host::{
-        MOST_CALLS, MOST_OUTPUT, MOST_TARGET,
+        MOST_OUTPUT, MOST_STEPS, MOST_TARGET,
         agent::{list, mcp_text, sources, text, words},
         cut::{ends_of, start_of},
         pictures,
@@ -100,9 +100,13 @@ impl Copilot {
             .filter(|_| reads)
             .and_then(|shell| self.shells.get(&shell))
         {
+            // A command that is new has said this already, one from the record has not.
+            let read = printed(shown);
             chat.change_tool(command, |tool| {
-                if let Some(ToolDetail::Command { output, .. }) = &mut tool.detail {
-                    *output = ends_of(&format!("{output}{}", printed(shown)), MOST_OUTPUT);
+                if let Some(ToolDetail::Command { output, .. }) = &mut tool.detail
+                    && !output.contains(read.trim())
+                {
+                    *output = ends_of(&format!("{output}{read}"), MOST_OUTPUT);
                 }
             });
         }
@@ -172,7 +176,7 @@ impl Copilot {
                 }
             }
         });
-        if let Some(shell) = runs_on.filter(|_| self.shells.len() < MOST_CALLS) {
+        if let Some(shell) = runs_on.filter(|_| self.shells.len() < MOST_STEPS) {
             self.shells.insert(shell, item.clone());
         }
         chat.set_sources(&item, at, sources(list(data, "sources")));
@@ -210,7 +214,7 @@ impl Copilot {
         let Some(picture) = pictures::of(event).filter(|picture| !picture.name.is_empty()) else {
             return;
         };
-        for slot in list(event, "slots") {
+        for slot in list(event, "slots").take(MOST_STEPS) {
             let call = text(slot, "call");
             if let Some(item) = self.picture_rows.get(call).or_else(|| self.items.get(call))
                 && let Some(index) = slot["index"].as_u64().and_then(|n| usize::try_from(n).ok())
@@ -236,6 +240,9 @@ impl Copilot {
             if state == ToolState::Done {
                 Self::finish_search(chat, &mut self.now, item, state);
             }
+            return;
+        }
+        if turn.searches.len() >= MOST_STEPS {
             return;
         }
         let tool = ChatTool::new("web_search", ToolKind::Web, state);
@@ -297,7 +304,7 @@ impl Copilot {
             return;
         }
         if kind == "tool.execution_start"
-            && self.helpers.values().map(|h| h.calls.len()).sum::<usize>() >= MOST_CALLS
+            && self.helpers.values().map(|h| h.calls.len()).sum::<usize>() >= MOST_STEPS
         {
             return;
         }
