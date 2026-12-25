@@ -6,7 +6,7 @@ use tokio::sync::mpsc;
 
 use crate::canvas::{PIPE_QUEUE, PipeEnds};
 
-/// Few pictures wait for a slow viewer, so that it does not fall behind.
+/// Few messages wait here for a slow viewer. Pictures would be old by then, and a document keeps the rest itself.
 const WAITING: usize = 4;
 
 pub(crate) trait Viewed: Send + 'static {

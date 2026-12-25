@@ -150,7 +150,7 @@ mod tests {
         .expect("a slow editor blocked the next change");
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn edits_reach_other_people_and_disk_even_when_the_writer_stops_reading() {
         let folder = tempfile::tempdir().unwrap();
         let file = folder.path().join("shared.txt");
@@ -165,18 +165,15 @@ mod tests {
             contract::decode(&reply),
             Ok(Frame::Message(ToClient::Joined { .. }))
         ));
-        let full = crate::canvas::PIPE_QUEUE as u64 + 1;
+        let room = editor.receiver.max_capacity();
+        let full = room as u64 + 1;
         for seq in 1..=full {
             editor.sender.send(edit(seq)).await.unwrap();
         }
         observed(&mut reader, full).await;
-        tokio::time::timeout(Duration::from_secs(5), async {
-            while editor.receiver.len() < crate::canvas::PIPE_QUEUE {
-                tokio::task::yield_now().await;
-            }
-        })
-        .await
-        .expect("the writer's reply queue did not fill");
+        // The clock goes on only when nobody has anything left to do.
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        assert_eq!(editor.receiver.len(), room, "the writer has room for replies");
         editor.sender.send(edit(full + 1)).await.unwrap();
         observed(&mut reader, full + 1).await;
         editor.sender.send(edit(full + 2)).await.unwrap();

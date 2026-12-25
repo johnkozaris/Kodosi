@@ -429,8 +429,8 @@ only their author hears that a program wrote over them.
 
 Each format has a crate that reads, edits and writes it, and an editor page. Text and Office
 packages are shared. A save changes only the edited places in the file that is on the disk. What
-the editor does not understand stays there and goes along with what it belongs to. A formula over
-a table of a workbook means cells, in the calculator of the host and in the page. What they cannot
+the editor does not understand stays there and goes along with what it belongs to. A table or a
+name in a formula means cells, in the calculator of the host and in the page. What they cannot
 work out keeps the result of the file. Formulas follow the new name of a column in the save, and
 the open workbook takes them over from there.
 
@@ -440,6 +440,8 @@ copies that other programs keep. The table of contents loses the words that no p
 more. A page that nobody can read counts as showing nothing, so a scan can lose all of its titles.
 
 The editor loads a bundled page without network access. The page treats document text as data.
+What it may load stands beside it in `content-security-policy.txt`. The apps and the browser host
+send that rule with every file of the page, and without it they do not open the page.
 Agents use the same host task through `kodosi doc`.
 
 ### Shared browser

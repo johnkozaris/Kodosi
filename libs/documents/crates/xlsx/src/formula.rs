@@ -360,6 +360,12 @@ pub(crate) struct Shift {
 }
 
 impl Shift {
+    /// The move that takes this one back.
+    pub(crate) fn back(self) -> Self {
+        let count = -self.count;
+        Self { count, ..self }
+    }
+
     fn last(self) -> u32 {
         (if self.rows { MOST_ROWS } else { MOST_COLUMNS }) - 1
     }
