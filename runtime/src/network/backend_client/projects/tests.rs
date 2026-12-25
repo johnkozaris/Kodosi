@@ -234,7 +234,7 @@ async fn a_key_made_by_someone_who_left_is_replaced_before_anyone_writes_with_it
     assert!(!left.key_maker_left());
     cache.projects.insert(project, left);
     assert_eq!(
-        cache.writing_key(project).unwrap().2.as_ref(),
+        cache.writing_key(project).unwrap().key.as_ref(),
         new_key.as_ref()
     );
 }
@@ -1308,13 +1308,13 @@ async fn owner_recovers_solo_project_only_when_every_prior_recipient_is_revoked(
         .await
         .unwrap();
     assert!(!kept.keys.contains_key(&1));
-    let (_, epoch, writable) = credentials
+    let writing = credentials
         .projects()
         .await
         .unwrap()
         .writing_key(project)
         .unwrap();
-    assert_eq!((epoch, writable.as_ref()), (2, key.as_ref()));
+    assert_eq!((writing.epoch, writing.key.as_ref()), (2, key.as_ref()));
 
     #[cfg(feature = "host")]
     {
