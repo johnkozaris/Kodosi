@@ -144,7 +144,14 @@ impl Copilot {
             return;
         }
         let more = text(data, "deltaContent");
-        if !more.is_empty() && self.thoughts.grow(chat, id, at, more, reasoning) {
+        if more.is_empty() {
+            return;
+        }
+        if !self.thoughts.knows(id) {
+            // The one before is over. Copilot says so only after the last one.
+            chat.finish_thoughts();
+        }
+        if self.thoughts.grow(chat, id, at, more, reasoning) {
             self.now = Some(ChatNow::Thinking);
         }
     }

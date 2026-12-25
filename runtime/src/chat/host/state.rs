@@ -284,6 +284,14 @@ impl Chat {
         });
     }
 
+    /// Ends the thoughts that still grow.
+    pub(super) fn finish_thoughts(&mut self) {
+        let open = self.those(|item| matches!(item.body, ChatBody::Reasoning { live: true, .. }));
+        for id in open {
+            self.finish_text(&id);
+        }
+    }
+
     /// Ends the words that still grow, and the open steps that `ends` picks. A command can go on
     /// in the background.
     pub(super) fn finish_open(
