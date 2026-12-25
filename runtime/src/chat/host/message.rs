@@ -1,5 +1,5 @@
-//! A message of a person as the agent gets it: its files are on this computer, and a long text is
-//! one of them.
+//! A message of a person as the agent gets it: its files are on this computer, and a text that is too
+//! long for a message is one of them.
 
 use std::path::{Path, PathBuf};
 
@@ -10,8 +10,6 @@ use crate::{
     text::Text,
 };
 
-const INLINE_BYTES: usize = 8 * 1024;
-const INLINE_LINES: usize = 120;
 const HEAD_BYTES: usize = 700;
 const HEAD_LINES: usize = 8;
 const TAIL_BYTES: usize = 350;
@@ -37,12 +35,12 @@ impl Kept {
         attached: Attached,
     ) -> Result<Self, Text> {
         let text = text.trim();
-        let long = text.len() > INLINE_BYTES || text.matches('\n').count() >= INLINE_LINES;
-        let becomes_file = long
+        let too_long = text.len() > MOST_MESSAGE;
+        let becomes_file = too_long
             && folder.is_some()
             && attached.files.len() < MOST_MESSAGE_FILES
             && !is_command(text);
-        if text.len() > MOST_MESSAGE && !becomes_file {
+        if too_long && !becomes_file {
             return Err(text!("The text is empty or too long."));
         }
         let mut kept = Self {
@@ -64,12 +62,8 @@ impl Kept {
             }
             if becomes_file {
                 let whole = SentFile::new(kept.text.clone().into(), "message.txt".to_owned());
-                if let Some(path) = whole.ok().and_then(|file| keep(&folder, &file)) {
-                    kept.files.push(path);
-                    kept.text = ends_of(&kept.text);
-                } else if kept.text.len() > MOST_MESSAGE {
-                    return None;
-                }
+                kept.files.push(keep(&folder, &whole.ok()?)?);
+                kept.text = ends_of(&kept.text);
             }
             Some(kept)
         });
