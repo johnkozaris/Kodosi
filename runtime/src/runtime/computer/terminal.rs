@@ -43,9 +43,12 @@ impl Runtime {
         let Some(local) = self.here.local.get_mut(&id) else {
             return;
         };
-        let Some(before) = local.hear(look, self.scope.user.as_deref()) else {
+        let Some(mut before) = local.hear(look, self.scope.user.as_deref()) else {
             return;
         };
+        if local.record.only_title_differs(&mut before) {
+            return self.catalog.changes_soon(tokio::time::Instant::now());
+        }
         let other_program = local.record.program != before.program;
         if other_program {
             local.program_changed(&self.here.launcher);

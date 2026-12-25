@@ -275,6 +275,12 @@ pub struct TerminalMetadata {
 }
 
 impl TerminalMetadata {
+    /// Whether its title is new since `before` and nothing else. Then `before` has the new title.
+    pub(crate) fn only_title_differs(&self, before: &mut Self) -> bool {
+        let title = std::mem::replace(&mut before.title, self.title.clone());
+        title != self.title && before == self
+    }
+
     #[cfg(feature = "host")]
     pub(crate) fn view(&self) -> SessionView {
         SessionView::new(self.face, self.canvas.as_deref())

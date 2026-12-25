@@ -158,6 +158,9 @@ person has, and the sign that each session carries. The list also says whether a
 is complete once the server named all sessions on the connection that this device has now. No app asks
 for a list by itself: with each new connection the runtime reads the sessions, friends, devices and
 projects anew, after that the server tells every change, and an app that starts gets the last of each.
+A new session, or one that closes, shows at once. The rest goes out at most four times a second. The
+title of an agent at work changes many times a second, so for a title the runtime does not even put the
+list together more often than that.
 
 An app says what it has on its screen: the sessions, the conversation with Dosi, the project whose chat
 shows down to its end, and whether the person has the app before them. From that the runtime alone knows

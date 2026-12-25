@@ -318,6 +318,9 @@ impl Runtime {
         self.watch_dosi();
         self.catch_up_here();
         self.tend_dosi();
+        if self.catalog.is_outdated(tokio::time::Instant::now()) {
+            self.publish_catalog();
+        }
         self.send_list(sessions::catalog::Catalog::take_due);
     }
 

@@ -30,6 +30,8 @@ struct Open {
     id: Uuid,
     place: Place,
     folder: PathBuf,
+    /// The name of this computer. The list of sessions needs it at every change, and asking for it takes a moment.
+    computer: String,
     /// What it shows, as the apps last heard.
     shows: Option<Canvas>,
     published: bool,
@@ -92,7 +94,7 @@ impl DosiCanvas {
             is_owner: true,
             owner_user_id: owner,
             host_device_id: device,
-            host_name: Some(crate::network::host_label()),
+            host_name: Some(open.computer.clone()),
             working_dir: Some(open.folder.to_string_lossy().into_owned()),
             canvas: open.shows.clone(),
             look,
@@ -162,6 +164,7 @@ impl DosiCanvas {
             id,
             place,
             folder,
+            computer: crate::network::host_label(),
             shows: None,
             published: false,
         }));

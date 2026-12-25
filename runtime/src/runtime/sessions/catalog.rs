@@ -21,8 +21,13 @@ pub(in crate::runtime) const PACE: Duration = Duration::from_millis(250);
 
 #[derive(Default)]
 pub(in crate::runtime) struct Catalog {
+    /// The list that the apps have, and when it went out.
     sent: Option<(Instant, Listing)>,
+    /// A newer one and its turn. It goes out earlier if there is other news, which may build on it.
     waiting: Option<(Instant, Listing)>,
+    /// When a list was put together last, and when it has to be again. Nothing builds on that one.
+    made: Option<Instant>,
+    outdated: Option<Instant>,
     /// Whether the last list was complete.
     complete: bool,
 }
@@ -38,6 +43,7 @@ pub(in crate::runtime) struct Listing {
 
 impl Catalog {
     pub(in crate::runtime) fn changed(&mut self, listing: Listing, now: Instant) -> Option<Event> {
+        (self.made, self.outdated) = (Some(now), None);
         self.complete = listing.complete;
         if let Some((at, sent)) = &self.sent
             && now < *at + PACE
@@ -50,15 +56,29 @@ impl Catalog {
         self.send(listing, now)
     }
 
+    /// Something changed that can wait for its turn, such as the title of an agent at work, which
+    /// changes many times a second.
+    pub(in crate::runtime) fn changes_soon(&mut self, now: Instant) {
+        let turn = self.made.map_or(now, |made| made + PACE);
+        self.outdated.get_or_insert(turn);
+    }
+
+    /// Whether the list has to be put together again now.
+    pub(in crate::runtime) fn is_outdated(&self, now: Instant) -> bool {
+        self.outdated.is_some_and(|due| due <= now)
+    }
+
     pub(in crate::runtime) fn due(&self) -> Option<Instant> {
-        self.waiting.as_ref().map(|(due, _)| *due)
+        let waiting = self.waiting.as_ref().map(|(due, _)| *due);
+        waiting.into_iter().chain(self.outdated).min()
     }
 
     pub(in crate::runtime) fn take_due(&mut self, now: Instant) -> Option<Event> {
-        self.due()
-            .is_some_and(|due| due <= now)
-            .then(|| self.take(now))
-            .flatten()
+        let (due, _) = self.waiting.as_ref()?;
+        if *due > now {
+            return None;
+        }
+        self.take(now)
     }
 
     pub(in crate::runtime) fn take(&mut self, now: Instant) -> Option<Event> {

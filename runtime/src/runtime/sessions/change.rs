@@ -46,6 +46,9 @@ impl Runtime {
                 if let Some(remote) = self.remotes.get_mut(id)
                     && remote.record != record
                 {
+                    if record.only_title_differs(&mut remote.record) {
+                        return self.catalog.changes_soon(tokio::time::Instant::now());
+                    }
                     let (before, now) = (&remote.record.connected_users, &record.connected_users);
                     if looked_on
                         && let joined @ Some(_) = newcomer(before, now, self.scope.user.as_deref())
