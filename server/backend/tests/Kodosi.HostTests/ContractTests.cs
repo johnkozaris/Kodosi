@@ -60,7 +60,7 @@ public sealed partial class ContractTests(PostgresFixture postgres)
         Assert.Equal(PlanLimits.Safety.ProjectPeople, project.GetProperty("people").GetInt32());
         Assert.Equal(ProjectService.MaxProjectRecipients, project.GetProperty("recipients").GetInt32());
         var pipes = connections.GetProperty("pipes");
-        Assert.Equal(ConnectionEndpoints.MessageBytes, pipes.GetProperty("messageMaxBytes").GetInt32());
+        Assert.Equal(Wire.MessageBytes, pipes.GetProperty("messageMaxBytes").GetInt32());
         Assert.Equal(ConnectionDirectory.MaximumSessionPipes, pipes.GetProperty("viewersMax").GetInt32());
         Assert.Equal(ConnectionDirectory.MaximumDevicePipes, pipes.GetProperty("deviceMax").GetInt32());
         Assert.Equal(ConnectionDirectory.MaximumCalls, pipes.GetProperty("callsMax").GetInt32());
