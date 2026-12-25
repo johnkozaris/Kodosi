@@ -50,8 +50,9 @@ const readCommands = reading('commands', async rpc => {
   const { commands } = await rpc.commands.list()
   offered.clear()
   for (const command of commands) for (const name of [command.name, ...command.aliases ?? []]) offered.set(name, command)
+  // Of what a skill takes Copilot says only that it takes instructions.
   return { commands: commandList(commands).map(({ name, description, input, kind }) => ({
-    name, description: display(description, 400), hint: display(input?.hint, 400), origin: display(kind, 400),
+    name, description: display(description, 400), hint: kind === 'skill' ? undefined : display(input?.hint, 400), origin: display(kind, 400),
   })) }
 })
 
