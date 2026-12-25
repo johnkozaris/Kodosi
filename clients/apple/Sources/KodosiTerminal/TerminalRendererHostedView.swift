@@ -27,6 +27,9 @@ public final class TerminalRendererHostedView: TerminalView {
     #if os(macOS)
         var focusRequest = 0
         var takesFocus = true
+        var picks = 0
+        /// It gets the keyboard because the person picked it.
+        var isPicked = false
         var accessibilityViewportText = ""
         var isReadOnlySelectionDrag = false
         var keyOfferedToMenu: NSEvent?

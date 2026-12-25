@@ -12,6 +12,7 @@
         private let accessibilityIdentifier: String
         private let shouldFocus: Bool
         private let focusRequest: Int
+        private let picks: Int
         private let takesFocus: Bool
         private let allowsFocus: Bool
         private let allowsInput: Bool
@@ -19,16 +20,18 @@
         private let otherComputer: String?
         private let isSurfaceVisible: Bool
         private let onFocus: () -> Void
-        private let onFocusChange: (Bool) -> Void
+        private let onFocusChange: (_ focused: Bool, _ returning: Bool) -> Void
 
         /// A new `focusRequest` asks for the keyboard again, though the terminal was to have it already, and `onFocusChange`
         /// answers each one that it got. `takesFocus` is false while the person writes somewhere else. A click still gives the
-        /// terminal the keyboard.
+        /// terminal the keyboard. `returning` says that the keyboard came back without a click or a new count of `picks`: something
+        /// above the terminal closed, or the person came back into the app. `onFocus` runs when a terminal gets the keyboard that
+        /// was not to have it, and at each click.
         public init(
             session: TerminalRendererSession, sessionName: String, accessibilityIdentifier: String,
-            shouldFocus: Bool, focusRequest: Int, takesFocus: Bool, allowsFocus: Bool, allowsInput: Bool,
+            shouldFocus: Bool, focusRequest: Int, picks: Int, takesFocus: Bool, allowsFocus: Bool, allowsInput: Bool,
             asksBeforeClipboardRead: Bool, otherComputer: String?, isSurfaceVisible: Bool,
-            onFocus: @escaping () -> Void, onFocusChange: @escaping (Bool) -> Void,
+            onFocus: @escaping () -> Void, onFocusChange: @escaping (_ focused: Bool, _ returning: Bool) -> Void,
         ) {
             self.session = session
             options = session.options
@@ -36,6 +39,7 @@
             self.accessibilityIdentifier = accessibilityIdentifier
             self.shouldFocus = shouldFocus
             self.focusRequest = focusRequest
+            self.picks = picks
             self.takesFocus = takesFocus
             self.allowsFocus = allowsFocus
             self.allowsInput = allowsInput
@@ -67,9 +71,10 @@
             view.allowsFocus = allowsFocus
             view.asksBeforeClipboardRead = asksBeforeClipboardRead
             view.show(session, options: options, allowsInput: allowsInput, visible: isSurfaceVisible)
-            view.onFocusChange = { focused in
-                onFocusChange(focused)
-                if focused {
+            view.onFocusChange = { [weak view] focused in
+                let pressed = view?.isPressed == true
+                onFocusChange(focused, !pressed && view?.isPicked != true)
+                if focused, pressed || !shouldFocus {
                     onFocus()
                 }
             }
@@ -93,10 +98,12 @@
         }
 
         private func synchronizeFocus(_ view: TerminalRendererHostedView) {
+            let picked = view.picks != picks
             let focusChanged = view.requestedFocus != shouldFocus || view.focusRequest != focusRequest
                 || (view.takesFocus && !takesFocus)
             view.requestedFocus = shouldFocus
             view.focusRequest = focusRequest
+            view.picks = picks
             view.takesFocus = takesFocus
             guard focusChanged else { return }
             Task { [weak view] in
@@ -108,10 +115,12 @@
                     return
                 }
                 if shouldFocus, view.takesFocus {
+                    view.isPicked = picked
+                    defer { view.isPicked = false }
                     if window.firstResponder !== view {
                         window.makeFirstResponder(view)
                     } else {
-                        onFocusChange(true)
+                        onFocusChange(true, !picked)
                     }
                 } else if window.firstResponder === view {
                     window.makeFirstResponder(nil)

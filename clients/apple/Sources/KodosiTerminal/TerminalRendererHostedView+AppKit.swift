@@ -51,6 +51,13 @@
             window.makeFirstResponder(self)
         }
 
+        /// The person presses the mouse in this terminal now.
+        internal var isPressed: Bool {
+            guard let event = NSApp.currentEvent, event.window === window,
+                  [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type) else { return false }
+            return bounds.contains(convert(event.locationInWindow, from: nil))
+        }
+
         override func becomeFirstResponder() -> Bool {
             allowsFocus && super.becomeFirstResponder()
         }
@@ -176,6 +183,8 @@
         }
 
         override func mouseDown(with event: NSEvent) {
+            // Another view may have the size since the terminal got the keyboard.
+            if window?.firstResponder === self { onFocusChange?(true) }
             guard allowsInput else {
                 isReadOnlySelectionDrag = true
                 super.mouseDown(with: selectionEvent(from: event))
