@@ -1,10 +1,26 @@
+//! One page of the list of saved conversations.
+
 use super::storage;
 use crate::{
-    check,
+    Error, Result,
+    check::{self, invalid},
     provider::{ConversationListPage, ConversationRef, Provider},
 };
 
 const MOST_CURSOR_BYTES: usize = 128;
+
+/// The conversation that the last page ended with is not in the list any more.
+pub(super) fn changed() -> Error {
+    Error::Text(text!(
+        "The saved conversations changed. Open the list again."
+    ))
+}
+
+pub(super) fn too_many() -> Error {
+    Error::Text(text!(
+        "There are too many saved conversations to look through. Choose a folder."
+    ))
+}
 
 pub(super) struct Page {
     items: Vec<ConversationRef>,
@@ -25,15 +41,13 @@ impl Page {
         self.items.len()
     }
 
-    pub(super) fn add(&mut self, mut item: ConversationRef) -> Result<bool, String> {
+    pub(super) fn add(&mut self, mut item: ConversationRef) -> Result<bool> {
         let names = |title: &String| check::name(title.trim(), "title").is_ok();
         item.title_names = item.title.as_ref().is_some_and(names);
-        let size = serde_json::to_vec(&item)
-            .map_err(|error| error.to_string())?
-            .len();
+        let size = serde_json::to_vec(&item)?.len();
         if self.bytes.saturating_add(size) > self.budget {
             return if self.items.is_empty() {
-                Err("Conversation metadata exceeds maxBytes".to_owned())
+                invalid("Conversation metadata exceeds maxBytes")
             } else {
                 Ok(false)
             };
@@ -59,17 +73,17 @@ impl Page {
     }
 }
 
-pub(super) fn after(cursor: Option<&str>, provider: Provider) -> Result<Option<&str>, String> {
+pub(super) fn after(cursor: Option<&str>, provider: Provider) -> Result<Option<&str>> {
     let Some(cursor) = cursor else {
         return Ok(None);
     };
     if cursor.len() > MOST_CURSOR_BYTES {
-        return Err("Conversation cursor exceeds its limit".to_owned());
+        return invalid("Conversation cursor exceeds its limit");
     }
-    let id = cursor
-        .strip_prefix(provider.executable())
-        .and_then(|rest| rest.strip_prefix(':'))
-        .ok_or_else(|| "Cursor belongs to a different provider".to_owned())?;
+    let id = cursor.strip_prefix(provider.executable());
+    let Some(id) = id.and_then(|rest| rest.strip_prefix(':')) else {
+        return invalid("Cursor belongs to a different provider");
+    };
     storage::conversation_id(id)?;
     Ok(Some(id))
 }

@@ -182,7 +182,7 @@ impl Runtime {
 }
 
 async fn provider_reply(home: &Path, shell: &Path, command: &Command) -> Result<Reply> {
-    let root = |provider| provider::state_root(home, provider).map_err(Error::Invalid);
+    let root = |provider| provider::state_root(home, provider);
     Ok(match command {
         Command::DiscoverConversations {
             provider,
@@ -202,7 +202,7 @@ async fn provider_reply(home: &Path, shell: &Path, command: &Command) -> Result<
                 *max_bytes,
             );
             Reply::Conversations {
-                result: page.await.map_err(Error::Invalid)?,
+                result: page.await?,
             }
         }
         Command::ReadConversation {
@@ -225,7 +225,7 @@ async fn provider_reply(home: &Path, shell: &Path, command: &Command) -> Result<
                 *max_bytes,
             );
             Reply::Conversation {
-                result: page.await.map_err(Error::Invalid)?,
+                result: page.await?,
             }
         }
         Command::InspectProvider {
@@ -237,7 +237,7 @@ async fn provider_reply(home: &Path, shell: &Path, command: &Command) -> Result<
             let root = root(*provider)?;
             let info = provider::inspect(&root, *provider, working_directory.as_deref(), program);
             Reply::Provider {
-                result: info.await.map_err(Error::Invalid)?,
+                result: info.await?,
             }
         }
         _ => return Err(Error::Invalid("expected provider request".to_owned())),

@@ -4,8 +4,12 @@ use std::collections::HashSet;
 
 use serde_json::Value;
 
-use super::claude;
-use crate::provider::{ConversationEntry, Provider};
+use super::{claude, storage::unknown};
+use crate::{
+    Result,
+    check::invalid,
+    provider::{ConversationEntry, Provider},
+};
 
 const MAX_PREVIEW_BYTES: usize = 1024 * 1024 - 1024;
 /// The first of these that a tool was given says what it did.
@@ -26,19 +30,12 @@ struct Preview {
     tools: HashSet<String>,
 }
 
-pub(super) fn conversation(
-    provider: Provider,
-    raw: &str,
-) -> Result<Vec<ConversationEntry>, String> {
+pub(super) fn conversation(provider: Provider, raw: &str) -> Result<Vec<ConversationEntry>> {
     let mut preview = Preview::default();
-    for (index, line) in raw.lines().enumerate() {
-        if line.trim().is_empty() {
-            continue;
-        }
-        let record: Value = serde_json::from_str(line)
-            .map_err(|error| format!("Malformed transcript record {}: {error}", index + 1))?;
+    for line in raw.lines().filter(|line| !line.trim().is_empty()) {
+        let record: Value = serde_json::from_str(line).map_err(unknown)?;
         if !record.is_object() {
-            return Err(format!("Transcript record {} is not an object", index + 1));
+            return Err(unknown("a record is no object"));
         }
         match provider {
             Provider::Claude => preview.claude(&record)?,
@@ -49,7 +46,7 @@ pub(super) fn conversation(
 }
 
 impl Preview {
-    fn claude(&mut self, record: &Value) -> Result<(), String> {
+    fn claude(&mut self, record: &Value) -> Result<()> {
         if let Some(text) = claude::said(record) {
             return self.push("user", text, None);
         }
@@ -67,7 +64,7 @@ impl Preview {
         Ok(())
     }
 
-    fn copilot(&mut self, record: &Value) -> Result<(), String> {
+    fn copilot(&mut self, record: &Value) -> Result<()> {
         let data = &record["data"];
         match record["type"].as_str() {
             Some("user.message") => self.push("user", text_content(&data["content"]), None)?,
@@ -94,7 +91,7 @@ impl Preview {
         id.is_none_or(|id| self.tools.insert(id))
     }
 
-    fn tool(&mut self, name: &Value, arguments: &Value) -> Result<(), String> {
+    fn tool(&mut self, name: &Value, arguments: &Value) -> Result<()> {
         let mut told = TOLD.iter().filter_map(|key| arguments[*key].as_str());
         let summary = told.find(|text| !text.is_empty());
         let mut summary = redact(summary.unwrap_or_default());
@@ -106,12 +103,7 @@ impl Preview {
         self.push("tool_use", summary, Some(name.to_owned()))
     }
 
-    fn push(
-        &mut self,
-        role: &str,
-        content: String,
-        tool_name: Option<String>,
-    ) -> Result<(), String> {
+    fn push(&mut self, role: &str, content: String, tool_name: Option<String>) -> Result<()> {
         if content.is_empty() && tool_name.is_none() {
             return Ok(());
         }
@@ -120,12 +112,10 @@ impl Preview {
             content,
             tool_name,
         };
-        let encoded = serde_json::to_vec(&entry).map_err(|error| error.to_string())?;
-        self.encoded_bytes += encoded.len() + 1;
+        self.encoded_bytes += serde_json::to_vec(&entry)?.len() + 1;
         if self.encoded_bytes > MAX_PREVIEW_BYTES {
-            return Err(
-                "Decoded conversation exceeds the preview byte limit; request fewer records"
-                    .to_owned(),
+            return invalid(
+                "Decoded conversation exceeds the preview byte limit; request fewer records",
             );
         }
         self.entries.push(entry);

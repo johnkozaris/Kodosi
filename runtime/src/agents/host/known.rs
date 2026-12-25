@@ -355,6 +355,13 @@ impl Agent {
         }
     }
 
+    pub(crate) fn not_installed(self) -> Text {
+        text!(
+            "{agent} is not installed on this computer.",
+            agent = self.label()
+        )
+    }
+
     pub(crate) fn runs_in_chat(self) -> bool {
         self.known().chat == Chat::Served
     }

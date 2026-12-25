@@ -72,7 +72,7 @@ pub struct ConversationPage {
     pub entries: Vec<ConversationEntry>,
     pub next_before_byte: Option<u64>,
     pub source_file_bytes: u64,
-    pub degraded_reason: Option<String>,
+    pub degraded_reason: Option<Text>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -90,5 +90,5 @@ pub struct ProviderInfo {
     pub provider: Provider,
     pub executable: Option<String>,
     pub files: Vec<ConfigFile>,
-    pub message: Option<String>,
+    pub message: Option<Text>,
 }

@@ -133,7 +133,7 @@ const fn hidden(_: &std::fs::DirEntry) -> bool {
     false
 }
 
-fn unreadable(error: &std::io::Error) -> Error {
+pub(crate) fn unreadable(error: &std::io::Error) -> Error {
     match error.kind() {
         std::io::ErrorKind::NotFound => Error::Text(text!("This folder is not there.")),
         std::io::ErrorKind::PermissionDenied => {

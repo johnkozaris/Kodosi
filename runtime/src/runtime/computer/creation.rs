@@ -72,7 +72,7 @@ impl Runtime {
         if let Some(resume) = resume
             && self.here.local.values().map(|local| &local.creation).chain(self.here.creating.values())
                 .any(|command| matches!(command, Command::CreateSession { resume: Some(active), .. } if active == resume)) {
-                return Err(Error::Refused(text!("This provider conversation is already running in Kodosi.")));
+                return Err(Error::Refused(crate::provider::still_open()));
             }
         let like = match like {
             Some(terminal) => self.here.running_agent(terminal)?,
