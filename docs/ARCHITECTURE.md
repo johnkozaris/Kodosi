@@ -277,11 +277,11 @@ reconnecting, the person checks the answer before sending again. The client neve
 on its own.
 
 What a person wrote for somebody else and has not sent has one owner, the runtime of that device. It keeps
-the words for each conversation, each project, Dosi and the first prompt of a new session. A client shows
-them in a text field and hands over every change. The runtime also has the rules: how dictated words join
-the ones that are there, what stays after a send, and when a slash is no command. The device keeps up to 32
-drafts and 128 KiB of text and quotes in total. An edit above 64 KiB leaves the previous saved copy in
-place.
+the words for each conversation, each project, Dosi, the first prompt of a new session and the message box
+that a phone has under a terminal. A client shows them in a text field and hands over every change. The
+runtime also has the rules: how dictated words join the ones that are there, what stays after a send, and
+when a slash is no command. The device keeps up to 32 drafts and 128 KiB of text and quotes in total. An
+edit above 64 KiB leaves the previous saved copy in place.
 
 A message on its way waits in the runtime until the chat says that it has it. If the connection falls, the
 message goes out again over the next one. Its number comes from its words, its files and the turn in which

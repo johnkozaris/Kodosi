@@ -60,8 +60,11 @@ import com.kodosi.mobile.canvas.CanvasArrival
 import com.kodosi.mobile.canvas.CanvasKey
 import com.kodosi.mobile.canvas.CanvasPart
 import com.kodosi.mobile.canvas.screen.WindowControls
+import com.kodosi.mobile.chat.DraftPlace
 import com.kodosi.mobile.chat.SessionChatView
+import com.kodosi.mobile.chat.UnsentWords
 import com.kodosi.mobile.people.rememberViewers
+import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.terminal.InterruptedTyping
@@ -126,10 +129,18 @@ private class TerminalDesk(val draft: TextFieldState, composerOpen: MutableState
 }
 
 @Composable
-private fun rememberTerminalDesk(sessionId: String): TerminalDesk {
-    val draft = rememberSaveable(sessionId, saver = TextFieldState.Saver) { TextFieldState() }
+private fun rememberTerminalDesk(commands: CommandSink, sessionId: String): TerminalDesk {
+    val scope = rememberCoroutineScope()
+    val words = remember(sessionId) { UnsentWords(commands, scope) }
     val composerOpen = rememberSaveable(sessionId) { mutableStateOf(false) }
-    return remember(sessionId) { TerminalDesk(draft, composerOpen) }
+    DisposableEffect(words) {
+        words.open(DraftPlace.terminal(sessionId))
+        onDispose {
+            words.now()
+            words.close()
+        }
+    }
+    return remember(sessionId) { TerminalDesk(words.box, composerOpen) }
 }
 
 @Composable
@@ -151,7 +162,7 @@ fun SessionScreen(
         return
     }
     val connection = remember(sessionId, model.commands.accountEpoch) { model.visits.visit(sessionId) } ?: return
-    val desk = rememberTerminalDesk(sessionId)
+    val desk = rememberTerminalDesk(model.commands, sessionId)
     val held = connection.interrupted.collectAsStateWithLifecycle().value
     val preferences by model.preferences.state.collectAsStateWithLifecycle()
     val chatting = session.shownFace == SessionFace.CHAT

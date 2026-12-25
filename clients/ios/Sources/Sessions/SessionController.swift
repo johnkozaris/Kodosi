@@ -22,7 +22,6 @@ enum TerminalMessage {
 final class SessionController {
     private(set) var sessionId: String
     let surfaceId = UUID()
-    var draft = ""
     var keyboard = TerminalKeyboard(hardware: GCKeyboard.coalesced != nil)
     /// The search in the chat.
     var finding = false
@@ -46,6 +45,7 @@ final class SessionController {
     @ObservationIgnored let store: SessionStore
     @ObservationIgnored let lock: AppLock
     @ObservationIgnored private let account: AccountStore
+    @ObservationIgnored private let unsent: UnsentWords
     @ObservationIgnored private var openTask: Task<Void, Never>?
     @ObservationIgnored private var listed: RuntimeSession?
     /// The person came here or did something here, and the terminal does not know it yet.
@@ -57,6 +57,7 @@ final class SessionController {
         store = visits.sessions
         self.lock = lock
         self.account = account
+        unsent = UnsentWords(commands: store.commands)
         opening = store.session(sessionId).map { $0.canOpen && !$0.isConnected } ?? false
     }
 
@@ -67,6 +68,12 @@ final class SessionController {
     var replacement: RuntimeSession? {
         guard !ending, let listed, let owner = listed.ownerUserId, let host = listed.hostDeviceId else { return nil }
         return store.entries.restart(of: listed.id, owner: owner, host: host)
+    }
+
+    /// What the person writes in the box under the terminal.
+    var draft: String {
+        get { unsent.text }
+        set { unsent.text = newValue }
     }
 
     /// The terminal of the session, once the screen showed it.
@@ -136,6 +143,8 @@ final class SessionController {
         guard visible else { return }
         visible = false
         typeAhead.drop()
+        // The page reads them again when it comes back, because another page of the session can have sent them.
+        unsent.forget()
         leave()
         visits.leave(sessionId, from: surfaceId)
     }
@@ -155,6 +164,7 @@ final class SessionController {
             listed = session
         }
         visits.watch(sessionId, watching, on: surfaceId)
+        if visible { unsent.open(.terminal(session: sessionId)) }
         guard let terminal else { return letGo() }
         terminal.connection.allowInput(canType, by: surfaceId)
         guard canType else { return terminal.unfocus(by: surfaceId) }
