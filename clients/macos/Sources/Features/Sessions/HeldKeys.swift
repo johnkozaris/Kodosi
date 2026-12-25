@@ -12,12 +12,15 @@ struct HeldKey {
 }
 
 /// What the person types from the moment they pick a session until a view of it has the keyboard, because the last one keeps it for
-/// a moment.
+/// a moment. The same goes for a field that a shortcut opens.
 final class HeldKeys {
+    /// Stands for that field where the others have the ID of a session.
+    private static let field = "field"
     let typeAhead = TypeAhead<HeldKey>()
     private let sessions: SessionStore
     /// What had the keyboard when the person picked the session that the keys wait for.
     private weak var before: NSResponder?
+    private var fieldCame: NSKeyValueObservation?
 
     init(sessions: SessionStore) {
         self.sessions = sessions
@@ -37,6 +40,16 @@ final class HeldKeys {
         }
     }
 
+    /// A shortcut opens a place with a field. A small field that has the keyboard keeps it until then: what is typed there runs nothing.
+    func holdForField() {
+        guard let window = AppWindow.main.window, (window.firstResponder as? NSText)?.isFieldEditor != true else { return }
+        before = window.firstResponder
+        typeAhead.hold(for: Self.field)
+        fieldCame = window.observe(\.firstResponder) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.give(to: Self.field) }
+        }
+    }
+
     /// The terminal of this session takes no keys for a while. The person may type on there.
     func lose(at id: String) {
         if sessions.live[id]?.renderer.hasKeyboard == true { typeAhead.lose(for: id) }
@@ -49,7 +62,9 @@ final class HeldKeys {
             && event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command
         // A field that took the keyboard since the pick, like the one for a name, keeps what is typed there.
         let elsewhere = event.window?.firstResponder is NSText && event.window?.firstResponder !== before && view(of: id) == nil
-        guard AppWindow(event.window) == .main, !covered, !elsewhere, pastes || !event.modifierFlags.contains(.command) else {
+        guard AppWindow(event.window) == .main, !covered || id == Self.field, !elsewhere,
+              pastes || !event.modifierFlags.contains(.command)
+        else {
             typeAhead.interrupt()
             return false
         }
@@ -62,9 +77,9 @@ final class HeldKeys {
         guard typeAhead.session == id else { return }
         // AppKit first finishes changing the first responder.
         DispatchQueue.main.async { [self] in
-            guard let session = sessions.session(id), let view = view(of: id) else { return }
+            guard let view = view(of: id) else { return }
             // Words that were typed blindly never answer a question. Before it is connected, a chat does not know whether it has one.
-            let chat = session.showsChat ? sessions.chats.chat(id) : nil
+            let chat = sessions.session(id)?.showsChat == true ? sessions.chats.chat(id) : nil
             if let chat, !chat.canWrite { return }
             let takes = chat?.canWriteMessage ?? true
             for key in typeAhead.arrive(at: id, takes: takes) {
@@ -85,8 +100,10 @@ final class HeldKeys {
 
     /// The view that has the keyboard, if what a person types there goes to this session.
     private func view(of id: String) -> NSView? {
-        guard let session = sessions.session(id), let window = AppWindow.main.window, window.isKeyWindow,
+        guard let window = AppWindow.main.window, window.isKeyWindow,
               let view = window.firstResponder as? NSView, !view.isHiddenOrHasHiddenAncestor else { return nil }
+        if id == Self.field { return view is NSText && view !== before ? view : nil }
+        guard let session = sessions.session(id) else { return nil }
         let takes = if session.showsChat {
             (view as? ComposerTextView)?.types(in: sessions.chats.chat(id))
         } else {
