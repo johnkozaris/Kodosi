@@ -2,6 +2,16 @@ package com.kodosi.mobile.runtime
 
 import android.content.Context
 import androidx.compose.ui.unit.IntSize
+import com.kodosi.mobile.BuildConfig.KODOSI_FFI_OK
+import com.kodosi.mobile.BuildConfig.KODOSI_FFI_RUNTIME_STOPPED
+import com.kodosi.mobile.BuildConfig.KODOSI_FFI_SESSION_NOT_FOUND
+import com.kodosi.mobile.BuildConfig.KODOSI_FFI_STALE_SUBSCRIPTION
+import com.kodosi.mobile.BuildConfig.KODOSI_TALK_HUSH
+import com.kodosi.mobile.BuildConfig.KODOSI_TALK_SENTENCE_END
+import com.kodosi.mobile.BuildConfig.KODOSI_TALK_SOUND
+import com.kodosi.mobile.BuildConfig.KODOSI_VIDEO_FAILED
+import com.kodosi.mobile.BuildConfig.KODOSI_VIDEO_KEY
+import com.kodosi.mobile.BuildConfig.KODOSI_VIDEO_TAKEN
 import com.kodosi.mobile.canvas.video.VideoPatch
 import com.kodosi.mobile.canvas.video.VideoPipes
 import com.kodosi.mobile.dosi.TalkPlayback
@@ -59,11 +69,9 @@ class RuntimeHandle(private val video: VideoPipes) : TerminalRuntime {
     private val links = ConcurrentHashMap<String, TerminalLink>()
 
     fun start(context: Context, language: String): Start {
-        if (NativeRuntime.abiVersion() != Ffi.ABI_VERSION || NativeRuntime.protocolVersion() != Ffi.PROTOCOL_VERSION) {
-            return Start.Incompatible
-        }
+        if (!NativeRuntime.matches()) return Start.Incompatible
         KeystoreSecrets.initialize(context)
-        if (NativeRuntime.prepare(context.applicationContext) != Ffi.OK) return Start.Failed(null)
+        if (NativeRuntime.prepare(context.applicationContext) != KODOSI_FFI_OK) return Start.Failed(null)
         NativeRuntime.setLanguage(language)
         val started = NativeRuntime.start(this)
         if (started == 0L) return Start.Failed(NativeRuntime.lastStartFailure())
@@ -84,7 +92,7 @@ class RuntimeHandle(private val video: VideoPipes) : TerminalRuntime {
 
     override fun connect(sessionId: String, link: TerminalLink): Int {
         links[sessionId] = link
-        val current = handle.takeIf { it != 0L } ?: return Ffi.RUNTIME_STOPPED
+        val current = handle.takeIf { it != 0L } ?: return KODOSI_FFI_RUNTIME_STOPPED
         return NativeRuntime.terminalConnect(current, sessionId, link.subscriptionId, link.generation)
     }
 
@@ -95,7 +103,7 @@ class RuntimeHandle(private val video: VideoPipes) : TerminalRuntime {
     }
 
     override fun input(sessionId: String, incarnationId: String, link: TerminalLink, bytes: ByteArray): Int {
-        val current = handle.takeIf { it != 0L } ?: return Ffi.RUNTIME_STOPPED
+        val current = handle.takeIf { it != 0L } ?: return KODOSI_FFI_RUNTIME_STOPPED
         return NativeRuntime.terminalInput(
             current,
             sessionId,
@@ -115,7 +123,7 @@ class RuntimeHandle(private val video: VideoPipes) : TerminalRuntime {
     private fun video(pipe: String, act: String, call: (Long, String) -> Int) {
         val current = handle.takeIf { it != 0L } ?: return
         val result = call(current, pipe)
-        if (result != Ffi.OK && result != Ffi.SESSION_NOT_FOUND) RuntimeEventFaults.video(act, result)
+        if (result != KODOSI_FFI_OK && result != KODOSI_FFI_SESSION_NOT_FOUND) RuntimeEventFaults.video(act, result)
     }
 
     private fun link(sessionId: String, subscriptionId: String, generation: Long): TerminalLink? =
@@ -145,7 +153,7 @@ class RuntimeHandle(private val video: VideoPipes) : TerminalRuntime {
         console: Boolean,
         snapshot: ByteBuffer
     ): Int = link(sessionId, subscriptionId, generation)?.onCheckpoint(nextSequence, rows, cols, console, snapshot)
-        ?: Ffi.STALE_SUBSCRIPTION
+        ?: KODOSI_FFI_STALE_SUBSCRIPTION
 
     fun onVideoFrame(
         pipe: String,
@@ -156,8 +164,8 @@ class RuntimeHandle(private val video: VideoPipes) : TerminalRuntime {
         region: FloatArray?,
         bytes: ByteBuffer
     ): Int {
-        val took = video.frame(pipe, codec, IntSize(width, height), kind == Ffi.VIDEO_KEY, region, bytes)
-        return if (took) Ffi.VIDEO_TAKEN else Ffi.VIDEO_FAILED
+        val took = video.frame(pipe, codec, IntSize(width, height), kind == KODOSI_VIDEO_KEY, region, bytes)
+        return if (took) KODOSI_VIDEO_TAKEN else KODOSI_VIDEO_FAILED
     }
 
     fun onVideoMessage(pipe: String, json: ByteArray) = video.message(pipe, json)
@@ -193,9 +201,9 @@ class RuntimeHandle(private val video: VideoPipes) : TerminalRuntime {
     fun onTalkSound(wave: Long, kind: Int, sentence: Long, samples: FloatArray) {
         val speaker = talkSpeaker ?: return
         when (kind) {
-            Ffi.TALK_SOUND -> speaker.sound(wave, sentence, samples)
-            Ffi.TALK_SENTENCE_END -> speaker.ended(wave, sentence)
-            Ffi.TALK_HUSH -> speaker.hush(wave)
+            KODOSI_TALK_SOUND -> speaker.sound(wave, sentence, samples)
+            KODOSI_TALK_SENTENCE_END -> speaker.ended(wave, sentence)
+            KODOSI_TALK_HUSH -> speaker.hush(wave)
         }
     }
 }

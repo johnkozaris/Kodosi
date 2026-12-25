@@ -9,11 +9,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.kodosi.mobile.AppModel
+import com.kodosi.mobile.BuildConfig.KODOSI_MESSAGE_MAX_FILES
 import com.kodosi.mobile.R
 import com.kodosi.mobile.SentFiles
 import com.kodosi.mobile.chat.DraftAttachments
 import com.kodosi.mobile.chat.DraftThumbnailSide
-import com.kodosi.mobile.runtime.Limits
 import com.kodosi.mobile.runtime.RuntimeFailure
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -58,7 +58,7 @@ internal class IncomingShare(val account: String, text: String, val streams: Lis
         private const val MAX_TEXT_BYTES = 24 * 1024
 
         fun read(context: Context, intent: Intent, account: String, grantedByCaller: (Uri) -> Boolean): IncomingShare {
-            val mostFiles = Limits.messageFiles
+            val mostFiles = KODOSI_MESSAGE_MAX_FILES
             val streams = linkedSetOf<Uri>()
             val words = linkedSetOf<String>()
             var bytes = 0

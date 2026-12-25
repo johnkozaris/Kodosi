@@ -4,8 +4,9 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.kodosi.mobile.BuildConfig.KODOSI_FFI_OK
+import com.kodosi.mobile.BuildConfig.KODOSI_FFI_STALE_SUBSCRIPTION
 import com.kodosi.mobile.runtime.CommandSink
-import com.kodosi.mobile.runtime.Ffi
 import com.kodosi.mobile.runtime.RuntimeEvent
 import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.runtime.ScreenReport
@@ -37,27 +38,16 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class TerminalConnectionTest {
     @Test
-    fun inputIncludingReturnMustFitOneRuntimeWrite() = runBlocking {
-        Fixture().use { fixture ->
-            val link = fixture.live()
-            val paste = ByteArray(1024 * 1024) { 'a'.code.toByte() }
-            assertFalse(fixture.connection.send(paste + '\r'.code.toByte()))
-            assertTrue(fixture.connection.send(paste))
-            assertArrayEquals(paste, withTimeout(5_000) { fixture.runtime.inputs.receive() })
-        }
-    }
-
-    @Test
     fun aRejectedInputInvalidatesTheLinkBeforeLaterKeystrokes() = runBlocking {
         Fixture().use { fixture ->
             val link = withTimeout(5_000) { fixture.runtime.connections.receive() }
-            fixture.runtime.inputResult = Ffi.STALE_SUBSCRIPTION
+            fixture.runtime.inputResult = KODOSI_FFI_STALE_SUBSCRIPTION
             assertTrue(fixture.connection.send("first".encodeToByteArray()))
             assertTrue(fixture.connection.send("\r".encodeToByteArray()))
-            assertEquals(Ffi.OK, install(link))
+            assertEquals(KODOSI_FFI_OK, install(link))
             fixture.runtime.succeed(link)
             withTimeout(5_000) { fixture.connection.state.first { it is TerminalConnection.State.Failed } }
-            assertEquals(Ffi.STALE_SUBSCRIPTION, install(link))
+            assertEquals(KODOSI_FFI_STALE_SUBSCRIPTION, install(link))
             assertArrayEquals("first".encodeToByteArray(), fixture.runtime.inputs.tryReceive().getOrThrow())
             assertTrue(fixture.runtime.inputs.tryReceive().isFailure)
         }
@@ -71,7 +61,7 @@ class TerminalConnectionTest {
             assertTrue(fixture.connection.send("second".encodeToByteArray()))
             assertTrue(fixture.runtime.inputs.tryReceive().isFailure)
 
-            assertEquals(Ffi.OK, install(link))
+            assertEquals(KODOSI_FFI_OK, install(link))
             assertEquals(TerminalConnection.State.Connecting, fixture.connection.state.value)
             fixture.runtime.succeed(link)
             fixture.receives("first")
@@ -87,11 +77,11 @@ class TerminalConnectionTest {
             Fixture().use { fixture ->
                 val link = withTimeout(5_000) { fixture.runtime.connections.receive() }
                 assertTrue(fixture.connection.send("never".encodeToByteArray()))
-                if (checkpointInstalled) assertEquals(Ffi.OK, install(link))
+                if (checkpointInstalled) assertEquals(KODOSI_FFI_OK, install(link))
                 fixture.connection.close()
 
                 fixture.runtime.succeed(link)
-                assertEquals(Ffi.STALE_SUBSCRIPTION, install(link))
+                assertEquals(KODOSI_FFI_STALE_SUBSCRIPTION, install(link))
                 withTimeout(5_000) { fixture.scope.coroutineContext[Job]!!.children.toList().joinAll() }
                 assertTrue(fixture.runtime.inputs.tryReceive().isFailure)
             }
@@ -133,7 +123,7 @@ class TerminalConnectionTest {
             fixture.connection.show(true)
             val second = withTimeout(5_000) { fixture.runtime.connections.receive() }
             assertFalse(fixture.connection.send("1\r".encodeToByteArray()))
-            assertEquals(Ffi.OK, install(second))
+            assertEquals(KODOSI_FFI_OK, install(second))
             assertFalse(fixture.connection.send("2\r".encodeToByteArray()))
             fixture.runtime.succeed(second)
             assertEquals(TerminalConnection.State.Rendered, fixture.connection.state.value)
@@ -160,7 +150,7 @@ class TerminalConnectionTest {
 
             fixture.store.watch("fixture", false)
             fixture.connection.park()
-            assertEquals(Ffi.STALE_SUBSCRIPTION, install(first))
+            assertEquals(KODOSI_FFI_STALE_SUBSCRIPTION, install(first))
         }
     }
 
@@ -195,7 +185,7 @@ class TerminalConnectionTest {
                 val view = TerminalView(instrumentation.targetContext, fixture.connection, fixture.scope)
                 view.dispatch(KeyEvent.KEYCODE_A)
                 view.dispatch(KeyEvent.KEYCODE_B)
-                assertEquals(Ffi.OK, install(second))
+                assertEquals(KODOSI_FFI_OK, install(second))
                 fixture.runtime.succeed(second)
                 fixture.connection.act()
                 view.dispatch(KeyEvent.KEYCODE_C)
@@ -239,7 +229,7 @@ class TerminalConnectionTest {
             val held = requireNotNull(connection.interrupted.value)
             assertTrue(fixture.runtime.inputs.tryReceive().isFailure)
             held.reviewing = true
-            fixture.runtime.inputResult = Ffi.STALE_SUBSCRIPTION
+            fixture.runtime.inputResult = KODOSI_FFI_STALE_SUBSCRIPTION
             assertFalse(withTimeout(5_000) { connection.paste(held) })
             assertArrayEquals(text.encodeToByteArray(), fixture.runtime.inputs.tryReceive().getOrThrow())
             assertEquals(text, held.words.text.toString())
@@ -260,7 +250,7 @@ class TerminalConnectionTest {
             fixture.connection.refresh()
             fixture.list()
             fixture.connection.refresh()
-            assertEquals(Ffi.OK, install(link))
+            assertEquals(KODOSI_FFI_OK, install(link))
             fixture.runtime.succeed(link)
             fixture.connection.type("\r".encodeToByteArray())
             val held = requireNotNull(fixture.connection.interrupted.value)
@@ -332,7 +322,7 @@ class TerminalConnectionTest {
             transport = { bytes ->
                 val command = RuntimeJson.parseToJsonElement(bytes.decodeToString()) as JsonObject
                 if ((command["type"] as JsonPrimitive).content == "session.focus") focuses.trySend(Unit)
-                Ffi.OK
+                KODOSI_FFI_OK
             }
         }
         val store = SessionStore(commands, ScreenReport(commands))
@@ -366,7 +356,7 @@ class TerminalConnectionTest {
         /** The next connection, with its screen, ready for input. */
         suspend fun live(): TerminalLink {
             val link = withTimeout(5_000) { runtime.connections.receive() }
-            assertEquals(Ffi.OK, install(link))
+            assertEquals(KODOSI_FFI_OK, install(link))
             runtime.succeed(link)
             return link
         }
@@ -385,19 +375,19 @@ class TerminalConnectionTest {
     private class InputRuntime : TerminalRuntime {
         val connections = Channel<TerminalLink>(Channel.UNLIMITED)
         val inputs = Channel<ByteArray>(Channel.UNLIMITED)
-        var inputResult = Ffi.OK
+        var inputResult = KODOSI_FFI_OK
 
         @Volatile
         private var connected: TerminalLink? = null
 
         fun succeed(link: TerminalLink) {
             connected = link
-            link.onConnectResult(Ffi.OK)
+            link.onConnectResult(KODOSI_FFI_OK)
         }
 
         override fun connect(sessionId: String, link: TerminalLink): Int {
             connections.trySend(link)
-            return Ffi.OK
+            return KODOSI_FFI_OK
         }
 
         override fun disconnect(sessionId: String, link: TerminalLink) {
@@ -405,7 +395,7 @@ class TerminalConnectionTest {
         }
 
         override fun input(sessionId: String, incarnationId: String, link: TerminalLink, bytes: ByteArray): Int {
-            if (connected !== link) return Ffi.STALE_SUBSCRIPTION
+            if (connected !== link) return KODOSI_FFI_STALE_SUBSCRIPTION
             inputs.trySend(bytes.copyOf())
             return inputResult
         }

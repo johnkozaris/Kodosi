@@ -31,7 +31,7 @@ uint32_t kodosi_abi_version()
 }
 uint32_t kodosi_protocol_version()
 {
-    return kodosi::RuntimeBridge::protocolVersion;
+    return KODOSI_PROTOCOL_VERSION;
 }
 int32_t kodosi_failure_words(int32_t, char* out, uintptr_t)
 {

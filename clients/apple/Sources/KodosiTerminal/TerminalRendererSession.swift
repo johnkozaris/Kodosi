@@ -1,6 +1,5 @@
 import Foundation
 import GhosttyTerminal
-import KodosiKit
 import Observation
 import Synchronization
 #if os(iOS)
@@ -230,9 +229,7 @@ public final class TerminalRendererSession {
 
     @discardableResult
     public nonisolated func restoreCheckpointSynchronously(_ snapshot: Span<UInt8>, console: Bool) -> UInt64? {
-        guard let generation = backend.restoreCheckpointSynchronously(
-            snapshot, console: console, maximumBytes: Int(KODOSI_TERMINAL_SNAPSHOT_MAX_BYTES),
-        ) else { return nil }
+        guard let generation = backend.restoreCheckpointSynchronously(snapshot, console: console) else { return nil }
         wordsChanged()
         return generation
     }

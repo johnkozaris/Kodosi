@@ -1,7 +1,6 @@
 //! The way of a computer's app to its host, which is a process of its own and may start again.
 
 use std::{
-    collections::VecDeque,
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
@@ -29,16 +28,16 @@ use tokio::{
 use uuid::Uuid;
 
 use super::{
-    KODOSI_FFI_BUSY, KODOSI_FFI_OK, KODOSI_FFI_PAYLOAD_TOO_LARGE, KODOSI_FFI_RUNTIME_STOPPED,
-    KODOSI_FFI_SESSION_NOT_FOUND, KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED, STOP_BUDGET,
+    KODOSI_FFI_BUSY, KODOSI_FFI_OK, KODOSI_FFI_RUNTIME_STOPPED, KODOSI_FFI_SESSION_NOT_FOUND,
+    KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED, STOP_BUDGET,
     callbacks::{State, lock},
     instance::{Done, Instance, code},
     pending::Pending,
     subscriptions::SubscriptionState,
+    typing::Typing,
     video,
 };
 
-const TERMINAL_QUEUE: usize = 64;
 const VIDEO_QUEUE: usize = 4;
 const RECONNECT_FIRST: Duration = Duration::from_millis(250);
 const RECONNECT_LAST: Duration = Duration::from_secs(30);
@@ -74,19 +73,8 @@ pub(super) struct Runner {
 
 pub(super) struct Connected {
     pub(super) incarnation: Uuid,
-    outbox: mpsc::Sender<Outgoing>,
-    unacknowledged: Arc<Mutex<Unacknowledged>>,
-}
-
-enum Outgoing {
-    Input(Bytes),
-    Control(Box<CommandEnvelope>),
-}
-
-#[derive(Default)]
-struct Unacknowledged {
-    bytes: usize,
-    frames: VecDeque<usize>,
+    controls: mpsc::Sender<Box<CommandEnvelope>>,
+    typing: Arc<Typing>,
 }
 
 impl Link {
@@ -185,23 +173,12 @@ impl Connected {
         _subscription: &Arc<SubscriptionState>,
         envelope: CommandEnvelope,
     ) -> Done {
-        let control = Outgoing::Control(Box::new(envelope));
-        give(&self.outbox, control, KODOSI_FFI_SESSION_NOT_FOUND)
+        let control = Box::new(envelope);
+        give(&self.controls, control, KODOSI_FFI_SESSION_NOT_FOUND)
     }
 
     pub(super) fn input(&self, _instance: &Instance, _session: Uuid, bytes: &[u8]) -> Done {
-        if bytes.len() > terminal::TERMINAL_INPUT_MAX_BYTES {
-            return Err(KODOSI_FFI_PAYLOAD_TOO_LARGE);
-        }
-        let mut waiting = lock(&self.unacknowledged);
-        if waiting.bytes + bytes.len() > terminal::TERMINAL_INPUT_MAX_BYTES {
-            return Err(KODOSI_FFI_BUSY);
-        }
-        let input = Outgoing::Input(Bytes::copy_from_slice(bytes));
-        give(&self.outbox, input, KODOSI_FFI_SESSION_NOT_FOUND)?;
-        waiting.bytes += bytes.len();
-        waiting.frames.push_back(bytes.len());
-        Ok(())
+        self.typing.put(bytes)
     }
 }
 
@@ -362,12 +339,12 @@ async fn stream_terminal(root: &Path, state: &State, session: Uuid, token: &Subs
         return;
     };
     let next = AtomicU64::new(first);
-    let (outbox, mut outgoing) = mpsc::channel(TERMINAL_QUEUE);
-    let unacknowledged = Arc::new(Mutex::new(Unacknowledged::default()));
+    let (controls, mut asked) = mpsc::channel(WAITING_COMMANDS);
+    let typing = Arc::new(Typing::default());
     *lock(&token.connected) = Some(Connected {
         incarnation: client.incarnation_id,
-        outbox,
-        unacknowledged: Arc::clone(&unacknowledged),
+        controls,
+        typing: Arc::clone(&typing),
     });
     state.result(token, KODOSI_FFI_OK);
     let local_host::TerminalClient {
@@ -376,8 +353,8 @@ async fn stream_terminal(root: &Path, state: &State, session: Uuid, token: &Subs
         ..
     } = client;
     let (reason, final_sequence) = tokio::select! {
-        closed = read_frames(&mut reader, state, token, &next, &unacknowledged) => closed,
-        () = write_frames(&mut writer, session, token, &mut outgoing) => (text!("The connection to the session ended."), next.load(Ordering::Acquire)),
+        closed = read_frames(&mut reader, state, token, &next, &typing) => closed,
+        () = write_frames(&mut writer, session, token, &mut asked, &typing) => (text!("The connection to the session ended."), next.load(Ordering::Acquire)),
     };
     state.closed(token, &reason, final_sequence);
 }
@@ -387,7 +364,7 @@ async fn read_frames<R: tokio::io::AsyncRead + Unpin>(
     state: &State,
     token: &SubscriptionState,
     next: &AtomicU64,
-    unacknowledged: &Mutex<Unacknowledged>,
+    typing: &Typing,
 ) -> (Text, u64) {
     loop {
         let frame = match local_host::read_terminal(reader).await {
@@ -419,12 +396,7 @@ async fn read_frames<R: tokio::io::AsyncRead + Unpin>(
             } => return (reason, final_sequence),
             TerminalFrame::Answer(answer) => state.control(token, answer),
             TerminalFrame::InputAck(ack) => {
-                {
-                    let mut waiting = lock(unacknowledged);
-                    if let Some(size) = waiting.frames.pop_front() {
-                        waiting.bytes -= size;
-                    }
-                }
+                typing.confirmed();
                 if !ack.accepted && !ack.ended && !ack.shown {
                     tracing::warn!(message = ?ack.message, "the terminal did not take the input");
                 }
@@ -437,14 +409,15 @@ async fn write_frames<W: tokio::io::AsyncWrite + Unpin>(
     writer: &mut W,
     session: Uuid,
     token: &SubscriptionState,
-    outgoing: &mut mpsc::Receiver<Outgoing>,
+    asked: &mut mpsc::Receiver<Box<CommandEnvelope>>,
+    typing: &Typing,
 ) {
     loop {
         let written = tokio::select! {
             () = token.refresh.notified() => local_host::write_refresh(writer).await,
-            item = outgoing.recv() => match item {
-                Some(Outgoing::Input(bytes)) => local_host::write_input(writer, &bytes).await,
-                Some(Outgoing::Control(command)) => local_host::write_control(writer, &command).await,
+            typed = typing.next() => local_host::write_input(writer, &typed).await,
+            control = asked.recv() => match control {
+                Some(control) => local_host::write_control(writer, &control).await,
                 None => return,
             },
         };

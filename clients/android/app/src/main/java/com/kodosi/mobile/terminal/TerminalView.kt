@@ -100,7 +100,6 @@ class TerminalView(
 
     private fun pasteBytes(content: String, enter: Boolean): ByteArray? {
         pace?.typed()
-        if (!connection.fitsInput(content.length)) return null
         val bytes = kernel.encodePaste(content) ?: return null
         if (!enter) return bytes
         val end = kernel.encodeKey(TerminalKernel.Key.ENTER) ?: return null

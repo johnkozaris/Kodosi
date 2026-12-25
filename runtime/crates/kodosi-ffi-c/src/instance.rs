@@ -18,8 +18,8 @@ use super::{
     KODOSI_FFI_BUSY, KODOSI_FFI_DESER_FAILED, KODOSI_FFI_NULL_HANDLE, KODOSI_FFI_OK,
     KODOSI_FFI_PANIC, KODOSI_FFI_PAYLOAD_TOO_LARGE, KODOSI_FFI_RUNTIME_STOPPED,
     KODOSI_FFI_SESSION_NOT_FOUND, KODOSI_FFI_STALE_SUBSCRIPTION,
-    KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED, KODOSI_MAX_FRAME_BYTES, KODOSI_START_ALREADY_ACTIVE,
-    KODOSI_START_FAILED, KODOSI_START_INVALID_CALLBACKS, KodosiCallbacks, STOP_BUDGET, Started,
+    KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED, KODOSI_START_ALREADY_ACTIVE, KODOSI_START_FAILED,
+    KODOSI_START_INVALID_CALLBACKS, KodosiCallbacks, MOST_BYTES, STOP_BUDGET, Started,
     callbacks::{State, UserData, lock},
     here,
     link::{Link, Runner},
@@ -181,7 +181,7 @@ pub(super) unsafe fn named_id<'a>(value: *const c_char) -> Result<(Uuid, &'a str
 }
 
 pub(super) unsafe fn payload<'a>(bytes: *const u8, len: usize) -> Result<&'a [u8], i32> {
-    if len > KODOSI_MAX_FRAME_BYTES {
+    if len > MOST_BYTES {
         return Err(KODOSI_FFI_PAYLOAD_TOO_LARGE);
     }
     match (bytes.is_null(), len) {

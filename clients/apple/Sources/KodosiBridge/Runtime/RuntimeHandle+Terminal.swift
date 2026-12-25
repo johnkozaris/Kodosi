@@ -97,27 +97,15 @@ final class TerminalSubscriptions: Sendable {
 public extension RuntimeHandle {
     func connectTerminal(_ subscription: TerminalSubscription, _ receiver: TerminalReceiver) {
         terminals.add(subscription, receiver)
-        Task { await connect(subscription) }
+        let result = call { kodosi_terminal_connect($0, subscription.session, subscription.id, subscription.generation) }
+            ?? Int32(KODOSI_FFI_RUNTIME_STOPPED)
+        if result != Int32(KODOSI_FFI_OK) { refuse(subscription, result) }
     }
 
-    private func connect(_ subscription: TerminalSubscription) async {
-        do {
-            try await Busy.retry {
-                guard terminals[subscription] != nil else { return }
-                let result = call { kodosi_terminal_connect($0, subscription.session, subscription.id, subscription.generation) }
-                    ?? Int32(KODOSI_FFI_RUNTIME_STOPPED)
-                guard result == Int32(KODOSI_FFI_OK) else { throw RuntimeError.rejected(result) }
-                // The view can have gone while the runtime took its subscription.
-                if terminals[subscription] == nil { end(subscription) }
-            }
-        } catch {
-            refuse(subscription, error)
-        }
-    }
-
-    private func refuse(_ subscription: TerminalSubscription, _ error: any Error) {
-        Logger.terminal.error("The runtime refused a terminal: \(error.localizedDescription, privacy: .public)")
-        terminals.refuse(subscription)?.refused(error.localizedDescription)
+    private func refuse(_ subscription: TerminalSubscription, _ code: Int32) {
+        let words = RuntimeError.words(for: code)
+        Logger.terminal.error("The runtime refused a terminal: \(words, privacy: .public)")
+        terminals.refuse(subscription)?.refused(words)
     }
 
     func refreshTerminal(_ subscription: TerminalSubscription) {
@@ -129,10 +117,7 @@ public extension RuntimeHandle {
     }
 
     func disconnectTerminal(_ subscription: TerminalSubscription) {
-        if terminals.remove(subscription) { end(subscription) }
-    }
-
-    private func end(_ subscription: TerminalSubscription) {
+        guard terminals.remove(subscription) else { return }
         call { kodosi_terminal_disconnect($0, subscription.session, subscription.id, subscription.generation) }
     }
 
@@ -160,7 +145,7 @@ extension RuntimeHandle {
 
     static let onTerminalControl: kodosi_terminal_control_cb_t = { session, id, generation, json, len, ud in
         autoreleasepool {
-            guard len <= KODOSI_TERMINAL_CONTROL_MAX_BYTES, let json, let subscription = TerminalSubscription(session, id, generation),
+            guard let json, let subscription = TerminalSubscription(session, id, generation),
                   let receiver = resolve(ud)?.terminals[subscription] else { return }
             receiver.control(Data(bytes: json, count: Int(len)))
         }
@@ -168,8 +153,7 @@ extension RuntimeHandle {
 
     static let onTerminalCheckpoint: kodosi_terminal_checkpoint_cb_t = { session, id, generation, _, rows, cols, console, bytes, len, ud in
         autoreleasepool {
-            guard rows > 0, cols > 0, len > 0, len <= KODOSI_TERMINAL_SNAPSHOT_MAX_BYTES,
-                  let bytes, let subscription = TerminalSubscription(session, id, generation), let runtime = resolve(ud)
+            guard let bytes, let subscription = TerminalSubscription(session, id, generation), let runtime = resolve(ud)
             else { return Int32(KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED) }
             guard let receiver = runtime.terminals[subscription] else { return Int32(KODOSI_FFI_STALE_SUBSCRIPTION) }
             return receiver.checkpoint(UnsafeBufferPointer(start: bytes, count: Int(len)).span, console, cols, rows)
@@ -182,7 +166,7 @@ extension RuntimeHandle {
             if result == Int32(KODOSI_FFI_OK) {
                 runtime.terminals.accept(subscription)
             } else {
-                runtime.refuse(subscription, RuntimeError.rejected(result))
+                runtime.refuse(subscription, result)
             }
         }
     }

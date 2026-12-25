@@ -6,7 +6,7 @@ import Testing
 extension InMemoryTerminalSession {
     @discardableResult
     func restoreCheckpointSynchronously(_ data: Data, console: Bool) -> Bool {
-        restoreCheckpointSynchronously(data.span, console: console, maximumBytes: data.count) != nil
+        restoreCheckpointSynchronously(data.span, console: console) != nil
     }
 
     func setSurface(_ surface: ghostty_surface_t, onScreenChange: (@MainActor @Sendable () -> Void)? = nil) {
@@ -257,7 +257,7 @@ struct InMemoryTerminalSessionOutputQueueTests {
         let original = session.surfaceGeneration
         let result = Task.detached {
             let snapshot = Data([1])
-            return session.restoreCheckpointSynchronously(snapshot.span, console: false, maximumBytes: 1)
+            return session.restoreCheckpointSynchronously(snapshot.span, console: false)
         }
         for await _ in started { break }
         session.setSurface(testSurface(2), onScreenChange: { changes.append(2) })
@@ -408,7 +408,7 @@ struct InMemoryTerminalSessionOutputQueueTests {
     }
 
     @Test
-    func `only a checkpoint within the host budget resumes output after queue overflow`() {
+    func `only a checkpoint resumes output after queue overflow`() {
         let events = LockedValues<String>()
         let session = makeSession(
             surfaceWrite: { _, data in events.append(String(decoding: data, as: UTF8.self)) },
@@ -422,10 +422,8 @@ struct InMemoryTerminalSessionOutputQueueTests {
         let snapshot = Data(repeating: 0x41, count: size)
 
         #expect(!session.receive(snapshot))
-        let overBudget = session.restoreCheckpointSynchronously(snapshot.span, console: false, maximumBytes: size - 1)
-        #expect(overBudget == nil)
         #expect(!session.receive("stale"))
-        let restored = session.restoreCheckpointSynchronously(snapshot.span, console: false, maximumBytes: size)
+        let restored = session.restoreCheckpointSynchronously(snapshot.span, console: false)
         #expect(restored == session.surfaceGeneration)
         #expect(session.receive("live"))
         session.waitForPendingOutput()

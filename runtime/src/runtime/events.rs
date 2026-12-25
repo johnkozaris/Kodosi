@@ -6,7 +6,7 @@ use super::{Runtime, sessions::catalog};
 use crate::{
     Command, Error, Event, EventBody,
     canvas::CanvasAnswer,
-    protocol::{ErrorCause, PRESENCE_AWAY_SECONDS, Reply, VERSION},
+    protocol::{ErrorCause, PRESENCE_AWAY_SECONDS, Reply},
 };
 
 fn failed(command: &Command, error: &Error) -> EventBody {
@@ -140,7 +140,6 @@ impl Runtime {
 
     pub(super) const fn ready_event(&self) -> EventBody {
         EventBody::SystemReady {
-            protocol_version: VERSION,
             host: self.host,
             away_seconds: PRESENCE_AWAY_SECONDS,
         }

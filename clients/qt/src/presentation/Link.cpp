@@ -107,7 +107,7 @@ QJsonObject runtimeDecision(const QString& value, const QString& otherComputer)
 LinkDecision decideLink(const QString& value, const QString& otherComputer)
 {
     const auto decided = runtimeDecision(value, otherComputer);
-    const auto shown = decided.value(u"shown"_s).toString(value.left(maximumLinkCharacters));
+    const auto shown = decided.value(u"shown"_s).toString(value);
     const auto action = decided.value(u"action"_s).toString();
     const QUrl target(decided.value(u"target"_s).toString(), QUrl::StrictMode);
     if ((action == "open"_L1 || action == "ask"_L1) && target.isValid()) {

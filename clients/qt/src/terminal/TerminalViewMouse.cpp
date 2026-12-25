@@ -201,14 +201,14 @@ bool TerminalView::reportMouse(TerminalMouseAction action, TerminalMouseButton b
     if (cell.isEmpty() || point.x() < 0 || point.y() < 0 || point.x() >= grid.width() || point.y() >= grid.height())
         return false;
     const auto pixels = [](qreal size) { return static_cast<std::uint32_t>(std::ceil(size)); };
-    auto encoded = m_terminal->kernel->encodeMouse({ .action = action, .button = button, .modifiers = modifiers,
+    const auto encoded = m_terminal->kernel->encodeMouse({ .action = action, .button = button, .modifiers = modifiers,
         .x = static_cast<float>(point.x()), .y = static_cast<float>(point.y()), .screenWidth = pixels(grid.width()),
         .screenHeight = pixels(grid.height()), .cellWidth = pixels(cell.width()), .cellHeight = pixels(cell.height()),
         .anyButtonPressed = anyButtonPressed });
     if (!encoded)
         refuse(encoded.error());
     else if (!encoded->isEmpty())
-        enqueueInput(std::move(*encoded));
+        sendInput(*encoded);
     else
         return false;
     return true;

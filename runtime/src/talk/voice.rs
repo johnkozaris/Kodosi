@@ -13,9 +13,7 @@ use std::{
 use tokio::sync::{Notify, mpsc, watch};
 
 use super::{Message, cue::Cue};
-use crate::speech::{Client, Emotion, Input};
-
-pub const RATE: u32 = 24_000;
+use crate::speech::{Client, Emotion, Input, VOICE_RATE as RATE};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Sound<'a> {

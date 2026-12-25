@@ -2,7 +2,8 @@ package com.kodosi.mobile.chat
 
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import com.kodosi.mobile.runtime.Ffi
+import com.kodosi.mobile.BuildConfig.KODOSI_FFI_BUSY
+import com.kodosi.mobile.BuildConfig.KODOSI_FFI_OK
 import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.runtime.SentCommands
 import com.kodosi.mobile.runtime.answer
@@ -506,9 +507,9 @@ class ChatFrameTest {
         chat.draft.words.clearText()
         show(true)
         chat.field().setTextAndPlaceCursorAtEnd("Never sent")
-        sent.result = Ffi.BUSY
+        sent.result = KODOSI_FFI_BUSY
         assertTrue(!chat.submit(chat.view.value.target))
-        sent.result = Ffi.OK
+        sent.result = KODOSI_FFI_OK
         show(false)
         assertEquals("Never sent", chat.draft.words.text.toString())
     }

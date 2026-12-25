@@ -53,7 +53,6 @@ public final class PipeLink: Sendable {
 
     /// A pipe has a little over two seconds to come and go.
     private static let tries = 9
-    private static let partBytes = 256 * 1024
 
     let commands: CommandSink
     let account: CommandSink.Account
@@ -130,7 +129,7 @@ public final class PipeLink: Sendable {
             guard let pipe = state.pipe, state.next != nil else { return false }
             var offset = frame.startIndex
             while offset < frame.endIndex {
-                let end = min(offset + Self.partBytes, frame.endIndex)
+                let end = min(offset + Int(KODOSI_PIPE_PART_BYTES), frame.endIndex)
                 let result = commands.post("pipe.send", [
                     "pipe": .string(pipe), "more": .bool(end < frame.endIndex),
                     "data": .string(frame[offset ..< end].base64EncodedString()),

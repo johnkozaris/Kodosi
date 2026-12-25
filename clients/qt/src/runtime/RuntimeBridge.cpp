@@ -13,19 +13,12 @@
 
 using namespace Qt::StringLiterals;
 
-static_assert(KODOSI_FFI_ABI_VERSION == 22, "KodosiQT requires FFI ABI 22");
-
 namespace kodosi {
 namespace {
-    constexpr qsizetype maximumEventBytes = 8 * 1024 * 1024;
     constexpr qsizetype maximumQueuedEventBytes = 64 * 1024 * 1024;
     constexpr int maximumQueuedEvents = 4096;
-    QByteArray copyBytes(const std::uint8_t* bytes, std::uintptr_t length, std::uintptr_t maximum)
+    QByteArray copied(const std::uint8_t* bytes, std::uintptr_t length)
     {
-        if (length == 0)
-            return {};
-        if (bytes == nullptr || length > maximum)
-            return {};
         return QByteArray(reinterpret_cast<const char*>(bytes), static_cast<qsizetype>(length));
     }
     TerminalSubscription copySubscription(
@@ -33,10 +26,6 @@ namespace {
     {
         return { sessionId ? QString::fromUtf8(sessionId) : QString {},
             subscriptionId ? QString::fromUtf8(subscriptionId) : QString {}, generation };
-    }
-    bool validIdentifier(const QByteArray& value)
-    {
-        return !value.isEmpty() && !value.contains('\0');
     }
     StartFailure startFailure()
     {
@@ -81,7 +70,7 @@ void RuntimeBridge::startAsync(std::function<void(Started)> completion)
 {
     Q_ASSERT(thread() == QThread::currentThread());
     if (isRunning()) { completion({}); return; }
-    if (kodosi_protocol_version() != protocolVersion || kodosi_abi_version() != KODOSI_FFI_ABI_VERSION) {
+    if (kodosi_protocol_version() != KODOSI_PROTOCOL_VERSION || kodosi_abi_version() != KODOSI_FFI_ABI_VERSION) {
         completion(std::unexpected(StartFailure { tr("This copy of Kodosi is damaged. Install it again."), {} }));
         return;
     }
@@ -182,8 +171,6 @@ std::int32_t RuntimeBridge::post(const QByteArray& command)
     auto* handle = m_handle.load(std::memory_order_acquire);
     if (!handle)
         return KODOSI_FFI_RUNTIME_STOPPED;
-    if (command.size() > maximumEventBytes)
-        return KODOSI_FFI_PAYLOAD_TOO_LARGE;
     return kodosi_send_command(handle, runtimeBytes(command), runtimeSize(command));
 }
 
@@ -191,7 +178,7 @@ void RuntimeBridge::watch(const QString& pipe, std::shared_ptr<VideoSink> sink)
 {
     auto* handle = m_handle.load(std::memory_order_acquire);
     const auto id = pipe.toUtf8();
-    if (!handle || !sink || !validIdentifier(id))
+    if (!handle || !sink)
         return;
     {
         std::lock_guard lock(m_videosMutex);
@@ -235,8 +222,6 @@ CommandSink::Sent RuntimeBridge::subscriptionCommand(const TerminalSubscription&
         return taken(KODOSI_FFI_RUNTIME_STOPPED);
     const auto session = subscription.sessionId.toUtf8();
     const auto id = subscription.subscriptionId.toUtf8();
-    if (!validIdentifier(session) || !validIdentifier(id))
-        return taken(KODOSI_FFI_DESER_FAILED);
     return taken(command(m_handle.load(std::memory_order_acquire), session.constData(), id.constData(), subscription.generation));
 }
 CommandSink::Sent RuntimeBridge::sendTerminalInput(const TerminalSubscription& subscription,
@@ -247,9 +232,6 @@ CommandSink::Sent RuntimeBridge::sendTerminalInput(const TerminalSubscription& s
     const auto session = subscription.sessionId.toUtf8();
     const auto id = subscription.subscriptionId.toUtf8();
     const auto incarnation = expectedRuntimeIncarnationId.toUtf8();
-    if (!validIdentifier(session) || !validIdentifier(id) || !validIdentifier(incarnation)
-        || bytes.size() > maximumEventBytes)
-        return taken(KODOSI_FFI_DESER_FAILED);
     return taken(kodosi_terminal_input(m_handle.load(std::memory_order_acquire), session.constData(), incarnation.constData(),
                      id.constData(), subscription.generation, reinterpret_cast<const std::uint8_t*>(bytes.data()),
                      static_cast<std::uintptr_t>(bytes.size())));
@@ -258,7 +240,7 @@ CommandSink::Sent RuntimeBridge::sendTerminalInput(const TerminalSubscription& s
 void RuntimeBridge::queueEvent(const std::uint8_t* json, std::uintptr_t length)
 {
     const auto generation = m_activeGeneration.load(std::memory_order_acquire);
-    if (!generation || !json || length == 0 || length > static_cast<std::uintptr_t>(maximumEventBytes))
+    if (!generation)
         return;
     const auto size = static_cast<qsizetype>(length);
     std::unique_lock lock(m_queueMutex);
@@ -277,7 +259,7 @@ void RuntimeBridge::queueEvent(const std::uint8_t* json, std::uintptr_t length)
     m_queued.bytes += size;
     QueuedEvent event { .dropGeneration = m_dropGeneration, .payload = {} };
     lock.unlock();
-    event.payload = copyBytes(json, length, static_cast<std::uintptr_t>(maximumEventBytes));
+    event.payload = copied(json, length);
     QMetaObject::invokeMethod(
         this, [this, generation, event = std::move(event)] { receiveQueued(generation, event); }, Qt::QueuedConnection);
 }
@@ -370,11 +352,7 @@ void RuntimeBridge::terminalData(const char* session, const char* subscription, 
     const auto terminals = calledTerminals(userdata);
     if (!terminals)
         return;
-    auto payload = copyBytes(bytes, length, static_cast<std::uintptr_t>(maximumEventBytes));
-    if (length && payload.isEmpty())
-        return;
-    terminals->receiveData(
-        { copySubscription(session, subscription, generation), sequence, std::move(payload) });
+    terminals->receiveData({ copySubscription(session, subscription, generation), sequence, copied(bytes, length) });
 }
 void RuntimeBridge::terminalControl(const char* session, const char* subscription, std::uint64_t generation,
     const std::uint8_t* json, std::uintptr_t length, void* userdata) noexcept
@@ -382,11 +360,7 @@ void RuntimeBridge::terminalControl(const char* session, const char* subscriptio
     const auto terminals = calledTerminals(userdata);
     if (!terminals)
         return;
-    auto payload = copyBytes(json, length, KODOSI_TERMINAL_CONTROL_MAX_BYTES);
-    if (length && payload.isEmpty())
-        return;
-    terminals->receiveControl(
-        { copySubscription(session, subscription, generation), std::move(payload) });
+    terminals->receiveControl({ copySubscription(session, subscription, generation), copied(json, length) });
 }
 void RuntimeBridge::terminalConnectResult(const char* session, const char* subscription,
     std::uint64_t generation, std::int32_t result, void* userdata) noexcept
@@ -404,12 +378,8 @@ std::int32_t RuntimeBridge::terminalCheckpoint(const char* session, const char* 
     const auto terminals = calledTerminals(userdata);
     if (!terminals)
         return KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED;
-    auto payload = copyBytes(snapshot, length, KODOSI_TERMINAL_SNAPSHOT_MAX_BYTES);
-    if (!length || payload.isEmpty())
-        return KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED;
-    return terminals->installCheckpoint(
-               { copySubscription(session, subscription, generation), nextSequence, rows, columns,
-                   std::move(payload), console })
+    return terminals->installCheckpoint({ copySubscription(session, subscription, generation), nextSequence, rows, columns,
+               copied(snapshot, length), console })
         ? KODOSI_FFI_OK
         : KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED;
 }

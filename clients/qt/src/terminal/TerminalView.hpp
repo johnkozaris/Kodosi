@@ -133,9 +133,6 @@ private:
         bool returning = false;
         std::optional<ViewGrid> grid = {};
         QString sizeRequest = {};
-        std::deque<QByteArray> input = {};
-        qsizetype inputBytes = 0;
-        bool inputWaits = false;
     };
 
     std::shared_ptr<Attachment> m_terminal;
@@ -157,9 +154,8 @@ private:
     QTimer m_cursorBlinkTimer;
     QTimer m_historyCompressionTimer;
     QTimer m_refreshTimer;
-    /// Tells the runtime what it does not know yet: at the end of this turn, or later when its queue was full.
+    /// Tells the runtime at the end of this turn what it does not know yet.
     QTimer m_catchUp;
-    int m_busyWait = 0;
     QMetaObject::Connection m_windowVisibilityConnection;
 
     /// The person moved the keyboard here, and the runtime does not know it yet.
@@ -213,14 +209,11 @@ private:
     void tellFocus(bool returning = false);
     void sendFocus(Attachment& terminal, bool focused);
     void tellSize();
-    void sendInput();
     void notTaken(const Refusal& refusal);
 
     bool pressKey(QKeyEvent& event);
     [[nodiscard]] bool sendKey(const QKeyEvent& event, TerminalKeyAction action);
-    [[nodiscard]] bool roomForInput(qsizetype bytes);
-    bool enqueueInput(QByteArray bytes);
-    void clearInput();
+    bool sendInput(const QByteArray& bytes);
     [[nodiscard]] auto inputTarget();
     bool copySelection(QClipboard::Mode mode);
     void paste(QClipboard::Mode mode);

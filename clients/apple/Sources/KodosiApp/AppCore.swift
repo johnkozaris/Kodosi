@@ -330,8 +330,6 @@ open class AppCore {
             return
         }
         guard event.type == "system.ready" else { return }
-        let version: UInt32 = try event.value("protocolVersion")
-        guard version == RuntimeHandle.expectedProtocolVersion else { return failDamaged() }
         // A new host connection, a gap in the events and a full inbox all recover through this snapshot.
         SpeechAccount.shared.interruptStreams()
         sessions.links.renewAfterLoss()

@@ -45,10 +45,6 @@ public final class RuntimeHandle: Sendable {
         return UnsafeMutableRawPointer(bitPattern: address).map(body)
     }
 
-    public static let expectedFFIABIVersion: Int32 = 22
-
-    public static let expectedProtocolVersion: UInt32 = 174
-
     public enum StartOutcome: Equatable {
         case started
         case incompatibleRuntime
@@ -59,11 +55,10 @@ public final class RuntimeHandle: Sendable {
     public func start(commandSink: CommandSink, receive: @escaping @MainActor (RuntimeEvent) throws -> Void,
                       completion: @escaping @MainActor (StartOutcome) -> Void)
     {
-        guard Int32(KODOSI_FFI_ABI_VERSION) == Self.expectedFFIABIVersion,
-              kodosi_abi_version() == UInt32(Self.expectedFFIABIVersion),
-              kodosi_protocol_version() == Self.expectedProtocolVersion
+        guard kodosi_abi_version() == UInt32(KODOSI_FFI_ABI_VERSION),
+              kodosi_protocol_version() == UInt32(KODOSI_PROTOCOL_VERSION)
         else {
-            Logger.runtime.error("The embedded runtime does not match this app's ABI and protocol.")
+            Logger.runtime.error("This app was not built with its embedded runtime.")
             completion(.incompatibleRuntime)
             return
         }
@@ -170,7 +165,7 @@ public final class RuntimeHandle: Sendable {
     /// These FFI callbacks run on Rust runtime threads, which have no autorelease pool.
     private static let onEvent: kodosi_event_cb_t = { json, len, ud in
         autoreleasepool {
-            guard len <= KODOSI_MAX_FRAME_BYTES, let json, let runtime = resolve(ud) else { return }
+            guard let json, let runtime = resolve(ud) else { return }
             runtime.inbox.withLock { $0 }.push(Data(bytes: json, count: Int(len)))
         }
     }

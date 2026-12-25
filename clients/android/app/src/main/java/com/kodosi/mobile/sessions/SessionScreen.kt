@@ -53,6 +53,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import com.kodosi.mobile.AgentPictures
 import com.kodosi.mobile.AppModel
+import com.kodosi.mobile.BuildConfig.KODOSI_PASTE_MAX_FILES
 import com.kodosi.mobile.R
 import com.kodosi.mobile.SentFiles
 import com.kodosi.mobile.canvas.CanvasArrival
@@ -61,7 +62,6 @@ import com.kodosi.mobile.canvas.CanvasPart
 import com.kodosi.mobile.canvas.screen.WindowControls
 import com.kodosi.mobile.chat.SessionChatView
 import com.kodosi.mobile.people.rememberViewers
-import com.kodosi.mobile.runtime.Limits
 import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.terminal.InterruptedTyping
@@ -634,8 +634,8 @@ private fun SessionPrompts(
 }
 
 private suspend fun pasteFiles(model: AppModel, context: Context, session: RuntimeSession, items: List<Uri>) {
-    if (items.size > Limits.pastedFiles) {
-        val most = Limits.pastedFiles
+    if (items.size > KODOSI_PASTE_MAX_FILES) {
+        val most = KODOSI_PASTE_MAX_FILES
         throw RuntimeFailure(context.resources.getQuantityString(R.plurals.paste_too_many_files, most, most))
     }
     val files = mutableListOf<File>()

@@ -7,7 +7,7 @@ use std::{
 };
 
 use kodosi_runtime::{
-    CommandEnvelope, Error, EventBody, HostKind, dosi, files, protocol, terminal, text,
+    CommandEnvelope, Error, EventBody, HostKind, dosi, files, protocol, speech, terminal, text,
 };
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -35,6 +35,8 @@ mod subscriptions;
 mod talk;
 mod terminal_bridge;
 mod terminal_look;
+#[cfg(feature = "host")]
+mod typing;
 mod video;
 
 pub use app::{kodosi_close_app, kodosi_forward_activation, kodosi_log, kodosi_prepare};
@@ -49,10 +51,8 @@ pub use terminal_look::*;
 pub use video::{kodosi_video_restart, kodosi_video_unwatch, kodosi_video_watch};
 
 pub const KODOSI_FFI_ABI_VERSION: u32 = 22;
-pub const KODOSI_MAX_FRAME_BYTES: usize = 8_388_608;
-pub const KODOSI_TERMINAL_SNAPSHOT_MAX_BYTES: usize = 281_018_368;
+pub const KODOSI_PROTOCOL_VERSION: u32 = 174;
 pub const KODOSI_TERMINAL_IMAGE_STORAGE_MAX_BYTES: u64 = 67_108_864;
-pub const KODOSI_TERMINAL_CONTROL_MAX_BYTES: usize = 65_536;
 pub const KODOSI_FFI_OK: i32 = 0;
 pub const KODOSI_FFI_NULL_HANDLE: i32 = 2;
 pub const KODOSI_FFI_DESER_FAILED: i32 = 3;
@@ -79,12 +79,10 @@ pub const KODOSI_HOST_STOP_REFUSED: i32 = 1;
 pub const KODOSI_HOST_STOP_UNREACHABLE: i32 = 2;
 pub const KODOSI_HOST_STOP_FAILED: i32 = 3;
 pub const KODOSI_CLI_NOT_INVOKED: i32 = -1;
-pub const KODOSI_CLI_FAILED: i32 = 70;
 pub const KODOSI_APP_OWNER: i32 = 0;
 pub const KODOSI_APP_SECONDARY: i32 = 1;
 pub const KODOSI_APP_FORWARDED: i32 = 2;
 pub const KODOSI_APP_FAILED: i32 = 3;
-pub const KODOSI_ACTIVATION_MAX_BYTES: usize = 16_384;
 pub const KODOSI_LOG_INFO: i32 = 0;
 pub const KODOSI_LOG_WARNING: i32 = 1;
 pub const KODOSI_LOG_ERROR: i32 = 2;
@@ -101,6 +99,9 @@ pub const KODOSI_DETAIL_EXACT: u8 = 0;
 pub const KODOSI_DETAIL_CLEAR: u8 = 1;
 /// The whole picture shows the video again.
 pub const KODOSI_DETAIL_RESET: u8 = 2;
+pub const KODOSI_PIPE_PART_BYTES: usize = 262_144;
+pub const KODOSI_MICROPHONE_RATE: u32 = 16_000;
+pub const KODOSI_VOICE_RATE: u32 = 24_000;
 pub const KODOSI_PICTURE_QUALITY: u8 = 80;
 pub const KODOSI_PICTURE_HEAD_BYTES: usize = 65_536;
 pub const KODOSI_PICTURE_MAX_BYTES: u64 = 3_145_728;
@@ -109,15 +110,16 @@ pub const KODOSI_PASTE_MAX_FILES: usize = 8;
 pub const KODOSI_MESSAGE_MAX_FILES: usize = 8;
 pub const KODOSI_MESSAGE_MAX_BYTES: usize = 33_554_432;
 
-#[cfg(feature = "host")]
-const _: () =
-    assert!(KODOSI_ACTIVATION_MAX_BYTES == kodosi_runtime::local_host::MAX_ACTIVATION_BYTES);
-const _: () = assert!(KODOSI_TERMINAL_SNAPSHOT_MAX_BYTES == terminal::TERMINAL_SNAPSHOT_MAX_BYTES);
+const _: () = assert!(KODOSI_PROTOCOL_VERSION == protocol::VERSION);
 const _: () =
     assert!(KODOSI_TERMINAL_IMAGE_STORAGE_MAX_BYTES == terminal::TERMINAL_IMAGE_STORAGE_MAX_BYTES);
 const _: () = assert!(
     KODOSI_VIDEO_H264 == kodosi_runtime::video::Codec::H264.wire()
         && KODOSI_VIDEO_HEVC == kodosi_runtime::video::Codec::Hevc.wire()
+);
+const _: () = assert!(KODOSI_PIPE_PART_BYTES == kodosi_runtime::pipe::PART_BYTES);
+const _: () = assert!(
+    KODOSI_MICROPHONE_RATE == speech::MICROPHONE_RATE && KODOSI_VOICE_RATE == speech::VOICE_RATE
 );
 const _: () = assert!(
     KODOSI_PICTURE_QUALITY == files::PICTURE_QUALITY
@@ -129,6 +131,10 @@ const _: () = assert!(
         && KODOSI_MESSAGE_MAX_BYTES == files::MOST_MESSAGE_BYTES
 );
 
+/// The most that one call carries between the app and the runtime.
+const MOST_BYTES: usize = 8 * 1024 * 1024;
+/// What the command line says when it could not even begin.
+const CLI_FAILED: i32 = 70;
 const STOP_BUDGET: Duration = Duration::from_secs(10);
 
 type ActivationCb = Option<unsafe extern "C" fn(*const u8, usize, *mut c_void)>;
@@ -316,7 +322,7 @@ pub extern "C" fn kodosi_abi_version() -> u32 {
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn kodosi_protocol_version() -> u32 {
-    protocol::VERSION
+    KODOSI_PROTOCOL_VERSION
 }
 
 #[repr(C)]
@@ -421,7 +427,7 @@ pub unsafe extern "C" fn kodosi_cli_main(length: i32, values: *const *const c_ch
         })
         .collect::<Option<Vec<OsString>>>()
     else {
-        return KODOSI_CLI_FAILED;
+        return CLI_FAILED;
     };
     here::run_cli(invocation)
 }

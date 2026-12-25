@@ -262,7 +262,6 @@ static size_t direct(JNIEnv *env, jobject buffer, uint8_t **bytes) {
 }
 
 static jbyteArray byte_array(JNIEnv *env, const uint8_t *bytes, size_t length) {
-    if (length > KODOSI_MAX_FRAME_BYTES) return NULL;
     jbyteArray array = (*env)->NewByteArray(env, (jsize)length);
     if (array != NULL && length > 0) {
         (*env)->SetByteArrayRegion(env, array, 0, (jsize)length, (const jbyte *)bytes);
@@ -274,10 +273,6 @@ NATIVE(jint, Install, jlong handle, jobject buffer, jlong next_sequence, jint ro
     Kernel *kernel = kernel_of(handle);
     uint8_t *snapshot = NULL;
     const size_t size = direct(env, buffer, &snapshot);
-    if (size == 0 || size > KODOSI_TERMINAL_SNAPSHOT_MAX_BYTES || rows <= 0 || cols <= 0 ||
-        (uint64_t)rows * (uint64_t)cols > KODOSI_VT_MOST_CELLS) {
-        return KERNEL_REJECTED;
-    }
     GhosttyTerminal terminal = NULL;
     GhosttyRenderState render = NULL;
     GhosttyKeyEncoder keys = NULL;
@@ -412,9 +407,7 @@ NATIVE(jint, Frame, jlong handle, jobject buffer, jboolean whole) {
     THEN(ghostty_render_state_get(render, GHOSTTY_RENDER_STATE_DATA_DIRTY, &dirty));
     THEN(ghostty_render_state_get(render, GHOSTTY_RENDER_STATE_DATA_IMAGE_PLACEMENTS_GENERATION, &placements));
     THEN(ghostty_terminal_get(kernel->terminal, GHOSTTY_TERMINAL_DATA_MOUSE_TRACKING, &mouse_tracking));
-    if (result != GHOSTTY_SUCCESS || (uint64_t)cols * rows > KODOSI_VT_MOST_CELLS) {
-        return -KERNEL_REJECTED;
-    }
+    if (result != GHOSTTY_SUCCESS) return -KERNEL_REJECTED;
     const bool every = whole || dirty == GHOSTTY_RENDER_STATE_DIRTY_FULL;
     uint8_t *header = reserve(output, FRAME_HEADER_BYTES);
     if (header != NULL) {
@@ -624,7 +617,7 @@ NATIVE(jbyteArray, EncodePaste, jlong handle, jbyteArray text) {
     size_t size = 0;
     jbyteArray result = NULL;
     if (ghostty_paste_encode(copy, length, bracketed.value, NULL, 0, &size) == GHOSTTY_OUT_OF_SPACE &&
-        size <= KODOSI_MAX_FRAME_BYTES && (encoded = malloc(size)) != NULL &&
+        (encoded = malloc(size)) != NULL &&
         ghostty_paste_encode(copy, length, bracketed.value, encoded, size, &size) == GHOSTTY_SUCCESS) {
         result = byte_array(env, encoded, size);
     }
@@ -704,7 +697,7 @@ NATIVE(jbyteArray, Link, jlong handle, jint column, jint row) {
     size_t length = 0;
     if (viewport_ref(kernel, column, row, &ref) == GHOSTTY_SUCCESS &&
         ghostty_grid_ref_hyperlink_uri(&ref, NULL, 0, &length) == GHOSTTY_OUT_OF_SPACE &&
-        length > 0 && length <= KODOSI_MAX_FRAME_BYTES) {
+        length > 0) {
         uint8_t *bytes = malloc(length);
         if (bytes != NULL && ghostty_grid_ref_hyperlink_uri(&ref, bytes, length, &length) == GHOSTTY_SUCCESS) {
             result = byte_array(env, bytes, length);
@@ -780,8 +773,7 @@ NATIVE(jbyteArray, Selected, jlong handle) {
         ghostty_formatter_terminal_new(NULL, &formatter, kernel->terminal) == GHOSTTY_SUCCESS &&
         ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_UNWRAP, &unwrap) == GHOSTTY_SUCCESS &&
         ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_SELECTION, &selection) == GHOSTTY_SUCCESS &&
-        ghostty_formatter_format_buf(formatter, NULL, 0, &length) == GHOSTTY_OUT_OF_SPACE &&
-        length <= KODOSI_MAX_FRAME_BYTES) {
+        ghostty_formatter_format_buf(formatter, NULL, 0, &length) == GHOSTTY_OUT_OF_SPACE) {
         uint8_t *bytes = malloc(length);
         if (bytes != NULL && ghostty_formatter_format_buf(formatter, bytes, length, &length) == GHOSTTY_SUCCESS) {
             result = byte_array(env, bytes, length);
@@ -878,7 +870,7 @@ NATIVE(jlongArray, Images, jlong handle) {
         ghostty_terminal_get(kernel->terminal, GHOSTTY_TERMINAL_DATA_KITTY_GRAPHICS, &graphics) == GHOSTTY_SUCCESS &&
         ghostty_render_state_image_iterator_new(NULL, &iterator) == GHOSTTY_SUCCESS &&
         ghostty_render_state_get(kernel->render, GHOSTTY_RENDER_STATE_DATA_IMAGE_ITERATOR, &iterator) == GHOSTTY_SUCCESS) {
-        while (ghostty_render_state_image_iterator_next(iterator) && count < KODOSI_VT_MOST_CELLS) {
+        while (ghostty_render_state_image_iterator_next(iterator)) {
             GhosttyImageProtocol protocol;
             GhosttyImageLayer layer;
             uint32_t id, ox, oy, width, height, sx, sy, sw, sh, iw = 0, ih = 0;

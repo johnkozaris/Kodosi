@@ -1,5 +1,6 @@
 package com.kodosi.mobile.runtime
 
+import com.kodosi.mobile.BuildConfig.KODOSI_FFI_OK
 import com.kodosi.mobile.canvas.CanvasStore
 import com.kodosi.mobile.chat.ChatStore
 import com.kodosi.mobile.chat.UnsentWords
@@ -56,7 +57,7 @@ fun refusal(requestId: String, operation: String, message: String, cause: String
     """"requestId":"$requestId","operation":"$operation","message":"$message","cause":${cause?.let { "\"$it\"" }}"""
 )
 
-class SentCommands(var result: Int = Ffi.OK) {
+class SentCommands(var result: Int = KODOSI_FFI_OK) {
     val commands = mutableListOf<JsonObject>()
     val sink = CommandSink(TestWords).also { sink ->
         sink.transport = { bytes ->

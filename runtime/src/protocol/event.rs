@@ -50,7 +50,6 @@ pub enum EventBody {
     },
     #[serde(rename = "system.ready")]
     SystemReady {
-        protocol_version: u32,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         host: Option<crate::HostKind>,
         away_seconds: u64,

@@ -482,7 +482,7 @@ private actor SonioxSide: Recognizer {
         if next > now + .milliseconds(500) {
             try await Task.sleep(until: next - .milliseconds(500))
         }
-        next = max(now, next) + .seconds(Double(samples.count) / (2 * 16000))
+        next = max(now, next) + .seconds(Double(samples.count) / (2 * SoundRate.microphone))
         let pcm = samples.map { Int16(clamping: Int(max(-1, min(1, $0)) * 32767)) }
         try pcm.withUnsafeBytes { try stream.audio(Data($0)) }
         // The recording runtime applies final words directly on the same call clock.

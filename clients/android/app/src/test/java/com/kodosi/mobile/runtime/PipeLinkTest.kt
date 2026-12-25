@@ -1,5 +1,6 @@
 package com.kodosi.mobile.runtime
 
+import com.kodosi.mobile.BuildConfig.KODOSI_FFI_BUSY
 import java.util.Base64
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
@@ -68,7 +69,7 @@ class PipeLinkTest {
         assertEquals(2, sent.types.count { it == "pipe.send" })
         val news = mutableListOf<PipeLink.News>()
         link.onNews = { news += it }
-        sent.result = Ffi.BUSY
+        sent.result = KODOSI_FFI_BUSY
         assertFalse(link.send(reply))
         assertEquals(PipeLink.News.Closed(failed = true), news.last())
         assertFalse(link.send(reply))

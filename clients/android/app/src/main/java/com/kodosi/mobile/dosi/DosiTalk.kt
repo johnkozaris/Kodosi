@@ -11,8 +11,8 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.kodosi.mobile.BuildConfig.KODOSI_FFI_OK
 import com.kodosi.mobile.runtime.CommandSink
-import com.kodosi.mobile.runtime.Ffi
 import com.kodosi.mobile.runtime.RuntimeEvent
 import com.kodosi.mobile.runtime.RuntimeHandle
 import com.kodosi.mobile.runtime.RuntimeJson
@@ -244,7 +244,7 @@ internal class DosiTalk(
     private fun fail(why: TalkNote?) {
         if (phase == Phase.OFF || ending) return
         note = why
-        if (phase == Phase.ON && commands.send("talk.stop", fields("cue" to true)) == Ffi.OK) {
+        if (phase == Phase.ON && commands.send("talk.stop", fields("cue" to true)) == KODOSI_FFI_OK) {
             ending = true
             limit?.cancel()
             limit = scope.launch {

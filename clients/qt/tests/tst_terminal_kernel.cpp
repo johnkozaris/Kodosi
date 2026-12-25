@@ -34,7 +34,7 @@ public:
     QList<QJsonObject> commands;
     QList<QByteArray> input;
     QStringList inputFor;
-    int busy = 0;
+    std::int32_t answer = KODOSI_FFI_OK;
 
     bool isRunning() const noexcept override { return true; }
     Sent connectTerminal(const kodosi::TerminalSubscription&) override { return {}; }
@@ -44,7 +44,7 @@ public:
     {
         input.append(bytes.toByteArray());
         inputFor.append(subscription.sessionId + u' ' + incarnation);
-        return taken(busy > 0 ? (--busy, KODOSI_FFI_BUSY) : KODOSI_FFI_OK);
+        return taken(answer);
     }
     [[nodiscard]] QStringList types() const
     {
@@ -223,7 +223,6 @@ private slots:
         t.view.setCanType(true);
         QCoreApplication::processEvents();
         QVERIFY(t.channel.types().contains(u"session.focus"_s) && t.channel.types().contains(u"session.resize"_s));
-        t.channel.busy = 1;
         t.type(Qt::Key_B, u"b"_s);
         t.view.setCanType(false);
         QCOMPARE(t.channel.types().last(), u"session.blur"_s);
@@ -237,7 +236,6 @@ private slots:
     {
         Terminal t;
         t.focus();
-        t.channel.busy = 100;
         t.type(Qt::Key_B, u"b"_s);
         const auto tried = t.channel.input.size();
         const auto refuses = [&](const auto& hide) {
@@ -251,7 +249,6 @@ private slots:
         QVERIFY(refuses([&](bool hidden) { t.place.setVisible(!hidden); }));
         QVERIFY(refuses([&](bool hidden) { t.place.setEnabled(!hidden); }));
         QVERIFY(refuses([&](bool hidden) { t.window.setVisible(!hidden); }));
-        t.channel.busy = 0;
         t.focus();
         t.type(Qt::Key_D, u"d"_s);
         QCOMPARE(t.channel.input.size(), tried + 1);
@@ -270,8 +267,8 @@ private slots:
         QCOMPARE(t.channel.input.at(1), "\x1b[200~first\nsecond\x1b[201~"_ba);
         QCOMPARE(t.channel.input.at(2).count("\x1b[201~"), 1);
         QSignalSpy errors(&t.view, &kodosi::TerminalView::operationError);
-        t.paste(QString(1024 * 1024 + 1, u'x'));
-        QCOMPARE(t.channel.input.size(), 3);
+        t.channel.answer = KODOSI_FFI_PAYLOAD_TOO_LARGE;
+        t.paste(u"too much"_s);
         QCOMPARE(errors.size(), 1);
     }
 

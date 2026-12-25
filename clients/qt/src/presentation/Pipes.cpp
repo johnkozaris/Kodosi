@@ -12,7 +12,7 @@ using namespace Qt::StringLiterals;
 
 namespace kodosi {
 namespace {
-constexpr qsizetype partLetters = 256 * 1024 / 3 * 4;
+constexpr qsizetype partLetters = KODOSI_PIPE_PART_BYTES / 3 * 4;
 const auto chatKey = u"chat"_s;
 }
 

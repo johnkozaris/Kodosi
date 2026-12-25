@@ -1,5 +1,8 @@
 package com.kodosi.mobile.runtime
 
+import com.kodosi.mobile.BuildConfig.KODOSI_FFI_BUSY
+import com.kodosi.mobile.BuildConfig.KODOSI_FFI_OK
+import com.kodosi.mobile.BuildConfig.KODOSI_PIPE_PART_BYTES
 import java.io.ByteArrayOutputStream
 import java.util.Base64
 import kotlinx.coroutines.CancellationException
@@ -78,7 +81,7 @@ class PipeLink(
         if (next == null || bytes.isEmpty()) return false
         var offset = 0
         while (offset < bytes.size) {
-            val end = minOf(offset + PART_BYTES, bytes.size)
+            val end = minOf(offset + KODOSI_PIPE_PART_BYTES, bytes.size)
             val result = commands.send(
                 "pipe.send",
                 fields(
@@ -87,8 +90,8 @@ class PipeLink(
                     "data" to Base64.getEncoder().encodeToString(bytes.copyOfRange(offset, end))
                 )
             )
-            if (result != Ffi.OK) {
-                if (result == Ffi.BUSY && motion && offset == 0 && end == bytes.size) return false
+            if (result != KODOSI_FFI_OK) {
+                if (result == KODOSI_FFI_BUSY && motion && offset == 0 && end == bytes.size) return false
                 renewAfterLoss()
                 return false
             }
@@ -130,9 +133,7 @@ class PipeLink(
         val data = event.string("data")?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() }
         val more = event.bool("more")
         val parts = filling
-        if (event.payload.number("sequence") != expected || more == null || data == null ||
-            (parts?.size() ?: 0).toLong() + data.size > MAX_FRAME_BYTES
-        ) {
+        if (event.payload.number("sequence") != expected || more == null || data == null) {
             renewAfterLoss()
             return
         }
@@ -163,11 +164,6 @@ class PipeLink(
         onFrame = {}
         onNews = {}
         onClose(this)
-    }
-
-    private companion object {
-        const val MAX_FRAME_BYTES = 64 * 1024 * 1024
-        const val PART_BYTES = 256 * 1024
     }
 }
 

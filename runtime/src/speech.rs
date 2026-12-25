@@ -32,6 +32,10 @@ use language::language;
 pub(crate) use listen::{Input, Recognition, hints, listen};
 pub(crate) use speak::{Synthesis, speak};
 
+/// How many samples a second the apps give of what a person says.
+pub const MICROPHONE_RATE: u32 = 16_000;
+/// How many samples a second the apps get of what Kodosi says.
+pub const VOICE_RATE: u32 = 24_000;
 const CONNECT: Duration = Duration::from_secs(8);
 #[cfg(feature = "phone")]
 pub(crate) const ENDPOINT_DELAY: Duration = Duration::from_millis(1500);

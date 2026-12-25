@@ -1,5 +1,7 @@
 package com.kodosi.mobile.runtime
 
+import com.kodosi.mobile.BuildConfig.KODOSI_FFI_BUSY
+import com.kodosi.mobile.BuildConfig.KODOSI_FFI_OK
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
@@ -78,7 +80,7 @@ class CommandSink(private val words: Words) {
 
     fun perform(type: String, fields: Map<String, JsonElement> = emptyMap(), accepted: () -> Unit = {}) {
         val result = send(type, fields)
-        if (result == Ffi.OK) accepted() else onFailure(failure(result).message.orEmpty())
+        if (result == KODOSI_FFI_OK) accepted() else onFailure(failure(result).message.orEmpty())
     }
 
     /** Sends a command and waits for its end. [answered] runs before the app reads the event after the answer. */
@@ -90,12 +92,12 @@ class CommandSink(private val words: Words) {
         val requestId = (fields["requestId"] as? JsonPrimitive)?.content ?: UuidV7.generate()
         val waiting = Pending(currentCoroutineContext().job, answered)
         synchronized(pending) {
-            if (pending.size >= MAX_PENDING) throw NotSent(words.rejected(Ffi.BUSY))
+            if (pending.size >= MAX_PENDING) throw NotSent(words.rejected(KODOSI_FFI_BUSY))
             pending[requestId] = waiting
         }
         try {
             val result = send(type, fields + ("requestId" to JsonPrimitive(requestId)))
-            if (result != Ffi.OK) throw failure(result)
+            if (result != KODOSI_FFI_OK) throw failure(result)
             // The library answers whatever it took. When its time for a command is over, it says so itself.
             return waiting.answer.await()
         } catch (cancelled: CancellationException) {

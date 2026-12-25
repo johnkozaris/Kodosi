@@ -13,9 +13,6 @@
 extern "C" {
 #endif
 
-// The most cells that a terminal may show.
-#define KODOSI_VT_MOST_CELLS 1048576
-
 // How long a program may hold its picture back.
 #define KODOSI_VT_HOLD_MILLIS 1000
 

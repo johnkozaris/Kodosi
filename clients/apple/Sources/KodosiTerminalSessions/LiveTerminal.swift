@@ -35,7 +35,7 @@ public final class LiveTerminal {
         case restored(surface: UInt64, columns: UInt16, rows: UInt16)
         case resized(TerminalViewport)
         case control(TerminalControl)
-        case notTyped(TerminalInputFailure)
+        case notTyped(String)
         case lost(String)
     }
 
@@ -86,8 +86,8 @@ public final class LiveTerminal {
         let subscription = TerminalSubscription(to: session)
         let connection = TerminalConnection(subscription) { typed in
             runtime.type(typed, in: subscription, incarnation: incarnation)
-        } failed: { failure in
-            news.yield(.notTyped(failure))
+        } failed: { words in
+            news.yield(.notTyped(words))
         }
         self.connection = connection
         self.incarnation = incarnation
@@ -143,8 +143,8 @@ public final class LiveTerminal {
             }
         case let .control(control):
             receive(control)
-        case let .notTyped(failure):
-            inputError = failure.words
+        case let .notTyped(words):
+            inputError = words
         case let .lost(words):
             runtime.disconnectTerminal(connection.subscription)
             state = .failed(words)

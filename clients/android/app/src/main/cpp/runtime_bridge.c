@@ -305,24 +305,9 @@ static void release_strings(JNIEnv *env, const jstring *strings, const char **he
     }
 }
 
-NATIVE(jint, abiVersion) {
-    return (jint)kodosi_abi_version();
-}
-
-NATIVE(jint, protocolVersion) {
-    return (jint)kodosi_protocol_version();
-}
-
-// What the contract allows for pictures and files, in the order of `Limits`.
-NATIVE(jlongArray, limits) {
-    const jlong all[] = {
-        KODOSI_PICTURE_HEAD_BYTES, KODOSI_PICTURE_QUALITY,   KODOSI_PICTURE_MAX_BYTES, KODOSI_FILE_MAX_BYTES,
-        KODOSI_PASTE_MAX_FILES,    KODOSI_MESSAGE_MAX_FILES, KODOSI_MESSAGE_MAX_BYTES,
-    };
-    const jsize count = (jsize)(sizeof(all) / sizeof(all[0]));
-    jlongArray array = (*env)->NewLongArray(env, count);
-    if (array != NULL) (*env)->SetLongArrayRegion(env, array, 0, count, all);
-    return array;
+// Whether the app was built with the runtime that it carries.
+NATIVE(jboolean, matches) {
+    return kodosi_abi_version() == KODOSI_FFI_ABI_VERSION && kodosi_protocol_version() == KODOSI_PROTOCOL_VERSION;
 }
 
 // A native bridge can give the JVM and Rust separate libc environments, so native code sets the variable.

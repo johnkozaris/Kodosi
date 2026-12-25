@@ -1,6 +1,5 @@
 #include "terminal/TerminalLink.hpp"
 
-#include "presentation/Link.hpp"
 #include "terminal/TerminalFrame.hpp"
 
 #include <QRegularExpression>
@@ -67,7 +66,7 @@ std::optional<QString> terminalTextLinkAt(
         }
         auto value = text.sliced(start, end - start);
         const QUrl url(value, QUrl::StrictMode);
-        if (value.size() > maximumLinkCharacters || !url.isValid() || url.host().isEmpty()) {
+        if (!url.isValid() || url.host().isEmpty()) {
             return std::nullopt;
         }
         return value;

@@ -80,12 +80,8 @@ TerminalView::TerminalView(QQuickItem* parent)
     connect(&m_catchUp, &QTimer::timeout, this, [this] {
         if (!m_terminal)
             return;
-        m_terminal->inputWaits = false;
         tellFocus(m_terminal->returning);
         tellSize();
-        sendInput();
-        if (!m_catchUp.isActive())
-            m_busyWait = 0;
     });
     connect(this, &QQuickItem::enabledChanged, this, &TerminalView::synchronizeInteraction);
     connect(this, &QQuickItem::opacityChanged, this, &TerminalView::synchronizeInteraction);
@@ -252,7 +248,6 @@ void TerminalView::detach()
     if (terminal->registry.unregisterSurface(terminal->surface) && terminal->runtime.isRunning())
         (void)terminal->runtime.disconnectTerminal(terminal->surface.subscription);
     m_catchUp.stop();
-    m_busyWait = 0;
     m_wheelRest = 0;
     m_clipboardRead.reset();
     endInteraction();
@@ -420,7 +415,7 @@ void TerminalView::synchronizeInteraction()
 
 void TerminalView::endInteraction()
 {
-    clearInput();
+    ++m_inputGeneration;
     m_takenKeys.clear();
     m_pressedLink.reset();
     m_selecting = false;
@@ -477,7 +472,7 @@ void TerminalView::updateBlinkTimer()
 void TerminalView::catchUpLater()
 {
     if (m_terminal && !m_catchUp.isActive())
-        m_catchUp.start(m_busyWait);
+        m_catchUp.start(0);
 }
 
 /// The person is at this terminal, or no longer. The one that they use last decides its size on every device.
@@ -532,15 +527,11 @@ void TerminalView::tellSize()
     }
 }
 
-/// The queue of the runtime can be full. What it did not take is told again a little later.
+/// A terminal that has no connection yet is told again as soon as it has one.
 void TerminalView::notTaken(const Refusal& refusal)
 {
-    if (refusal.code == KODOSI_FFI_BUSY) {
-        m_busyWait = std::clamp(m_busyWait * 2, 4, 64);
-        m_catchUp.start(m_busyWait);
-    } else if (refusal.code != KODOSI_FFI_SESSION_NOT_FOUND) {
+    if (refusal.code != KODOSI_FFI_SESSION_NOT_FOUND)
         emit operationError(refusal.message);
-    }
 }
 
 }

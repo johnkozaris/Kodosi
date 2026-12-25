@@ -1,8 +1,10 @@
 package com.kodosi.mobile.terminal
 
-import com.kodosi.mobile.BuildConfig
+import com.kodosi.mobile.BuildConfig.KODOSI_FFI_OK
+import com.kodosi.mobile.BuildConfig.KODOSI_FFI_PAYLOAD_TOO_LARGE
+import com.kodosi.mobile.BuildConfig.KODOSI_FFI_STALE_SUBSCRIPTION
+import com.kodosi.mobile.BuildConfig.KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED
 import com.kodosi.mobile.runtime.CommandSink
-import com.kodosi.mobile.runtime.Ffi
 import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.runtime.TerminalLink
 import com.kodosi.mobile.runtime.TerminalRuntime
@@ -11,7 +13,6 @@ import com.kodosi.mobile.runtime.Words
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.runtime.number
 import com.kodosi.mobile.runtime.string
-import com.kodosi.mobile.runtime.whileBusy
 import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.sessions.SessionStore
 import java.nio.ByteBuffer
@@ -174,12 +175,6 @@ class TerminalConnection(
         return enqueue(bytes, accepted, reviewed = reviewed) && accepted.await()
     }
 
-    internal fun fitsInput(size: Int): Boolean {
-        if (size <= BuildConfig.TERMINAL_INPUT_MAX_BYTES) return true
-        commands.onFailure(words.inputTooLarge)
-        return false
-    }
-
     internal val canPaste: Boolean get() = state.value == State.Rendered && interrupted.value == null &&
         inputLink() != null
 
@@ -200,7 +195,6 @@ class TerminalConnection(
     ): Boolean {
         if (bytes.isEmpty() || interrupted.value !== reviewed) return false
         val current = inputLink() ?: return false
-        if (!fitsInput(bytes.size)) return false
         if (!typing.put(bytes, current, key, accepted)) {
             fail(current, words.fellBehind)
             return false
@@ -281,13 +275,8 @@ class TerminalConnection(
         focus.reset()
         size.forget()
         state.value = State.Connecting
-        scope.launch {
-            val result = whileBusy(times = 4) {
-                if (link !== next) return@launch
-                runtime.connect(sessionId, next)
-            }
-            if (result != Ffi.OK) fail(next, words.rejected(result))
-        }
+        val result = runtime.connect(sessionId, next)
+        if (result != KODOSI_FFI_OK) fail(next, words.rejected(result))
     }
 
     private fun leave(current: Link) {
@@ -368,16 +357,23 @@ class TerminalConnection(
                 "subscriptionGeneration" to generation,
                 "expectedRuntimeIncarnationId" to incarnation
             )
-            return commands.send(command, link + said) == Ffi.OK
+            return commands.send(command, link + said) == KODOSI_FFI_OK
         }
 
         override suspend fun ready(): Boolean = live.await()
 
         override fun takesKeys(): Boolean = link === this && active && commands.accountEpoch == accountEpoch && shown
 
-        override fun input(bytes: ByteArray): Int = runtime.input(sessionId, incarnation, this, bytes)
+        override fun input(bytes: ByteArray): Boolean {
+            when (runtime.input(sessionId, incarnation, this, bytes)) {
+                KODOSI_FFI_OK -> return true
+                KODOSI_FFI_PAYLOAD_TOO_LARGE -> scope.launch { commands.onFailure(words.inputTooLarge) }
+                else -> fellBehind()
+            }
+            return false
+        }
 
-        override fun fellBehind() {
+        private fun fellBehind() {
             // The rest of what waits for this link must not go in either, before the worker reads the next key.
             active = false
             scope.launch { fail(this@Link, words.fellBehind) }
@@ -432,9 +428,9 @@ class TerminalConnection(
             console: Boolean,
             snapshot: ByteBuffer
         ): Int {
-            if (!active) return Ffi.STALE_SUBSCRIPTION
+            if (!active) return KODOSI_FFI_STALE_SUBSCRIPTION
             if (kernel.install(snapshot, nextSequence, rows, cols, console) != TerminalKernel.OK) {
-                return Ffi.CHECKPOINT_REJECTED
+                return KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED
             }
             holdsScreen = true
             onChange()
@@ -442,12 +438,12 @@ class TerminalConnection(
                 checkpointInstalled = true
                 render()
             }
-            return Ffi.OK
+            return KODOSI_FFI_OK
         }
 
         override fun onConnectResult(result: Int) {
             scope.launch {
-                if (result == Ffi.OK) {
+                if (result == KODOSI_FFI_OK) {
                     connected = true
                     render()
                 } else {

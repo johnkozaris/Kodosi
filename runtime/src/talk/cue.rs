@@ -5,7 +5,7 @@ use std::{
     sync::OnceLock,
 };
 
-use super::voice::RATE;
+use crate::speech::VOICE_RATE as RATE;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Cue {

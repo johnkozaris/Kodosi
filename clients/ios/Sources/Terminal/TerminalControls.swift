@@ -38,7 +38,7 @@ struct TerminalControls: View {
     }
 
     private var note: String? {
-        controller.inputNote ?? controller.live?.inputError
+        controller.live?.inputError
     }
 
     private var parts: Set<TerminalControlPart> {
@@ -63,7 +63,7 @@ struct TerminalControls: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if let note {
-                CautionNote(message: note, identifier: "terminal.inputNote", dismiss: controller.dismissInputNotes)
+                CautionNote(message: note, identifier: "terminal.inputNote", dismiss: controller.dismissInputNote)
                     .padding(.horizontal, margin)
                     .layoutValue(key: TerminalControlPart.self, value: .note)
                     .transition(.opacity)

@@ -6,8 +6,6 @@ import androidx.compose.foundation.text.input.delete
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.kodosi.mobile.runtime.Ffi
-import com.kodosi.mobile.runtime.whileBusy
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -61,10 +59,8 @@ internal interface TypingLink {
     /** The person still looks at the terminal of this link. */
     fun takesKeys(): Boolean
 
-    fun input(bytes: ByteArray): Int
-
-    /** The session did not take some bytes, so nothing after them may go in. */
-    fun fellBehind()
+    /** False when the bytes do not go in. */
+    fun input(bytes: ByteArray): Boolean
 }
 
 /** All that is typed in one terminal, on one ordered way to the session. */
@@ -105,13 +101,7 @@ internal class TerminalTyping(scope: CoroutineScope) {
 
     private suspend fun deliver(typed: Typed): Boolean {
         val link = typed.link
-        if (!link.ready()) return false
-        val result = whileBusy(times = 6) {
-            if (run != typed.run || !link.takesKeys()) return false
-            link.input(typed.bytes)
-        }
-        if (result != Ffi.OK) link.fellBehind()
-        return result == Ffi.OK
+        return link.ready() && run == typed.run && link.takesKeys() && link.input(typed.bytes)
     }
 
     /** A long loss or a change of focus ends a run of keys, also on the same link. */

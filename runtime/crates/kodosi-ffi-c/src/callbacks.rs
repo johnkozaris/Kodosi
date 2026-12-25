@@ -13,8 +13,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{
-    KODOSI_FFI_OK, KODOSI_FFI_STALE_SUBSCRIPTION, KODOSI_MAX_FRAME_BYTES,
-    KODOSI_TERMINAL_CONTROL_MAX_BYTES, KODOSI_TERMINAL_SNAPSHOT_MAX_BYTES, KodosiCallbacks,
+    KODOSI_FFI_OK, KODOSI_FFI_STALE_SUBSCRIPTION, KodosiCallbacks, MOST_BYTES,
     subscriptions::{SubscriptionState, Subscriptions},
     video::Watch,
 };
@@ -163,7 +162,7 @@ impl State {
             return;
         };
         let kind = event.get("type").and_then(Value::as_str);
-        if bytes.len() > KODOSI_MAX_FRAME_BYTES {
+        if bytes.len() > MOST_BYTES {
             tracing::warn!(
                 kind,
                 bytes = bytes.len(),
@@ -211,9 +210,6 @@ impl State {
         let Ok(bytes) = serde_json::to_vec(payload) else {
             return;
         };
-        if bytes.len() > KODOSI_TERMINAL_CONTROL_MAX_BYTES {
-            return;
-        }
         if let Some(callback) = self.callbacks.on_terminal_control {
             self.callback(Some(subscription), || unsafe {
                 callback(
@@ -247,9 +243,6 @@ impl State {
         next_sequence: u64,
     ) -> bool {
         let bytes = checkpoint.snapshot();
-        if bytes.is_empty() || bytes.len() > KODOSI_TERMINAL_SNAPSHOT_MAX_BYTES {
-            return false;
-        }
         self.callbacks.on_terminal_checkpoint.and_then(|callback| {
             self.callback(Some(subscription), || unsafe {
                 callback(

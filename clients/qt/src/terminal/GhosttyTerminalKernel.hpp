@@ -113,7 +113,6 @@ public:
             MissingCheckpoint,
             StaleFrame,
             SequenceMismatch,
-            ResourceLimit,
             GhosttyRejected,
         };
 
