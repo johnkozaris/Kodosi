@@ -135,7 +135,7 @@ impl PendingWrite {
     }
 }
 
-/// The first line of a new shell, and what a person typed before the shell was ready for it.
+/// The first line of a new shell, and what was typed before the shell was ready for it.
 struct StartLine {
     line: String,
     quiet: Option<QuietHold>,
@@ -197,7 +197,7 @@ impl Typing {
     }
 
     /// The wait for the shell is over. At its prompt the first line is typed, else it is let go,
-    /// and what a person typed early follows. Gives the quiet settings of the agent that the line
+    /// and what was typed early follows. Gives the quiet settings of the agent that the line
     /// starts, if it was typed.
     pub(super) fn type_start_line(&mut self, at_prompt: bool) -> Option<Option<QuietHold>> {
         let start = self.start.take()?;
@@ -223,11 +223,12 @@ impl Typing {
         Ok(())
     }
 
-    /// What a paste of these files and this text types, with the files as the shell names them.
+    /// What a paste of these files and this text types, with the files as the shell names them. A
+    /// space follows them, so that what a person types next does not stick to a name.
     pub(super) fn pasted(&self, paths: &[PathBuf], text: &str) -> String {
         let paths = paths.iter().map(PathBuf::as_path);
         let mut paste = super::paste::paste_text(&self.shell, paths);
-        if !paste.is_empty() && !text.is_empty() {
+        if !paste.is_empty() {
             paste.push(' ');
         }
         paste.push_str(text);
@@ -305,15 +306,20 @@ impl Typing {
     /// Takes the input if it is allowed. Else its writer hears why not.
     pub(super) fn add_if(&mut self, allowed: Result<()>, write: PendingWrite) {
         match allowed {
-            Ok(()) => self.queue.push_back(write),
+            Ok(()) => self.add_behind_start(write),
             Err(error) => write.refuse(error),
         }
     }
 
-    /// The keys of a person. Before the shell is ready they wait behind its first line.
+    /// The keys of a person.
     pub(super) fn add_keys(&mut self, write: PendingWrite) {
         self.change_hands();
         self.typed_at = Some(Instant::now());
+        self.add_behind_start(write);
+    }
+
+    /// Before the shell is ready, its first line waits, and what others type waits behind that.
+    fn add_behind_start(&mut self, write: PendingWrite) {
         match &mut self.start {
             Some(start) => start.early.push_back(write),
             None => self.queue.push_back(write),

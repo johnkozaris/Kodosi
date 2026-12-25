@@ -146,6 +146,13 @@ pub(super) static KNOWN: Known = Known {
     },
     model_line: Some(ModelLine::Together("--reasoning=", "")),
     resume: Some("resume"),
+    questions: &["Implement this plan?"],
+    // By its own list of 0.180.0. Its server does not tell of them.
+    terminal_commands: "agents app approve archive cd clear config copy daemon daybreak delete diff exit \
+        experimental export feedback fork hooks ide import init keymap logout mcp memories \
+        mention new persistent pets plugins presets ps pwd raw rc recap resume side status \
+        statusline stop subagents theme title tui vim voice warnings",
+    changes_any_time: true,
     lists_conversations: true,
     shown: codex_shown,
     keeps: codex_keeps,

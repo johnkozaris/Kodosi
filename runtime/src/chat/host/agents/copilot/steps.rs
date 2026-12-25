@@ -5,7 +5,7 @@ use serde_json::Value;
 use super::{
     Copilot,
     asks::{NOT_APPROVED, answered},
-    tools::{DRAWS, described, saved_pictures},
+    tools::{DRAWS, described, reads_shell, saved_pictures},
 };
 use crate::chat::{
     facts::ChatNow,
@@ -184,9 +184,17 @@ impl Copilot {
         if call.is_empty() || self.items.knows(call) {
             return;
         }
-        let tool = described(data, &Places::of(chat));
+        let mut tool = described(data, &Places::of(chat));
+        if let Some(command) = self.command(chat, text(&data["arguments"], "shellId")) {
+            tool.target.clone_from(&command.target);
+        }
         let item = self.items.show(chat, call, at, tool);
         self.now = Some(ChatNow::Tool { item });
+    }
+
+    /// The step of the command that went on in this shell.
+    fn command<'a>(&self, chat: &'a Chat, shell: &str) -> Option<&'a ChatTool> {
+        chat.tool(self.shells.get(shell)?)
     }
 
     pub(super) fn printed_more(&self, chat: &mut Chat, data: &Value) {
@@ -214,7 +222,7 @@ impl Copilot {
         let ended = Ended::of(tool, data);
         let (for_person, looked_at) = ended.pictures(tool);
         let shell = words(data, "shell");
-        if tool.name == "read_bash" || tool.name == "read_powershell" {
+        if reads_shell(&tool.name) {
             let command = shell.as_ref().and_then(|shell| self.shells.get(shell));
             if let Some(command) = command {
                 chat.change_tool(command, |tool| ended.goes_on(tool));

@@ -32,7 +32,7 @@ MIDDLE = 1600
 FORMS = (("S", 0.79, BASELINE - 430), ("M", 1, BASELINE), ("L", 1, BASELINE + 430))
 SWIFT_KEYWORDS = {"return"}
 INFO = {"author": "xcode", "version": 1}
-UNUSED = {"maximize", "paste", "power", "restore", "to-top"}
+UNUSED = {"accessibility", "maximize", "paste", "power", "restore", "to-top"}
 
 TOKEN = re.compile(r"[MLHVQCZ]|-?\d*\.?\d+")
 ARGUMENTS = {"M": 2, "L": 2, "H": 1, "V": 1, "Q": 4, "C": 6, "Z": 0}

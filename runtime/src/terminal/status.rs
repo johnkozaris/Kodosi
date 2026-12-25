@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 #[cfg(feature = "host")]
 use crate::text::display_text;
-use crate::text::is_display_text;
+use crate::{paths, text::is_display_text};
 
 #[cfg(feature = "host")]
 const MAX_RECORDS: usize = 64;
@@ -88,7 +88,7 @@ impl ProgramStatus {
             .flatten()
             .collect::<Vec<_>>()
             .join(": ");
-        (!words.is_empty()).then_some(words)
+        (!words.is_empty()).then(|| with_file_name(words))
     }
 
     pub fn is_valid(&self) -> bool {
@@ -106,6 +106,18 @@ impl ProgramStatus {
                 .as_deref()
                 .is_none_or(|message| is_display_text(message, MAX_MESSAGE_CHARS))
     }
+}
+
+/// "approve Read: /a/long/way/notes.txt" as "approve Read: notes.txt". A list cuts a line at its end,
+/// where a path has the name of its file. A command that starts with a path says more after it.
+fn with_file_name(words: String) -> String {
+    let start = words.rfind(": ").map_or(0, |colon| colon + 2);
+    let (about, path) = words.split_at(start);
+    let goes_on = [" /", " -"].iter().any(|more| path.contains(more));
+    if !paths::is_absolute(path) || goes_on {
+        return words;
+    }
+    format!("{about}{}", paths::name(path))
 }
 
 #[cfg(feature = "host")]

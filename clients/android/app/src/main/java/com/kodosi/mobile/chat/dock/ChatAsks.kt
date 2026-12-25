@@ -73,6 +73,7 @@ import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.Popping
 import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.SlidingFace
+import com.kodosi.mobile.ui.compactIme
 import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.rememberTouch
 import com.kodosi.mobile.ui.sinking
@@ -314,9 +315,16 @@ private fun Questions(chat: SessionChat, view: ChatView, ask: ChatAsk, draft: Qu
     val active = view.canWrite && view.question == ask
     val headers = questions.map { it.header }.filter { it.isNotEmpty() }.joinToString(" · ")
     val title = headers.ifEmpty { stringResource(R.string.sign_question) }
-    Column(Modifier.heightIn(max = BodyMost + 80.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    // With a keyboard over a phone on its side there is no room for a key that stays, so all of it scrolls.
+    val low = compactIme()
+    val whole = rememberScrollState()
+    val part = rememberScrollState()
+    Column(
+        Modifier.heightIn(max = BodyMost + 80.dp).then(if (low) Modifier.verticalScroll(whole) else Modifier),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
         Column(
-            Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            if (low) Modifier else Modifier.weight(1f, fill = false).verticalScroll(part),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             AskHeader(agent, symbol = null, cue = ask.id) {

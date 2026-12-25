@@ -100,57 +100,13 @@ Column {
                     placeholderText: qsTr("Filter %n files", "", root.files.length)
                     onTextChanged: root.query = text
                 }
-                Well {
+                FolderKeys {
                     visible: root.scopes.length > 1
-                    width: Math.min(parent.width, scopeRow.implicitWidth + 6)
-                    height: scopeRow.implicitHeight + 6
-                    radius: height / 2
+                    width: Math.min(parent.width, implicitWidth)
+                    folders: [{ dir: "", words: qsTr("All %1").arg(root.files.length) }, ...root.scopes]
+                    scope: root.scope
                     look: root.look
-
-                    Flickable {
-                        anchors.fill: parent
-                        anchors.margins: 3
-                        contentWidth: scopeRow.implicitWidth
-                        contentHeight: scopeRow.implicitHeight
-                        flickableDirection: Flickable.HorizontalFlick
-                        boundsBehavior: Flickable.StopAtBounds
-                        clip: true
-
-                        Row {
-                            id: scopeRow
-
-                            spacing: 2
-
-                            Repeater {
-                                model: [{ dir: "", words: qsTr("All %1").arg(root.files.length) }, ...root.scopes]
-
-                                KKey {
-                                    id: place
-
-                                    required property var modelData
-                                    readonly property bool active: root.scope === modelData.dir
-
-                                    horizontalPadding: 8
-                                    implicitHeight: KodosiTheme.scaled(22)
-                                    radius: height / 2
-                                    focusInk: root.look.accentStrong
-                                    text: modelData.words
-                                    onClicked: root.scope = modelData.dir
-                                    background: Raised {
-                                        visible: place.active
-                                        radius: height / 2
-                                        look: root.look
-                                        fill: root.look.raised
-                                    }
-                                    contentItem: Caption {
-                                        verticalAlignment: Text.AlignVCenter
-                                        text: place.text
-                                        color: place.active ? root.look.ink : root.look.inkFaint
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    onPicked: folder => root.scope = folder
                 }
                 ListView {
                     id: list
@@ -175,54 +131,17 @@ Column {
                         target: root
                         function onTargetKeyChanged() { Qt.callLater(list.showTarget) }
                     }
-                    delegate: Column {
-                        id: row
-
+                    delegate: ChangedFileRow {
                         required property var modelData
                         readonly property string key: modelData.id || modelData.path || ""
-                        readonly property bool expanded: root.openPath === key
 
                         width: ListView.view.width
-                        spacing: 4
-
-                        KKey {
-                            id: rowKey
-
-                            width: parent.width
-                            implicitHeight: KodosiTheme.scaled(26)
-                            focusInk: root.look.accentStrong
-                            text: row.modelData.path || ""
-                            onClicked: {
-                                root.held()
-                                root.openPath = row.expanded ? "" : row.key
-                            }
-                            fill: row.expanded || rowKey.hovered ? root.look.raised : "transparent"
-                            contentItem: RowLayout {
-                                spacing: 6
-
-                                Caption {
-                                    Layout.fillWidth: true
-                                    text: rowKey.text
-                                    color: root.look.ink
-                                    font.family: "monospace"
-                                    elide: Text.ElideLeft
-                                }
-                                ChangeCount {
-                                    added: row.modelData.added ?? 0
-                                    removed: row.modelData.removed ?? 0
-                                    look: root.look
-                                }
-                            }
-                        }
-                        Loader {
-                            active: row.expanded && (row.modelData.lines || []).length > 0
-                            visible: active
-                            width: parent.width
-                            sourceComponent: ChangeLines {
-                                lines: row.modelData.lines
-                                more: row.modelData.more === true
-                                look: root.look
-                            }
+                        file: modelData
+                        open: root.openPath === key
+                        look: root.look
+                        onToggled: {
+                            root.held()
+                            root.openPath = open ? "" : key
                         }
                     }
                 }

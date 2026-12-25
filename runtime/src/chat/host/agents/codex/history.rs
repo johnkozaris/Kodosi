@@ -1,6 +1,8 @@
+//! The earlier turns of the conversation, one page after the other.
+
 use serde_json::{Value, json};
 
-use super::{Codex, starts_review};
+use super::{Codex, turn::starts_review};
 use crate::chat::{
     host::{
         MOST_TEXT,
@@ -8,6 +10,7 @@ use crate::chat::{
         state::Chat,
     },
     items::ChatBody,
+    steps::{ChatTool, ToolState},
 };
 
 pub(super) const HISTORY: usize = 20;
@@ -183,6 +186,14 @@ impl Codex {
                         && matches!(text(item, "type"), "agentMessage" | "reasoning");
                     let done = !streaming && (!active || text(item, "status") != "inProgress");
                     prior.item(&mut history.chat, item, at, done);
+                    // The person stopped this command with its turn.
+                    if text(turn, "status") == "interrupted"
+                        && item["exitCode"] == -1
+                        && let Some(shown) = prior.items.get(text(item, "id"))
+                    {
+                        let stopped = |tool: &mut ChatTool| tool.state = ToolState::Stopped;
+                        history.chat.change_tool(shown, stopped);
+                    }
                 }
                 if active {
                     continue;

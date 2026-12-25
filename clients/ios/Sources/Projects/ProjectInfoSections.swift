@@ -4,7 +4,6 @@ import SwiftUI
 
 struct ProjectMembersSection: View {
     @Environment(ProjectStore.self) private var projects
-    @Environment(\.theme) private var theme
     @Environment(\.personActions) private var personActions
     let projectId: String
     let owner: Bool

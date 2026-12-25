@@ -102,14 +102,6 @@ public enum DosiBody: Decodable, Equatable, Sendable {
             throw DecodingError.dataCorruptedError(forKey: .kind, in: fields, debugDescription: "Unknown Dosi item \(kind)")
         }
     }
-
-    public var live: Bool {
-        switch self {
-        case let .text(_, live), let .reasoning(_, live, _): live
-        case let .tool(tool): tool.status == .running
-        default: false
-        }
-    }
 }
 
 public struct DosiTool: Decodable, Equatable, Sendable {

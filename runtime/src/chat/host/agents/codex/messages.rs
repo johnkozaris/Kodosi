@@ -2,7 +2,7 @@
 
 use serde_json::{Value, json};
 
-use super::{Codex, Follows, Handed, IMPLEMENT};
+use super::{Codex, IMPLEMENT, threads::Follows};
 use crate::chat::{
     host::{
         MOST_TARGET, MOST_TEXT,
@@ -16,6 +16,14 @@ use crate::chat::{
     items::{ChatBody, ChatGiven},
     steps::ToolState,
 };
+
+/// The message that Codex has.
+pub(super) struct Handed {
+    pub(super) queued: String,
+    pub(super) text: String,
+    /// It was for the turn that runs, and nobody knows yet whether that took it.
+    pub(super) asks: bool,
+}
 
 pub(super) enum Input<'a> {
     Message,

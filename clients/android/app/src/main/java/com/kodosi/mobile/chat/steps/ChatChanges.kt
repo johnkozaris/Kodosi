@@ -100,54 +100,15 @@ internal fun changedFilesIn(items: List<ChatItem>): List<ChangedFileEntry> {
     return byPath.values.toList()
 }
 
-@Composable
-private fun ScopeTab(label: String, active: Boolean, onClick: () -> Unit) {
-    val colors = KodosiTheme.colors
-    val shape = RoundedCornerShape(50)
-    Box(
-        Modifier.heightIn(min = 32.dp)
-            .then(if (active) Modifier.raised(colors, shape, fill = colors.raised) else Modifier)
-            .clip(shape)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 10.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            label,
-            style = KodosiType.caption,
-            color = if (active) colors.ink else colors.inkFaint,
-            maxLines = 1
-        )
-    }
-}
-
+/** The files of a change. Several of them can be filtered by a name and by their folder, and each opens to show its lines. */
 @Composable
 internal fun ChangedFilesExplorer(files: List<ChangedFileEntry>, findPath: String?, hold: () -> Unit) {
-    val colors = KodosiTheme.colors
-    if (files.size == 1) {
-        val only = files.first()
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OneLine(
-                    only.displayPath,
-                    ChatType.monoCaption,
-                    colors.inkMuted,
-                    Modifier.weight(1f, fill = false),
-                    cut = TextOverflow.MiddleEllipsis
-                )
-                LineCounts(only.added, only.removed)
-            }
-            ChangeLines(only.lines)
-        }
-        return
-    }
+    if (files.size == 1) return ChangedFile(files.first())
     val filterState = rememberTextFieldState()
     var scope by remember { mutableStateOf("") }
     var openId by remember { mutableStateOf<String?>(null) }
-    val dirs = remember(files) {
-        val counts = LinkedHashMap<String, Int>()
-        files.forEach { f -> if (f.topDir.isNotEmpty()) counts[f.topDir] = (counts[f.topDir] ?: 0) + 1 }
-        counts.entries.take(6).map { it.key to it.value }
+    val folders = remember(files) {
+        files.filter { it.topDir.isNotEmpty() }.groupingBy { it.topDir }.eachCount().entries.take(6)
     }
     val query = filterState.text.trim().toString()
     val filtered = remember(files, scope, query) {
@@ -168,7 +129,7 @@ internal fun ChangedFilesExplorer(files: List<ChangedFileEntry>, findPath: Strin
         openId = hit.id
         list.scrollToItem(if (at < 0) files.indexOf(hit) else at)
     }
-    val hairline = colors.hairline
+    val hairline = KodosiTheme.colors.hairline
     Column(
         Modifier.fillMaxWidth()
             .drawBehind {
@@ -186,54 +147,104 @@ internal fun ChangedFilesExplorer(files: List<ChangedFileEntry>, findPath: Strin
                 compact = true
             )
         }
-        if (dirs.size > 1) {
-            val trackShape = RoundedCornerShape(50)
-            SpacedRow(
-                2.dp,
-                Modifier.horizontalScroll(rememberScrollState())
-                    .clip(trackShape)
-                    .background(colors.well, trackShape)
-                    .padding(3.dp)
-            ) {
+        if (folders.size > 1) {
+            ScopeTabs {
                 ScopeTab(stringResource(R.string.chat_all_files, files.size), active = scope.isEmpty()) { scope = "" }
-                dirs.forEach { (dir, count) ->
-                    ScopeTab("$dir ($count)", active = scope == dir) { scope = dir }
+                folders.forEach { (folder, count) ->
+                    ScopeTab("$folder ($count)", active = scope == folder) { scope = folder }
                 }
             }
         }
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 220.dp), state = list) {
             items(filtered, key = { it.id }) { file ->
-                val expanded = openId == file.id
-                val rowShape = RoundedCornerShape(6.dp)
-                Column {
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 44.dp)
-                            .then(if (expanded) Modifier.raised(colors, rowShape, fill = colors.lifted) else Modifier)
-                            .clip(rowShape)
-                            .clickable(role = Role.Button) {
-                                hold()
-                                openId = if (expanded) null else file.id
-                            }
-                            .padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OneLine(
-                            file.displayPath,
-                            ChatType.monoCaption,
-                            colors.ink,
-                            Modifier.weight(1f),
-                            cut = TextOverflow.StartEllipsis
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        LineCounts(file.added, file.removed)
-                    }
-                    if (expanded && file.lines.isNotEmpty()) {
-                        ChangeLines(file.lines)
-                        Spacer(Modifier.height(4.dp))
-                    }
+                val open = openId == file.id
+                ChangedFileRow(file, open) {
+                    hold()
+                    openId = if (open) null else file.id
                 }
             }
         }
+    }
+}
+
+/** The only file of a change, with its lines. */
+@Composable
+private fun ChangedFile(file: ChangedFileEntry) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            OneLine(
+                file.displayPath,
+                ChatType.monoCaption,
+                KodosiTheme.colors.inkMuted,
+                Modifier.weight(1f, fill = false),
+                cut = TextOverflow.MiddleEllipsis
+            )
+            LineCounts(file.added, file.removed)
+        }
+        ChangeLines(file.lines)
+    }
+}
+
+@Composable
+private fun ChangedFileRow(file: ChangedFileEntry, open: Boolean, toggle: () -> Unit) {
+    val colors = KodosiTheme.colors
+    val shape = RoundedCornerShape(6.dp)
+    Column {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                .then(if (open) Modifier.raised(colors, shape, fill = colors.lifted) else Modifier)
+                .clip(shape)
+                .clickable(role = Role.Button, onClick = toggle)
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OneLine(
+                file.displayPath,
+                ChatType.monoCaption,
+                colors.ink,
+                Modifier.weight(1f),
+                cut = TextOverflow.StartEllipsis
+            )
+            Spacer(Modifier.width(6.dp))
+            LineCounts(file.added, file.removed)
+        }
+        if (open && file.lines.isNotEmpty()) {
+            ChangeLines(file.lines)
+            Spacer(Modifier.height(4.dp))
+        }
+    }
+}
+
+@Composable
+private fun ScopeTabs(tabs: @Composable () -> Unit) {
+    val shape = RoundedCornerShape(50)
+    SpacedRow(
+        2.dp,
+        Modifier.horizontalScroll(rememberScrollState())
+            .clip(shape)
+            .background(KodosiTheme.colors.well, shape)
+            .padding(3.dp)
+    ) { tabs() }
+}
+
+@Composable
+private fun ScopeTab(label: String, active: Boolean, onClick: () -> Unit) {
+    val colors = KodosiTheme.colors
+    val shape = RoundedCornerShape(50)
+    Box(
+        Modifier.heightIn(min = 32.dp)
+            .then(if (active) Modifier.raised(colors, shape, fill = colors.raised) else Modifier)
+            .clip(shape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            style = KodosiType.caption,
+            color = if (active) colors.ink else colors.inkFaint,
+            maxLines = 1
+        )
     }
 }
 
