@@ -25,7 +25,7 @@ use crate::{
         host::{mention::Peers, pictures::Cache, state::Chat},
         items::ChatPerson,
     },
-    terminal::{Attached, ChatAgent},
+    terminal::{Attached, ChatAgent, TerminalMetadata},
     text::Text,
 };
 
@@ -100,6 +100,8 @@ impl ChatHandle {
             retired: VecDeque::new(),
             process_session: None,
             keys: None,
+            session: None,
+            waits_since: None,
             opens: None,
             shown: None,
             told: Instant::now(),
@@ -190,12 +192,18 @@ impl ChatHandle {
         sent.ok_or(Error::Stopped)?.map_err(Error::Text)
     }
 
-    /// The terminal of the agent: the session of its processes, if the system has such, and how to
-    /// ask for a key.
-    pub(crate) async fn runs_in(&self, process_session: Option<u32>, keys: mpsc::Sender<Press>) {
+    /// The terminal of the agent: the session of its processes, if the system has such, how to ask
+    /// for a key, and what the session says about the program in front.
+    pub(crate) async fn runs_in(
+        &self,
+        process_session: Option<u32>,
+        keys: mpsc::Sender<Press>,
+        session: watch::Receiver<TerminalMetadata>,
+    ) {
         self.step(move |room| {
             room.process_session = process_session;
             room.keys = Some(keys);
+            room.session = Some(session);
         })
         .await;
     }

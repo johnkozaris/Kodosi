@@ -138,9 +138,6 @@ impl LocalActor {
         })
         .await
         .map_err(|error| Error::Other(format!("Terminal startup failed: {error}")))??;
-        let (press, keys) = mpsc::channel(1);
-        chat.runs_in(cfg!(unix).then(|| pty.child_pid()), press)
-            .await;
         let cancellation = CancellationToken::new();
         let (mailbox, steps) = Mailbox::new(cancellation.clone(), REQUEST_TIMEOUT, || {
             Error::Other("terminal request timed out".to_owned())
@@ -154,6 +151,9 @@ impl LocalActor {
             look,
             ..TerminalMetadata::default()
         });
+        let (press, keys) = mpsc::channel(1);
+        let processes = cfg!(unix).then(|| pty.child_pid());
+        chat.runs_in(processes, press, record.subscribe()).await;
         let (prompt, at_prompt) = watch::channel(false);
         let canvas_state = canvas.state();
         let screen_state = canvas.screen_state();

@@ -183,6 +183,8 @@ impl Claude {
         let mut yes = Vec::new();
         let mut fields = None;
         let body = match asking.detail {
+            // Claude would not hear a yes.
+            _ if event["terminal"] == true => AskBody::Terminal,
             Some(ToolDetail::Question { questions, .. }) => {
                 fields = Some(Box::new(Questions(input.clone())) as Box<dyn Fields>);
                 AskBody::Question { questions }
