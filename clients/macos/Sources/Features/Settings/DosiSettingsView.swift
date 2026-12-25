@@ -260,12 +260,12 @@ private struct DosiFileEditor: View {
                     Button("Keep my draft") { draft.resolve(keepDraft: true) }
                 }
                 .buttonStyle(.kodosi(.secondary, size: .small))
-                SteadyScrollView {
+                SteadyScrollView(upTo: 160) {
                     Text(verbatim: latest.text)
                         .font(scaled: 12, design: .monospaced).textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(10)
                 }
-                .frame(maxHeight: 160).fixedSize(horizontal: false, vertical: true).well(Radius.lg)
+                .well(Radius.lg)
             }
         }
         .clipped()

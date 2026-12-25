@@ -238,10 +238,10 @@ public extension View {
         }
 
         private static func panel(_ content: AnyView, in bounds: CGSize) -> some View {
-            SteadyScrollView([.horizontal, .vertical]) { content.fixedSize() }
-                .scrollBounceBehavior(.basedOnSize, axes: [.horizontal, .vertical])
-                .frame(maxWidth: max(0, bounds.width - 2 * margin), maxHeight: max(0, bounds.height - 2 * margin))
-                .fixedSize()
+            SteadyScrollView(upTo: CGSize(width: max(0, bounds.width - 2 * margin), height: max(0, bounds.height - 2 * margin))) {
+                content.fixedSize()
+            }
+            .scrollBounceBehavior(.basedOnSize, axes: [.horizontal, .vertical])
         }
 
         private struct KodosiFlyoutSurface: View {

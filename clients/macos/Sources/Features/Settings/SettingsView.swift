@@ -7,7 +7,7 @@ struct SettingsView: View {
     var body: some View {
         @Bindable var workbench = deps.workbench
         GeometryReader { room in
-            SteadyScrollView {
+            SteadyScrollView(page: .top) {
                 VStack(alignment: .leading, spacing: 22) {
                     PageHeader(title: "Settings") {}
                     SectionBar(selection: $workbench.settingsSection)

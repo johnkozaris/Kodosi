@@ -87,7 +87,7 @@ struct ReasoningBox: View {
 
     var body: some View {
         let long = writing == nil && TextChunks.exceeds(text, lines: 12, bytes: 2000)
-        SteadyScrollView {
+        SteadyScrollView(upTo: 160) {
             Group {
                 if let writing {
                     LiveLines(writing: writing)
@@ -113,7 +113,6 @@ struct ReasoningBox: View {
             .frame(maxWidth: .infinity, alignment: .leading).padding(10)
         }
         .defaultScrollAnchor(live ? .bottom : .top)
-        .frame(minHeight: long ? 160 : nil, maxHeight: 160).fixedSize(horizontal: false, vertical: !long)
         .well(Radius.sm)
     }
 }

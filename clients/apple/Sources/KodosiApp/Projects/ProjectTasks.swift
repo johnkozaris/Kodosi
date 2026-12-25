@@ -30,7 +30,7 @@ public struct ProjectTasks<Header: View>: View {
         let lanes = ProjectTaskLanes(snapshot.tasks, repository: state.repositoryFilter)
         Group {
             #if os(macOS)
-                SteadyScrollView {
+                SteadyScrollView(page: .top) {
                     VStack(alignment: .leading, spacing: 8) { content(lanes) }
                         .padding(.horizontal, 18).padding(.top, 6).padding(.bottom, 24)
                         .frame(maxWidth: 760, alignment: .leading).frame(maxWidth: .infinity)

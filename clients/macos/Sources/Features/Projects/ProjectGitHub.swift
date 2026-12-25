@@ -46,7 +46,7 @@ struct RepositoryPicker: View {
             let shown = shown
             Group {
                 if address != nil || !shown.isEmpty {
-                    SteadyScrollView {
+                    SteadyScrollView(upTo: 260) {
                         LazyVStack(alignment: .leading, spacing: 1) {
                             if let address {
                                 row(RepositoryChoice(name: address, url: address), link: true)
@@ -183,12 +183,11 @@ struct IssuePicker: View {
                         .accessibilityIdentifier("project.issue.find")
                 }
                 .padding(.horizontal, 12).frame(height: 34).wellCapsule()
-                ScrollView {
+                SteadyScrollView(upTo: 360) {
                     LazyVStack(alignment: .leading, spacing: 1) {
                         ForEach(repositories) { repository in section(repository) }
                     }
                 }
-                .frame(maxHeight: 360).fixedSize(horizontal: false, vertical: true)
             }
             .task(id: repositories.map(\.id)) {
                 for repository in repositories {

@@ -130,7 +130,7 @@ private struct ChatTranscript: View {
                 ChatFindBar(query: $query, hits: hits, selection: $match, close: { finding = false })
             }
             ScrollViewReader { reader in
-                SteadyScrollView {
+                SteadyScrollView(page: .top) {
                     VStack(spacing: 0) {
                         LazyVStack(alignment: .leading, spacing: 0) {
                             ForEach(parts) { part in
@@ -154,7 +154,6 @@ private struct ChatTranscript: View {
                     }
                 }
                 .followsEnd($following, position: $position, holding: $finding, atEnd: $endShown, marker: reader)
-                .scrollIndicators(.automatic)
                 .scrollDismissesKeyboard(.interactively)
                 .overlay {
                     let empty = chat.loaded && parts.isEmpty && !chat.working

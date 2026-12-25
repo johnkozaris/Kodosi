@@ -64,12 +64,10 @@ struct ChatSettings: View {
             if chat.settings.isEmpty {
                 Spinner(size: 16).frame(maxWidth: .infinity, minHeight: 120)
             } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 2) { rows }
-                }
                 #if os(macOS)
-                .frame(maxHeight: 420)
-                .fixedSize(horizontal: false, vertical: true)
+                    SteadyScrollView(upTo: 420) { rows }
+                #else
+                    ScrollView { rows }
                 #endif
             }
         }
@@ -80,18 +78,20 @@ struct ChatSettings: View {
         #endif
     }
 
-    @ContentBuilder private var rows: some View {
+    private var rows: some View {
         let shown = shown
-        ForEach(shown) { setting in
-            ChatSettingRow(
-                setting: setting,
-                choosing: Binding(get: { choosing == setting.key }, set: { choosing = $0 ? setting.key : nil }),
-            ) { chat.set(setting, to: $0) }
-        }
-        if shown.isEmpty, !chat.settings.isEmpty {
-            Text("No setting matches", bundle: .module)
-                .appTextStyle(.footnote).foregroundStyle(theme.colors.inkFaint)
-                .frame(maxWidth: .infinity).padding(.vertical, 16)
+        return LazyVStack(alignment: .leading, spacing: 2) {
+            ForEach(shown) { setting in
+                ChatSettingRow(
+                    setting: setting,
+                    choosing: Binding(get: { choosing == setting.key }, set: { choosing = $0 ? setting.key : nil }),
+                ) { chat.set(setting, to: $0) }
+            }
+            if shown.isEmpty, !chat.settings.isEmpty {
+                Text("No setting matches", bundle: .module)
+                    .appTextStyle(.footnote).foregroundStyle(theme.colors.inkFaint)
+                    .frame(maxWidth: .infinity).padding(.vertical, 16)
+            }
         }
     }
 }
@@ -223,7 +223,7 @@ private struct ChatSettingRow: View {
 
         var body: some View {
             ScrollViewReader { proxy in
-                ScrollView {
+                SteadyScrollView(upTo: 352) {
                     VStack(alignment: .leading, spacing: 1) {
                         ForEach(setting.options.enumerated(), id: \.offset) { index, option in
                             Button { pick(option) } label: {
@@ -241,7 +241,7 @@ private struct ChatSettingRow: View {
                     }
                     .padding(6)
                 }
-                .frame(minWidth: 180, maxHeight: 352)
+                .frame(minWidth: 180)
                 .onChange(of: highlighted) { _, index in proxy.scrollTo(index) }
             }
             .focusable()

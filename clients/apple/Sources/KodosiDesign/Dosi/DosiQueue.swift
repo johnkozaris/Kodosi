@@ -19,14 +19,11 @@ public struct DosiQueue: View {
             DockFold(symbol: .clock, identifier: "dosi.queue", open: $expanded) {
                 Text("\(dosi.queued.count) messages queued", bundle: .module)
             } rows: {
-                HeightLimit(3 * rowHeight) {
-                    SteadyScrollView {
-                        VStack(spacing: 0) { rows }
-                    }
-                    .scrollIndicatorsFlash(onAppear: true)
-                    .scrollBounceBehavior(.basedOnSize)
+                SteadyScrollView(upTo: 3 * rowHeight) {
+                    VStack(spacing: 0) { rows }
                 }
-                .fixedSize(horizontal: false, vertical: true)
+                .scrollIndicatorsFlash(onAppear: true)
+                .scrollBounceBehavior(.basedOnSize)
             }
             .onDisappear { expanded = false }
         } else if !dosi.queued.isEmpty {

@@ -65,11 +65,10 @@ public struct SessionSharingEditor: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             #if os(macOS)
-                SteadyScrollView {
+                SteadyScrollView(upTo: 300) {
                     VStack(alignment: .leading, spacing: 18) { choices }
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxHeight: 300).fixedSize(horizontal: false, vertical: true)
             #else
                 choices
             #endif

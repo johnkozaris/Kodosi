@@ -42,7 +42,7 @@ struct BrowserPartsLayer: View {
         }
 
         private func list(_ menu: BrowserWindow.Menu) -> some View {
-            SteadyScrollView {
+            SteadyScrollView(upTo: 320) {
                 VStack(alignment: .leading, spacing: 1) {
                     ForEach(feed.rows(of: menu, ask: ask, notes: notes).enumerated(), id: \.offset) { _, row in
                         switch row {
@@ -67,7 +67,7 @@ struct BrowserPartsLayer: View {
                 }
                 .padding(6)
             }
-            .frame(width: 240).frame(maxHeight: 320).fixedSize(horizontal: false, vertical: true)
+            .frame(width: 240)
             .background(RaisedBackground(shape: RoundedRectangle(cornerRadius: Radius.md, style: .continuous), fill: theme.colors.lifted, elevation: .lifted))
             .transition(.scale(scale: 0.96, anchor: .topLeading).combined(with: .opacity))
             .accessibilityIdentifier("canvas.browser.menu")
@@ -104,11 +104,10 @@ private struct BrowserPrompt: View {
                 Text(verbatim: dialog.origin).appTextStyle(.footnote).fontWeight(.semibold)
                     .foregroundStyle(theme.colors.inkMuted).lineLimit(2).truncationMode(.middle)
             }
-            SteadyScrollView {
+            SteadyScrollView(upTo: 180) {
                 question.appTextStyle(.body).foregroundStyle(theme.colors.ink)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxHeight: 180).fixedSize(horizontal: false, vertical: true)
             if dialog.kind == .prompt {
                 TextField(String(localized: "Answer", bundle: .module), text: $typed)
                     .textFieldStyle(.plain).appTextStyle(.body).padding(.horizontal, 10).frame(height: 30).wellCapsule()

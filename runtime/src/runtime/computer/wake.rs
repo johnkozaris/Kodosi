@@ -85,7 +85,7 @@ impl Runtime {
             keep_awake: Some(keep_awake),
             ..ComputerPower::named(
                 device.unwrap_or_default().to_owned(),
-                name.map_or(here, Text::plain),
+                name.map_or(here, Text::verbatim),
             )
         })
     }

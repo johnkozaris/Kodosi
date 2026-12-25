@@ -4,7 +4,6 @@
   flex-direction: column;
   gap: calc(var(--zoom) * var(--space));
   padding: calc(var(--zoom) * var(--space));
-  scrollbar-gutter: stable;
 }
 
 .pdf-pages[data-tool="note"] .pdf-page,

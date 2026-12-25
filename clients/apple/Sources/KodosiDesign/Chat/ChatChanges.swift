@@ -163,7 +163,7 @@ struct ChangedFilesExplorer: View {
                     }
                 }
 
-                SteadyScrollView {
+                SteadyScrollView(upTo: 220) {
                     LazyVStack(alignment: .leading, spacing: 2) {
                         ForEach(filtered) { file in
                             let expanded = openedId == file.id
@@ -203,7 +203,6 @@ struct ChangedFilesExplorer: View {
                     .scrollTargetLayout()
                 }
                 .scrollPosition($position)
-                .frame(maxHeight: 220).fixedSize(horizontal: false, vertical: true)
             }
             .padding(.leading, 10)
             .background(alignment: .leading) {

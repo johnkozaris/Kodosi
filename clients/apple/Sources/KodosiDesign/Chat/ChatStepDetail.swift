@@ -217,7 +217,7 @@ struct CodeTile: View {
             let textChunks = TextChunks.split(cappedText.text)
             let outputChunks = TextChunks.split(cappedOutput.text)
             let chunks = textChunks.indices.map(Chunk.command) + outputChunks.indices.map(Chunk.output)
-            SteadyScrollView {
+            SteadyScrollView(page: .top) {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     ForEach(chunks, id: \.self) { chunk in
                         VStack(alignment: .leading, spacing: 2) {
@@ -244,7 +244,7 @@ struct CodeTile: View {
             .frame(height: most)
             .well(Radius.md)
         } else {
-            SteadyScrollView {
+            SteadyScrollView(upTo: most) {
                 VStack(alignment: .leading, spacing: 6) {
                     if !text.isEmpty {
                         Text(verbatim: text).foregroundStyle(theme.colors.ink)
@@ -257,7 +257,6 @@ struct CodeTile: View {
                 .frame(maxWidth: .infinity, alignment: .leading).padding(10)
             }
             .defaultScrollAnchor(output.isEmpty ? .top : .bottom)
-            .frame(maxHeight: most).fixedSize(horizontal: false, vertical: true)
             .well(Radius.md)
         }
     }
