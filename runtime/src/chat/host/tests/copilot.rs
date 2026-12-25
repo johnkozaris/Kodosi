@@ -84,6 +84,19 @@ fn copilot_hears_only_what_a_person_allowed() {
         play.answer(&ChatAnswer::Always),
         Some(json!({"kind":"approve-for-session","approval":{"kind":"write"}}))
     );
+    play.take(event(
+        "tool.execution_start",
+        json!({"toolCallId":"c","toolName":"shop-buy","mcpServerName":"shop","mcpToolName":"buy"}),
+    ));
+    play.take(json!({"k":"ask","ask":"tool","request":{
+        "kind":"mcp","toolCallId":"c","serverName":"shop","toolName":"shop-buy"
+    }}));
+    assert_eq!(
+        play.answer(&ChatAnswer::Always),
+        Some(json!({"kind":"approve-for-session","approval":{
+            "kind":"mcp","serverName":"shop","toolName":"buy"
+        }}))
+    );
 
     for typed in ["/model gpt-6", "/permissions allow-all"] {
         assert!(

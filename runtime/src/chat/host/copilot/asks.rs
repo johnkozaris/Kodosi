@@ -44,8 +44,40 @@ fn plan_choice(action: &str) -> Option<PlanChoice> {
     }
 }
 
+pub(super) const NOT_APPROVED: &str = "Plan not approved. User feedback:";
+const NOT_APPROVED_END: &str = "Please update the plan based on this feedback and try again.";
+
+/// The words with which the person refused a step or sent a plan back. While they were new, their answer
+/// showed them.
+pub(super) fn refusal(earlier: &Value) -> Option<&str> {
+    let result = &earlier["data"]["result"];
+    let words = match text(earlier, "type") {
+        "permission.completed" => text(result, "feedback"),
+        "tool.execution_complete" => {
+            text(result, "content").strip_circumfix(NOT_APPROVED, NOT_APPROVED_END)?
+        }
+        _ => return None,
+    };
+    Some(words.trim()).filter(|words| !words.is_empty())
+}
+
+/// The answers to a form, as Copilot tells them to its model: a line for each field, after its title.
+pub(super) fn answered(questions: &[ChatQuestion], told: &str) -> Option<Vec<String>> {
+    let fields = told.strip_prefix("User responded:")?;
+    let answer = |question: &ChatQuestion| {
+        let titles = [question.question.as_str(), question.header.as_str()];
+        let mut lines = fields.lines();
+        let answer = lines.find_map(|line| {
+            let mut titles = titles.iter();
+            titles.find_map(|title| line.strip_prefix(title)?.strip_prefix(": "))
+        });
+        answer.unwrap_or_default().to_owned()
+    };
+    Some(questions.iter().map(answer).collect())
+}
+
 /// What the person can allow for the whole session: what they see of it, and what Copilot hears.
-fn for_session(request: &Value) -> Option<(AskAlways, Value)> {
+fn for_session(request: &Value, step: &ChatTool) -> Option<(AskAlways, Value)> {
     let approve = |approval| json!({"kind": "approve-for-session", "approval": approval});
     match text(request, "kind") {
         "shell" if request["canOfferSessionApproval"] == true => {
@@ -71,11 +103,12 @@ fn for_session(request: &Value) -> Option<(AskAlways, Value)> {
             Some((AskAlways::rule(domain, true)?, hears))
         }
         "mcp" => {
-            let (server, tool) = (text(request, "serverName"), text(request, "toolName"));
-            if server.is_empty() || tool.is_empty() {
+            let Some(ToolDetail::Mcp { server, tool, .. }) = &step.detail else {
                 return None;
-            }
+            };
             let rule = AskAlways::rule(format!("{server} · {tool}"), true)?;
+            // The request names the tool as its model does. A rule goes by the name that its server gave it.
+            let server = request["serverName"].as_str()?;
             let tool = json!({"kind": "mcp", "serverName": server, "toolName": tool});
             Some((rule, approve(tool)))
         }
@@ -136,7 +169,7 @@ impl Copilot {
         if given.is_some() {
             tool.detail.clone_from(&given);
         }
-        let (always, lasting) = for_session(request).unzip();
+        let (always, lasting) = for_session(request, &tool).unzip();
         let mut yes = vec![(
             ChatAnswer::Allow,
             Reply::Hears(json!({"kind": "approve-once"})),
