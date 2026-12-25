@@ -4,7 +4,7 @@ use std::collections::{HashSet, VecDeque};
 
 use serde_json::Value;
 
-use super::{Claude, messages::context_table};
+use super::Claude;
 use crate::chat::{
     host::{
         MOST_OUTPUT,
@@ -71,7 +71,7 @@ impl Claude {
                     self.answered(chat, text(block, "text"), at);
                 }
                 ("context", "text") if helper.is_empty() => {
-                    context_table(chat, text(block, "text"), at);
+                    self.context_table(chat, text(block, "text"), at);
                 }
                 ("response", "text" | "thinking") if helper.is_empty() => {
                     self.written(chat, block, at)
