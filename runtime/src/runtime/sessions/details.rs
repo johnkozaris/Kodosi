@@ -52,8 +52,8 @@ impl Details {
 struct Watch {
     question: Question,
     version: Option<u64>,
-    /// It stays while the computer is away. The server can also list a session after its computer
-    /// told about it.
+    /// What it told stays while it is away, and as long as the server lists the session. The server
+    /// can also list a session after its computer told about it.
     told: HashMap<Uuid, SessionDetail>,
 }
 
@@ -150,7 +150,9 @@ impl Runtime {
                 if let Some(details) = details {
                     let with_id =
                         |detail: SessionDetail| Some((parse_id(&detail.session_id).ok()?, detail));
-                    watch.told = details.into_iter().filter_map(with_id).collect();
+                    let remotes = &self.remotes;
+                    watch.told.retain(|id, _| remotes.has(*id));
+                    watch.told.extend(details.into_iter().filter_map(with_id));
                     self.publish_catalog();
                 }
             }
