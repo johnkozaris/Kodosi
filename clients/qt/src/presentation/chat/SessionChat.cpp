@@ -102,6 +102,7 @@ void SessionChat::releaseIdleHistory()
     m_thread.setValues({});
     m_thread.retain({});
     m_written.clear();
+    m_rows.clear();
     m_ask.clear();
     m_facts.clear();
     for (auto* list : { &m_queued, &m_album, &m_tasks, &m_helpers, &m_commands, &m_settings, &m_peers })
@@ -363,7 +364,7 @@ void SessionChat::shape()
     m_needsShape = m_visible == 0;
     if (m_needsShape)
         return;
-    ChatPage page(*m_chat, m_thread);
+    ChatPage page(*m_chat, m_thread, m_rows);
     if (!m_ask.isEmpty())
         page.kept.insert(m_ask.value(u"id"_s).toString() + u".ask"_s);
     m_written = std::move(page.written);

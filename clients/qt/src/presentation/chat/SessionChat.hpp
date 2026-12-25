@@ -194,7 +194,8 @@ private:
     UnsentWords m_unsent;
     DraftAttachments m_attachments;
     QString m_refusal;
-    QHash<QString, ChatPage::Written> m_written;
+    QHash<QString, ChatLines::Written> m_written;
+    QList<ChatRowLines> m_rows;
     QStringList m_shownFiles;
     ChatTranscript m_thread;
     bool m_empty = false;
