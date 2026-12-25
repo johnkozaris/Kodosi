@@ -138,5 +138,5 @@ Translate new user-facing strings into German, Greek, Spanish, French, Italian, 
 - **Swift**: `Text("…")` / `String(localized: "…")` (`bundle: .module` in shared packages) → `python3 clients/apple/scripts/sync-string-catalogs.py`.
 - **Qt**: `qsTr()` / `tr()` (`%n` plurals) → `cd clients/qt && .tools/cmake/bin/cmake --build build/dev --target kodosi-translations-update` (`clients/qt/i18n/`).
 - **Android**: `stringResource(R.string.…)` in `clients/android/app/src/main/res/values*/strings.xml`.
-- **Runtime / Backend**: `text!("…")` in `runtime/texts/` (internal: `Text::plain`; backend refusals: `backend_refusals()` in `runtime/src/network/http.rs`).
+- **Runtime / Backend**: `text!("…")` in `runtime/texts/` (internal: `Text::plain`; backend refusals: `runtime/src/network/http/refusals.rs`).
 - **Views / Sign-in**: `say("…")` in `libs/{documents,notes}/views/words/src/`; `server/sign-in/src/{login/i18n.ts,account/words.ts,email/messages/}`.

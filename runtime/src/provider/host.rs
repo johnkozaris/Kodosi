@@ -1,23 +1,29 @@
 //! The saved conversations of the agents, as the agents wrote them. Nothing here writes to them.
 
+mod claude;
 mod codex;
 mod config;
+mod copilot;
 mod decode;
-mod history;
 mod page;
 mod read;
-mod resume;
 mod storage;
 #[cfg(test)]
 mod tests;
 
-use std::path::{Path, PathBuf};
+use std::{
+    fs::File,
+    path::{Path, PathBuf},
+};
 
 use super::{ConversationListPage, ConversationPage, Provider, ProviderInfo};
 
-pub(crate) use codex::shown as codex_shown;
-pub(crate) use decode::claude_prompt;
-pub(crate) use resume::{claude_background, claude_shown, copilot_shown};
+pub(crate) use claude::{
+    background as claude_background, is_prompt as claude_prompt, keeps as claude_keeps,
+    shown as claude_shown,
+};
+pub(crate) use codex::{keeps as codex_keeps, shown as codex_shown};
+pub(crate) use copilot::shown as copilot_shown;
 
 /// Reads files beside the caller. `what` names the work when it breaks off.
 async fn beside<T: Send + 'static>(
@@ -40,11 +46,31 @@ pub async fn discover_history(
     let (directory, cursor) = (directory.map(str::to_owned), cursor.map(str::to_owned));
     beside("History discovery", move || {
         let directory = directory.as_deref().map(storage::canonical_directory);
-        let (directory, cursor) = (directory.transpose()?, cursor.as_deref());
+        let directory = directory.transpose()?;
         let folder = directory.as_deref();
-        history::discover(&state_root, provider, folder, cursor, limit, max_bytes)
+        let limit = limit.unwrap_or(if folder.is_some() { 50 } else { 30 });
+        let limit = storage::bounded("limit", limit, 100)?;
+        let budget = max_bytes.unwrap_or(128 * 1024);
+        let budget = storage::bounded("maxBytes", budget, 512 * 1024)?;
+        let after = page::after(cursor.as_deref(), provider)?;
+        match provider {
+            Provider::Claude => claude::list(&state_root, folder, after, limit, budget),
+            Provider::Copilot => copilot::list(&state_root, folder, after, limit, budget),
+        }
     })
     .await
+}
+
+fn file_of(
+    state_root: &Path,
+    provider: Provider,
+    directory: &Path,
+    id: &str,
+) -> Result<File, String> {
+    match provider {
+        Provider::Claude => claude::file(state_root, directory, id),
+        Provider::Copilot => copilot::file(state_root, directory, id),
+    }
 }
 
 pub async fn read(
@@ -60,7 +86,7 @@ pub async fn read(
     let directory = storage::canonical_directory(working_directory)?;
     let id = storage::conversation_id(native_conversation_id)?;
     beside("Conversation read", move || {
-        let file = storage::conversation_file(&state_root, provider, &directory, &id)?;
+        let file = file_of(&state_root, provider, &directory, &id)?;
         read::page(file, provider, before_byte, limit, max_bytes)
     })
     .await
@@ -76,8 +102,11 @@ pub async fn validate_resume(
     let directory = storage::canonical_directory(working_directory)?;
     let id = storage::conversation_id(native_conversation_id)?;
     beside("Resume validation", move || {
-        let file = storage::conversation_file(&state_root, provider, &directory, &id)?;
-        resume::ensure_inactive(&state_root, provider, &directory, &id, file)?;
+        let file = file_of(&state_root, provider, &directory, &id)?;
+        match provider {
+            Provider::Claude => claude::closed(&state_root, &directory, &id)?,
+            Provider::Copilot => copilot::closed(&state_root, &directory, &id, file)?,
+        }
         Ok(directory)
     })
     .await

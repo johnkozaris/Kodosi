@@ -207,4 +207,4 @@ required-features = ["host"]
 
 [[bin]]
 name = "protocol-gen"
-path = "src/protocol_gen.rs"
+path = "src/bin/protocol-gen/main.rs"

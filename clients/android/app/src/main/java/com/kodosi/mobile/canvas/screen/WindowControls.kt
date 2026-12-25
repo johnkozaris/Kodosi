@@ -138,7 +138,7 @@ private fun DesktopMark(session: RuntimeSession) {
             still = true
         )
     } else {
-        AgentMark(session.agent, 18.dp, account = session.programAccount)
+        AgentMark(session, 18.dp)
     }
 }
 

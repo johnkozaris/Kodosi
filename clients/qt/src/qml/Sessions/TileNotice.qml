@@ -29,7 +29,8 @@ ColumnLayout {
     Footnote {
         color: root.look.inkMuted
         horizontalAlignment: Text.AlignHCenter
-        text: root.absence === "noAccess" ? root.session.message || "" : root.absence === "lost" ? root.loss
+        text: root.absence === "noAccess" || root.absence === "cutOff" ? root.session.message || ""
+            : root.absence === "lost" ? root.loss
             : root.absence === "unreachable" ? qsTr("The session opens when the connection is back.")
             : root.absence === "away" ? root.power.problem || qsTr("The session opens when its computer is back.") : ""
         visible: text.length > 0
@@ -39,7 +40,8 @@ ColumnLayout {
         Layout.alignment: Qt.AlignHCenter
         enabled: !root.asleep || root.power.canWake === true
         terminalLook: root.look
-        text: root.absence === "noAccess" ? qsTr("Open devices") : !root.asleep ? qsTr("Try again")
+        text: root.absence === "noAccess" ? qsTr("Open devices") : root.absence === "cutOff" ? qsTr("Connect")
+            : !root.asleep ? qsTr("Try again")
             : root.power.busy === "waking" ? qsTr("Waking…") : qsTr("Wake")
         variant: root.absence === "noAccess" ? KButton.Secondary : KButton.Primary
         visible: root.absence !== "closing" && (root.absence !== "away" || root.asleep)

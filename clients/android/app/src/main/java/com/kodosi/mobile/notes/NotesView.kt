@@ -509,6 +509,7 @@ internal class NotesPages(
         when (event.type) {
             "notes.frame" -> event.string("frame")?.let { frame -> pages.toList().forEach { it.deliver(frame) } }
             "notes.state" -> turn(event.payload.number("notebook"))
+            else -> event.untaken()
         }
     }
 

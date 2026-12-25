@@ -31,6 +31,9 @@ internal object DraftPlace {
 
     fun chat(session: String, conversation: String) =
         fields("in" to "chat", "sessionId" to session, "conversation" to conversation)
+
+    /** The message box under the terminal of a session. */
+    fun terminal(session: String) = fields("in" to "terminal", "sessionId" to session)
 }
 
 /** What a person wrote for a message. Literal words are no command, although they begin with a slash. */

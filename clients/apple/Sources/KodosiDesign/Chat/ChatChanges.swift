@@ -24,6 +24,7 @@ struct ChangedFileEntry: Identifiable, Equatable {
         HostPath.folderName(displayPath)
     }
 
+    /// An entry keeps one line more, so that its view knows when there are more.
     static let maxShownLines = 40
 
     static func files(in items: [ChatItem]) -> [ChangedFileEntry] {
@@ -40,7 +41,7 @@ struct ChangedFileEntry: Identifiable, Equatable {
                     path: file.path, displayPath: file.display ?? file.path,
                     added: (earlier?.added ?? 0) + file.added,
                     removed: (earlier?.removed ?? 0) + file.removed,
-                    lines: lines + file.lines.prefix(maxShownLines - lines.count),
+                    lines: lines + file.lines.prefix(maxShownLines + 1 - lines.count),
                 )
             }
         }
@@ -127,7 +128,7 @@ struct ChangedFilesExplorer: View {
                     ChangeCount([only])
                 }
                 .appTextStyle(.monoCaption)
-                ChangeLines(lines: only.lines, most: 40)
+                ChangeLines(lines: only.lines, most: ChangedFileEntry.maxShownLines)
             }
         } else {
             let dirs = Self.topDirectories(files)
@@ -195,7 +196,7 @@ struct ChangedFilesExplorer: View {
                                 }
                                 .buttonStyle(.plain)
                                 if expanded, !file.lines.isEmpty {
-                                    ChangeLines(lines: file.lines, most: 40).padding(.bottom, 4)
+                                    ChangeLines(lines: file.lines, most: ChangedFileEntry.maxShownLines).padding(.bottom, 4)
                                 }
                             }
                         }

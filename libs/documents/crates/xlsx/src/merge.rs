@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use document::Ordered;
 
 use crate::{
-    model::{Cell, CellChange, Change, Frozen, Model, Sheet, SheetSource, Value},
+    model::{Cell, CellChange, Change, Frozen, Look, Model, Sheet, SheetSource, Value},
     ops,
 };
 
@@ -196,30 +196,7 @@ pub(crate) fn compare(from: &Model, to: &Model) -> Vec<Change> {
             });
             &blank
         };
-        let columns: BTreeSet<_> = old
-            .column_styles
-            .keys()
-            .chain(sheet.column_styles.keys())
-            .copied()
-            .collect();
-        for column in columns {
-            let before = old
-                .column_styles
-                .get(&column)
-                .and_then(|index| from.looks.get(*index as usize));
-            let look = sheet
-                .column_styles
-                .get(&column)
-                .and_then(|index| to.looks.get(*index as usize));
-            if look != before {
-                changes.push(Change::ColumnStyle {
-                    sheet: sheet.id.clone(),
-                    column,
-                    look: look.cloned(),
-                    style: None,
-                });
-            }
-        }
+        changes.extend(column_changes((old, from), (sheet, to)));
         changes.extend(cells_change(old, sheet));
         changes.extend(layout_changes(old, sheet));
     }
@@ -251,6 +228,28 @@ pub(crate) fn compare(from: &Model, to: &Model) -> Vec<Change> {
         });
     }
     changes
+}
+
+/// The columns whose look changed. Each side says the look of a column by its place in its own list.
+fn column_changes((old, from): (&Sheet, &Model), (new, to): (&Sheet, &Model)) -> Vec<Change> {
+    fn look<'a>(sheet: &Sheet, model: &'a Model, column: u32) -> Option<&'a Look> {
+        let index = sheet.column_styles.get(&column)?;
+        model.looks.get(*index as usize)
+    }
+    let columns: BTreeSet<u32> = [old, new]
+        .iter()
+        .flat_map(|sheet| sheet.column_styles.keys().copied())
+        .collect();
+    columns
+        .into_iter()
+        .filter(|column| look(new, to, *column) != look(old, from, *column))
+        .map(|column| Change::ColumnStyle {
+            sheet: new.id.clone(),
+            column,
+            look: look(new, to, column).cloned(),
+            style: None,
+        })
+        .collect()
 }
 
 fn sizes_change(old: &BTreeMap<u32, f64>, new: &BTreeMap<u32, f64>) -> BTreeMap<u32, Option<f64>> {

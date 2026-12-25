@@ -26,12 +26,17 @@ val RuntimeJson = Json {
 
 class InvalidEvent(message: String) : IllegalArgumentException(message)
 
+class UntakenEvent : IllegalArgumentException("nobody in the app takes it")
+
 class RuntimeEvent(val type: String, val accountUserId: String?, val accountEpoch: Long, val payload: JsonObject) {
     fun string(key: String): String? = (payload[key] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
 
     fun bool(key: String): Boolean? = (payload[key] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull
 
     operator fun get(key: String): JsonElement? = payload[key]
+
+    /** Says that nobody in the app takes an event of this type. */
+    fun untaken(): Nothing = throw UntakenEvent()
 
     /** What a failure means beyond its words: a person's No, nothing sent, only a refresh, or no answer in time. */
     val cause: String?

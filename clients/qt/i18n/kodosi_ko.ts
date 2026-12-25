@@ -5097,6 +5097,10 @@
         <translation>기기 열기</translation>
     </message>
     <message>
+        <source>Connect</source>
+        <translation>연결</translation>
+    </message>
+    <message>
         <source>Try again</source>
         <translation>다시 시도</translation>
     </message>

@@ -16,9 +16,16 @@ final class ChatReplies {
         /// The words that went out with the answer. Any other words in the field were never sent.
         private var submitted = ""
         fileprivate(set) var picks: [Int: [String]] = [:]
+        /// The person turned to the question from a message that they had begun.
+        fileprivate var turnedTo = false
 
         init(_ ask: ChatAsk) {
             self.ask = ask
+        }
+
+        /// The person answers in words, or is about to.
+        var begun: Bool {
+            turnedTo || !text.allSatisfy(\.isWhitespace)
         }
 
         fileprivate var unsent: String? {
@@ -43,6 +50,10 @@ final class ChatReplies {
     }
 
     var sent: Int { all.count { $0.state == .sent } }
+
+    func turnToCurrent() {
+        current?.turnedTo = true
+    }
 
     func picks(for ask: ChatAsk) -> [Int: [String]] {
         all.first { $0.ask == ask }?.picks ?? [:]

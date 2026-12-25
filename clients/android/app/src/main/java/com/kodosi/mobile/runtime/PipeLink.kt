@@ -104,6 +104,8 @@ class PipeLink(
                 watch(pipe, false)
                 onNews(News.Closed(failed = false))
             }
+
+            else -> event.untaken()
         }
     }
 

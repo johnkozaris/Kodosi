@@ -155,7 +155,7 @@ Item {
                         variant: entry.imported ? KButton.Ghost : KButton.Tinted
                         iconName: entry.imported ? "check" : "add"
                         text: entry.imported ? qsTr("In tasks") : qsTr("Make a task")
-                        enabled: !entry.imported && !Models.Projects.busy
+                        enabled: !entry.imported && !Models.Projects.addingTask
                         Accessible.name: entry.imported ? qsTr("Added to tasks") : qsTr("Add %1 to tasks").arg(entry.modelData.title)
                         onClicked: Models.Projects.act({ type: "importIssue", repositoryId: entry.modelData.repositoryId, number: entry.modelData.number })
                     }

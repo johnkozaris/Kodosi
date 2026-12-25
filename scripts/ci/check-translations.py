@@ -216,14 +216,14 @@ def check_android(res: Path) -> None:
 
 
 def check_backend_refusals() -> None:
-    http = ROOT / "runtime/src/network/http.rs"
-    code = http.read_text(encoding="utf-8")
-    start = code.index("fn backend_refusals()")
+    source = ROOT / "runtime/src/network/http/refusals.rs"
+    code = source.read_text(encoding="utf-8")
+    start = code.index("fn refusals()")
     refusals = code[start : code.index("\n}\n", start)]
     backend = "\n".join(path.read_text(encoding="utf-8") for path in ROOT.glob("server/backend/src/**/*.cs"))
     for match in re.finditer(r'text!\(\s*"((?:[^"\\]|\\.)*)"', refusals):
         if f'"{match.group(1)}"' not in backend:
-            report(http, f"the backend does not refuse with {match.group(1)!r}")
+            report(source, f"the backend does not refuse with {match.group(1)!r}")
 
 
 def check_guides() -> None:

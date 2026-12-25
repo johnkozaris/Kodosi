@@ -42,26 +42,20 @@ import java.util.Locale
 @Composable
 internal fun SpeechSettings(speech: SpeechAccount) {
     val state = speech.state
-    val colors = KodosiTheme.colors
     var editing by remember(state.revision) { mutableStateOf(false) }
     val work = rememberWork()
-    var region by remember(state, editing) { mutableStateOf(state.region) }
-    val voice = remember(state, editing) { TextFieldState(state.voice) }
-    val key = remember(state, editing) { TextFieldState() }
-
-    fun save(enabled: Boolean, remove: Boolean = false) = work.start {
-        speech.save(
-            enabled,
-            key.text.toString(),
-            if (enabled) region else state.region,
-            if (enabled) voice.text.toString() else state.voice,
-            remove
-        )
+    fun save(
+        enabled: Boolean,
+        key: String = "",
+        region: String = state.region,
+        voice: String = state.voice,
+        remove: Boolean = false
+    ) = work.start {
+        speech.save(enabled, key, region, voice, remove)
         editing = false
     }
-
-    val title = stringResource(R.string.speech_soniox)
     ListGroup {
+        val title = stringResource(R.string.speech_soniox)
         ListLine(
             title,
             leading = { IconTile(AppSymbol.MIC, TileTint.teal) },
@@ -76,55 +70,14 @@ internal fun SpeechSettings(speech: SpeechAccount) {
             }
         }
         if (editing) {
-            val locale = LocalConfiguration.current.locales[0]
-            val regions = remember(locale) {
-                listOf("us", "eu", "jp", "in").map {
-                    it to Locale.Builder().setRegion(it.uppercase(Locale.ROOT)).build().getDisplayCountry(locale)
+            SpeechForm(
+                state,
+                enabled = !work.busy,
+                cancel = {
+                    editing = false
+                    work.forgetFailure()
                 }
-            }
-            MenuPicker(
-                stringResource(R.string.speech_region),
-                regions.first { it.first == region }.second,
-                regions,
-                enabled = !work.busy
-            ) { region = it }
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                val requiresKey = !state.configured || region != state.region
-                val label = stringResource(if (requiresKey) R.string.speech_key else R.string.speech_replace_key)
-                Text(label, style = KodosiType.footnote, color = colors.inkMuted)
-                BasicSecureTextField(
-                    state = key,
-                    enabled = !work.busy,
-                    textObfuscationMode = TextObfuscationMode.Hidden,
-                    textStyle = KodosiType.body.copy(color = colors.ink),
-                    cursorBrush = SolidColor(colors.accent),
-                    modifier = Modifier.fillMaxWidth().well(colors).padding(14.dp).semantics {
-                        contentDescription = label
-                    }
-                )
-                KodosiField(
-                    voice,
-                    label = stringResource(R.string.speech_voice),
-                    enabled = !work.busy,
-                    lineLimits = TextFieldLineLimits.SingleLine
-                )
-                KodosiButton(
-                    stringResource(R.string.speech_enable),
-                    { save(true) },
-                    Modifier.fillMaxWidth(),
-                    enabled = !work.busy && (key.text.isNotBlank() || !requiresKey)
-                )
-                KodosiButton(
-                    stringResource(R.string.cancel),
-                    {
-                        editing = false
-                        work.forgetFailure()
-                    },
-                    Modifier.fillMaxWidth(),
-                    kind = ButtonKind.SECONDARY,
-                    enabled = !work.busy
-                )
-            }
+            ) { key, region, voice -> save(true, key, region, voice) }
         } else if (state.configured) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (state.enabled) {
@@ -146,7 +99,65 @@ internal fun SpeechSettings(speech: SpeechAccount) {
             }
         }
         work.failure?.let {
-            Text(it, style = KodosiType.footnote, color = colors.ink, modifier = Modifier.padding(14.dp))
+            Text(it, style = KodosiType.footnote, color = KodosiTheme.colors.ink, modifier = Modifier.padding(14.dp))
         }
+    }
+}
+
+/** Where the account is, its key and the voice that reads. A key is needed again for another place. */
+@Composable
+private fun SpeechForm(
+    state: SpeechAccount.State,
+    enabled: Boolean,
+    cancel: () -> Unit,
+    save: (key: String, region: String, voice: String) -> Unit
+) {
+    val colors = KodosiTheme.colors
+    var region by remember(state) { mutableStateOf(state.region) }
+    val voice = remember(state) { TextFieldState(state.voice) }
+    val key = remember(state) { TextFieldState() }
+    val locale = LocalConfiguration.current.locales[0]
+    val regions = remember(locale) {
+        listOf("us", "eu", "jp", "in").map {
+            it to Locale.Builder().setRegion(it.uppercase(Locale.ROOT)).build().getDisplayCountry(locale)
+        }
+    }
+    MenuPicker(
+        stringResource(R.string.speech_region),
+        regions.first { it.first == region }.second,
+        regions,
+        enabled = enabled
+    ) { region = it }
+    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        val requiresKey = !state.configured || region != state.region
+        val label = stringResource(if (requiresKey) R.string.speech_key else R.string.speech_replace_key)
+        Text(label, style = KodosiType.footnote, color = colors.inkMuted)
+        BasicSecureTextField(
+            state = key,
+            enabled = enabled,
+            textObfuscationMode = TextObfuscationMode.Hidden,
+            textStyle = KodosiType.body.copy(color = colors.ink),
+            cursorBrush = SolidColor(colors.accent),
+            modifier = Modifier.fillMaxWidth().well(colors).padding(14.dp).semantics { contentDescription = label }
+        )
+        KodosiField(
+            voice,
+            label = stringResource(R.string.speech_voice),
+            enabled = enabled,
+            lineLimits = TextFieldLineLimits.SingleLine
+        )
+        KodosiButton(
+            stringResource(R.string.speech_enable),
+            { save(key.text.toString(), region, voice.text.toString()) },
+            Modifier.fillMaxWidth(),
+            enabled = enabled && (key.text.isNotBlank() || !requiresKey)
+        )
+        KodosiButton(
+            stringResource(R.string.cancel),
+            cancel,
+            Modifier.fillMaxWidth(),
+            kind = ButtonKind.SECONDARY,
+            enabled = enabled
+        )
     }
 }

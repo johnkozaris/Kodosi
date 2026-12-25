@@ -191,6 +191,8 @@
     <string name="invite_matches_identity">Die Einladung, die %1$s dir geschickt hat, passt zu dieser Identität.</string>
     <string name="identity_changed">Die Identität hat sich geändert</string>
     <string name="trust_identity">Neuer Identität vertrauen</string>
+    <string name="identity_changed_trust">Die Identität dieser Person hat sich geändert. Vertraue ihr nur, wenn die Person es dir gesagt hat.</string>
+    <string name="identity_changed_invite">Die Identität dieser Person hat sich geändert. Verifiziere sie mit einer neuen Einladung von ihr.</string>
     <string name="verify_invite">Einladung einfügen</string>
     <string name="remove_friend">Freund entfernen</string>
     <string name="remove_friend_message">Ihr teilt keine Sessions mehr miteinander, und jeder von euch verlässt die Projekte, die dem anderen gehören. Kodosi macht bereits ausgeführte Befehle nicht rückgängig.</string>
@@ -564,6 +566,7 @@
     <string name="chat">Chat</string>
     <string name="chat_message_agent">Nachricht an %1$s</string>
     <string name="chat_say_instead">Oder sag, was stattdessen zu tun ist</string>
+    <string name="chat_answer">Antwort</string>
     <string name="chat_allow">Einmal erlauben</string>
     <string name="chat_deny">Ablehnen</string>
     <string name="chat_always">Immer %1$s</string>

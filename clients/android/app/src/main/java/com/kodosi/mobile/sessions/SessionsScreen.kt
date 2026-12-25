@@ -1,28 +1,20 @@
 package com.kodosi.mobile.sessions
 
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -34,12 +26,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -52,31 +38,19 @@ import com.kodosi.mobile.account.ComputerPower
 import com.kodosi.mobile.launcher.NewSessionRequest
 import com.kodosi.mobile.people.Person
 import com.kodosi.mobile.ui.ActionIcon
-import com.kodosi.mobile.ui.AgentMark
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
-import com.kodosi.mobile.ui.AvatarStack
-import com.kodosi.mobile.ui.DarkColors
-import com.kodosi.mobile.ui.HelperMarks
 import com.kodosi.mobile.ui.KodosiField
 import com.kodosi.mobile.ui.KodosiSpinner
 import com.kodosi.mobile.ui.KodosiTextButton
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
-import com.kodosi.mobile.ui.MarkActivity
 import com.kodosi.mobile.ui.OneLine
-import com.kodosi.mobile.ui.PersonAvatar
-import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.RowArrow
-import com.kodosi.mobile.ui.ShareBadge
 import com.kodosi.mobile.ui.SpacedRow
-import com.kodosi.mobile.ui.StatusSign
-import com.kodosi.mobile.ui.Still
-import com.kodosi.mobile.ui.UnreadMarkCard
 import com.kodosi.mobile.ui.agentLabel
 import com.kodosi.mobile.ui.computerSymbol
 import com.kodosi.mobile.ui.moving
-import com.kodosi.mobile.ui.raised
 
 @Composable
 fun SessionsScreen(
@@ -121,21 +95,14 @@ fun SessionsScreen(
         for (group in computers) {
             val id = group.deviceId ?: continue
             val own = group.owner == null
+            fun starting(folder: String?) = { start(NewSessionRequest(id, folder)) }.takeIf { group.canStart }
             item(key = "computer-$id") {
                 ComputerHeader(
                     group,
-                    if (group.canStart) {
-                        { start(NewSessionRequest(computer = id)) }
-                    } else {
-                        null
-                    },
+                    starting(null),
                     power[id].takeIf { own },
-                    if (own && id in power) {
-                        { computer(id) }
-                    } else {
-                        null
-                    },
-                    { wake(id) },
+                    open = { computer(id) }.takeIf { own && id in power },
+                    wake = { wake(id) },
                     Modifier.moving(this)
                 )
             }
@@ -146,11 +113,7 @@ fun SessionsScreen(
                             folder.name ?: folder.directory,
                             hidden = folder.sessionIds.size.takeIf { folder.id in folded },
                             fold = { folded = if (folder.id in folded) folded - folder.id else folded + folder.id },
-                            start = if (group.canStart) {
-                                { start(NewSessionRequest(id, folder.directory)) }
-                            } else {
-                                null
-                            },
+                            starting(folder.directory),
                             Modifier.moving(this)
                         )
                     }
@@ -170,30 +133,26 @@ fun SessionsScreen(
                 }
             }
         }
-        if (computers.isEmpty()) {
-            item {
-                when {
-                    // Without a connection nothing comes that would be worth the wait.
-                    !state.listed && online -> Box(
-                        Modifier.fillMaxWidth().padding(top = 64.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        KodosiSpinner(Modifier.size(22.dp))
-                    }
-
-                    search.asks -> Text(
-                        stringResource(R.string.nothing_matches),
-                        style = KodosiType.footnote,
-                        color = colors.inkMuted,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth().padding(top = 40.dp)
-                    )
-
-                    else -> EmptySessions()
-                }
-            }
-        }
+        // Without a connection nothing comes that would be worth the wait.
+        if (computers.isEmpty()) item { NothingListed(awaited = !state.listed && online, search.asks) }
     }
+}
+
+@Composable
+private fun NothingListed(awaited: Boolean, searching: Boolean) = when {
+    awaited -> Box(Modifier.fillMaxWidth().padding(top = 64.dp), contentAlignment = Alignment.Center) {
+        KodosiSpinner(Modifier.size(22.dp))
+    }
+
+    searching -> Text(
+        stringResource(R.string.nothing_matches),
+        style = KodosiType.footnote,
+        color = KodosiTheme.colors.inkMuted,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().padding(top = 40.dp)
+    )
+
+    else -> EmptySessions()
 }
 
 /** [hidden] is how many sessions a folded one holds. A long press starts another one in the folder. */
@@ -278,135 +237,5 @@ private fun ComputerHeader(
             )
         }
         if (start != null) ActionIcon(AppSymbol.ADD, R.string.new_session, start)
-    }
-}
-
-@Composable
-fun SessionCard(
-    session: RuntimeSession,
-    summaryFirst: Boolean,
-    viewers: List<Person>,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    inProject: Boolean = false,
-    showsFolder: Boolean = true,
-    markUnread: ((unread: Boolean) -> Unit)? = null
-) {
-    val colors = KodosiTheme.colors
-    UnreadMarkCard(session.unseen, markUnread, onClick, modifier.fillMaxWidth()) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.heightIn(min = 68.dp).padding(horizontal = 14.dp, vertical = 10.dp)
-        ) {
-            Box {
-                AgentMark(
-                    session.agent,
-                    34.dp,
-                    account = session.programAccount,
-                    activity = when {
-                        session.isWorking -> MarkActivity.WORKING
-                        session.canOpen -> MarkActivity.AWAKE
-                        else -> MarkActivity.ASLEEP
-                    }
-                )
-                if (session.isShared && !inProject) {
-                    ShareBadge(session.projectId, Modifier.align(Alignment.BottomEnd).offset(4.dp, 4.dp))
-                }
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                val (title, detail) = session.cardLines(summaryFirst)
-                OneLine(title, KodosiType.subhead, if (session.canOpen) colors.ink else colors.inkMuted)
-                SessionCaption(session, detail, showsFolder)
-            }
-            Spacer(Modifier.width(8.dp))
-            SpacedRow(8.dp) {
-                if (viewers.isNotEmpty()) AvatarStack(viewers, 20.dp, ring = colors.raised)
-                if (session.helpers > 0) HelperMarks(session.agent, session.helpers, account = session.programAccount)
-                when {
-                    session.sign != null -> StatusSign(session.sign, 13.dp)
-
-                    session.isTroubled -> Box(Modifier.size(6.dp).background(colors.caution, CircleShape))
-
-                    inProject && !session.isOwner && session.ownerName != null ->
-                        PersonAvatar(session.ownerName, session.ownerUserId ?: session.ownerName, 20.dp)
-                }
-            }
-        }
-    }
-}
-
-internal fun RuntimeSession.cardLines(summaryFirst: Boolean): Pair<String, String?> {
-    val first = summary?.takeIf { summaryFirst }
-    return if (first != null) first to name else name to activity
-}
-
-/** What stands below the name: why a person cannot use the session as usual, or what its agent does. */
-@Composable
-private fun SessionCaption(session: RuntimeSession, detail: String?, showsFolder: Boolean) {
-    val colors = KodosiTheme.colors
-    val condition = session.condition
-    val (words, color) = when {
-        condition != null -> condition.words to if (condition.wrong) colors.caution else colors.inkFaint
-        detail != null -> detail to colors.inkMuted
-        else -> (session.folderName.takeIf { showsFolder } ?: agentLabel(session.agent)) to colors.inkFaint
-    }
-    OneLine(words, KodosiType.footnote, color)
-}
-
-@Composable
-private fun EmptySessions() {
-    val colors = KodosiTheme.colors
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier.fillMaxWidth().padding(top = 64.dp)
-    ) {
-        SessionsArt()
-        Spacer(Modifier.size(6.dp))
-        Text(
-            stringResource(R.string.sessions_empty_title),
-            style = KodosiType.headline,
-            color = colors.ink,
-            textAlign = TextAlign.Center
-        )
-        Text(
-            stringResource(R.string.sessions_empty_message),
-            style = KodosiType.callout,
-            color = colors.inkMuted,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.widthIn(max = 340.dp)
-        )
-    }
-}
-
-@Composable
-private fun SessionsArt() {
-    val colors = DarkColors
-    val shape = RoundedCornerShape(Radius.tile)
-    Box(Modifier.size(142.dp, 98.dp)) {
-        Canvas(Modifier.size(128.dp, 84.dp).raised(colors, shape, fill = colors.terminal)) {
-            repeat(3) { drawCircle(colors.hairline, 3.dp.toPx(), Offset((17 + it * 10).dp.toPx(), 17.dp.toPx())) }
-            val prompt = Path().apply {
-                moveTo(14.dp.toPx(), 34.dp.toPx())
-                lineTo(19.dp.toPx(), 39.dp.toPx())
-                lineTo(14.dp.toPx(), 44.dp.toPx())
-            }
-            drawPath(prompt, colors.inkMuted, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
-            drawRoundRect(
-                colors.accent,
-                Offset(26.dp.toPx(), 32.dp.toPx()),
-                Size(8.dp.toPx(), 15.dp.toPx()),
-                CornerRadius(1.dp.toPx())
-            )
-        }
-        Still {
-            AgentMark(
-                AgentKind.CLAUDE,
-                34.dp,
-                activity = MarkActivity.WORKING,
-                modifier = Modifier.align(Alignment.BottomEnd)
-            )
-        }
     }
 }

@@ -107,7 +107,8 @@ final class DosiTalk {
 
     func receive(_ event: RuntimeEvent) throws {
         switch event.type {
-        case "talk.state" where phase == .on:
+        case "talk.state":
+            guard phase == .on else { return }
             if let problem = event.string("problem") {
                 notify(problem)
             }
@@ -120,10 +121,10 @@ final class DosiTalk {
                 heardWords = shown.words.contains { $0.isLetter || $0.isNumber }
             }
             sound?.lower(shown.low)
-        case "talk.finish" where phase == .on && !ending:
-            settle()
+        case "talk.finish":
+            if phase == .on, !ending { settle() }
         default:
-            break
+            throw UntakenEvent()
         }
     }
 

@@ -7,14 +7,14 @@ use crate::{
     agents::{
         Agent, AgentModels, Output, Permissions, UsageLimit,
         host::{
-            accounts::read_text,
+            accounts::read_json,
             manage::{Current, page},
             models::{Cli, levels, listed_values, model},
             server::Process,
             usage::{SESSION_MINUTES, WEEK_MINUTES, limit, moment, scope_name},
         },
     },
-    provider::{claude_background, claude_shown},
+    provider::{claude_background, claude_keeps, claude_shown},
 };
 
 const QUIET: &str = r#"{"viewMode":"focus","tui":"fullscreen","showThinkingSummaries":false,"spinnerTipsEnabled":false,"showTurnDuration":false,"prefersReducedMotion":true,"feedbackSurveyRate":0,"promptSuggestionEnabled":false}"#;
@@ -116,6 +116,7 @@ pub(super) static KNOWN: Known = Known {
         word: "attach",
         session: claude_background,
     }),
+    keeps: claude_keeps,
     chat: Chat::Linked,
     questions: &["Switch model?", "Change effort level?"],
     model_named: alias,
@@ -150,7 +151,7 @@ fn identity(home: &Path, folder: &Path) -> Option<String> {
     } else {
         folder
     };
-    let account: Value = serde_json::from_str(&read_text(&place.join(".claude.json"))?).ok()?;
+    let account = read_json(&place.join(".claude.json"))?;
     account["oauthAccount"]["emailAddress"]
         .as_str()
         .map(str::to_owned)

@@ -524,14 +524,18 @@ fn the_pictures_of_codex_are_copied_and_its_own_files_stay_as_they_are() {
         "what a tool keeps to itself is no picture of the chat"
     );
 
-    let mut content = json!([
+    let content = json!([
         {"type":"localImage","path":shot},
         {"type":"image","url":format!("data:image/png;base64,{data}")},
         {"type":"image","url":"https://example.com/elsewhere.png"},
         {"type":"imageGeneration","result":data},
     ]);
-    assert!(super::super::codex::has_pictures(&content));
-    super::super::codex::take_pictures(&mut content, &store);
+    let mut page = json!({"k":"reply","n":1,"r":{"data":[
+        {"id":"turn 1","items":[{"type":"userMessage","content":content}]},
+    ]}});
+    assert!(super::super::codex::has_pictures(&page));
+    super::super::codex::take_pictures(&mut page, &store);
+    let content = &page["r"]["data"][0]["items"][0]["content"];
     let kept = pictures::of(&content[0]).expect("the picture of the file");
     assert_eq!((kept.width, kept.height), (1, 1));
     assert!(store.join(&kept.name).is_file());

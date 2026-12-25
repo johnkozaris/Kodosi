@@ -208,7 +208,8 @@ private fun PermissionKeys(chat: SessionChat, view: ChatView, ask: ChatAsk, alwa
 
 @Composable
 private fun PlanKeys(chat: SessionChat, view: ChatView, ask: ChatAsk, choices: List<PlanChoice>) {
-    Keys(stacked = LocalConfiguration.current.smallestScreenWidthDp < 600) { modifier ->
+    // A phone on its side is wide and low, so there the keys stand side by side.
+    Keys(stacked = LocalConfiguration.current.screenWidthDp < 600) { modifier ->
         choices.forEachIndexed { index, choice ->
             AnswerKey(
                 chat,

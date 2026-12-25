@@ -13,15 +13,10 @@ use std::{
 use noq::congestion::{Controller, ControllerFactory, ControllerMetrics};
 use noq_proto::RttEstimator;
 
-const QDELAY_TARGET_LO: f64 = 0.03;
-const QDELAY_TARGET_HI: f64 = 0.4;
-const QDELAY_AVG_G: f64 = 1.0 / 4.0;
-const QDELAY_SHORT_AVG_G: f64 = 1.0 / 5.0;
-const QDELAY_LONG_AVG_G: f64 = 1.0 / 50.0;
-const LATENCY_DIFF_MARGIN_1: f64 = 0.001;
-const LATENCY_DIFF_MARGIN_2: f64 = 0.01;
-const LATENCY_DIFF_UP_GAIN: f64 = 20.0;
-const LATENCY_DIFF_DOWN_GAIN: f64 = 2.0;
+mod queue;
+
+use queue::Queue;
+
 const MIN_REF_WND: f64 = 3000.0;
 const BYTES_IN_FLIGHT_HEAD_ROOM: f64 = 1.5;
 const BETA_LOSS: f64 = 0.7;
@@ -45,11 +40,6 @@ const BACKOFF_SCALE_LOW_TARGET_RATE: f64 = 0.25;
 const TARGET_BITRATE_MAX: f64 = 100_000_000.0;
 const FIRST_PACKETS: f64 = 10.0;
 const QUANTUM_PACKETS: u64 = 4;
-const BASE_SPAN: Duration = Duration::from_secs(10);
-const BASE_SPANS: usize = 3;
-const NORM_EVERY: Duration = Duration::from_millis(50);
-const NORM_KEPT: usize = 200;
-const NORM_AVERAGED: usize = 50;
 const SMALLEST_RTT: f64 = 0.001;
 const IDLE_RTT_GAIN: f64 = 1.0 / 128.0;
 
@@ -116,17 +106,7 @@ struct Window {
     s_rtt: f64,
     path_rtt: Option<f64>,
     idle: bool,
-    base: VecDeque<(Instant, f64)>,
-    qdelay: f64,
-    qdelay_avg: f64,
-    qdelay_avg_prev: f64,
-    qdelay_avg_at: Option<Instant>,
-    qdelay_target: f64,
-    qdelay_short_avg: f64,
-    qdelay_long_avg: f64,
-    latency_diff_avg: f64,
-    norms: VecDeque<f64>,
-    norm_at: Option<Instant>,
+    queue: Queue,
     loss_rate: f64,
     loss_event_rate: f64,
     seen: Seen,
@@ -159,17 +139,7 @@ impl Window {
             s_rtt: 0.1,
             path_rtt: None,
             idle: false,
-            base: VecDeque::new(),
-            qdelay: 0.0,
-            qdelay_avg: 0.0,
-            qdelay_avg_prev: 0.0,
-            qdelay_avg_at: None,
-            qdelay_target: QDELAY_TARGET_LO,
-            qdelay_short_avg: 0.0,
-            qdelay_long_avg: 0.0,
-            latency_diff_avg: 0.0,
-            norms: VecDeque::new(),
-            norm_at: None,
+            queue: Queue::default(),
             loss_rate: 0.0,
             loss_event_rate: 0.0,
             seen: Seen::default(),
@@ -184,30 +154,6 @@ impl Window {
             round_at: now,
             acked: VecDeque::new(),
             target_bitrate: 0.0,
-        }
-    }
-
-    fn since(earlier: Option<Instant>, now: Instant) -> f64 {
-        earlier.map_or(f64::MAX, |earlier| {
-            now.saturating_duration_since(earlier).as_secs_f64()
-        })
-    }
-
-    fn base_rtt(&self) -> Option<f64> {
-        self.base.iter().map(|(_, rtt)| *rtt).reduce(f64::min)
-    }
-
-    fn sample_base(&mut self, now: Instant, rtt: f64) {
-        match self.base.back_mut() {
-            Some((started, least)) if now.saturating_duration_since(*started) < BASE_SPAN => {
-                *least = least.min(rtt);
-            }
-            _ => {
-                self.base.push_back((now, rtt));
-                if self.base.len() > BASE_SPANS {
-                    self.base.pop_front();
-                }
-            }
         }
     }
 
@@ -243,129 +189,16 @@ impl Window {
         }
     }
 
-    fn update_qdelay_avg(&mut self, now: Instant) {
-        if Self::since(self.qdelay_avg_at, now) < VIRTUAL_RTT.min(self.s_rtt) {
-            return;
-        }
-        self.qdelay_avg = if self.qdelay < self.qdelay_avg {
-            self.qdelay
-        } else {
-            QDELAY_AVG_G.mul_add(self.qdelay, (1.0 - QDELAY_AVG_G) * self.qdelay_avg)
-        };
-        self.update_latency_diff_avg();
-        self.qdelay_avg_at = Some(now);
-    }
-
-    fn update_latency_diff_avg(&mut self) {
-        self.qdelay_short_avg = self.qdelay.mul_add(
-            QDELAY_SHORT_AVG_G,
-            self.qdelay_short_avg * (1.0 - QDELAY_SHORT_AVG_G),
-        );
-        self.qdelay_long_avg = self.qdelay.mul_add(
-            QDELAY_LONG_AVG_G,
-            self.qdelay_long_avg * (1.0 - QDELAY_LONG_AVG_G),
-        );
-        if self.congested {
-            let diff = (self.qdelay_short_avg - self.qdelay_long_avg - LATENCY_DIFF_MARGIN_1)
-                .clamp(-LATENCY_DIFF_MARGIN_1, LATENCY_DIFF_MARGIN_1);
-            if diff > 0.0 {
-                let low = (self.qdelay_avg / LATENCY_DIFF_MARGIN_2).min(1.0);
-                self.latency_diff_avg =
-                    (LATENCY_DIFF_UP_GAIN * diff).mul_add(low, self.latency_diff_avg);
-            } else {
-                self.latency_diff_avg = LATENCY_DIFF_DOWN_GAIN.mul_add(diff, self.latency_diff_avg);
-            }
-            self.latency_diff_avg = self.latency_diff_avg.clamp(0.0, 1.0);
-        } else {
-            self.qdelay_long_avg = self.qdelay_short_avg;
-        }
-    }
-
-    fn adjust_qdelay_target(&mut self, now: Instant) {
-        if self
-            .norm_at
-            .is_some_and(|at| now.saturating_duration_since(at) < NORM_EVERY)
-        {
-            return;
-        }
-        self.norm_at = Some(now);
-        self.norms.push_back(self.qdelay / QDELAY_TARGET_LO);
-        if self.norms.len() > NORM_KEPT {
-            self.norms.pop_front();
-        }
-        let count = f64::from(u32::try_from(self.norms.len()).unwrap_or(u32::MAX));
-        let mean = self.norms.iter().sum::<f64>() / count;
-        let variance = self
-            .norms
-            .iter()
-            .map(|norm| (norm - mean).powi(2))
-            .sum::<f64>()
-            / count;
-        let recent = self.norms.iter().rev().take(NORM_AVERAGED);
-        let recent_count =
-            f64::from(u32::try_from(self.norms.len().min(NORM_AVERAGED)).unwrap_or(u32::MAX));
-        let average = recent.sum::<f64>() / recent_count;
-        let new_target = (average + variance.sqrt()) * QDELAY_TARGET_LO;
-        if self.loss_event_rate > 0.002 {
-            self.qdelay_target = 1.5 * new_target;
-        } else if variance < 0.2 {
-            self.qdelay_target = new_target;
-        } else if new_target < QDELAY_TARGET_LO {
-            self.qdelay_target = (self.qdelay_target * 0.5).max(new_target);
-        } else {
-            self.qdelay_target *= 0.9;
-        }
-        self.qdelay_target = self.qdelay_target.clamp(QDELAY_TARGET_LO, QDELAY_TARGET_HI);
-    }
-
     fn react(&mut self, now: Instant) {
-        let latency_scale = 1.0 - self.latency_diff_avg;
+        let latency_scale = 1.0 - self.queue.latency_diff_avg;
         let mut scl = ((self.ref_wnd - self.ref_wnd_i) / self.ref_wnd_i * 8.0).powi(2);
         scl = scl.clamp(0.2, 1.0);
         if self.ref_wnd > self.ref_wnd_i && scl < 1.0 {
             scl = (scl * latency_scale).max(0.2);
         }
-        let mut reaction = None;
-        if Self::since(self.last_reaction, now) >= self.s_rtt {
-            let loss_beyond = self.loss_rate - LOSS_TOLERATED;
-            reaction = if self.seen.loss && self.qdelay_avg > self.qdelay_target / 4.0 {
-                Some(Reaction::Overflow)
-            } else if self.seen.loss && loss_beyond > 0.0 {
-                Some(Reaction::PathLoss(loss_beyond.min(1.0 - BETA_LOSS)))
-            } else if self.seen.ecn {
-                Some(Reaction::Ecn)
-            } else if self.qdelay_avg > self.qdelay_target / 2.0
-                && self.qdelay_avg >= self.qdelay_avg_prev
-            {
-                Some(Reaction::Queue(
-                    ((self.qdelay_avg - self.qdelay_target / 2.0) / (self.qdelay_target / 2.0))
-                        .clamp(0.0, 1.0),
-                ))
-            } else {
-                None
-            };
-            let lost = matches!(reaction, Some(Reaction::Overflow | Reaction::PathLoss(_)));
-            self.loss_event_rate =
-                0.99f64.mul_add(self.loss_event_rate, if lost { 0.01 } else { 0.0 });
-            self.seen = Seen::default();
-        }
-        self.qdelay_avg_prev = self.qdelay_avg;
-        if reaction.is_some() {
-            self.congested = true;
-            if !matches!(reaction, Some(Reaction::PathLoss(_))) {
-                self.last_congestion_detected = Some(now);
-            }
-            if self.ref_wnd > (self.ref_wnd_lowest + self.mss).max(self.ref_wnd_lowest * 1.05)
-                || Self::since(self.ref_wnd_i_update_time, now)
-                    > REF_WND_I_UPDATE_MAX_HOLD_RTTS * self.s_rtt
-            {
-                self.ref_wnd_i_update_allowed = true;
-            }
-            if self.ref_wnd_i_update_allowed {
-                self.ref_wnd_i = self.ref_wnd;
-                self.ref_wnd_i_update_allowed = false;
-                self.ref_wnd_i_update_time = Some(now);
-            }
+        let reaction = self.reaction(now);
+        if let Some(reaction) = reaction {
+            self.note_congestion(now, reaction);
         }
         let span = self.trim_acks(now);
         match reaction {
@@ -373,7 +206,7 @@ impl Window {
             Some(Reaction::PathLoss(share)) => self.ref_wnd *= 1.0 - share,
             Some(Reaction::Ecn) => self.ref_wnd *= BETA_ECN,
             Some(Reaction::Queue(alpha)) => {
-                self.ref_wnd *= 1.0 - self.queue_backoff(alpha / 2.0, span)
+                self.ref_wnd *= 1.0 - self.queue_backoff(alpha / 2.0, span);
             }
             None => {}
         }
@@ -387,8 +220,48 @@ impl Window {
         self.grow(now, scl, latency_scale);
     }
 
+    /// What the last round trip asks for, once in each of them.
+    fn reaction(&mut self, now: Instant) -> Option<Reaction> {
+        let filling = self.queue.filling();
+        if since(self.last_reaction, now) < self.s_rtt {
+            return None;
+        }
+        let Seen { loss, ecn } = std::mem::take(&mut self.seen);
+        let loss_beyond = self.loss_rate - LOSS_TOLERATED;
+        let reaction = if loss && self.queue.qdelay_avg > self.queue.qdelay_target / 4.0 {
+            Some(Reaction::Overflow)
+        } else if loss && loss_beyond > 0.0 {
+            Some(Reaction::PathLoss(loss_beyond.min(1.0 - BETA_LOSS)))
+        } else if ecn {
+            Some(Reaction::Ecn)
+        } else {
+            filling.map(Reaction::Queue)
+        };
+        let lost = matches!(reaction, Some(Reaction::Overflow | Reaction::PathLoss(_)));
+        self.loss_event_rate = 0.99f64.mul_add(self.loss_event_rate, if lost { 0.01 } else { 0.0 });
+        reaction
+    }
+
+    /// Remembers the window at which the way was full.
+    fn note_congestion(&mut self, now: Instant, reaction: Reaction) {
+        self.congested = true;
+        if !matches!(reaction, Reaction::PathLoss(_)) {
+            self.last_congestion_detected = Some(now);
+        }
+        if self.ref_wnd > (self.ref_wnd_lowest + self.mss).max(self.ref_wnd_lowest * 1.05)
+            || since(self.ref_wnd_i_update_time, now) > REF_WND_I_UPDATE_MAX_HOLD_RTTS * self.s_rtt
+        {
+            self.ref_wnd_i_update_allowed = true;
+        }
+        if self.ref_wnd_i_update_allowed {
+            self.ref_wnd_i = self.ref_wnd;
+            self.ref_wnd_i_update_allowed = false;
+            self.ref_wnd_i_update_time = Some(now);
+        }
+    }
+
     fn grow(&mut self, now: Instant, scl: f64, latency_scale: f64) {
-        let post_congestion = (Self::since(self.last_congestion_detected, now)
+        let post_congestion = (since(self.last_congestion_detected, now)
             / (POST_CONGESTION_DELAY_RTTS * VIRTUAL_RTT.max(self.s_rtt)))
         .clamp(0.0, 1.0)
             * latency_scale;
@@ -450,10 +323,9 @@ impl Window {
         if self.path_rtt.replace(path_rtt).is_none() {
             self.s_rtt = path_rtt;
         }
-        self.sample_base(now, round);
-        self.qdelay = (round - self.base_rtt().unwrap_or(round)).max(0.0);
+        self.queue.sample(now, round);
         let own_time = 8.0 * bytes / self.target_bitrate.max(RATE_PACE_MIN);
-        if self.qdelay < self.qdelay_target / 4.0 + own_time {
+        if self.queue.qdelay < self.queue.qdelay_target / 4.0 + own_time {
             self.bytes_newly_acked += bytes;
         }
         if let Some((at, delivered)) = self.acked.back_mut()
@@ -488,6 +360,12 @@ impl Window {
     }
 }
 
+fn since(earlier: Option<Instant>, now: Instant) -> f64 {
+    earlier.map_or(f64::MAX, |earlier| {
+        now.saturating_duration_since(earlier).as_secs_f64()
+    })
+}
+
 impl Controller for Window {
     fn on_packet_sent(&mut self, _now: Instant, bytes: u16, _pn: u64) {
         self.bytes_in_flight += f64::from(bytes);
@@ -518,8 +396,8 @@ impl Controller for Window {
         self.bytes_in_flight_prev = self.bytes_in_flight;
         let in_flight = in_flight as f64;
         self.bytes_in_flight = in_flight;
-        self.update_qdelay_avg(now);
-        self.adjust_qdelay_target(now);
+        self.queue.average(now, self.s_rtt, self.congested);
+        self.queue.adjust_target(now, self.loss_event_rate);
         self.react(now);
         self.publish();
         self.turn_round(now);

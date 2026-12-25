@@ -4,6 +4,7 @@ use std::collections::HashSet;
 
 use serde_json::Value;
 
+use super::claude;
 use crate::provider::{ConversationEntry, Provider};
 
 const MAX_PREVIEW_BYTES: usize = 1024 * 1024 - 1024;
@@ -49,7 +50,7 @@ pub(super) fn conversation(
 
 impl Preview {
     fn claude(&mut self, record: &Value) -> Result<(), String> {
-        if let Some(text) = claude_user_text(record) {
+        if let Some(text) = claude::said(record) {
             return self.push("user", text, None);
         }
         if record["type"] != "assistant" {
@@ -135,66 +136,13 @@ fn each(list: &Value) -> impl Iterator<Item = &Value> {
     list.as_array().into_iter().flatten()
 }
 
-fn text_content(content: &Value) -> String {
+pub(super) fn text_content(content: &Value) -> String {
     if let Some(text) = content.as_str() {
         return text.to_owned();
     }
     let texts = each(content).filter(|block| block["type"] == "text");
     let texts = texts.filter_map(|block| block["text"].as_str());
     texts.collect::<Vec<_>>().join("\n")
-}
-
-pub(super) fn claude_user_text(record: &Value) -> Option<String> {
-    if record["isMeta"] == true || record["isCompactSummary"] == true {
-        return None;
-    }
-    let content = match record["type"].as_str()? {
-        "user" => &record["message"]["content"],
-        // Claude stores mid-turn prompts alongside task notifications and other attachments.
-        "attachment" => {
-            let item = &record["attachment"];
-            if item["type"] != "queued_command"
-                || item["commandMode"] != "prompt"
-                || item["origin"]["kind"] != "human"
-                || record["isSidechain"] == true
-            {
-                return None;
-            }
-            &item["prompt"]
-        }
-        _ => return None,
-    };
-    let text = text_content(content);
-    claude_prompt(&text).then_some(text)
-}
-
-pub(crate) fn claude_prompt(text: &str) -> bool {
-    let text = text.trim_start();
-    if text.is_empty() || text.starts_with("[Request interrupted") {
-        return false;
-    }
-    let Some(rest) = text.strip_prefix('<') else {
-        return true;
-    };
-    let name = rest
-        .split(|c: char| c == '>' || c.is_ascii_whitespace())
-        .next()
-        .unwrap_or_default();
-    !name.starts_with("local-command")
-        && !matches!(
-            name,
-            "command-name"
-                | "command-message"
-                | "command-args"
-                | "bash-input"
-                | "bash-stdout"
-                | "bash-stderr"
-                | "task-notification"
-                | "teammate-message"
-                | "system-reminder"
-                | "ide_opened_file"
-                | "ide_selection"
-        )
 }
 
 fn redact(value: &str) -> String {

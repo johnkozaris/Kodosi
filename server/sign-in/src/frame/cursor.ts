@@ -1,5 +1,7 @@
+import { Caret } from "./caret";
 import { type Box, carry } from "./carry";
-import { MOVES, spring, still } from "./motion";
+import { Follower } from "./follower";
+import { MOVES, still } from "./motion";
 
 export interface Cursor {
   works(on: boolean): void;
@@ -9,141 +11,27 @@ export interface Cursor {
 
 const TYPED = ".row-input, .handle-input, .code-input";
 const IDLE_MS = 600;
-const SIDES = ["x", "y", "w", "h"] as const;
 
-interface Metrics {
-  type: string;
-  font: string;
-  spacing: string;
-  left: number;
-  right: number;
-  top: number;
-  height: number;
-  cell: number;
-  dot: number;
-}
-
-let ruler: CanvasRenderingContext2D | null | undefined;
-
-function widthOf(text: string, font: string, spacing: string): number {
-  ruler ??= document.createElement("canvas").getContext("2d");
-  if (!ruler) return 0;
-  ruler.font = font;
-  if ("letterSpacing" in ruler) ruler.letterSpacing = spacing === "normal" ? "0px" : spacing;
-  return ruler.measureText(text).width;
-}
-
-function dotWidth(font: string, spacing: string): number {
-  const probe = document.createElement("input");
-  probe.type = "password";
-  probe.tabIndex = -1;
-  probe.autocomplete = "off";
-  probe.setAttribute("aria-hidden", "true");
-  probe.value = "0000000000";
-  probe.style.cssText = `position:absolute;visibility:hidden;width:1px;padding:0;border:0;font:${font};letter-spacing:${spacing}`;
-  document.body.appendChild(probe);
-  const wide = probe.scrollWidth;
-  probe.remove();
-  return wide > 10 ? wide / 10 : widthOf("•", font, spacing);
-}
-
-function measure(field: HTMLInputElement): Metrics {
-  const style = getComputedStyle(field);
-  const size = Number.parseFloat(style.fontSize) || 15;
-  const font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-  const spacing = style.letterSpacing;
-  const px = (value: string) => Number.parseFloat(value) || 0;
-  const above = px(style.borderTopWidth) + px(style.paddingTop);
-  const below = px(style.borderBottomWidth) + px(style.paddingBottom);
-  const height = Math.round(size * 1.3);
-  return {
-    type: field.type,
-    font,
-    spacing,
-    left: px(style.borderLeftWidth) + px(style.paddingLeft),
-    right: px(style.borderRightWidth) + px(style.paddingRight),
-    top: above + (field.offsetHeight - above - below - height) / 2,
-    height,
-    cell: widthOf("0", font, spacing) || size * 0.6,
-    dot: field.type === "password" ? dotWidth(font, spacing) : 0,
-  };
-}
-
-export function liveCursor(): Cursor | null {
-  let node = document.getElementById("cursor");
-  if (!matchMedia("(pointer: fine)").matches) {
-    node?.remove();
-    return null;
-  }
+/** The block that stands for the cursor. The page before can have left one here. */
+function block(reduced: boolean): HTMLElement {
+  const left = document.getElementById("cursor");
+  if (left) return left;
   const root = document.documentElement;
-  const reduced = still();
-  const { stiffness, damping, mass = 1 } = spring;
+  const arrived = Number.parseFloat(root.style.getPropertyValue("--arrived")) || 0;
+  const node = document.createElement("div");
+  node.id = "cursor";
+  node.setAttribute("aria-hidden", "true");
+  if (root.classList.contains("arrive") && !reduced)
+    node.style.animationDelay = `${0.52 - arrived - performance.now() / 1000}s`;
+  document.body.appendChild(node);
+  return node;
+}
 
-  const start = node && carry?.cursor;
-  if (!node) {
-    const arrived = Number.parseFloat(root.style.getPropertyValue("--arrived")) || 0;
-    node = document.createElement("div");
-    node.id = "cursor";
-    node.setAttribute("aria-hidden", "true");
-    if (root.classList.contains("arrive") && !reduced)
-      node.style.animationDelay = `${0.52 - arrived - performance.now() / 1000}s`;
-    document.body.appendChild(node);
-  }
-  const cursor = node;
-
-  let at: Box = start ?? { x: 0, y: 0, w: 0, h: 0 };
-  let shown = !!start;
-  const speed: Box = { x: 0, y: 0, w: 0, h: 0 };
-  let field: HTMLInputElement | null = null;
-  let metrics: Metrics | null = null;
-  let composing = false;
-  let working = false;
-  let quiet = false;
-  let frame = 0;
-  let last = 0;
-  let destination: Box | null = null;
+/** The painter of the block. While it moves fast, it is drawn out. */
+function painter({ style }: HTMLElement) {
   let width = 0;
   let height = 0;
-  let quietTimer = 0;
-
-  const caretBox = (): Box | null => {
-    if (!field || composing || !field.isConnected) return null;
-    if (destination) return destination;
-    const host = field.closest("[data-cursor-host]");
-    if (host) {
-      const slot = host.querySelector("[data-cursor-slot]")?.getBoundingClientRect();
-      return slot?.width && slot.height
-        ? { x: slot.left + scrollX, y: slot.top + scrollY, w: slot.width, h: slot.height }
-        : null;
-    }
-    if (!metrics || metrics.type !== field.type) metrics = measure(field);
-    const box = field.getBoundingClientRect();
-    if (box.width === 0) return null;
-    const end =
-      (field.selectionDirection === "backward" ? field.selectionStart : field.selectionEnd) ??
-      field.value.length;
-    const typed = metrics.dot
-      ? metrics.dot * end
-      : widthOf(field.value.slice(0, end), metrics.font, metrics.spacing);
-    const x = Math.min(
-      Math.max(metrics.left + typed - field.scrollLeft, metrics.left),
-      box.width - metrics.right,
-    );
-    return {
-      x: box.left + scrollX + x,
-      y: box.top + scrollY + metrics.top,
-      w: metrics.cell,
-      h: metrics.height,
-    };
-  };
-
-  const show = (on: boolean) => {
-    shown = on;
-    cursor.toggleAttribute("data-hidden", !on);
-  };
-
-  const draw = (cell: Box) => {
-    const style = cursor.style;
+  return ({ at, speed }: Follower, cell: Box) => {
     if (width !== cell.w || height !== cell.h) {
       width = cell.w;
       height = cell.h;
@@ -158,64 +46,66 @@ export function liveCursor(): Cursor | null {
     const shift = `translate(${x.toFixed(2)}px,${(bottom - height).toFixed(2)}px)`;
     style.transform = `${shift} scale(${(at.w + long) / width},${(at.h + tall) / height})`;
   };
+}
 
-  const fieldMoves = () =>
-    !reduced &&
-    document
-      .getAnimations()
-      .some(
-        ({ effect, playState }) =>
-          playState === "running" &&
-          effect instanceof KeyframeEffect &&
-          effect.target?.contains(field) &&
-          effect.getTiming().iterations !== Infinity &&
-          effect.getKeyframes().some((key) => key.transform || key.width || key.height),
-      );
+export function liveCursor(): Cursor | null {
+  const left = document.getElementById("cursor");
+  if (!matchMedia("(pointer: fine)").matches) {
+    left?.remove();
+    return null;
+  }
+  const reduced = still();
+  const start = left && carry?.cursor;
+  const cursor = block(reduced);
+  const draw = painter(cursor);
+  const follower = new Follower(start ?? { x: 0, y: 0, w: 0, h: 0 });
+
+  let caret: Caret | null = null;
+  let shown = !!start;
+  let composing = false;
+  let working = false;
+  let quiet = false;
+  let quietTimer = 0;
+  let frame = 0;
+  let last = 0;
+  /** Where the caret stands, once nothing carries its field any more. */
+  let settled: Box | null = null;
+
+  const goal = () => (caret?.field.isConnected && !composing ? (settled ?? caret.box()) : null);
+
+  const show = (on: boolean) => {
+    shown = on;
+    cursor.toggleAttribute("data-hidden", !on);
+  };
 
   const step = (now: number) => {
-    let time = reduced ? 0 : Math.min((now - last) / 1000, 0.6);
+    const time = Math.min((now - last) / 1000, 0.6);
     last = now;
-    const to = caretBox();
+    const to = goal();
     if (!to) {
       show(false);
       frame = 0;
       return;
     }
-    if (!destination && !fieldMoves()) destination = to;
-    if (!shown) {
-      at = { ...to };
-      speed.x = speed.y = speed.w = speed.h = 0;
-    }
-    while (time > 0) {
-      const dt = Math.min(time, 1 / 120);
-      time -= dt;
-      for (const side of SIDES) {
-        speed[side] += ((stiffness * (to[side] - at[side]) - damping * speed[side]) / mass) * dt;
-        at[side] += speed[side] * dt;
-      }
-    }
-    const moves =
-      !reduced &&
-      SIDES.some((side) => Math.abs(to[side] - at[side]) > 0.05 || Math.abs(speed[side]) > 2);
-    if (!moves) {
-      at = { ...to };
-      speed.x = speed.y = speed.w = speed.h = 0;
-    }
-    draw(to);
+    if (!settled && (reduced || !caret?.isCarried())) settled = to;
+    if (!shown) follower.jump(to);
+    const moves = !reduced && follower.follow(to, time);
+    if (!moves) follower.jump(to);
+    draw(follower, to);
     show(true);
-    frame = moves || !destination ? requestAnimationFrame(step) : 0;
+    frame = moves || !settled ? requestAnimationFrame(step) : 0;
   };
 
   const watch = () => {
-    destination = null;
-    if (frame || (!field && !shown) || signal.aborted) return;
+    settled = null;
+    if (frame || (!caret && !shown) || signal.aborted) return;
     last = performance.now();
     frame = requestAnimationFrame(step);
   };
   const fieldSize = new ResizeObserver(watch);
 
   const mood = () => {
-    field?.toggleAttribute("data-block", !composing);
+    caret?.field.toggleAttribute("data-block", !composing);
     cursor.toggleAttribute("data-works", working);
     cursor.toggleAttribute("data-blinks", !working && quiet);
   };
@@ -231,26 +121,24 @@ export function liveCursor(): Cursor | null {
     watch();
   };
 
-  const enter = (event: FocusEvent) => {
-    const target = event.target;
+  const enter = (target: EventTarget | null) => {
     if (!(target instanceof HTMLInputElement) || !target.matches(TYPED)) return;
     if (getComputedStyle(target).direction === "rtl") return;
-    field = target;
-    fieldSize.observe(field);
-    metrics = null;
+    caret = new Caret(target);
+    fieldSize.observe(target);
     typed();
   };
   const leave = (event: FocusEvent) => {
-    if (event.target !== field) return;
-    field?.removeAttribute("data-block");
+    if (!caret || event.target !== caret.field) return;
+    caret.field.removeAttribute("data-block");
     fieldSize.disconnect();
-    field = null;
+    caret = null;
     composing = false;
     mood();
     watch();
   };
   const changed = () => {
-    if (field) typed();
+    if (caret) typed();
   };
   const compose = (event: CompositionEvent) => {
     composing = event.type === "compositionstart";
@@ -258,22 +146,20 @@ export function liveCursor(): Cursor | null {
     watch();
   };
   const resized = () => {
-    metrics = null;
+    caret?.measureAgain();
     watch();
   };
   const moved = (event: Event) => {
-    if (event.target instanceof Element && event.target.contains(field)) watch();
+    if (caret && event.target instanceof Element && event.target.contains(caret.field)) watch();
   };
 
   const listening = new AbortController();
   const { signal } = listening;
   document.addEventListener(MOVES, watch, { signal });
-  document.addEventListener("focusin", enter, { signal });
+  document.addEventListener("focusin", (event) => enter(event.target), { signal });
   document.addEventListener("focusout", leave, { signal });
-  document.addEventListener("input", changed, { signal });
-  document.addEventListener("keydown", changed, { signal });
-  document.addEventListener("pointerup", changed, { signal });
-  document.addEventListener("selectionchange", changed, { signal });
+  for (const kind of ["input", "keydown", "pointerup", "selectionchange"])
+    document.addEventListener(kind, changed, { signal });
   document.addEventListener("compositionstart", compose, { signal });
   document.addEventListener("compositionend", compose, { signal });
   document.addEventListener("animationstart", moved, { signal });
@@ -281,12 +167,12 @@ export function liveCursor(): Cursor | null {
   document.addEventListener("scroll", watch, { capture: true, signal });
   window.addEventListener("resize", resized, { signal });
   // The arrival is over. On the first page too, the cursor blinks from here on.
-  cursor.addEventListener("animationend", () => root.classList.remove("arrive"), { signal });
+  const arrived = () => document.documentElement.classList.remove("arrive");
+  cursor.addEventListener("animationend", arrived, { signal });
   void document.fonts?.ready.then(resized);
 
-  const first = document.activeElement;
-  if (first instanceof HTMLInputElement) enter({ target: first } as unknown as FocusEvent);
-  if (shown) draw(at);
+  enter(document.activeElement);
+  if (shown) draw(follower, follower.at);
   show(shown);
   mood();
   watch();
@@ -296,13 +182,16 @@ export function liveCursor(): Cursor | null {
       working = on;
       mood();
     },
-    box: () => (shown ? { x: at.x - scrollX, y: at.y - scrollY, w: at.w, h: at.h } : null),
+    box() {
+      const { x, y, w, h } = follower.at;
+      return shown ? { x: x - scrollX, y: y - scrollY, w, h } : null;
+    },
     destroy() {
       listening.abort();
       fieldSize.disconnect();
       clearTimeout(quietTimer);
       cancelAnimationFrame(frame);
-      field?.removeAttribute("data-block");
+      caret?.field.removeAttribute("data-block");
     },
   };
 }

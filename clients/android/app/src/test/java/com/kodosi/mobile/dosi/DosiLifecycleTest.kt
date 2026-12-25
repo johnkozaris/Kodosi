@@ -108,7 +108,7 @@ class DosiLifecycleTest {
             )
         )
         val ready = DosiStatus(DosiStatus.State.IDLE, takesMessages = true)
-        val said = DosiSnapshot(shared = true, last = mac)
+        val said = DosiSnapshot(last = mac)
         for (selected in listOf(null, "mac")) {
             val state = DosiState(ready, said, device = selected)
             assertEquals(mac, state.talkComputer(account))

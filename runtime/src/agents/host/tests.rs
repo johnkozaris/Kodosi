@@ -168,7 +168,7 @@ fn kodosi_adds_its_approval_once_and_keeps_the_others_of_copilot() {
     )
     .unwrap();
     for _ in 0..2 {
-        allow_copilot_link(&home, &repository.join("src")).unwrap();
+        known::copilot::extension::allow(&home, &repository.join("src")).unwrap();
     }
     let saved: serde_json::Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
     assert_eq!(saved["locations"]["/elsewhere"], others);

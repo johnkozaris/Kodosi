@@ -34,8 +34,8 @@ public final class MyNotes {
         pressure.cancel()
     }
 
-    public func receive(_ event: RuntimeEvent) {
-        link.receive(event)
+    public func receive(_ event: RuntimeEvent) throws {
+        try link.receive(event)
     }
 
     public func raise() {

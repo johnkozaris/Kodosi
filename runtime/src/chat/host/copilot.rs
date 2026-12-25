@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use super::{
     agent::{
         Agent, Route, answer, failed_note, is_command, list, native_command, number, offered,
-        plan_command, reasoning, sources, tasks, text, words, writing,
+        person, plan_command, reasoning, sources, tasks, text, words, writing,
     },
     items::Items,
     state::{Chat, Doing},
@@ -20,15 +20,63 @@ use super::{
 use crate::{
     agents::AgentSettings,
     chat::{
-        facts::{ChatContext, ChatCredits, ChatFacts, ChatMode, ChatNow},
+        facts::{ChatCommand, ChatContext, ChatCredits, ChatFacts, ChatMode, ChatNow},
         items::{ChatBody, ChatGiven, ChatNote, ChatPerson, TurnEnd},
         steps::ChatTool,
     },
 };
 
-use asks::helper_call;
+use asks::{helper_call, refusal};
 
 pub(crate) use steps::tool_succeeded;
+
+/// The commands that only the terminal of Copilot has, by its own help of 1.0.130. It does not tell its
+/// extensions of them.
+const IN_TERMINAL: [&str; 43] = [
+    "agent",
+    "ahp",
+    "app",
+    "ask",
+    "changelog",
+    "collect-debug-logs",
+    "config",
+    "copy",
+    "delegate",
+    "diagnose",
+    "diff",
+    "environments",
+    "exit",
+    "experimental",
+    "feedback",
+    "fork",
+    "help",
+    "ide",
+    "instructions",
+    "keep-alive",
+    "limits",
+    "login",
+    "logout",
+    "lsp",
+    "move",
+    "pr",
+    "refine",
+    "restart",
+    "resume",
+    "rewind",
+    "search",
+    "settings",
+    "statusline",
+    "subagents",
+    "tasks",
+    "terminal-setup",
+    "theme",
+    "update",
+    "user",
+    "version",
+    "vim",
+    "voice",
+    "worktree",
+];
 
 const MOST_HELPERS: usize = 256;
 const MOST_REQUESTS: usize = 8;
@@ -48,6 +96,8 @@ pub(super) struct Copilot {
     people: Items,
     picture_rows: Items,
     thoughts: Items,
+    /// The commands that went on without the agent, by the shell of each.
+    shells: HashMap<String, String>,
     helpers: HashMap<String, Helper>,
     /// The requests of forms and plans, each with the call that waits for it.
     requests: VecDeque<(String, String)>,
@@ -158,17 +208,23 @@ impl Copilot {
                 continue;
             }
             let at = number(earlier, "at");
-            // The journal can omit idle events. A fresh request ends the
-            // previous turn at its last activity. A steer stays in that turn.
-            if text(earlier, "type") == "user.message"
-                && text(&earlier["data"], "delivery") != "steering"
-                && text(earlier, "agent").is_empty()
-                && self.turn.is_some()
-            {
+            // The journal can omit idle events. A fresh request, also one for a
+            // compaction, and a new start of Copilot end the previous turn at its
+            // last activity. A steer stays in that turn.
+            let fresh = match text(earlier, "type") {
+                "user.message" => text(&earlier["data"], "delivery") != "steering",
+                "session.compaction_start" => text(&earlier["data"], "trigger") == "manual",
+                "session.resume" => true,
+                _ => false,
+            };
+            if fresh && text(earlier, "agent").is_empty() && self.turn.is_some() {
                 self.end_turn(chat, self.history_at, false);
             }
             self.history_at = at;
             self.event(chat, earlier, at);
+            if let Some(words) = refusal(earlier) {
+                chat.push(at, person(words, None));
+            }
         }
         if event.get("more").and_then(Value::as_bool) != Some(true) {
             self.restoring = false;
@@ -261,6 +317,7 @@ impl Copilot {
                 }
             }
             "tool.execution_complete" => self.complete(chat, data, at),
+            "system.notification" => self.shell_ended(chat, &data["kind"]),
             "session.usage_info" => {
                 chat.change_facts(|facts| facts.context = context(data));
             }
@@ -467,9 +524,14 @@ impl Agent for Copilot {
             "tasks" => chat.tasks = tasks(list(event, "rows"), "title"),
             "commands" => {
                 let offered = list(event, "commands").filter_map(offered);
-                chat.set_commands(offered.chain(["compact", "plan"].map(native_command)));
+                let own = ["compact", "plan", "clear", "new"].map(native_command);
+                let in_terminal = IN_TERMINAL.map(|name| ChatCommand {
+                    terminal: true,
+                    ..native_command(name)
+                });
+                chat.set_commands(offered.chain(own).chain(in_terminal));
             }
-            "did" => self.did(chat, event),
+            "did" => self.did(chat, event, at),
             "quota" => {
                 let limits = crate::agents::copilot_limits(&event["quota"]);
                 chat.change_facts(|facts| facts.limits = limits);

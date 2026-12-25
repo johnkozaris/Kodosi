@@ -23,14 +23,16 @@ class StageModel;
 /// What a person does with sessions: start one, and change one.
 class SessionActionsModel final : public QObject {
     Q_OBJECT
-    Q_PROPERTY(bool busy READ busy NOTIFY busyChanged FINAL)
+    Q_PROPERTY(bool starting READ starting NOTIFY workChanged FINAL)
+    Q_PROPERTY(bool sharing READ sharing NOTIFY workChanged FINAL)
     Q_PROPERTY(kodosi::LaunchDraft* draft READ draft CONSTANT FINAL)
 
 public:
     SessionActionsModel(CommandSink& commands, SessionCatalogModel& sessions, StageModel& stage, DesktopSettings& settings,
         AccountModel& account, DevicesModel& devices, SessionOpener& opener);
 
-    [[nodiscard]] bool busy() const;
+    [[nodiscard]] bool starting() const;
+    [[nodiscard]] bool sharing() const;
     [[nodiscard]] LaunchDraft* draft() { return &m_draft; }
     void setStartSize(std::function<QJsonObject()> startSize) { m_startSize = std::move(startSize); }
     void reset();
@@ -63,7 +65,7 @@ public:
     Q_INVOKABLE bool dropOnProject(const QString& sessionId, const QString& projectId);
 
 signals:
-    void busyChanged();
+    void workChanged();
     void asked();
     void launched(const QString& id);
     void branchSuggested(QString branch);

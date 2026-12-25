@@ -191,6 +191,8 @@
     <string name="invite_matches_identity">Η πρόσκληση που σας έστειλε ο χρήστης %1$s ταιριάζει με αυτή την ταυτότητα.</string>
     <string name="identity_changed">Η ταυτότητά τους άλλαξε</string>
     <string name="trust_identity">Εμπιστοσύνη στη νέα ταυτότητα</string>
+    <string name="identity_changed_trust">Η ταυτότητα του ατόμου άλλαξε. Ορίστε την ως αξιόπιστη μόνο αν σας το είπε το ίδιο.</string>
+    <string name="identity_changed_invite">Η ταυτότητα του ατόμου άλλαξε. Επαληθεύστε την με μια νέα πρόσκληση από αυτό.</string>
     <string name="verify_invite">Επικόλληση της πρόσκλησής τους</string>
     <string name="remove_friend">Αφαίρεση φίλου</string>
     <string name="remove_friend_message">Σταματάτε να μοιράζεστε συνεδρίες μεταξύ σας, και ο καθένας φεύγει από τα έργα του άλλου. Το Kodosi δεν αναιρεί τις εντολές που έχει ήδη εκτελέσει.</string>
@@ -564,6 +566,7 @@
     <string name="chat">Συνομιλία</string>
     <string name="chat_message_agent">Μήνυμα στο %1$s</string>
     <string name="chat_say_instead">Ή πείτε τι να γίνει αντί γι’ αυτό</string>
+    <string name="chat_answer">Απάντηση</string>
     <string name="chat_allow">Να επιτραπεί μία φορά</string>
     <string name="chat_deny">Απόρριψη</string>
     <string name="chat_always">Πάντα %1$s</string>

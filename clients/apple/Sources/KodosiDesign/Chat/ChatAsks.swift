@@ -321,6 +321,7 @@ private struct ChatOptions: View {
 
 private struct ChatPlan: View {
     @Environment(\.theme) private var theme
+    @Environment(\.verticalSizeClass) private var height
     let chat: SessionChat
     let ask: ChatAsk
     let agent: AgentKind
@@ -331,6 +332,7 @@ private struct ChatPlan: View {
         ViewThatFits(in: .vertical) {
             card(most: AskRoom.text)
             card(most: 120)
+            card(most: 56)
             SteadyScrollView { card(most: AskRoom.text) }
         }
     }
@@ -353,12 +355,18 @@ private struct ChatPlan: View {
         }
     }
 
-    private var keys: some View {
+    /// A phone on its side is wide and low, so there the keys stand side by side as on the Mac.
+    private var stacked: Bool {
         #if os(iOS)
-            VStack(spacing: 6) { choiceKeys(wide: true) }
+            height != .compact
         #else
-            FlowLayout(spacing: 6) { choiceKeys(wide: false) }
+            false
         #endif
+    }
+
+    private var keys: some View {
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(FlowLayout(spacing: 6))
+        return layout { choiceKeys(wide: stacked) }
     }
 
     @ContentBuilder

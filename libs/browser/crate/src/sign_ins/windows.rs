@@ -1,3 +1,5 @@
+//! How the browsers of the Chromium family seal their cookies on Windows.
+
 use std::path::Path;
 
 use aes_gcm::{Aes256Gcm, KeyInit as _, aead::Aead as _};
@@ -10,7 +12,7 @@ use windows_sys::Win32::{
 
 use super::{
     CopyError,
-    chromium::{Opener, WITH_KEY},
+    chromium::{Family, Opener, WITH_KEY},
 };
 
 const NONCE_BYTES: usize = 12;
@@ -68,8 +70,8 @@ fn unprotected(secret: &[u8]) -> Option<Vec<u8>> {
     }
 }
 
-pub(super) fn opener(name: &str, folder: &Path) -> Result<Box<dyn Opener>, CopyError> {
-    let no_access = || CopyError::NoAccess(name.to_owned());
+pub(super) fn opener(family: &Family, folder: &Path) -> Result<Box<dyn Opener>, CopyError> {
+    let no_access = || CopyError::NoAccess(family.name.to_owned());
     let root = folder.parent().ok_or_else(no_access)?;
     let state: LocalState = std::fs::read(root.join("Local State"))
         .ok()

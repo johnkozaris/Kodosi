@@ -27,7 +27,12 @@ Item {
     }
     /// The name of the command that the person went to with the keys or the pointer.
     property string pickedName: ""
-    readonly property int picked: Math.max(0, found.findIndex(command => command.name === pickedName))
+    /// Until then the first one is meant, unless only its description has what the person typed.
+    readonly property int picked: {
+        const at = found.findIndex(command => command.name === pickedName)
+        const isMeant = found[0]?.name.toLowerCase().includes(draft.slice(1).toLowerCase()) ?? false
+        return at < 0 && isMeant ? 0 : at
+    }
     readonly property var current: found[picked] ?? null
     readonly property real rowHeight: KodosiTheme.scaled(44)
 
@@ -36,7 +41,8 @@ Item {
     function move(step: int): bool {
         if (found.length === 0)
             return false
-        pickedName = found[(picked + step + found.length) % found.length].name
+        const from = picked < 0 && step < 0 ? 0 : picked
+        pickedName = found[(from + step + found.length) % found.length].name
         return true
     }
 

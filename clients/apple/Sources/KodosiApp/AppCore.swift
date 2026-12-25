@@ -303,16 +303,16 @@ open class AppCore {
 
     public final func receive(_ event: RuntimeEvent) throws {
         if event.type.hasPrefix("notes.") {
-            notes.receive(event)
+            try notes.receive(event)
             return
         }
         guard acceptAccount(event) else { return }
-        commands.receive(event)
         try dispatch(event)
     }
 
     open func dispatch(_ event: RuntimeEvent) throws {
         switch event.type.prefix(while: { $0 != "." }) {
+        case "command": commands.receive(event)
         case "system": try receiveSystem(event)
         case "account": try receiveAccount(event)
         case "devices": try account.receiveDevices(event)
@@ -328,7 +328,7 @@ open class AppCore {
             }
         case "speech": try SpeechAccount.shared.receive(event)
         case "sharing": try approvals.receive(event)
-        default: break
+        default: throw UntakenEvent()
         }
     }
 
@@ -337,7 +337,7 @@ open class AppCore {
             updateRequired = true
             return
         }
-        guard event.type == "system.ready" else { return }
+        guard event.type == "system.ready" else { throw UntakenEvent() }
         // The host can be another one now.
         SpeechAccount.shared.interruptStreams()
         sessions.links.renewAfterLoss()

@@ -49,6 +49,7 @@ import com.kodosi.mobile.ui.OneLine
 import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.raised
 
+/** A file keeps one line more, so that [ChangeLines] knows when there are more. */
 private const val SHOWN_CHANGE_LINES = 40
 
 internal data class ChangedFileEntry(
@@ -84,7 +85,7 @@ internal fun changedFilesIn(items: List<ChatItem>): List<ChangedFileEntry> {
                 displayPath = file.display ?: file.path,
                 added = (previous?.added ?: 0) + file.added,
                 removed = (previous?.removed ?: 0) + file.removed,
-                lines = lines + file.lines.take(SHOWN_CHANGE_LINES - lines.size)
+                lines = lines + file.lines.take(SHOWN_CHANGE_LINES + 1 - lines.size)
             )
         }
     }

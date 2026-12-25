@@ -21,7 +21,7 @@ FocusScope {
 
     function add(): void {
         const title = (presentation.taskTitle || "").trim();
-        if (title.length === 0 || Models.Projects.busy)
+        if (title.length === 0 || Models.Projects.addingTask)
             return;
         let action = { type: "createTask", title: title, description: (presentation.taskDescription || "").trim(),
             repositoryIds: chosen.filter(id => repositories.some(repository => repository.id === id)) };
@@ -106,7 +106,7 @@ FocusScope {
                 compact: true
                 variant: KButton.Primary
                 visible: quick.text.trim().length > 0
-                working: Models.Projects.busy
+                working: Models.Projects.addingTask
                 text: qsTr("Add")
                 onClicked: root.add()
             }

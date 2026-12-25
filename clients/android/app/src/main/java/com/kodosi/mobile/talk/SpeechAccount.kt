@@ -72,6 +72,8 @@ internal class SpeechAccount(
                     stream.frame(frame)
                 }
             }
+
+            else -> event.untaken()
         }
     }
 

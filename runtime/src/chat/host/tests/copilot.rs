@@ -1,5 +1,9 @@
 use super::*;
-use crate::chat::{items::ChatBody, questions::ChatAnswer, steps::ToolState};
+use crate::chat::{
+    items::ChatBody,
+    questions::ChatAnswer,
+    steps::{ToolDetail, ToolState},
+};
 
 fn event(kind: &str, data: Value) -> Value {
     json!({"k":"event","type":kind,"data":data})
@@ -72,6 +76,30 @@ fn copilot_hears_only_what_a_person_allowed() {
     assert_eq!(
         play.answer(&ChatAnswer::Allow),
         Some(json!({"kind":"approve-once"}))
+    );
+    play.take(event(
+        "tool.execution_start",
+        json!({"toolCallId":"b","toolName":"edit","arguments":{"path":"notes.txt"}}),
+    ));
+    play.take(json!({"k":"ask","ask":"edits","request":{
+        "kind":"write","toolCallId":"b","fileName":"notes.txt","canOfferSessionApproval":true
+    }}));
+    assert_eq!(
+        play.answer(&ChatAnswer::Always),
+        Some(json!({"kind":"approve-for-session","approval":{"kind":"write"}}))
+    );
+    play.take(event(
+        "tool.execution_start",
+        json!({"toolCallId":"c","toolName":"shop-buy","mcpServerName":"shop","mcpToolName":"buy"}),
+    ));
+    play.take(json!({"k":"ask","ask":"tool","request":{
+        "kind":"mcp","toolCallId":"c","serverName":"shop","toolName":"shop-buy"
+    }}));
+    assert_eq!(
+        play.answer(&ChatAnswer::Always),
+        Some(json!({"kind":"approve-for-session","approval":{
+            "kind":"mcp","serverName":"shop","toolName":"buy"
+        }}))
     );
 
     for typed in ["/model gpt-6", "/permissions allow-all"] {
@@ -174,14 +202,106 @@ fn a_command_to_copilot_goes_once_and_the_next_message_waits_for_its_work() {
     play.take(wrote("a", "Later"));
     play.take(event("session.idle", json!({})));
 
+    play.says("/env");
+    play.did(json!({"said":"MCP servers: one"}));
+    assert_eq!(play.words()[2..], ["/env", "MCP servers: one"]);
+    assert!(play.waiting().is_empty());
+
     play.says("/picker");
     play.did(json!({"terminal":true}));
     let literal = play.writes("/review", true);
-    assert_eq!(literal, [json!({"do":"prompt","n":4,"text":"/review"})]);
+    assert_eq!(literal, [json!({"do":"prompt","n":5,"text":"/review"})]);
     play.loses();
     play.greets("first");
     assert_eq!(play.waiting(), [("/review", true), ("/picker", false)]);
-    assert_eq!(play.sent.len(), 5, "only the stop was in between");
+    assert_eq!(play.sent.len(), 6, "only the stop was in between");
+    play.greets("second");
+    assert_eq!(
+        play.waiting(),
+        [("/review", true)],
+        "the picker went with its conversation"
+    );
+}
+
+#[test]
+fn a_command_that_copilot_left_in_the_background_ends_with_what_it_printed() {
+    let mut play = Play::new("copilot");
+    let ran = |play: &Play| {
+        let tool = play.tools()[0].clone();
+        let Some(ToolDetail::Command {
+            output, background, ..
+        }) = tool.detail
+        else {
+            panic!("a command");
+        };
+        (tool.state, background, output)
+    };
+    play.take(wrote("a", "Build it"));
+    let build = json!({"toolCallId":"b","toolName":"bash","arguments":{"command":"make"}});
+    play.take(event("tool.execution_start", build));
+    play.take(event(
+        "tool.execution_complete",
+        json!({"toolCallId":"b","success":true,"shell":"0","result":{
+            "content":"<command started in background with shellId: 0>"
+        }}),
+    ));
+    play.take(event("assistant.idle", json!({})));
+    assert_eq!(ran(&play), (ToolState::Running, true, String::new()));
+    let ended = json!({"kind":{"type":"shell_completed","shellId":"0","exitCode":2}});
+    play.take(event("system.notification", ended));
+    let read = json!({"toolCallId":"r","toolName":"read_bash","arguments":{"shellId":"0"}});
+    play.take(event("tool.execution_start", read));
+    play.take(event(
+        "tool.execution_complete",
+        json!({"toolCallId":"r","success":true,"shell":"0","result":{
+            "content":"no rule\n<shellId: 0 completed with exit code 2>"
+        }}),
+    ));
+    assert_eq!(ran(&play), (ToolState::Failed, false, "no rule".to_owned()));
+}
+
+/// Copilot writes the words of an answer down only in what it tells its model.
+#[test]
+fn what_a_person_answered_comes_back_from_the_record_of_copilot() {
+    let call = |id: &str, name: &str, arguments: Value| {
+        let start = json!({"toolCallId":id,"toolName":name,"arguments":arguments});
+        event("tool.execution_start", start)
+    };
+    let ended = |id: &str, result: Value| {
+        let end = json!({"toolCallId":id,"success":true,"result":result});
+        event("tool.execution_complete", end)
+    };
+    let form = json!({"message":"Your pizza","requestedSchema":{"type":"object","properties":{
+        "size":{"type":"string","title":"Size","enum":["small","large"]},
+        "top":{"type":"string","title":"Topping","enum":["basil","olives"]}
+    }}});
+    let mut play = Play::new("copilot");
+    play.take(json!({"k":"history","events":[
+        wrote("a", "Make a folder"),
+        call("a", "bash", json!({"command":"mkdir box"})),
+        event("permission.completed", json!({"toolCallId":"a","result":{
+            "kind":"denied-interactively-by-user","feedback":"Name it crate"
+        }})),
+        call("b", "ask_user", form),
+        ended("b", json!({"detailedContent":"User responded:\nSize: large\nTopping: olives"})),
+        call("c", "exit_plan_mode", json!({"summary":"One line"})),
+        ended("c", json!({"content":"Plan not approved. User feedback:\n\nTwo lines\n\nPlease update the plan based on this feedback and try again."})),
+    ]}));
+    assert_eq!(
+        play.words(),
+        ["Make a folder", "Name it crate", "Two lines", "."]
+    );
+    let [step, question, plan] = &play.tools()[..] else {
+        panic!("three steps");
+    };
+    assert_eq!(
+        (step.state, question.state, plan.state),
+        (ToolState::Denied, ToolState::Done, ToolState::Denied)
+    );
+    let Some(ToolDetail::Question { answers, .. }) = &question.detail else {
+        panic!("a question");
+    };
+    assert_eq!(*answers, ["large", "olives"]);
 }
 
 #[test]

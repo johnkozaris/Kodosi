@@ -26,6 +26,44 @@ async fn the_apps_let_a_person_type_on_through_a_short_loss_of_the_connection() 
 }
 
 #[tokio::test]
+async fn a_late_connection_that_breaks_goes_on_reconnecting() {
+    use crate::network::RemoteUpdate;
+
+    let (mut runtime, _root) = registry_fixture();
+    let mut changes = changes_of(&mut runtime);
+    let remote = remote_session(Uuid::now_v7(), Uuid::now_v7());
+    let (_view, _old, updates) = open_view(&mut runtime, &remote).await;
+    let lost = crate::text::Text::plain("connection ended");
+    for update in [RemoteUpdate::Stalled(true), RemoteUpdate::Closed(lost)] {
+        updates.send(update).await.unwrap();
+        runtime.change(changes.recv().await.unwrap());
+        assert!(runtime.entries()[0].stalled);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_session_that_did_not_open_goes_on_saying_why_until_somebody_asks_again() {
+    let (mut runtime, _root) = registry_fixture();
+    let remote = remote_session(Uuid::now_v7(), Uuid::now_v7());
+    runtime.replace_remotes(vec![remote.clone()]);
+    let app = Client::new(Origin::App);
+    runtime.apply_for(&open_remote(remote.id), &app).unwrap();
+    show(&mut runtime, &app, &[remote.id]);
+    let why = crate::text::Text::plain("an older Kodosi runs there");
+    connected(&mut runtime, remote.id, Err(Error::Text(why.clone())));
+    let told = (ConnectionState::Offline, SessionStatus::Running, Some(why));
+    assert_eq!(remote_state(&runtime, remote.id), told);
+    tokio::time::advance(Duration::from_secs(60)).await;
+    runtime.reconnect_views();
+    let trying = runtime.views.get(remote.id).unwrap().attempt();
+    assert!(trying.is_some());
+    assert_eq!(remote_state(&runtime, remote.id), told);
+    runtime.apply_for(&open_remote(remote.id), &app).unwrap();
+    let connecting = (ConnectionState::Connecting, SessionStatus::Running, None);
+    assert_eq!(remote_state(&runtime, remote.id), connecting);
+}
+
+#[tokio::test]
 async fn a_lost_connection_is_no_news_and_only_words_that_nobody_can_find_show_until_new_ones_arrive()
  {
     use crate::network::{Carried, RemoteUpdate};

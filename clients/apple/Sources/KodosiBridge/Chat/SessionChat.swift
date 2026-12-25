@@ -30,19 +30,52 @@ public final class SessionChat {
     @ObservationIgnored private var kept: ChatDraft?
     public private(set) var attachments = DraftAttachments()
 
+    /// The question that the box answers. A message that is begun keeps the box when a question comes, because its words would
+    /// answer it. The box turns to the question when the message is sent or given up, or when the person wants to answer in words.
+    public var answering: ChatAsk? {
+        guard let reply = replies.current, reply.begun || !(writing || hasMessage) else { return nil }
+        return reply.ask
+    }
+
+    private var hasMessage: Bool {
+        !unsent.isBlank || quote != nil || !attachments.isEmpty
+    }
+
+    /// The person began a message that is not in the box yet: they speak it, or a keyboard on the screen is up for it.
+    public var writing = false
+
+    /// A message has the box while the agent asks something that takes words.
+    public var canTurnToQuestion: Bool {
+        guard let question else { return false }
+        return answering == nil && question.body != .terminal
+    }
+
+    /// The person wants to answer in words. A message that they began steps aside until the question is closed.
+    public func turnToQuestion() {
+        if canTurnToQuestion { replies.turnToCurrent() }
+    }
+
+    /// What stands in the box.
     public var draft: String {
-        get {
-            guard let reply = replies.current, reply.ask.body != .terminal else { return unsent.words.text }
-            return reply.text
-        }
+        get { self[wordsFor: answering] }
+        set { self[wordsFor: answering] = newValue }
+    }
+
+    /// The words for a question, or without one those of the message. Words for a question that is gone go nowhere.
+    public subscript(wordsFor ask: ChatAsk?) -> String {
+        get { reply(to: ask)?.text ?? unsent.words.text }
         set {
-            guard newValue != draft else { return }
-            if let reply = replies.current, reply.ask.body != .terminal {
-                reply.text = newValue
-            } else {
+            if let reply = reply(to: ask) {
+                if reply.text != newValue { reply.text = newValue }
+            } else if ask == nil || ask == answering {
                 unsent.text = newValue
             }
         }
+    }
+
+    private func reply(to ask: ChatAsk?) -> ChatReplies.Reply? {
+        guard let reply = replies.current, reply.ask == ask, reply.ask.body != .terminal else { return nil }
+        return reply
     }
 
     /// Counts the unsent messages that came back into the message box.
@@ -86,7 +119,7 @@ public final class SessionChat {
     }
 
     public func control(of draft: String) -> ChatControl? {
-        guard question == nil, quote == nil, attachments.isEmpty, !literalDraft else { return nil }
+        guard answering == nil, quote == nil, attachments.isEmpty, !literalDraft else { return nil }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard text.hasPrefix("/") else { return nil }
         let name = text.dropFirst()
@@ -117,12 +150,12 @@ public final class SessionChat {
     /// The message box is open. Its words stay on this device until they are sent, so the box does not close while
     /// the connection is away.
     public var canCompose: Bool {
-        loaded && state != .away && question?.body != .terminal
+        loaded && state != .away && answering?.body != .terminal
     }
 
     public var replyTarget: ChatTarget? {
         guard canCompose else { return nil }
-        return ChatTarget(chat: ObjectIdentifier(self), destination: destination, draftKey: facts.draftKey, question: question)
+        return ChatTarget(chat: ObjectIdentifier(self), destination: destination, draftKey: facts.draftKey, question: answering)
     }
 
     private func place(of conversation: String?) -> DraftPlace? {
@@ -134,12 +167,13 @@ public final class SessionChat {
         return target.destination == destination
     }
 
+    /// The box takes a message. While the agent asks something, a message waits for it behind the question.
     public var canWriteMessage: Bool {
-        canWrite && question == nil
+        canWrite && answering == nil
     }
 
     public var messageDestination: String? {
-        canWriteMessage && !sending ? destination : nil
+        canWrite && !sending ? destination : nil
     }
 
     public func reopenIfNeeded() {
@@ -203,7 +237,10 @@ public final class SessionChat {
                                            pictures: sentPictures.map(\.data), files: sentFiles.map(\.url))
                 attachments.sent(sentPictures, sentFiles)
                 // A chat that has not named its conversation yet can begin anew, and the box still shows this message.
-                if sameDraft(as: target) || (target.draftKey == nil && unsent.place == nil) { unsent.sent(message) }
+                if sameDraft(as: target) || (target.draftKey == nil && unsent.place == nil) {
+                    unsent.sent(message)
+                    if !hasMessage { turnToQuestion() }
+                }
             } catch {
                 attachments.refusal = .said(error.localizedDescription)
             }
@@ -226,14 +263,14 @@ public final class SessionChat {
         try await pipe.sendMessage(MessageWords(text: text, literal: true), to: expected, of: nil,
                                    pictures: attachments.pictures.map(\.data), files: attachments.files.map(\.url))
         {
-            destination == expected && canWriteMessage && stillCurrent()
+            destination == expected && canWrite && stillCurrent()
         }
     }
 
     public func write(_ words: String, focus: Bool = true) {
         guard !words.isEmpty else { return }
         unsent.append(words)
-        if focus, question == nil { drafted += 1 }
+        if focus, answering == nil { drafted += 1 }
     }
 
     public func keepDictation(_ words: String, for target: ChatTarget) {
@@ -257,7 +294,7 @@ public final class SessionChat {
 
     @discardableResult
     public func answer(_ ask: ChatAsk, _ answer: ChatAnswer) -> Bool {
-        guard canWrite, canCompose, let reply = replies.current, reply.ask == ask else { return false }
+        guard canWrite, ask.body != .terminal, let reply = replies.current, reply.ask == ask else { return false }
         let sent = request(.answer(ask: ask.id, answer))
         reply.answered(answer, sent: sent)
         return sent

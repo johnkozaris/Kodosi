@@ -58,7 +58,7 @@ public final class PeopleStore {
     }
 
     public func receive(_ event: RuntimeEvent) throws {
-        guard event.type == "friends.snapshot" else { return }
+        guard event.type == "friends.snapshot" else { throw UntakenEvent() }
         let next = try event.decoded(as: Snapshot.self)
         (friends, incoming, outgoing, blocked) = (next.friends, next.incoming, next.outgoing, next.blocked)
         loaded = true

@@ -39,6 +39,12 @@ internal class ChatDraft(
 
     val literal: Boolean get() = unsent.literal
 
+    /** The person began a message that is not in the box yet: they speak it, or a keyboard on the screen is up for it. */
+    var writing by mutableStateOf(false)
+
+    val empty: Boolean
+        get() = words.text.isBlank() && attachments.items.isEmpty() && attachments.preparing == 0
+
     val missingFiles: List<String>
         get() {
             if (expectedFiles.isEmpty()) return emptyList()

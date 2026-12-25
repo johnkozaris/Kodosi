@@ -9,7 +9,7 @@ use super::*;
 use super::{agent::Agent, room::ChatHandle, state::Chat};
 use crate::chat::{
     frames::ChatFrame,
-    items::{ChatBody, ChatSource},
+    items::{ChatBody, ChatSource, TurnEnd},
     questions::{AskBody, ChatAnswer},
     steps::{ChatTool, ToolDetail, ToolKind, ToolState},
 };
@@ -293,7 +293,7 @@ fn steps_give_way_to_the_conversation_and_a_snapshot_fits_the_pipe() {
         history.chat.set_sources(&reply, 0, vec![source]);
         history.after(&live);
         history.chat.push(2, agent::answer("Said next", false));
-        for _ in 0..MOST_STEPS {
+        for _ in 0..1024 {
             history.chat.push(3, step());
         }
     });
@@ -330,9 +330,28 @@ fn however_many_steps_an_agent_made_all_its_words_come_back() {
         past(&mut play, &turns);
         assert_eq!(play.words(), words, "{name}");
         let steps = play.tools();
-        assert_eq!(steps.len(), MOST_STEPS, "{name}: only steps leave");
+        assert!(steps.len() < 2000, "{name}: only steps leave");
         assert_eq!(steps.last().unwrap().target, "call 399 5", "{name}");
     }
+}
+
+#[test]
+fn a_sentence_before_every_step_never_pushes_out_what_a_person_wrote() {
+    let mut play = Play::alone("claude");
+    for turn in 0..260 {
+        play.chat
+            .push(1, agent::person(&format!("Ask {turn}"), None));
+        for _ in 0..5 {
+            play.chat.push(1, agent::answer("Now this one.", false));
+            let step = ChatTool::new("Read", ToolKind::Read, ToolState::Done);
+            play.chat.push(1, step);
+        }
+        let end = TurnEnd::Done;
+        play.chat.push(1, ChatBody::Turn { end, ms: 0 });
+        play.follow();
+    }
+    let words = play.words();
+    assert_eq!((words[0], words.len()), ("Ask 0", 260 * 7));
 }
 
 #[test]

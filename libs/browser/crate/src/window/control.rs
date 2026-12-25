@@ -1,18 +1,16 @@
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use stream::viewer::{self, MouseAction, MouseButton};
 
 use super::{
-    Live, MOST_TEXT, News, Seat, cut,
+    Live, MOST_TEXT, Seat, cut,
     tabs::{BLANK, Navigation, Selection},
 };
 use crate::{
     input,
     link::ToEngine,
-    message::{Act, Input, Motion, Pointer},
+    message::{Act, Input},
 };
-
-const POINTER_INTERVAL: Duration = Duration::from_nanos(1_000_000_000 / 30);
 
 pub(super) struct Control {
     pub(super) viewer: String,
@@ -44,65 +42,6 @@ pub(super) enum Actor {
 }
 
 impl Live {
-    pub(super) fn point(&mut self, viewer: &str, x: f64, y: f64) {
-        let Some(seat) = self.seats.get(viewer) else {
-            return;
-        };
-        let person = &seat.place.viewer.person;
-        let pointer = Pointer {
-            viewer: viewer.to_owned(),
-            person: person.clone(),
-            name: seat.place.viewer.name.clone(),
-            x,
-            y,
-        };
-        if self.state.pointers.contains(&pointer) {
-            return;
-        }
-        put(&mut self.state.pointers, &pointer);
-        if self
-            .seats
-            .values()
-            .any(|other| other.watching.is_some() && other.place.viewer.person != *person)
-        {
-            self.moved.insert(viewer.to_owned());
-        }
-    }
-
-    pub(super) fn forget_pointer(&mut self, viewer: &str) {
-        self.state.pointers.retain(|p| p.viewer != viewer);
-        self.moved.remove(viewer);
-    }
-
-    pub(super) fn publish_motion(&mut self) {
-        self.next_motion = Instant::now() + POINTER_INTERVAL;
-        for pointer in self
-            .state
-            .pointers
-            .iter()
-            .filter(|p| self.moved.contains(&p.viewer))
-        {
-            for seat in self.seats.values() {
-                if seat.watching.is_some() && seat.place.viewer.person != pointer.person {
-                    seat.place.mailbox.put(|news| match news {
-                        Some(News::State(mut state)) => {
-                            put(&mut state.pointers, pointer);
-                            News::State(state)
-                        }
-                        Some(News::Motion(mut moved)) => {
-                            put(&mut moved.motion, pointer);
-                            News::Motion(moved)
-                        }
-                        None => News::Motion(Motion {
-                            motion: vec![pointer.clone()],
-                        }),
-                    });
-                }
-            }
-        }
-        self.moved.clear();
-    }
-
     /// An agent works in this window. It takes over from the people when it acts.
     pub(super) fn driven(&mut self, acting: bool) {
         self.used_at = Instant::now();
@@ -112,7 +51,7 @@ impl Live {
         self.interrupt_input();
         self.cancel_navigation();
         self.dismiss_chooser();
-        self.may_download = true;
+        self.downloads.allow();
         self.actor = Actor::Agent;
     }
 
@@ -269,8 +208,9 @@ impl Live {
         );
         if let Some(session) = self.active_session()
             && self.device.send(&self.engine.devtools, session, input)
+            && starts
         {
-            self.may_download |= starts;
+            self.downloads.allow();
         }
     }
 
@@ -286,7 +226,7 @@ impl Live {
             Act::Back | Act::Forward => {
                 self.interrupt_input();
                 if let Some(tab) = self.front().map(|tab| tab.id) {
-                    self.may_download = true;
+                    self.downloads.allow();
                     self.engine.command(match act {
                         Act::Back => ToEngine::Back { tab },
                         _ => ToEngine::Forward { tab },
@@ -336,14 +276,5 @@ impl Live {
             });
             self.dirty = true;
         }
-    }
-}
-
-/// Each viewer has one pointer.
-fn put(pointers: &mut Vec<Pointer>, pointer: &Pointer) {
-    let mut known = pointers.iter_mut();
-    match known.find(|known| known.viewer == pointer.viewer) {
-        Some(known) => known.clone_from(pointer),
-        None => pointers.push(pointer.clone()),
     }
 }

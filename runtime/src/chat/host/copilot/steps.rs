@@ -4,13 +4,14 @@ use serde_json::Value;
 
 use super::{
     Copilot, Helper, MOST_HELPERS,
+    asks::{NOT_APPROVED, answered},
     tools::{DRAWS, change, described, saved_pictures},
 };
 use crate::chat::{
     facts::ChatNow,
     host::{
-        MOST_OUTPUT, MOST_STEPS, MOST_TARGET,
-        agent::{list, mcp_text, text, words},
+        MOST_CALLS, MOST_OUTPUT, MOST_TARGET,
+        agent::{list, mcp_text, sources, text, words},
         cut::{ends_of, start_of},
         pictures,
         places::Places,
@@ -25,6 +26,22 @@ pub(crate) fn tool_succeeded(data: &Value) -> bool {
         && data["shellExecution"]["exitCode"]
             .as_i64()
             .is_none_or(|code| code == 0)
+}
+
+/// What a command printed, without the line about it that Copilot adds for its model.
+fn printed(shown: &str) -> &str {
+    let (before, last) = shown.rsplit_once('\n').unwrap_or(("", shown));
+    let tells = [
+        "<shellId: ",
+        "<command with shellId: ",
+        "<command started in background with shellId: ",
+        "<detached command with shellId: ",
+    ];
+    if tells.iter().any(|start| last.starts_with(start)) && last.ends_with('>') {
+        before
+    } else {
+        shown
+    }
 }
 
 impl Copilot {
@@ -75,14 +92,47 @@ impl Copilot {
         if !success {
             self.helpers.retain(|_, helper| helper.item != item);
         }
+        let shell = words(data, "shell");
+        let runs_on = tool.kind == ToolKind::Command && success && data["shellExecution"].is_null();
+        let runs_on = shell.clone().filter(|_| runs_on);
+        let reads = tool.name == "read_bash" || tool.name == "read_powershell";
+        if let Some(command) = shell
+            .filter(|_| reads)
+            .and_then(|shell| self.shells.get(&shell))
+        {
+            // A command that is new has said this already, one from the record has not.
+            let read = printed(shown);
+            chat.change_tool(command, |tool| {
+                if let Some(ToolDetail::Command { output, .. }) = &mut tool.detail
+                    && !output.contains(read.trim())
+                {
+                    *output = ends_of(&format!("{output}{read}"), MOST_OUTPUT);
+                }
+            });
+        }
         chat.change_tool(&item, |tool| {
             if tool.kind == ToolKind::Agent
                 && self.helpers.values().any(|helper| helper.item == item)
             {
                 return;
             }
-            if tool.state.is_open() {
-                tool.state = if success {
+            // Copilot calls these done also when the person said no.
+            let refused = match &mut tool.detail {
+                Some(ToolDetail::Question { questions, answers }) if answers.is_empty() => {
+                    let given = answered(questions, shown);
+                    *answers = given.clone().unwrap_or_default();
+                    given.is_none()
+                }
+                Some(ToolDetail::Plan { .. }) => {
+                    let told = [text(result, "content"), text(&data["error"], "message")];
+                    told.iter().any(|told| told.starts_with(NOT_APPROVED))
+                }
+                _ => false,
+            };
+            if tool.state.is_open() && runs_on.is_none() {
+                tool.state = if refused {
+                    ToolState::Denied
+                } else if success {
                     ToolState::Done
                 } else {
                     ToolState::Failed
@@ -99,9 +149,9 @@ impl Copilot {
                 Some(ToolDetail::Command {
                     output, background, ..
                 }) => {
-                    *background = false;
-                    if output.is_empty() {
-                        *output = ends_of(shown, MOST_OUTPUT);
+                    *background = runs_on.is_some();
+                    if output.is_empty() && tool.state != ToolState::Denied {
+                        *output = ends_of(printed(shown), MOST_OUTPUT);
                     }
                 }
                 None if matches!(tool.kind, ToolKind::Edit | ToolKind::Write) => {
@@ -126,6 +176,10 @@ impl Copilot {
                 }
             }
         });
+        if let Some(shell) = runs_on.filter(|_| self.shells.len() < MOST_CALLS) {
+            self.shells.insert(shell, item.clone());
+        }
+        chat.set_sources(&item, at, sources(list(data, "sources")));
         if !for_person.is_empty() {
             let shown = ChatBody::Pictures {
                 pictures: for_person,
@@ -136,11 +190,31 @@ impl Copilot {
         self.close_finished(chat, Some(call))
     }
 
+    /// A command that went on without the agent is over. The agent reads what it printed after that.
+    pub(super) fn shell_ended(&self, chat: &mut Chat, told: &Value) {
+        let Some(item) = self.shells.get(text(told, "shellId")) else {
+            return;
+        };
+        let Some(code) = told["exitCode"].as_i64() else {
+            return;
+        };
+        chat.change_tool(item, |tool| {
+            tool.state = if code == 0 {
+                ToolState::Done
+            } else {
+                ToolState::Failed
+            };
+            if let Some(ToolDetail::Command { background, .. }) = &mut tool.detail {
+                *background = false;
+            }
+        });
+    }
+
     pub(super) fn picture(&self, chat: &mut Chat, event: &Value) {
         let Some(picture) = pictures::of(event).filter(|picture| !picture.name.is_empty()) else {
             return;
         };
-        for slot in list(event, "slots").take(MOST_STEPS) {
+        for slot in list(event, "slots") {
             let call = text(slot, "call");
             if let Some(item) = self.picture_rows.get(call).or_else(|| self.items.get(call))
                 && let Some(index) = slot["index"].as_u64().and_then(|n| usize::try_from(n).ok())
@@ -166,9 +240,6 @@ impl Copilot {
             if state == ToolState::Done {
                 Self::finish_search(chat, &mut self.now, item, state);
             }
-            return;
-        }
-        if turn.searches.len() >= MOST_STEPS {
             return;
         }
         let tool = ChatTool::new("web_search", ToolKind::Web, state);
@@ -230,7 +301,7 @@ impl Copilot {
             return;
         }
         if kind == "tool.execution_start"
-            && self.helpers.values().map(|h| h.calls.len()).sum::<usize>() >= MOST_STEPS
+            && self.helpers.values().map(|h| h.calls.len()).sum::<usize>() >= MOST_CALLS
         {
             return;
         }

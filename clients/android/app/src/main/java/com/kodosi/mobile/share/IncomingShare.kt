@@ -181,7 +181,7 @@ internal class IncomingShares(
     }
 
     fun send(share: IncomingShare, action: ShareAction) {
-        val may = model.inFront && !model.lock.locked.value
+        val may = model.presence.inFront && !model.lock.locked.value
         if (current !== share || !share.ready || share.sending || !may) return
         scope.launch(start = CoroutineStart.UNDISPATCHED) { deliverShare(model, application, share, action) }
     }

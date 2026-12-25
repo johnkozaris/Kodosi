@@ -16,7 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -25,14 +25,19 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
 import com.kodosi.mobile.account.ComputerPower
+import com.kodosi.mobile.canvas.CanvasKey
+import com.kodosi.mobile.canvas.CanvasPart
+import com.kodosi.mobile.people.rememberViewers
 import com.kodosi.mobile.terminal.TerminalView
 import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AgentMark
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
+import com.kodosi.mobile.ui.AvatarStack
 import com.kodosi.mobile.ui.ButtonKind
 import com.kodosi.mobile.ui.HelperMarks
 import com.kodosi.mobile.ui.KodosiButton
@@ -47,9 +52,63 @@ import com.kodosi.mobile.ui.SegmentOption
 import com.kodosi.mobile.ui.SegmentedPill
 import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.StatusSign
+import com.kodosi.mobile.ui.colors
+import com.kodosi.mobile.ui.compactWindow
 import com.kodosi.mobile.ui.computerSymbol
 import com.kodosi.mobile.ui.fade
 
+/** The row over a session: its name and place, its two faces, who is here, its canvas and its actions. */
+@Composable
+internal fun SessionTopRow(
+    model: AppModel,
+    session: RuntimeSession,
+    chatting: Boolean,
+    composes: Boolean,
+    leave: () -> Unit,
+    compose: () -> Unit,
+    pick: (chat: Boolean) -> Unit,
+    rename: () -> Unit,
+    canvas: (String?) -> Unit,
+    actions: @Composable () -> Unit
+) {
+    val account by model.account.state.collectAsStateWithLifecycle()
+    val here = rememberViewers(model)(session)
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.weight(1f)) {
+            SessionHeader(
+                session,
+                model.account::retryConnection,
+                leave,
+                rename = rename,
+                showChanges = {
+                    model.sessions.showChanges(session) {
+                        model.canvas.show(session.id, CanvasPart.FILES)
+                        canvas(null)
+                    }
+                },
+                system = session.hostDeviceId?.let { account.power[it]?.system }
+            )
+        }
+        if (composes) ActionIcon(AppSymbol.COMPOSE, R.string.compose, compose, enabled = session.canControl)
+        if (session.face != null || chatting) FaceSwitch(chatting, pick)
+        if (here.isNotEmpty()) {
+            AvatarStack(
+                here,
+                22.dp,
+                ring = KodosiTheme.colors.surface,
+                limit = if (compactWindow()) 2 else 3,
+                words = stringResource(R.string.here_now_named, here.joinToString { it.name })
+            )
+        }
+        if (session.canvas?.isEmpty == false) CanvasKey(model.canvas, session.id) { canvas(null) }
+        actions()
+    }
+}
+
+/** What a person can do with the session. [view] is its terminal, while that is on the page. */
 @Composable
 internal fun SessionActions(
     model: AppModel,
@@ -57,23 +116,22 @@ internal fun SessionActions(
     view: TerminalView?,
     back: () -> Unit,
     canvas: (String?) -> Unit,
-    rename: () -> Unit,
-    share: () -> Unit,
-    close: () -> Unit,
-    leave: () -> Unit,
-    find: (() -> Unit)? = null
+    ask: (SessionPrompt) -> Unit,
+    find: (() -> Unit)?
 ) {
     MenuKey(AppSymbol.MENU, R.string.session_actions) {
         find?.let { Item(stringResource(R.string.chat_find), choose = it) }
         if (session.canControl || session.canvas?.browser != null) {
             Item(stringResource(R.string.wake_browser)) { canvas("browser") }
         }
-        Item(stringResource(if (session.isOwner) R.string.share_menu else R.string.sharing), choose = share)
-        if (session.isOwner) Item(stringResource(R.string.rename), choose = rename)
+        Item(stringResource(if (session.isOwner) R.string.share_menu else R.string.sharing)) {
+            ask(SessionPrompt.SHARE)
+        }
+        if (session.isOwner) Item(stringResource(R.string.rename)) { ask(SessionPrompt.RENAME) }
         Item(stringResource(R.string.interrupt), enabled = session.canControl) {
             model.act { model.sessions.act("session.interrupt", session) }
         }
-        Item(stringResource(R.string.close_session), enabled = session.canClose, choose = close)
+        Item(stringResource(R.string.close_session), enabled = session.canClose) { ask(SessionPrompt.CLOSE) }
         if (session.isOwner && session.hostOffline) {
             Item(stringResource(R.string.hide_session)) {
                 model.act {
@@ -82,7 +140,7 @@ internal fun SessionActions(
                 }
             }
         }
-        if (session.canLeave) Item(stringResource(R.string.leave_session), choose = leave)
+        if (session.canLeave) Item(stringResource(R.string.leave_session)) { ask(SessionPrompt.LEAVE) }
         LocalScreenRefresh.current?.let { Item(stringResource(R.string.refresh_screen), choose = it) }
         if (view != null) {
             Item(
@@ -103,8 +161,13 @@ private fun <T : Any> NameSign(value: T?, content: @Composable (T) -> Unit) = Po
 private sealed interface HeaderLine {
     data class Notice(val words: String) : HeaderLine
 
-    data class Place(val host: String, val folder: String?, val system: ComputerPower.System?) : HeaderLine
+    /** A session on its computer, and there in a folder or on a machine that its shell reached from there. */
+    data class Place(val host: String, val system: ComputerPower.System?, val symbol: AppSymbol, val name: String?) :
+        HeaderLine
 }
+
+val ShellContext.Place.symbol: AppSymbol
+    get() = if (kind == ShellContext.Kind.REMOTE) AppSymbol.SERVER else AppSymbol.CONTAINER
 
 @Composable
 internal fun SessionHeader(
@@ -122,9 +185,8 @@ internal fun SessionHeader(
     ) {
         ActionIcon(AppSymbol.BACK, R.string.back, back)
         AgentMark(
-            session.agent,
+            session,
             24.dp,
-            account = session.programAccount,
             activity = if (session.isWorking) MarkActivity.WORKING else MarkActivity.AWAKE
         )
         Spacer(Modifier.width(8.dp))
@@ -149,10 +211,12 @@ internal fun SessionHeader(
                 NameSign(session.sign) { sign -> StatusSign(sign, 13.dp) }
             }
             val host = session.hostLabel
+            val place = session.context?.place
             val line = session.notice?.let { HeaderLine.Notice(it) } ?: HeaderLine.Place(
                 if (session.direct) "$host · ${stringResource(R.string.straight_connection)}" else host,
-                session.folderName,
-                system
+                system,
+                place?.symbol ?: AppSymbol.FOLDER,
+                place?.name ?: session.folderName
             )
             Crossfade(line, animationSpec = fade(), label = "line") { shown ->
                 when (shown) {
@@ -161,9 +225,9 @@ internal fun SessionHeader(
                     is HeaderLine.Place -> SpacedRow(4.dp) {
                         AppIcon(computerSymbol(shown.system), Modifier.size(10.dp), tint = colors.inkFaint)
                         OneLine(shown.host, KodosiType.caption, colors.inkFaint, Modifier.weight(1f, fill = false))
-                        shown.folder?.let {
+                        shown.name?.let {
                             AppIcon(AppSymbol.FORWARD, Modifier.size(7.dp), tint = colors.inkFaint)
-                            AppIcon(AppSymbol.FOLDER, Modifier.size(10.dp))
+                            AppIcon(shown.symbol, Modifier.size(10.dp))
                             OneLine(
                                 it,
                                 KodosiType.caption,

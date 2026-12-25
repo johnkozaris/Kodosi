@@ -30,8 +30,8 @@ extension AppDependencies {
         }
     }
 
-    /// Takes the events by which a command asks this app for something.
-    func receiveAsked(_ event: RuntimeEvent) -> Bool {
+    /// Takes the events that only the app of a computer gets.
+    func receiveOwn(_ event: RuntimeEvent) throws -> Bool {
         switch event.type {
         case "session.show":
             guard let id = event.string("sessionId") else { return true }
@@ -48,6 +48,11 @@ extension AppDependencies {
             if let id = event.string("sessionId"), sessions.live[id] != nil { NSSound.beep() }
         case "term.attention", "term.notification":
             sessionNotifications.receive(event)
+        case "system.restart":
+            restartStops = try event.value("stops")
+            updater.quiet = try event.value("quiet")
+        case let type where type.hasPrefix("meeting."):
+            try receiveMeeting(event)
         default:
             return false
         }

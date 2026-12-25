@@ -1,19 +1,10 @@
 package com.kodosi.mobile.canvas
 
-import android.graphics.Bitmap
-import android.graphics.ImageDecoder
-import android.provider.DocumentsContract
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.Crossfade
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -22,43 +13,30 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
-import com.kodosi.mobile.SentFiles
 import com.kodosi.mobile.canvas.browser.BrowserScreen
-import com.kodosi.mobile.canvas.files.DocumentView
-import com.kodosi.mobile.canvas.files.NativeFile
-import com.kodosi.mobile.canvas.files.PreviewPage
+import com.kodosi.mobile.canvas.files.CanvasItemView
+import com.kodosi.mobile.canvas.files.CanvasShelf
+import com.kodosi.mobile.canvas.files.rememberFileActions
 import com.kodosi.mobile.canvas.screen.ScreenView
 import com.kodosi.mobile.runtime.NativeRuntime
 import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.runtime.fields
-import com.kodosi.mobile.scale
 import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.sessions.SessionFace
-import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.DockItem
 import com.kodosi.mobile.ui.EmptyState
-import com.kodosi.mobile.ui.ErrorNote
 import com.kodosi.mobile.ui.KodosiButton
-import com.kodosi.mobile.ui.KodosiMenu
-import com.kodosi.mobile.ui.KodosiTextButton
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.LinkOpener
@@ -67,12 +45,6 @@ import com.kodosi.mobile.ui.PageHeader
 import com.kodosi.mobile.ui.ProgressCaption
 import com.kodosi.mobile.ui.SectionDock
 import com.kodosi.mobile.ui.Unfolding
-import com.kodosi.mobile.ui.fade
-import com.kodosi.mobile.ui.rememberLoading
-import java.nio.ByteBuffer
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @Composable
 fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -> Unit, initialKey: String?) {
@@ -240,62 +212,6 @@ private suspend fun AppModel.askAbout(session: RuntimeSession, key: String?, sel
     }
 }
 
-/** The menu is open, for the file that was held or else for the one in view. */
-private class CanvasMenu(val item: CanvasItem?)
-
-/** Files between this device and a canvas: a copy saved here, and files added from here. */
-private class FileActions(val working: Boolean, val save: (CanvasItem) -> Unit, val add: (() -> Unit)?)
-
-@Composable
-private fun rememberFileActions(model: AppModel, sessionId: String, canvas: Canvas?, controls: Boolean): FileActions {
-    val context = LocalContext.current
-    var working by remember { mutableStateOf(false) }
-    var saving by rememberSaveable(sessionId) { mutableStateOf<String?>(null) }
-    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
-        val target = canvas?.items?.firstOrNull { it.key == saving }
-        saving = null
-        if (uri != null) {
-            model.act {
-                try {
-                    val file = target ?: throw RuntimeFailure(model.words.didNotWork)
-                    val data = model.canvas.files.source(sessionId, file)
-                    withContext(Dispatchers.IO) {
-                        context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(data) }
-                            ?: throw RuntimeFailure(model.words.didNotWork)
-                    }
-                } catch (error: Exception) {
-                    // The system makes the file before its contents are here.
-                    runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
-                        .onFailure(error::addSuppressed)
-                    throw error
-                }
-            }
-        }
-    }
-    val add = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        model.act {
-            working = true
-            try {
-                for (uri in uris) {
-                    SentFiles.withCopy(context, uri) { model.canvas.attach(sessionId, it.absolutePath) }?.let {
-                        model.canvas.reveal(sessionId, it)
-                    }
-                }
-            } finally {
-                working = false
-            }
-        }
-    }
-    return FileActions(
-        working,
-        save = { file ->
-            saving = file.key
-            export.launch(file.name)
-        },
-        add = { add.launch(arrayOf("*/*")) }.takeIf { controls && !working }
-    )
-}
-
 /** What the dock of a canvas offers: its files, the browser and the screen, each with its sign for something new. */
 @Composable
 private fun canvasParts(
@@ -327,134 +243,6 @@ private fun canvasParts(
 
             CanvasPart.SCREEN ->
                 DockItem(stringResource(R.string.screen), AppSymbol.DISPLAY, faint = !held, news = news)
-        }
-    }
-}
-
-/** The key with what a person can do with a file of the canvas, or with the page of its browser. */
-@Composable
-private fun CanvasMenuKey(
-    model: AppModel,
-    sessionId: String,
-    open: Boolean,
-    item: CanvasItem?,
-    several: Boolean,
-    show: () -> Unit,
-    close: () -> Unit,
-    save: (CanvasItem) -> Unit,
-    ask: (() -> Unit)?
-) {
-    Box {
-        ActionIcon(AppSymbol.MORE, R.string.more, show, open = open)
-        KodosiMenu(open, close) {
-            if (item != null && !item.missing) Item(stringResource(R.string.save_copy)) { save(item) }
-            if (ask != null) Item(stringResource(R.string.ask_about_this), choose = ask)
-            if (item != null) {
-                Item(stringResource(R.string.remove_from_canvas)) {
-                    model.act { model.canvas.remove(sessionId, item.key) }
-                }
-                if (several) {
-                    Item(stringResource(R.string.remove_all_from_canvas)) {
-                        model.act { model.canvas.removeAll(sessionId) }
-                    }
-                }
-                if (!item.missing) {
-                    Item(stringResource(R.string.move_to_trash)) {
-                        model.act { model.canvas.trash(sessionId, item.key) }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** One file of the canvas: its live document, or the file as it is. */
-@Composable
-private fun CanvasItemView(
-    model: AppModel,
-    sessionId: String,
-    item: CanvasItem,
-    selection: (suspend () -> String?) -> Unit
-) {
-    val preferences by model.preferences.state.collectAsStateWithLifecycle()
-    when {
-        item.missing -> EmptyState(item.name, stringResource(R.string.file_unavailable), AppSymbol.FILE)
-
-        item.view != null && item.view !in preferences.disabledViewers -> key(sessionId, item.key) {
-            DocumentView(model, sessionId, item, Modifier.fillMaxSize(), selection = selection)
-        }
-
-        else -> key(sessionId, item.key) {
-            CanvasFile(model, sessionId, item, Modifier.fillMaxSize(), selection = selection)
-        }
-    }
-}
-
-@Composable
-private fun CanvasFile(
-    model: AppModel,
-    session: String,
-    item: CanvasItem,
-    modifier: Modifier,
-    selection: (suspend () -> String?) -> Unit
-) {
-    val content = rememberLoading(item.revision) { model.canvas.files.content(session, item) }
-    val bytes = content.value
-    when {
-        bytes != null && item.kind == CanvasItem.Kind.PAGE -> PreviewPage(bytes, modifier, selection)
-
-        bytes != null && item.kind == CanvasItem.Kind.PICTURE -> Picture(bytes, item.name, modifier)
-
-        bytes != null -> NativeFile(bytes, item.name, item.kind, modifier)
-
-        content.failure != null -> Column(Modifier.padding(24.dp)) {
-            ErrorNote(content.failure.orEmpty())
-            KodosiTextButton(stringResource(R.string.try_again), onClick = content::again)
-        }
-
-        else -> Box(modifier, contentAlignment = Alignment.Center) { ProgressCaption(stringResource(R.string.loading)) }
-    }
-}
-
-@Composable
-private fun Picture(bytes: ByteArray, name: String, modifier: Modifier) {
-    var decoded by remember { mutableStateOf<Result<Bitmap>?>(null) }
-    var zoom by rememberSaveable { mutableFloatStateOf(1f) }
-    var pan by remember { mutableStateOf(Offset.Zero) }
-    LaunchedEffect(bytes) {
-        decoded = withContext(Dispatchers.Default) {
-            runCatching {
-                ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
-                    decoder.scale(info.size, 4096f / maxOf(info.size.width, info.size.height))
-                }
-            }
-        }
-    }
-    Crossfade(decoded, modifier, fade(), label = "picture") { result ->
-        val picture = result?.getOrNull()
-        if (picture != null) {
-            val imageBitmap = remember(picture) { picture.asImageBitmap() }
-            Box(
-                Modifier.fillMaxSize().pointerInput(Unit) {
-                    detectTransformGestures { _, move, scale, _ ->
-                        zoom = (zoom * scale).coerceIn(1f, 6f)
-                        pan = if (zoom == 1f) Offset.Zero else pan + move
-                    }
-                }
-            ) {
-                Image(
-                    imageBitmap,
-                    name,
-                    Modifier.fillMaxSize().graphicsLayer {
-                        scaleX = zoom
-                        scaleY = zoom
-                        translationX = pan.x
-                        translationY = pan.y
-                    }
-                )
-            }
-        } else if (result != null) {
-            EmptyState(name, stringResource(R.string.file_unavailable), AppSymbol.FILE)
         }
     }
 }

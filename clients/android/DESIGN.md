@@ -28,7 +28,9 @@ and ergonomics:
   itself, which keeps a dot. Empty canvas sections are fainter until selected. An empty Files page
   has one centered **Add a file** action and no tab strip.
 - The first prompt stays beside Start or just above it while agent settings load. In chat,
-  **Latest** has its own space below the messages. With a landscape keyboard, the composer
+  **Latest** has its own space below the messages. The keyboard stays when a question comes, so
+  nothing slides under typing fingers. In landscape it leaves an empty box, because the question
+  needs its room. With a landscape keyboard, the composer
   puts the draft and Send on one row; file previews and warnings scroll separately above them.
 - The places (**Sessions**, **Projects**, **Dosi**, **Machines**, and **Settings**) maintain
   independent back stacks via Navigation3 with predictive back. **Friends** lives under Settings
