@@ -67,7 +67,8 @@ fun MessageComposer(
     attachments: ComposerAttachments? = null,
     interaction: MutableInteractionSource = remember { MutableInteractionSource() },
     facts: (@Composable () -> Unit)? = null,
-    leading: (@Composable () -> Unit)? = null
+    leading: (@Composable () -> Unit)? = null,
+    answer: (() -> Unit)? = null
 ) {
     val colors = KodosiTheme.colors
     val compact = compactIme()
@@ -77,6 +78,12 @@ fun MessageComposer(
     val paste = attachments?.paste?.takeIf { enabled && !busy }
     val empty by remember(draft, attachments) {
         derivedStateOf { draft.text.isBlank() && attachments?.sendable != true }
+    }
+    val attach: @Composable () -> Unit = {
+        if (answer != null) {
+            KodosiQuietKey(AppSymbol.ASK, stringResource(R.string.chat_answer), answer, tint = colors.accentStrong)
+        }
+        attachments?.key?.invoke()
     }
     val keys: @Composable () -> Unit = {
         SpacedRow(2.dp) {
@@ -101,7 +108,7 @@ fun MessageComposer(
             horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             if (oneRow) {
-                if (leading == null) attachments?.key?.invoke() else leading()
+                if (leading == null) attach() else leading()
             }
             val padding = when {
                 compact -> PaddingValues(horizontal = 8.dp)
@@ -130,13 +137,13 @@ fun MessageComposer(
                 }
             )
             if (oneRow) {
-                if (leading != null) attachments?.key?.invoke()
+                if (leading != null) attach()
                 keys()
             }
         }
         if (!oneRow) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                attachments?.key?.invoke()
+                attach()
                 Box(Modifier.weight(1f)) { facts() }
                 keys()
             }

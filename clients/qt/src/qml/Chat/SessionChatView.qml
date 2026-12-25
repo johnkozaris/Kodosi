@@ -106,7 +106,7 @@ FocusScope {
             onPictureOpened: name => (viewer.made() as ChatPictureViewer).show(name)
             onFindEnded: dock.focusComposer()
             onDraftWritten: words => {
-                if (!root.shown || !root.chat.canWrite || root.chat.asking)
+                if (!root.shown || !root.chat.canWrite || root.chat.answering)
                     return
                 root.chat.write(words, true)
                 dock.focusComposer()
@@ -134,7 +134,7 @@ FocusScope {
 
         anchors.fill: parent
         anchors.margins: 6
-        enabled: root.chat.canWrite && !root.chat.asking
+        enabled: root.chat.canWrite && !root.chat.answering
         keys: ["text/uri-list"]
 
         onDropped: drop => {

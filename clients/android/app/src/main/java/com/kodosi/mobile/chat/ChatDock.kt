@@ -10,6 +10,8 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -33,20 +35,17 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -85,7 +84,6 @@ import com.kodosi.mobile.ui.fade
 import com.kodosi.mobile.ui.reducedMotion
 import com.kodosi.mobile.ui.rememberHideKeyboard
 import com.kodosi.mobile.ui.snappy
-import kotlinx.coroutines.delay
 
 /**
  * What stands under a chat's thread: what goes on, the question of the agent, problems and suggestions, and the box to
@@ -131,7 +129,7 @@ internal fun ChatDock(
         if (talk.on || view.target != chat.view.value.target) return@send
         if (opens(view.control(draft.text.toString()))) return@send
         val sent = send()
-        if (view.question == null) attachments.refusal = if (sent) null else refused
+        if (view.answering == null) attachments.refusal = if (sent) null else refused
     }
     val away = view.chat != null && view.state == ChatState.AWAY
     val compact = compactIme()
@@ -148,7 +146,7 @@ internal fun ChatDock(
                 }
                 TalkNoteLine(talk.note, startTalk) { talk.note = null }
                 TalkBubble(talk, if (talk.on) draft.text.toString() else "") { chat.focusDraft = true }
-                if (view.question == null && compact && !talk.on) attachments.Preview()
+                if (view.answering == null && compact && !talk.on) attachments.Preview()
             }
         },
         below = {
@@ -221,7 +219,9 @@ private fun DockLayout(
 }
 
 private val ThreadKeeps = 72.dp
-private val CardKeeps = 140.dp
+
+/** Room for the head of a question, some lines of it and a row of keys. */
+private val CardKeeps = 192.dp
 
 /** The tasks of the agent, its helpers, and the messages that wait for it. */
 @Composable
@@ -268,7 +268,7 @@ private fun DockQuestion(
         label = "question"
     ) { shown ->
         if (shown != null) {
-            Box(Modifier.padding(horizontal = 10.dp, vertical = 4.dp).afterTyping()) {
+            Box(Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
                 ChatAskCard(chat, view, shown, agent, showTerminal)
             }
         } else if (view.replies.isNotEmpty()) {
@@ -288,32 +288,10 @@ private fun DockQuestion(
     }
 }
 
-/** A question takes the keyboard from typing fingers, and its card stands where the letters were. It takes no press until they rest. */
-@Composable
-private fun Modifier.afterTyping(): Modifier {
-    val typing = WindowInsets.isImeVisible
-    var waits by remember { mutableStateOf(typing) }
-    var taps by remember { mutableIntStateOf(0) }
-    LaunchedEffect(taps) {
-        delay(1_000)
-        waits = false
-    }
-    if (!waits) return this
-    return pointerInput(Unit) {
-        awaitPointerEventScope {
-            while (true) {
-                val event = awaitPointerEvent(PointerEventPass.Initial)
-                if (event.type == PointerEventType.Press) taps++
-                event.changes.forEach { it.consume() }
-            }
-        }
-    }
-}
-
 /** Files that the draft lost, and what did not work, each with a way out. */
 @Composable
 private fun DockProblems(chat: SessionChat, view: ChatView, attachments: DockAttachments) {
-    val message = view.question == null
+    val message = view.answering == null
     val missing = if (message) chat.draft.missingFiles else emptyList()
     if (missing.isNotEmpty()) {
         Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.Top) {
@@ -366,9 +344,9 @@ private fun DockSuggestions(
     handOff: (ChatPeer) -> Boolean,
     choose: (ChatCommand) -> Unit
 ) {
-    val commands by remember(draft, view.commands, view.question) {
+    val commands by remember(draft, view.commands, view.answering) {
         derivedStateOf {
-            if (view.question == null && !chat.draft.literal) {
+            if (view.answering == null && !chat.draft.literal) {
                 ChatCommandMatch.commands(view.commands, draft.text)
             } else {
                 emptyList()
@@ -376,7 +354,7 @@ private fun DockSuggestions(
         }
     }
     var handedOff by remember { mutableStateOf<String?>(null) }
-    val query by remember(draft, view.commands, view.question) {
+    val query by remember(draft, view.commands, view.answering) {
         derivedStateOf {
             val done = handedOff != null && handedOff == draft.text.toString()
             if (draft.selection.collapsed && commands.isEmpty() && !done) {
@@ -425,7 +403,14 @@ private fun DockComposer(
     val keyboard = LocalSoftwareKeyboardController.current
     val hideKeyboard = rememberHideKeyboard()
     val field = remember { FocusRequester() }
-    val ask = view.question
+    val typing = remember { MutableInteractionSource() }
+    val focused by typing.collectIsFocusedAsState()
+    val writes = view.answering == null && (talk.on || (focused && WindowInsets.isImeVisible))
+    DisposableEffect(chat, writes) {
+        chat.draft.writing = writes
+        onDispose { chat.draft.writing = false }
+    }
+    val ask = view.answering?.ask
     val missing = if (ask == null) chat.draft.missingFiles else emptyList()
     val sending = chat.draft.sending
     Fading(talk.on, Modifier.navigationBarsPadding(), sizing = snappy<IntSize>()) { talking ->
@@ -455,7 +440,14 @@ private fun DockComposer(
                     ready = missing.isEmpty() && attachments.preparing == 0,
                     showPreview = !compact
                 ).takeIf { ask == null },
-                facts = facts
+                interaction = typing,
+                facts = facts,
+                answer = {
+                    chat.turnToQuestion()
+                    // A phone on its side has no room for the question while the keyboard is there.
+                    chat.focusDraft = !compact
+                    if (compact) hideKeyboard()
+                }.takeIf { view.canTurnToQuestion }
             )
             // The field takes the focus once it can, as when the chat links again.
             if (chat.focusDraft && view.canCompose) {

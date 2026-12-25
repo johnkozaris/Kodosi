@@ -82,7 +82,11 @@ fun SessionChatView(
             viewing = picture.name
         }
     }
-    NoticeQuestion(view.question?.id) { if (draft.text.isBlank()) hideKeyboard() }
+    val low = compactIme()
+    NoticeQuestion(view.question?.id) {
+        // A phone on its side has room for the question once the keyboard is gone. Nobody loses words by that.
+        if (low && chat.draft.empty && draft.text.isBlank()) hideKeyboard()
+    }
     val agentModels = rememberAgentModels(model, session, load = session.agent.isAgent)
     val opener = rememberChatLinks(session, openCanvas)
     val shownFiles = remember(session.canvas?.items) {
@@ -137,7 +141,7 @@ fun SessionChatView(
                     )
                 }
                 WindowControls(model, session, microphoneBusy = talk.on)
-                if (finding && compactIme() && !talk.on) {
+                if (finding && low && !talk.on) {
                     if (chat.focusDraft) LaunchedEffect(Unit) { closeFind() }
                     return@Column
                 }

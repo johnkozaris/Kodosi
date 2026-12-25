@@ -566,6 +566,7 @@
     <string name="chat">Συνομιλία</string>
     <string name="chat_message_agent">Μήνυμα στο %1$s</string>
     <string name="chat_say_instead">Ή πείτε τι να γίνει αντί γι’ αυτό</string>
+    <string name="chat_answer">Απάντηση</string>
     <string name="chat_allow">Να επιτραπεί μία φορά</string>
     <string name="chat_deny">Απόρριψη</string>
     <string name="chat_always">Πάντα %1$s</string>

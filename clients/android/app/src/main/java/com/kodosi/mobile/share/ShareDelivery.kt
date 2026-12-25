@@ -30,8 +30,11 @@ internal fun AppModel.canChooseDosi(computer: DosiComputer): Boolean {
             )
 }
 
+/** A paste would answer what the terminal asks. A message for the chat waits behind the question. */
+internal val RuntimeSession.answersFirst: Boolean get() = needsUser && shownFace == SessionFace.TERMINAL
+
 internal fun RuntimeSession.readyForShare() =
-    shareable && canControl && !waitsForConnection && !unreachable && !needsUser
+    shareable && canControl && !waitsForConnection && !unreachable && !answersFirst
 
 internal suspend fun deliverShare(model: AppModel, context: Context, share: IncomingShare, action: ShareAction) {
     val staged = share.attachments.items

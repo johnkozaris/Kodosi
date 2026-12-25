@@ -193,6 +193,7 @@ private slots:
 
         // An answer that nobody waits for any more joins the message, also when the provider rebuilds the chat.
         open.showKept(u'a', 1, {}, false, { plan(u"a"_s, u"Review"_s) });
+        open.chat->turnToQuestion();
         open.chat->setDraft(u"Unfinished answer"_s);
         open.showKept(u'a', 2);
         QCOMPARE(open.chat->draft(), u"/plan\n  later from Notes Unfinished answer"_s);
@@ -312,6 +313,7 @@ private slots:
         open.show();
         QCOMPARE(open.chat->draft(), u"Use the staging database"_s);
         ask();
+        open.chat->turnToQuestion();
         open.chat->setDraft(u"Run the linter first"_s);
         open.show();
         QCOMPARE(open.chat->draft(), u"Use the staging database Run the linter first"_s);
@@ -326,13 +328,28 @@ private slots:
         open.show();
         QCOMPARE(open.chat->draft(), u"Never sent"_s);
 
-        open.show(7, { QJsonObject { { u"id"_s, u"native"_s }, { u"body"_s, QJsonObject { { u"kind"_s, u"terminal"_s } } } } });
-        open.chat->setDraft(u"Private"_s);
-        const auto answers = open.commands.frames.size();
-        QVERIFY(!open.chat->submit());
-        QCOMPARE(open.commands.frames.size(), answers);
-        open.closeQuestions();
-        QCOMPARE(open.chat->draft(), u"Private"_s);
+    }
+
+    void aQuestionLeavesTheBoxToTheMessageThatThePersonWrites()
+    {
+        OpenChat open;
+        const QJsonArray asks { plan(u"a"_s, u"Publish the report"_s) };
+        open.show();
+        open.chat->setDraft(u"Also add the"_s);
+        open.show(7, asks);
+        QVERIFY(open.chat->asking() && !open.chat->answering());
+        open.reply(open.chat->draft() + u" dark colours"_s);
+        QCOMPARE(open.message()["draft"_L1]["text"_L1].toString(), u"Also add the dark colours"_s);
+        QVERIFY(open.commands.frames.isEmpty());
+        open.commands.answer(open.message());
+        QVERIFY(open.chat->answering() && open.chat->draft().isEmpty());
+
+        open.chat->write(u"Later"_s);
+        QVERIFY(!open.chat->answering());
+        open.chat->turnToQuestion();
+        open.reply(u"Only read"_s);
+        QCOMPARE(open.sent()["answer"_L1]["text"_L1].toString(), u"Only read"_s);
+        QCOMPARE(open.chat->draft(), u"Later"_s);
     }
 
     void whatAPersonDoesGoesToTheConversationThatTheySee()
@@ -416,6 +433,7 @@ private slots:
         QVERIFY(!open.chat->submit());
         QVERIFY(open.prepared());
         open.showKept(u'a', 7, {}, false, { plan(u"a"_s, u"Publish"_s) });
+        open.chat->turnToQuestion();
         open.reply(u"Not this way"_s);
         QCOMPARE(open.sent()["do"_L1].toString(), u"answer"_s);
         open.closeQuestions();

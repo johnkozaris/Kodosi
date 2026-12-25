@@ -80,7 +80,7 @@ ThreadView {
     thread: chat.thread
     hitsOf: rowHits
     reveal: revealHit
-    draftable: shown && chat.canWrite && !chat.asking
+    draftable: shown && chat.canWrite && !chat.answering
     draft: chat.draft
     keyLook: look
     column: Math.min(760, width - 28)
