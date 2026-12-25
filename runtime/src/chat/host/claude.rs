@@ -17,7 +17,7 @@ use super::{
     agent::{Agent, Route, is_command, list, number, text, words},
     cut::{ends_of, start_of},
     items::Items,
-    mention::with_pictures,
+    mention::with_attached_pictures,
     state::{Chat, Doing},
 };
 use crate::{
@@ -450,7 +450,7 @@ impl Agent for Claude {
             let text = if command {
                 next.said.clone()
             } else {
-                with_pictures(&next.said, &next.pictured)
+                with_attached_pictures(&next.said, &next.pictured)
             };
             self.sent += 1;
             let what = if command { "command" } else { "prompt" };
