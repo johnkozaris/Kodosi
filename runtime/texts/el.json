@@ -694,5 +694,6 @@
 "Typing": "Πληκτρολόγηση",
 "Scrolling": "Κύλιση",
 "Dragging": "Μεταφορά",
-"Claude Code takes words that begin with / as a command. Put another word first.": "Το Claude Code διαβάζει ό,τι αρχίζει με / ως εντολή. Βάλτε πρώτα μια άλλη λέξη."
+"Claude Code takes words that begin with / as a command. Put another word first.": "Το Claude Code διαβάζει ό,τι αρχίζει με / ως εντολή. Βάλτε πρώτα μια άλλη λέξη.",
+"Restored": "Επαναφέρθηκε"
 }

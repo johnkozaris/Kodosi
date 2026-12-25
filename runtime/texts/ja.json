@@ -694,5 +694,6 @@
 "Typing": "入力中",
 "Scrolling": "スクロール中",
 "Dragging": "ドラッグ中",
-"Claude Code takes words that begin with / as a command. Put another word first.": "Claude Code は / で始まる言葉をコマンドとして扱います。先に別の言葉を入れてください。"
+"Claude Code takes words that begin with / as a command. Put another word first.": "Claude Code は / で始まる言葉をコマンドとして扱います。先に別の言葉を入れてください。",
+"Restored": "復元しました"
 }

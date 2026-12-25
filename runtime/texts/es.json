@@ -694,5 +694,6 @@
 "Typing": "Escribiendo",
 "Scrolling": "Desplazando",
 "Dragging": "Arrastrando",
-"Claude Code takes words that begin with / as a command. Put another word first.": "Claude Code toma lo que empieza por / como un comando. Pon otra palabra delante."
+"Claude Code takes words that begin with / as a command. Put another word first.": "Claude Code toma lo que empieza por / como un comando. Pon otra palabra delante.",
+"Restored": "Restaurado"
 }

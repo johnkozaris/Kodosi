@@ -694,5 +694,6 @@
 "Typing": "正在输入",
 "Scrolling": "正在滚动",
 "Dragging": "正在拖动",
-"Claude Code takes words that begin with / as a command. Put another word first.": "Claude Code 会把以 / 开头的内容当作命令。请在前面加上别的词。"
+"Claude Code takes words that begin with / as a command. Put another word first.": "Claude Code 会把以 / 开头的内容当作命令。请在前面加上别的词。",
+"Restored": "已恢复"
 }
