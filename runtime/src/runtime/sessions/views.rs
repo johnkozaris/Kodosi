@@ -64,10 +64,6 @@ impl Views {
         self.get(id)?.session()
     }
 
-    pub(in crate::runtime) fn streams(&self, id: Uuid) -> bool {
-        self.get(id).is_some_and(|view| view.streaming().is_some())
-    }
-
     pub(in crate::runtime) fn state(&self, id: Uuid) -> ConnectionState {
         let Some(view) = self.get(id) else {
             return ConnectionState::Offline;
