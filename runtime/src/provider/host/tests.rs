@@ -45,7 +45,7 @@ impl Home {
         path
     }
 
-    fn copilot(&self, index: u128) -> (PathBuf, String) {
+    fn copilot(&self, index: u128) -> PathBuf {
         let root = self.state(Provider::Copilot);
         let session = root.join("session-state").join(id(index));
         fs::create_dir_all(&session).unwrap();
@@ -53,8 +53,7 @@ impl Home {
         let start =
             serde_json::json!({"type": "session.start", "data": {"context": {"cwd": self.folder}}});
         let said = r#"{"type":"user.message","data":{"content":"hello"}}"#;
-        let ended = format!("{start}\n{said}\n{{\"type\":\"session.shutdown\"}}\n");
-        fs::write(&path, &ended).unwrap();
+        fs::write(&path, format!("{start}\n{said}\n")).unwrap();
         let index_file = Connection::open(root.join("session-store.db")).unwrap();
         index_file.execute_batch("CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, cwd TEXT, summary TEXT, created_at TEXT, updated_at TEXT);").unwrap();
         index_file
@@ -63,7 +62,7 @@ impl Home {
                 [&id(index), self.folder.to_str().unwrap()],
             )
             .unwrap();
-        (path, ended)
+        path
     }
 
     async fn read(
@@ -131,7 +130,7 @@ async fn a_conversation_opens_only_for_its_own_folder_and_never_through_a_link()
 #[tokio::test]
 async fn reading_and_resuming_a_copilot_conversation_writes_nothing() {
     let home = Home::new();
-    let (path, _) = home.copilot(2);
+    let path = home.copilot(2);
     let state = home.state(Provider::Copilot);
     let database = state.join("session-store.db");
     let before = (fs::read(&path).unwrap(), fs::read(&database).unwrap());
@@ -155,15 +154,16 @@ async fn reading_and_resuming_a_copilot_conversation_writes_nothing() {
 #[tokio::test]
 async fn a_conversation_that_may_still_be_open_is_not_resumed() {
     let home = Home::new();
-    let (path, ended) = home.copilot(1);
-    for tail in [
-        "{\"type\":\"session.start\",\"data\":",
-        "{\"type\":\"user.message\",\"data\":{\"content\":\"new work\"}}\n",
-    ] {
-        fs::write(&path, format!("{ended}{tail}")).unwrap();
-        let refused = home.resume(Provider::Copilot, 1).await.unwrap_err();
-        assert!(refused.contains("may still be open"), "{refused}");
-    }
+    let path = home.copilot(1);
+    let lock = |pid: u32| path.with_file_name(format!("inuse.{pid}.lock"));
+    fs::write(lock(u32::MAX - 1), "").unwrap();
+    assert!(
+        home.resume(Provider::Copilot, 1).await.is_ok(),
+        "a Copilot that was killed has ended too"
+    );
+    fs::write(lock(std::process::id()), "").unwrap();
+    let refused = home.resume(Provider::Copilot, 1).await.unwrap_err();
+    assert!(refused.contains("may still be open"), "{refused}");
 
     home.claude(&home.folder, 1, "");
     assert!(home.resume(Provider::Claude, 1).await.is_ok());

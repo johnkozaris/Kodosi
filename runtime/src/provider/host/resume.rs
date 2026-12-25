@@ -1,7 +1,6 @@
 //! Which conversations are open now, and whether a saved one can go on in a new session.
 
 use std::{
-    ffi::OsStr,
     fs::{self, File},
     io,
     path::Path,
@@ -15,7 +14,6 @@ use crate::provider::Provider;
 const MAX_CLAUDE_STATE_BYTES: u64 = 256 * 1024;
 const CLAUDE_TAIL_BYTES: u64 = 1024 * 1024;
 const MAX_COPILOT_HEAD_BYTES: u64 = 64 * 1024;
-const MAX_COPILOT_TAIL_BYTES: u64 = 1024 * 1024;
 
 pub(super) fn ensure_inactive(
     state_root: &Path,
@@ -28,7 +26,14 @@ pub(super) fn ensure_inactive(
         Provider::Claude => claude_inactive(state_root, directory, id),
         Provider::Copilot => {
             let root = storage::transcript_root(state_root, provider);
-            copilot_inactive(directory, file, &storage::open_directory(&root, id)?)
+            copilot_works_in(directory, file, &storage::open_directory(&root, id)?)?;
+            let mut locks = copilot_locks(&root.join(id));
+            if locks.any(|(pid, _)| kodosi_os::process::is_running(pid)) {
+                return Err(
+                    "Copilot conversation may still be open; close it before resuming".to_owned(),
+                );
+            }
+            Ok(())
         }
     }
 }
@@ -173,9 +178,8 @@ pub(crate) fn copilot_shown(state_root: &Path, group: u32) -> Option<String> {
     let root = storage::transcript_root(state_root, Provider::Copilot);
     let shown = storage::listed(&root).filter_map(|conversation| {
         let id = storage::conversation_id(conversation.file_name().to_str()?).ok()?;
-        let locks = storage::listed(&conversation.path())
-            .filter(|entry| copilot_lock(&entry.file_name()).is_some_and(|pid| is_in(group, pid)));
-        let entered = locks.filter_map(|lock| lock.metadata().ok()?.modified().ok());
+        let locks = copilot_locks(&conversation.path()).filter(|(pid, _)| is_in(group, *pid));
+        let entered = locks.filter_map(|(_, lock)| lock.metadata().ok()?.modified().ok());
         let entered = entered.max()?;
         let events = fs::metadata(conversation.path().join("events.jsonl"));
         let written = events.and_then(|events| events.modified());
@@ -185,12 +189,17 @@ pub(crate) fn copilot_shown(state_root: &Path, group: u32) -> Option<String> {
     Some(id)
 }
 
-fn copilot_lock(name: &OsStr) -> Option<u32> {
-    let pid = name.to_str()?.strip_circumfix("inuse.", ".lock")?;
-    pid.parse().ok().filter(|pid| *pid != 0)
+/// What the Copilots that have a conversation open left there, with the process of each. One that was
+/// killed leaves it too.
+fn copilot_locks(conversation: &Path) -> impl Iterator<Item = (u32, fs::DirEntry)> + use<> {
+    storage::listed(conversation).filter_map(|entry| {
+        let name = entry.file_name();
+        let pid = name.to_str()?.strip_circumfix("inuse.", ".lock")?;
+        Some((pid.parse().ok().filter(|pid| *pid != 0)?, entry))
+    })
 }
 
-fn copilot_inactive(directory: &Path, mut file: File, conversation: &File) -> Result<(), String> {
+fn copilot_works_in(directory: &Path, mut file: File, conversation: &File) -> Result<(), String> {
     let head = storage::read(&mut file, MAX_COPILOT_HEAD_BYTES);
     let head = head.map_err(|error| error.to_string())?;
     let mut records = storage::lines(&head).take(50).filter_map(storage::record);
@@ -202,17 +211,6 @@ fn copilot_inactive(directory: &Path, mut file: File, conversation: &File) -> Re
         .ok_or("Copilot conversation activity has no working directory")?;
     if storage::canonical_directory(&cwd)? != directory {
         return Err("Copilot activity record belongs to another working directory".to_owned());
-    }
-    let end = storage::read_end(&mut file, MAX_COPILOT_TAIL_BYTES);
-    let (end, is_whole) = end.map_err(|error| error.to_string())?;
-    if !is_whole && !end.contains(&b'\n') {
-        return Err("Copilot activity record exceeds its byte limit".to_owned());
-    }
-    let mut lines = storage::lines(&end).rev();
-    let last = lines.find(|line| !line.iter().all(u8::is_ascii_whitespace));
-    let last = last.and_then(storage::record).unwrap_or_default();
-    if last["type"] != "session.shutdown" {
-        return Err("Copilot conversation may still be open; close it before resuming".to_owned());
     }
     Ok(())
 }
