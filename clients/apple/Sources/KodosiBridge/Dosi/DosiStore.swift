@@ -7,6 +7,7 @@ public final class DosiStore {
     public private(set) var status = DosiStatus()
     public private(set) var snapshot: DosiSnapshot?
     public private(set) var canvases: [RuntimeSession] = []
+    public private(set) var rows: [DosiRowPlan] = []
     public private(set) var earlier = false
     public private(set) var loadingEarlier = false
     private let unsent: UnsentWords
@@ -17,7 +18,6 @@ public final class DosiStore {
 
     @ObservationIgnored private let commands: CommandSink
     @ObservationIgnored private var kept: [DosiItem] = []
-    @ObservationIgnored private var plan: [DosiRowPlan]?
     @ObservationIgnored private var writings: [String: ChatWriting] = [:]
 
     public init(commands: CommandSink) {
@@ -33,19 +33,6 @@ public final class DosiStore {
     public var items: [DosiItem] {
         access(keyPath: \.items)
         return kept
-    }
-
-    public var rows: [DosiRowPlan] {
-        access(keyPath: \.rows)
-        if let plan { return plan }
-        let next = DosiRowPlan.plan(kept, in: self)
-        plan = next
-        return next
-    }
-
-    private func invalidateRows() {
-        guard plan != nil else { return }
-        withMutation(keyPath: \.rows) { plan = nil }
     }
 
     public func writing(_ item: String) -> ChatWriting? {
@@ -71,10 +58,10 @@ public final class DosiStore {
     }
 
     public func reset() {
-        invalidateRows()
         status = DosiStatus()
         snapshot = nil
         canvases = []
+        rows = []
         show([])
         earlier = false
         loadingEarlier = false
@@ -88,16 +75,13 @@ public final class DosiStore {
         switch event.type {
         case "dosi.status":
             let next: DosiStatus = try event.value("dosi")
-            if next.turn != status.turn { invalidateRows() }
             if status != next { status = next }
         case "dosi.snapshot": try apply(event.value("dosi"))
         case "dosi.item": if case let .dosi(item) = event.frequent { upsert(item) }
         case "dosi.canvases":
             let next: [RuntimeSession] = try event.value("canvases")
-            if canvases != next {
-                canvases = next
-                invalidateRows()
-            }
+            if canvases != next { canvases = next }
+        case "dosi.rows": rows = try Array(rows.prefix(event.value("from"))) + event.value("rows")
         default: break
         }
     }
@@ -106,17 +90,11 @@ public final class DosiStore {
         device.flatMap { device in canvases.first { $0.hostDeviceId == device } }
     }
 
-    public func canvas(showing tool: DosiTool, on computer: String?) -> (session: RuntimeSession, item: CanvasShown)? {
-        guard let destination = tool.target?.canvas else { return nil }
-        let owners = canvases.filter { session in
-            guard session.isDosi, session.isOwner else { return false }
-            if let device = destination.device {
-                return !device.isEmpty && session.kind == .remote && session.hostDeviceId == device
-            }
-            return computer == nil && session.kind == .local
-        }
-        guard owners.count == 1, let session = owners.first, let item = session.canvas?.shown(by: tool) else { return nil }
-        return (session, item)
+    /// What an item put on Dosi's canvas, while it is there.
+    public func canvas(showing item: DosiItem) -> (session: RuntimeSession, shown: CanvasShown)? {
+        guard let place = rows.lazy.compactMap({ $0.place(of: item) }).first, let session = canvases.first(where: { $0.id == place.session }),
+              let shown = session.canvas?.shown(place.key) else { return nil }
+        return (session, shown)
     }
 
     /// Adds words that the person said.
@@ -177,7 +155,6 @@ public final class DosiStore {
     }
 
     private func itemsChanged() {
-        invalidateRows()
         let has = !kept.isEmpty
         if hasItems != has {
             hasItems = has

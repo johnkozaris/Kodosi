@@ -7,7 +7,7 @@ use uuid::Uuid;
 use crate::runtime::{MAX_JOBS, Runtime, asking::Question};
 use crate::{
     Command, Error, EventBody, Result,
-    dosi::{DosiComputer, DosiContext, DosiLive, DosiStatus},
+    dosi::{DosiComputer, DosiContext, DosiLive, DosiRow, DosiStatus},
     network,
     protocol::{Reply, SessionEntry, SessionKind},
 };
@@ -50,6 +50,16 @@ pub(in crate::runtime) struct Watch {
 pub(in crate::runtime) struct Told {
     status: Option<DosiStatus>,
     canvases: Option<Vec<SessionEntry>>,
+    rows: Vec<DosiRow>,
+}
+
+impl Told {
+    pub(in crate::runtime) fn rows(&self) -> EventBody {
+        EventBody::DosiRows {
+            from: 0,
+            rows: self.rows.clone(),
+        }
+    }
 }
 
 impl Runtime {
@@ -78,6 +88,28 @@ impl Runtime {
         if self.dosi_told.canvases.as_ref() != Some(&canvases) {
             self.dosi_told.canvases = Some(canvases.clone());
             self.emit(EventBody::DosiCanvases { canvases });
+            self.tell_dosi_rows();
+        }
+    }
+
+    /// Tells the apps how the conversation lies, from the first line that is not as they have it.
+    fn tell_dosi_rows(&mut self) {
+        let status = self.dosi.status();
+        let canvases = self.dosi_told.canvases.as_deref().unwrap_or_default();
+        let items = self.dosi_chat().items();
+        let rows = crate::dosi::rows(&items, status.turn.as_deref(), canvases);
+        let told = &self.dosi_told.rows;
+        let from = rows
+            .iter()
+            .zip(told)
+            .take_while(|(now, then)| now == then)
+            .count();
+        if from < rows.len().max(told.len()) {
+            self.emit(EventBody::DosiRows {
+                from: u32::try_from(from).unwrap_or(u32::MAX),
+                rows: rows[from..].to_vec(),
+            });
+            self.dosi_told.rows = rows;
         }
     }
 
@@ -272,13 +304,17 @@ impl Runtime {
     pub(in crate::runtime) fn tend_dosi(&mut self) {
         self.dosi_goes_on();
         let out = self.dosi_chat_mut().take();
-        self.tell_dosi_status(out.snapshot || !out.items.is_empty());
+        let changed = out.snapshot || !out.items.is_empty();
+        self.tell_dosi_status(changed);
         for item in &out.items {
             let item = item.clone().shown();
             self.emit(EventBody::DosiItem { item });
         }
         if out.snapshot {
             self.emit(self.dosi_snapshot());
+        }
+        if changed {
+            self.tell_dosi_rows();
         }
         self.dosi_told_here(&out);
         let chat = self.dosi_chat();

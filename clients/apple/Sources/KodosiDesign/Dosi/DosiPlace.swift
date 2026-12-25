@@ -41,16 +41,15 @@ public final class DosiPlace {
     }
 
     /// What a step showed opens on the canvas while it is there. A web page whose browser is gone opens as a link.
-    func open(_ tool: DosiTool, of computer: String?) {
-        if let (session, item) = dosi.canvas(showing: tool, on: computer) {
-            show(session, item)
-        } else if let target = tool.target {
+    func open(_ item: DosiItem) {
+        if let (session, shown) = dosi.canvas(showing: item) {
+            show(session, shown)
+        } else if case let .tool(tool) = item.body, let target = tool.target {
             open(target)
         }
     }
 }
 
 extension EnvironmentValues {
-    @Entry var dosiComputer: String?
     @Entry var lastDosiReply: String?
 }

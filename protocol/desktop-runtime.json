@@ -435,6 +435,7 @@
       "document.opened": {"pipe":"string"},
       "dosi.canvases": {"canvases":"[SessionEntry]"},
       "dosi.item": {"item":"DosiItem"},
+      "dosi.rows": {"from":"u32","rows":"[DosiRow]"},
       "dosi.snapshot": {"dosi":"DosiSnapshot"},
       "dosi.status": {"dosi":"DosiStatus"},
       "friends.snapshot": {
@@ -1102,7 +1103,16 @@
     "DosiLiveItem": {"from?":"u32 | null","item":"DosiItem"},
     "DosiMood": "'off' | 'resting' | 'asking' | 'stuck' | 'stopping' | 'thinking' | 'talking' | 'reading' | 'working'",
     "DosiPage": {"earlier":"boolean","items":"[DosiItem]"},
+    "DosiPlace": {"item":"string","key":"string","name?":"string | null","session":"string"},
     "DosiQueued": {"attachments?":"[DosiAttachment]","id":"string","text":"string","voice?":"DosiVoice | null"},
+    "DosiRow": {
+      "items": "[string]",
+      "kind": "DosiRowKind",
+      "places?": "[DosiPlace]",
+      "start?": "string | null",
+      "work?": "DosiWork | null"
+    },
+    "DosiRowKind": "'item' | 'work' | 'file' | 'footer'",
     "DosiSnapshot": {
       "agents": "[DosiAgent]",
       "asks": "[DosiAsk]",
@@ -1139,6 +1149,15 @@
     "DosiToolStatus": "'running' | 'done' | 'failed'",
     "DosiVoice": "'local' | 'soniox'",
     "DosiWords": {"said":"string","step":"string"},
+    "DosiWork": {
+      "edits": "[string]",
+      "failed": "u32",
+      "marks": "[string]",
+      "running": "boolean",
+      "seconds": "u32",
+      "summary?": "string | null",
+      "touched": "[string]"
+    },
     "DraftPlace": {
       "by in": {
         "chat": {"conversation":"string","sessionId":"string"},

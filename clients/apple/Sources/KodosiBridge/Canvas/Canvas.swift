@@ -40,12 +40,6 @@ public struct Canvas: Decodable, Equatable, Sendable {
                 "browser": browser.map { JSONValue.uint($0.changed) }, "open": open.map(mark), "change": change.map(mark)]
     }
 
-    public func shown(by tool: DosiTool) -> CanvasShown? {
-        guard tool.action == .show, let destination = tool.target?.canvas, let shown = shown(destination.key) else { return nil }
-        if case let .item(file) = shown, tool.status != .done || file.missing { return nil }
-        return shown
-    }
-
     public func opened(by link: String) -> CanvasShown? {
         let link = Array(link.utf8)
         let home = Array(home.utf8)

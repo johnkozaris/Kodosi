@@ -11,7 +11,7 @@ mod live;
 mod outbox;
 #[cfg(feature = "host")]
 pub(crate) mod receipt;
-pub mod rows;
+mod rows;
 mod shared;
 mod status;
 mod store;
@@ -32,6 +32,8 @@ pub use files::{
     DosiFile, DosiFileText, MAX_INSTRUCTIONS_BYTES, MAX_MEMORY_BYTES, MAX_MEMORY_LINES,
     MemoryUsage, PerFile, SharedText, memory_usage,
 };
+pub(crate) use rows::rows;
+pub use rows::{DosiPlace, DosiRow, DosiRowKind, DosiWork};
 pub use status::{DosiMood, DosiState, DosiStatus};
 
 use serde::{Deserialize, Serialize};

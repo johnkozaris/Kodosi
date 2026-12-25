@@ -166,6 +166,7 @@ impl Runtime {
         events.push(self.event(EventBody::DosiCanvases {
             canvases: self.dosi_canvases(),
         }));
+        events.push(self.event(self.dosi_told.rows()));
         events.extend(state.map(|event| self.event(event)));
         events.extend(self.lists.all().map(|list| self.event(list.clone())));
         events

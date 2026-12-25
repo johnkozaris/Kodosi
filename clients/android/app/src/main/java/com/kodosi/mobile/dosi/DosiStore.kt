@@ -32,6 +32,7 @@ data class DosiState(
     val items: List<DosiItem> = emptyList(),
     val earlier: Boolean = false,
     val canvases: List<RuntimeSession> = emptyList(),
+    val lines: List<DosiLine> = emptyList(),
     val device: String? = null,
     val asked: String? = null
 ) {
@@ -144,6 +145,12 @@ class DosiStore(private val commands: CommandSink, private val scope: CoroutineS
             "dosi.canvases" -> {
                 val canvases = event.value<List<RuntimeSession>>("canvases")
                 state.update { it.copy(canvases = canvases) }
+            }
+
+            "dosi.rows" -> {
+                val from = event.value<Int>("from")
+                val lines = event.value<List<DosiLine>>("rows")
+                state.update { it.copy(lines = it.lines.take(from) + lines) }
             }
 
             "dosi.snapshot" -> {
