@@ -101,6 +101,9 @@ internal sealed partial class WireJson : JsonSerializerContext;
 
 internal static class Wire
 {
+    internal const int PipeIdBytes = 16;
+    internal const int MessageBytes = 256 * 1024 + PipeIdBytes;
+    internal const int ControlBytes = 16 * 1024;
     public static readonly byte[] Pong = Encode(new PongNotice());
 
     public static byte[] Encode(ServerMessage message) => JsonSerializer.SerializeToUtf8Bytes(message, WireJson.Default.ServerMessage);

@@ -7,7 +7,11 @@ import { Languages } from "../parts/languages";
 import { Legal } from "../parts/legal";
 import { Avatar } from "../parts/person";
 import { QuietButton, QuietLink } from "../parts/text";
-import { Apps, Details, LinkedAccounts, SignedIn, SignIn } from "./groups";
+import { Apps } from "./groups/apps";
+import { Details } from "./groups/details";
+import { SignedIn } from "./groups/devices";
+import { LinkedAccounts } from "./groups/linked";
+import { SignIn } from "./groups/ways";
 import type { KcContext } from "./KcContext";
 import {
   type Account,

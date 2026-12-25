@@ -60,6 +60,15 @@ pub(crate) struct Head {
     digest: Option<String>,
 }
 
+impl Head {
+    fn of(revision: u64, body: &[u8]) -> Self {
+        Self {
+            revision,
+            digest: Some(sha256_hex(body)),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct SignedFriendList {
@@ -107,10 +116,7 @@ impl FriendList {
             return Err(invalid("The friend list is too large."));
         }
         let signature = crypto::sign(key, &signed(&body))?;
-        let head = Head {
-            revision: self.revision,
-            digest: Some(sha256_hex(&body)),
-        };
+        let head = Head::of(self.revision, &body);
         Ok((
             SignedFriendList {
                 body: BASE64.encode(body),
@@ -123,10 +129,7 @@ impl FriendList {
     pub(crate) fn read(signed_list: &SignedFriendList, user_id: &str) -> Result<(Self, Head)> {
         let body = decode(&signed_list.body, MAX_BODY_LEN)?;
         let list = Self::parse(&body, user_id)?;
-        let head = Head {
-            revision: list.revision,
-            digest: Some(sha256_hex(&body)),
-        };
+        let head = Head::of(list.revision, &body);
         Ok((list, head))
     }
 
@@ -136,9 +139,7 @@ impl FriendList {
         signature: &str,
         devices: &BTreeMap<String, DeviceCertificate>,
     ) -> Result<()> {
-        let signer = devices
-            .get(&self.signer_device_id)
-            .ok_or_else(|| untrusted("The friend list is not signed by an approved device."))?;
+        let signer = devices.get(&self.signer_device_id).ok_or_else(unapproved)?;
         let signature = decode(signature, ML_DSA_65_SIGNATURE_LEN)?;
         crypto::verify(&signer.sig_public_key, &signed(body), &signature)
             .ok_or_else(|| untrusted("The friend list signature is not valid."))
@@ -155,6 +156,10 @@ impl FriendList {
 
 fn signed(body: &[u8]) -> Vec<u8> {
     [FRIEND_LIST_V1, body].concat()
+}
+
+fn unapproved() -> Error {
+    untrusted("The friend list is not signed by an approved device.")
 }
 
 pub(crate) fn broken() -> Error {
@@ -217,10 +222,7 @@ impl<'a> Chain<'a> {
         }
         let body = decode(&signed_list.body, MAX_BODY_LEN)?;
         let list = FriendList::parse(&body, self.user_id)?;
-        let next = Head {
-            revision: list.revision,
-            digest: Some(sha256_hex(&body)),
-        };
+        let next = Head::of(list.revision, &body);
         match &self.head {
             Some(head) if *head == next => return Ok(()),
             Some(head)
@@ -247,16 +249,9 @@ impl<'a> Chain<'a> {
     }
 
     pub(crate) fn end(self) -> Result<Newest> {
-        let (Some(head), Some(trusted)) = (self.head, self.trusted) else {
-            return Err(untrusted(
-                "The friend list is not signed by an approved device.",
-            ));
+        let (Some(head), Some(trusted), false) = (self.head, self.trusted, self.unknown) else {
+            return Err(unapproved());
         };
-        if self.unknown {
-            return Err(untrusted(
-                "The friend list is not signed by an approved device.",
-            ));
-        }
         Ok(match self.signed {
             Some(signed_list) if trusted.revision == head.revision => {
                 Newest::Signed(trusted, head, signed_list)
@@ -293,9 +288,7 @@ impl FriendLists {
     pub(crate) fn put(&mut self, user_id: &str, signed_list: SignedFriendList) -> Result<()> {
         let mut next = self.lists.clone();
         next.insert(user_id.to_owned(), signed_list);
-        write_private(&self.path, &serde_json::to_vec(&next)?)?;
-        self.lists = next;
-        Ok(())
+        self.keep(next)
     }
 
     pub(crate) fn forget(&mut self, user_id: &str) -> Result<()> {
@@ -304,8 +297,12 @@ impl FriendLists {
         }
         let mut next = self.lists.clone();
         next.remove(user_id);
-        write_private(&self.path, &serde_json::to_vec(&next)?)?;
-        self.lists = next;
+        self.keep(next)
+    }
+
+    fn keep(&mut self, lists: BTreeMap<String, SignedFriendList>) -> Result<()> {
+        write_private(&self.path, &serde_json::to_vec(&lists)?)?;
+        self.lists = lists;
         Ok(())
     }
 }

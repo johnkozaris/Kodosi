@@ -71,7 +71,7 @@ struct ChatRowView: View, Equatable {
             } else if let handoff = said.handoff {
                 HStack(spacing: 0) {
                     Spacer(minLength: 56)
-                    ChatHandOffLine(handoff: handoff).projectBubble()
+                    ChatHandOffLine(handoff: handoff).bubble()
                 }
                 .padding(.top, 18)
             } else {

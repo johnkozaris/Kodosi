@@ -1,7 +1,7 @@
 import KodosiBridge
 import SwiftUI
 
-public struct ProjectDayDivider: View {
+public struct DayDivider: View {
     #if os(iOS)
         private static let height: CGFloat = 22
         private static let top: CGFloat = 16
@@ -54,7 +54,7 @@ public struct MessageTime: View {
     }
 }
 
-public struct ProjectBubble: InsettableShape {
+public struct BubbleShape: InsettableShape {
     private var inset: CGFloat = 0
 
     public init() {}
@@ -78,18 +78,18 @@ public struct ProjectBubble: InsettableShape {
 }
 
 public extension View {
-    func projectBubble() -> some View {
-        modifier(ProjectBubbleFill())
+    func bubble() -> some View {
+        modifier(Bubble())
     }
 }
 
-private struct ProjectBubbleFill: ViewModifier {
+private struct Bubble: ViewModifier {
     @Environment(\.theme) private var theme
 
     func body(content: Content) -> some View {
         content
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background { RaisedBackground(shape: ProjectBubble(), fill: theme.colors.lifted, elevation: .resting) }
+            .background { RaisedBackground(shape: BubbleShape(), fill: theme.colors.lifted, elevation: .resting) }
     }
 }
