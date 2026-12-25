@@ -132,7 +132,6 @@ internal fun ChatAskCard(
     }
 }
 
-
 @Composable
 private fun AskHeader(
     agent: AgentKind,
