@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { MOST_BATCH, batches, brief, commandList, display } from './chat.mjs'
+import { MOST_BATCH, batches, brief, commandList, display, eventQueue } from './chat.mjs'
 import { copilotHistory, pictureJournal, restoredHistory } from './copilot-history.mjs'
 
 test('duplicate provider commands cannot displace a later plugin command or change its first definition', () => {
@@ -33,6 +34,24 @@ test('batching keeps events in order around large rows and marks the end of empt
   }
   assert.deepEqual(delivered, events)
   assert.deepEqual([...batches([])], [{ items: [], more: false }])
+})
+
+test('a stop that ends the requests of its turn does not close the link', async () => {
+  const turns = new AsyncLocalStorage()
+  const turn = { ended: false }
+  const delivered = []
+  const delivery = eventQueue(() => assert.fail('the link closed'))
+  delivery.write(async ({ events }) => {
+    if (turns.getStore()?.ended) throw new Error('turn-abort')
+    delivered.push(...events)
+    return { ok: true }
+  })
+  turns.run(turn, () => delivery.push({ k: 'text' }))
+  turn.ended = true
+  turns.run(turn, () => delivery.push({ k: 'stepEnd' }))
+  delivery.push({ k: 'turnEnd' })
+  await delivery.settled()
+  assert.deepEqual(delivered.map(event => event.k), ['text', 'stepEnd', 'turnEnd'])
 })
 
 test('a tool-heavy Copilot replay keeps public messages in order and an intact recent tail', () => {

@@ -73,12 +73,15 @@ export function* batches(items, limit = MOST_EVENTS) {
   yield { items: start ? items.slice(start) : items, more: false }
 }
 
-// One writer per link. The room uses the batch number to recognize a
+// One writer per link. It begins outside of every turn, because Claude ends the requests of everything
+// that began in a turn when a person stops that turn. The room uses the batch number to recognize a
 // retry after a lost reply. Permission requests wait on the same writer.
 export function eventQueue(disconnect) {
   let pending = []
   let batch = 0
-  let draining
+  let wake
+  let settled
+  let settle
 
   async function accepted(body, send) {
     for (let attempt = 0; attempt < FAILURES; attempt++) {
@@ -90,28 +93,35 @@ export function eventQueue(disconnect) {
   }
 
   async function drain(send) {
-    try {
-      while (pending.length) {
-        const queued = pending
-        pending = []
-        for (const { items: events } of batches(queued)) {
-          if (await accepted({ batch: ++batch, events }, send)) continue
-          pending.length = 0
-          disconnect()
-          return
-        }
+    while (pending.length) {
+      const queued = pending
+      pending = []
+      for (const { items: events } of batches(queued)) {
+        if (!await accepted({ batch: ++batch, events }, send)) return false
       }
-    } finally {
-      draining = undefined
     }
+    return true
   }
 
   return {
-    push(event, send) {
+    push(event) {
       pending.push(event)
-      draining ??= drain(send)
+      settled ??= new Promise(resolve => { settle = resolve })
+      wake?.()
     },
-    settled() { return draining },
+    settled() { return settled },
+    async write(send) {
+      do {
+        if (!pending.length) {
+          settle?.()
+          settled = undefined
+          await new Promise(resolve => { wake = resolve })
+        }
+      } while (await drain(send))
+      pending = []
+      disconnect()
+      settle()
+    },
   }
 }
 
