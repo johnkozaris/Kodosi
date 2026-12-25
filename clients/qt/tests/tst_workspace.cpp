@@ -62,12 +62,13 @@ private slots:
         QVERIFY(f.workspace.opener().activate(test::id(1)));
         QVERIFY(actions.rename(test::id(1), u"Plans"_s));
         const auto late = f.commands.values.last();
+        QVERIFY(actions.create(u"/work"_s, {}) && actions.starting());
         actions.draft()->edit(false, u"fix the build"_s, u"studio"_s, u"/work/atlas"_s);
         f.workspace.dosi().setDraft(u"private"_s);
         f.workspace.projects().open(test::id(11));
         f.commands.signIn({});
         f.commands.refuse(late, u"Too late"_s);
-        QVERIFY(!f.workspace.account().signedIn() && f.workspace.error().isEmpty() && !actions.busy());
+        QVERIFY(!f.workspace.account().signedIn() && f.workspace.error().isEmpty() && !actions.starting());
         QVERIFY(f.stage.staged().isEmpty() && f.workspace.projects().selectedProjectId().isEmpty());
         QVERIFY(actions.draft()->words() == kodosi::LaunchDraft::Words {});
         QVERIFY(f.workspace.dosi().draft().isEmpty());

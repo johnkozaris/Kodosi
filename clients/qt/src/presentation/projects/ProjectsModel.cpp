@@ -53,19 +53,29 @@ ProjectsModel::ProjectsModel(
     connect(&workbench, &WorkbenchModel::pageChanged, this, &ProjectsModel::followReading, Qt::QueuedConnection);
 }
 
-bool ProjectsModel::busy() const
+bool ProjectsModel::addingTask() const
 {
-    return m_commands.asks(this, [](const QString&, const QJsonObject& fields) { return kindOf(fields) != "issues"_L1; });
+    return waitsFor({ u"createTask"_s, u"importIssue"_s, u"taskFromMessage"_s });
+}
+
+bool ProjectsModel::changingTask() const
+{
+    return waitsFor({ u"updateTask"_s });
+}
+
+bool ProjectsModel::waitsFor(const QStringList& kinds) const
+{
+    return m_commands.asks(this, [&kinds](const QString&, const QJsonObject& fields) { return kinds.contains(kindOf(fields)); });
 }
 
 QString ProjectsModel::ask(QLatin1StringView type, QJsonObject fields, CommandSink::Answered answered)
 {
     const auto id = m_commands.ask(type, std::move(fields), this, [this, answered = std::move(answered)](const CommandSink::Answer& answer) {
-        emit busyChanged();
+        emit workChanged();
         answered(answer);
     });
     emit asked();
-    emit busyChanged();
+    emit workChanged();
     return id;
 }
 
@@ -160,7 +170,6 @@ void ProjectsModel::open(const QString& id)
     m_commands.forget(this, [&id](const QString&, const QJsonObject& fields) {
         return kindOf(fields) == "issues"_L1 && fields["projectId"_L1] != id;
     });
-    emit busyChanged();
     if (id.isEmpty()) {
         if (m_workbench.page() == WorkbenchModel::Projects)
             m_workbench.setPage(WorkbenchModel::Sessions);

@@ -24,7 +24,7 @@ Item {
     }
     function add(): void {
         const title = (root.presentation.taskTitle || "").trim();
-        if (title.length === 0 || Models.Projects.busy)
+        if (title.length === 0 || Models.Projects.addingTask)
             return;
         let action = { type: "createTask", title: title, description: (root.presentation.taskDescription || "").trim(),
             repositoryIds: root.chosen.filter(id => root.repositories.some(repository => repository.id === id)) };
@@ -149,7 +149,7 @@ Item {
                     radius: width / 2
                     give: 0.95
                     tip: card.modelData.closed ? qsTr("Reopen") : qsTr("Complete")
-                    enabled: !Models.Projects.busy
+                    enabled: !Models.Projects.changingTask
                     Accessible.name: card.modelData.closed ? qsTr("Reopen %1").arg(card.modelData.title) : qsTr("Complete %1").arg(card.modelData.title)
 
                     contentItem: Item {
@@ -222,7 +222,7 @@ Item {
                     variant: KButton.Tinted
                     visible: !card.modelData.assignedName && !card.modelData.closed
                     opacity: hover.hovered || card.expanded || visualFocus ? 1 : 0
-                    enabled: !Models.Projects.busy
+                    enabled: !Models.Projects.changingTask
                     text: qsTr("Pick up")
                     Accessible.name: qsTr("Pick up %1").arg(card.modelData.title)
                     onClicked: root.change(card.modelData, "claim", "")
@@ -280,7 +280,7 @@ Item {
                         variant: KButton.Ghost
                         text: qsTr("Release")
                         visible: !card.modelData.closed && !!card.modelData.assignedTo
-                        enabled: !Models.Projects.busy
+                        enabled: !Models.Projects.changingTask
                         onClicked: root.change(card.modelData, "release", "")
                     }
                     Item { Layout.fillWidth: true }
@@ -288,7 +288,7 @@ Item {
                         compact: true
                         variant: KButton.Primary
                         text: card.modelData.closed ? qsTr("Save note") : qsTr("Complete")
-                        enabled: !Models.Projects.busy && (!card.modelData.closed || card.edited)
+                        enabled: !Models.Projects.changingTask && (!card.modelData.closed || card.edited)
                         onClicked: root.change(card.modelData, "close", card.edited ? card.note : "")
                     }
                 }
@@ -380,7 +380,7 @@ Item {
                             compact: true
                             variant: KButton.Primary
                             visible: quick.text.trim().length > 0
-                            working: Models.Projects.busy
+                            working: Models.Projects.addingTask
                             text: qsTr("Add")
                             onClicked: root.add()
                         }
