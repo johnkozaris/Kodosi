@@ -143,9 +143,14 @@ async fn carry<T: Transport>(
                 expires = Instant::now() + SILENCE;
             }
             frame = async {
-                if waits { channel.flush().await.map(|()| None) }
-                else if writing { channel.flush_or_receive().await }
-                else { channel.receive().await?.map(|(f,_)| Some(f)).ok_or(Error::Closed) }
+                if waits {
+                    channel.flush().await.map(|()| None)
+                } else if writing {
+                    channel.flush_or_receive().await
+                } else {
+                    let (frame, _) = channel.receive().await?.ok_or(Error::Closed)?;
+                    Ok(Some(frame))
+                }
             }, if !waits || writing => {
                 let Some(frame) = frame? else {
                     writing = false;
@@ -153,9 +158,10 @@ async fn carry<T: Transport>(
                 };
                 expires = Instant::now() + SILENCE;
                 match frame {
-                    Frame::Heartbeat{..} => (),
-                    Frame::PipeData{pipe:id,more,part} if id == pipe && !part.is_empty()
-                        && reading.len() + part.len() <= MAX_PACKET => {
+                    Frame::Heartbeat { .. } => {}
+                    Frame::PipeData { pipe: id, more, part }
+                        if id == pipe && !part.is_empty() && reading.len() + part.len() <= MAX_PACKET =>
+                    {
                         reading.extend_from_slice(&part);
                         if !more {
                             held = Some(std::mem::take(&mut reading));
@@ -165,17 +171,19 @@ async fn carry<T: Transport>(
                 }
             }
             _ = ping.tick(), if !writing => {
-                channel.queue(Frame::Heartbeat {number:0,next_sequence:0}.encode()?)?;
+                channel.queue(Frame::Heartbeat { number: 0, next_sequence: 0 }.encode()?)?;
                 writing = true;
             }
             () = std::future::ready(()), if !writing && !pending.is_empty() => {
                 let (more, part) = pipe::take_part(&mut pending).ok_or(Error::Closed)?;
-                channel.queue(Frame::PipeData{pipe, more,part}.encode()?)?;
+                channel.queue(Frame::PipeData { pipe, more, part }.encode()?)?;
                 writing = true;
             }
             packet = ends.receiver.recv(), if pending.is_empty() && !writing => {
                 let Some(packet) = packet else { return Ok(()) };
-                if packet.is_empty() || packet.len()>MAX_PACKET { return Err(Error::Closed) }
+                if packet.is_empty() || packet.len() > MAX_PACKET {
+                    return Err(Error::Closed);
+                }
                 pending = packet.into();
             }
         }
