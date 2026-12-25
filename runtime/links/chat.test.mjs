@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { MOST_BATCH, batches, brief, commandList, display, eventQueue } from './chat.mjs'
-import { earlier } from './claude-rows.mjs'
-import { pictureJournal, restoredHistory } from './copilot-history.mjs'
+import { earlier } from './claude/history.mjs'
+import { pictureJournal, restoredHistory } from './copilot/history.mjs'
 
 test('duplicate provider commands cannot displace a later plugin command or change its first definition', () => {
   const first = { name: 'plan', description: 'Plan' }

@@ -1,53 +1,46 @@
-import { createHash } from 'node:crypto'
-import fs, { constants } from 'node:fs'
+// The conversation from its start, as Copilot has it on record.
+import { constants } from 'node:fs'
 import { open, realpath } from 'node:fs/promises'
 import path from 'node:path'
 
-import { MOST_EVENT_PICTURES, MOST_HISTORY_PICTURES, MOST_PICTURE } from './chat.mjs'
+import { MOST_EVENT_PICTURES, MOST_HISTORY_PICTURES, MOST_PICTURE, batches, optional } from '../chat.mjs'
+import { recorded } from './events.mjs'
+import { readAll } from './facts.mjs'
+import { copilot, tell, terminal } from './link.mjs'
+import { fill, fit, isElsewhere } from './pictures.mjs'
 
-export const READABLE_PICTURE = /\.(png|jpe?g|gif|webp)$/i
-const KEPT_PICTURE = /(^|[\\/])picture-[0-9a-f]{16}\.(png|jpg|gif|webp)$/
+const PART = 40
 
-function pictureFile(path, left) {
-  if (typeof path !== 'string' || !READABLE_PICTURE.test(path)) return undefined
-  try {
-    const stat = fs.statSync(path)
-    if (!stat.isFile() || Math.ceil(stat.size / 3) * 4 > Math.min(left, MOST_PICTURE)) return undefined
-    return fs.readFileSync(path).toString('base64')
-  } catch (error) {
-    return undefined
+// Tells the whole conversation, and then what arrived meanwhile. A rewind before the end begins it anew.
+export async function restore(facts) {
+  const { events, arriving } = await record()
+  const assets = new Map()
+  for (const { type, data } of events) if (type === 'session.binary_asset') assets.set(data.assetId, data.data)
+  const history = events.flatMap(event => recorded(event, assets))
+  const journal = await pictureJournal(copilot.session, terminal, history, arriving)
+  if (arriving !== copilot.early) return restore(facts)
+
+  // What arrives still goes into `arriving`, so nothing may wait from here until it is told.
+  const earlier = restoredHistory(history, arriving, journal)
+  if (facts) tell('hello', facts)
+  for (const event of earlier) fill(event, assets)
+  for (const { items, more } of batches(earlier, PART)) tell('history', { events: items, more })
+  copilot.early = null
+  const known = new Map(history.map(event => [event.id, event.data.pictures]))
+  for (const event of arriving) {
+    fill(event, assets, known.get(event.id))
+    tell('event', event)
   }
+  readAll()
 }
 
-export function within(items, available = MOST_EVENT_PICTURES, journal) {
-  const budget = Math.min(available, MOST_EVENT_PICTURES)
-  let left = budget
-  for (const item of items) {
-    // Defer file reads until we know how much room later messages left.
-    if (item.type === 'file' && left && !item.picture) {
-      if (!KEPT_PICTURE.test(item.path)) item.picture = pictureFile(item.path, left)
-      else {
-        const asset = journal?.get(item.path)
-        if (asset && asset.data.length <= left) {
-          asset.digest ??= createHash('sha256').update(asset.data, 'base64').digest('hex').slice(0, 16)
-          if (path.basename(item.path).startsWith('picture-' + asset.digest + '.')) item.picture = asset.data
-        }
-      }
-    }
-    if (item.refs) {
-      // Only one version can fill the slot. Reserve the largest that still fits.
-      item.refs = item.refs.filter(ref => ref.size <= left)
-      if (item.refs.length) left -= Math.max(...item.refs.map(ref => ref.size))
-      else delete item.refs
-    } else if (item.picture?.length > left) delete item.picture
-    else left -= item.picture?.length ?? 0
-  }
-  return available - budget + left
-}
-
-function missing(file, terminal) {
-  return file.type === 'file' && !file.picture && KEPT_PICTURE.test(file.path) &&
-    path.basename(path.dirname(file.path)) !== terminal
+// All events of the record, and the list that takes what arrives from now on. An empty record is that of a
+// conversation that went back to its start. A read that failed is tried once more.
+async function record() {
+  const arriving = copilot.early
+  const read = () => optional(() => copilot.session.getEvents())
+  const events = await read() ?? await read() ?? []
+  return arriving === copilot.early ? { events, arriving } : record()
 }
 
 // A full allowance of newer pictures makes reading the journal unnecessary.
@@ -57,7 +50,7 @@ export async function pictureJournal(session, terminal, events, arriving) {
   let left = MOST_HISTORY_PICTURES
   for (let at = events.length - 1; at >= 0; at--) {
     const { id, data: { attachments, pictures } } = events[at]
-    if ((left || live.has(id)) && attachments?.some(slot => missing(slot, terminal))) {
+    if ((left || live.has(id)) && attachments?.some(slot => isElsewhere(slot, terminal))) {
       return readJournal(session, terminal, events.slice(0, at + 1)).catch(() => null)
     }
     if (live.has(id) || !left) continue
@@ -84,10 +77,10 @@ export function restoredHistory(events, arriving, journal) {
         for (const file of incoming.data.attachments) {
           if (file.type === 'file') file.picture ??= attachments.find(slot => slot.path === file.path)?.picture
         }
-        within(incoming.data.attachments, MOST_EVENT_PICTURES, assets)
+        fit(incoming.data.attachments, MOST_EVENT_PICTURES, assets)
       }
     } else if (attachments || pictures) {
-      left = within(attachments ?? pictures, left, assets)
+      left = fit(attachments ?? pictures, left, assets)
     }
   }
   return events.filter(event => !live.has(event.id))
@@ -104,7 +97,7 @@ async function readJournal({ sessionId, workspacePath }, terminal, events) {
   const wanted = new Map()
   for (const { id, type, data } of events) {
     if (type !== 'user.message' || !id) continue
-    const files = data.attachments?.filter(slot => missing(slot, terminal))
+    const files = data.attachments?.filter(slot => isElsewhere(slot, terminal))
     if (files?.length) wanted.set(id, files)
   }
   const file = await open(journal, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)

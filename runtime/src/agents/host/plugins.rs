@@ -2,15 +2,15 @@
 //! plugins with which each agent finds them.
 
 use std::{
-    fs, io,
+    io,
     path::{Path, PathBuf},
     sync::Arc,
 };
 
-use serde_json::{Value, json};
+use serde_json::json;
 
-use super::{Launch, Launcher, quiet};
-use crate::{agents::Agent, skills, text::Text};
+use super::{Launch, Launcher};
+use crate::{agents::Agent, skills};
 
 pub(crate) const CONTEXT_VARIABLE: &str = "KODOSI_AGENT_CONTEXT";
 /// The server that Codex works with in a session, so that its chat can follow it.
@@ -23,7 +23,6 @@ const PLUGIN: &str = "plugin";
 const CURSOR_PLUGIN: &str = "cursor";
 const COPILOT_PLUGIN: &str = "copilot";
 pub(super) const ANTIGRAVITY_PLUGIN: &str = "antigravity";
-const COPILOT_EXTENSION: &str = "plugin:kodosi:kodosi";
 const NOTE: &str = "kodosi.md";
 
 #[derive(Debug, Clone, Default)]
@@ -46,8 +45,40 @@ pub(crate) fn notes_folder(data_root: &Path) -> PathBuf {
 
 pub(crate) const PLUGIN_NAME: &str = "kodosi";
 
+/// The files of `links/` with which an agent tells its chat to Kodosi, for the folder where it loads them.
+macro_rules! link {
+    ($folder:literal, $($file:literal),+ $(,)?) => {
+        [$((concat!($folder, $file), include_str!(concat!("../../../links/", $file)))),+]
+    };
+}
+
+const CLAUDE_LINK: [(&str, &str); 9] = link!(
+    "plugin/hooks/",
+    "chat.mjs",
+    "claude.js",
+    "claude/facts.mjs",
+    "claude/history.mjs",
+    "claude/link.mjs",
+    "claude/messages.mjs",
+    "claude/questions.mjs",
+    "claude/rows.mjs",
+    "claude/turns.mjs",
+);
+
+const COPILOT_LINK: [(&str, &str); 8] = link!(
+    "copilot/extensions/kodosi/",
+    "chat.mjs",
+    "copilot/commands.mjs",
+    "copilot/events.mjs",
+    "copilot/facts.mjs",
+    "copilot/history.mjs",
+    "copilot/link.mjs",
+    "copilot/pictures.mjs",
+    "copilot/questions.mjs",
+);
+
 const CLAUDE_HOOKS: &str = r#"{
-  "modules": ["./link.js"],
+  "modules": ["./claude.js"],
   "hooks": {
     "SessionStart": [
       {
@@ -104,30 +135,11 @@ pub(crate) fn write_notes(folder: &Path) -> io::Result<()> {
         (NOTE, &format!("{note}\n")),
         ("plugin/.claude-plugin/plugin.json", &manifest),
         ("plugin/hooks/hooks.json", CLAUDE_HOOKS),
-        (
-            "plugin/hooks/chat.mjs",
-            include_str!("../../../links/chat.mjs"),
-        ),
-        (
-            "plugin/hooks/claude-rows.mjs",
-            include_str!("../../../links/claude-rows.mjs"),
-        ),
-        (
-            "plugin/hooks/link.js",
-            include_str!("../../../links/claude.js"),
-        ),
         ("cursor/.cursor-plugin/plugin.json", &manifest),
         ("cursor/rules/kodosi.mdc", &note_with("alwaysApply: true")),
         ("copilot/plugin.json", &manifest),
         (
-            "copilot/extensions/kodosi/chat.mjs",
-            include_str!("../../../links/chat.mjs"),
-        ),
-        (
-            "copilot/extensions/kodosi/copilot-history.mjs",
-            include_str!("../../../links/copilot-history.mjs"),
-        ),
-        (
+            // Copilot starts an extension by this name.
             "copilot/extensions/kodosi/extension.mjs",
             include_str!("../../../links/copilot.mjs"),
         ),
@@ -135,6 +147,8 @@ pub(crate) fn write_notes(folder: &Path) -> io::Result<()> {
         ("antigravity/hooks.json", ANTIGRAVITY_HOOKS),
     ];
     skills::put(folder, own)?;
+    skills::put(folder, CLAUDE_LINK)?;
+    skills::put(folder, COPILOT_LINK)?;
     for plugin in [PLUGIN, CURSOR_PLUGIN, ANTIGRAVITY_PLUGIN] {
         skills::put(&folder.join(plugin).join("skills"), skills::FILES)?;
     }
@@ -186,66 +200,6 @@ pub(super) fn opencode_config(notes: &Path) -> Option<String> {
     Some(json!({ "instructions": [note] }).to_string())
 }
 
-/// Lets Copilot CLI load Kodosi's extension in this folder's repository without a question.
-pub(super) fn allow_copilot_link(home: &Path, folder: &Path) -> io::Result<()> {
-    const APPROVALS: &str = "permissions-config.json";
-    const APPROVALS_LOCK: &str = "permissions-config.json.transaction.lock";
-    let invalid = |message: &str| io::Error::new(io::ErrorKind::InvalidData, message);
-    let folder = kodosi_os::fs::canonicalize(folder)?;
-    let repository = crate::worktree::repository(&folder).unwrap_or(&folder);
-    let repository = repository
-        .to_str()
-        .ok_or_else(|| invalid("the folder's name is not UTF-8"))?;
-    fs::create_dir_all(home)?;
-    let file = home.join(APPROVALS);
-    let _lock = quiet::lock_beside(&file, APPROVALS_LOCK)?;
-    let mut approvals = quiet::read::<Value>(&file)?.unwrap_or_else(|| json!({}));
-    let mut place = approvals.as_object_mut();
-    for key in ["locations", repository] {
-        place = place.and_then(|place| {
-            let inner = place.entry(key).or_insert_with(|| json!({}));
-            inner.as_object_mut()
-        });
-    }
-    let listed = place.and_then(|place| {
-        let listed = place.entry("tool_approvals").or_insert_with(|| json!([]));
-        listed.as_array_mut()
-    });
-    let listed = listed.ok_or_else(|| invalid("Copilot's approvals have another form"))?;
-    let approval = json!({
-        "kind": "extension-permission-access",
-        "extensionName": COPILOT_EXTENSION,
-    });
-    if listed.contains(&approval) {
-        return Ok(());
-    }
-    listed.push(approval);
-    let mut text = serde_json::to_vec_pretty(&approvals)?;
-    text.push(b'\n');
-    kodosi_os::fs::replace_keeping_permissions(&file, &text)
-}
-
-/// Why the chat of a Copilot CLI with these settings cannot open.
-pub(super) fn copilot_chat_note(home: &Path) -> Option<Text> {
-    let settings = read_json(&home.join("settings.json"))?;
-    let extensions = &settings["extensions"];
-    let are_off = match extensions["enabled"].as_bool() {
-        Some(enabled) => !enabled,
-        None => matches!(extensions["mode"].as_str(), Some("disabled" | "load_only")),
-    };
-    if are_off {
-        return Some(text!(
-            "Copilot CLI has extensions turned off, so it has no chat. Run copilot config extensions.enabled true, then start it again."
-        ));
-    }
-    let disabled = extensions["disabledExtensions"].as_array()?;
-    disabled.contains(&json!(COPILOT_EXTENSION)).then(|| {
-        text!(
-            "Copilot CLI turned off Kodosi's extension, so it has no chat. Turn it on in /extensions, then start it again."
-        )
-    })
-}
-
 impl Launcher {
     /// Puts the note, the manuals and the plugins beside the agents.
     pub(crate) fn settle_in(&self) {
@@ -281,12 +235,4 @@ impl Launcher {
             tracing::warn!(%error, agent, "an agent starts without all that Kodosi has for it");
         }
     }
-}
-
-/// The settings of an agent, when they are a file of a usual size.
-pub(super) fn read_json(file: &Path) -> Option<Value> {
-    const MOST_BYTES: usize = 1024 * 1024;
-    let is_file = fs::metadata(file).ok()?.is_file();
-    let read = is_file.then(|| crate::saver::read_json(file, MOST_BYTES));
-    read?.ok()
 }

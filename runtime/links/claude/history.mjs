@@ -1,79 +1,10 @@
-// What the chat takes from the rows of a conversation of Claude. An earlier row, which Claude has on record, says the
-// same events as when it was new.
-import {
-  brief, display, mcpInput,
-  MOST_EVENT_PICTURES, MOST_HISTORY_PICTURES, MOST_PICTURE,
-} from './chat.mjs'
+// The conversation up to now, from the record that Claude keeps of it. An earlier row says the same events as when it was new.
+import { MOST_EVENT_PICTURES, MOST_HISTORY_PICTURES, brief } from '../chat.mjs'
+import { blocks, resultOf, wordsIn } from './rows.mjs'
 
 const LISTED = 20
 const PART = 4 * 1024 * 1024
 const MOST_READ = 64 * PART
-const TITLE = 160
-
-function toolInput(name, input) {
-  if (typeof name !== 'string' || !name.startsWith('mcp__')) return brief(input)
-  return mcpInput(input)
-}
-
-function source(hit) {
-  if (!hit || typeof hit.url !== 'string' || hit.url.length > 2048) return []
-  return [{ title: display(hit.title, TITLE), url: hit.url }]
-}
-
-function searchSources(result) {
-  if (!Array.isArray(result?.results)) return undefined
-  const sources = []
-  for (const group of result.results.slice(0, 64)) {
-    if (!Array.isArray(group?.content)) continue
-    sources.push(...group.content.slice(0, 16 - sources.length).flatMap(source))
-    if (sources.length === 16) break
-  }
-  return sources
-}
-
-export function blocks(content, visible = false, left = { pictures: MOST_EVENT_PICTURES }, words = display) {
-  if (typeof content === 'string') return [{ type: 'text', text: words(content) }]
-  if (!Array.isArray(content)) return []
-  return content.slice(0, 100).map(block => {
-    if (!block || typeof block !== 'object') return { type: 'unknown' }
-    if ((block.type === 'text' || block.type === 'thinking') && Array.isArray(block.annotations?.audience) && !block.annotations.audience.includes('user')) return { type: 'unknown' }
-    if (block.type === 'text') {
-      const sources = visible && Array.isArray(block.citations) ? block.citations
-        .slice(0, 64).filter(citation => citation?.type === 'web_search_result_location').flatMap(source).slice(0, 16) : undefined
-      return { type: 'text', text: typeof block.text === 'string' ? words(block.text) : '', sources }
-    }
-    if (visible && block.type === 'thinking' && block.display !== 'omitted' && typeof block.signature === 'string' && block.signature && typeof block.thinking === 'string') {
-      return { type: 'thinking', text: display(block.thinking) }
-    }
-    if (block.type === 'tool_use') return { type: 'tool_use', id: block.id, name: block.name, input: toolInput(block.name, block.input) }
-    if (block.type === 'tool_result') {
-      return { type: 'tool_result', tool_use_id: block.tool_use_id, is_error: block.is_error === true, content: blocks(block.content, false, left, brief) }
-    }
-    if (block.type === 'image') return { type: 'image', picture: picture(block.source, left) }
-    return { type: String(block.type) }
-  })
-}
-
-function picture(source, left) {
-  const data = source && source.type === 'base64' ? source.data : undefined
-  if (typeof data !== 'string' || data.length > MOST_PICTURE || data.length > left.pictures) return undefined
-  left.pictures -= data.length
-  return data
-}
-
-// What a tool says of its result beside its words: the answers of a person, a command that goes on, the pages that it
-// found and what a cell was before.
-export function resultOf(name, result) {
-  if (name === 'WebSearch') return { sources: searchSources(result) }
-  if (typeof name === 'string' && name.startsWith('mcp__')) return {}
-  const { backgroundTaskId, answers, old_source, new_source } = result ?? {}
-  return { result: brief({ backgroundTaskId, answers, old_source, new_source }) }
-}
-
-// Claude says only in words which effort a command has set.
-export function effortIn(content) {
-  return /^<local-command-stdout>Set effort level to (\w+)/.exec(wordsIn(content))?.[1]
-}
 
 function joined(first, second) {
   const both = new Uint8Array(first.length + second.length)
@@ -104,11 +35,6 @@ function parsed(line) {
   } catch {
     return undefined
   }
-}
-
-function wordsIn(content) {
-  if (typeof content === 'string') return content
-  return (Array.isArray(content) ? content : []).filter(block => block?.type === 'text').map(block => block.text).join('\n')
 }
 
 const tagged = (text, name) => new RegExp(`<${name}>([\\s\\S]*)</${name}>`).exec(text)?.[1]

@@ -26,7 +26,7 @@ use crate::{
 mod antigravity;
 mod claude;
 mod codex;
-mod copilot;
+pub(super) mod copilot;
 mod cursor;
 mod opencode;
 
