@@ -61,10 +61,10 @@
       "incarnationId",
       "hostDeviceId"
     ],
-    "reuseAfterEnd": false,
+    "reuseAfterEnd": "the hosting device may add a session that ended again with the same identity; it starts as a new one, and nobody of before can use it",
     "membershipMutation": "authorizationRevision starts at 1. Replacing the chosen friend IDs or changing project requires the reviewed authorizationRevision",
     "revocation": "advance the revision; close the relay pipes of removed people and devices at once; tell the host",
-    "inputReplayOnReconnect": false,
+    "inputReplayOnReconnect": "the server keeps no input; after a loss the viewer sends what the host did not get (input.afterReconnect in terminal-connections.json)",
     "historicalMutationReceipts": false,
     "offlineExpiry": false,
     "missingRecovery": "current hosting device may republish same still-live incarnation with owner-only access",
@@ -149,7 +149,7 @@
     "apns": "HTTP/2 to api.push.apple.com, or api.sandbox.push.apple.com for a development token, with an ES256 provider token of Push:Apns that lasts 50 minutes; apns-topic Push:Apns:Topic, apns-push-type alert, apns-priority 10 for blocked and 5 otherwise, apns-collapse-id the terminal ID, apns-expiration one hour later; {aps: {alert: {loc-key, loc-args}, sound: default only for a push with a sound, mutable-content: 1, interruption-level: active for blocked and passive otherwise, relevance-score: 1.0 for blocked, 0.6 for error and 0.3 for done, badge: the number of the owner's terminals that are blocked, absent when none is, because a badge of 0 takes every notification of the app off the phone}, kodosi: {terminal, agent: the program or null, state, kind or null, pushed}}, where pushed is the list of the IDs of the owner's terminals that have a push, the newest 32",
     "sentences": "loc-key is %@ asks for permission, %@ asks you a question or %@ needs you to sign in for blocked with the kind permission, question or auth, %@ waits for you for blocked without a kind, %@ finished for done and %@ failed for error, and loc-args is the name of the agent: Claude Code, Codex, Copilot CLI, Cursor, OpenCode or Antigravity CLI; for another or no agent, An agent takes the place of %@ and loc-args is absent; the app has the words of each loc-key",
     "fcm": "HTTP v1 POST https://fcm.googleapis.com/v1/projects/{Push:Fcm:ProjectId}/messages:send with an access token that the service account of Push:Fcm gets with a signed RS256 assertion for the scope https://www.googleapis.com/auth/firebase.messaging; {message: {fid: the installation ID, data: {pushed}, android: {priority: HIGH for a push for blocked and NORMAL otherwise, collapse_key: pushed, ttl: 3600s}}}, where pushed is one string: the owner's terminals that have a push, the newest 32, as entries terminal:agent:state:kind:sound with one space between entries; agent and kind are empty when absent, and sound is 1 for the entry that this message pushes with a sound and 0 otherwise; the app shows one notification for each entry and removes the notifications of the terminals that are not in the list",
-    "retries": "5xx, 429 and network failures are tried 3 times with backoff",
+    "retries": "after a 5xx or 429 answer or a failure of the network the server tries at most 3 times with backoff; an alert that was on its way when the connection failed can have arrived, so it is not sent again",
     "privacy": "a push carries identifiers and the state, never names, folders or terminal text"
   },
   "routes": {
@@ -280,7 +280,7 @@
   },
   "plans": {
     "owner": "the plan of the project owner sets the limits of the project; the plan of the terminal owner sets the people who can see it",
-    "refusal": "status 403 with {error, limit, most}; limit is projects, projectPeople, sharePeople, friends, friendRequests, devices, devicesRecovering, project-data or note-unit, and most is its number, so that each app says it in its language",
-    "recovery": "a recovery never counts against the device limit"
+    "refusal": "status 403 with {error, limit, most}; limit is projects, projectPeople, sharePeople, friends, friendRequests, devices, devicesRecovering, project-data, note-unit or dosi-message, and most is its number, so that each app says it in its language",
+    "recovery": "the recovery key takes no place of the device limit, but a device that it adds does"
   }
 }
