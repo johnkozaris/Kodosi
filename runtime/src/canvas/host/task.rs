@@ -28,6 +28,15 @@ use crate::{
 
 const CHECK: Duration = Duration::from_secs(1);
 
+/// The mark of this computer's screen on the canvas.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ScreenMark {
+    Off,
+    Shown,
+    /// It was there before the session started again, and waits until the screen can be shown.
+    ComesBack,
+}
+
 pub(super) struct Task {
     pub(super) id: Uuid,
     steps: mpsc::Receiver<Step>,
@@ -43,8 +52,7 @@ pub(super) struct Task {
     desktop: crate::desktop::Session,
     desktop_revision: watch::Receiver<Option<u64>>,
     screen_state: watch::Receiver<ScreenState>,
-    screen_shown: bool,
-    screen_back: bool,
+    screen: ScreenMark,
     getting: watch::Receiver<Option<u8>>,
     pub(super) files: Files,
     pub(super) browser: Option<Browser>,
@@ -80,8 +88,7 @@ impl Task {
             desktop_revision: desktop.subscribe(),
             desktop,
             screen_state: services.screen.state(),
-            screen_shown: false,
-            screen_back: false,
+            screen: ScreenMark::Off,
             getting: services.browsers.getting(),
             services,
             files: Files::new(pages),
@@ -145,11 +152,11 @@ impl Task {
                 .browser
                 .as_ref()
                 .and_then(|browser| browser.address.clone()),
-            screen: self.screen_shown || self.screen_back,
+            screen: self.screen != ScreenMark::Off,
         });
         let shows = |mark: &&CanvasOpen| match mark.key.as_str() {
             BROWSER_PIPE => self.browser.is_some(),
-            SCREEN_PIPE => self.screen_shown,
+            SCREEN_PIPE => self.screen == ScreenMark::Shown,
             key => self.files.contains(key),
         };
         let canvas = Canvas {
@@ -159,7 +166,7 @@ impl Task {
                 .browser
                 .as_ref()
                 .map(|browser| browser.listed(*self.getting.borrow())),
-            screen: self.screen_shown.then(|| CanvasScreen {
+            screen: (self.screen == ScreenMark::Shown).then(|| CanvasScreen {
                 shared: self.services.screen.can_watch(),
             }),
             open: self.open.as_ref().filter(shows).cloned(),
@@ -187,20 +194,19 @@ impl Task {
 
     pub(super) async fn show_screen(&mut self, screen: ScreenShown) -> Result<(), Text> {
         self.services.screen.show(screen).await?;
-        self.screen_shown = true;
+        self.screen = ScreenMark::Shown;
         Ok(())
     }
 
     pub(super) fn show_offered_screen(&mut self) -> CanvasAnswer {
-        self.screen_shown = true;
+        self.screen = ScreenMark::Shown;
         self.publish();
         CanvasAnswer::Done
     }
 
     fn bring_back_screen(&mut self) {
-        if self.screen_back && self.screen_state.borrow().is_available() {
-            self.screen_back = false;
-            self.screen_shown = true;
+        if self.screen == ScreenMark::ComesBack && self.screen_state.borrow().is_available() {
+            self.screen = ScreenMark::Shown;
         }
     }
 
@@ -230,8 +236,7 @@ impl Task {
             if part == BROWSER_PIPE {
                 self.take_off_browser();
             } else {
-                self.screen_shown = false;
-                self.screen_back = false;
+                self.screen = ScreenMark::Off;
             }
         }
         if everything || !files.is_empty() {
@@ -280,8 +285,10 @@ impl Task {
 
     pub(super) async fn restore(&mut self, saved: SavedCanvas, from: Uuid) {
         self.files.restore(saved.paths, saved.preferred).await;
-        self.screen_back = saved.screen;
-        self.bring_back_screen();
+        if saved.screen {
+            self.screen = ScreenMark::ComesBack;
+            self.bring_back_screen();
+        }
         let earlier = own_profile(&self.services.data_root, from);
         let profile = own_profile(&self.services.data_root, self.id);
         let moved = tokio::task::spawn_blocking(move || browser::move_profile(&earlier, &profile));
