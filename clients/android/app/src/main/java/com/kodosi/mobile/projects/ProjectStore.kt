@@ -38,8 +38,6 @@ class ProjectStore(private val commands: CommandSink, private val scope: Corouti
         memberships.clear()
     }
 
-    fun project(id: String): Project? = state.value.projects.firstOrNull { it.id == id }
-
     fun receive(event: RuntimeEvent) {
         when (event.type) {
             "projects.snapshot" -> {
@@ -139,7 +137,7 @@ class ProjectStore(private val commands: CommandSink, private val scope: Corouti
         if (draft.pending != null || draft.words.text.isBlank()) return
         val text = draft.unsent.lend().trim()
         val request = UuidV7.generate()
-        val name = project(id)?.members?.firstOrNull { it.userId == author }?.name ?: author
+        val name = state.value.project(id)?.members?.firstOrNull { it.userId == author }?.name ?: author
         draft.begin(ProjectMessage(request, 0, author, name, text = text, createdAt = Instant.now().toString()))
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {

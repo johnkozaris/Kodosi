@@ -74,8 +74,8 @@ import kotlinx.coroutines.launch
 internal fun ProjectConversation(
     model: AppModel,
     projectId: String,
+    project: Project?,
     snapshot: ProjectSnapshot?,
-    members: List<ProjectMember>,
     reading: Loading<Unit>,
     terminal: (String) -> Unit
 ) {
@@ -84,6 +84,7 @@ internal fun ProjectConversation(
     val account by model.account.state.collectAsStateWithLifecycle()
     val catalog by model.sessions.state.collectAsStateWithLifecycle()
     val sessions = catalog.sessions.filter { it.projectId == projectId }
+    val members = project?.members.orEmpty()
     val targets = remember(members, sessions, account.userId, colors) {
         mentionTargets(members, sessions, account.userId, colors)
     }
@@ -152,8 +153,9 @@ internal fun ProjectConversation(
                 EmptyState(stringResource(R.string.no_messages))
             }
         }
-        val new = model.projects.project(projectId)?.newMessages ?: 0
-        LatestKey({ !following }, Modifier.align(Alignment.CenterHorizontally), new) { scroll.animateScrollToItem(0) }
+        LatestKey({ !following }, Modifier.align(Alignment.CenterHorizontally), project?.newMessages ?: 0) {
+            scroll.animateScrollToItem(0)
+        }
         Unfolding(draft.failure) { ErrorNote(it, Modifier.padding(horizontal = 12.dp)) }
         MessageComposer(
             draft.words,
