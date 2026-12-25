@@ -20,11 +20,17 @@ FocusScope {
     readonly property Models.SessionChat chat: Models.Chats.chat(sessionId)
     readonly property string writer: chat.facts.agent || session.program || ""
     readonly property string agent: Models.Agents.label(writer)
+    /// What had the keyboard here is gone or off, as a key that did its work. What someone types next is a message.
+    readonly property bool rested: Window.activeFocusItem === root
     readonly property var shownFiles: ((session.canvas || {}).items || []).filter(file => !file.missing
         && !!file.key && file.key !== "browser" && file.key !== "screen").map(file => file.key)
 
     function focusComposer(): void {
         dock.focusComposer()
+    }
+    function takeRestedKeys(): void {
+        if (rested)
+            focusComposer()
     }
     function find(): void {
         thread.find()
@@ -65,6 +71,7 @@ FocusScope {
         if (activeFocus)
             focused()
     }
+    onRestedChanged: if (rested) Qt.callLater(takeRestedKeys)
     onChatChanged: {
         follow()
         chat.showFiles(shownFiles)
