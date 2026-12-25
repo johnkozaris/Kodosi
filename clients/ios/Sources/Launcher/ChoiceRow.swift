@@ -1,69 +1,6 @@
 import KodosiDesign
 import SwiftUI
 
-struct FirstPrompt: View {
-    @Environment(\.theme) private var theme
-    @Binding var prompt: String
-    var typing: FocusState<Bool>.Binding
-    let inline: Bool
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            Text(verbatim: "❯").foregroundStyle(theme.colors.accent).accessibilityHidden(true)
-            TextField("First prompt", text: $prompt, prompt: Text("Type a task").foregroundStyle(theme.colors.inkFaint), axis: .vertical)
-                .textFieldStyle(.plain)
-                .lineLimit(1 ... (inline ? 2 : 6))
-                .focused(typing)
-                .foregroundStyle(theme.colors.ink)
-                .tint(theme.colors.accent)
-                .accessibilityLabel(Text("First prompt"))
-                .accessibilityIdentifier("terminals.new.prompt")
-        }
-        .appTextStyle(.mono)
-        .padding(.horizontal, 14)
-        .padding(.vertical, inline ? 6 : 14)
-        .frame(maxWidth: .infinity, minHeight: inline ? theme.scaled(KodosiButtonStyle.Size.large.height) : nil, alignment: .leading)
-        .contentShape(Rectangle())
-        .onTapGesture { typing.wrappedValue = true }
-        .sessionTile(radius: Radius.lg)
-    }
-}
-
-struct ProgramChoice: View {
-    @Environment(\.theme) private var theme
-    let id: String
-    let kind: AgentKind
-    let selected: Bool
-    let choose: () -> Void
-
-    var body: some View {
-        Button(action: choose) {
-            HStack(spacing: 8) {
-                AgentMark(kind: kind, size: 22)
-                Text(kind.label).appTextStyle(.subhead).foregroundStyle(selected ? theme.colors.ink : theme.colors.inkMuted)
-                if selected {
-                    Image(icon: .check).font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(theme.colors.accentStrong).transition(AnyTransition.pop)
-                }
-            }
-            .padding(.leading, 8).padding(.trailing, 13).frame(minHeight: 38)
-            .background {
-                if selected {
-                    RaisedBackground(shape: Capsule(), fill: theme.colors.lifted, elevation: .resting)
-                } else {
-                    WellBackground(shape: Capsule())
-                }
-            }
-            .touchTarget()
-        }
-        .buttonStyle(PressScaleStyle())
-        .animation(theme.motion.snappy, value: selected)
-        .accessibilityLabel(Text(kind.label))
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityIdentifier("terminals.new.agent.\(id)")
-    }
-}
-
 struct SheetRow<Leading: View, Trailing: View>: View {
     @Environment(\.theme) private var theme
     @Environment(\.dynamicTypeSize) private var typeSize
