@@ -21,6 +21,7 @@ using PictureSource = std::function<std::unique_ptr<QIODevice>()>;
 [[nodiscard]] QString agentPictureFile();
 
 [[nodiscard]] std::optional<qint64> readyPicture(QIODevice& source, const QString& file);
+[[nodiscard]] std::optional<qint64> readyPicture(const QImage& picture, const QString& file);
 
 void removePictureFiles(QStringList files);
 

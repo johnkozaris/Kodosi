@@ -32,6 +32,13 @@ Item {
         ? currentKey : ""
     readonly property string askTitle: session.canAsk !== true ? ""
         : qsTr("Ask %1 about this").arg(dosi ? "Dosi" : Models.Agents.label(session.program))
+    /// What someone asks goes into the chat of the session. Otherwise it goes into its terminal.
+    readonly property bool chats: chatting && !!session.face
+    /// The one thing that it shows.
+    property CanvasItem thing: null
+    readonly property bool takesMarks: session.canAsk === true && !shelf && thing?.takesMarks === true
+    /// The picture that someone draws on, while they do.
+    property CanvasMarkup markup: null
     property bool revealed: false
     readonly property bool onScreen: visible
 
@@ -41,12 +48,11 @@ Item {
 
     /// Asks about a file, with the words that someone selected in it.
     function ask(key: string): void {
-        const shown = things.itemAt(0) as CanvasItem;
-        if (shown?.key !== key) {
+        if (thing?.key !== key) {
             askAbout(key, "");
             return;
         }
-        shown.selection(words => {
+        thing.selection(words => {
             // The page answers later, and something else can be there by then.
             if (root?.visible && root.shownKey === key)
                 root.askAbout(key, words);
@@ -56,11 +62,24 @@ Item {
         const question = Models.Canvas.question(root.sessionId, key, words);
         if (root.dosi)
             Models.Dosi.ask(question);
-        else if (root.chatting && !!root.session.face)
+        else if (root.chats)
             Models.Chats.chat(root.sessionId).write(question);
         else if (!Models.SessionActions.input(root.sessionId, question))
             return;
         root.asked();
+    }
+
+    function mark(): void {
+        markup = drawing.createObject(body, { session: session, key: thing.key, title: thing.file?.name ?? qsTr("Browser"), page: thing.page,
+            typedIn: Window.activeFocusItem }) as CanvasMarkup;
+        markup.open();
+    }
+    /// The keyboard goes back to where it was, unless the person took it elsewhere.
+    function endMarkup(): void {
+        const typedIn = markup.activeFocus ? markup.typedIn : null;
+        markup.destroy();
+        markup = null;
+        typedIn?.forceActiveFocus();
     }
 
     function openFileMenu(file: var, source: Item, position: point): void {
@@ -151,6 +170,18 @@ Item {
                 }
             }
             KIconButton {
+                glyph: "edit"
+                size: 26
+                // A narrow header has room for the parts of the canvas only. The menus of a file and of the browser have it too.
+                visible: root.takesMarks && (!root.wide || root.width >= KodosiTheme.scaled(520))
+                enabled: !open
+                open: !!root.markup
+                terminalLook: root.look
+                focusPolicy: Qt.TabFocus
+                Accessible.name: qsTr("Markup")
+                onClicked: root.mark()
+            }
+            KIconButton {
                 glyph: "canvas"
                 size: 26
                 terminalLook: root.look
@@ -181,6 +212,8 @@ Item {
             }
         }
         Rectangle {
+            id: body
+
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.topMargin: 3
@@ -196,6 +229,7 @@ Item {
 
             ColumnLayout {
                 anchors.fill: parent
+                enabled: root.markup?.ready !== true
                 spacing: 0
 
                 CanvasFilesRow {
@@ -229,9 +263,8 @@ Item {
                         onMenuRequested: (file, source, position) => root.openFileMenu(file, source, position)
                     }
                     Repeater {
-                        id: things
-
                         model: root.shownKey.length > 0 ? [root.shownKey] : []
+                        onItemAdded: (index, item) => root.thing = item as CanvasItem
 
                         CanvasItem {
                             required property string modelData
@@ -244,6 +277,8 @@ Item {
                             key: modelData
                             askTitle: root.askTitle
                             onAsked: words => root.askAbout(modelData, words)
+                            // A menu gives the keyboard back first.
+                            onMarked: Qt.callLater(root.mark)
                         }
                     }
                     Spinner {
@@ -328,7 +363,23 @@ Item {
             local: root.session.kind === "local"
             askTitle: root.askTitle
             files: root.files.length
+            takesMarks: root.takesMarks && file?.key === root.shownKey
             onAsked: key => root.ask(key)
+            onMarked: Qt.callLater(root.mark)
+        }
+    }
+    Component {
+        id: drawing
+
+        CanvasMarkup {
+            anchors.fill: parent
+            onClosed: root.endMarkup()
+            onArrived: {
+                root.endMarkup();
+                // Without a chat the words stand in the terminal now, and the person sends them there.
+                if (!root.dosi && !root.chats)
+                    root.asked();
+            }
         }
     }
 }

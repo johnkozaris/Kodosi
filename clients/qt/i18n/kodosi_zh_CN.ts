@@ -458,6 +458,10 @@
         <translation>粘贴</translation>
     </message>
     <message>
+        <source>Markup</source>
+        <translation>标注</translation>
+    </message>
+    <message>
         <source>Save to Notes</source>
         <translation>保存到笔记</translation>
     </message>
@@ -730,6 +734,10 @@
         <translation>在文件夹中显示</translation>
     </message>
     <message>
+        <source>Markup</source>
+        <translation>标注</translation>
+    </message>
+    <message>
         <source>Remove from canvas</source>
         <translation>从画布移除</translation>
     </message>
@@ -789,6 +797,49 @@
     </message>
 </context>
 <context>
+    <name>CanvasMarkup</name>
+    <message>
+        <source>Markup</source>
+        <translation>标注</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Red</source>
+        <translation>红色</translation>
+    </message>
+    <message>
+        <source>Blue</source>
+        <translation>蓝色</translation>
+    </message>
+    <message>
+        <source>Ink</source>
+        <translation>墨水</translation>
+    </message>
+    <message>
+        <source>Highlight</source>
+        <translation>高亮</translation>
+    </message>
+    <message>
+        <source>Undo</source>
+        <translation>撤销</translation>
+    </message>
+    <message>
+        <source>Clear</source>
+        <translation>清除</translation>
+    </message>
+    <message>
+        <source>Add a note about your markup…</source>
+        <translation>添加关于标注的说明…</translation>
+    </message>
+    <message>
+        <source>Send to chat</source>
+        <translation>发送到聊天</translation>
+    </message>
+</context>
+<context>
     <name>CanvasPanel</name>
     <message>
         <source>Canvas of %1</source>
@@ -803,8 +854,16 @@
         <translation>就此询问 %1</translation>
     </message>
     <message>
+        <source>Browser</source>
+        <translation>浏览器</translation>
+    </message>
+    <message>
         <source>Computer</source>
         <translation>电脑</translation>
+    </message>
+    <message>
+        <source>Markup</source>
+        <translation>标注</translation>
     </message>
     <message>
         <source>Add a file…</source>

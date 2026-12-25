@@ -11,10 +11,13 @@ KMenu {
     /// How the question about the file is called. Empty where nobody can be asked.
     required property string askTitle
     required property int files
+    /// Someone can draw on a picture of it.
+    required property bool takesMarks
     property var file: null
     readonly property bool there: !!file && file.missing !== true
 
     signal asked(string key)
+    signal marked()
 
     function openFor(shown: var, source: Item, position: point): void {
         file = shown;
@@ -38,6 +41,12 @@ KMenu {
         iconName: "message-agent"
         visible: root.askTitle.length > 0
         onTriggered: root.asked(root.file.key)
+    }
+    KMenuItem {
+        text: qsTr("Markup")
+        iconName: "edit"
+        visible: root.takesMarks
+        onTriggered: root.marked()
     }
     KMenuItem {
         text: qsTr("Remove from canvas")

@@ -26,7 +26,7 @@ QtObject {
     function nameOf(sessionId: string, key: string): string {
         return sessionId + "\n" + key;
     }
-    function show(sessionId: string, key: string, view: string, place: Item): void {
+    function show(sessionId: string, key: string, view: string, place: Item): CanvasDocument {
         const name = nameOf(sessionId, key);
         parked = parked.filter(other => other !== name);
         if (!pages[name]) {
@@ -36,6 +36,7 @@ QtObject {
         const shown = pages[name];
         shown.parent = place;
         shown.anchors.fill = place;
+        return shown;
     }
     function hide(sessionId: string, key: string, place: Item): void {
         const name = nameOf(sessionId, key);
@@ -51,13 +52,6 @@ QtObject {
     function closeOldest(): void {
         while (Object.keys(pages).length > mostViews && parked.length > 0)
             closeNamed(parked[0]);
-    }
-    function selection(sessionId: string, key: string, done: var): void {
-        const shown = pages[nameOf(sessionId, key)];
-        if (shown)
-            shown.selection(done);
-        else
-            done("");
     }
     function closeAll(): void {
         const names = Object.keys(pages);

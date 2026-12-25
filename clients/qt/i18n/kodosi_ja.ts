@@ -458,6 +458,10 @@
         <translation>貼り付け</translation>
     </message>
     <message>
+        <source>Markup</source>
+        <translation>マークアップ</translation>
+    </message>
+    <message>
         <source>Save to Notes</source>
         <translation>ノートに保存</translation>
     </message>
@@ -730,6 +734,10 @@
         <translation>フォルダに表示</translation>
     </message>
     <message>
+        <source>Markup</source>
+        <translation>マークアップ</translation>
+    </message>
+    <message>
         <source>Remove from canvas</source>
         <translation>キャンバスから削除</translation>
     </message>
@@ -789,6 +797,49 @@
     </message>
 </context>
 <context>
+    <name>CanvasMarkup</name>
+    <message>
+        <source>Markup</source>
+        <translation>マークアップ</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>キャンセル</translation>
+    </message>
+    <message>
+        <source>Red</source>
+        <translation>赤</translation>
+    </message>
+    <message>
+        <source>Blue</source>
+        <translation>青</translation>
+    </message>
+    <message>
+        <source>Ink</source>
+        <translation>インク</translation>
+    </message>
+    <message>
+        <source>Highlight</source>
+        <translation>ハイライト</translation>
+    </message>
+    <message>
+        <source>Undo</source>
+        <translation>元に戻す</translation>
+    </message>
+    <message>
+        <source>Clear</source>
+        <translation>クリア</translation>
+    </message>
+    <message>
+        <source>Add a note about your markup…</source>
+        <translation>マークアップについてメモを追加…</translation>
+    </message>
+    <message>
+        <source>Send to chat</source>
+        <translation>チャットに送信</translation>
+    </message>
+</context>
+<context>
     <name>CanvasPanel</name>
     <message>
         <source>Canvas of %1</source>
@@ -803,8 +854,16 @@
         <translation>%1 に質問する</translation>
     </message>
     <message>
+        <source>Browser</source>
+        <translation>ブラウザ</translation>
+    </message>
+    <message>
         <source>Computer</source>
         <translation>コンピュータ</translation>
+    </message>
+    <message>
+        <source>Markup</source>
+        <translation>マークアップ</translation>
     </message>
     <message>
         <source>Add a file…</source>

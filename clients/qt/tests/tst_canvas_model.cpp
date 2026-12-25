@@ -9,6 +9,8 @@
 
 #include <kodosi_runtime.h>
 
+#include <QFile>
+#include <QImage>
 #include <QSignalSpy>
 #include <QtTest/QTest>
 
@@ -169,6 +171,52 @@ private slots:
         QCOMPARE(loaded.size(), 1);
         const auto page = f.files.published(QUrl(f.files.pageAddress(test::id(1), plan)));
         QCOMPARE(page.value_or(std::pair<QByteArray, QByteArray> {}).second, "<p>Plan</"_ba);
+    }
+
+    void aPictureOfTheBrowserComesWholeWhileTheSessionsChange()
+    {
+        Fixture f;
+        const auto picture = "what the browser shows"_ba;
+        const auto list = [&f] {
+            f.commands.list({ test::session(1, false, { { u"canvas"_s, QJsonObject { { u"browser"_s, QJsonObject { { u"state"_s, u"awake"_s } } } } } }) });
+        };
+        QSignalSpy pictured(&f.files, &kodosi::CanvasFiles::pictured);
+        list();
+        f.files.takePicture(test::id(1), u"browser"_s);
+        const auto asked = f.commands.last(u"canvas.request"_s)["request"_L1].toObject();
+        QCOMPARE(asked["key"_L1].toString(), u"browser"_s);
+        list();
+        f.answerPart(picture.size(), picture.first(8));
+        const auto next = f.commands.last(u"canvas.request"_s)["request"_L1].toObject();
+        QCOMPARE(next["offset"_L1].toInt(), 8);
+        QCOMPARE(next["revision"_L1], asked["revision"_L1]);
+        list();
+        f.answerPart(picture.size(), picture.sliced(8));
+        list();
+        const auto number = pictured.takeFirst().at(2).toString().section(u'/', -1).toInt();
+        QCOMPARE(f.files.published(number).value_or(QByteArray {}), picture);
+        f.files.takePicture(test::id(1), u"browser"_s);
+        f.commands.refuse(f.commands.last(u"canvas.request"_s), u"The browser is busy"_s);
+        QVERIFY(pictured.takeFirst().at(2).toString().isEmpty());
+    }
+
+    void aDrawingGoesToTheRunThatItsPictureCameFromAndLeavesNoFile()
+    {
+        Fixture f;
+        QSignalSpy marked(&f.canvas, &kodosi::CanvasModel::marked);
+        f.commands.list({ test::session(1, false, { { u"incarnationId"_s, u"later"_s } }) });
+        f.canvas.mark(test::id(1), u"then"_s, plan, QImage(64, 40, QImage::Format_RGB32), u"Make this red"_s);
+        QTRY_COMPARE(f.commands.count(u"canvas.mark"_s), 1);
+        const auto given = f.commands.last(u"canvas.mark"_s);
+        const auto file = given["picture"_L1].toString();
+        QCOMPARE(QImage(file).size(), QSize(64, 40));
+        QCOMPARE(given["sessionId"_L1].toString(), test::id(1));
+        QCOMPARE(given["expectedRuntimeIncarnationId"_L1].toString(), u"then"_s);
+        QCOMPARE(given["key"_L1].toString(), plan);
+        QCOMPARE(given["note"_L1].toString(), u"Make this red"_s);
+        f.commands.refuse(given, u"It runs no more"_s);
+        QCOMPARE(marked.takeFirst(), (QVariantList { test::id(1), false }));
+        QTRY_VERIFY(!QFile::exists(file));
     }
 
     void aLinkOnTheCanvasOfAnotherComputerOpensNoAddressOfThatComputerHere()

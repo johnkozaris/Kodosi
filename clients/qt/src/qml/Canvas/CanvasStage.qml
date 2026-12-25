@@ -78,7 +78,8 @@ Item {
             x: root.zoomed ? 0 : root.width - root.panel
             width: root.zoomed ? root.width : root.panel
             height: root.height
-            z: 1
+            // The small session stands back while someone draws.
+            z: markup ? 3 : 1
             sessionId: modelData
             session: root.canvasSessionId === modelData ? root.canvasSession : ({})
             wide: root.zoomed
@@ -89,7 +90,7 @@ Item {
             onWiden: wide => root.wideChosen(wide)
             onHide: Models.AppState.closeCanvas(modelData)
             onAsked: {
-                root.wideChosen(false);
+                root.uncover();
                 root.asked();
             }
         }

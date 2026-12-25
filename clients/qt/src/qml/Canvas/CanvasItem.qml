@@ -28,8 +28,15 @@ Item {
     property bool unreadable: false
     property int round: 0
     property string failure: ""
+    property CanvasDocument document: null
+    /// The page that it shows, as a live document or as it is.
+    readonly property var page: document ?? (body.item as CanvasPage)
+    /// Someone can draw on a picture of it.
+    readonly property bool takesMarks: key === "browser" ? canvas?.browser?.state === "awake"
+        : !!file && file.missing !== true && (FileKinds.isPage(file) ? !!page : file.kind === "picture" && !unreadable)
 
     signal asked(string words)
+    signal marked()
 
     function load(): void {
         failure = "";
@@ -42,10 +49,7 @@ Item {
     }
     /// The words that someone selected in it.
     function selection(done: var): void {
-        const page = body.item as CanvasPage;
-        if (documentView.length > 0)
-            DocumentViews.selection(sessionId, key, done);
-        else if (page)
+        if (page)
             page.selection(done);
         else
             done("");
@@ -91,6 +95,7 @@ Item {
             offline: root.hostOffline
             askTitle: root.askTitle
             onAsking: words => root.asked(words)
+            onMarking: root.marked()
         }
     }
     Component {
@@ -129,8 +134,11 @@ Item {
         Item {
             id: place
 
-            Component.onCompleted: DocumentViews.show(root.sessionId, root.key, root.documentView, place)
-            Component.onDestruction: DocumentViews.hide(root.sessionId, root.key, place)
+            Component.onCompleted: root.document = DocumentViews.show(root.sessionId, root.key, root.documentView, place)
+            Component.onDestruction: {
+                root.document = null;
+                DocumentViews.hide(root.sessionId, root.key, place);
+            }
         }
     }
     Component {

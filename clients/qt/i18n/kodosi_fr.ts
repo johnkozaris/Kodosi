@@ -459,6 +459,10 @@
         <translation>Coller</translation>
     </message>
     <message>
+        <source>Markup</source>
+        <translation>Annoter</translation>
+    </message>
+    <message>
         <source>Save to Notes</source>
         <translation>Enregistrer dans Notes</translation>
     </message>
@@ -732,6 +736,10 @@
         <translation>Afficher dans le dossier</translation>
     </message>
     <message>
+        <source>Markup</source>
+        <translation>Annoter</translation>
+    </message>
+    <message>
         <source>Remove from canvas</source>
         <translation>Retirer du canvas</translation>
     </message>
@@ -791,6 +799,49 @@
     </message>
 </context>
 <context>
+    <name>CanvasMarkup</name>
+    <message>
+        <source>Markup</source>
+        <translation>Annoter</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Annuler</translation>
+    </message>
+    <message>
+        <source>Red</source>
+        <translation>Rouge</translation>
+    </message>
+    <message>
+        <source>Blue</source>
+        <translation>Bleu</translation>
+    </message>
+    <message>
+        <source>Ink</source>
+        <translation>Encre</translation>
+    </message>
+    <message>
+        <source>Highlight</source>
+        <translation>Surligneur</translation>
+    </message>
+    <message>
+        <source>Undo</source>
+        <translation>Annuler</translation>
+    </message>
+    <message>
+        <source>Clear</source>
+        <translation>Effacer</translation>
+    </message>
+    <message>
+        <source>Add a note about your markup…</source>
+        <translation>Ajouter une note sur votre annotation…</translation>
+    </message>
+    <message>
+        <source>Send to chat</source>
+        <translation>Envoyer dans le chat</translation>
+    </message>
+</context>
+<context>
     <name>CanvasPanel</name>
     <message>
         <source>Canvas of %1</source>
@@ -805,8 +856,16 @@
         <translation>Demander à %1 à ce sujet</translation>
     </message>
     <message>
+        <source>Browser</source>
+        <translation>Navigateur</translation>
+    </message>
+    <message>
         <source>Computer</source>
         <translation>Ordinateur</translation>
+    </message>
+    <message>
+        <source>Markup</source>
+        <translation>Annoter</translation>
     </message>
     <message>
         <source>Add a file…</source>

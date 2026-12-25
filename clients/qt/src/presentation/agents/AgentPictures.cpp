@@ -125,6 +125,14 @@ std::optional<qint64> readyPicture(QIODevice& source, const QString& file)
     }
 }
 
+std::optional<qint64> readyPicture(const QImage& picture, const QString& file)
+{
+    QBuffer source;
+    source.setData(pngBytes(picture));
+    source.open(QIODevice::ReadOnly);
+    return readyPicture(source, file);
+}
+
 void removePictureFiles(QStringList files)
 {
     if (files.isEmpty())

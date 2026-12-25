@@ -14,6 +14,7 @@ KMenu {
     readonly property string shown: list ? JSON.stringify(list) : ""
 
     signal asking(string words)
+    signal marking()
 
     function choose(choice: var): void {
         feed.step(choice === undefined ? { kind: "choose", menu: list.id } : { kind: "choose", menu: list.id, choice: choice });
@@ -77,6 +78,15 @@ KMenu {
             const words = root.context.selection || root.context.link || "";
             root.choose();
             root.asking(words);
+        }
+    }
+    KMenuItem {
+        text: qsTr("Markup")
+        iconName: "edit"
+        visible: ask.visible
+        onTriggered: {
+            root.choose();
+            root.marking();
         }
     }
     KMenuItem {

@@ -4,8 +4,21 @@ import QtWebEngine
 WebEngineView {
     id: root
 
+    /// What the app itself puts above the page stays out of a picture of it.
+    property bool pictured: false
+
     signal linkRequested(url target)
 
+    /// Takes a picture of the page as it looks now, in every pixel of this screen. `done` gets its address, or an empty one.
+    function picture(done: var): void {
+        const size = Qt.size(Math.round(width * Screen.devicePixelRatio), Math.round(height * Screen.devicePixelRatio));
+        pictured = grabToImage(result => {
+            root.pictured = false;
+            done(result.url.toString());
+        }, size);
+        if (!pictured)
+            done("");
+    }
     function cancelDialog(request: var): void {
         request.accepted = true;
         request.dialogReject();
