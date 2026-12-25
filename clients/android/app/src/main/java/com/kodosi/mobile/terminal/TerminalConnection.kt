@@ -128,7 +128,7 @@ class TerminalConnection(
         if (focus.held) size.settle()
     }
 
-    fun setViewport(next: Viewport) = size.fit(next)
+    fun setViewport(next: Viewport, moving: () -> Boolean) = size.fit(next, moving)
 
     fun send(bytes: ByteArray): Boolean = enqueue(bytes, null)
 

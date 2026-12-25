@@ -70,6 +70,7 @@ import com.kodosi.mobile.ui.ReconnectingNotice
 import com.kodosi.mobile.ui.colors
 import com.kodosi.mobile.ui.compactIme
 import com.kodosi.mobile.ui.rememberHideKeyboard
+import com.kodosi.mobile.ui.rememberKeyboardMoves
 import com.kodosi.mobile.ui.rememberWakeGate
 import com.kodosi.mobile.ui.terminalTile
 import java.io.File
@@ -220,6 +221,7 @@ private fun TerminalBox(
     val preferences by model.preferences.state.collectAsStateWithLifecycle()
     val account by model.account.state.collectAsStateWithLifecycle()
     val openResults by model.sessions.openResults.collectAsStateWithLifecycle()
+    val keyboardMoves = rememberKeyboardMoves()
     val epaper = colors.paper
     val textSize = (if (LocalConfiguration.current.smallestScreenWidthDp >= 600) 14f else 12f) + preferences.textSize
     Box(
@@ -245,6 +247,7 @@ private fun TerminalBox(
                 update = {
                     it.fontSize(textSize)
                     it.look(look)
+                    it.keyboardMoves = keyboardMoves
                     it.onLink = { address -> links.open(address, session.hostName) }
                     it.onPasteFiles = { items ->
                         if (session.canControl) {

@@ -20,6 +20,7 @@ use crate::{
 
 const REFRESH_AGAIN: Duration = Duration::from_secs(1);
 const PROMPT_QUIET: Duration = Duration::from_millis(300);
+const SAVE_CURSOR: &[u8] = b"\x1b7";
 
 pub(super) struct Screen {
     incarnation: Uuid,
@@ -111,12 +112,16 @@ impl Screen {
         size: TerminalSize,
         cell: CellPixels,
     ) -> Result<Vec<Vec<u8>>> {
-        // Ghostty's post-reflow prompt clear misses wrapped rows, so a taller screen clears it first.
-        if size.cols() != self.size.cols()
-            && self.ask(SessionTerminal::cursor_at_prompt).await?
-            && let Ok(taller) = TerminalSize::new(self.size.rows() + 1, self.size.cols())
-        {
-            self.take_size(taller, cell).await?;
+        if self.ask(SessionTerminal::cursor_at_prompt).await? {
+            // Ghostty keeps the row of the saved cursor on the screen. One that a full-screen program
+            // left far below would push the lines above it out of a smaller screen.
+            self.show(Bytes::from_static(SAVE_CURSOR)).await?;
+            // Ghostty's post-reflow prompt clear misses wrapped rows, so a taller screen clears it first.
+            if size.cols() != self.size.cols()
+                && let Ok(taller) = TerminalSize::new(self.size.rows() + 1, self.size.cols())
+            {
+                self.take_size(taller, cell).await?;
+            }
         }
         self.take_size(size, cell).await
     }

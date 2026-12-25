@@ -10,6 +10,7 @@ class TerminalFrame internal constructor(
     val background: Int,
     val cursorColor: Int,
     val mouseTracking: Boolean,
+    val wheelPressesArrows: Boolean,
     internal val placementGeneration: Long,
     val images: List<TerminalImage>,
     private val lines: Array<Line>
@@ -136,7 +137,8 @@ internal class TerminalFrames {
             ),
             background = buffer.getInt(12),
             cursorColor = buffer.getInt(16),
-            mouseTracking = buffer.get(10).toInt() != 0,
+            mouseTracking = buffer.get(10).toInt() and 1 != 0,
+            wheelPressesArrows = buffer.get(10).toInt() and 2 != 0,
             placementGeneration = buffer.getLong(PLACEMENT_GENERATION_AT),
             images = images,
             lines = lines.requireNoNulls()

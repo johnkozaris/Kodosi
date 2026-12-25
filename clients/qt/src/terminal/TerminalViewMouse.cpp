@@ -5,6 +5,7 @@
 #include <QCursor>
 #include <QGuiApplication>
 #include <QHoverEvent>
+#include <QKeyEvent>
 #include <QMouseEvent>
 #include <QStyleHints>
 #include <QWheelEvent>
@@ -164,12 +165,16 @@ void TerminalView::wheelEvent(QWheelEvent* event)
     const auto report = [&] { return reportMouse(TerminalMouseAction::Press, button, event->position(), event->modifiers(), false); };
     if (rows == 0)
         return;
-    if (!report()) {
+    if (report()) {
+        for (int row = 1; row < std::abs(rows); ++row)
+            (void)report();
+    } else if (m_frame->wheelPressesArrows) {
+        const QKeyEvent arrow(QEvent::KeyPress, rows < 0 ? Qt::Key_Up : Qt::Key_Down, Qt::NoModifier);
+        for (int row = 0; row < std::abs(rows); ++row)
+            (void)sendKey(arrow, TerminalKeyAction::Press);
+    } else {
         show(m_terminal->feed->kernel.scroll({ TerminalScroll::By::Rows, rows }));
-        return;
     }
-    for (int row = 1; row < std::abs(rows); ++row)
-        (void)report();
 }
 
 /// A smooth wheel turns by pixels, another one by notches of three rows. What is less than a row waits for the next turn.

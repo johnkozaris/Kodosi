@@ -12,6 +12,8 @@ KSheet {
 
     readonly property string step: Models.Account.step
     readonly property bool failed: step === "signedOut" && Models.Account.message.length > 0
+    /// The notice above the window repeats what the sheet says.
+    readonly property bool saidTwice: opened && failed && Models.AppState.error.length > 0
     readonly property bool done: Models.Account.ready
     /// Somebody is signed in, but no device of theirs trusts this one yet.
     readonly property bool approves: Models.Account.signedIn && !done && !connects
@@ -34,8 +36,7 @@ KSheet {
         if (!Models.Account.signedIn)
             Models.Account.login();
     }
-    // The sheet says it itself.
-    onFailedChanged: if (failed && opened) Models.AppState.clearError()
+    onSaidTwiceChanged: if (saidTwice) Models.AppState.clearError()
     onClosed: if (!Models.Account.signedIn && !failed) Models.Account.cancelLogin()
 
     contentItem: ColumnLayout {

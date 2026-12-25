@@ -404,7 +404,7 @@ NATIVE(jint, Frame, jlong handle, jobject buffer, jboolean whole) {
         put16(header + 6, cursor.viewport_has_value ? cursor.viewport_y : 0);
         header[8] = visible;
         header[9] = (uint8_t)cursor.visual_style;
-        header[10] = mouse_tracking;
+        header[10] = (uint8_t)(mouse_tracking | kodosi_vt_wheel_presses_arrows(kernel->terminal) << 1);
         header[11] = cursor.viewport_has_value && cursor.wide_tail;
         put32(header + 12, rgb(colors.background));
         put32(header + 16, rgb(colors.cursor_has_value ? colors.cursor : colors.foreground));

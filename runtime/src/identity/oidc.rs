@@ -4,7 +4,7 @@ use std::{sync::Mutex, time::Duration};
 
 use aws_lc_rs::digest::{SHA256, digest};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-use reqwest::{Client, Url};
+use reqwest::{Client, RequestBuilder, Response, Url};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
@@ -103,7 +103,7 @@ impl Oidc {
             "{}/.well-known/openid-configuration",
             self.issuer.as_str().trim_end_matches('/')
         );
-        let response = self.client.get(endpoint).send().await?.error_for_status()?;
+        let response = send(self.client.get(endpoint)).await?.error_for_status()?;
         let bytes = read_bounded(response, MAX_REPLY).await?;
         let discovery: Discovery = serde_json::from_slice(&bytes)?;
         if discovery.issuer.trim_end_matches('/') != self.issuer.as_str().trim_end_matches('/') {
@@ -135,7 +135,7 @@ impl Oidc {
         endpoint: &str,
         form: &[(&str, &str)],
     ) -> Result<(Option<reqwest::Error>, Zeroizing<Vec<u8>>)> {
-        let sent = self.client.post(endpoint).form(form).send().await;
+        let sent = send(self.client.post(endpoint).form(form)).await;
         let response = sent.inspect_err(|_| self.clear_discovery())?;
         let failure = response.error_for_status_ref().err();
         let answer = read_bounded(response, MAX_REPLY).await?;
@@ -159,6 +159,14 @@ impl Oidc {
         }
         self.clear_discovery();
         Err(failure.into())
+    }
+}
+
+/// Someone who signs in can only try again, so an answer that never came is a server out of reach.
+async fn send(request: RequestBuilder) -> Result<Response> {
+    match request.send().await.map_err(Error::from) {
+        Err(Error::Timeout | Error::Dropped) => Err(Error::Unreachable),
+        sent => sent,
     }
 }
 

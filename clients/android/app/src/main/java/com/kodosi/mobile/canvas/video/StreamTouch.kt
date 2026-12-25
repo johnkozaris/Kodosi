@@ -3,10 +3,9 @@ package com.kodosi.mobile.canvas.video
 import android.view.GestureDetector
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
-import android.view.View
 import android.view.ViewConfiguration
-import android.widget.OverScroller
 import androidx.compose.ui.geometry.Offset
+import com.kodosi.mobile.ui.Fling
 import kotlin.math.abs
 
 /**
@@ -32,7 +31,7 @@ internal class StreamTouch(private val view: StreamInput, private val pointer: S
     /** How far apart two fingers on a trackpad are, as long as they only scroll. */
     private var scrollSpan: Float? = null
     private val slop = ViewConfiguration.get(view.context).scaledTouchSlop
-    private val fling = Fling(view) { at, delta -> pointer.send("wheel", at, delta = delta) }
+    private val fling = Fling<Offset>(view) { at, delta -> pointer.send("wheel", at, delta = delta) }
     private var stoppedFling = false
     private val gestures = GestureDetector(view.context, OneFinger()).apply { setOnDoubleTapListener(null) }
 
@@ -185,46 +184,6 @@ internal class StreamTouch(private val view: StreamInput, private val pointer: S
 
         fun moved(since: Fingers, slop: Int) =
             (first - since.first).getDistance() > slop || (second - since.second).getDistance() > slop
-    }
-
-    /** Scrolls on for a moment after the finger left. */
-    private class Fling(private val view: View, private val scroll: (at: Offset, delta: Offset) -> Unit) : Runnable {
-        private val scroller = OverScroller(view.context)
-        private var at = Offset.Zero
-        private var x = 0
-        private var y = 0
-        val runs: Boolean get() = !scroller.isFinished
-
-        fun start(from: Offset, velocityX: Float, velocityY: Float) {
-            at = from
-            x = 0
-            y = 0
-            scroller.fling(
-                0,
-                0,
-                -velocityX.toInt(),
-                -velocityY.toInt(),
-                Int.MIN_VALUE,
-                Int.MAX_VALUE,
-                Int.MIN_VALUE,
-                Int.MAX_VALUE
-            )
-            view.postOnAnimation(this)
-        }
-
-        override fun run() {
-            if (!scroller.computeScrollOffset()) return
-            val delta = Offset((scroller.currX - x).toFloat(), (scroller.currY - y).toFloat())
-            x = scroller.currX
-            y = scroller.currY
-            if (delta != Offset.Zero) scroll(at, delta)
-            view.postOnAnimation(this)
-        }
-
-        fun stop() {
-            scroller.forceFinished(true)
-            view.removeCallbacks(this)
-        }
     }
 
     private companion object {
