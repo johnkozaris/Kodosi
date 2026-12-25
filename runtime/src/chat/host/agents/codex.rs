@@ -19,9 +19,9 @@ use super::{
     items::{Items, is_name},
 };
 use crate::{
-    agents::AgentSettings,
+    agents::{AgentSettings, Permissions},
     chat::{
-        facts::{ChatContext, ChatControl, ChatFacts, ChatMode, ChatNow},
+        facts::{ChatCommand, ChatContext, ChatControl, ChatFacts, ChatMode, ChatNow},
         host::{
             MOST_TARGET,
             asks::{Ask, ask_name},
@@ -37,7 +37,7 @@ use crate::{
 };
 
 use history::HISTORY;
-use messages::Input;
+use messages::{Input, changed_settings};
 use threads::Startup;
 use tools::change;
 
@@ -69,6 +69,8 @@ pub(super) struct Codex {
     plan_mode: Option<Value>,
     loading_modes: bool,
     plan: Option<String>,
+    /// The terminal shows the question about its plan too.
+    asks_there: bool,
     now: Option<ChatNow>,
 }
 
@@ -183,19 +185,22 @@ impl Codex {
             ..ChatFacts::default()
         };
         chat.greeted(true, facts);
-        let mut model = native_command("model");
-        model.opens = Some(ChatControl::Model);
-        let mut review = native_command("review");
-        review.hint = "[--uncommitted | --base main | --commit <sha>]".to_owned();
-        chat.set_commands([
-            native_command("compact"),
-            native_command("plan"),
-            native_command("rename"),
-            review,
-            model,
-            native_command("goal"),
-            native_command("skills"),
-        ]);
+        let own = ["compact", "plan", "rename", "goal", "skills"].map(native_command);
+        let review = ChatCommand {
+            hint: "[--uncommitted | --base main | --commit <sha>]".to_owned(),
+            ..native_command("review")
+        };
+        let settings = ["model", "fast", "permissions"].map(|name| ChatCommand {
+            opens: Some(ChatControl::Model),
+            ..native_command(name)
+        });
+        let in_terminal = crate::agents::Agent::Codex.known().terminal_commands;
+        let in_terminal = in_terminal.split_whitespace().map(|name| ChatCommand {
+            terminal: true,
+            ..native_command(name)
+        });
+        let commands = own.into_iter().chain([review]).chain(settings);
+        chat.set_commands(commands.chain(in_terminal));
         self.calls
             .ask("collaborationMode/list", json!({}), |codex, _, _, modes| {
                 let mut modes = modes.into_iter().flat_map(|modes| list(modes, "data"));
@@ -355,6 +360,7 @@ impl Codex {
         self.now = None;
         self.summary_part = None;
         self.plan = None;
+        self.asks_there = false;
         chat.queue.rests = false;
         let plan = |ask: &Ask| matches!(ask.body, AskBody::Plan { .. });
         chat.end_ask(plan, |_| (ToolState::Done, None));
@@ -425,7 +431,8 @@ impl Codex {
         };
         let cancelling = stopped && end == TurnEnd::Stopped;
         let mut cancelled = Vec::new();
-        chat.finish_open(!stopped && end == TurnEnd::Stopped, |id, tool| {
+        // Codex lets a command run on after its turn. Only a stop in the chat ends it too.
+        chat.finish_open(!stopped, |id, tool| {
             if tool.in_background() {
                 return false;
             }
@@ -481,6 +488,13 @@ impl Agent for Codex {
         AgentSettings {
             model: facts.model.clone(),
             effort: facts.effort.clone(),
+            // Its line does not tell them once it came back to a conversation.
+            permissions: match facts.mode {
+                Some(ChatMode::Ask) => Some(Permissions::Ask),
+                Some(ChatMode::Auto) => Some(Permissions::Auto),
+                Some(ChatMode::Unrestricted) => Some(Permissions::Unrestricted),
+                _ => None,
+            },
             ..AgentSettings::default()
         }
     }
@@ -506,6 +520,7 @@ impl Agent for Codex {
         self.turn = None;
         self.now = None;
         self.plan = None;
+        self.asks_there = false;
         self.handed = None;
         self.reverted_by.clear();
         self.children.clear();
@@ -558,6 +573,29 @@ impl Agent for Codex {
         self.calls.take()
     }
 
+    fn leaves_question(&mut self, chat: &Chat) -> bool {
+        chat.asks.is_empty() && std::mem::take(&mut self.asks_there)
+    }
+
+    fn change(&mut self, line: &str) -> Vec<Value> {
+        let (Some(thread), Some(mut settings)) = (&self.thread, changed_settings(line)) else {
+            return Vec::new();
+        };
+        // It counts for the work after a plan too.
+        if let Some((model, effort)) = &mut self.default_mode {
+            *model = words(&settings, "model").unwrap_or_else(|| std::mem::take(model));
+            *effort = words(&settings, "effort").or_else(|| effort.take());
+        }
+        settings["threadId"] = json!(thread);
+        let method = "thread/settings/update";
+        self.calls.ask(method, settings, |_, chat, at, reply| {
+            if let Err(error) = reply {
+                chat.push(at, refused(error));
+            }
+        });
+        self.calls.take()
+    }
+
     fn stop(&mut self, chat: &mut Chat) -> Option<Value> {
         let runs = |turn: &Turn| !turn.stopped && (turn.id.is_some() || turn.review);
         if !chat.refuse_asks() && self.turn.as_ref().is_some_and(runs) {
@@ -565,6 +603,12 @@ impl Agent for Codex {
         }
         None
     }
+}
+
+/// The words of Codex for something that it did not do.
+fn refused(error: &Value) -> ChatBody {
+    let error = words(error, "message").unwrap_or_else(|| text!("That did not work.").to_string());
+    failed_note(&error, "")
 }
 
 fn starts_review(turn: &Value) -> bool {

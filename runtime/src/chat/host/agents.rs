@@ -48,6 +48,8 @@ pub(crate) struct ChatAgent {
     pub helpers: u8,
     pub runs: Option<AgentRuns>,
     pub plan: Option<Arc<GroupedPlan>>,
+    /// It rests, and its chat shows a question that its program does not report.
+    pub asks: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -97,6 +99,11 @@ pub(super) trait Agent: Send {
         false
     }
 
+    /// Whether its terminal still shows a question that got its answer in the chat.
+    fn leaves_question(&mut self, _chat: &Chat) -> bool {
+        false
+    }
+
     /// What goes to the agent for a line that changes how it works. Nothing when only its terminal
     /// takes that line.
     fn change(&mut self, _line: &str) -> Vec<Value> {
@@ -119,7 +126,8 @@ pub(super) trait Agent: Send {
         SessionFace::Terminal
     }
 
-    /// The model, the effort and the size of the context that it runs with, as far as it says so.
+    /// The model, the effort, the size of the context and the permissions that it runs with, as far
+    /// as it says so.
     fn runs(&self, _facts: &ChatFacts) -> AgentSettings {
         AgentSettings::default()
     }

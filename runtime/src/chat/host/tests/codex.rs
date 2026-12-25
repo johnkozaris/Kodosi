@@ -432,6 +432,14 @@ fn only_the_complete_plan_of_codex_is_offered_and_an_approval_starts_the_work() 
     ] {
         let plan = |id: &str, text: &str| json!({"id":id,"type":"plan","text":text});
         let mut play = joining();
+        for (mode, effort) in [("default", "low"), ("plan", "medium")] {
+            play.note(
+                "thread/settings/updated",
+                json!({"threadSettings":{
+                    "model":"small", "effort":effort, "collaborationMode":{"mode":mode}
+                }}),
+            );
+        }
         play.note(
             "item/plan/delta",
             json!({"turnId":"now","itemId":"p","delta":"Check "}),
@@ -452,10 +460,22 @@ fn only_the_complete_plan_of_codex_is_offered_and_an_approval_starts_the_work() 
         assert!(
             matches!(&play.view.asks[0].body, AskBody::Plan { text, .. } if text == "Check and test the files.")
         );
+        let commands = play.agent.change("/model --reasoning=high");
+        play.goes(commands);
+        assert_eq!(calls(&play, "thread/settings/update")[0]["effort"], "high");
+        assert!(!play.agent.leaves_question(&play.chat), "it is open");
         play.answer(&answer);
+        assert!(
+            play.agent.leaves_question(&play.chat),
+            "the terminal still asks"
+        );
         let start = &calls(&play, "turn/start")[0];
         assert_eq!(start["input"][0]["text"], words);
         assert_eq!(start["collaborationMode"]["mode"], mode);
+        if !mode.is_null() {
+            let settings = &start["collaborationMode"]["settings"];
+            assert_eq!(settings["reasoning_effort"], "high");
+        }
         play.note(
             "item/completed",
             json!({"turnId":"next","item":wrote("w", words)}),
@@ -463,6 +483,21 @@ fn only_the_complete_plan_of_codex_is_offered_and_an_approval_starts_the_work() 
         assert_eq!(play.words().last(), Some(&words));
         assert_eq!(calls(&play, "turn/start").len(), 1);
     }
+}
+
+#[test]
+fn a_plan_that_gets_its_answer_in_the_terminal_of_codex_gets_no_key_there() {
+    let mut play = joining();
+    play.reply("thread/turns/list", json!({"data":[]}));
+    let plan = json!({"id":"p","type":"plan","text":"Check the files."});
+    play.note(
+        "turn/completed",
+        json!({"turn":turn("now", "completed", &[plan])}),
+    );
+    assert_eq!(play.view.asks.len(), 1);
+    play.note("turn/started", json!({"turn":{"id":"next"}}));
+    assert!(play.view.asks.is_empty());
+    assert!(!play.agent.leaves_question(&play.chat));
 }
 
 #[test]

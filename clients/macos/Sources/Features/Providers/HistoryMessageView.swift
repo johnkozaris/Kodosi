@@ -23,7 +23,7 @@ struct HistoryMessageView: View {
         } else {
             HStack(alignment: .top, spacing: 10) {
                 AgentMark(kind: agent, size: 24)
-                text.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 3)
+                AgentProse(text: entry.content).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 3)
             }
         }
     }

@@ -2,15 +2,12 @@ use std::collections::HashMap;
 
 use serde_json::{Value, json};
 
-use super::{Codex, Follows, describe, settings, workers::refresh_children};
+use super::{Codex, Follows, describe, refused, settings, workers::refresh_children};
 use crate::chat::{
     facts::ChatFacts,
     host::{
         MOST_TARGET,
-        agents::{
-            bodies::failed_note,
-            items::{Items, is_name},
-        },
+        agents::items::{Items, is_name},
         json::{text, words},
         state::Chat,
     },
@@ -346,9 +343,7 @@ impl Codex {
                     && turn.id.as_ref() == Some(&id)
                 {
                     turn.stopped = false;
-                    let error = words(error, "message")
-                        .unwrap_or_else(|| text!("That did not work.").to_string());
-                    chat.push(at, failed_note(&error, ""));
+                    chat.push(at, refused(error));
                 }
             });
     }

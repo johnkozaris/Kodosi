@@ -148,6 +148,12 @@ impl Codex {
             "mcpToolCall" => Some(mcp_call(item)),
             _ => None,
         };
+        // It waits for its helpers, and each of them has a step of its own.
+        if matches!(&detail, Some(ToolDetail::Agent { name, children, .. })
+            if name == "wait" && children.is_empty())
+        {
+            return;
+        }
         let known = self.items.get(id).cloned();
         if done
             && let Some(shown) = &known

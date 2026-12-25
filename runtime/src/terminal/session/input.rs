@@ -17,6 +17,7 @@ use crate::{
     Error, Result,
     agents::{Agent, QuietHold},
     chat::{Key, Press},
+    terminal::agent_asks,
 };
 
 const START_PATIENCE: Duration = Duration::from_secs(3);
@@ -87,11 +88,16 @@ impl LocalActor {
 
     /// A key that the chat asks for. Everything that keeps a message out keeps an Enter out too,
     /// and an open question keeps an Escape out, because that would answer it.
-    pub(super) fn press(&mut self, press: Press) {
+    pub(super) async fn press(&mut self, press: Press) {
         let agent = Some(press.agent);
         let (taken, key) = match press.key {
-            Key::Enter => (self.program.takes_message(&self.pty, agent).is_ok(), b"\r"),
+            Key::Enter => (self.takes_message(agent).await.is_ok(), b"\r"),
             Key::Escape => (self.program.takes_escape(&self.pty, agent), b"\x1b"),
+            Key::Answered => (
+                self.program.takes_escape(&self.pty, agent)
+                    && self.shows_question(press.agent).await,
+                b"\x1b",
+            ),
         };
         let goes_in = taken && self.typing.press(key).is_ok();
         if goes_in {
@@ -120,11 +126,30 @@ impl LocalActor {
         resumes: bool,
     ) -> Result<()> {
         self.typing.nobody_types()?;
-        let (group, agent) = self.program.takes_message(&self.pty, expected)?;
+        let (group, agent) = self.takes_message(expected).await?;
         let line = Line::new(delivery, connection, group, agent);
         self.typing
             .address(write, line, &self.screen, resumes)
             .await
+    }
+
+    /// The agent in front and its process group, if a line would reach its composer now.
+    async fn takes_message(&mut self, expected: Option<Agent>) -> Result<(u32, Agent)> {
+        let there = self.program.takes_message(&self.pty, expected)?;
+        if self.shows_question(there.1).await {
+            return Err(Error::Text(agent_asks()));
+        }
+        Ok(there)
+    }
+
+    /// Whether the screen shows a question of this agent that a typed line would answer.
+    async fn shows_question(&mut self, agent: Agent) -> bool {
+        let questions = agent.known().questions;
+        if questions.is_empty() {
+            return false;
+        }
+        let screen = self.screen.ask(|terminal| terminal.text(false)).await;
+        screen.is_ok_and(|screen| crate::agents::asks(questions, &screen))
     }
 
     pub(super) fn run_line(&mut self, line: &str, quiet: Option<QuietHold>) -> Result<()> {

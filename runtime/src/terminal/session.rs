@@ -507,7 +507,7 @@ impl LocalActor {
                 Ok(()) = self.beside.window.changed() => false,
                 Ok(()) = self.beside.screen.changed() => false,
                 Ok(()) = self.linked.agent.changed() => { self.publish_view(); false }
-                Some(press) = self.linked.keys.recv() => { self.press(press); false }
+                Some(press) = self.linked.keys.recv() => { self.press(press).await; false }
                 Ok(()) = self.host_look.changed() => { self.follow_look().await; false }
                 () = self.record.changed() => false,
                 transfer = self.reader.transfer(buffer, input.as_deref()) => match transfer {

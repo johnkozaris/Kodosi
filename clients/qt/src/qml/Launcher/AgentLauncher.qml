@@ -430,6 +430,8 @@ ColumnLayout {
             size: 32
             Accessible.name: qsTr("Resume a conversation")
             onClicked: {
+                if (AgentOptions.historyProviders.some(entry => entry.value === chosen.agent))
+                    Models.ConversationHistory.provider = chosen.agent
                 root.closeRequested()
                 Ask.history()
             }
