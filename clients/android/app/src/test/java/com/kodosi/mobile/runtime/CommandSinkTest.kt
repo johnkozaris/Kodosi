@@ -25,9 +25,11 @@ class CommandSinkTest {
     fun anotherAccountEndsTheRequestsOfTheLastOne() = runTest {
         sink.setAccount("ana", 1)
         val pending = async(start = CoroutineStart.UNDISPATCHED) { runCatching { sink.request("session.openRemote") } }
+        val requestId = sent.last("session.openRemote").string("requestId")
 
         sink.setAccount("bo", 2)
         assertEquals(TestWords.accountChanged, pending.await().exceptionOrNull()?.message)
+        assertTrue(sink.receive(refusal(requestId, "session.openRemote", "The session or the account changed.")))
     }
 
     @Test

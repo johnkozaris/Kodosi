@@ -129,16 +129,17 @@ class CommandSink(private val words: Words) {
         return true
     }
 
+    /** Ends every request. An answer that still comes reaches nobody. */
     fun cancelPending(error: Throwable = RuntimeFailure(words.unavailable)) {
-        val waiting = synchronized(pending) { pending.values.toList().also { pending.clear() } }
+        val waiting = synchronized(pending) {
+            pending.keys.forEach(::abandon)
+            pending.values.toList().also { pending.clear() }
+        }
         for (request in waiting) request.answer.completeExceptionally(error)
     }
 
     /** The app missed events, and answers may be among them. */
-    fun abandonPending() {
-        synchronized(pending) { pending.keys.forEach(::abandon) }
-        cancelPending(RuntimeFailure(words.outcomeUnknown))
-    }
+    fun abandonPending() = cancelPending(RuntimeFailure(words.outcomeUnknown))
 
     private fun abandon(requestId: String) {
         abandoned.addLast(requestId)
