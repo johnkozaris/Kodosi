@@ -391,7 +391,7 @@ struct ChatFindBar: View {
         HStack(spacing: 5) {
             Image(icon: .search).foregroundStyle(theme.colors.inkMuted)
             TextField(text: $query) { Text("Find in chat", bundle: .module) }
-                .textFieldStyle(.plain).focused($focused)
+                .textFieldStyle(.plain).startsFocused($focused)
                 .onSubmit { move(1) }.accessibilityIdentifier("chat.find.query")
             if !query.isEmpty {
                 Text(verbatim: "\((current?.index ?? -1) + 1)/\(hits.count)").appTextStyle(.monoCaption)
@@ -409,6 +409,5 @@ struct ChatFindBar: View {
             }
         }
         .onKeyPress(.escape) { close(); return .handled }
-        .task { focused = true }
     }
 }

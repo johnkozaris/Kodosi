@@ -41,6 +41,17 @@ public struct WellTextFieldStyle: @MainActor TextFieldStyle {
     }
 }
 
+public extension View {
+    /// This field takes the keyboard when it appears. It asks one turn later: while an app such as VoiceOver reads the window, the
+    /// click that opened the field would take the keyboard away from it again.
+    func startsFocused(_ focused: FocusState<Bool>.Binding) -> some View {
+        self.focused(focused).task {
+            await Task.yield()
+            focused.wrappedValue = true
+        }
+    }
+}
+
 public struct KodosiSwitchStyle: ToggleStyle {
     #if os(iOS)
         private static let track = CGSize(width: 46, height: 28)
