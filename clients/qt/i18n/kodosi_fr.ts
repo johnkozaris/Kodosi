@@ -1182,7 +1182,7 @@
     </message>
     <message>
         <source>Sent by your</source>
-        <translation>Envoyé par ton</translation>
+        <translation>Envoyé par votre</translation>
     </message>
     <message>
         <source>%1 messages in %2</source>

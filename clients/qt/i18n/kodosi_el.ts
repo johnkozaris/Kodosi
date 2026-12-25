@@ -1182,7 +1182,7 @@
     </message>
     <message>
         <source>Sent by your</source>
-        <translation>Εστάλη από τον δικό σου</translation>
+        <translation>Εστάλη από τον δικό σας</translation>
     </message>
     <message>
         <source>%1 messages in %2</source>
@@ -2104,7 +2104,7 @@
     <name>DosiSettings</name>
     <message>
         <source>Your personal assistant in Kodosi</source>
-        <translation>Ο προσωπικός σου βοηθός στο Kodosi</translation>
+        <translation>Ο προσωπικός σας βοηθός στο Kodosi</translation>
     </message>
     <message>
         <source>Use Dosi</source>
@@ -2144,7 +2144,7 @@
     </message>
     <message>
         <source>Saved in SOUL.md and synced across your computers.</source>
-        <translation>Αποθηκεύεται στο SOUL.md και συγχρονίζεται σε όλους τους υπολογιστές σου.</translation>
+        <translation>Αποθηκεύεται στο SOUL.md και συγχρονίζεται σε όλους τους υπολογιστές σας.</translation>
     </message>
     <message>
         <source>Instructions</source>
@@ -2184,7 +2184,7 @@
     </message>
     <message>
         <source>Saved in MEMORY.md and synced across your computers.</source>
-        <translation>Αποθηκεύεται στο MEMORY.md και συγχρονίζεται σε όλους τους υπολογιστές σου.</translation>
+        <translation>Αποθηκεύεται στο MEMORY.md και συγχρονίζεται σε όλους τους υπολογιστές σας.</translation>
     </message>
     <message>
         <source>Empty</source>
@@ -2262,7 +2262,7 @@
     </message>
     <message>
         <source>Your personal assistant in Kodosi</source>
-        <translation>Ο προσωπικός σου βοηθός στο Kodosi</translation>
+        <translation>Ο προσωπικός σας βοηθός στο Kodosi</translation>
     </message>
     <message>
         <source>What needs me?</source>
