@@ -121,7 +121,7 @@ async function hello($, rewound) {
   const arriving = new Set(early.filter(event => event.k === 'row' && event.uuid).map(event => event.uuid))
   const history = (rows || []).filter(row => !arriving.has(row.uuid))
   if (history.length) {
-    for (const { items } of batches(history, HISTORY_PART)) tell($, 'history', { rows: items })
+    for (const { items, more } of batches(history, HISTORY_PART)) tell($, 'history', { rows: items, more })
   }
   for (const event of early) delivery.push(event)
 }

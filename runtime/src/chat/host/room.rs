@@ -74,6 +74,8 @@ pub(crate) enum Key {
 struct Link {
     id: String,
     batch: u64,
+    /// More of an earlier conversation comes.
+    past: bool,
     /// It waits for commands, so it is there.
     poll: Option<oneshot::Sender<Vec<Value>>>,
     commands: Vec<Value>,
@@ -203,6 +205,7 @@ impl Room {
             return true;
         }
         link.batch = batch;
+        link.past = events.last().is_some_and(|event| event["more"] == true);
         let destination = self.chat.destination().to_owned();
         for event in events {
             if let Some(agent) = &mut self.agent {
@@ -244,6 +247,7 @@ impl Room {
         self.link = Some(Link {
             id: link,
             batch: 0,
+            past: false,
             seen: Instant::now(),
             gone: None,
             poll: None,
@@ -489,7 +493,10 @@ impl Room {
             changed
         });
         let next = self.told + TEXT_PACE;
-        if self.chat.only_grew() && !self.viewers.is_empty() && Instant::now() < next {
+        if self.link.as_ref().is_some_and(|link| link.past) {
+            // The viewers get it in one piece, without the steps that leave again at once.
+            self.chat.trim();
+        } else if self.chat.only_grew() && !self.viewers.is_empty() && Instant::now() < next {
             self.text_due = Some(next);
         } else {
             self.publish();
