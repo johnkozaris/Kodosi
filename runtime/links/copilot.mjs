@@ -47,6 +47,7 @@ const READ = {
   'subagent.failed': ['toolCallId'],
   'session.usage_info': ['tokenLimit', 'currentTokens'],
   'session.context_cleared': [],
+  'session.resume': [],
   'session.context_changed': ['cwd'],
   'session.model_change': ['newModel', 'reasoningEffort', 'contextTier'],
   'session.mode_changed': ['newMode'],

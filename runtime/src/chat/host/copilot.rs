@@ -209,11 +209,12 @@ impl Copilot {
             }
             let at = number(earlier, "at");
             // The journal can omit idle events. A fresh request, also one for a
-            // compaction, ends the previous turn at its last activity. A steer
-            // stays in that turn.
+            // compaction, and a new start of Copilot end the previous turn at its
+            // last activity. A steer stays in that turn.
             let fresh = match text(earlier, "type") {
                 "user.message" => text(&earlier["data"], "delivery") != "steering",
                 "session.compaction_start" => text(&earlier["data"], "trigger") == "manual",
+                "session.resume" => true,
                 _ => false,
             };
             if fresh && text(earlier, "agent").is_empty() && self.turn.is_some() {
