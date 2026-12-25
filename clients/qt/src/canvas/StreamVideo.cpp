@@ -61,7 +61,7 @@ StreamVideo::StreamVideo(const QString& key, QQuickItem* parent)
 StreamVideo::~StreamVideo()
 {
     keep();
-    if (m_pipes && !m_pipe.isEmpty())
+    if (m_pipes)
         m_pipes->close(m_pipe);
 }
 
@@ -201,7 +201,7 @@ void StreamVideo::join()
 
 void StreamVideo::leave()
 {
-    if (m_pipes && !m_pipe.isEmpty())
+    if (m_pipes)
         m_pipes->close(m_pipe);
     m_stream->forget();
     m_detail = {};
