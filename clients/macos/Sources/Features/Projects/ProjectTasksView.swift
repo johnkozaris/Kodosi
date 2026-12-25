@@ -8,6 +8,7 @@ struct ProjectTasksView: View {
     let projectId: String
     let state: ProjectViewState
     @Bindable var workspace: ProjectWorkspace
+    @State private var picksIssues = false
     @FocusState private var adding: Bool
 
     private var repositories: [ProjectRepository] {
@@ -35,12 +36,10 @@ struct ProjectTasksView: View {
                     Button("Add", action: create).buttonStyle(.kodosi(.primary, size: .small)).disabled(workspace.busy)
                         .accessibilityIdentifier("project.task.create").transition(AnyTransition.pop)
                 } else {
-                    IconButton(title: "Add issues", symbol: .issue, identifier: "project.task.issues", size: 28,
-                               open: workspace.showsIssuePicker)
-                    {
-                        workspace.showsIssuePicker = true
+                    IconButton(title: "Add issues", symbol: .issue, identifier: "project.task.issues", size: 28, open: picksIssues) {
+                        picksIssues = true
                     }
-                    .kodosiPopover(isPresented: $workspace.showsIssuePicker, alignment: .trailing) {
+                    .kodosiPopover(isPresented: $picksIssues, alignment: .trailing) {
                         IssuePicker(projectId: projectId).padding(12).frame(width: 420)
                     }
                     .transition(AnyTransition.pop)

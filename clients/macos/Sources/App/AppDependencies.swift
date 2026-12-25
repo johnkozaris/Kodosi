@@ -230,7 +230,7 @@ final class AppDependencies: AppCore {
     override func start(_ session: SessionStart) async throws -> String? {
         var session = session
         if let project = session.projectId {
-            workbench.workspace(of: project).shownSection = 0
+            workbench.workspace(of: project).part = .sessions
         }
         if session.branch != nil {
             session.worktrees = settings.branchFolder

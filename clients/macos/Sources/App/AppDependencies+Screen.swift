@@ -47,7 +47,7 @@ extension AppDependencies {
             guard let project = workbench.selectedProjectId, session(id)?.projectId == project, let workspace = workbench.workspace else {
                 return false
             }
-            return workspace.shownSection == 0 && workspace.selectedTerminal == id
+            return workspace.part == .sessions && workspace.selectedTerminal == id
         case .people, .settings:
             return false
         }

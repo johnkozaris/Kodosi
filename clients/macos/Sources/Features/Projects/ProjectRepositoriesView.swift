@@ -8,7 +8,8 @@ struct ProjectRepositoriesView: View {
     @Namespace private var chip
     let projectId: String
     let state: ProjectViewState
-    @Bindable var workspace: ProjectWorkspace
+    let workspace: ProjectWorkspace
+    @State private var linking = false
     @State private var refresh = 0
 
     private var repositories: [ProjectRepository] {
@@ -42,13 +43,11 @@ struct ProjectRepositoriesView: View {
                     }
                     .scrollIndicators(.never).wellCapsule().fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
-                    IconButton(title: "Link a repository", symbol: .add, identifier: "project.repository.new", size: 30,
-                               open: workspace.showsRepositoryPicker)
-                    {
-                        workspace.showsRepositoryPicker = true
+                    IconButton(title: "Link a repository", symbol: .add, identifier: "project.repository.new", size: 30, open: linking) {
+                        linking = true
                     }
-                    .kodosiPopover(isPresented: $workspace.showsRepositoryPicker, alignment: .trailing) {
-                        RepositoryPicker(projectId: projectId) { workspace.showsRepositoryPicker = false }
+                    .kodosiPopover(isPresented: $linking, alignment: .trailing) {
+                        RepositoryPicker(projectId: projectId) { linking = false }
                             .padding(12).frame(width: 400)
                     }
                 }

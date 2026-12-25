@@ -21,8 +21,8 @@ struct ProjectView: View {
             let narrow = geometry.size.width < 720
             let width = min(max(workspace.conversationWidth, 300), max(300, min(540, geometry.size.width - 380)))
             VStack(spacing: 0) {
-                ProjectHeader(project: project, state: state, workspace: workspace, narrow: narrow) { section in
-                    workspace.shownSection = section
+                ProjectHeader(project: project, state: state, workspace: workspace, narrow: narrow) { part in
+                    workspace.part = part
                     deps.workbench.keyboard.stopWriting(in: .project)
                     if narrow {
                         workspace.conversationVisible = false

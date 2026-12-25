@@ -1,14 +1,10 @@
+import KodosiBridge
 import Observation
-
-enum ProjectSection: Int, Hashable {
-    case conversation
-    case tasks
-    case sessions
-}
 
 @Observable
 final class ProjectScreenState {
-    var section: ProjectSection = .conversation
-    var shownSection: ProjectSection = .sessions
+    var part = ProjectPart.conversation
+    /// What stands beside the conversation on a wide screen.
+    var beside = ProjectPart.sessions
     var showsInfo = false
 }

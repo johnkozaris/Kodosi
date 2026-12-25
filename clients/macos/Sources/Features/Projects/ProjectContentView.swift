@@ -10,7 +10,7 @@ struct ProjectContentView: View {
 
     var body: some View {
         Group {
-            if workspace.shownSection == 0 {
+            if workspace.part == .sessions {
                 ProjectSessions(projectId: projectId, workspace: workspace)
             } else if projects.snapshots[projectId] == nil {
                 if let failure = state.readFailure {
@@ -20,14 +20,14 @@ struct ProjectContentView: View {
                 } else {
                     ProjectSkeleton()
                 }
-            } else if workspace.shownSection == 1 {
+            } else if workspace.part == .tasks {
                 ProjectTasksView(projectId: projectId, state: state, workspace: workspace)
             } else {
                 ProjectRepositoriesView(projectId: projectId, state: state, workspace: workspace)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .id(workspace.shownSection)
+        .id(workspace.part)
     }
 }
 
@@ -275,7 +275,7 @@ private struct ProjectSessions: View {
     private func share(_ session: RuntimeSession) {
         deps.commands.attempt {
             try await deps.projects.attach(session.audience, to: projectId, current: deps.session(session.id))
-            workspace.shownSection = 0
+            workspace.part = .sessions
             deps.opener.open(session.id, inProject: projectId)
         }
     }

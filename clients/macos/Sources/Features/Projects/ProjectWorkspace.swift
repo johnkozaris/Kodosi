@@ -4,18 +4,15 @@ import Observation
 
 @Observable
 final class ProjectWorkspace {
-    var shownSection = 0
+    /// What stands beside the conversation.
+    var part = ProjectPart.sessions
     var conversationVisible = true
     var conversationWidth: CGFloat = 380
     var peopleVisible = false
-    var optionsVisible = false
-    var renaming = false
     var selectedTerminal: String?
     var showsCanvas = false
     var canvasArrangement = CanvasArrangement()
     var task = ProjectTaskDraft()
     var selectedRepository: String?
-    var showsRepositoryPicker = false
-    var showsIssuePicker = false
     var busy = false
 }

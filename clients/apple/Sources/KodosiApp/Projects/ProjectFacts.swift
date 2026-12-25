@@ -24,13 +24,3 @@ public struct ProjectFacts: View {
         .lineLimit(1)
     }
 }
-
-public extension DockItem {
-    static func projectTasks(id: Int, tasks: [ProjectTask], fresh: Bool) -> DockItem {
-        let open = tasks.count { !$0.closed }
-        return DockItem(
-            id: id, title: String(localized: "Tasks"), symbol: .tasks, count: open,
-            progress: tasks.isEmpty ? nil : Double(tasks.count - open) / Double(tasks.count), fresh: fresh,
-        )
-    }
-}

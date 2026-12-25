@@ -9,7 +9,9 @@ public struct ProjectIssueList {
     public var loading: Bool { request != nil }
 }
 
-public enum ProjectPart: Hashable, Sendable {
+/// A part of a project's page.
+public enum ProjectPart: Sendable {
+    case sessions
     case conversation
     case tasks
     case repositories

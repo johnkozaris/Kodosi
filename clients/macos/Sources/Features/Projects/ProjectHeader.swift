@@ -9,7 +9,9 @@ struct ProjectHeader: View {
     let state: ProjectViewState
     @Bindable var workspace: ProjectWorkspace
     let narrow: Bool
-    let selectSection: (Int) -> Void
+    let select: (ProjectPart) -> Void
+    @State private var optionsVisible = false
+    @State private var renaming = false
     @State private var name = ""
     @State private var confirmDelete = false
     @State private var confirmLeave = false
@@ -23,22 +25,18 @@ struct ProjectHeader: View {
         deps.projects.isOwner(of: projectId)
     }
 
-    private var sessions: Int {
-        deps.sessions.ofProject[projectId]?.count ?? 0
-    }
-
     var body: some View {
         HStack(spacing: 12) {
             ProjectSigil(key: projectId, size: 30)
             VStack(alignment: .leading, spacing: 1) {
-                if workspace.renaming {
+                if renaming {
                     TextField("Project name", text: $name)
                         .textFieldStyle(.plain).appTextStyle(.headline).startsFocused($nameFocused).frame(maxWidth: 260)
                         .onSubmit { run { try await $0.rename(projectId, to: name) } }
-                        .onExitCommand { workspace.renaming = false }
+                        .onExitCommand { renaming = false }
                         .onChange(of: nameFocused) { _, focused in
                             if !focused {
-                                workspace.renaming = false
+                                renaming = false
                             }
                         }
                         .accessibilityIdentifier("project.name.input")
@@ -46,15 +44,15 @@ struct ProjectHeader: View {
                     Text(project.name).appTextStyle(.headline).foregroundStyle(theme.colors.ink).lineLimit(1)
                         .contentTransition(.interpolate)
                 }
-                ProjectFacts(people: project.members.count, sessions: sessions)
+                ProjectFacts(people: project.members.count, sessions: deps.sessions.ofProject[projectId]?.count ?? 0)
                     .help("Kodosi encrypts everything in this project end to end.")
             }
             .layoutPriority(1)
             Color.clear.frame(minWidth: 8, maxWidth: .infinity).titleBarGap()
-            SectionDock(items: dockItems, selection: workspace.shownSection, identifier: "project.section", named: !narrow, select: selectSection)
+            ProjectDock(projectId: projectId, parts: [.sessions, .tasks, .repositories], selection: workspace.part, named: !narrow, select: select)
             Color.clear.frame(minWidth: 8, maxWidth: .infinity).titleBarGap()
             if let failure = state.failure ?? state.readFailure, !workspace.conversationVisible,
-               deps.projects.snapshots[projectId] != nil || workspace.shownSection == 0
+               deps.projects.snapshots[projectId] != nil || workspace.part == .sessions
             {
                 NoticeDot(message: failure) { Task { await deps.projects.read(projectId) } } dismiss: {
                     state.failure = nil
@@ -83,14 +81,14 @@ struct ProjectHeader: View {
                 ConversationKey(projectId: projectId, workspace: workspace)
                     .transition(theme.motion.reduced ? .opacity : .scale(scale: 0.6, anchor: .trailing).combined(with: .opacity))
             }
-            IconButton(title: "Project options", symbol: .more, identifier: "project.options", size: 30, open: workspace.optionsVisible) {
-                workspace.optionsVisible.toggle()
+            IconButton(title: "Project options", symbol: .more, identifier: "project.options", size: 30, open: optionsVisible) {
+                optionsVisible.toggle()
             }
-            .kodosiPopover(isPresented: $workspace.optionsVisible, arrowEdge: .bottom, alignment: .trailing) {
+            .kodosiPopover(isPresented: $optionsVisible, arrowEdge: .bottom, alignment: .trailing) {
                 VStack(alignment: .leading, spacing: 2) {
                     if isOwner {
                         PanelMenuRow(Text("Rename"), icon: .edit, identifier: "project.options.rename") {
-                            name = project.name; workspace.renaming = true
+                            name = project.name; renaming = true
                         }
                     }
                     PanelMenuRow(Text("Refresh"), icon: .refresh, identifier: "project.options.refresh") {
@@ -124,19 +122,10 @@ struct ProjectHeader: View {
         } message: { Text("You lose its sessions and conversation until someone invites you again.") }
     }
 
-    private var dockItems: [DockItem] {
-        [
-            DockItem(id: 0, title: String(localized: "Sessions"), symbol: .terminal, count: sessions),
-            .projectTasks(id: 1, tasks: deps.projects.snapshots[projectId]?.tasks ?? [], fresh: state.fresh.contains(.tasks)),
-            DockItem(id: 2, title: String(localized: "Repositories"), symbol: .repository,
-                     count: deps.projects.snapshots[projectId]?.repositories.count ?? 0, fresh: state.fresh.contains(.repositories)),
-        ]
-    }
-
     private func run(_ work: @escaping (ProjectStore) async throws -> Void) {
         deps.commands.attempt { [projects = deps.projects] in
             try await work(projects)
-            if deps.workbench.selectedProjectId == projectId { workspace.renaming = false }
+            renaming = false
         }
     }
 }

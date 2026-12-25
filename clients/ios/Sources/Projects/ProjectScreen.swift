@@ -26,7 +26,7 @@ struct ProjectScreen: View {
         let kind = contentKind(screen)
         content(kind, screen: screen)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(wide || screen.section != .conversation ? theme.colors.surface : theme.colors.sheet)
+            .background(wide || screen.part != .conversation ? theme.colors.surface : theme.colors.sheet)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .navigationTitle(projects.project(projectId)?.name ?? "")
             .navigationBarTitleDisplayMode(.inline)
@@ -34,8 +34,8 @@ struct ProjectScreen: View {
             .toolbarVisibility(wide ? .automatic : .hidden, for: .tabBar)
             .safeAreaBar(edge: .top) {
                 if !wide, height != .compact, kind != .departed {
-                    sectionPicker(screen)
-                        .background(screen.section == .conversation ? theme.colors.sheet : theme.colors.surface)
+                    picker(screen)
+                        .background(screen.part == .conversation ? theme.colors.sheet : theme.colors.surface)
                 }
             }
             .showsProject(projectId, in: projects)
@@ -47,12 +47,12 @@ struct ProjectScreen: View {
             }
             .asksAboutPeople()
             .environment(\.openURL, OpenURLAction(handler: open))
-            .sensoryFeedback(.selection, trigger: screen.section) { _, _ in !wide }
-            .sensoryFeedback(.selection, trigger: screen.shownSection) { _, _ in wide }
+            .sensoryFeedback(.selection, trigger: screen.part) { _, _ in !wide }
+            .sensoryFeedback(.selection, trigger: screen.beside) { _, _ in wide }
     }
 
     private enum ContentKind: Equatable {
-        case leaving, departed, failed(String), loading, sections
+        case leaving, departed, failed(String), loading, parts
     }
 
     private func contentKind(_ screen: ProjectScreenState) -> ContentKind {
@@ -62,12 +62,12 @@ struct ProjectScreen: View {
         if projects.project(projectId) == nil {
             return projects.listed ? .departed : .loading
         }
-        let drawsSnapshot = wide || screen.section != .sessions
+        let drawsSnapshot = wide || screen.part != .sessions
         let state = projects.view(projectId)
         if drawsSnapshot, projects.snapshots[projectId] == nil {
             return state.readFailure.map(ContentKind.failed) ?? .loading
         }
-        return .sections
+        return .parts
     }
 
     private func content(_ kind: ContentKind, screen: ProjectScreenState) -> some View {
@@ -90,8 +90,8 @@ struct ProjectScreen: View {
             case .loading:
                 ProjectSkeleton()
                     .transition(.opacity)
-            case .sections:
-                sections(screen)
+            case .parts:
+                parts(screen)
                     .transition(.opacity)
             }
         }
@@ -99,13 +99,13 @@ struct ProjectScreen: View {
     }
 
     @ContentBuilder
-    private func sections(_ screen: ProjectScreenState) -> some View {
+    private func parts(_ screen: ProjectScreenState) -> some View {
         let snapshot = projects.snapshots[projectId]
         if wide, let snapshot {
             HStack(alignment: .top, spacing: 12) {
                 VStack(spacing: 0) {
-                    dock(sections: [.sessions, .tasks], selection: screen.shownSection) { screen.shownSection = $0 }
-                    section(screen.shownSection == .conversation ? .sessions : screen.shownSection, snapshot: snapshot, in: screen)
+                    dock([.sessions, .tasks], selection: screen.beside) { screen.beside = $0 }
+                    part(screen.beside, snapshot: snapshot, in: screen)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 ProjectConversation(projectId: projectId, snapshot: snapshot, steps: steps(screen))
@@ -116,36 +116,36 @@ struct ProjectScreen: View {
             }
             .padding(.trailing, 12)
         } else {
-            section(screen.section, snapshot: snapshot, in: screen)
+            part(screen.part, snapshot: snapshot, in: screen)
         }
     }
 
-    private func section(_ section: ProjectSection, snapshot: ProjectSnapshot?, in screen: ProjectScreenState) -> some View {
+    private func part(_ part: ProjectPart, snapshot: ProjectSnapshot?, in screen: ProjectScreenState) -> some View {
         ZStack {
             Group {
-                if section == .sessions {
+                if part == .sessions {
                     ProjectSessions(projectId: projectId)
                 } else if let snapshot {
-                    if section == .conversation {
+                    if part == .conversation {
                         ProjectConversation(projectId: projectId, snapshot: snapshot, steps: steps(screen))
                     } else {
                         ProjectTasks(projectId: projectId, snapshot: snapshot) { ProjectTaskEntry(projectId: projectId, repositories: snapshot.repositories) }
                     }
                 }
             }
-            .id(section)
+            .id(part)
             .transition(.asymmetric(
                 insertion: .opacity.combined(with: .offset(y: theme.motion.reduced ? 0 : 6)),
                 removal: .opacity,
             ))
         }
-        .animation(theme.motion.snappy, value: section)
+        .animation(theme.motion.snappy, value: part)
     }
 
     private func steps(_ screen: ProjectScreenState) -> [ProjectWelcome.Step] {
-        func show(_ section: ProjectSection) {
-            screen.section = section
-            screen.shownSection = section
+        func show(_ part: ProjectPart) {
+            screen.part = part
+            screen.beside = part
         }
         let invite = ProjectWelcome.Step(
             title: "Invite people", symbol: .personAdd, tint: TileTint.blue, done: projects.members(of: projectId).count > 1,
@@ -158,31 +158,14 @@ struct ProjectScreen: View {
         ]
     }
 
-    private func sectionPicker(_ screen: ProjectScreenState) -> some View {
-        dock(sections: [.conversation, .tasks, .sessions], selection: screen.section) { screen.section = $0 }
+    private func picker(_ screen: ProjectScreenState) -> some View {
+        dock([.conversation, .tasks, .sessions], selection: screen.part) { screen.part = $0 }
     }
 
-    private func dock(sections: [ProjectSection], selection: ProjectSection, select: @escaping (ProjectSection) -> Void) -> some View {
-        let state = projects.view(projectId)
-        let sessions = model.sessions.ofProject[projectId]?.count ?? 0
-        let items = sections.map { section in
-            switch section {
-            case .conversation:
-                DockItem(id: section.rawValue, title: String(localized: "Chat"), symbol: .chats,
-                         count: projects.newMessages(in: projectId))
-            case .tasks:
-                DockItem.projectTasks(id: section.rawValue, tasks: projects.snapshots[projectId]?.tasks ?? [], fresh: state.fresh.contains(.tasks))
-            case .sessions:
-                DockItem(id: section.rawValue, title: String(localized: "Sessions"), symbol: .terminal, count: sessions)
-            }
-        }
-        return SectionDock(items: items, selection: selection.rawValue, identifier: "projects.section") { id in
-            if let section = ProjectSection(rawValue: id) {
-                select(section)
-            }
-        }
-        .padding(.vertical, height == .compact ? 0 : 8)
-        .frame(maxWidth: .infinity)
+    private func dock(_ parts: [ProjectPart], selection: ProjectPart, select: @escaping (ProjectPart) -> Void) -> some View {
+        ProjectDock(projectId: projectId, parts: parts, selection: selection, select: select)
+            .padding(.vertical, height == .compact ? 0 : 8)
+            .frame(maxWidth: .infinity)
     }
 
     @ContentBuilder
@@ -195,7 +178,7 @@ struct ProjectScreen: View {
                         .accessibilityHint(Text("Shows the people and settings of this project"))
                         .accessibilityIdentifier("projects.header")
                     if !wide, height == .compact {
-                        sectionPicker(screen).fixedSize()
+                        picker(screen).fixedSize()
                     }
                 }
             }
