@@ -13,7 +13,8 @@ FocusScope {
         if (!visible)
             return
         arrive.play()
-        Qt.callLater(composer.focusField)
+        // At once: the keys that wait already are for this box, not for the terminal behind it.
+        composer.focusField()
     }
 
     Connections {
