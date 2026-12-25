@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 #[cfg(feature = "host")]
 use crate::text::display_text;
-use crate::text::is_display_text;
+use crate::{paths, text::is_display_text};
 
 #[cfg(feature = "host")]
 const MAX_RECORDS: usize = 64;
@@ -83,7 +83,17 @@ pub struct ProgramStatus {
 
 impl ProgramStatus {
     pub fn caption(&self) -> Option<String> {
-        let words = [self.title.as_deref(), self.message.as_deref()]
+        // A list cuts a line at its end, where a path has the name of its file. A command that starts
+        // with a path says more after it.
+        let message = self.message.as_deref().map(|message| {
+            let goes_on = [" /", " -"].iter().any(|more| message.contains(more));
+            if paths::is_absolute(message) && !goes_on {
+                paths::name(message)
+            } else {
+                message
+            }
+        });
+        let words = [self.title.as_deref(), message]
             .into_iter()
             .flatten()
             .collect::<Vec<_>>()
