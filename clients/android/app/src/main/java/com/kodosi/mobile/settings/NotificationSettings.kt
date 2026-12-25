@@ -14,7 +14,7 @@ import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.EpaperMaker
 import com.kodosi.mobile.Preferences
 import com.kodosi.mobile.R
-import com.kodosi.mobile.sessions.SessionNotifications
+import com.kodosi.mobile.notifications.SessionNotifications
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.IconTile
 import com.kodosi.mobile.ui.ListButton

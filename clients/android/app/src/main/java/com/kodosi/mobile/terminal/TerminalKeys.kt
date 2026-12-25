@@ -27,8 +27,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kodosi.mobile.R
-import com.kodosi.mobile.launcher.label
-import com.kodosi.mobile.launcher.symbol
 import com.kodosi.mobile.sessions.TerminalLook
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol

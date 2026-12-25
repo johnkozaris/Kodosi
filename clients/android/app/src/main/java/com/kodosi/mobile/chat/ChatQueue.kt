@@ -26,7 +26,6 @@ import androidx.compose.ui.unit.dp
 import com.kodosi.mobile.R
 import com.kodosi.mobile.sessions.AgentKind
 import com.kodosi.mobile.sessions.SessionSign
-import com.kodosi.mobile.sessions.agentLabel
 import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
@@ -34,6 +33,7 @@ import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.StatusSign
+import com.kodosi.mobile.ui.agentLabel
 import com.kodosi.mobile.ui.raised
 
 /** A message that waits for the agent, with a key to take it back while it still can go. */

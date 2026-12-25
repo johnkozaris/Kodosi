@@ -41,6 +41,13 @@ fun AppIcon(
     )
 }
 
+fun computerSymbol(system: String?): AppSymbol = when (system) {
+    "mac" -> AppSymbol.COMPUTER_MAC
+    "windows" -> AppSymbol.COMPUTER_WINDOWS
+    "linux" -> AppSymbol.COMPUTER_LINUX
+    else -> AppSymbol.COMPUTER
+}
+
 private val outlines = ConcurrentHashMap<String, Path>()
 
 internal fun outline(data: String): Path = outlines.getOrPut(data) { PathParser().parsePathString(data).toPath() }

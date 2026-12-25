@@ -25,7 +25,6 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.kodosi.mobile.R
-import com.kodosi.mobile.launcher.label
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.snappy

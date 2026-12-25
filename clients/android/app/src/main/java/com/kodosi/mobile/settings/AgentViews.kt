@@ -8,7 +8,6 @@ import com.kodosi.mobile.launcher.Launcher
 import com.kodosi.mobile.launcher.LauncherState
 import com.kodosi.mobile.launcher.openingDetail
 import com.kodosi.mobile.sessions.AgentKind
-import com.kodosi.mobile.sessions.agentLabel
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.IconTile
 import com.kodosi.mobile.ui.ListGroup
@@ -16,6 +15,7 @@ import com.kodosi.mobile.ui.ListLine
 import com.kodosi.mobile.ui.SegmentOption
 import com.kodosi.mobile.ui.SegmentedPill
 import com.kodosi.mobile.ui.TileTint
+import com.kodosi.mobile.ui.agentLabel
 
 @Composable
 internal fun AgentViews(model: AppModel, launchers: List<Launcher>, states: List<LauncherState>) {

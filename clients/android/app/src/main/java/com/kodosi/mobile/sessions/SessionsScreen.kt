@@ -51,8 +51,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.R
 import com.kodosi.mobile.account.ComputerPower
 import com.kodosi.mobile.launcher.NewSessionRequest
-import com.kodosi.mobile.launcher.detail
-import com.kodosi.mobile.machines.computerSymbol
 import com.kodosi.mobile.people.Person
 import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AgentMark
@@ -76,6 +74,8 @@ import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.StatusSign
 import com.kodosi.mobile.ui.Still
 import com.kodosi.mobile.ui.UnreadMarkCard
+import com.kodosi.mobile.ui.agentLabel
+import com.kodosi.mobile.ui.computerSymbol
 import com.kodosi.mobile.ui.moving
 import com.kodosi.mobile.ui.raised
 
@@ -363,20 +363,6 @@ fun captionOf(
         else -> (session.folderName.takeIf { showsFolder } ?: agentLabel(session.agent)) to colors.inkFaint
     }
 }
-
-@Composable
-fun agentLabel(kind: AgentKind): String = stringResource(kind.labelResource)
-
-internal val AgentKind.labelResource: Int
-    get() = when (this) {
-        AgentKind.CLAUDE -> R.string.agent_claude
-        AgentKind.CODEX -> R.string.agent_codex
-        AgentKind.COPILOT -> R.string.agent_copilot
-        AgentKind.CURSOR -> R.string.agent_cursor
-        AgentKind.OPENCODE -> R.string.agent_opencode
-        AgentKind.ANTIGRAVITY -> R.string.agent_antigravity
-        AgentKind.SHELL -> R.string.agent_shell
-    }
 
 @Composable
 private fun EmptySessions() {

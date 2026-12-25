@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -28,6 +29,20 @@ import com.kodosi.mobile.R
 import com.kodosi.mobile.sessions.AgentKind
 
 enum class MarkActivity { ASLEEP, AWAKE, WORKING }
+
+@Composable
+fun agentLabel(kind: AgentKind): String = stringResource(kind.labelResource)
+
+internal val AgentKind.labelResource: Int
+    get() = when (this) {
+        AgentKind.CLAUDE -> R.string.agent_claude
+        AgentKind.CODEX -> R.string.agent_codex
+        AgentKind.COPILOT -> R.string.agent_copilot
+        AgentKind.CURSOR -> R.string.agent_cursor
+        AgentKind.OPENCODE -> R.string.agent_opencode
+        AgentKind.ANTIGRAVITY -> R.string.agent_antigravity
+        AgentKind.SHELL -> R.string.agent_shell
+    }
 
 internal fun AgentKind.tint(account: Int? = null): Color {
     val shades = when (this) {

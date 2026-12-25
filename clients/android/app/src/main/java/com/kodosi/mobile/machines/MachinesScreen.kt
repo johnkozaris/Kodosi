@@ -32,6 +32,7 @@ import com.kodosi.mobile.ui.ListLine
 import com.kodosi.mobile.ui.PageHeader
 import com.kodosi.mobile.ui.RowArrow
 import com.kodosi.mobile.ui.TileTint
+import com.kodosi.mobile.ui.computerSymbol
 import com.kodosi.mobile.ui.rememberWakeGate
 
 @Composable
@@ -91,11 +92,4 @@ fun MachinesScreen(model: AppModel, back: (() -> Unit)?, terminal: (String) -> U
             }
         }
     }
-}
-
-fun computerSymbol(system: String?): AppSymbol = when (system) {
-    "mac" -> AppSymbol.COMPUTER_MAC
-    "windows" -> AppSymbol.COMPUTER_WINDOWS
-    "linux" -> AppSymbol.COMPUTER_LINUX
-    else -> AppSymbol.COMPUTER
 }

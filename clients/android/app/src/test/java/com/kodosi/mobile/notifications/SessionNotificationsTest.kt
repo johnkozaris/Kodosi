@@ -7,7 +7,6 @@ import android.app.NotificationManager
 import com.kodosi.mobile.AppPreferences
 import com.kodosi.mobile.R
 import com.kodosi.mobile.sessions.RuntimeSession
-import com.kodosi.mobile.sessions.SessionNotifications
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
