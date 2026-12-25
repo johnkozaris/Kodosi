@@ -93,7 +93,7 @@ async function line($, path, known) {
     const seen = shaped(row, room)
     if (seen) found.push([row.place, seen])
     for (const other of row.beside) {
-      if (!other.message || isResult(other) || (other.message.id && other.message.id === row.message?.id)) take(other)
+      if (!other.message || other.isMeta || isResult(other) || (other.message.id && other.message.id === row.message?.id)) take(other)
     }
   }
   for await (const written of linesFromEnd($, path)) {
