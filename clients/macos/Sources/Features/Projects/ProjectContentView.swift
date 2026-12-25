@@ -4,7 +4,6 @@ import SwiftUI
 
 struct ProjectContentView: View {
     @Environment(ProjectStore.self) private var projects
-    @Environment(\.theme) private var theme
     let projectId: String
     let state: ProjectViewState
     let workspace: ProjectWorkspace
@@ -264,7 +263,6 @@ private struct ProjectSessions: View {
 }
 
 private struct TabLabel: View {
-    @Environment(AppDependencies.self) private var deps
     @Environment(\.theme) private var theme
     let session: RuntimeSession
     let selected: Bool

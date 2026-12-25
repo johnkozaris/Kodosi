@@ -101,12 +101,6 @@ struct SheetRow<Leading: View, Trailing: View>: View {
     }
 }
 
-extension SheetRow where Trailing == EmptyView {
-    init(title: String, subtitle: String? = nil, monoSubtitle: Bool = false, titleColor: Color? = nil, @ContentBuilder leading: @escaping () -> Leading) {
-        self.init(title: title, subtitle: subtitle, monoSubtitle: monoSubtitle, titleColor: titleColor, leading: leading) { EmptyView() }
-    }
-}
-
 struct ChoiceAction: Identifiable {
     let id: String
     let title: String

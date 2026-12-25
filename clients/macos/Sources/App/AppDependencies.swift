@@ -110,7 +110,7 @@ final class AppDependencies: AppCore {
 
     // MARK: What is on the screen
 
-    override var inFront: Bool { windows.inFront }
+    var inFront: Bool { windows.inFront }
 
     override var screen: ScreenReport {
         let shown = windows.mainShown

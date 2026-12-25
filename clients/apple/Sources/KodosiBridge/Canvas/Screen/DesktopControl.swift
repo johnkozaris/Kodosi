@@ -54,7 +54,6 @@ public struct DesktopState: Decodable, Equatable, Sendable {
     /// A person at another device can look at the window now.
     public let canWatch: Bool
     public let watching: [String]
-    public let driver: String?
     public let computer: Computer?
     package let decisions: Bool?
     package let controls: [Control]?

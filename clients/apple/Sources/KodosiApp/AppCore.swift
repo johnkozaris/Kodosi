@@ -55,8 +55,6 @@ open class AppCore {
         commands.onFailure = { [weak self] message in self?.show(message) }
     }
 
-    open var inFront: Bool { true }
-
     /// What this app has on its screen now.
     open var screen: ScreenReport { ScreenReport() }
 

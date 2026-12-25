@@ -64,7 +64,7 @@ final class AppModel: AppCore {
 
     override var locked: Bool { lock.locked }
 
-    override var inFront: Bool {
+    var inFront: Bool {
         activity.scene == .active && !locked
     }
 

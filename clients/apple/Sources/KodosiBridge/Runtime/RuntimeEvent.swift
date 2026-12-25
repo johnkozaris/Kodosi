@@ -57,10 +57,6 @@ public struct RuntimeEvent: DecodableWithConfiguration, Sendable {
         try? value(key)
     }
 
-    public func bool(_ key: String) -> Bool? {
-        try? value(key)
-    }
-
     public func value<T: Decodable>(_ key: String, as _: T.Type = T.self) throws -> T {
         do {
             return try JSONDecoder().decode(Field<T>.self, from: bytes, configuration: Key(key)).value
