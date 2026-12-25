@@ -23,6 +23,17 @@ pub(crate) struct Bind {
     pub(crate) operator: Option<String>,
 }
 
+/// Why nobody works in the window any more.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Interruption {
+    /// Its writer does not watch it any more.
+    Left,
+    /// The person at the computer uses it.
+    Physical,
+    /// Something is over it.
+    Obstructed,
+}
+
 /// The window that someone holds. Only its writer works in it.
 pub(super) struct Bound {
     pub(super) id: u64,
@@ -201,9 +212,8 @@ impl Live {
         let _ = fence.reply.send(true);
     }
 
-    /// Nobody works in the window any more: `physical` because of the person at the computer,
-    /// `obstructed` because something is over it.
-    pub(super) fn interrupted(&mut self, physical: bool, obstructed: bool) {
+    /// Nobody works in the window any more.
+    pub(super) fn interrupted(&mut self, why: Interruption) {
         let Some(bound) = &mut self.bound else {
             return;
         };
@@ -215,10 +225,10 @@ impl Live {
         self.line.take_back();
         self.catalog.send_modify(|catalog| {
             catalog.interruption = catalog.interruption.wrapping_add(1);
-            if physical {
+            if why == Interruption::Physical {
                 catalog.physical = catalog.physical.wrapping_add(1);
             }
-            catalog.obstructed = obstructed;
+            catalog.obstructed = why == Interruption::Obstructed;
         });
         self.publish();
     }
@@ -380,7 +390,7 @@ impl Live {
             let seat = self.seats.get(&writer.viewer);
             !seat.is_some_and(|seat| seat.watching && seat.place.number == writer.place)
         }) {
-            self.interrupted(false, false);
+            self.interrupted(Interruption::Left);
         }
         if !self
             .control
