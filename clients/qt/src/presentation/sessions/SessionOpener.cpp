@@ -45,7 +45,7 @@ SessionOpener::SessionOpener(CommandSink& commands, SessionCatalogModel& session
         for (const auto& id : ids) {
             const auto* session = m_sessions.session(id);
             if (session && !session->restoredFrom.isEmpty())
-                m_projects.followTerminal(session->restoredFrom, id);
+                m_projects.followSession(session->restoredFrom, id);
             if (session && !session->local() && !connecting(id))
                 connectRemote(id);
         }
@@ -92,8 +92,7 @@ bool SessionOpener::activateInProject(const QString& id, const QString& projectI
         return false;
     if (!projectId.isEmpty() && projectId != m_projects.selectedProjectId())
         m_projects.open(projectId);
-    m_projects.setPresentation(u"terminal"_s, id);
-    m_projects.setPresentation(u"section"_s, 0);
+    m_projects.page()->showSession(id);
     m_workbench.setPage(WorkbenchModel::Projects);
     giveKeyboard(id);
     return true;

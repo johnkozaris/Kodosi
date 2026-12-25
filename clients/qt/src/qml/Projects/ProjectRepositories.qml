@@ -8,16 +8,19 @@ import Kodosi.Models 1.0 as Models
 Item {
     id: root
 
-    readonly property var presentation: Models.Projects.presentation
+    readonly property Models.ProjectPage page: Models.Projects.page
     readonly property var repositories: Models.Projects.content.repositories || []
-    readonly property string selected: repositories.some(repo => repo.id === presentation.repository)
-        ? presentation.repository : repositories[0]?.id || ""
+    readonly property string selected: repositories.some(repo => repo.id === page.repository)
+        ? page.repository : repositories[0]?.id || ""
     readonly property var issueList: Models.Projects.issuesByRepository[selected] || ({})
+    /// The person picks another repository.
+    property bool linking: false
 
     function loadSelected(): void {
         if (visible && selected)
             Models.Projects.act({ type: "issues", repositoryId: selected });
     }
+    onPageChanged: linking = false
     onSelectedChanged: Qt.callLater(loadSelected)
     onVisibleChanged: if (!Models.Projects.issuesByRepository[selected]) Qt.callLater(loadSelected)
     Component.onCompleted: Qt.callLater(loadSelected)
@@ -101,7 +104,7 @@ Item {
                                 if (chip.current)
                                     root.loadSelected();
                                 else
-                                    Models.Projects.setPresentation("repository", modelData.id);
+                                    root.page.repository = modelData.id;
                             }
                         }
                     }
@@ -112,7 +115,7 @@ Item {
                 variant: KButton.Ghost
                 iconName: "add"
                 text: qsTr("Link")
-                onClicked: Models.Projects.setPresentation("newRepository", true)
+                onClicked: root.linking = true
             }
         }
         ProjectSkeleton {
@@ -183,12 +186,12 @@ Item {
         padding: 20
         radius: KodosiTheme.radiusSheet
         elevation: 3
-        visible: !!root.presentation.newRepository && root.repositories.length > 0
-        onClosed: Models.Projects.setPresentation("newRepository", false)
+        visible: root.linking && root.repositories.length > 0
+        onClosed: root.linking = false
         contentItem: Loader {
-            active: !!root.presentation.newRepository
+            active: root.linking
             sourceComponent: RepositoryPicker {
-                onDone: Models.Projects.setPresentation("newRepository", false)
+                onDone: root.linking = false
             }
         }
     }

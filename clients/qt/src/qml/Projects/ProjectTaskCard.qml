@@ -13,9 +13,9 @@ Item {
     required property var repositories
     /// The page around the card, which follows the words that the person writes in it.
     required property KScrollView page
-    readonly property var presentation: Models.Projects.presentation
-    readonly property bool expanded: presentation.expandedTask === modelData.id
-    readonly property string note: root.presentation["note." + modelData.id] ?? modelData.note ?? ""
+    readonly property Models.ProjectPage project: Models.Projects.page
+    readonly property bool expanded: project.openTask === modelData.id
+    readonly property string note: project.notes[modelData.id] ?? modelData.note ?? ""
     readonly property bool edited: note.trim().length > 0 && note.trim() !== (modelData.note || "").trim()
     readonly property bool mine: !!modelData.assignedTo && modelData.assignedTo === Models.Account.userId
     readonly property var terminal: Identity.session(modelData.terminalId || "")
@@ -109,7 +109,7 @@ Item {
                     wraps: true
                     maximumLineCount: root.expanded ? 8 : 2
 
-                    TapHandler { onTapped: Models.Projects.setPresentation("expandedTask", root.expanded ? "" : root.modelData.id) }
+                    TapHandler { onTapped: root.project.openTask = root.expanded ? "" : root.modelData.id }
                 }
                 Flow {
                     Layout.fillWidth: true
@@ -188,7 +188,7 @@ Item {
                     KTextArea {
                         id: noteInput
                         draft: root.note
-                        onEdited: words => Models.Projects.setPresentation("note." + root.modelData.id, words)
+                        onEdited: words => root.project.setNote(root.modelData.id, words)
                         placeholderText: qsTr("Result or pull request link")
                     }
                 }

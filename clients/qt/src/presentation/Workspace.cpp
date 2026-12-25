@@ -71,7 +71,7 @@ Workspace::Workspace(CommandSink& commands, SessionCatalogModel& sessions, Canva
     moves(sessions, &SessionCatalogModel::received, &SessionCatalogModel::visibleChanged);
     moves(stage, &StageModel::changed);
     moves(workbench, &WorkbenchModel::pageChanged);
-    moves(m_projects, &ProjectsModel::selectionChanged, &ProjectsModel::presentationChanged);
+    moves(m_projects, &ProjectsModel::selectionChanged, &ProjectsModel::placeChanged);
 
     connect(&m_dosi, &DosiModel::canvasChanged, this, &Workspace::viewDosiCanvas);
     connect(&windows, &AppWindows::onScreenChanged, this, &Workspace::viewDosiCanvas);
@@ -180,24 +180,23 @@ QString Workspace::frontSessionId() const
         if (!staged.contains(front) && m_stage.mode() == StageModel::Grid && staged.size() == 1)
             front = staged.first();
     } else if (m_workbench.page() == WorkbenchModel::Projects) {
-        const auto view = m_projects.presentation();
-        const auto shown = view.value(u"terminal"_s).toString();
-        if (view.value(u"section"_s).toInt() == 0 && m_projects.sessionIds().contains(shown))
-            front = shown;
+        const auto* page = m_projects.page();
+        if (page->section() == ProjectPage::Sessions && m_projects.sessionIds().contains(page->session()))
+            front = page->session();
     }
     return staged.contains(front) && m_sessions.visible().contains(front) ? front : QString {};
 }
 
 bool Workspace::shownInProject(const QString& sessionId) const
 {
-    return m_workbench.page() == WorkbenchModel::Projects && m_projects.presentation().value(u"terminal"_s) == sessionId;
+    return m_workbench.page() == WorkbenchModel::Projects && m_projects.page()->session() == sessionId;
 }
 
 void Workspace::openCanvas(const QString& sessionId, const QString& section)
 {
     if (shownInProject(sessionId)) {
         m_canvas.open(sessionId, section);
-        m_projects.setPresentation(u"showsCanvas"_s, true);
+        m_projects.page()->showCanvas(true);
     } else {
         m_stage.openCanvas(sessionId, section);
     }
@@ -207,8 +206,7 @@ void Workspace::closeCanvas(const QString& sessionId)
 {
     if (shownInProject(sessionId)) {
         m_canvas.closeCanvas(sessionId);
-        m_projects.setPresentation(u"showsCanvas"_s, false);
-        m_projects.setPresentation(u"canvasWide"_s, false);
+        m_projects.page()->showCanvas(false);
     } else {
         m_stage.closeCanvas();
     }
@@ -217,7 +215,7 @@ void Workspace::closeCanvas(const QString& sessionId)
 bool Workspace::canvasOpen(const QString& sessionId) const
 {
     if (m_workbench.page() == WorkbenchModel::Projects)
-        return shownInProject(sessionId) && m_projects.presentation().value(u"showsCanvas"_s).toBool();
+        return shownInProject(sessionId) && m_projects.page()->showsCanvas();
     return m_stage.canvas() == sessionId;
 }
 

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "presentation/chat/UnsentWords.hpp"
+#include "presentation/projects/ProjectPage.hpp"
 #include "runtime/CommandSink.hpp"
 
 #include <QHash>
@@ -34,10 +34,8 @@ class ProjectsModel final : public QObject {
     Q_PROPERTY(QStringList sessionIds MEMBER m_sessionIds NOTIFY selectionChanged FINAL)
     Q_PROPERTY(QVariantMap content READ content NOTIFY contentChanged FINAL)
     Q_PROPERTY(QVariantList messages READ messages NOTIFY messagesChanged FINAL)
-    /// The message that the person writes in the project that is open.
-    Q_PROPERTY(kodosi::UnsentWords* message READ message NOTIFY selectionChanged FINAL)
-    /// What the person left in each project: their drafts, their place and the tabs with something new.
-    Q_PROPERTY(QVariantMap presentation READ presentation NOTIFY presentationChanged FINAL)
+    /// The page of the project that is open. Without one it is an empty page.
+    Q_PROPERTY(kodosi::ProjectPage* page READ page NOTIFY selectionChanged FINAL)
     Q_PROPERTY(QVariantMap issuesByRepository MEMBER m_issuesByRepository NOTIFY issuesChanged FINAL)
     Q_PROPERTY(QVariantMap repositoryChoices READ repositoryChoices NOTIFY repositoryChoicesChanged FINAL)
 
@@ -58,12 +56,10 @@ public:
     [[nodiscard]] QVariantList members() const { return m_selected.value(QStringLiteral("members")).toList(); }
     [[nodiscard]] QVariantMap content() const { return m_memberships.value(m_selectedId).content; }
     [[nodiscard]] QVariantList messages() const { return m_messages; }
-    [[nodiscard]] UnsentWords* message() const { return m_unsent.value(m_selectedId); }
-    [[nodiscard]] QVariantMap presentation() const { return m_presentations.value(m_selectedId); }
+    [[nodiscard]] ProjectPage* page() const { return m_pages.value(m_selectedId, m_noPage); }
     [[nodiscard]] QVariantMap repositoryChoices() const { return m_repositoryChoices; }
 
-    Q_INVOKABLE void setPresentation(const QString& key, const QVariant& value);
-    void followTerminal(const QString& replaced, const QString& id);
+    void followSession(const QString& replaced, const QString& id);
 
     Q_INVOKABLE void create(const QString& name);
     Q_INVOKABLE void open(const QString& id);
@@ -95,7 +91,8 @@ signals:
     void contentChanged();
     void messagesChanged();
     void issuesChanged();
-    void presentationChanged();
+    /// Another section or session shows on a page, or its canvas opened or closed.
+    void placeChanged();
     void created(const QString& projectId);
     void invited(const QString& userId);
     void catalogChanged();
@@ -124,8 +121,9 @@ private:
     QVariantMap m_issuesByRepository;
     QVariantMap m_repositoryChoices;
     QHash<QString, Membership> m_memberships;
-    QHash<QString, QVariantMap> m_presentations;
-    QHash<QString, UnsentWords*> m_unsent;
+    /// They outlive a membership, for the words in them.
+    QHash<QString, ProjectPage*> m_pages;
+    ProjectPage* m_noPage;
     QString m_reading;
 
     [[nodiscard]] static QString idOf(const QVariant& entry);
@@ -139,7 +137,7 @@ private:
     /// Changes the project that is open.
     void change(QLatin1StringView type, QJsonObject fields = {}, std::function<void(const QString& projectId)> done = {});
     QString askAct(const QVariantMap& action, CommandSink::Answered answered);
-    void submit(const QVariantMap& action, std::function<void(QVariantMap& view)> done);
+    void submit(const QVariantMap& action, std::function<void(ProjectPage& page)> done);
     void read(quint64 before);
     void loadIssues(const QString& repository);
     void applyCatalog(const QJsonObject& event);
@@ -149,6 +147,7 @@ private:
     void clearSelection();
     void refreshSessions();
     void refreshMessages();
+    ProjectPage& pageOf(const QString& id);
     [[nodiscard]] bool onScreen() const;
     void followReading();
     void seeSection();

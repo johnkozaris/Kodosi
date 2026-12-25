@@ -11,9 +11,9 @@ ColumnLayout {
 
     /// The page shows the sessions. The open one stays while the chat covers it.
     required property bool open
-    readonly property var presentation: Models.Projects.presentation
+    readonly property Models.ProjectPage page: Models.Projects.page
     readonly property var sessionIds: Models.Projects.sessionIds
-    readonly property string shownTerminal: presentation.terminal || ""
+    readonly property string shownTerminal: page.session
     readonly property bool terminalShown: open && shownTerminal.length > 0
         && Models.Stage.staged.indexOf(shownTerminal) >= 0 && sessionIds.indexOf(shownTerminal) >= 0
     /// One's own sessions outside of this project.
@@ -158,11 +158,11 @@ ColumnLayout {
                 const here = Place.within(projectStage, root);
                 return Qt.rect(from.x - here.x, from.y - here.y, shownTab.width, shownTab.height);
             }
-            canvasSession: root.terminalShown && root.presentation.showsCanvas === true ? tile?.session : null
-            wide: root.presentation.canvasWide === true
-            chosenWidth: root.presentation.canvasWidth || 0
-            onWideChosen: chosen => Models.Projects.setPresentation("canvasWide", chosen)
-            onWidthChosen: chosen => Models.Projects.setPresentation("canvasWidth", chosen)
+            canvasSession: root.terminalShown && root.page.showsCanvas ? tile?.session : null
+            wide: root.page.canvasWide
+            chosenWidth: root.page.canvasWidth
+            onWideChosen: chosen => root.page.canvasWide = chosen
+            onWidthChosen: chosen => root.page.canvasWidth = chosen
             onAsked: tile?.forceTerminalFocus()
 
             Loader {

@@ -242,7 +242,7 @@ QJsonObject DosiModel::context() const
     } else if (const auto project = m_projects.selectedProjectId();
         m_workbench.page() == WorkbenchModel::Projects && !project.isEmpty()) {
         shown.insert("project"_L1, project);
-        terminal = m_projects.presentation().value(u"terminal"_s).toString();
+        terminal = m_projects.page()->session();
     }
     if (!terminal.isEmpty())
         shown.insert("terminal"_L1, terminal);

@@ -232,7 +232,7 @@ private slots:
         auto& projects = f.workspace.projects();
         const auto project = test::id(11);
         projects.open(project);
-        auto& message = *projects.message();
+        auto& message = *projects.page()->message();
         const auto kept = [&] { return f.commands.last(u"draft.save"_s)["draft"_L1]["text"_L1].toString(); };
         const auto post = [&](const QString& text) {
             message.setText(text);
@@ -274,7 +274,7 @@ private slots:
             projects.open(id);
         };
         join();
-        projects.message()->setText(u"Keep me"_s);
+        projects.page()->message()->setText(u"Keep me"_s);
         f.commands.say(u"project.snapshot"_s, { { u"content"_s, content } });
         projects.act({ { u"type"_s, u"read"_s }, { u"before"_s, 9 } });
         const auto read = f.commands.values.last();
@@ -288,7 +288,7 @@ private slots:
         f.commands.answer(read, {});
         f.commands.answer(repositories, { { u"repositories"_s, QJsonObject { { u"id"_s, id } } } });
         QVERIFY(projects.content().isEmpty() && projects.repositoryChoices().isEmpty());
-        QCOMPARE(projects.message()->text(), u"Keep me"_s);
+        QCOMPARE(projects.page()->message()->text(), u"Keep me"_s);
     }
 
     void eachSharingQuestionWaitsForItsOwnAnswer()

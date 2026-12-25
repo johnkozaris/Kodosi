@@ -184,6 +184,13 @@ struct UnsentWordsForeign {
     QML_UNCREATABLE("A place has its own words.")
 };
 
+struct ProjectPageForeign {
+    Q_GADGET
+    QML_FOREIGN(kodosi::ProjectPage)
+    QML_NAMED_ELEMENT(ProjectPage)
+    QML_UNCREATABLE("A project has its own page.")
+};
+
 struct DraftAttachmentsForeign {
     Q_GADGET
     QML_FOREIGN(kodosi::DraftAttachments)

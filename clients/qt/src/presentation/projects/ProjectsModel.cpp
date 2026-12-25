@@ -33,6 +33,7 @@ ProjectsModel::ProjectsModel(
     , m_workbench(workbench)
     , m_windows(windows)
     , m_account(account)
+    , m_noPage(new ProjectPage(commands, this))
 {
     commands.hear("projects.snapshot"_L1, this, [this](const QJsonObject& event) { applyCatalog(event); });
     commands.hear("projects.news"_L1, this, [this](const QJsonObject& event) { applyNews(event["news"_L1].toArray()); });
@@ -151,8 +152,8 @@ void ProjectsModel::open(const QString& id)
 {
     const bool changed = m_selectedId != id;
     m_selectedId = id;
-    if (!id.isEmpty() && !message())
-        m_unsent.insert(id, new UnsentWords(m_commands, this));
+    if (!id.isEmpty())
+        pageOf(id).message()->open({ { u"in"_s, u"project"_s }, { u"projectId"_s, id } });
     if (changed) {
         clearSelection();
         const auto project = std::ranges::find(m_projects, id, idOf);
@@ -162,7 +163,6 @@ void ProjectsModel::open(const QString& id)
     }
     m_sessionIds.clear();
     refreshSessions();
-    emit presentationChanged();
     if (changed)
         emit contentChanged();
     emit selectionChanged();
@@ -175,7 +175,6 @@ void ProjectsModel::open(const QString& id)
             m_workbench.setPage(WorkbenchModel::Sessions);
         return;
     }
-    message()->open({ { u"in"_s, u"project"_s }, { u"projectId"_s, id } });
     if (changed)
         act({ { u"type"_s, u"read"_s } });
 }
@@ -316,15 +315,13 @@ void ProjectsModel::reset()
     m_selectedId.clear();
     m_sessionIds.clear();
     m_memberships.clear();
-    m_presentations.clear();
-    for (auto* words : std::exchange(m_unsent, {}))
-        words->deleteLater();
+    for (auto* page : std::exchange(m_pages, {}))
+        page->deleteLater();
     clearSelection();
     refreshMessages();
     if (onScreen())
         m_workbench.setPage(WorkbenchModel::Sessions);
     emit contentChanged();
-    emit presentationChanged();
     emit catalogChanged();
     emit selectionChanged();
     followReading();

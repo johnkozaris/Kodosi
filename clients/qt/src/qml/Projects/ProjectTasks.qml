@@ -8,10 +8,10 @@ import Kodosi.Models 1.0 as Models
 Item {
     id: root
 
-    readonly property var presentation: Models.Projects.presentation
+    readonly property Models.ProjectPage page: Models.Projects.page
     readonly property var content: Models.Projects.content
     readonly property var repositories: content.repositories || []
-    readonly property string shownRepository: repositories.some(repository => repository.id === presentation.taskFilter) ? presentation.taskFilter : ""
+    readonly property string shownRepository: repositories.some(repository => repository.id === page.taskFilter) ? page.taskFilter : ""
     readonly property var tasks: (content.tasks || []).filter(task => shownRepository.length === 0 || task.repositoryIds.indexOf(shownRepository) >= 0)
 
     function change(task: var, action: string, note: string): void {
@@ -27,7 +27,7 @@ Item {
         required property string title
         required property var values
         property bool folds: false
-        readonly property bool open: !folds || !!root.presentation.completed
+        readonly property bool open: !folds || root.page.showsDone
 
         Layout.fillWidth: true
         Layout.topMargin: 10
@@ -52,7 +52,7 @@ Item {
                 Footnote { text: lane.title; font.weight: Font.DemiBold }
                 RollingText { text: String(cards.count); color: KodosiTheme.inkFaint; font.pixelSize: KodosiTheme.fontFootnote }
             }
-            onClicked: Models.Projects.setPresentation("completed", !root.presentation.completed)
+            onClicked: root.page.showsDone = !root.page.showsDone
         }
         Repeater {
             model: lane.open ? cards : null

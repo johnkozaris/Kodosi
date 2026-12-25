@@ -8,13 +8,11 @@ import Kodosi.Models 1.0 as Models
 Item {
     id: root
 
-    readonly property var presentation: Models.Projects.presentation
+    readonly property Models.ProjectPage page: Models.Projects.page
     readonly property var project: Models.Projects.selectedProject
-    readonly property int section: presentation.section || 0
-    readonly property bool conversation: presentation.conversation !== false
     readonly property bool narrow: width < 720
     readonly property bool loaded: !!Models.Projects.content.projectId
-    readonly property real sheetWidth: Math.max(300, Math.min(540, presentation.conversationWidth || 372))
+    readonly property real sheetWidth: Math.max(300, Math.min(540, page.chatWidth))
 
     ColumnLayout {
         anchors.fill: parent
@@ -35,8 +33,8 @@ Item {
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
                 anchors.left: parent.left
-                width: root.narrow ? parent.width : parent.width - (root.conversation ? root.sheetWidth + 8 : 0)
-                visible: !root.narrow || !root.conversation
+                width: root.narrow ? parent.width : parent.width - (root.page.showsChat ? root.sheetWidth + 8 : 0)
+                visible: !root.narrow || !root.page.showsChat
 
                 SessionDropArea {
                     anchors.fill: parent
@@ -49,26 +47,26 @@ Item {
 
                 StackLayout {
                     anchors.fill: parent
-                    currentIndex: root.section
+                    currentIndex: root.page.section
 
                     ProjectSessions {
-                        open: root.visible && root.section === 0
+                        open: root.visible && root.page.section === Models.ProjectPage.Sessions
                     }
                     Item {
-                        ProjectSkeleton { anchors.fill: parent; visible: !root.loaded && !root.presentation.failure }
+                        ProjectSkeleton { anchors.fill: parent; visible: !root.loaded && root.page.failure.length === 0 }
                         ProjectTasks { anchors.fill: parent; visible: root.loaded }
                     }
                     Item {
-                        ProjectSkeleton { anchors.fill: parent; visible: !root.loaded && !root.presentation.failure }
+                        ProjectSkeleton { anchors.fill: parent; visible: !root.loaded && root.page.failure.length === 0 }
                         ProjectRepositories { anchors.fill: parent; visible: root.loaded }
                     }
                 }
                 EmptyState {
                     anchors.centerIn: parent
                     width: Math.min(340, parent.width - 40)
-                    visible: !root.loaded && !!root.presentation.failure && root.section !== 0
+                    visible: !root.loaded && root.page.failure.length > 0 && root.page.section !== Models.ProjectPage.Sessions
                     title: qsTr("The project did not load")
-                    message: root.presentation.failure || ""
+                    message: root.page.failure
 
                     KButton { text: qsTr("Try again"); iconName: "refresh"; variant: KButton.Primary; onClicked: Models.Projects.act({ type: "read" }) }
                 }
@@ -78,7 +76,7 @@ Item {
                 anchors.bottom: parent.bottom
                 anchors.bottomMargin: 6
                 anchors.right: parent.right
-                anchors.rightMargin: root.conversation ? 6 : -(width + 20)
+                anchors.rightMargin: root.page.showsChat ? 6 : -(width + 20)
                 width: root.narrow ? parent.width - 12 : root.sheetWidth
                 visible: anchors.rightMargin > -(width + 20)
 
@@ -88,10 +86,10 @@ Item {
                 ProjectConversation {
                     anchors.fill: parent
                     onTerminalRequested: id => {
-                        Models.Projects.setPresentation("section", 0);
+                        root.page.section = Models.ProjectPage.Sessions;
                         Models.SessionOpener.activateInProject(id);
                         if (root.narrow)
-                            Models.Projects.setPresentation("conversation", false);
+                            root.page.showsChat = false;
                     }
                 }
                 MouseArea {
@@ -110,7 +108,7 @@ Item {
                     onPressed: mouse => { startX = mapToItem(root, mouse.x, 0).x; startWidth = root.sheetWidth; }
                     onPositionChanged: mouse => {
                         if (pressed)
-                            Models.Projects.setPresentation("conversationWidth", Math.max(300, Math.min(540, startWidth + startX - mapToItem(root, mouse.x, 0).x)));
+                            root.page.chatWidth = Math.max(300, Math.min(540, startWidth + startX - mapToItem(root, mouse.x, 0).x));
                     }
                 }
             }

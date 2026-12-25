@@ -14,24 +14,23 @@ FocusScope {
     required property string shownRepository
     /// The page around the box, which follows the words that the person writes in it.
     required property KScrollView page
-    readonly property var presentation: Models.Projects.presentation
-    readonly property var chosen: presentation.taskRepositories || []
-    readonly property string issueRepository: presentation.taskIssueRepository || ""
-    readonly property bool adding: activeFocus || (presentation.taskDescription || "").length > 0 || chosen.length > 0 || issueRepository.length > 0
+    readonly property Models.ProjectPage project: Models.Projects.page
+    readonly property bool adding: activeFocus || project.taskDescription.length > 0 || project.taskRepositories.length > 0
+        || project.taskIssueRepository.length > 0
 
     function add(): void {
-        const title = (presentation.taskTitle || "").trim();
+        const title = project.taskTitle.trim();
         if (title.length === 0 || Models.Projects.addingTask)
             return;
-        let action = { type: "createTask", title: title, description: (presentation.taskDescription || "").trim(),
-            repositoryIds: chosen.filter(id => repositories.some(repository => repository.id === id)) };
-        if (repositories.some(repository => repository.id === issueRepository))
-            action.issueRepositoryId = issueRepository;
+        let action = { type: "createTask", title: title, description: project.taskDescription.trim(),
+            repositoryIds: project.taskRepositories.filter(id => repositories.some(repository => repository.id === id)) };
+        if (repositories.some(repository => repository.id === project.taskIssueRepository))
+            action.issueRepositoryId = project.taskIssueRepository;
         Models.Projects.submitTask(action);
     }
     function toggle(id: string): void {
-        const next = chosen.indexOf(id) >= 0 ? chosen.filter(entry => entry !== id) : chosen.concat([id]);
-        Models.Projects.setPresentation("taskRepositories", next);
+        const chosen = project.taskRepositories;
+        project.taskRepositories = chosen.includes(id) ? chosen.filter(entry => entry !== id) : chosen.concat([id]);
     }
 
     Layout.fillWidth: true
@@ -65,10 +64,10 @@ FocusScope {
                 id: quick
                 Layout.fillWidth: true
                 focus: true
-                text: root.presentation.taskTitle || ""
+                text: root.project.taskTitle
                 placeholderText: qsTr("Add a task")
                 font.pixelSize: KodosiTheme.fontCallout
-                onTextEdited: Models.Projects.setPresentation("taskTitle", text)
+                onTextEdited: root.project.taskTitle = text
                 onAccepted: root.add()
             }
             KButton {
@@ -86,7 +85,7 @@ FocusScope {
                     sourceComponent: KMenu {
                         id: filters
 
-                        KMenuItem { text: qsTr("All repositories"); onTriggered: Models.Projects.setPresentation("taskFilter", "") }
+                        KMenuItem { text: qsTr("All repositories"); onTriggered: root.project.taskFilter = "" }
                         MenuItems {
                             menu: filters
                             after: 1
@@ -96,7 +95,7 @@ FocusScope {
                                 required property var modelData
                                 text: modelData.name
                                 iconName: "repository"
-                                onTriggered: Models.Projects.setPresentation("taskFilter", modelData.id)
+                                onTriggered: root.project.taskFilter = modelData.id
                             }
                         }
                     }
@@ -150,8 +149,8 @@ FocusScope {
                 KTextArea {
                     id: description
                     leftPadding: 0
-                    draft: root.presentation.taskDescription || ""
-                    onEdited: words => Models.Projects.setPresentation("taskDescription", words)
+                    draft: root.project.taskDescription
+                    onEdited: words => root.project.taskDescription = words
                     placeholderText: qsTr("Context for whoever picks it up")
                 }
             }
@@ -167,7 +166,7 @@ FocusScope {
                         id: choice
 
                         required property var modelData
-                        readonly property bool on: root.chosen.indexOf(modelData.id) >= 0
+                        readonly property bool on: root.project.taskRepositories.includes(modelData.id)
 
                         implicitWidth: tag.implicitWidth
                         implicitHeight: tag.implicitHeight
@@ -188,7 +187,7 @@ FocusScope {
                 KKey {
                     id: issueChoice
 
-                    readonly property var chosenRepository: root.repositories.find(repository => repository.id === root.issueRepository) || null
+                    readonly property var chosenRepository: root.repositories.find(repository => repository.id === root.project.taskIssueRepository) || null
 
                     implicitWidth: issueTag.implicitWidth
                     implicitHeight: issueTag.implicitHeight
@@ -211,7 +210,7 @@ FocusScope {
                             KMenuItem {
                                 text: qsTr("No issue")
                                 enabled: issueChoice.chosenRepository !== null
-                                onTriggered: Models.Projects.setPresentation("taskIssueRepository", "")
+                                onTriggered: root.project.taskIssueRepository = ""
                             }
                             MenuItems {
                                 menu: issues
@@ -222,7 +221,7 @@ FocusScope {
                                     required property var modelData
                                     text: modelData.name
                                     iconName: "repository"
-                                    onTriggered: Models.Projects.setPresentation("taskIssueRepository", modelData.id)
+                                    onTriggered: root.project.taskIssueRepository = modelData.id
                                 }
                             }
                         }

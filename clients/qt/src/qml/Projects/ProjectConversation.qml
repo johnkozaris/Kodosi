@@ -8,14 +8,12 @@ import Kodosi.Models 1.0 as Models
 Item {
     id: root
 
-    readonly property string projectId: Models.Projects.selectedProjectId
-    readonly property var presentation: Models.Projects.presentation
+    readonly property Models.ProjectPage page: Models.Projects.page
     readonly property var content: Models.Projects.content
     readonly property var messages: Models.Projects.messages
     readonly property var confirmed: content.messages || []
     readonly property var targets: Mentions.targets(Models.Projects.members, Models.Projects.sessionIds)
-    readonly property bool posting: !!presentation.pendingPost
-    readonly property bool canSend: !posting && field.text.trim().length > 0
+    readonly property bool canSend: !page.posting && field.text.trim().length > 0
     property bool copied: false
 
     signal terminalRequested(string sessionId)
@@ -33,7 +31,7 @@ Item {
         selfId: Models.Account.userId
     }
 
-    onProjectIdChanged: transcript.open(Models.Projects.presentation.reading)
+    onPageChanged: transcript.open(page.reading)
 
     ColumnLayout {
         anchors.fill: parent
@@ -82,11 +80,11 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
 
-            ProjectSkeleton { anchors.fill: parent; visible: !root.content.projectId && !root.presentation.failure && root.messages.length === 0 }
+            ProjectSkeleton { anchors.fill: parent; visible: !root.content.projectId && root.page.failure.length === 0 && root.messages.length === 0 }
             EmptyState {
                 anchors.centerIn: parent
                 width: parent.width - 48
-                visible: !root.content.projectId && !!root.presentation.failure && root.messages.length === 0
+                visible: !root.content.projectId && root.page.failure.length > 0 && root.messages.length === 0
                 title: qsTr("The chat did not load")
                 KButton { text: qsTr("Try again"); variant: KButton.Primary; onClicked: Models.Projects.act({ type: "read" }) }
             }
@@ -128,7 +126,7 @@ Item {
                 spacing: 4
                 rightMargin: 10
                 reuseItems: true
-                onReadingChanged: Models.Projects.setPresentation("reading", reading)
+                onReadingChanged: root.page.reading = reading ?? ({})
                 header: Item {
                     readonly property bool trimmed: !root.content.hasOlder && !!root.content.historyTrimmed && root.confirmed.length > 0
                     width: transcript.width - transcript.rightMargin
@@ -212,11 +210,8 @@ Item {
 
                     ComposerInput {
                         id: field
-                        draft: Models.Projects.message?.text ?? ""
-                        onEdited: words => {
-                            if (Models.Projects.message)
-                                Models.Projects.message.text = words;
-                        }
+                        draft: root.page.message.text
+                        onEdited: words => root.page.message.text = words
                         placeholderText: qsTr("Message the project")
                         font.pixelSize: KodosiTheme.fontCallout
                         topPadding: 6
@@ -235,7 +230,7 @@ Item {
                 ComposerActions {
                     Layout.alignment: Qt.AlignBottom
                     ready: root.canSend
-                    busy: root.posting
+                    busy: root.page.posting
                     sendLabel: qsTr("Send message")
                     onSend: root.send()
                 }

@@ -10,15 +10,13 @@ RowLayout {
     id: root
 
     required property bool narrow
-    readonly property var presentation: Models.Projects.presentation
+    readonly property Models.ProjectPage page: Models.Projects.page
     readonly property var project: Models.Projects.selectedProject
     readonly property var content: Models.Projects.content
     readonly property var sessionIds: Models.Projects.sessionIds
     readonly property var tasks: content.tasks || []
     readonly property int doneTasks: tasks.filter(task => task.closed).length
-    readonly property var fresh: presentation.fresh || []
     readonly property int unread: Models.Projects.selectedProject.newMessages || 0
-    readonly property bool conversation: presentation.conversation !== false
     readonly property bool owner: project.ownerUserId === Models.Account.userId
     property bool renaming: false
 
@@ -74,18 +72,18 @@ RowLayout {
     SegmentedPill {
         warm: true
         terse: root.narrow
-        currentValue: root.presentation.section || 0
+        currentValue: root.page.section
         options: [
-            { value: 0, label: qsTr("Sessions"), icon: "terminal", count: root.sessionIds.length },
-            { value: 1, label: qsTr("Tasks"), count: root.tasks.length - root.doneTasks, progress: root.tasks.length > 0 ? root.doneTasks / root.tasks.length : 0,
-                fresh: root.fresh.indexOf(1) >= 0 },
-            { value: 2, label: qsTr("Repositories"), icon: "repository", count: (root.content.repositories || []).length,
-                fresh: root.fresh.indexOf(2) >= 0 }
+            { value: Models.ProjectPage.Sessions, label: qsTr("Sessions"), icon: "terminal", count: root.sessionIds.length },
+            { value: Models.ProjectPage.Tasks, label: qsTr("Tasks"), count: root.tasks.length - root.doneTasks, progress: root.tasks.length > 0 ? root.doneTasks / root.tasks.length : 0,
+                fresh: root.page.news.includes(Models.ProjectPage.Tasks) },
+            { value: Models.ProjectPage.Repositories, label: qsTr("Repositories"), icon: "repository", count: (root.content.repositories || []).length,
+                fresh: root.page.news.includes(Models.ProjectPage.Repositories) }
         ]
         onActivated: value => {
-            Models.Projects.setPresentation("section", value);
+            root.page.section = value;
             if (root.narrow)
-                Models.Projects.setPresentation("conversation", false);
+                root.page.showsChat = false;
         }
     }
     Item {
@@ -99,7 +97,7 @@ RowLayout {
     KIconButton {
         glyph: "warning"
         glyphColor: KodosiTheme.caution
-        visible: !!root.presentation.failure
+        visible: root.page.failure.length > 0
         Accessible.name: qsTr("Project action failed")
         onClicked: failure.toggle()
 
@@ -112,7 +110,7 @@ RowLayout {
                 padding: 16
                 contentItem: ColumnLayout {
                     spacing: 12
-                    KReadOnlyText { Layout.fillWidth: true; text: root.presentation.failure || "" }
+                    KReadOnlyText { Layout.fillWidth: true; text: root.page.failure }
                     KButton { text: qsTr("Try again"); compact: true; onClicked: { Models.Projects.act({ type: "read" }); failure.close(); } }
                 }
             }
@@ -122,12 +120,12 @@ RowLayout {
         owner: root.owner
     }
     KIconButton {
-        visible: root.conversation
+        visible: root.page.showsChat
         glyph: "chats"
         size: 30
         active: true
         Accessible.name: qsTr("Hide chat")
-        onClicked: Models.Projects.setPresentation("conversation", false)
+        onClicked: root.page.showsChat = false
     }
     KKey {
         id: conversationKey
@@ -135,7 +133,7 @@ RowLayout {
         readonly property var last: (root.content.messages || []).slice(-1)[0] || null
         readonly property var terminal: Models.Sessions.of(last?.terminalId ?? "").fields
 
-        visible: !root.conversation
+        visible: !root.page.showsChat
         implicitHeight: 30
         implicitWidth: keyRow.implicitWidth + (root.unread > 0 ? 14 : 10)
         radius: height / 2
@@ -183,7 +181,7 @@ RowLayout {
                 }
             }
         }
-        onClicked: Models.Projects.setPresentation("conversation", true)
+        onClicked: root.page.showsChat = true
     }
     KIconButton {
         glyph: "more"
