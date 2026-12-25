@@ -350,9 +350,12 @@ private struct FollowsEnd: ViewModifier {
                 let visible = max(0, new.containerSize.height - new.contentInsets.top - new.contentInsets.bottom)
                 let end = max(0, new.contentSize.height - visible)
                 let offset = new.contentOffset.y + new.contentInsets.top
-                #if os(macOS)
+                // How far somebody scrolled. The page also moves itself, and knows its place then.
+                var movedUp: CGFloat = 0
+                if offset != old.contentOffset.y + old.contentInsets.top {
+                    movedUp = place.top - offset
                     place.top = offset
-                #endif
+                }
                 let fits = visible > 0 && new.contentSize.height <= visible
                 let nearEnd = fits || offset >= end - 40
                 if let atEnd { endUpdate.set(nearEnd, on: atEnd) }
@@ -363,7 +366,6 @@ private struct FollowsEnd: ViewModifier {
                 let sizeChanged = new.contentSize != old.contentSize
                     || new.containerSize != old.containerSize
                     || new.contentInsets != old.contentInsets
-                let movedUp = old.contentOffset.y - new.contentOffset.y
                 let userScrolling = phase == .tracking || phase == .interacting || phase == .decelerating
                 let reading = userScrolling || (!sizeChanged && position.isPositionedByUser)
                 if reading, !sizeChanged, abs(movedUp) > Self.leaves(phase) { onScroll() }
@@ -375,7 +377,7 @@ private struct FollowsEnd: ViewModifier {
                     if following, !holding, phase == .idle, abs(offset - end) > 0.5 {
                         scheduleSnap()
                     }
-                } else if nearEnd, new.contentOffset.y >= old.contentOffset.y,
+                } else if nearEnd, movedUp < -0.5,
                           !holding || phase == .interacting || phase == .decelerating
                 {
                     if !following {

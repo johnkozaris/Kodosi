@@ -97,10 +97,10 @@ struct ConversationPage<Row: Identifiable<String>, Content: View>: View {
     private func move(by points: CGFloat) {
         guard let place, !following || position.isPositionedByUser else { return }
         page.sight.origin.y += points
+        place.top += points
         #if os(iOS)
             place.move(by: points)
         #else
-            place.top += points
             position.scrollTo(y: place.top)
         #endif
     }
@@ -109,6 +109,7 @@ struct ConversationPage<Row: Identifiable<String>, Content: View>: View {
 /// Where a page stands. What is on it moves it from there.
 @MainActor
 final class PagePlace {
+    var top: CGFloat = 0
     #if os(iOS)
         fileprivate weak var mark: UIView?
 
@@ -119,8 +120,6 @@ final class PagePlace {
             while let around = view, !(around is UIScrollView) { view = around.superview }
             (view as? UIScrollView)?.contentOffset.y += points
         }
-    #else
-        var top: CGFloat = 0
     #endif
 }
 
