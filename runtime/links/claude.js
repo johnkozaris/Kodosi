@@ -591,7 +591,7 @@ export function register(on) {
       call: check?.call,
       terminal: !hearsYes(e, check),
       tool: e.tool_name,
-      input: toolInput(e.tool_name, e.tool_input),
+      input: brief(e.tool_input),
       suggestions: e.permission_suggestions,
       mode: e.permission_mode,
       agent: e.agent_id,
