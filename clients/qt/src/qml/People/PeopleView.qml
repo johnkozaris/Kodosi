@@ -1,9 +1,11 @@
 pragma ComponentBehavior: Bound
+
 import Kodosi 1.0
 import QtQuick
 import QtQuick.Layouts
 import Kodosi.Models 1.0 as Models
 
+/// The friends of a person, who wants to be one, and whom they blocked.
 Item {
     id: root
 
@@ -116,55 +118,9 @@ Item {
             Repeater {
                 model: Models.People.incoming
 
-                delegate: Item {
-                    id: incoming
-
-                    required property var modelData
-                    readonly property string fullName: modelData.displayName || modelData.handle
-
+                FriendRequestCard {
                     Layout.fillWidth: true
                     Layout.maximumWidth: 720
-                    implicitHeight: 64
-
-                    Raised { anchors.fill: parent; radius: KodosiTheme.radiusXl; fill: KodosiTheme.mix(KodosiTheme.raised, KodosiTheme.accentSoft, 0.6) }
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.leftMargin: 14
-                        anchors.rightMargin: 12
-                        spacing: 12
-
-                        PersonAvatar { name: incoming.fullName; key: incoming.modelData.userId; size: 36 }
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: 2
-                            PlainLabel { Layout.fillWidth: true; text: incoming.fullName; font.pixelSize: KodosiTheme.fontHeadline; font.weight: Font.DemiBold }
-                            Footnote { Layout.fillWidth: true; text: qsTr("Wants to be your friend") }
-                        }
-                        KButton {
-                            variant: KButton.Primary
-                            text: qsTr("Accept…")
-
-                            onClicked: Models.People.accept(incoming.modelData.handle)
-                        }
-                        KButton {
-                            text: qsTr("Decline")
-                            variant: KButton.Ghost
-
-                            onClicked: Models.People.decline(incoming.modelData.handle)
-                        }
-                        KButton {
-                            text: qsTr("Block…")
-                            variant: KButton.Ghost
-
-                            onClicked: Ask.block(incoming.modelData.handle, incoming.fullName)
-                        }
-                        KButton {
-                            text: qsTr("Report…")
-                            variant: KButton.Ghost
-
-                            onClicked: Ask.report(incoming.modelData.handle, incoming.fullName)
-                        }
-                    }
                 }
             }
             Flow {
@@ -175,34 +131,7 @@ Item {
                 Repeater {
                     model: Models.People.outgoing
 
-                    delegate: Rectangle {
-                        id: outgoing
-
-                        required property var modelData
-
-                        width: sent.implicitWidth + 18
-                        height: 32
-                        radius: 16
-                        color: KodosiTheme.alpha(KodosiTheme.ink, 0.06)
-
-                        RowLayout {
-                            id: sent
-                            x: 10
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: 6
-
-                            Footnote {
-                                text: qsTr("Request sent to %1").arg(outgoing.modelData.displayName || outgoing.modelData.handle)
-                            }
-                            KIconButton {
-                                Accessible.name: qsTr("Cancel request")
-                                glyph: "close"
-                                size: 22
-
-                                onClicked: Models.People.cancel(outgoing.modelData.handle)
-                            }
-                        }
-                    }
+                    OutgoingRequestCard {}
                 }
             }
             CardGrid {
@@ -215,165 +144,9 @@ Item {
                 Repeater {
                     model: root.friends
 
-                    delegate: Item {
-                        id: friend
-
-                        readonly property bool changed: modelData.identityState === "changed"
-                        readonly property string fullName: modelData.displayName || modelData.handle
-                        readonly property var shared: Identity.sessions(Models.Sessions.ofFriend[modelData.userId] || [])
-                        required property var modelData
-                        property bool verifying: false
-
+                    FriendCard {
                         width: grid.cardWidth
-                        height: body.implicitHeight + 28
-
-                        Raised { anchors.fill: parent; radius: KodosiTheme.radiusXl }
-                        ColumnLayout {
-                            id: body
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.top: parent.top
-                            anchors.margins: 14
-                            spacing: 12
-
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: 12
-
-                                PersonAvatar { name: friend.fullName; key: friend.modelData.userId; size: 44 }
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 2
-                                    PlainLabel { Layout.fillWidth: true; text: friend.fullName; font.pixelSize: KodosiTheme.fontHeadline; font.weight: Font.DemiBold }
-                                    RowLayout {
-                                        spacing: 6
-                                        Footnote { text: "@" + friend.modelData.handle }
-                                        Tag { visible: friend.modelData.verified === true && !friend.changed; text: qsTr("Verified"); iconName: "verified.fill"; tone: Tag.Ready }
-                                        Tag { visible: friend.changed; text: qsTr("Identity changed"); iconName: "exclaim"; tone: Tag.Caution }
-                                    }
-                                }
-                                KIconButton {
-                                    glyph: "more"
-                                    Accessible.name: qsTr("Options for %1").arg(friend.fullName)
-                                    open: menu.opened
-                                    onClicked: menu.toggle()
-
-                                    KeyPopup {
-                                        id: menu
-                                        sourceComponent: KMenu {
-                                            KMenuItem {
-                                                text: qsTr("Verify…")
-                                                iconName: "verified"
-                                                enabled: friend.changed || !friend.modelData.verified
-                                                onTriggered: friend.verifying = true
-                                            }
-                                            KMenuItem {
-                                                text: qsTr("Remove…")
-                                                iconName: "person-remove"
-                                                destructive: true
-                                                onTriggered: removeFriend.ask(friend.modelData.handle, friend.fullName)
-                                            }
-                                            KMenuItem {
-                                                text: qsTr("Block…")
-                                                iconName: "block"
-                                                destructive: true
-                                                onTriggered: Ask.block(friend.modelData.handle, friend.fullName)
-                                            }
-                                            KMenuItem {
-                                                text: qsTr("Report…")
-                                                iconName: "flag"
-                                                destructive: true
-                                                onTriggered: Ask.report(friend.modelData.handle, friend.fullName)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            RowLayout {
-                                Layout.fillWidth: true
-                                visible: friend.changed
-                                spacing: 8
-
-                                Footnote {
-                                    text: friend.modelData.inviteNeeded === true
-                                        ? qsTr("Their identity changed. Verify it with a new invite from them.")
-                                        : qsTr("Their identity changed. Trust it only if they told you so.")
-                                    wraps: true
-                                }
-                                KButton {
-                                    compact: true
-                                    variant: KButton.Tinted
-                                    visible: friend.modelData.inviteNeeded !== true
-                                    text: qsTr("Trust")
-
-                                    onClicked: Models.People.trust(friend.modelData.handle)
-                                }
-                                KButton {
-                                    compact: true
-                                    variant: KButton.Tinted
-                                    visible: friend.modelData.inviteNeeded === true && !friend.verifying
-                                    text: qsTr("Verify…")
-
-                                    onClicked: friend.verifying = true
-                                }
-                            }
-                            RowLayout {
-                                Layout.fillWidth: true
-                                visible: friend.verifying
-                                spacing: 6
-
-                                KTextField {
-                                    id: friendInvite
-
-                                    Accessible.name: qsTr("Invite of this friend")
-                                    Layout.fillWidth: true
-                                    placeholderText: qsTr("Paste the invite they sent you")
-                                }
-                                KButton {
-                                    compact: true
-                                    variant: KButton.Primary
-                                    enabled: friendInvite.text.trim().length > 0
-                                    text: qsTr("Verify")
-
-                                    onClicked: {
-                                        Models.People.verify(friend.modelData.handle, friendInvite.text);
-                                        friend.verifying = false;
-                                    }
-                                }
-                            }
-                            Flow {
-                                Layout.fillWidth: true
-                                visible: friend.shared.length > 0
-                                spacing: 6
-
-                                Repeater {
-                                    model: friend.shared
-
-                                    KKey {
-                                        id: shared
-
-                                        required property var modelData
-
-                                        height: 28
-                                        implicitWidth: sharedRow.implicitWidth + 18
-                                        radius: 14
-                                        Accessible.name: qsTr("Open %1").arg(modelData.name)
-                                        contentItem: Item {
-                                            RowLayout {
-                                                id: sharedRow
-                                                x: 6
-                                                anchors.verticalCenter: parent.verticalCenter
-                                                spacing: 6
-                                                AgentMark { program: shared.modelData.program || ""; size: 18; session: shared.modelData }
-                                                PlainLabel { text: shared.modelData.name; font.pixelSize: KodosiTheme.fontFootnote; font.weight: Font.Medium }
-                                            }
-                                        }
-                                        fill: KodosiTheme.alpha(KodosiTheme.ink, shared.hovered ? 0.1 : 0.06)
-                                        onClicked: Models.SessionOpener.activate(modelData.id)
-                                    }
-                                }
-                            }
-                        }
+                        onRemovalAsked: removeFriend.ask(modelData.handle, fullName)
                     }
                 }
             }
@@ -387,25 +160,7 @@ Item {
                 Repeater {
                     model: Models.People.blocked
 
-                    delegate: RowLayout {
-                        id: blocked
-
-                        required property var modelData
-
-                        Layout.fillWidth: true
-                        spacing: 10
-
-                        PersonAvatar { name: blocked.modelData.displayName || blocked.modelData.handle; key: blocked.modelData.userId; size: 28 }
-                        PlainLabel { text: blocked.modelData.displayName || blocked.modelData.handle }
-                        Footnote { Layout.fillWidth: true; text: "@" + blocked.modelData.handle }
-                        KButton {
-                            compact: true
-                            text: qsTr("Unblock")
-                            variant: KButton.Ghost
-
-                            onClicked: Models.People.unblock(blocked.modelData.handle)
-                        }
-                    }
+                    BlockedCard { Layout.fillWidth: true }
                 }
             }
             EmptyState {
@@ -420,16 +175,16 @@ Item {
     }
     Later {
         id: removeFriend
-        
+
         property string username: ""
         property string fullName: ""
-        
+
         function ask(handle: string, name: string): void {
             username = handle;
             fullName = name;
             (made() as Question).open();
         }
-        
+
         sourceComponent: Question {
             destructive: true
             title: qsTr("Remove %1?").arg(removeFriend.fullName)

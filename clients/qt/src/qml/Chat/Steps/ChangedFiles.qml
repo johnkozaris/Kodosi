@@ -3,7 +3,6 @@ pragma ComponentBehavior: Bound
 import Kodosi 1.0
 import QtQuick
 import QtQuick.Controls.Basic
-import QtQuick.Layouts
 
 /// The files that an agent changed. One file shows its lines, more files are a list with a filter.
 Column {

@@ -382,6 +382,43 @@
     </message>
 </context>
 <context>
+    <name>AskPermission</name>
+    <message>
+        <source>Allow once</source>
+        <translation>한 번 허용</translation>
+    </message>
+    <message>
+        <source>Deny</source>
+        <translation>거부</translation>
+    </message>
+    <message>
+        <source>Allow %1 for this session</source>
+        <translation>이 세션에서 %1 허용</translation>
+    </message>
+    <message>
+        <source>Always %1</source>
+        <translation>항상 %1</translation>
+    </message>
+</context>
+<context>
+    <name>AskPlan</name>
+    <message>
+        <source>Plan</source>
+        <translation>계획</translation>
+    </message>
+    <message>
+        <source>Keep planning</source>
+        <translation>계속 계획하기</translation>
+    </message>
+</context>
+<context>
+    <name>AskQuestions</name>
+    <message>
+        <source>Send</source>
+        <translation>보내기</translation>
+    </message>
+</context>
+<context>
     <name>BlockPersonDialog</name>
     <message>
         <source>Block %1?</source>
@@ -394,6 +431,13 @@
     <message>
         <source>They cannot send you friend requests. If you are friends, you stop sharing sessions with each other, and each of you leaves the projects that the other owns.</source>
         <translation>이 사람은 나에게 친구 요청을 보낼 수 없어요. 친구라면 서로 세션을 더 이상 공유하지 않고, 각자 상대가 만든 프로젝트에서 나가요.</translation>
+    </message>
+</context>
+<context>
+    <name>BlockedCard</name>
+    <message>
+        <source>Unblock</source>
+        <translation>차단 해제</translation>
     </message>
 </context>
 <context>
@@ -888,6 +932,15 @@
     </message>
 </context>
 <context>
+    <name>ChangedFileBatch</name>
+    <message numerus="yes">
+        <source>Changed %n files</source>
+        <translation>
+            <numerusform>파일 %n개 변경</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>ChangedFiles</name>
     <message numerus="yes">
         <source>Filter %n files</source>
@@ -903,36 +956,12 @@
 <context>
     <name>ChatAskCard</name>
     <message>
-        <source>Plan</source>
-        <translation>계획</translation>
-    </message>
-    <message>
-        <source>Allow once</source>
-        <translation>한 번 허용</translation>
-    </message>
-    <message>
-        <source>Deny</source>
-        <translation>거부</translation>
-    </message>
-    <message>
-        <source>Always %1</source>
-        <translation>항상 %1</translation>
-    </message>
-    <message>
-        <source>Allow %1 for this session</source>
-        <translation>이 세션에서 %1 허용</translation>
-    </message>
-    <message>
         <source>Answer in terminal</source>
         <translation>터미널에서 답변</translation>
     </message>
     <message>
-        <source>Send</source>
-        <translation>보내기</translation>
-    </message>
-    <message>
-        <source>Keep planning</source>
-        <translation>계속 계획하기</translation>
+        <source>Plan</source>
+        <translation>계획</translation>
     </message>
 </context>
 <context>
@@ -1544,15 +1573,15 @@
 </context>
 <context>
     <name>ChatWork</name>
-    <message>
-        <source>Thought</source>
-        <translation>생각</translation>
-    </message>
     <message numerus="yes">
         <source>%n failed</source>
         <translation>
             <numerusform>%n개 실패</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>Thought</source>
+        <translation>생각</translation>
     </message>
     <message numerus="yes">
         <source>Changed %n files</source>
@@ -2404,6 +2433,103 @@
     </message>
 </context>
 <context>
+    <name>FriendCard</name>
+    <message>
+        <source>Verified</source>
+        <translation>확인됨</translation>
+    </message>
+    <message>
+        <source>Identity changed</source>
+        <translation>신원 변경됨</translation>
+    </message>
+    <message>
+        <source>Options for %1</source>
+        <translation>%1 옵션</translation>
+    </message>
+    <message>
+        <source>Verify…</source>
+        <translation>확인…</translation>
+    </message>
+    <message>
+        <source>Remove…</source>
+        <translation>제거…</translation>
+    </message>
+    <message>
+        <source>Block…</source>
+        <translation>차단…</translation>
+    </message>
+    <message>
+        <source>Report…</source>
+        <translation>신고…</translation>
+    </message>
+    <message>
+        <source>Their identity changed. Verify it with a new invite from them.</source>
+        <translation>상대의 신원이 바뀌었어요. 상대가 보낸 새 초대로 확인하세요.</translation>
+    </message>
+    <message>
+        <source>Their identity changed. Trust it only if they told you so.</source>
+        <translation>상대의 신원이 바뀌었어요. 상대가 직접 알려 준 경우에만 신뢰하세요.</translation>
+    </message>
+    <message>
+        <source>Trust</source>
+        <translation>신뢰</translation>
+    </message>
+    <message>
+        <source>Invite of this friend</source>
+        <translation>이 친구의 초대</translation>
+    </message>
+    <message>
+        <source>Paste the invite they sent you</source>
+        <translation>받은 초대를 붙여넣으세요</translation>
+    </message>
+    <message>
+        <source>Verify</source>
+        <translation>확인</translation>
+    </message>
+    <message>
+        <source>Open %1</source>
+        <translation>%1 열기</translation>
+    </message>
+</context>
+<context>
+    <name>FriendOnlyNote</name>
+    <message>
+        <source>%1 shares sessions here with friends only.</source>
+        <translation>%1 님은 여기의 세션을 친구와만 공유합니다.</translation>
+    </message>
+    <message>
+        <source>Request sent</source>
+        <translation>요청을 보냈습니다</translation>
+    </message>
+    <message>
+        <source>Add friend</source>
+        <translation>친구 추가</translation>
+    </message>
+</context>
+<context>
+    <name>FriendRequestCard</name>
+    <message>
+        <source>Wants to be your friend</source>
+        <translation>친구 요청을 보냈어요</translation>
+    </message>
+    <message>
+        <source>Accept…</source>
+        <translation>수락…</translation>
+    </message>
+    <message>
+        <source>Decline</source>
+        <translation>거절</translation>
+    </message>
+    <message>
+        <source>Block…</source>
+        <translation>차단…</translation>
+    </message>
+    <message>
+        <source>Report…</source>
+        <translation>신고…</translation>
+    </message>
+</context>
+<context>
     <name>GeneralSettings</name>
     <message>
         <source>Language</source>
@@ -2580,6 +2706,32 @@
     </message>
 </context>
 <context>
+    <name>HistoryList</name>
+    <message>
+        <source>Show more</source>
+        <translation>더 보기</translation>
+    </message>
+</context>
+<context>
+    <name>HistoryPreview</name>
+    <message>
+        <source>Show less</source>
+        <translation>간단히 보기</translation>
+    </message>
+    <message>
+        <source>Show tool output</source>
+        <translation>도구 출력 보기</translation>
+    </message>
+    <message>
+        <source>Show more</source>
+        <translation>더 보기</translation>
+    </message>
+    <message>
+        <source>Reading</source>
+        <translation>읽는 중</translation>
+    </message>
+</context>
+<context>
     <name>HistoryView</name>
     <message>
         <source>Resume a conversation</source>
@@ -2588,14 +2740,6 @@
     <message>
         <source>All folders</source>
         <translation>모든 폴더</translation>
-    </message>
-    <message>
-        <source>Show more</source>
-        <translation>더 보기</translation>
-    </message>
-    <message>
-        <source>Look for older conversations</source>
-        <translation>이전 대화 찾기</translation>
     </message>
     <message>
         <source>Pick a conversation</source>
@@ -2614,16 +2758,8 @@
         <translation>다른 폴더를 고르거나 에이전트를 바꾸세요.</translation>
     </message>
     <message>
-        <source>Show less</source>
-        <translation>간단히 보기</translation>
-    </message>
-    <message>
-        <source>Show tool output</source>
-        <translation>도구 출력 보기</translation>
-    </message>
-    <message>
-        <source>Reading</source>
-        <translation>읽는 중</translation>
+        <source>Look for older conversations</source>
+        <translation>이전 대화 찾기</translation>
     </message>
     <message>
         <source>Earlier</source>
@@ -2984,18 +3120,14 @@
     </message>
 </context>
 <context>
-    <name>MachinesSheet</name>
+    <name>MachineHead</name>
     <message>
-        <source>Machines</source>
-        <translation>컴퓨터</translation>
+        <source>Checking…</source>
+        <translation>확인 중…</translation>
     </message>
     <message>
         <source>Waking…</source>
         <translation>깨우는 중…</translation>
-    </message>
-    <message>
-        <source>Checking…</source>
-        <translation>확인 중…</translation>
     </message>
     <message>
         <source>Wake</source>
@@ -3005,26 +3137,16 @@
         <source>Sleep…</source>
         <translation>잠자기…</translation>
     </message>
+</context>
+<context>
+    <name>MachineList</name>
     <message>
-        <source>Wake from sleep</source>
-        <translation>잠자기에서 깨우기</translation>
+        <source>Machines</source>
+        <translation>컴퓨터</translation>
     </message>
-    <message>
-        <source>Check…</source>
-        <translation>확인…</translation>
-    </message>
-    <message>
-        <source>Check that %1 wakes from sleep?</source>
-        <translation>%1이(가) 잠자기에서 깨어나는지 확인할까요?</translation>
-    </message>
-    <message>
-        <source>Check</source>
-        <translation>확인</translation>
-    </message>
-    <message>
-        <source>Kodosi puts it to sleep, then wakes it.</source>
-        <translation>Kodosi가 잠자기로 전환한 다음 깨워요.</translation>
-    </message>
+</context>
+<context>
+    <name>MachinePower</name>
     <message>
         <source>Stay awake</source>
         <translation>깨어 있기</translation>
@@ -3046,16 +3168,43 @@
         <translation>안 함</translation>
     </message>
     <message>
+        <source>Wake from sleep</source>
+        <translation>잠자기에서 깨우기</translation>
+    </message>
+    <message>
+        <source>Check…</source>
+        <translation>확인…</translation>
+    </message>
+</context>
+<context>
+    <name>MachinesSheet</name>
+    <message>
+        <source>Machines</source>
+        <translation>컴퓨터</translation>
+    </message>
+    <message>
         <source>Put %1 to sleep?</source>
         <translation>%1을(를) 잠자기로 전환할까요?</translation>
+    </message>
+    <message>
+        <source>Its sessions pause until it wakes.</source>
+        <translation>깨어날 때까지 그 컴퓨터의 세션이 일시 정지돼요.</translation>
     </message>
     <message>
         <source>Sleep</source>
         <translation>잠자기</translation>
     </message>
     <message>
-        <source>Its sessions pause until it wakes.</source>
-        <translation>깨어날 때까지 그 컴퓨터의 세션이 일시 정지돼요.</translation>
+        <source>Check that %1 wakes from sleep?</source>
+        <translation>%1이(가) 잠자기에서 깨어나는지 확인할까요?</translation>
+    </message>
+    <message>
+        <source>Kodosi puts it to sleep, then wakes it.</source>
+        <translation>Kodosi가 잠자기로 전환한 다음 깨워요.</translation>
+    </message>
+    <message>
+        <source>Check</source>
+        <translation>확인</translation>
     </message>
 </context>
 <context>
@@ -3172,6 +3321,17 @@
     </message>
 </context>
 <context>
+    <name>OutgoingRequestCard</name>
+    <message>
+        <source>Request sent to %1</source>
+        <translation>%1 님에게 요청을 보냈어요</translation>
+    </message>
+    <message>
+        <source>Cancel request</source>
+        <translation>요청 취소</translation>
+    </message>
+</context>
+<context>
     <name>PasteAction</name>
     <message>
         <source>Paste</source>
@@ -3207,12 +3367,12 @@
         </translation>
     </message>
     <message>
-        <source>Username or invite</source>
-        <translation>사용자 이름 또는 초대</translation>
-    </message>
-    <message>
         <source>Add a friend by username or invite</source>
         <translation>사용자 이름이나 초대로 친구 추가</translation>
+    </message>
+    <message>
+        <source>Username or invite</source>
+        <translation>사용자 이름 또는 초대</translation>
     </message>
     <message>
         <source>Add</source>
@@ -3227,88 +3387,8 @@
         <translation>내 초대 복사</translation>
     </message>
     <message>
-        <source>Wants to be your friend</source>
-        <translation>친구 요청을 보냈어요</translation>
-    </message>
-    <message>
-        <source>Accept…</source>
-        <translation>수락…</translation>
-    </message>
-    <message>
-        <source>Decline</source>
-        <translation>거절</translation>
-    </message>
-    <message>
-        <source>Block…</source>
-        <translation>차단…</translation>
-    </message>
-    <message>
-        <source>Report…</source>
-        <translation>신고…</translation>
-    </message>
-    <message>
-        <source>Request sent to %1</source>
-        <translation>%1 님에게 요청을 보냈어요</translation>
-    </message>
-    <message>
-        <source>Cancel request</source>
-        <translation>요청 취소</translation>
-    </message>
-    <message>
-        <source>Verified</source>
-        <translation>확인됨</translation>
-    </message>
-    <message>
-        <source>Identity changed</source>
-        <translation>신원 변경됨</translation>
-    </message>
-    <message>
-        <source>Options for %1</source>
-        <translation>%1 옵션</translation>
-    </message>
-    <message>
-        <source>Verify…</source>
-        <translation>확인…</translation>
-    </message>
-    <message>
-        <source>Remove…</source>
-        <translation>제거…</translation>
-    </message>
-    <message>
-        <source>Their identity changed. Verify it with a new invite from them.</source>
-        <translation>상대의 신원이 바뀌었어요. 상대가 보낸 새 초대로 확인하세요.</translation>
-    </message>
-    <message>
-        <source>Their identity changed. Trust it only if they told you so.</source>
-        <translation>상대의 신원이 바뀌었어요. 상대가 직접 알려 준 경우에만 신뢰하세요.</translation>
-    </message>
-    <message>
-        <source>Trust</source>
-        <translation>신뢰</translation>
-    </message>
-    <message>
-        <source>Invite of this friend</source>
-        <translation>이 친구의 초대</translation>
-    </message>
-    <message>
-        <source>Paste the invite they sent you</source>
-        <translation>받은 초대를 붙여넣으세요</translation>
-    </message>
-    <message>
-        <source>Verify</source>
-        <translation>확인</translation>
-    </message>
-    <message>
-        <source>Open %1</source>
-        <translation>%1 열기</translation>
-    </message>
-    <message>
         <source>Blocked</source>
         <translation>차단됨</translation>
-    </message>
-    <message>
-        <source>Unblock</source>
-        <translation>차단 해제</translation>
     </message>
     <message>
         <source>No friends yet</source>
@@ -3323,12 +3403,12 @@
         <translation>%1을(를) 제거할까요?</translation>
     </message>
     <message>
-        <source>Remove</source>
-        <translation>제거</translation>
-    </message>
-    <message>
         <source>You stop sharing sessions with each other, and each of you leaves the projects that the other owns. Kodosi does not undo the commands that they already ran.</source>
         <translation>서로 세션을 더 이상 공유하지 않고, 각자 상대가 만든 프로젝트에서 나가요. 상대가 이미 실행한 명령은 Kodosi가 되돌리지 않아요.</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>제거</translation>
     </message>
 </context>
 <context>
@@ -3580,6 +3660,33 @@
     </message>
 </context>
 <context>
+    <name>ProjectMember</name>
+    <message>
+        <source>%1 (you)</source>
+        <translation>%1(나)</translation>
+    </message>
+    <message>
+        <source>Owner</source>
+        <translation>소유자</translation>
+    </message>
+    <message>
+        <source>Options for %1</source>
+        <translation>%1 옵션</translation>
+    </message>
+    <message>
+        <source>Remove from project</source>
+        <translation>프로젝트에서 제거</translation>
+    </message>
+    <message>
+        <source>Block…</source>
+        <translation>차단…</translation>
+    </message>
+    <message>
+        <source>Report…</source>
+        <translation>신고…</translation>
+    </message>
+</context>
+<context>
     <name>ProjectMessageRow</name>
     <message>
         <source>Message deleted</source>
@@ -3633,30 +3740,6 @@
         <translation>이 프로젝트에서</translation>
     </message>
     <message>
-        <source>%1 (you)</source>
-        <translation>%1(나)</translation>
-    </message>
-    <message>
-        <source>Owner</source>
-        <translation>소유자</translation>
-    </message>
-    <message>
-        <source>Options for %1</source>
-        <translation>%1 옵션</translation>
-    </message>
-    <message>
-        <source>Remove from project</source>
-        <translation>프로젝트에서 제거</translation>
-    </message>
-    <message>
-        <source>Block…</source>
-        <translation>차단…</translation>
-    </message>
-    <message>
-        <source>Report…</source>
-        <translation>신고…</translation>
-    </message>
-    <message>
         <source>Invite</source>
         <translation>초대</translation>
     </message>
@@ -3675,6 +3758,10 @@
     <message>
         <source>They lose its sessions and conversation until you invite them again.</source>
         <translation>다시 초대할 때까지 상대는 이 프로젝트의 세션과 대화에 접근할 수 없어요.</translation>
+    </message>
+    <message>
+        <source>Remove from project</source>
+        <translation>프로젝트에서 제거</translation>
     </message>
 </context>
 <context>
@@ -3719,26 +3806,6 @@
 <context>
     <name>ProjectSessions</name>
     <message>
-        <source>%1 shares sessions here with friends only.</source>
-        <translation>%1 님은 여기의 세션을 친구와만 공유합니다.</translation>
-    </message>
-    <message>
-        <source>Request sent</source>
-        <translation>요청을 보냈습니다</translation>
-    </message>
-    <message>
-        <source>Add friend</source>
-        <translation>친구 추가</translation>
-    </message>
-    <message>
-        <source>%1 on %2</source>
-        <translation>%2의 %1</translation>
-    </message>
-    <message>
-        <source>Session</source>
-        <translation>세션</translation>
-    </message>
-    <message>
         <source>Add session</source>
         <translation>세션 추가</translation>
     </message>
@@ -3772,6 +3839,17 @@
     <message>
         <source>Loading</source>
         <translation>불러오는 중</translation>
+    </message>
+</context>
+<context>
+    <name>ProjectTab</name>
+    <message>
+        <source>%1 on %2</source>
+        <translation>%2의 %1</translation>
+    </message>
+    <message>
+        <source>Session</source>
+        <translation>세션</translation>
     </message>
 </context>
 <context>
@@ -5162,6 +5240,13 @@
     </message>
 </context>
 <context>
+    <name>UsageAccount</name>
+    <message>
+        <source>Opens the launcher with this account</source>
+        <translation>이 계정으로 런처를 열어요</translation>
+    </message>
+</context>
+<context>
     <name>UsageDial</name>
     <message>
         <source>Not read yet</source>
@@ -5181,10 +5266,6 @@
     <message>
         <source>No plan limits to show</source>
         <translation>표시할 요금제 한도가 없어요</translation>
-    </message>
-    <message>
-        <source>Opens the launcher with this account</source>
-        <translation>이 계정으로 런처를 열어요</translation>
     </message>
 </context>
 <context>

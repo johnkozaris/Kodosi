@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
-import QtQuick.Templates as T
 import Kodosi 1.0
 import Kodosi.Models 1.0 as Models
 
@@ -56,47 +55,13 @@ ColumnLayout {
 
     Repeater {
         model: Models.Projects.members.filter(member => (member.friendOnlyTerminals || 0) > 0)
-        delegate: Rectangle {
-            id: friendOnlyNote
 
-            required property var modelData
-            readonly property bool asked: Models.People.outgoing.some(request => request.userId === modelData.userId)
-
+        FriendOnlyNote {
             Layout.fillWidth: true
             Layout.maximumWidth: 560
             Layout.leftMargin: 8
             Layout.rightMargin: 8
             Layout.bottomMargin: 8
-            implicitHeight: friendOnlyRow.implicitHeight + 12
-            radius: KodosiTheme.radiusMd
-            color: KodosiTheme.raised
-
-            RowLayout {
-                id: friendOnlyRow
-
-                anchors.fill: parent
-                anchors.leftMargin: 12
-                anchors.rightMargin: friendOnlyNote.asked ? 12 : 6
-                spacing: 10
-
-                KIcon { size: KodosiTheme.scaled(14); name: "friends"; color: KodosiTheme.inkMuted }
-                PlainLabel {
-                    text: qsTr("%1 shares sessions here with friends only.").arg(friendOnlyNote.modelData.displayName || friendOnlyNote.modelData.handle)
-                    font.pixelSize: KodosiTheme.fontFootnote
-                    wraps: true
-                }
-                Footnote {
-                    visible: friendOnlyNote.asked
-                    text: qsTr("Request sent")
-                }
-                KButton {
-                    visible: !friendOnlyNote.asked
-                    compact: true
-                    variant: KButton.Tinted
-                    text: qsTr("Add friend")
-                    onClicked: Models.People.befriend(friendOnlyNote.modelData.handle)
-                }
-            }
         }
     }
     RowLayout {
@@ -124,53 +89,14 @@ ColumnLayout {
 
                     model: root.sessionIds.length
 
-                    KKey {
+                    ProjectTab {
                         id: tab
 
                         required property int index
-                        readonly property string sessionId: root.sessionIds[index] || ""
-                        readonly property var session: Models.Sessions.of(sessionId).fields
-                        readonly property bool selected: root.shownTerminal === sessionId && terminal.active
-                        readonly property var viewers: Identity.viewers(session)
-                        readonly property Look look: KodosiTheme.lookNamed(session.look)
 
-                        height: 28
-                        implicitWidth: tabRow.implicitWidth + 20
-                        radius: height / 2
-                        focusInk: look.accentStrong
-                        tip: session.folderName ? qsTr("%1 on %2").arg(session.folderName, session.hostLabel || "") : session.hostLabel || ""
-                        Accessible.name: session.name || qsTr("Session")
-                        Accessible.role: Accessible.PageTab
-                        Accessible.selected: selected
-
-                        contentItem: Item {
-                            RowLayout {
-                                id: tabRow
-                                x: 6
-                                anchors.verticalCenter: parent.verticalCenter
-                                spacing: 7
-
-                                AgentMark { program: tab.session.program || ""; size: 18; asleep: !tab.selected; session: tab.session }
-                                Footnote {
-                                    text: tab.session.name || qsTr("Session")
-                                    color: tab.selected ? tab.look.ink : tab.hovered ? KodosiTheme.ink : KodosiTheme.inkMuted
-                                    font.weight: Font.Medium
-                                }
-                                AvatarStack { visible: tab.viewers.length > 0; userIds: tab.viewers; size: 16; limit: 2; look: tab.selected ? tab.look : KodosiTheme.look; ring: tab.selected ? tab.look.bandSelected : KodosiTheme.well }
-                                HelperMarks { session: tab.session }
-                                StatusSign { session: tab.session; look: tab.selected ? tab.look : KodosiTheme.look; size: 12 }
-                            }
-                        }
-                        background: Rectangle {
-                            radius: height / 2
-                            color: tab.look.bandSelected
-                            visible: tab.selected
-                        }
-                        onClicked: Models.SessionOpener.activateInProject(sessionId)
-                        T.ContextMenu.onRequested: position => {
-                            if (tab.session.isOwner === true)
-                                terminalMenu.openFor(tab.sessionId, tab, position)
-                        }
+                        sessionId: root.sessionIds[index] || ""
+                        selected: root.shownTerminal === sessionId && terminal.active
+                        onMenuAsked: position => terminalMenu.openFor(sessionId, tab, position)
                     }
                 }
                 KIconButton {
@@ -319,56 +245,11 @@ ColumnLayout {
                     Repeater {
                         model: root.sessionIds
 
-                        KKey {
+                        ProjectSessionCard {
                             id: card
 
-                            required property string modelData
-                            readonly property var session: Models.Sessions.of(modelData).fields
-                            readonly property var viewers: Identity.viewers(session)
-                            readonly property string summary: Models.DesktopSettings.summaryFirst ? session.summary || "" : ""
-
                             width: grid.cardWidth
-                            height: 62
-                            radius: KodosiTheme.radiusLg
-                            give: 0.98
-                            Accessible.name: session.name || ""
-                            background: Raised { radius: KodosiTheme.radiusLg; fill: card.hovered ? KodosiTheme.lifted : KodosiTheme.raised; elevation: card.hovered ? 2 : 1 }
-                            contentItem: RowLayout {
-                                spacing: 12
-                                AgentMark { Layout.leftMargin: 12; program: card.session.program || ""; size: 32; session: card.session }
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 2
-                                    PlainLabel { Layout.fillWidth: true; text: card.summary || card.session.name || ""; font.weight: Font.DemiBold }
-                                    RowLayout {
-                                        spacing: 5
-                                        KIcon { size: KodosiTheme.scaled(11); name: Models.Devices.computerIcons[card.session.hostDeviceId || ""] || "machines"; color: KodosiTheme.inkFaint }
-                                        ActivityLine {
-                                            Layout.fillWidth: true
-                                            session: card.session
-                                            words: card.session.condition || (card.summary.length > 0 ? card.session.name : card.session.activity || card.session.hostLabel) || ""
-                                            color: card.session.wrong === true ? KodosiTheme.caution : KodosiTheme.inkMuted
-                                        }
-                                    }
-                                }
-                                HelperMarks {
-                                    Layout.rightMargin: cardSign.visible || card.viewers.length > 0 ? 0 : 12
-                                    session: card.session
-                                }
-                                StatusSign {
-                                    id: cardSign
-
-                                    Layout.rightMargin: card.viewers.length > 0 ? 0 : 12
-                                    session: card.session
-                                    size: 13
-                                }
-                                AvatarStack { Layout.rightMargin: 12; visible: card.viewers.length > 0; userIds: card.viewers; size: 20; limit: 2; ring: KodosiTheme.raised }
-                            }
-                            onClicked: Models.SessionOpener.activateInProject(modelData)
-                            T.ContextMenu.onRequested: position => {
-                                if (card.session.isOwner === true)
-                                    terminalMenu.openFor(card.modelData, card, position)
-                            }
+                            onMenuAsked: position => terminalMenu.openFor(modelData, card, position)
                         }
                     }
                 }
@@ -378,14 +259,14 @@ ColumnLayout {
 
     Later {
         id: terminalMenu
-        
+
         property string sessionId: ""
-        
+
         function openFor(id: string, item: Item, position: point): void {
             sessionId = id;
             (made() as KMenu).popupFor(item, position);
         }
-        
+
         sourceComponent: KMenu {
             KMenuItem {
                 text: qsTr("Remove from project")

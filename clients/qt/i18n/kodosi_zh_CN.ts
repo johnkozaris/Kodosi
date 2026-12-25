@@ -382,6 +382,43 @@
     </message>
 </context>
 <context>
+    <name>AskPermission</name>
+    <message>
+        <source>Allow once</source>
+        <translation>仅允许一次</translation>
+    </message>
+    <message>
+        <source>Deny</source>
+        <translation>拒绝</translation>
+    </message>
+    <message>
+        <source>Allow %1 for this session</source>
+        <translation>本次会话允许 %1</translation>
+    </message>
+    <message>
+        <source>Always %1</source>
+        <translation>始终 %1</translation>
+    </message>
+</context>
+<context>
+    <name>AskPlan</name>
+    <message>
+        <source>Plan</source>
+        <translation>规划</translation>
+    </message>
+    <message>
+        <source>Keep planning</source>
+        <translation>继续规划</translation>
+    </message>
+</context>
+<context>
+    <name>AskQuestions</name>
+    <message>
+        <source>Send</source>
+        <translation>发送</translation>
+    </message>
+</context>
+<context>
     <name>BlockPersonDialog</name>
     <message>
         <source>Block %1?</source>
@@ -394,6 +431,13 @@
     <message>
         <source>They cannot send you friend requests. If you are friends, you stop sharing sessions with each other, and each of you leaves the projects that the other owns.</source>
         <translation>此人无法再向你发送好友请求。如果你们是好友，你们将不再互相共享会话，并且各自退出对方拥有的项目。</translation>
+    </message>
+</context>
+<context>
+    <name>BlockedCard</name>
+    <message>
+        <source>Unblock</source>
+        <translation>解除屏蔽</translation>
     </message>
 </context>
 <context>
@@ -888,6 +932,15 @@
     </message>
 </context>
 <context>
+    <name>ChangedFileBatch</name>
+    <message numerus="yes">
+        <source>Changed %n files</source>
+        <translation>
+            <numerusform>更改了 %n 个文件</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>ChangedFiles</name>
     <message numerus="yes">
         <source>Filter %n files</source>
@@ -903,36 +956,12 @@
 <context>
     <name>ChatAskCard</name>
     <message>
-        <source>Plan</source>
-        <translation>规划</translation>
-    </message>
-    <message>
-        <source>Allow once</source>
-        <translation>仅允许一次</translation>
-    </message>
-    <message>
-        <source>Deny</source>
-        <translation>拒绝</translation>
-    </message>
-    <message>
-        <source>Always %1</source>
-        <translation>始终 %1</translation>
-    </message>
-    <message>
-        <source>Allow %1 for this session</source>
-        <translation>本次会话允许 %1</translation>
-    </message>
-    <message>
         <source>Answer in terminal</source>
         <translation>在终端中回答</translation>
     </message>
     <message>
-        <source>Send</source>
-        <translation>发送</translation>
-    </message>
-    <message>
-        <source>Keep planning</source>
-        <translation>继续规划</translation>
+        <source>Plan</source>
+        <translation>规划</translation>
     </message>
 </context>
 <context>
@@ -1544,15 +1573,15 @@
 </context>
 <context>
     <name>ChatWork</name>
-    <message>
-        <source>Thought</source>
-        <translation>思考</translation>
-    </message>
     <message numerus="yes">
         <source>%n failed</source>
         <translation>
             <numerusform>%n 项失败</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>Thought</source>
+        <translation>思考</translation>
     </message>
     <message numerus="yes">
         <source>Changed %n files</source>
@@ -2404,6 +2433,103 @@
     </message>
 </context>
 <context>
+    <name>FriendCard</name>
+    <message>
+        <source>Verified</source>
+        <translation>已验证</translation>
+    </message>
+    <message>
+        <source>Identity changed</source>
+        <translation>身份已变更</translation>
+    </message>
+    <message>
+        <source>Options for %1</source>
+        <translation>%1 的选项</translation>
+    </message>
+    <message>
+        <source>Verify…</source>
+        <translation>验证…</translation>
+    </message>
+    <message>
+        <source>Remove…</source>
+        <translation>移除…</translation>
+    </message>
+    <message>
+        <source>Block…</source>
+        <translation>屏蔽…</translation>
+    </message>
+    <message>
+        <source>Report…</source>
+        <translation>举报…</translation>
+    </message>
+    <message>
+        <source>Their identity changed. Verify it with a new invite from them.</source>
+        <translation>对方的身份已变更。请用对方发来的新邀请验证新身份。</translation>
+    </message>
+    <message>
+        <source>Their identity changed. Trust it only if they told you so.</source>
+        <translation>对方的身份已变更。仅在对方告诉过你时才信任新身份。</translation>
+    </message>
+    <message>
+        <source>Trust</source>
+        <translation>信任</translation>
+    </message>
+    <message>
+        <source>Invite of this friend</source>
+        <translation>此好友的邀请</translation>
+    </message>
+    <message>
+        <source>Paste the invite they sent you</source>
+        <translation>粘贴对方发给你的邀请</translation>
+    </message>
+    <message>
+        <source>Verify</source>
+        <translation>验证</translation>
+    </message>
+    <message>
+        <source>Open %1</source>
+        <translation>打开 %1</translation>
+    </message>
+</context>
+<context>
+    <name>FriendOnlyNote</name>
+    <message>
+        <source>%1 shares sessions here with friends only.</source>
+        <translation>%1 在这里只与好友共享会话。</translation>
+    </message>
+    <message>
+        <source>Request sent</source>
+        <translation>已发送请求</translation>
+    </message>
+    <message>
+        <source>Add friend</source>
+        <translation>添加好友</translation>
+    </message>
+</context>
+<context>
+    <name>FriendRequestCard</name>
+    <message>
+        <source>Wants to be your friend</source>
+        <translation>想加你为好友</translation>
+    </message>
+    <message>
+        <source>Accept…</source>
+        <translation>接受…</translation>
+    </message>
+    <message>
+        <source>Decline</source>
+        <translation>拒绝</translation>
+    </message>
+    <message>
+        <source>Block…</source>
+        <translation>屏蔽…</translation>
+    </message>
+    <message>
+        <source>Report…</source>
+        <translation>举报…</translation>
+    </message>
+</context>
+<context>
     <name>GeneralSettings</name>
     <message>
         <source>Language</source>
@@ -2580,6 +2706,32 @@
     </message>
 </context>
 <context>
+    <name>HistoryList</name>
+    <message>
+        <source>Show more</source>
+        <translation>展开</translation>
+    </message>
+</context>
+<context>
+    <name>HistoryPreview</name>
+    <message>
+        <source>Show less</source>
+        <translation>收起</translation>
+    </message>
+    <message>
+        <source>Show tool output</source>
+        <translation>显示工具输出</translation>
+    </message>
+    <message>
+        <source>Show more</source>
+        <translation>展开</translation>
+    </message>
+    <message>
+        <source>Reading</source>
+        <translation>正在读取</translation>
+    </message>
+</context>
+<context>
     <name>HistoryView</name>
     <message>
         <source>Resume a conversation</source>
@@ -2588,14 +2740,6 @@
     <message>
         <source>All folders</source>
         <translation>所有文件夹</translation>
-    </message>
-    <message>
-        <source>Show more</source>
-        <translation>展开</translation>
-    </message>
-    <message>
-        <source>Look for older conversations</source>
-        <translation>查找更早的对话</translation>
     </message>
     <message>
         <source>Pick a conversation</source>
@@ -2614,16 +2758,8 @@
         <translation>选择其他文件夹，或切换 Agent。</translation>
     </message>
     <message>
-        <source>Show less</source>
-        <translation>收起</translation>
-    </message>
-    <message>
-        <source>Show tool output</source>
-        <translation>显示工具输出</translation>
-    </message>
-    <message>
-        <source>Reading</source>
-        <translation>正在读取</translation>
+        <source>Look for older conversations</source>
+        <translation>查找更早的对话</translation>
     </message>
     <message>
         <source>Earlier</source>
@@ -2984,18 +3120,14 @@
     </message>
 </context>
 <context>
-    <name>MachinesSheet</name>
+    <name>MachineHead</name>
     <message>
-        <source>Machines</source>
-        <translation>电脑</translation>
+        <source>Checking…</source>
+        <translation>正在检查…</translation>
     </message>
     <message>
         <source>Waking…</source>
         <translation>正在唤醒…</translation>
-    </message>
-    <message>
-        <source>Checking…</source>
-        <translation>正在检查…</translation>
     </message>
     <message>
         <source>Wake</source>
@@ -3005,26 +3137,16 @@
         <source>Sleep…</source>
         <translation>睡眠…</translation>
     </message>
+</context>
+<context>
+    <name>MachineList</name>
     <message>
-        <source>Wake from sleep</source>
-        <translation>从睡眠中唤醒</translation>
+        <source>Machines</source>
+        <translation>电脑</translation>
     </message>
-    <message>
-        <source>Check…</source>
-        <translation>检查…</translation>
-    </message>
-    <message>
-        <source>Check that %1 wakes from sleep?</source>
-        <translation>要检查 %1 能否从睡眠中唤醒吗？</translation>
-    </message>
-    <message>
-        <source>Check</source>
-        <translation>检查</translation>
-    </message>
-    <message>
-        <source>Kodosi puts it to sleep, then wakes it.</source>
-        <translation>Kodosi 会让它进入睡眠，然后唤醒它。</translation>
-    </message>
+</context>
+<context>
+    <name>MachinePower</name>
     <message>
         <source>Stay awake</source>
         <translation>保持唤醒</translation>
@@ -3046,16 +3168,43 @@
         <translation>永不</translation>
     </message>
     <message>
+        <source>Wake from sleep</source>
+        <translation>从睡眠中唤醒</translation>
+    </message>
+    <message>
+        <source>Check…</source>
+        <translation>检查…</translation>
+    </message>
+</context>
+<context>
+    <name>MachinesSheet</name>
+    <message>
+        <source>Machines</source>
+        <translation>电脑</translation>
+    </message>
+    <message>
         <source>Put %1 to sleep?</source>
         <translation>要让 %1 进入睡眠吗？</translation>
+    </message>
+    <message>
+        <source>Its sessions pause until it wakes.</source>
+        <translation>在它被唤醒之前，它的会话将暂停。</translation>
     </message>
     <message>
         <source>Sleep</source>
         <translation>睡眠</translation>
     </message>
     <message>
-        <source>Its sessions pause until it wakes.</source>
-        <translation>在它被唤醒之前，它的会话将暂停。</translation>
+        <source>Check that %1 wakes from sleep?</source>
+        <translation>要检查 %1 能否从睡眠中唤醒吗？</translation>
+    </message>
+    <message>
+        <source>Kodosi puts it to sleep, then wakes it.</source>
+        <translation>Kodosi 会让它进入睡眠，然后唤醒它。</translation>
+    </message>
+    <message>
+        <source>Check</source>
+        <translation>检查</translation>
     </message>
 </context>
 <context>
@@ -3172,6 +3321,17 @@
     </message>
 </context>
 <context>
+    <name>OutgoingRequestCard</name>
+    <message>
+        <source>Request sent to %1</source>
+        <translation>已向 %1 发送请求</translation>
+    </message>
+    <message>
+        <source>Cancel request</source>
+        <translation>取消请求</translation>
+    </message>
+</context>
+<context>
     <name>PasteAction</name>
     <message>
         <source>Paste</source>
@@ -3207,12 +3367,12 @@
         </translation>
     </message>
     <message>
-        <source>Username or invite</source>
-        <translation>用户名或邀请</translation>
-    </message>
-    <message>
         <source>Add a friend by username or invite</source>
         <translation>通过用户名或邀请添加好友</translation>
+    </message>
+    <message>
+        <source>Username or invite</source>
+        <translation>用户名或邀请</translation>
     </message>
     <message>
         <source>Add</source>
@@ -3227,88 +3387,8 @@
         <translation>复制我的邀请</translation>
     </message>
     <message>
-        <source>Wants to be your friend</source>
-        <translation>想加你为好友</translation>
-    </message>
-    <message>
-        <source>Accept…</source>
-        <translation>接受…</translation>
-    </message>
-    <message>
-        <source>Decline</source>
-        <translation>拒绝</translation>
-    </message>
-    <message>
-        <source>Block…</source>
-        <translation>屏蔽…</translation>
-    </message>
-    <message>
-        <source>Report…</source>
-        <translation>举报…</translation>
-    </message>
-    <message>
-        <source>Request sent to %1</source>
-        <translation>已向 %1 发送请求</translation>
-    </message>
-    <message>
-        <source>Cancel request</source>
-        <translation>取消请求</translation>
-    </message>
-    <message>
-        <source>Verified</source>
-        <translation>已验证</translation>
-    </message>
-    <message>
-        <source>Identity changed</source>
-        <translation>身份已变更</translation>
-    </message>
-    <message>
-        <source>Options for %1</source>
-        <translation>%1 的选项</translation>
-    </message>
-    <message>
-        <source>Verify…</source>
-        <translation>验证…</translation>
-    </message>
-    <message>
-        <source>Remove…</source>
-        <translation>移除…</translation>
-    </message>
-    <message>
-        <source>Their identity changed. Verify it with a new invite from them.</source>
-        <translation>对方的身份已变更。请用对方发来的新邀请验证新身份。</translation>
-    </message>
-    <message>
-        <source>Their identity changed. Trust it only if they told you so.</source>
-        <translation>对方的身份已变更。仅在对方告诉过你时才信任新身份。</translation>
-    </message>
-    <message>
-        <source>Trust</source>
-        <translation>信任</translation>
-    </message>
-    <message>
-        <source>Invite of this friend</source>
-        <translation>此好友的邀请</translation>
-    </message>
-    <message>
-        <source>Paste the invite they sent you</source>
-        <translation>粘贴对方发给你的邀请</translation>
-    </message>
-    <message>
-        <source>Verify</source>
-        <translation>验证</translation>
-    </message>
-    <message>
-        <source>Open %1</source>
-        <translation>打开 %1</translation>
-    </message>
-    <message>
         <source>Blocked</source>
         <translation>已屏蔽</translation>
-    </message>
-    <message>
-        <source>Unblock</source>
-        <translation>解除屏蔽</translation>
     </message>
     <message>
         <source>No friends yet</source>
@@ -3323,12 +3403,12 @@
         <translation>移除 %1？</translation>
     </message>
     <message>
-        <source>Remove</source>
-        <translation>移除</translation>
-    </message>
-    <message>
         <source>You stop sharing sessions with each other, and each of you leaves the projects that the other owns. Kodosi does not undo the commands that they already ran.</source>
         <translation>你们将不再互相共享会话，并且各自退出对方拥有的项目。Kodosi 不会撤销对方已执行的命令。</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>移除</translation>
     </message>
 </context>
 <context>
@@ -3580,6 +3660,33 @@
     </message>
 </context>
 <context>
+    <name>ProjectMember</name>
+    <message>
+        <source>%1 (you)</source>
+        <translation>%1（你）</translation>
+    </message>
+    <message>
+        <source>Owner</source>
+        <translation>所有者</translation>
+    </message>
+    <message>
+        <source>Options for %1</source>
+        <translation>%1 的选项</translation>
+    </message>
+    <message>
+        <source>Remove from project</source>
+        <translation>从项目移除</translation>
+    </message>
+    <message>
+        <source>Block…</source>
+        <translation>屏蔽…</translation>
+    </message>
+    <message>
+        <source>Report…</source>
+        <translation>举报…</translation>
+    </message>
+</context>
+<context>
     <name>ProjectMessageRow</name>
     <message>
         <source>Message deleted</source>
@@ -3633,30 +3740,6 @@
         <translation>在此项目中</translation>
     </message>
     <message>
-        <source>%1 (you)</source>
-        <translation>%1（你）</translation>
-    </message>
-    <message>
-        <source>Owner</source>
-        <translation>所有者</translation>
-    </message>
-    <message>
-        <source>Options for %1</source>
-        <translation>%1 的选项</translation>
-    </message>
-    <message>
-        <source>Remove from project</source>
-        <translation>从项目移除</translation>
-    </message>
-    <message>
-        <source>Block…</source>
-        <translation>屏蔽…</translation>
-    </message>
-    <message>
-        <source>Report…</source>
-        <translation>举报…</translation>
-    </message>
-    <message>
         <source>Invite</source>
         <translation>邀请</translation>
     </message>
@@ -3675,6 +3758,10 @@
     <message>
         <source>They lose its sessions and conversation until you invite them again.</source>
         <translation>在你再次邀请之前，对方将无法使用其中的会话和对话。</translation>
+    </message>
+    <message>
+        <source>Remove from project</source>
+        <translation>从项目移除</translation>
     </message>
 </context>
 <context>
@@ -3719,26 +3806,6 @@
 <context>
     <name>ProjectSessions</name>
     <message>
-        <source>%1 shares sessions here with friends only.</source>
-        <translation>%1 在这里只与好友共享会话。</translation>
-    </message>
-    <message>
-        <source>Request sent</source>
-        <translation>已发送请求</translation>
-    </message>
-    <message>
-        <source>Add friend</source>
-        <translation>添加好友</translation>
-    </message>
-    <message>
-        <source>%1 on %2</source>
-        <translation>%2 上的 %1</translation>
-    </message>
-    <message>
-        <source>Session</source>
-        <translation>会话</translation>
-    </message>
-    <message>
         <source>Add session</source>
         <translation>添加会话</translation>
     </message>
@@ -3772,6 +3839,17 @@
     <message>
         <source>Loading</source>
         <translation>正在加载</translation>
+    </message>
+</context>
+<context>
+    <name>ProjectTab</name>
+    <message>
+        <source>%1 on %2</source>
+        <translation>%2 上的 %1</translation>
+    </message>
+    <message>
+        <source>Session</source>
+        <translation>会话</translation>
     </message>
 </context>
 <context>
@@ -5162,6 +5240,13 @@
     </message>
 </context>
 <context>
+    <name>UsageAccount</name>
+    <message>
+        <source>Opens the launcher with this account</source>
+        <translation>用此账号打开启动器</translation>
+    </message>
+</context>
+<context>
     <name>UsageDial</name>
     <message>
         <source>Not read yet</source>
@@ -5181,10 +5266,6 @@
     <message>
         <source>No plan limits to show</source>
         <translation>没有可显示的套餐限额</translation>
-    </message>
-    <message>
-        <source>Opens the launcher with this account</source>
-        <translation>用此账号打开启动器</translation>
     </message>
 </context>
 <context>
