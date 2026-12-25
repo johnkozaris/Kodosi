@@ -144,7 +144,8 @@ app opens it, and only that command prints it.
 
 The computer that starts a session owns its process, its terminal state (kept with Ghostty's VT
 library), and the order of its output. Each view gets a checkpoint, then ordered updates with
-bounded buffering.
+bounded buffering. The runtime also knows how a dark and a light terminal look
+([colors.rs](../runtime/src/terminal/colors.rs)): programs that ask hear the colors that every app draws.
 
 Remote views reach the host over end-to-end encrypted channels, one per view, that the backend
 relays. Two devices of the same person that can reach each other move the channel onto a direct
