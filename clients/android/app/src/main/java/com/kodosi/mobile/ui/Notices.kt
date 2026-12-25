@@ -66,6 +66,17 @@ fun ProgressCaption(text: String, modifier: Modifier = Modifier) {
     }
 }
 
+/** A spinner for a wait that is mostly over before a person sees it. */
+@Composable
+internal fun LateSpinner() {
+    var late by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(500)
+        late = true
+    }
+    if (late) KodosiSpinner(Modifier.size(18.dp))
+}
+
 @Composable
 fun ReconnectingNotice(shown: Boolean, modifier: Modifier = Modifier, patience: Duration = Duration.ZERO) {
     val colors = KodosiTheme.colors

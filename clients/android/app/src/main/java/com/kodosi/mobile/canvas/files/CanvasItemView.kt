@@ -29,8 +29,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
+import com.kodosi.mobile.bitmap
 import com.kodosi.mobile.canvas.CanvasItem
-import com.kodosi.mobile.scale
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.EmptyState
 import com.kodosi.mobile.ui.ErrorNote
@@ -97,11 +97,7 @@ private fun Picture(bytes: ByteArray, name: String, modifier: Modifier) {
     var pan by remember { mutableStateOf(Offset.Zero) }
     LaunchedEffect(bytes) {
         decoded = withContext(Dispatchers.Default) {
-            runCatching {
-                ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
-                    decoder.scale(info.size, 4096f / maxOf(info.size.width, info.size.height))
-                }
-            }
+            runCatching { ImageDecoder.createSource(ByteBuffer.wrap(bytes)).bitmap(4096) }
         }
     }
     Crossfade(decoded, modifier, fade(), label = "picture") { result ->

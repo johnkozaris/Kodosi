@@ -71,6 +71,20 @@ internal object SentFiles {
         }
     }
 
+    /** What a file is called where it comes from, and how large it is, as far as that is known. */
+    fun about(resolver: ContentResolver, uri: Uri): Pair<String?, Long?> = try {
+        resolver.query(uri, SHOWN, null, null, null)?.use { cursor ->
+            if (!cursor.moveToFirst()) return@use null
+            fun column(name: String) = cursor.getColumnIndex(name).takeIf { it >= 0 && !cursor.isNull(it) }
+            column(OpenableColumns.DISPLAY_NAME)?.let(cursor::getString) to
+                column(OpenableColumns.SIZE)?.let(cursor::getLong)
+        }
+    } catch (_: UnsupportedOperationException) {
+        null
+    } catch (_: IllegalArgumentException) {
+        null
+    } ?: (null to null)
+
     suspend fun copy(context: Context, uri: Uri): File = copy(context, uri) { it }
 
     suspend fun <T> copy(
@@ -80,19 +94,7 @@ internal object SentFiles {
         prepare: (File) -> T
     ): T = stage(context) { folder ->
         val resolver = context.contentResolver
-        val metadata = try {
-            resolver.query(uri, SHOWN, null, null, null)?.use { cursor ->
-                if (!cursor.moveToFirst()) return@use null
-                fun column(name: String) = cursor.getColumnIndex(name).takeIf { it >= 0 && !cursor.isNull(it) }
-                column(OpenableColumns.DISPLAY_NAME)?.let(cursor::getString) to
-                    column(OpenableColumns.SIZE)?.let(cursor::getLong)
-            }
-        } catch (_: UnsupportedOperationException) {
-            null
-        } catch (_: IllegalArgumentException) {
-            null
-        }
-        val (shown, size) = metadata ?: (null to null)
+        val (shown, size) = about(resolver, uri)
         if (size != null && size > KODOSI_FILE_MAX_BYTES) throw RuntimeFailure(refusal)
         val file = File(folder, fileName(shown) { resolver.getType(uri) })
         val input = resolver.openInputStream(uri) ?: throw IOException("$uri has no content")

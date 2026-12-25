@@ -31,10 +31,7 @@ internal object AgentPictures {
     }
 
     private fun encode(file: File, longest: Int) {
-        var bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
-            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-            decoder.scale(info.size, longest.toFloat() / maxOf(info.size.width, info.size.height))
-        }
+        var bitmap = ImageDecoder.createSource(file).bitmap(longest, ImageDecoder.ALLOCATOR_SOFTWARE)
         var png = bitmap.hasAlpha()
         try {
             while (true) {
@@ -66,6 +63,13 @@ internal object AgentPictures {
 
     fun unreadable(context: Context): Nothing = throw RuntimeFailure(context.getString(R.string.picture_unreadable))
 }
+
+/** The picture, smaller where one of its sides is longer than [side]. */
+internal fun ImageDecoder.Source.bitmap(side: Int, allocator: Int = ImageDecoder.ALLOCATOR_DEFAULT): Bitmap =
+    ImageDecoder.decodeBitmap(this) { decoder, info, _ ->
+        decoder.allocator = allocator
+        decoder.scale(info.size, side.toFloat() / maxOf(info.size.width, info.size.height))
+    }
 
 internal fun ImageDecoder.scale(size: Size, scale: Float) {
     if (scale >= 1f) return

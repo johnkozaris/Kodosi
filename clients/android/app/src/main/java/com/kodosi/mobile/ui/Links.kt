@@ -121,6 +121,11 @@ private fun launch(context: Context, address: String): Boolean =
 internal fun Context.copyText(text: String, label: String = "") =
     getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, text))
 
+internal fun Context.shareText(text: String) {
+    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+    startActivity(Intent.createChooser(send, null))
+}
+
 internal fun Context.launchExternal(intent: Intent): Boolean = try {
     startActivity(intent)
     true

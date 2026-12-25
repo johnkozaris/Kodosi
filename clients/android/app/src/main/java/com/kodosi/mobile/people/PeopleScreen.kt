@@ -1,6 +1,5 @@
 package com.kodosi.mobile.people
 
-import android.content.Intent
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -63,6 +62,7 @@ import com.kodosi.mobile.ui.loadingRow
 import com.kodosi.mobile.ui.moving
 import com.kodosi.mobile.ui.rememberLoading
 import com.kodosi.mobile.ui.rememberWork
+import com.kodosi.mobile.ui.shareText
 
 @Composable
 fun PeopleScreen(
@@ -238,16 +238,11 @@ private fun InviteDialog(model: AppModel, close: () -> Unit) {
         KodosiTextButton(stringResource(R.string.copy_invite), enabled = invite != null) {
             invite?.let { context.copyText(it.text, label) }
         }
-        KodosiButton(stringResource(R.string.share), {
-            invite?.let {
-                context.startActivity(
-                    Intent.createChooser(
-                        Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, it.text),
-                        null
-                    )
-                )
-            }
-        }, enabled = invite != null)
+        KodosiButton(
+            stringResource(R.string.share),
+            { invite?.let { context.shareText(it.text) } },
+            enabled = invite != null
+        )
     }) {
         InviteCode(invite?.code, loading.failure != null, loading::again)
         Text(stringResource(R.string.invite_code_hint), Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
