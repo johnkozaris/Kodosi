@@ -36,11 +36,11 @@ import com.kodosi.mobile.R
 import com.kodosi.mobile.canvas.CanvasArrival
 import com.kodosi.mobile.canvas.CanvasKey
 import com.kodosi.mobile.canvas.screen.WindowControls
-import com.kodosi.mobile.chat.ChatFind
-import com.kodosi.mobile.chat.DraftActions
-import com.kodosi.mobile.chat.LocalDraftActions
-import com.kodosi.mobile.chat.rememberDockAttachments
-import com.kodosi.mobile.chat.rememberThreadFind
+import com.kodosi.mobile.chat.dock.rememberDockAttachments
+import com.kodosi.mobile.chat.draft.DraftActions
+import com.kodosi.mobile.chat.draft.LocalDraftActions
+import com.kodosi.mobile.chat.thread.ChatFind
+import com.kodosi.mobile.chat.thread.rememberThreadFind
 import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.talk.TalkNoteLine
 import com.kodosi.mobile.ui.ActionIcon

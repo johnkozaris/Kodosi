@@ -3,9 +3,9 @@ package com.kodosi.mobile.share
 import android.content.Context
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
-import com.kodosi.mobile.chat.DraftAttachment
-import com.kodosi.mobile.chat.DraftFile
-import com.kodosi.mobile.chat.DraftPicture
+import com.kodosi.mobile.chat.dock.DraftAttachment
+import com.kodosi.mobile.chat.dock.DraftFile
+import com.kodosi.mobile.chat.dock.DraftPicture
 import com.kodosi.mobile.dosi.DosiComputer
 import com.kodosi.mobile.dosi.DosiTalk
 import com.kodosi.mobile.dosi.computer

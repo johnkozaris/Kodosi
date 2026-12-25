@@ -48,8 +48,8 @@ import com.kodosi.mobile.R
 import com.kodosi.mobile.SentFiles
 import com.kodosi.mobile.canvas.CanvasArrival
 import com.kodosi.mobile.canvas.screen.WindowControls
-import com.kodosi.mobile.chat.DraftPlace
-import com.kodosi.mobile.chat.UnsentWords
+import com.kodosi.mobile.chat.draft.DraftPlace
+import com.kodosi.mobile.chat.draft.UnsentWords
 import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.runtime.fields

@@ -1,6 +1,6 @@
 package com.kodosi.mobile.dosi
 
-import com.kodosi.mobile.chat.ChatFindHit
+import com.kodosi.mobile.chat.thread.ChatFindHit
 import com.kodosi.mobile.projects.Project
 import com.kodosi.mobile.sessions.RuntimeSession
 import kotlinx.serialization.Serializable

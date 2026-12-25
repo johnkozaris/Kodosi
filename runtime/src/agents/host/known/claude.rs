@@ -7,7 +7,7 @@ use crate::{
     agents::{
         Agent, AgentModels, Output, Permissions, UsageLimit,
         host::{
-            accounts::read_text,
+            accounts::read_json,
             manage::{Current, page},
             models::{Cli, levels, listed_values, model},
             server::Process,
@@ -151,7 +151,7 @@ fn identity(home: &Path, folder: &Path) -> Option<String> {
     } else {
         folder
     };
-    let account: Value = serde_json::from_str(&read_text(&place.join(".claude.json"))?).ok()?;
+    let account = read_json(&place.join(".claude.json"))?;
     account["oauthAccount"]["emailAddress"]
         .as_str()
         .map(str::to_owned)

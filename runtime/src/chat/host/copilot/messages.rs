@@ -1,12 +1,12 @@
 //! The messages of people to Copilot, and what became of them.
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::{Copilot, tools::is_picture};
 use crate::{
     chat::{
         host::{
-            agent::{answer, failed_note, list, pictured, text, words},
+            agent::{answer, failed_note, is_command, list, pictured, plan_command, text, words},
             pictures,
             state::Chat,
         },
@@ -15,8 +15,111 @@ use crate::{
     text::without_escapes,
 };
 
+const MOST_CHANGES: usize = 16;
+
+/// The message that went to Copilot last, until its conversation has it.
+pub(super) struct Handed {
+    n: u64,
+    queued: String,
+    text: String,
+    into_turn: bool,
+    expects_echo: bool,
+    pub(super) uncertain: bool,
+}
+
 impl Copilot {
+    /// The next message for Copilot, when it can take one now.
+    pub(super) fn hand_over(&mut self, chat: &mut Chat) -> Option<Value> {
+        if self.restoring
+            || self.stopping
+            || self.compacting.is_some()
+            || chat.queue.any_out()
+            || !chat.asks.is_empty()
+        {
+            return None;
+        }
+        let next = chat.queue.next()?;
+        let is_command = !next.literal && is_command(&next.said);
+        let plan = plan_command(&next.said).filter(|_| is_command);
+        if let Some(turn) = &self.turn
+            && (turn.stopped || turn.refuses_messages || is_command)
+        {
+            return None;
+        }
+        self.sent += 1;
+        let text = plan.unwrap_or(&next.said);
+        let runs = is_command && plan.is_none();
+        let mut command = if runs {
+            json!({"do": "command", "n": self.sent, "text": text.trim()})
+        } else {
+            json!({"do": "prompt", "n": self.sent, "text": text})
+        };
+        if !runs && !next.pictured.is_empty() {
+            command["pictures"] = json!(next.pictured);
+        }
+        if plan.is_some() {
+            command["mode"] = "plan".into();
+        }
+        let into_turn = self.turn.is_some();
+        if into_turn {
+            command["steer"] = true.into();
+        }
+        let handed = Handed {
+            n: self.sent,
+            queued: next.shown.id.clone(),
+            text: text.to_owned(),
+            into_turn,
+            // A native command can complete without producing a user.message event.
+            expects_echo: !runs && (!text.is_empty() || !next.pictured.is_empty()),
+            uncertain: false,
+        };
+        chat.queue.goes_out(&handed.queued);
+        if !into_turn && handed.expects_echo {
+            chat.give(&handed.queued, ChatGiven::Turn);
+        }
+        self.handed = Some(handed);
+        Some(command)
+    }
+
+    pub(super) fn stop_turn(&mut self, chat: &mut Chat) -> Option<Value> {
+        let works = self.turn.is_some() || self.compacting.is_some();
+        if chat.refuse_asks() || self.stopping || !works {
+            return None;
+        }
+        self.stopping = true;
+        if let Some(turn) = &mut self.turn {
+            turn.stopped = true;
+        }
+        let back = self.handed.iter().filter(|handed| handed.into_turn);
+        let back = back.map(|handed| handed.n).collect::<Vec<_>>();
+        Some(json!({"do": "stop", "back": back}))
+    }
+
+    pub(super) fn change_to(&mut self, line: &str) -> Option<Value> {
+        let mut words = line.split_whitespace();
+        let runs = match words.next() {
+            Some("/rename") => true,
+            Some("/model") => words.any(|word| word.starts_with("--")),
+            _ => false,
+        };
+        if self.restoring || !runs {
+            return None;
+        }
+        self.sent += 1;
+        self.changes.push_back(self.sent);
+        if self.changes.len() > MOST_CHANGES {
+            self.changes.pop_front();
+        }
+        Some(json!({"do": "change", "n": self.sent, "text": line}))
+    }
+
+    /// A history event can be redelivered after the extension hands over to live input. Identical words with a
+    /// fresh ID are new.
     pub(super) fn said_by_person(&mut self, chat: &mut Chat, id: &str, data: &Value, at: u64) {
+        if self.people.knows(id) {
+            return;
+        }
+        self.turn(at);
         let said = text(data, "content");
         let pictures = list(data, "attachments")
             .filter(|attached| is_picture(attached))

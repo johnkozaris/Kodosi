@@ -35,7 +35,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.unit.dp
 import com.kodosi.mobile.R
-import com.kodosi.mobile.chat.MineShape
+import com.kodosi.mobile.chat.thread.MineShape
 import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.Elevation

@@ -6,6 +6,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
+import com.kodosi.mobile.chat.dock.DraftFile
+import com.kodosi.mobile.chat.dock.DraftPicture
+import com.kodosi.mobile.chat.draft.ChatDraft
+import com.kodosi.mobile.chat.draft.MessageWords
+import com.kodosi.mobile.chat.pictures.PictureKey
 import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.NotSent
 import com.kodosi.mobile.runtime.PipeLink

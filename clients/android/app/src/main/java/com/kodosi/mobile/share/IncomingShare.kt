@@ -12,8 +12,8 @@ import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.BuildConfig.KODOSI_MESSAGE_MAX_FILES
 import com.kodosi.mobile.R
 import com.kodosi.mobile.SentFiles
-import com.kodosi.mobile.chat.DraftAttachments
-import com.kodosi.mobile.chat.DraftThumbnailSide
+import com.kodosi.mobile.chat.dock.DraftThumbnailSide
+import com.kodosi.mobile.chat.draft.DraftAttachments
 import com.kodosi.mobile.runtime.RuntimeFailure
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope

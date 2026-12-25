@@ -139,6 +139,12 @@ impl Chat {
         }
     }
 
+    /// How long ago it came, when that is known.
+    pub(super) fn age(&self, id: &str, at: u64) -> Option<u64> {
+        let item = self.items.iter().rev().find(|item| item.id == id)?;
+        at.checked_sub(item.at).filter(|_| item.at != 0)
+    }
+
     pub(super) fn push(&mut self, at: u64, body: impl Into<ChatBody>) -> String {
         self.made += 1;
         let id = format!("i{}", self.made);

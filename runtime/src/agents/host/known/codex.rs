@@ -9,7 +9,7 @@ use crate::{
         Agent, AgentModels, Output, Permissions, UsageLimit,
         host::{
             CODEX_VARIABLE, CONTEXT_VARIABLE, Notes,
-            accounts::read_text,
+            accounts::read_json,
             manage::newest_release,
             models::{Cli, MOST_MODELS, every_level, model},
             server::Process,
@@ -164,7 +164,7 @@ pub(super) static KNOWN: Known = Known {
 };
 
 fn identity(_: &Path, folder: &Path) -> Option<String> {
-    let account: Value = serde_json::from_str(&read_text(&folder.join("auth.json"))?).ok()?;
+    let account = read_json(&folder.join("auth.json"))?;
     let token = account["tokens"]["id_token"].as_str()?;
     let claims = URL_SAFE_NO_PAD_INDIFFERENT
         .decode(token.split('.').nth(1)?)

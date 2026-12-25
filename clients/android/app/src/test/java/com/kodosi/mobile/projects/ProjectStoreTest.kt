@@ -1,7 +1,7 @@
 package com.kodosi.mobile.projects
 
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import com.kodosi.mobile.chat.UnsentWords
+import com.kodosi.mobile.chat.draft.UnsentWords
 import com.kodosi.mobile.runtime.SentCommands
 import com.kodosi.mobile.runtime.event
 import com.kodosi.mobile.runtime.pieces

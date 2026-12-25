@@ -11,8 +11,8 @@ import android.view.textclassifier.TextLanguage
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.kodosi.mobile.chat.ProseBlock
-import com.kodosi.mobile.chat.plain
+import com.kodosi.mobile.chat.prose.ProseBlock
+import com.kodosi.mobile.chat.prose.plain
 import java.util.Locale
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
