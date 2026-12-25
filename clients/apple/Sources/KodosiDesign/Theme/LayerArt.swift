@@ -35,6 +35,27 @@ struct LayerCanvas {
         sublayer.contentsScale = scale
         layer.addSublayer(sublayer)
     }
+
+    /// A band of light from top to bottom. It stands out of sight on the left.
+    func band(of color: Color, width: CGFloat) -> CALayer {
+        let light = self.color(color)
+        let clear = light.copy(alpha: 0) ?? light
+        let band = CAGradientLayer()
+        band.colors = [clear, light, clear]
+        band.startPoint = CGPoint(x: 0, y: 0.5)
+        band.endPoint = CGPoint(x: 1, y: 0.5)
+        place(band, CGRect(x: -width, y: 0, width: width, height: size.height))
+        return band
+    }
+
+    /// Lets a band glide through to the right, again and again.
+    func glide(_ band: CALayer, period: TimeInterval, timing: CAMediaTimingFunction = CAMediaTimingFunction(name: .easeInEaseOut)) {
+        let pass = CABasicAnimation(keyPath: "position.x")
+        pass.fromValue = -band.bounds.width / 2
+        pass.toValue = size.width + band.bounds.width / 2
+        pass.timingFunction = timing
+        band.add(pass.looping(period: period), forKey: "glide")
+    }
 }
 
 func loopPhase(_ period: TimeInterval) -> TimeInterval {
