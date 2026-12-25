@@ -3,6 +3,7 @@
 use super::Chat;
 use crate::chat::{
     facts::{ChatNow, ChatState},
+    host::agents::codex,
     items::{ChatBody, ChatItem},
     steps::{ChatHelper, ToolDetail, ToolState},
 };
@@ -127,7 +128,7 @@ impl Chat {
             }
             if children.is_empty()
                 && tool.state == ToolState::Running
-                && tool.name != super::super::codex::DELEGATION
+                && tool.name != codex::DELEGATION
             {
                 helpers.push(ChatHelper {
                     id: item.id.clone(),

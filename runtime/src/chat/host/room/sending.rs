@@ -1,17 +1,15 @@
 //! The messages for the agent, from people and from the runtime.
 
-use super::{MOST_TAKEN, Room};
+use super::{
+    MOST_TAKEN, Room,
+    message::{Kept, has_files},
+    viewer::encoded,
+};
 use crate::{
     chat::{
         MOST_MESSAGE,
         frames::{ChatFrame, ChatRequest},
-        host::{
-            MOST_QUEUED,
-            agent::Route,
-            mention::Message,
-            message::{Kept, has_files},
-            viewer::encoded,
-        },
+        host::{MOST_QUEUED, agents::Route, mention::Message},
         items::ChatPerson,
     },
     files::Attached,

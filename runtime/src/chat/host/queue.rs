@@ -1,6 +1,6 @@
 //! The messages that wait for the agent.
 
-use super::{MOST_QUEUED, agent, mention::Message};
+use super::{MOST_QUEUED, command, mention::Message};
 use crate::chat::items::{ChatGiven, ChatPerson, ChatQueued};
 
 pub(super) struct Waiting {
@@ -37,7 +37,7 @@ impl Waiting {
     }
 
     pub(super) fn is_command(&self) -> bool {
-        !self.literal && agent::is_command(&self.said)
+        !self.literal && command::is_command(&self.said)
     }
 
     fn back(&mut self) {

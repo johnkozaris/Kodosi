@@ -4,18 +4,41 @@
 use serde_json::Value;
 use tokio::sync::oneshot;
 
-use super::{
-    MOST_ASKS, MOST_OUTPUT,
-    agent::{ask_name, called_with, person, refusal_words},
-    state::Chat,
-};
+use super::{MOST_OUTPUT, mcp::called_with, mention::person, state::Chat};
 use crate::chat::{
     items::ChatPerson,
     questions::{AskAlways, AskBody, ChatAnswer, ChatAsk},
     steps::{ChatTool, ToolDetail, ToolKind, ToolState},
 };
 
+pub(super) const MOST_ASKS: usize = 16;
 const MOST_ANSWERED: usize = 32;
+
+pub(super) fn ask_name(request: &Value) -> Option<String> {
+    match request {
+        Value::Number(number) => Some(format!("r{number}")),
+        Value::String(name) if !name.is_empty() => Some(format!("s{name}")),
+        _ => None,
+    }
+}
+
+/// The words that a person gave with a refusal.
+pub(super) fn refusal_words(answer: &ChatAnswer) -> Option<&str> {
+    match answer {
+        ChatAnswer::Deny { text } => text
+            .as_deref()
+            .map(str::trim)
+            .filter(|words| !words.is_empty()),
+        _ => None,
+    }
+}
+
+pub(super) fn answers_all(answers: &[Vec<String>], questions: usize) -> bool {
+    answers.len() == questions
+        && answers
+            .iter()
+            .all(|answer| answer.iter().any(|part| !part.trim().is_empty()))
+}
 
 /// How a yes goes to the agent.
 pub(super) enum Reply {

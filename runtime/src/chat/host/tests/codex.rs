@@ -516,8 +516,8 @@ fn the_pictures_of_codex_are_copied_and_its_own_files_stay_as_they_are() {
     let mut private = json!({"type":"mcpToolCall","arguments":{"type":"localImage","path":shot},
         "result":{"content":[],"_meta":{"type":"image","data":data}}});
     let original = private.clone();
-    assert!(!super::super::codex::has_pictures(&private));
-    super::super::codex::take_pictures(&mut private, &store);
+    assert!(!agents::codex::has_pictures(&private));
+    agents::codex::take_pictures(&mut private, &store);
     assert_eq!(private, original);
     assert!(
         !store.exists(),
@@ -533,8 +533,8 @@ fn the_pictures_of_codex_are_copied_and_its_own_files_stay_as_they_are() {
     let mut page = json!({"k":"reply","n":1,"r":{"data":[
         {"id":"turn 1","items":[{"type":"userMessage","content":content}]},
     ]}});
-    assert!(super::super::codex::has_pictures(&page));
-    super::super::codex::take_pictures(&mut page, &store);
+    assert!(agents::codex::has_pictures(&page));
+    agents::codex::take_pictures(&mut page, &store);
     let content = &page["r"]["data"][0]["items"][0]["content"];
     let kept = pictures::of(&content[0]).expect("the picture of the file");
     assert_eq!((kept.width, kept.height), (1, 1));

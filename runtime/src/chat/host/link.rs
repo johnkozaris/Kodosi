@@ -1,5 +1,6 @@
 //! The chats of this computer, and the addresses under which their agents reach them.
 
+mod codex;
 mod server;
 
 use std::{
@@ -15,11 +16,13 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{
-    codex_link, http,
+    http,
     mention::{Peer, Peers},
     pictures::Cache,
     room::{ChatHandle, WeakChat},
 };
+
+use codex::Addresses;
 
 pub(super) const MOST_EVENTS: usize = 4096;
 
@@ -53,7 +56,7 @@ pub(crate) struct Links {
     peers: Arc<watch::Sender<Peers>>,
     pictures: Option<Arc<Path>>,
     addresses: Arc<[(&'static str, String)]>,
-    codex: Option<codex_link::Addresses>,
+    codex: Option<Addresses>,
     stop: CancellationToken,
     _served: Arc<tokio_util::sync::DropGuard>,
 }
@@ -65,9 +68,7 @@ impl Links {
         let pictures: Arc<Path> = crate::files::pictures_root(root).into();
         let (addresses, codex) = match server::listen(root, Arc::clone(&rooms), stop.clone()).await
         {
-            Ok((addresses, namespace)) => {
-                (addresses, codex_link::Addresses::new(namespace, root).await)
-            }
+            Ok((addresses, namespace)) => (addresses, Addresses::new(namespace, root).await),
             Err(error) => {
                 tracing::warn!(%error, "agents cannot report to the chats of their sessions");
                 (Vec::new(), None)
