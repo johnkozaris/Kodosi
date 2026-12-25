@@ -89,7 +89,7 @@ internal fun SessionActions(
                 enabled = session.canControl && view.canPaste,
                 choose = view::pasteClipboard
             )
-            Item(stringResource(R.string.select_text), choose = view::selectAll)
+            Item(stringResource(R.string.select_text), choose = view.selection::all)
         }
     }
 }

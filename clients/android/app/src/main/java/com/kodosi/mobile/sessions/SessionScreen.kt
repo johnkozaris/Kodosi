@@ -165,7 +165,7 @@ fun SessionScreen(
     // A question of the terminal does not outlive the view that asked it.
     LaunchedEffect(connection, chatShown, composing) { desk.clipboardAnswer = null }
     if (foreground != null) TakeKeys(model, connection, desk, composing, chatShown, foreground)
-    BackHandler(desk.selected) { desk.view?.endSelection() }
+    BackHandler(desk.selected) { desk.view?.selection?.end() }
 
     val typing = WindowInsets.isImeVisible
     val closeComposer: () -> Unit = {
@@ -434,8 +434,8 @@ private fun TerminalBox(
             AndroidView(
                 factory = { context ->
                     TerminalView(context, connection, scope, epaper).also { created ->
-                        created.onControlChanged = { desk.control = it }
-                        created.onSelectionChanged = { desk.selected = it }
+                        created.keyboard.onControlChanged = { desk.control = it }
+                        created.selection.onChanged = { desk.selected = it }
                         created.onClipboardRead = { desk.clipboardAnswer = it }
                         created.onFailure = { model.notify(model.words.didNotWork) }
                         desk.view = created
