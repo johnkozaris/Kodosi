@@ -74,7 +74,7 @@ async fn a_browser_sign_in_proves_its_challenge_when_it_trades_the_code() {
         server.address
     ));
     let tokens = oidc.redeem(&login, &reply).await.unwrap();
-    assert_eq!(tokens.access_token, "access");
+    assert_eq!(*tokens.access_token, "access");
     let form = &forms(&server)[0];
     assert_eq!(query(form, "grant_type"), "authorization_code");
     assert_eq!(query(form, "code"), "the-code");
@@ -94,7 +94,7 @@ async fn a_device_sign_in_proves_its_challenge_when_it_asks_for_tokens() {
     let (server, oidc) = issuer([device, token()]).await;
     let login = oidc.start().await.unwrap();
     let tokens = oidc.poll(login).await.unwrap();
-    assert_eq!(tokens.access_token, "access");
+    assert_eq!(*tokens.access_token, "access");
     let forms = forms(&server);
     assert_eq!(query(&forms[0], "code_challenge_method"), "S256");
     assert_eq!(
@@ -106,9 +106,10 @@ async fn a_device_sign_in_proves_its_challenge_when_it_asks_for_tokens() {
 #[test]
 fn refresh_retains_previous_refresh_token_when_server_omits_it() {
     let reply = br#"{"access_token":"new-access","expires_in":60,"token_type":"Bearer"}"#;
-    let refreshed = tokens(reply, Some("retained-refresh")).unwrap();
-    assert_eq!(refreshed.access_token, "new-access");
-    assert_eq!(refreshed.refresh_token.as_deref(), Some("retained-refresh"));
+    let retained = "retained-refresh".to_owned().into();
+    let refreshed = tokens(reply, Some(&retained)).unwrap();
+    assert_eq!(*refreshed.access_token, "new-access");
+    assert_eq!(refreshed.refresh_token, Some(retained));
     assert!(refreshed.expires_at > crate::clock::now_ms());
 }
 

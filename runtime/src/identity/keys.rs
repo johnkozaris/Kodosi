@@ -9,7 +9,7 @@ use aws_lc_rs::{
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-use zeroize::{Zeroize as _, Zeroizing};
+use zeroize::Zeroizing;
 
 use super::storage::Secrets;
 use crate::error::network::{Result, invalid};
@@ -119,25 +119,16 @@ pub(crate) struct DeviceKeys {
 struct StoredKeys {
     version: u8,
     device_id: String,
-    signing_pkcs8: String,
+    signing_pkcs8: Zeroizing<String>,
     #[serde(rename = "room_kem_secret")]
-    project_kem_secret: String,
+    project_kem_secret: Zeroizing<String>,
     #[serde(rename = "room_kem_public")]
     project_kem_public: String,
     #[serde(rename = "room_agreement_secret")]
-    project_agreement_secret: String,
+    project_agreement_secret: Zeroizing<String>,
     recovery_device_id: Option<String>,
     #[serde(rename = "recovery_room")]
-    recovery_project: Option<String>,
-}
-
-impl Drop for StoredKeys {
-    fn drop(&mut self) {
-        self.signing_pkcs8.zeroize();
-        self.project_kem_secret.zeroize();
-        self.project_agreement_secret.zeroize();
-        self.recovery_project.zeroize();
-    }
+    recovery_project: Option<Zeroizing<String>>,
 }
 
 impl DeviceKeys {
@@ -238,18 +229,17 @@ impl DeviceKeys {
 
     fn encode(&self) -> Result<Zeroizing<String>> {
         let (kem_public, _) = self.project.public.split_at(PROJECT_KEM_PUBLIC_BYTES);
+        let secret = |bytes: &[u8]| Zeroizing::new(BASE64.encode(bytes));
+        let recovery = self.recovery.as_ref();
         Ok(Zeroizing::new(serde_json::to_string(&StoredKeys {
             version: 1,
             device_id: self.device_id.clone(),
-            signing_pkcs8: BASE64.encode(self.signing_pkcs8.as_slice()),
-            project_kem_secret: BASE64.encode(self.project.kem_secret.as_slice()),
+            signing_pkcs8: secret(&self.signing_pkcs8),
+            project_kem_secret: secret(&self.project.kem_secret),
             project_kem_public: BASE64.encode(kem_public),
-            project_agreement_secret: BASE64.encode(self.project.agreement_secret.as_slice()),
-            recovery_device_id: self.recovery.as_ref().map(|(device, _)| device.clone()),
-            recovery_project: self
-                .recovery
-                .as_ref()
-                .map(|(_, project)| BASE64.encode(project.to_bytes().as_slice())),
+            project_agreement_secret: secret(&self.project.agreement_secret),
+            recovery_device_id: recovery.map(|(device, _)| device.clone()),
+            recovery_project: recovery.map(|(_, project)| secret(&project.to_bytes())),
         })?))
     }
 
@@ -260,7 +250,7 @@ impl DeviceKeys {
             .ok_or_else(|| invalid("Stored device identity is invalid; refusing to replace it."))?;
         let signing_pkcs8 = Zeroizing::new(
             BASE64
-                .decode(&stored.signing_pkcs8)
+                .decode(stored.signing_pkcs8.as_str())
                 .map_err(|_| invalid("Invalid stored signing key."))?,
         );
         let signing = PqdsaKeyPair::from_pkcs8(&ML_DSA_65_SIGNING, &signing_pkcs8)

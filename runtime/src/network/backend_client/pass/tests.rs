@@ -8,8 +8,8 @@ use crate::network::{
 
 fn held(expires_at: u64) -> Tokens {
     Tokens {
-        access_token: "old".to_owned(),
-        refresh_token: Some("refresh".to_owned()),
+        access_token: "old".to_owned().into(),
+        refresh_token: Some("refresh".to_owned().into()),
         expires_at,
     }
 }

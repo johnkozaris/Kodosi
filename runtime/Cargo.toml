@@ -59,7 +59,7 @@ tokio-util = "0.7.20"
 tracing = "0.1.45"
 uuid = { version = "1.29.3", features = ["serde", "v7"] }
 windows-sys = "0.101.0"
-zeroize = "1.9.2"
+zeroize = { version = "1.9.2", features = ["serde"] }
 
 [package]
 autobins = false

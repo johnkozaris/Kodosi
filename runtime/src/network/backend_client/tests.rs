@@ -769,7 +769,7 @@ async fn a_sign_in_that_the_owner_did_not_allow_ends_without_an_error_to_show() 
     let mut sign_ins = network.hear_sign_ins();
     let mut events = network.events();
     let tokens = Tokens {
-        access_token: "token".into(),
+        access_token: "token".to_owned().into(),
         refresh_token: None,
         expires_at: 0,
     };

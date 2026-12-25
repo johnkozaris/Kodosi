@@ -409,7 +409,7 @@ impl BackendClient {
     pub(crate) fn sign_in_as(&self, user: &str, keys: impl Into<Arc<DeviceKeys>>) -> Credentials {
         let account = self.account();
         let tokens = Tokens {
-            access_token: "token".to_owned(),
+            access_token: "token".to_owned().into(),
             refresh_token: None,
             expires_at: u64::MAX,
         };
