@@ -79,15 +79,6 @@ public struct AskAlways: Decodable, Equatable, Sendable {
     }
 }
 
-public enum ChatMode: String, Decodable, Sendable {
-    case ask
-    case edits
-    case plan
-    case auto
-    case rules
-    case unrestricted
-}
-
 public enum ChatRequest: Equatable, Sendable {
     case handOff(terminal: String)
     case unqueue(String)
