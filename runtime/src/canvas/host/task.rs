@@ -2,7 +2,6 @@
 //! browser.
 
 use std::{
-    collections::HashSet,
     path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
@@ -13,10 +12,11 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{
-    browser::{self, Browser, own_profile},
-    browser_agent::{self, AgentBrowser},
+    browser::{self, Browser},
+    browser_agent::AgentBrowser,
     files::{self, Files, key_of},
     handle::{CanvasHandle, CanvasServices, SavedCanvas, Step, pictures},
+    profiles,
 };
 use crate::shared_screen::ScreenState;
 use crate::{
@@ -286,9 +286,8 @@ impl Task {
             self.screen = ScreenMark::ComesBack;
             self.bring_back_screen();
         }
-        let earlier = own_profile(&self.services.data_root, from);
-        let profile = own_profile(&self.services.data_root, self.id);
-        let moved = tokio::task::spawn_blocking(move || browser::move_profile(&earlier, &profile));
+        let (data_root, own) = (self.services.data_root.clone(), self.id);
+        let moved = tokio::task::spawn_blocking(move || profiles::hand_over(&data_root, from, own));
         drop(moved.await);
         if saved.browser.is_some() {
             self.browser().address = saved.browser;
@@ -309,31 +308,4 @@ impl Task {
             leaving.cancelled().await;
         }
     }
-}
-
-pub(crate) fn keep_profiles(data_root: &Path, returning: &HashSet<Uuid>) {
-    let mut left = browser::left_profiles(data_root, returning);
-    left.extend(
-        std::fs::read_dir(data_root.join("render"))
-            .into_iter()
-            .flatten()
-            .flatten()
-            .map(|entry| entry.path()),
-    );
-    if left.is_empty() {
-        return;
-    }
-    drop(
-        std::thread::Builder::new()
-            .name("kodosi-profiles".into())
-            .spawn(move || {
-                for folder in left {
-                    drop(std::fs::remove_dir_all(folder));
-                }
-            }),
-    );
-}
-
-pub(crate) async fn close_left(data_root: &Path) {
-    browser_agent::close_left(data_root).await;
 }
