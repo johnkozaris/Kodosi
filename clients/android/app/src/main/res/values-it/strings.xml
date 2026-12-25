@@ -776,4 +776,8 @@
     <string name="send_to_chat">Invia in chat</string>
     <string name="undo">Annulla</string>
     <string name="clear">Cancella</string>
+    <string name="pen_red">Rosso</string>
+    <string name="pen_blue">Blu</string>
+    <string name="pen_ink">Inchiostro</string>
+    <string name="pen_highlight">Evidenziatore</string>
 </resources>

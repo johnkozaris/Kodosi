@@ -756,4 +756,8 @@
     <string name="send_to_chat">An Chat senden</string>
     <string name="undo">Rückgängig</string>
     <string name="clear">Leeren</string>
+    <string name="pen_red">Rot</string>
+    <string name="pen_blue">Blau</string>
+    <string name="pen_ink">Tinte</string>
+    <string name="pen_highlight">Markierer</string>
 </resources>

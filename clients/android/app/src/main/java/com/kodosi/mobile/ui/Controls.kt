@@ -39,6 +39,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -91,7 +92,14 @@ fun KodosiField(
                     leading?.invoke()
                     Box(Modifier.weight(1f)) {
                         if (state.text.isEmpty() && placeholder != null) {
-                            Text(placeholder, style = textStyle, color = colors.inkMuted)
+                            val lines = if (lineLimits == TextFieldLineLimits.SingleLine) 1 else Int.MAX_VALUE
+                            Text(
+                                placeholder,
+                                style = textStyle,
+                                color = colors.inkMuted,
+                                maxLines = lines,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                         input()
                     }

@@ -763,4 +763,8 @@
     <string name="send_to_chat">Send to chat</string>
     <string name="undo">Undo</string>
     <string name="clear">Clear</string>
+    <string name="pen_red">Red</string>
+    <string name="pen_blue">Blue</string>
+    <string name="pen_ink">Ink</string>
+    <string name="pen_highlight">Highlight</string>
 </resources>

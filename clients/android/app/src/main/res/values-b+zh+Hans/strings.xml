@@ -736,4 +736,8 @@
     <string name="send_to_chat">发送到聊天</string>
     <string name="undo">撤销</string>
     <string name="clear">清除</string>
+    <string name="pen_red">红色</string>
+    <string name="pen_blue">蓝色</string>
+    <string name="pen_ink">墨水</string>
+    <string name="pen_highlight">高亮</string>
 </resources>

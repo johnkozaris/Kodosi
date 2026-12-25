@@ -776,4 +776,8 @@
     <string name="send_to_chat">Enviar al chat</string>
     <string name="undo">Deshacer</string>
     <string name="clear">Borrar</string>
+    <string name="pen_red">Rojo</string>
+    <string name="pen_blue">Azul</string>
+    <string name="pen_ink">Tinta</string>
+    <string name="pen_highlight">Resaltador</string>
 </resources>

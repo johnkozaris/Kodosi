@@ -2,6 +2,7 @@ package com.kodosi.mobile.canvas.files
 
 import com.kodosi.mobile.canvas.Canvas
 import com.kodosi.mobile.canvas.CanvasItem
+import com.kodosi.mobile.canvas.CanvasPart
 import com.kodosi.mobile.canvas.askCanvas
 import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.RuntimeFailure
@@ -51,8 +52,19 @@ class CanvasFiles(private val commands: CommandSink, private val words: Words) {
     suspend fun content(session: String, item: CanvasItem): ByteArray =
         fetch(File(session, item.key, item.hasPreview), item.revision)
 
+    /** What the browser shows now, as a picture that it takes itself. */
+    suspend fun browser(session: String): ByteArray =
+        read(File(session, CanvasPart.BROWSER.key, false), System.currentTimeMillis()).bytes
+
     private suspend fun fetch(file: File, requested: Long): ByteArray {
         stored[file]?.takeIf { it.revision == requested }?.let { return it.bytes }
+        val read = read(file, requested)
+        keep(file, read)
+        return read.bytes
+    }
+
+    /** Reads all parts of one revision. When the computer has a newer one meanwhile, it is that. */
+    private suspend fun read(file: File, requested: Long): Stored {
         val epoch = generation
         var revision = requested
         repeat(4) {
@@ -79,7 +91,7 @@ class CanvasFiles(private val commands: CommandSink, private val words: Words) {
                     throw RuntimeFailure(words.didNotWork)
                 }
                 content.write(part)
-                if (content.size() >= size) return keep(file, revision, content.toByteArray())
+                if (content.size() >= size) return Stored(revision, content.toByteArray())
             }
         }
         throw RuntimeFailure(words.didNotWork)
@@ -91,16 +103,15 @@ class CanvasFiles(private val commands: CommandSink, private val words: Words) {
         return !connected || canvas?.availableFile(file.key)?.let { it.revision <= revision } == true
     }
 
-    private fun keep(file: File, revision: Long, bytes: ByteArray): ByteArray {
-        if (!keeps(file, revision) || stored[file]?.let { it.revision > revision } == true) return bytes
-        stored[file] = Stored(revision, bytes)
+    private fun keep(file: File, read: Stored) {
+        if (!keeps(file, read.revision) || stored[file]?.let { it.revision > read.revision } == true) return
+        stored[file] = read
         var used = stored.values.sumOf { it.bytes.size.toLong() }
         val oldest = stored.values.iterator()
         while (used > MOST_BYTES || stored.size > MOST_FILES) {
             used -= oldest.next().bytes.size
             oldest.remove()
         }
-        return bytes
     }
 
     private companion object {

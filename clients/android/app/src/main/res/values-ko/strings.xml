@@ -736,4 +736,8 @@
     <string name="send_to_chat">채팅으로 보내기</string>
     <string name="undo">실행 취소</string>
     <string name="clear">지우기</string>
+    <string name="pen_red">빨간색</string>
+    <string name="pen_blue">파란색</string>
+    <string name="pen_ink">잉크</string>
+    <string name="pen_highlight">형광펜</string>
 </resources>

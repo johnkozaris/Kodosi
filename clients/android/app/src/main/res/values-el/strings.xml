@@ -756,4 +756,8 @@
     <string name="send_to_chat">Αποστολή στη συνομιλία</string>
     <string name="undo">Αναίρεση</string>
     <string name="clear">Εκκαθάριση</string>
+    <string name="pen_red">Κόκκινο</string>
+    <string name="pen_blue">Μπλε</string>
+    <string name="pen_ink">Μελάνι</string>
+    <string name="pen_highlight">Επισήμανση</string>
 </resources>

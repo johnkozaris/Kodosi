@@ -42,24 +42,22 @@ import java.nio.ByteBuffer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/** What the view of a file says about it now: the words that a person selected there, and how its page looks. */
+internal class FileView(val words: suspend () -> String? = { null }, val picture: () -> Bitmap? = { null })
+
 /** One file of the canvas: its live document, or the file as it is. */
 @Composable
-internal fun CanvasItemView(
-    model: AppModel,
-    sessionId: String,
-    item: CanvasItem,
-    selection: (suspend () -> String?) -> Unit
-) {
+internal fun CanvasItemView(model: AppModel, sessionId: String, item: CanvasItem, shown: (FileView) -> Unit) {
     val preferences by model.preferences.state.collectAsStateWithLifecycle()
     when {
         item.missing -> EmptyState(item.name, stringResource(R.string.file_unavailable), AppSymbol.FILE)
 
         item.view != null && item.view !in preferences.disabledViewers -> key(sessionId, item.key) {
-            DocumentView(model, sessionId, item, Modifier.fillMaxSize(), selection = selection)
+            DocumentView(model, sessionId, item, Modifier.fillMaxSize(), shown)
         }
 
         else -> key(sessionId, item.key) {
-            CanvasFile(model, sessionId, item, Modifier.fillMaxSize(), selection = selection)
+            CanvasFile(model, sessionId, item, Modifier.fillMaxSize(), shown)
         }
     }
 }
@@ -70,12 +68,12 @@ private fun CanvasFile(
     session: String,
     item: CanvasItem,
     modifier: Modifier,
-    selection: (suspend () -> String?) -> Unit
+    shown: (FileView) -> Unit
 ) {
     val content = rememberLoading(item.revision) { model.canvas.files.content(session, item) }
     val bytes = content.value
     when {
-        bytes != null && item.isPage -> PreviewPage(bytes, modifier, selection)
+        bytes != null && item.isPage -> PreviewPage(bytes, modifier, shown)
 
         bytes != null && item.kind == CanvasItem.Kind.PICTURE -> Picture(bytes, item.name, modifier)
 
@@ -90,15 +88,16 @@ private fun CanvasFile(
     }
 }
 
+/** A picture in all the detail that a screen of any size can show. */
+internal fun wholePicture(bytes: ByteArray): Bitmap = ImageDecoder.createSource(ByteBuffer.wrap(bytes)).bitmap(4096)
+
 @Composable
 private fun Picture(bytes: ByteArray, name: String, modifier: Modifier) {
     var decoded by remember { mutableStateOf<Result<Bitmap>?>(null) }
     var zoom by rememberSaveable { mutableFloatStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
     LaunchedEffect(bytes) {
-        decoded = withContext(Dispatchers.Default) {
-            runCatching { ImageDecoder.createSource(ByteBuffer.wrap(bytes)).bitmap(4096) }
-        }
+        decoded = withContext(Dispatchers.Default) { runCatching { wholePicture(bytes) } }
     }
     Crossfade(decoded, modifier, fade(), label = "picture") { result ->
         val picture = result?.getOrNull()

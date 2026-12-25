@@ -87,11 +87,8 @@ fun BoxScope.CanvasArrival(store: CanvasStore, session: RuntimeSession, open: (S
         val item = session.canvas?.items?.firstOrNull { it.key == key }
         val title = when {
             item != null -> item.name
-
             key == CanvasPart.SCREEN.key -> stringResource(R.string.screen)
-
-            else -> session.canvas?.browser?.tabs?.firstOrNull { it.active }?.title?.takeIf { it.isNotBlank() }
-                ?: stringResource(R.string.browser)
+            else -> session.canvas?.browser?.title ?: stringResource(R.string.browser)
         }
         val close = stringResource(R.string.close)
         val dismiss = { store.shut(session.id) }

@@ -42,6 +42,7 @@ import com.kodosi.mobile.ui.KodosiTextButton
 import com.kodosi.mobile.ui.LocalLinkOpener
 import com.kodosi.mobile.ui.denied
 import com.kodosi.mobile.ui.launchExternal
+import com.kodosi.mobile.ui.picture
 import com.kodosi.mobile.ui.rememberLoading
 import com.kodosi.mobile.ui.sealedWeb
 import com.kodosi.mobile.ui.words
@@ -56,7 +57,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 @Composable
-fun PreviewPage(content: ByteArray, modifier: Modifier, selection: (suspend () -> String?) -> Unit) {
+internal fun PreviewPage(content: ByteArray, modifier: Modifier, shown: (FileView) -> Unit) {
     var failed by remember(content) { mutableStateOf(false) }
     var generation by remember { mutableIntStateOf(0) }
     if (failed) {
@@ -65,7 +66,7 @@ fun PreviewPage(content: ByteArray, modifier: Modifier, selection: (suspend () -
         }
     } else {
         key(generation) {
-            Page(content, modifier, selection) {
+            Page(content, modifier, shown) {
                 failed = true
                 generation++
             }
@@ -74,12 +75,7 @@ fun PreviewPage(content: ByteArray, modifier: Modifier, selection: (suspend () -
 }
 
 @Composable
-private fun Page(
-    content: ByteArray,
-    modifier: Modifier,
-    selection: (suspend () -> String?) -> Unit,
-    crashed: () -> Unit
-) {
+private fun Page(content: ByteArray, modifier: Modifier, shown: (FileView) -> Unit, crashed: () -> Unit) {
     val context = LocalContext.current
     val links = LocalLinkOpener.current
     val lifetime = remember { Job() }
@@ -98,9 +94,9 @@ private fun Page(
         }
     }
     DisposableEffect(web) {
-        selection { web.words("getSelection().toString().slice(0,2000)", lifetime) }
+        shown(FileView({ web.words("getSelection().toString().slice(0,2000)", lifetime) }, web::picture))
         onDispose {
-            selection { null }
+            shown(FileView())
             close()
         }
     }
@@ -146,7 +142,7 @@ private fun Page(
 }
 
 @Composable
-fun NativeFile(content: ByteArray, name: String, kind: CanvasItem.Kind, modifier: Modifier) {
+internal fun NativeFile(content: ByteArray, name: String, kind: CanvasItem.Kind, modifier: Modifier) {
     val context = LocalContext.current
     var file by remember(content, name) { mutableStateOf<File?>(null) }
     var failed by remember(content, name) { mutableStateOf(false) }

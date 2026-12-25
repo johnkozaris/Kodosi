@@ -152,7 +152,7 @@ internal fun TakeoverBar(
         if (live.checking) {
             ActionIcon(AppSymbol.STOP, R.string.cancel, live::cancel)
         } else if (!microphone && live.draft.text.isNotBlank()) {
-            KodosiSendKey(live.canSubmit, false, live::submit)
+            KodosiSendKey(live.canSubmit, false, onClick = live::submit)
         }
         if (!microphoneBusy && remember(context) { SpeechRecognizer.isOnDeviceRecognitionAvailable(context) }) {
             ActionIcon(AppSymbol.MIC, if (microphone) R.string.talk_stop else R.string.talk, {

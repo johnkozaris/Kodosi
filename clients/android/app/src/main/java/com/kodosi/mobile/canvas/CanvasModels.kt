@@ -109,6 +109,9 @@ data class CanvasItem(
 
     /** An app shows it as a page: its own, or the one that its computer writes for it. */
     val isPage: Boolean get() = kind == Kind.PAGE || hasPreview
+
+    /** A person can draw on what it shows, and send that to the agent. */
+    val takesMarks: Boolean get() = !missing && (isPage || kind == Kind.PICTURE)
 }
 
 @Serializable
@@ -122,6 +125,12 @@ data class CanvasBrowser(
     val problem: String? = null,
     val ownSignIns: Boolean = false
 ) {
+    /** What the page in front calls itself. */
+    val title: String? get() = tabs.firstOrNull { it.active }?.title?.takeIf { it.isNotBlank() }
+
+    /** It gives a picture of its page to draw on. One that starts, sleeps or failed has none. */
+    val takesMarks: Boolean get() = state == State.AWAKE
+
     @Serializable
     enum class State { STARTING, AWAKE, ASLEEP }
 

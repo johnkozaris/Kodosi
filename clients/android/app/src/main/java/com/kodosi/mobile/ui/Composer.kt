@@ -169,7 +169,7 @@ private fun LastKey(
     Popping(mode, from = 0.9f) { key ->
         when (key) {
             TrailingKey.STOP -> if (stop != null) KodosiStopKey(stop)
-            TrailingKey.SEND -> KodosiSendKey(sends, busy, send)
+            TrailingKey.SEND -> KodosiSendKey(sends, busy, onClick = send)
         }
     }
 }

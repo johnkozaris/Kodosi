@@ -23,13 +23,15 @@ internal fun CanvasMenuKey(
     show: () -> Unit,
     close: () -> Unit,
     save: (CanvasItem) -> Unit,
-    ask: (() -> Unit)?
+    ask: (() -> Unit)?,
+    mark: (() -> Unit)?
 ) {
     Box {
         ActionIcon(AppSymbol.MORE, R.string.more, show, open = open)
         KodosiMenu(open, close) {
             if (item != null && !item.missing) Item(stringResource(R.string.save_copy)) { save(item) }
             if (ask != null) Item(stringResource(R.string.ask_about_this), choose = ask)
+            if (mark != null) Item(stringResource(R.string.markup), choose = mark)
             if (item != null) {
                 Item(stringResource(R.string.remove_from_canvas)) {
                     model.act { model.canvas.remove(sessionId, item.key) }

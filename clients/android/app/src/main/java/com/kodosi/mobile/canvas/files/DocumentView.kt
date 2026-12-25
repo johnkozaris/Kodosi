@@ -1,6 +1,7 @@
 package com.kodosi.mobile.canvas.files
 
 import android.content.Context
+import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -31,6 +32,7 @@ import com.kodosi.mobile.ui.KodosiTextButton
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.LocalLinkOpener
 import com.kodosi.mobile.ui.ViewHost
+import com.kodosi.mobile.ui.picture
 import com.kodosi.mobile.ui.words
 import java.util.Base64
 import kotlinx.coroutines.CancellationException
@@ -46,12 +48,12 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 
 @Composable
-fun DocumentView(
+internal fun DocumentView(
     model: AppModel,
     session: String,
     item: CanvasItem,
-    modifier: Modifier = Modifier,
-    selection: (suspend () -> String?) -> Unit = {}
+    modifier: Modifier,
+    shown: (FileView) -> Unit
 ) {
     val context = LocalContext.current
     val preferences by model.preferences.state.collectAsStateWithLifecycle()
@@ -61,10 +63,10 @@ fun DocumentView(
         model.documents.acquire(context, session, item, links::open)
     }
     DisposableEffect(page) {
-        selection { page.selected() }
+        shown(FileView(page::selected, page::picture))
         onDispose {
             model.documents.release(page)
-            selection { null }
+            shown(FileView())
         }
     }
     LifecycleResumeEffect(page) {
@@ -290,6 +292,8 @@ internal class DocumentPage(
     }
 
     suspend fun selected(): String? = if (ready && !closed) web.words("documentHost.selection()", writing) else null
+
+    fun picture(): Bitmap? = if (ready && !closed) web.picture() else null
 
     override fun close() {
         if (closed) return
