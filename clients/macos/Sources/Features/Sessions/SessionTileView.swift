@@ -216,9 +216,9 @@ struct SessionTileView: View, Equatable {
                 isSurfaceVisible: state == .rendered,
             ) {
                 select()
-            } onFocusChange: { focused in
+            } onFocusChange: { focused, returning in
                 if focused, session.canControl {
-                    live.focus(by: surfaceId)
+                    live.focus(by: surfaceId, returning: returning)
                     deps.keys.give(to: session.id)
                 } else {
                     live.unfocus(by: surfaceId)

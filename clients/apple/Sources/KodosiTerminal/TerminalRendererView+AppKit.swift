@@ -14,6 +14,11 @@
         var hasKeyboard: Bool {
             mountedViews.allObjects.contains { $0.window?.firstResponder === $0 }
         }
+
+        /// One of its views has the keyboard of the window that the person uses.
+        var hasKeyboardInUse: Bool {
+            mountedViews.allObjects.contains { $0.window?.isKeyWindow == true && $0.window?.firstResponder === $0 }
+        }
     }
 
     @MainActor

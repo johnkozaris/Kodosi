@@ -25,7 +25,8 @@ struct TerminalSurfaceWrapper: View {
     let otherComputer: String?
     let isSurfaceVisible: Bool
     let onFocus: () -> Void
-    let onFocusChange: (Bool) -> Void
+    /// `returning` says that the terminal takes keys again without the person doing anything here.
+    let onFocusChange: (_ focused: Bool, _ returning: Bool) -> Void
     @Environment(\.theme) private var theme
     @Environment(\.terminalTileVisible) private var tileVisible
     @Environment(\.terminalStageVisible) private var stageVisible
@@ -55,12 +56,12 @@ struct TerminalSurfaceWrapper: View {
             otherComputer: otherComputer,
             isSurfaceVisible: isSurfaceVisible && stageVisible && tileVisible,
             onFocus: onFocus,
-            onFocusChange: onFocusChange,
+            onFocusChange: { onFocusChange($0, false) },
         )
         .background(theme.colors.terminal)
         .onChange(of: inputAllowed, initial: true) { _, enabled in
             connection.allowInput(enabled, by: view)
-            onFocusChange(enabled && renderer.hasKeyboard)
+            onFocusChange(enabled && renderer.hasKeyboardInUse, true)
         }
         .onDisappear {
             connection.allowInput(false, by: view)

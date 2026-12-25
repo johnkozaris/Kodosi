@@ -201,7 +201,7 @@ void TerminalView::setCanType(bool canType)
         m_clipboardRead.reset();
     }
     showTerminalPointer();
-    tellFocus();
+    tellFocus(!m_focusMovedHere);
     catchUpLater();
     if (QAccessible::isActive()) {
         QAccessible::State changed;
