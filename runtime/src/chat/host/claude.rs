@@ -471,6 +471,20 @@ impl Agent for Claude {
         commands
     }
 
+    /// Claude says when a view closes, but not when a choice does, so that command goes at once.
+    fn closes(&mut self, chat: &mut Chat, queued: &str) -> bool {
+        let mut handed = self.handed.iter();
+        let Some(index) = handed.position(|handed| handed.queued == queued) else {
+            return false;
+        };
+        let receipt = self.handed[index].receipt;
+        if receipt == Receipt::Choice {
+            self.handed.remove(index);
+            chat.queue.remove(queued);
+        }
+        matches!(receipt, Receipt::View | Receipt::Choice)
+    }
+
     fn change(&mut self, line: &str) -> Vec<Value> {
         self.sent += 1;
         vec![json!({"do": "command", "n": self.sent, "text": line})]

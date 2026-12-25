@@ -208,12 +208,8 @@ impl Program {
             .or_else(|| pty.foreground_program())
     }
 
-    /// The agent in front and its process group, if it takes a message now.
-    pub(super) fn takes_message(
-        &self,
-        pty: &KodosiPty,
-        expected: Option<Agent>,
-    ) -> Result<(u32, Agent)> {
+    /// The agent in front and its process group.
+    fn in_front(&self, pty: &KodosiPty, expected: Option<Agent>) -> Result<(u32, Agent)> {
         let group = pty.foreground_process_group().ok_or(Error::Stale)?;
         if self.reporter.is_some_and(|reporter| reporter != group) {
             return Err(Error::Stale);
@@ -227,12 +223,29 @@ impl Program {
         if expected.is_some_and(|expected| expected != agent) {
             return Err(Error::Stale);
         }
+        Ok((group, agent))
+    }
+
+    /// The agent in front and its process group, if it takes a message now.
+    pub(super) fn takes_message(
+        &self,
+        pty: &KodosiPty,
+        expected: Option<Agent>,
+    ) -> Result<(u32, Agent)> {
+        let there = self.in_front(pty, expected)?;
         match self.reporter.and_then(|_| self.state()) {
             Some(ProgramState::Blocked) => Err(Error::Text(agent_asks())),
             // Only a prompt bound to the same foreground agent can go to a CLI without status reports.
             None if expected.is_none() => Err(Error::Invalid(NO_AGENT.to_owned())),
-            _ => Ok((group, agent)),
+            _ => Ok(there),
         }
+    }
+
+    /// Whether the agent in front is this one and has no question open.
+    pub(super) fn takes_escape(&self, pty: &KodosiPty, expected: Option<Agent>) -> bool {
+        let kind = self.status().and_then(|status| status.kind);
+        self.in_front(pty, expected).is_ok()
+            && !matches!(kind, Some(BlockedKind::Permission | BlockedKind::Question))
     }
 
     /// Whether the agent works on something new, after it rested.

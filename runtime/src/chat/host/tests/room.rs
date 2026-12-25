@@ -201,6 +201,31 @@ async fn only_the_session_s_own_program_names_the_conversation_that_its_app_show
 }
 
 #[tokio::test]
+async fn taking_a_command_back_closes_its_view_and_answers_no_question() {
+    let mut room = Room::of("claude").await;
+    let (press, mut pressed) = mpsc::channel(1);
+    room.chat.runs_in(None, press).await;
+    room.says("/theme").await;
+    assert_eq!(room.commands().await[0]["text"], "/theme");
+    room.hears(vec![json!({"k":"waits","n":1})]).await;
+    let id = room.seen().await.queued[0].id.clone();
+    for (event, closes) in [
+        (
+            json!({"k":"ask","ask":"a","tool":"Bash","input":{"command":"date"}}),
+            false,
+        ),
+        (json!({"k":"releaseAsk","ask":"a"}), true),
+    ] {
+        room.hears(vec![event]).await;
+        send(&room.sam, &ChatRequest::Unqueue { id: id.clone() }).await;
+        room.says("Next").await;
+        let escape = pressed.try_recv();
+        let escaped = escape.is_ok_and(|press| matches!(press.key, Key::Escape));
+        assert_eq!(escaped, closes);
+    }
+}
+
+#[tokio::test]
 async fn a_prompt_for_one_agent_reaches_no_other_and_stays_text() {
     let mut room = Room::of("copilot").await;
     let destination = room.seen().await.destination;

@@ -15,7 +15,7 @@ use tokio::{
 };
 use tokio_util::sync::DropGuard;
 
-use super::{Enter, Room, STEPS};
+use super::{Key, Press, Room, STEPS};
 use crate::{
     Error,
     agents::PlanReading,
@@ -99,7 +99,7 @@ impl ChatHandle {
             link: None,
             retired: VecDeque::new(),
             process_session: None,
-            enter: None,
+            keys: None,
             opens: None,
             shown: None,
             told: Instant::now(),
@@ -191,11 +191,11 @@ impl ChatHandle {
     }
 
     /// The terminal of the agent: the session of its processes, if the system has such, and how to
-    /// ask for an Enter.
-    pub(crate) async fn runs_in(&self, process_session: Option<u32>, enter: mpsc::Sender<Enter>) {
+    /// ask for a key.
+    pub(crate) async fn runs_in(&self, process_session: Option<u32>, keys: mpsc::Sender<Press>) {
         self.step(move |room| {
             room.process_session = process_session;
-            room.enter = Some(enter);
+            room.keys = Some(keys);
         })
         .await;
     }
@@ -288,13 +288,7 @@ impl ChatHandle {
     pub(in crate::chat::host) async fn enter(&self, link: String) -> bool {
         let asked = self.ask(move |room| {
             room.heard_from(&link)?;
-            let agent = crate::agents::Agent::named(room.linked_agent()?.name())?;
-            let (pressed, hears) = oneshot::channel();
-            room.enter
-                .as_ref()?
-                .try_send(Enter { agent, pressed })
-                .ok()?;
-            Some(hears)
+            room.press(Key::Enter)
         });
         match asked.await.flatten() {
             Some(hears) => hears.await.unwrap_or_default(),

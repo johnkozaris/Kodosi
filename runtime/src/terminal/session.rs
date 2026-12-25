@@ -28,7 +28,7 @@ use crate::{
     Error, Result,
     agents::{Agent, QuietHold},
     canvas::{Canvas, CanvasHandle, screen::ScreenState},
-    chat::{ChatHandle, Enter},
+    chat::{ChatHandle, Press},
     network::{HostRequest, PublishedFrame},
     text::Text,
 };
@@ -371,7 +371,7 @@ struct Linked {
     chat: ChatHandle,
     agent: watch::Receiver<Option<ChatAgent>>,
     runs: Option<AgentRuns>,
-    enters: mpsc::Receiver<Enter>,
+    keys: mpsc::Receiver<Press>,
 }
 
 /// The files that people send into the session: where they lie, and the saving that still runs.
@@ -497,7 +497,7 @@ impl LocalActor {
                 Ok(()) = self.beside.state.changed() => { self.beside.due = true; self.publish_view(); false }
                 Ok(()) = self.beside.screen.changed() => false,
                 Ok(()) = self.linked.agent.changed() => { self.publish_view(); false }
-                Some(enter) = self.linked.enters.recv() => { self.take_enter(enter); false }
+                Some(press) = self.linked.keys.recv() => { self.press(press); false }
                 Ok(()) = self.host_look.changed() => { self.follow_look().await; false }
                 () = self.record.changed() => false,
                 transfer = self.reader.transfer(&mut buffer, input.as_deref()) => match transfer {

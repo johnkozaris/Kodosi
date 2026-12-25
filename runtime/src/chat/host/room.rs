@@ -49,11 +49,19 @@ const GRACE: Duration = Duration::from_secs(3);
 const MOST_TAKEN: usize = 64;
 const MOST_RETIRED_LINKS: usize = 16;
 
-/// Asks the terminal for the Enter after words that the link of this agent put into its composer.
-pub(crate) struct Enter {
+/// Asks the terminal to press a key for this agent.
+pub(crate) struct Press {
     pub(crate) agent: crate::agents::Agent,
+    pub(crate) key: Key,
     /// Hears whether it goes in.
     pub(crate) pressed: oneshot::Sender<bool>,
+}
+
+pub(crate) enum Key {
+    /// Sends the words that the link of the agent put into its composer.
+    Enter,
+    /// Closes what a command of the chat opened.
+    Escape,
 }
 
 /// The link that the chat follows, and what waits for it.
@@ -81,7 +89,7 @@ struct Room {
     link: Option<Link>,
     retired: VecDeque<String>,
     process_session: Option<u32>,
-    enter: Option<mpsc::Sender<Enter>>,
+    keys: Option<mpsc::Sender<Press>>,
     opens: Option<&'static str>,
     shown: Option<String>,
     told: Instant,
@@ -306,11 +314,7 @@ impl Room {
                 destination,
                 terminal,
             } if current(&destination) => self.hand_off(by, &terminal),
-            ChatRequest::Unqueue { id } => {
-                if !self.chat.queue.is_out(&id) {
-                    self.chat.queue.remove(&id);
-                }
-            }
+            ChatRequest::Unqueue { id } => self.take_back(&id),
             ChatRequest::Answer { ask, answer } => self.answer(viewer, &by, ask, &answer),
             ChatRequest::Stop {
                 destination,
@@ -337,6 +341,32 @@ impl Room {
             }
             _ => {}
         }
+    }
+
+    /// Takes back a message that the agent does not have, or closes what a command opened in the
+    /// terminal. There an Escape would answer an open question.
+    fn take_back(&mut self, id: &str) {
+        if !self.chat.queue.is_out(id) {
+            self.chat.queue.remove(id);
+        } else if self.chat.asks.is_empty()
+            && let Some(agent) = &mut self.agent
+            && agent.closes(&mut self.chat, id)
+        {
+            self.press(Key::Escape);
+        }
+    }
+
+    /// Has the terminal press a key for the agent, and gives what hears whether it goes in.
+    fn press(&self, key: Key) -> Option<oneshot::Receiver<bool>> {
+        let agent = crate::agents::Agent::named(self.linked_agent()?.name())?;
+        let (pressed, hears) = oneshot::channel();
+        let press = Press {
+            agent,
+            key,
+            pressed,
+        };
+        self.keys.as_ref()?.try_send(press).ok()?;
+        Some(hears)
     }
 
     fn answer(&mut self, viewer: u64, by: &ChatPerson, ask: String, answer: &ChatAnswer) {

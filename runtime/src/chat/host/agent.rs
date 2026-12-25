@@ -66,6 +66,11 @@ pub(super) trait Agent: Send {
     /// Stops the turn. Gives the command for it, unless the answer to a question does it.
     fn stop(&mut self, chat: &mut Chat) -> Option<Value>;
 
+    /// Whether an Escape in the terminal closes what this command opened there.
+    fn closes(&mut self, _chat: &mut Chat, _queued: &str) -> bool {
+        false
+    }
+
     /// What goes to the agent for a line that changes how it works. Nothing when only its terminal
     /// takes that line.
     fn change(&mut self, _line: &str) -> Vec<Value> {
