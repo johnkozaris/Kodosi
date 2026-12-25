@@ -79,11 +79,10 @@ struct DosiWork: View {
         self.items = items
         self.work = work
         self.hold = hold
-        // The offsets refer to this whole row, including reasoning and answers.
-        func selected(_ offsets: [Int]) -> [(DosiItem, DosiTool)] {
-            offsets.compactMap { index in
-                guard items.indices.contains(index), case let .tool(tool) = items[index].body else { return nil }
-                return (items[index], tool)
+        func selected(_ ids: [String]) -> [(DosiItem, DosiTool)] {
+            ids.compactMap { id in
+                guard let item = items.first(where: { $0.id == id }), case let .tool(tool) = item.body else { return nil }
+                return (item, tool)
             }
         }
         marks = selected(work.marks).map(\.1)
@@ -239,13 +238,12 @@ private struct CutOut: ViewModifier {
 struct DosiStepLine: View {
     @Environment(DosiPlace.self) private var place
     @Environment(\.theme) private var theme
-    @Environment(\.dosiComputer) private var computer
     let item: DosiItem
     let reveal: Bool
     let hold: () -> Void
 
     private func openable(_ tool: DosiTool) -> Bool {
-        if place.dosi.canvas(showing: tool, on: computer) != nil {
+        if place.dosi.canvas(showing: item) != nil {
             return true
         }
         switch tool.target?.kind {
@@ -265,7 +263,7 @@ struct DosiStepLine: View {
         case let .tool(tool):
             StepRow(words: tool.words.step, help: tool.target?.value ?? "", code: true, strong: tool.status == .running,
                     failed: tool.status == .failed, opens: tool.output != nil, reveal: reveal,
-                    go: openable(tool) ? { place.open(tool, of: computer) } : nil, hold: hold)
+                    go: openable(tool) ? { place.open(item) } : nil, hold: hold)
             {
                 if tool.status != .failed, DosiTargetMark.shows(tool.target, in: place) {
                     RailBadge(halo: theme.colors.ground) { DosiTargetMark(target: tool.target, size: 18) }
@@ -319,11 +317,9 @@ struct DosiCanvasResult: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 12) {
-                if case let .tool(tool) = item.body {
-                    Button { place.open(tool, of: item.computer) } label: { CanvasFileTitle(name: name, available: true) }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(Text("Open \(name) on canvas", bundle: .module)).accessibilityIdentifier("dosi.canvas.file")
-                }
+                Button { place.open(item) } label: { CanvasFileTitle(name: name, available: true) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text("Open \(name) on canvas", bundle: .module)).accessibilityIdentifier("dosi.canvas.file")
                 if hasDetails {
                     Button { hold(); open.toggle() } label: {
                         Text(open ? "Hide" : "Details", bundle: .module)

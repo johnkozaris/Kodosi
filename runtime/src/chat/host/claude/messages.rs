@@ -32,7 +32,7 @@ impl Claude {
                 let blocks = parts(event, "content", "text");
                 joined(blocks.map(|block| text(block, "text")), "\n", MOST_TEXT)
             },
-            |said| start_of(said, MOST_TEXT).to_owned(),
+            str::to_owned,
         );
         let pictures = pictures::all(parts(event, "content", "image"));
         if !words.is_empty() || !pictures.is_empty() {
@@ -44,53 +44,19 @@ impl Claude {
         }
     }
 
-    pub(super) fn command(&mut self, chat: &mut Chat, event: &Value, row: &str, at: u64) {
+    /// What a command answered. The command itself comes as words of the person who ran it.
+    pub(super) fn answered(chat: &mut Chat, row: &str, at: u64) {
         if let Some(output) = between(row, "<local-command-stdout>", "</local-command-stdout>") {
             let output = without_escapes(output);
             let output = output.trim();
             if !output.is_empty() && output != NO_CONTENT {
                 chat.push(at, answer(output, false));
             }
-            return;
-        }
-        if let Some(error) = between(row, "<local-command-stderr>", "</local-command-stderr>") {
-            chat.push(at, failed_note(without_escapes(error).trim(), ""));
-            return;
-        }
-        let Some(name) = between(row, "<command-name>", "</command-name>") else {
-            return;
-        };
-        let arguments = between(row, "<command-args>", "</command-args>").unwrap_or_default();
-        let words = format!("{} {}", name.trim(), arguments.trim());
-        let words = words.trim_end();
-        if self.ran.take_if(|ran| ran == words).is_some() {
-            return;
-        }
-        let origin = &event["origin"];
-        let from_chat = (text(origin, "kind") == "plugin"
-            && text(origin, "name") == crate::agents::PLUGIN_NAME)
-            || (text(origin, "kind") == "engine"
-                && self.handed.iter().any(|handed| handed.text == words));
-        if !from_chat && text(origin, "kind") != "composer" {
-            return;
-        }
-        if from_chat
-            && self
-                .changes
-                .pop_front_if(|change| change == words)
-                .is_some()
+        } else if let Some(error) =
+            between(row, "<local-command-stderr>", "</local-command-stderr>")
         {
-            return;
+            chat.push(at, failed_note(without_escapes(error).trim(), ""));
         }
-        let handed = if from_chat {
-            self.handed
-                .iter()
-                .position(|item| item.receipt == Receipt::Command && item.text == words)
-                .and_then(|index| self.handed.remove(index))
-        } else {
-            None
-        };
-        self.person_said(chat, words, handed, Vec::new(), at);
     }
 
     fn person_said(
@@ -112,15 +78,15 @@ impl Claude {
 
     pub(super) fn waits(&mut self, chat: &mut Chat, event: &Value) {
         let n = event["n"].as_u64();
-        if self.turn.is_some() || self.compacting {
-            return;
-        }
-        if let Some(handed) = self.handed.iter().find(|handed| Some(handed.n) == n) {
+        let mut handed = self.handed.iter_mut();
+        if let Some(handed) = handed.find(|handed| Some(handed.n) == n) {
+            handed.receipt = if event["choice"] == true {
+                Receipt::Choice
+            } else {
+                Receipt::View
+            };
             chat.queue.in_terminal(&handed.queued);
             chat.give(&handed.queued, ChatGiven::Turn);
-            if event["picker"] == true {
-                self.picker = n;
-            }
         }
     }
 
@@ -132,7 +98,7 @@ impl Claude {
             return;
         };
         let receipt = self.handed[index].receipt;
-        if error.is_empty() && drop.is_empty() && receipt != Receipt::Command {
+        if error.is_empty() && drop.is_empty() && !receipt.is_command() {
             if receipt == Receipt::Prompt {
                 self.handed[index].receipt =
                     Receipt::Accepted(Instant::now() + PROMPT_RECEIPT_LIMIT);
@@ -142,11 +108,10 @@ impl Claude {
         let Some(handed) = self.handed.remove(index) else {
             return;
         };
-        self.picker.take_if(|picker| *picker == handed.n);
         if receipt == Receipt::Prompt && STOPPED.contains(&drop) {
             chat.queue.take_back(&handed.queued);
             chat.queue.rests = true;
-        } else if receipt == Receipt::Command && drop.is_empty() {
+        } else if receipt.is_command() && drop.is_empty() {
             self.ran_command(chat, handed, at);
             if !error.is_empty() {
                 chat.push(at, failed_note(error, ""));
@@ -161,6 +126,5 @@ impl Claude {
     pub(super) fn ran_command(&mut self, chat: &mut Chat, handed: Handed, at: u64) {
         self.end_writing(chat);
         chat.read(&handed.queued, at, |by| person(&handed.text, by));
-        self.ran = Some(handed.text);
     }
 }

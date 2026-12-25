@@ -34,7 +34,7 @@ const COLUMNS: &str = concat!(
 );
 
 /// A sheet whose cells are named by everything that Excel can put beside them.
-fn rich_book() -> Vec<u8> {
+pub(super) fn rich_book() -> Vec<u8> {
     let new = tabs(&[(1, "Data", 1.0), (2, "Report", 2.0)]);
     let words = |cell: &str, text: &str| {
         format!(r#"<c r="{cell}" t="inlineStr"><is><t xml:space="preserve">{text}</t></is></c>"#)
@@ -358,7 +358,7 @@ fn named_columns(file: &[u8]) -> Vec<String> {
         let xml = part(file, name);
         let parsed = Document::parse(&xml).unwrap();
         let elements = parsed.descendants().filter(package::Xml::is_element);
-        let formulas = elements.filter(|element| element.tag_name().name() != "t");
+        let formulas = elements.filter(|element| !["t", "v"].contains(&element.tag_name().name()));
         let texts = formulas.filter_map(|element| element.text());
         found.extend(
             texts

@@ -266,6 +266,21 @@ fn an_outside_write_and_an_edit_from_here_both_stay_unless_they_meet() {
     }
 }
 
+#[test]
+fn an_older_copy_from_another_program_takes_back_no_newer_paragraph() {
+    let file = crate::new_file(Some("# Plan\n- one\n- two\n- three")).unwrap();
+    let written =
+        |from: &str, to: &str| with(&file, &[(SLIDE, &part(&file, SLIDE).replace(from, to))]);
+    let mut open = Open::<Pptx>::new(&file);
+    open.edit(ops(
+        json!([{ "op": "replaceText", "find": "one", "with": "mine" }]),
+    ));
+    open.save(&file);
+    // The program had read the file before that. Someone has to choose now.
+    assert!(!open.outside(&written(">three<", ">theirs<")));
+    assert!(words(&open)[0].1.contains(&"mine\ntwo\nthree".to_owned()));
+}
+
 fn box_of(id: &str) -> Value {
     json!({
         "id": id,

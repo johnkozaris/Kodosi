@@ -15,7 +15,6 @@ mod android;
 mod app;
 mod callbacks;
 mod canvas;
-mod dosi_rows;
 mod draft;
 #[cfg_attr(feature = "host", path = "host.rs")]
 #[cfg_attr(feature = "phone", path = "phone.rs")]

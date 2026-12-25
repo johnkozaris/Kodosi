@@ -151,8 +151,8 @@ pub trait Format: 'static {
         assets: &Assets,
     ) -> Result<Vec<u8>, Unwritable>;
 
-    /// What the document takes over from the file once it is written there, because only the file knows it,
-    /// such as the columns of a table that got another name.
+    /// What the document takes over from the file once it is written there, such as the names that the
+    /// columns of a table got in it.
     fn follow_up(
         _model: &Self::Model,
         _file: &[u8],

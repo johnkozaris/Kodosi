@@ -636,8 +636,6 @@ pub(super) fn left_profiles(data_root: &Path, returning: &HashSet<Uuid>) -> Vec<
 }
 
 impl Viewed for shared_browser::Pipe {
-    const OUTGOING: usize = 4;
-
     async fn send(&self, message: Vec<u8>) -> bool {
         Self::send(self, &message).await.is_ok()
     }

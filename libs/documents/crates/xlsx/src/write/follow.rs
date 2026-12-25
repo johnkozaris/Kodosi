@@ -12,11 +12,9 @@ use super::{
     workbook::Tab,
 };
 use crate::{
-    formula::{
-        SheetEdits, Shift, Table, Tables, edit_columns, edit_sheets, parse_range, range_name,
-        shift_formula,
-    },
+    formula::{SheetEdits, Shift, edit_sheets, parse_range, range_name, shift_formula},
     model::{Change, Model},
+    table::{Renamed, Tables, edit_columns},
 };
 
 /// The attributes that hold ranges of the sheet to which an element belongs.
@@ -95,7 +93,7 @@ pub(super) struct Moves<'a> {
     lines: Vec<(&'a Tab, Shift)>,
     names: SheetEdits,
     pub(super) edited: HashSet<u32>,
-    pub(super) tables: Vec<Table>,
+    pub(super) tables: Vec<Renamed>,
     /// Whether formulas may name only what these tables have.
     pub(super) in_file: bool,
 }
@@ -147,20 +145,14 @@ impl<'a> Moves<'a> {
     }
 
     fn has_renamed_columns(&self) -> bool {
-        let mut columns = self.tables.iter().flat_map(|table| &table.columns);
-        columns.any(|(old, now)| now.as_ref() != Some(old))
+        let mut names = self.tables.iter().flat_map(|table| &table.names);
+        names.any(|(old, now)| now.as_ref() != Some(old))
     }
 
     /// The tables for a formula, which can stand in a cell of one of them.
-    pub(super) fn tables_for(&self, place: Option<(u32, (u32, u32))>) -> Tables<'_> {
-        let around = |table: &&Table| {
-            let [top, left, bottom, right] = table.cells;
-            place.is_some_and(|(sheet, (row, column))| {
-                sheet == table.sheet
-                    && (top..=bottom).contains(&row)
-                    && (left..=right).contains(&column)
-            })
-        };
+    pub(super) fn tables_for(&self, place: Option<(&str, (u32, u32))>) -> Tables<'_> {
+        let around =
+            |known: &&Renamed| place.is_some_and(|(sheet, cell)| known.table.holds(sheet, cell));
         Tables {
             all: &self.tables,
             own: self.tables.iter().find(around),
@@ -184,7 +176,7 @@ impl<'a> Moves<'a> {
         shifts.fold(ranges.to_owned(), |ranges, shift| shift.ranges(&ranges))
     }
 
-    fn formula(&self, sheet: u32, own: Option<&Table>, formula: &str) -> String {
+    fn formula(&self, sheet: u32, own: Option<&Renamed>, formula: &str) -> String {
         let mut formula = formula.to_owned();
         for (tab, shift) in &self.lines {
             formula = shift_formula(&formula, tab.number == sheet, &tab.name, *shift);
@@ -293,7 +285,7 @@ pub(super) struct Follower<'a> {
     /// What the filter of a table covers. It goes with the headings.
     pub(super) filter: Option<String>,
     /// The table to which the part belongs.
-    pub(super) table: Option<&'a Table>,
+    pub(super) table: Option<&'a Renamed>,
     edits: Vec<Edit>,
 }
 

@@ -191,6 +191,12 @@ pub enum EventBody {
     DosiSnapshot { dosi: crate::dosi::DosiSnapshot },
     #[serde(rename = "dosi.item")]
     DosiItem { item: crate::dosi::DosiItem },
+    /// How the conversation lies in lines, from line `from` on. The lines before it are as they were.
+    #[serde(rename = "dosi.rows")]
+    DosiRows {
+        from: u32,
+        rows: Vec<crate::dosi::DosiRow>,
+    },
     #[serde(rename = "dosi.canvases")]
     DosiCanvases { canvases: Vec<SessionEntry> },
     #[serde(rename = "meeting.request")]

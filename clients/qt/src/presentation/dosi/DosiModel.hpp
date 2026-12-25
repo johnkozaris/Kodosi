@@ -108,6 +108,9 @@ private:
     QVariantMap m_status;
     QJsonObject m_snapshot;
     QList<QJsonObject> m_items;
+    /// How the conversation lies in lines, as the runtime said, and what of it is on Dosi's canvas now.
+    QList<QJsonObject> m_lines;
+    QHash<QString, QJsonObject> m_places;
     ChatTranscript m_thread;
     QVariantMap m_terminalQuestions;
     QVariantMap m_touches;
@@ -132,10 +135,11 @@ private:
     void showRows(const QVariantList& rows);
     [[nodiscard]] QVariantList rows() const;
     [[nodiscard]] QVariantMap row(const QJsonObject& item, bool starts, const QVariantMap& file) const;
-    [[nodiscard]] QVariantMap workRow(const QJsonArray& indices, const QJsonObject& work, bool starts) const;
+    [[nodiscard]] QVariantMap workRow(const QList<QJsonObject>& items, const QJsonObject& work, bool starts) const;
     [[nodiscard]] QVariantMap step(const QJsonObject& item) const;
+    void arrange(const QJsonObject& event);
     /// Where a thing that a step showed is on a canvas now.
-    [[nodiscard]] QVariantMap confirmedCanvas(const QJsonObject& item) const;
+    [[nodiscard]] QVariantMap place(const QString& itemId) const;
 };
 
 }

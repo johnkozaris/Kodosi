@@ -79,15 +79,15 @@ DosiModel::DosiModel(CommandSink& commands, SessionCatalogModel& sessions, Canva
     commands.hear("dosi.status"_L1, this, [this](const QJsonObject& event) { setStatus(event["dosi"_L1].toObject().toVariantMap()); });
     commands.hear("dosi.snapshot"_L1, this, [this](const QJsonObject& event) { receive(event["dosi"_L1].toObject()); });
     commands.hear("dosi.item"_L1, this, [this](const QJsonObject& event) { upsert(event["item"_L1].toObject()); });
+    commands.hear("dosi.rows"_L1, this, [this](const QJsonObject& event) { arrange(event); });
     connect(&sessions, &SessionCatalogModel::dosiCanvasesChanged, this, &DosiModel::canvasChanged);
     connect(&workbench, &WorkbenchModel::dosiCanvasChanged, this, &DosiModel::canvasChanged);
-    // The rows name sessions, projects and files on Dosi's canvas.
+    // The rows name sessions and projects.
     const auto refresh = [this] {
         if (!m_items.isEmpty())
             rebuild(false);
     };
     connect(&sessions, &SessionCatalogModel::arranged, this, refresh);
-    connect(&sessions, &SessionCatalogModel::dosiCanvasesChanged, this, refresh);
     connect(&projects, &ProjectsModel::catalogChanged, this, refresh);
     connect(&m_attachments, &DraftAttachments::refused, this, [this](const QString& reason) {
         if (!reason.isEmpty())
@@ -113,13 +113,10 @@ bool DosiModel::worksHere() const
 
 void DosiModel::setStatus(const QVariantMap& status)
 {
-    const auto turn = m_status.value(u"turn"_s);
     m_status = status;
     if (!on())
         m_workbench.setDosiOpen(false);
     emit statusChanged();
-    if (m_status.value(u"turn"_s) != turn)
-        rebuild();
 }
 
 QVariantList DosiModel::touched() const
@@ -351,11 +348,8 @@ void DosiModel::open(const QString& place, const QString& value)
 
 void DosiModel::show(const QString& itemId, const QString& sessionId, const QString& key)
 {
-    const auto found = std::ranges::find(m_items, itemId, idOf);
-    if (found == m_items.end() || sessionId.isEmpty() || key.isEmpty())
-        return;
-    const auto place = confirmedCanvas(*found);
-    if (place.value(u"canvasId"_s) != sessionId || place.value(u"key"_s) != key)
+    const auto place = this->place(itemId);
+    if (place.isEmpty() || place.value(u"canvasId"_s) != sessionId || place.value(u"key"_s) != key)
         return;
     m_workbench.setDosiCanvasComputer(place.value(u"computerId"_s).toString());
     m_canvas.reveal(sessionId, key);
@@ -397,14 +391,30 @@ void DosiModel::upsert(const QJsonObject& item)
 {
     const auto found = std::ranges::find(m_items, idOf(item), idOf);
     if (found == m_items.end()) {
+        // The line that it stands in comes next.
         m_items.append(item);
-    } else {
-        const bool grew = grows(*found, item);
-        *found = item;
-        if (grew && grow(item))
-            return;
+        return touch(item);
     }
+    const bool grew = grows(*found, item);
+    *found = item;
+    if (grew && grow(item))
+        return;
     touch(item);
+    rebuild();
+}
+
+void DosiModel::arrange(const QJsonObject& event)
+{
+    m_lines.resize(std::min(m_lines.size(), static_cast<qsizetype>(event["from"_L1].toInteger())));
+    for (const auto& line : event["rows"_L1].toArray())
+        m_lines.append(line.toObject());
+    m_places.clear();
+    for (const auto& line : std::as_const(m_lines)) {
+        for (const auto& value : line["places"_L1].toArray()) {
+            const auto place = value.toObject();
+            m_places.insert(text(place, "item"), place);
+        }
+    }
     rebuild();
 }
 
@@ -441,6 +451,8 @@ void DosiModel::reset()
     m_status = unknownStatus();
     m_snapshot = {};
     m_items.clear();
+    m_lines.clear();
+    m_places.clear();
     showRows({});
     m_terminalQuestions.clear();
     m_touches.clear();

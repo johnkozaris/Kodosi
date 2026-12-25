@@ -21,11 +21,11 @@ use workbook::{
 };
 
 use crate::{
-    calculate::{calculated, without_results},
-    formula::edit_columns,
+    calculate::{Gap, calculated, without_results},
     merge::compare,
     model::{Cell, Change, Model, Sheet, Value},
     read::{self, Words, without_prefix},
+    table::edit_columns,
 };
 
 const SHEET_MAIN: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
@@ -112,6 +112,11 @@ fn with_headings<'m>(
             };
         }
     }
+    let now = found.tables.iter().map(|known| known.table.clone());
+    let now: Vec<_> = now.collect();
+    if model.tables != now {
+        model.to_mut().tables = now;
+    }
     (moves.tables, moves.in_file) = (found.tables, in_file && !found.has_others);
     let mut cells = model.sheets.iter().flat_map(|sheet| sheet.cells.values());
     let formulas = cells.by_ref().filter_map(|cell| cell.formula.as_ref());
@@ -126,14 +131,15 @@ fn with_headings<'m>(
     for sheet in &mut current.sheets {
         for (place, cell) in &mut sheet.cells {
             if let Some(formula) = &mut cell.formula {
-                edit_columns(formula, moves.tables_for(Some((sheet.number, *place))));
+                edit_columns(formula, moves.tables_for(Some((&sheet.id, *place))));
             }
         }
     }
     model
 }
 
-/// What an open workbook takes over from the file that it was saved in, as only the file knows its tables.
+/// What an open workbook takes over from the file that it was saved in: what the columns of its tables are
+/// called there.
 pub(crate) fn follow_up(model: &Model, file: &[u8], since: &[Ordered<Change>]) -> Option<Change> {
     let mut package = Edits::open(file).ok()?;
     let tabs = tabs_of(&mut package).ok()?;
@@ -199,10 +205,13 @@ pub(crate) fn write(
                 let left = time.saturating_sub(started.elapsed());
                 keep_saved_results(evaluated, &saved, since, left);
             }
-            let recalculation = if calculation.every_formula {
-                Recalculation::NotAsked
-            } else {
-                Recalculation::AsTheFileHasIt
+            let mut here = since.iter().filter(|ordered| !ordered.from_file());
+            let recalculation = match calculation.gap {
+                None => Recalculation::NotAsked,
+                Some(Gap::Name) if here.any(|ordered| ordered.change.changes_results()) => {
+                    Recalculation::Asked
+                }
+                Some(_) => Recalculation::AsTheFileHasIt,
             };
             (current, recalculation)
         }

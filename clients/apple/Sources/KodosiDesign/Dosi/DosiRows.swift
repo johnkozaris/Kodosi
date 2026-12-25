@@ -67,10 +67,12 @@ struct DosiRow: Identifiable, Equatable {
         let calendar = Calendar.current
         var result: [DosiRow] = []
         var shownDivider: String?
+        // The thread can begin in the middle of what the runtime has. Its earlier lines come with their items.
+        let places = Dictionary(uniqueKeysWithValues: items.enumerated().map { ($1.id, $0) })
         for line in dosi.rows {
-            guard let index = line.items.first else { continue }
-            let item = items[index]
-            if let start = line.start {
+            let held = line.items.compactMap { places[$0] }.map { items[$0] }
+            guard let item = held.first else { continue }
+            if let start = line.start.flatMap({ places[$0] }) {
                 let previous = start > 0 ? items[start - 1] : nil
                 if let label = divider(after: previous, before: items[start], now: now, calendar: calendar), label != shownDivider {
                     result.append(DosiRow(id: "divider.\(items[start].id)", kind: .divider(label), startsTurn: false))
@@ -83,9 +85,9 @@ struct DosiRow: Identifiable, Equatable {
                 result.append(DosiRow(id: item.id, kind: .item(item), startsTurn: starts))
             case .work:
                 guard let work = line.work else { continue }
-                result.append(DosiRow(id: "work.\(item.id)", kind: .work(line.items.map { items[$0] }, work), startsTurn: starts))
+                result.append(DosiRow(id: "work.\(item.id)", kind: .work(held, work), startsTurn: starts))
             case .file:
-                let kind = Kind.file(item, name: line.fileName ?? "", steps: line.items.map { items[$0] })
+                let kind = Kind.file(item, name: line.place(of: item)?.name ?? "", steps: held)
                 result.append(DosiRow(id: item.id, kind: kind, startsTurn: starts))
             case .footer:
                 if case let .text(text, _) = item.body {

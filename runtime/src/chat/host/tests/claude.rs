@@ -156,6 +156,7 @@ fn messages_stay_behind_when_claude_shows_another_conversation() {
         ("", "", "first"),
         ("/clear", "clear", "second"),
         ("/resume prior", "resume", "second"),
+        ("/branch", "resume", "second"),
     ] {
         let mut play = Play::new("claude");
         if !command.is_empty() {

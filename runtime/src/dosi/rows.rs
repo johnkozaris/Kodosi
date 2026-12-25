@@ -1,145 +1,182 @@
-//! Shared ordering and summaries for Dosi. Only metadata crosses the bridge.
+//! How the conversation with Dosi lies in lines: what was said, the work between it, the files that
+//! came out of it, and what still waits for an answer.
 
-use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
-use super::{DosiAction, DosiTargetKind as Target, DosiToolStatus as Status};
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-enum Kind {
-    Person,
-    Text,
-    Reasoning,
-    Tool,
-    Question,
-    Notice,
-}
+use super::{
+    DosiAction, DosiBody, DosiItem, DosiTarget, DosiTargetKind as Target, DosiToolStatus as Status,
+};
+use crate::protocol::{SessionEntry, SessionKind};
 
-#[derive(Deserialize)]
+const MOST_MARKS: usize = 4;
+const MOST_TOUCHED: usize = 3;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Item {
-    turn: String,
-    computer: Option<String>,
-    kind: Kind,
-    #[serde(default)]
-    empty: bool,
-    #[serde(default)]
-    live: bool,
-    #[serde(default)]
-    answered: bool,
-    file: Option<(String, String)>,
-    #[serde(default)]
-    at: i64,
-    seconds: Option<u32>,
-    status: Option<Status>,
-    action: Option<DosiAction>,
-    target: Option<(Target, String)>,
+pub struct DosiRow {
+    pub kind: DosiRowKind,
+    /// The items that it holds, by their ID.
+    pub items: Vec<String>,
+    /// A turn begins here, with this item.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work: Option<DosiWork>,
+    /// What the items of this line put on Dosi's canvas and is there now.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub places: Vec<DosiPlace>,
 }
 
-/// The items of the conversation, and the turn among them that runs.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Thread {
-    turn: Option<String>,
-    items: Vec<Item>,
-}
-
-#[derive(Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
-enum Display {
+pub enum DosiRowKind {
     Item,
     Work,
     File,
+    /// The keys of an answer that has files below it.
     Footer,
 }
 
-#[derive(Serialize)]
-pub struct Row {
-    kind: Display,
-    items: Vec<usize>,
-    /// The original turn's first item, for the local date divider and author.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    start: Option<usize>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    work: Option<Box<Work>>,
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DosiPlace {
+    pub item: String,
+    /// Dosi's canvas.
+    pub session: String,
+    pub key: String,
+    /// The name of a file. The browser and the screen have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
-/// All offsets refer to this row's items. A file card or a question can
-/// separate consecutive steps from their positions in the full conversation.
-#[derive(Default, Serialize)]
-struct Work {
-    failed: usize,
-    running: bool,
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DosiWork {
+    pub failed: u32,
+    pub running: bool,
     /// What the steps do together, while one of them runs.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    summary: Option<String>,
-    seconds: u32,
-    marks: Vec<usize>,
-    touched: Vec<usize>,
-    edits: Vec<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    pub seconds: u32,
+    /// The steps whose signs stand for all of them.
+    pub marks: Vec<String>,
+    /// The first steps in sessions and projects.
+    pub touched: Vec<String>,
+    /// The steps that changed files.
+    pub edits: Vec<String>,
 }
 
-impl Work {
-    fn summarize(group: &[usize], items: &[Item]) -> Self {
+/// Where Dosi's canvas shows now what a step put there. Only the person's own canvas on the computer
+/// of that step counts.
+fn place(item: &DosiItem, canvases: &[SessionEntry]) -> Option<DosiPlace> {
+    let DosiBody::Tool {
+        action: DosiAction::Show,
+        target: Some(DosiTarget {
+            canvas: Some(target),
+            ..
+        }),
+        status,
+        ..
+    } = &item.body
+    else {
+        return None;
+    };
+    let mut owners = canvases.iter().filter(|entry| {
+        entry.dosi
+            && entry.is_owner
+            && match &target.device {
+                Some(device) => !device.is_empty() && entry.host_device_id.as_ref() == Some(device),
+                None => item.computer.is_none() && entry.kind == SessionKind::Local,
+            }
+    });
+    let entry = owners.next().filter(|_| owners.next().is_none())?;
+    let canvas = entry.canvas.as_ref()?;
+    let name = match target.key.as_str() {
+        "browser" => canvas.browser.is_some().then_some(None),
+        "screen" => canvas.screen.is_some().then_some(None),
+        key => {
+            let mut files = canvas.items.iter().filter(|file| !file.missing);
+            let file = files.find(|file| file.key == key && *status == Status::Done);
+            file.map(|file| Some(file.name.clone()))
+        }
+    };
+    Some(DosiPlace {
+        item: item.id.clone(),
+        session: entry.id.clone(),
+        key: target.key.clone(),
+        name: name?,
+    })
+}
+
+impl DosiWork {
+    fn of(items: &[&DosiItem]) -> Self {
         let mut work = Self::default();
-        let mut seen = HashSet::new();
-        let entries = || group.iter().map(|&index| &items[index]);
-        let has_named = |kind| {
-            entries().any(|item| {
-                item.kind == Kind::Tool
-                    && matches!(&item.target, Some((k, name)) if *k == kind && !name.is_empty())
+        let steps = || {
+            items.iter().filter_map(|item| match &item.body {
+                DosiBody::Tool {
+                    action,
+                    target,
+                    status,
+                    ..
+                } => Some((&item.id, *action, target.as_ref(), *status)),
+                _ => None,
             })
         };
-        let has_terminal = has_named(Target::Terminal);
-        let has_project = has_named(Target::Project);
-        for (offset, item) in entries().enumerate() {
-            if let Some(seconds) = item.seconds.filter(|_| item.kind == Kind::Reasoning) {
-                work.seconds = work.seconds.saturating_add(seconds);
-            }
-            if item.kind != Kind::Tool {
-                continue;
-            }
-            work.failed += usize::from(item.status == Some(Status::Failed));
-            work.running |= item.status == Some(Status::Running);
-            let Some((kind, value)) = &item.target else {
+        let names = |kind| {
+            steps().any(|(_, _, target, _)| {
+                target.is_some_and(|target| target.kind == kind && !target.value.is_empty())
+            })
+        };
+        let (names_session, names_project) = (names(Target::Terminal), names(Target::Project));
+        let mut seen = HashSet::new();
+        for (id, action, target, status) in steps() {
+            work.failed += u32::from(status == Status::Failed);
+            work.running |= status == Status::Running;
+            let Some(DosiTarget { kind, value, .. }) = target else {
                 continue;
             };
+            let named = !value.is_empty();
             if *kind == Target::File {
-                if item.status == Some(Status::Done)
-                    && matches!(item.action, Some(DosiAction::Write | DosiAction::Edit))
-                    && !value.is_empty()
-                    && seen.insert((kind, value))
-                {
-                    work.edits.push(offset);
+                let changed = matches!(action, DosiAction::Write | DosiAction::Edit);
+                if changed && status == Status::Done && named && seen.insert((kind, value)) {
+                    work.edits.push(id.clone());
                 }
                 continue;
             }
-            let touched = matches!(kind, Target::Terminal | Target::Project) && !value.is_empty();
+            let touched = matches!(kind, Target::Terminal | Target::Project) && named;
             let mark = match kind {
-                Target::Terminals => !has_terminal,
-                Target::Projects => !has_project,
-                Target::Agent => !value.is_empty() || item.action == Some(DosiAction::Look),
+                Target::Terminals => !names_session,
+                Target::Projects => !names_project,
+                Target::Agent => named || action == DosiAction::Look,
                 _ => touched,
             };
             if !mark || !seen.insert((kind, value)) {
                 continue;
             }
-            if work.marks.len() < 4 {
-                work.marks.push(offset);
+            if work.marks.len() < MOST_MARKS {
+                work.marks.push(id.clone());
             }
-            if touched && work.touched.len() < 3 {
-                work.touched.push(offset);
+            if touched && work.touched.len() < MOST_TOUCHED {
+                work.touched.push(id.clone());
             }
         }
         if work.running {
             work.summary = Some(crate::deeds::doing(
-                entries().filter_map(|item| item.action),
-                entries().filter_map(|item| item.target.as_ref()),
+                steps().map(|(_, action, ..)| action),
+                steps().filter_map(|(_, _, target, _)| target),
             ));
         }
+        work.seconds = items
+            .iter()
+            .filter_map(|item| match item.body {
+                DosiBody::Reasoning { seconds, .. } => seconds,
+                _ => None,
+            })
+            .fold(0, u32::saturating_add);
         if work.seconds == 0
-            && let (Some(first), Some(last)) = (entries().next(), entries().next_back())
+            && let (Some(first), Some(last)) = (items.first(), items.last())
         {
             let elapsed = last.at.saturating_sub(first.at);
             work.seconds = u32::try_from(elapsed / 1000).unwrap_or_default();
@@ -148,123 +185,158 @@ impl Work {
     }
 }
 
-#[derive(Default)]
-struct Conversation {
-    rows: Vec<Row>,
-    files: HashMap<(String, String), usize>,
-    start: Option<usize>,
+/// A line while it is put together.
+struct Line<'a> {
+    kind: DosiRowKind,
+    items: Vec<&'a DosiItem>,
+    start: Option<&'a DosiItem>,
 }
 
-impl Conversation {
-    fn push(&mut self, kind: Display, index: usize) {
-        self.rows.push(Row {
+#[derive(Default)]
+struct Lines<'a> {
+    lines: Vec<Line<'a>>,
+    /// The line of each file, by its canvas and its key. A file that shows again stays in its line.
+    files: HashMap<(&'a str, &'a str), usize>,
+    start: Option<&'a DosiItem>,
+}
+
+impl<'a> Lines<'a> {
+    fn push(&mut self, kind: DosiRowKind, item: &'a DosiItem) {
+        self.lines.push(Line {
             kind,
-            items: vec![index],
+            items: vec![item],
             start: self.start.take(),
-            work: None,
         });
     }
 
-    fn work(&mut self, index: usize) {
-        if self.start.is_none()
-            && let Some(last) = self.rows.last_mut()
-            && last.kind == Display::Work
-        {
-            last.items.push(index);
-        } else {
-            self.push(Display::Work, index);
+    fn work(&mut self, item: &'a DosiItem) {
+        match self.lines.last_mut() {
+            Some(last) if self.start.is_none() && last.kind == DosiRowKind::Work => {
+                last.items.push(item);
+            }
+            _ => self.push(DosiRowKind::Work, item),
         }
     }
 
-    fn file(&mut self, index: usize, key: &(String, String)) {
-        if let Some(&row) = self.files.get(key) {
-            self.rows[row].items.push(index);
+    fn file(&mut self, item: &'a DosiItem, place: &'a DosiPlace) {
+        let file = (place.session.as_str(), place.key.as_str());
+        if let Some(&line) = self.files.get(&file) {
+            self.lines[line].items.push(item);
         } else {
-            self.files.insert(key.clone(), self.rows.len());
-            self.push(Display::File, index);
+            self.files.insert(file, self.lines.len());
+            self.push(DosiRowKind::File, item);
         }
     }
 
-    fn turn(&mut self, first: usize, items: &[Item], live: bool) {
-        self.start = Some(first);
-        let answer = items.iter().rposition(|i| i.kind == Kind::Text && !i.empty);
-        let mut files = Vec::new();
-        let mut questions = Vec::new();
-        let mut notices = Vec::new();
-        for (offset, item) in items.iter().enumerate() {
-            let index = first + offset;
-            match item.kind {
-                Kind::Person => self.push(Display::Item, index),
-                Kind::Text if live && (item.live || offset + 1 == items.len()) => {
-                    self.push(Display::Item, index);
+    /// While a turn runs, its items stand in their order. Afterwards the answer stands first, then
+    /// its files, and last what still needs the person.
+    fn turn(
+        &mut self,
+        items: &[&'a DosiItem],
+        live: bool,
+        places: &'a HashMap<&'a str, DosiPlace>,
+    ) {
+        self.start = items.first().copied();
+        let answer = items
+            .iter()
+            .copied()
+            .rfind(|item| matches!(&item.body, DosiBody::Text { text, .. } if !text.is_empty()));
+        let is_answer = |item: &DosiItem| answer.is_some_and(|answer| answer.id == item.id);
+        let last = items.last().map(|item| &item.id);
+        let (mut files, mut questions, mut notices) = (Vec::new(), Vec::new(), Vec::new());
+        for &item in items {
+            let file = places
+                .get(item.id.as_str())
+                .filter(|place| place.name.is_some());
+            match &item.body {
+                DosiBody::Person { .. } => self.push(DosiRowKind::Item, item),
+                DosiBody::Text { live: writes, .. }
+                    if live && (*writes || last == Some(&item.id)) =>
+                {
+                    self.push(DosiRowKind::Item, item);
                 }
-                Kind::Text if !live && Some(offset) == answer => {}
-                Kind::Reasoning | Kind::Text if item.empty => {}
-                Kind::Reasoning if live && item.live => self.push(Display::Item, index),
-                Kind::Tool if let Some(key) = &item.file => {
+                DosiBody::Text { .. } if !live && is_answer(item) => {}
+                DosiBody::Text { text, .. } | DosiBody::Reasoning { text, .. }
+                    if text.is_empty() => {}
+                DosiBody::Reasoning { live: true, .. } if live => {
+                    self.push(DosiRowKind::Item, item);
+                }
+                DosiBody::Tool { .. } if let Some(place) = file => {
                     if live {
-                        self.file(index, key);
+                        self.file(item, place);
                     } else {
-                        files.push((index, key));
+                        files.push((item, place));
                     }
                 }
-                Kind::Question if !item.answered => {
+                DosiBody::Question { answer: None, .. } => {
                     if live {
-                        self.push(Display::Item, index);
+                        self.push(DosiRowKind::Item, item);
                     } else {
-                        questions.push(index);
+                        questions.push(item);
                     }
                 }
-                Kind::Notice if live => self.push(Display::Item, index),
-                Kind::Notice => notices.push(index),
-                _ => self.work(index),
+                DosiBody::Notice { .. } if live => self.push(DosiRowKind::Item, item),
+                DosiBody::Notice { .. } => notices.push(item),
+                _ => self.work(item),
             }
         }
         if live {
             return;
         }
-        if let Some(offset) = answer {
-            self.push(Display::Item, first + offset);
+        if let Some(answer) = answer {
+            self.push(DosiRowKind::Item, answer);
         }
         let has_files = !files.is_empty();
-        for (index, key) in files {
-            self.file(index, key);
+        for (item, place) in files {
+            self.file(item, place);
         }
         if has_files
-            && let Some(offset) = answer
-            && !items[offset].live
+            && let Some(answer) = answer
+            && matches!(answer.body, DosiBody::Text { live: false, .. })
         {
-            self.push(Display::Footer, first + offset);
+            self.push(DosiRowKind::Footer, answer);
         }
-        for index in questions.into_iter().chain(notices) {
-            self.push(Display::Item, index);
+        for item in questions.into_iter().chain(notices) {
+            self.push(DosiRowKind::Item, item);
         }
     }
 }
 
-pub fn plan(thread: &Thread) -> Vec<Row> {
-    let items = &thread.items;
-    let mut conversation = Conversation::default();
-    let mut start = 0;
-    while let Some(first) = items.get(start) {
-        let mut end = start + 1;
-        if first.kind != Kind::Person {
-            while let Some(next) = items.get(end)
-                && next.kind != Kind::Person
-                && next.turn == first.turn
-                && next.computer == first.computer
-            {
-                end += 1;
-            }
-        }
-        let live = thread.turn.as_ref() == Some(&first.turn);
-        conversation.turn(start, &items[start..end], live);
-        start = end;
+/// Lays the conversation out. `running` is the turn that Dosi works on.
+pub(crate) fn rows(
+    items: &[&DosiItem],
+    running: Option<&str>,
+    canvases: &[SessionEntry],
+) -> Vec<DosiRow> {
+    let places = items
+        .iter()
+        .filter_map(|item| Some((item.id.as_str(), place(item, canvases)?)))
+        .collect::<HashMap<_, _>>();
+    let together = |first: &&DosiItem, next: &&DosiItem| {
+        !matches!(first.body, DosiBody::Person { .. })
+            && !matches!(next.body, DosiBody::Person { .. })
+            && first.turn == next.turn
+            && first.computer == next.computer
+    };
+    let mut lines = Lines::default();
+    for turn in items.chunk_by(together) {
+        let live = turn.first().map(|item| item.turn.as_str()) == running;
+        lines.turn(turn, live, &places);
     }
-    for row in &mut conversation.rows {
-        if row.kind == Display::Work {
-            row.work = Some(Box::new(Work::summarize(&row.items, items)));
+    let row = |line: Line<'_>| {
+        let held = line.items.iter();
+        DosiRow {
+            kind: line.kind,
+            items: held.clone().map(|item| item.id.clone()).collect(),
+            start: line.start.map(|item| item.id.clone()),
+            work: (line.kind == DosiRowKind::Work).then(|| DosiWork::of(&line.items)),
+            places: held
+                .filter_map(|item| places.get(item.id.as_str()).cloned())
+                .collect(),
         }
-    }
-    conversation.rows
+    };
+    lines.lines.into_iter().map(row).collect()
 }
+
+#[cfg(all(test, feature = "host"))]
+mod tests;

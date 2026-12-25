@@ -231,8 +231,9 @@ stops go back the same way. Kodosi never reads the terminal screen for the chat 
 conversation: when a chat links again, the agent's interface reads the agent's own record back. Pictures and
 files travel with messages and stay on the session's computer, and pictures lose their metadata before they
 leave a device. Kodosi types for the chat in two cases only. Claude names whoever submits a prompt as its
-author, so the plugin puts the words of a person into Claude's own prompt box and the terminal gives the
-Enter. And a new model for Codex is a line in its terminal.
+author, so the plugin puts what a person sends, words and commands alike, into Claude's own prompt box and
+the terminal gives the Enter. Claude's own events then say what it has taken up. And a new model for Codex
+is a line in its terminal.
 
 One task owns the chat of a session. The agent's link, the people who look at it, and the runtime
 hand it steps, which run in the order they arrive. An adapter for each agent only translates. A
@@ -297,10 +298,11 @@ Each host starts a fresh provider conversation on the next turn after eight hour
 provider work or after 4 a.m. local time. It carries over memory and recent messages. An
 answer in progress finishes first. Sleeping through several nights causes a single restart.
 
-The runtime groups Dosi's work, replies, unanswered questions and canvas files for all viewers.
-A viewer resolves files on its own available canvases and passes only item metadata to the
-grouping function. The result refers to the original items by position, so search, live text and
-file actions keep their identities. Date labels, menus and other presentation stay native.
+The runtime lays the conversation out in lines for every app
+([rows.rs](../runtime/src/dosi/rows.rs)): replies, work, files and unanswered questions. A line
+names its items by their ID, and says what of them is on Dosi's canvas now. Only the lines that
+change go out again, so an answer that grows sends none. Date labels, menus and other presentation
+stay native.
 
 Beside the conversation the runtime tells how Dosi is, in one small value
 ([status.rs](../runtime/src/dosi/status.rs)): the turn that runs, the face, the line beside it, the
@@ -417,9 +419,10 @@ only their author hears that a program wrote over them.
 
 Each format has a crate that reads, edits and writes it, and an editor page. Text and Office
 packages are shared. A save changes only the edited places in the file that is on the disk. What
-the editor does not understand stays there and goes along with what it belongs to. Only the file
-of a workbook knows its tables, so formulas follow the new name of a column in the save. The open
-workbook takes them over from there.
+the editor does not understand stays there and goes along with what it belongs to. A formula over
+a table of a workbook means cells, in the calculator of the host and in the page. What they cannot
+work out keeps the result of the file. Formulas follow the new name of a column in the save, and
+the open workbook takes them over from there.
 
 A redaction in a PDF is the exception. It writes the file anew, and what can repeat the pages
 goes: earlier versions, attached files, the description, the structure for screen readers and the

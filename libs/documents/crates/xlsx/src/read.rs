@@ -13,6 +13,7 @@ use crate::{
     blank, formats,
     formula::{MOST_COLUMNS, parse_cell, parse_range, translate_shared},
     model::{Cell, DefinedName, Frozen, Kept, Link, Look, Model, Sheet, Value},
+    table::Table,
 };
 
 pub(crate) const WORKBOOK_PART: &str = "xl/workbook.xml";
@@ -71,7 +72,7 @@ pub(crate) fn read(file: &[u8]) -> Result<Model, Unreadable> {
     let workbook = Document::parse(&workbook_xml).map_err(broken)?;
     let list = child(workbook.root_element(), "sheets")
         .ok_or_else(|| Unreadable("the workbook has no sheets".to_owned()))?;
-    let mut sheets = Vec::new();
+    let (mut sheets, mut tables) = (Vec::new(), Vec::new());
     let mut numbers = BTreeSet::new();
     for entry in children(list, "sheet") {
         let part = part_of(entry, &relations)?;
@@ -79,7 +80,8 @@ pub(crate) fn read(file: &[u8]) -> Result<Model, Unreadable> {
             .text(part)
             .map(without_prefix)
             .ok_or_else(|| Unreadable(format!("cannot read sheet {part}")))?;
-        let mut sheet = read_sheet(&xml, &strings, &package.relations(part))?;
+        let relations_of = package.relations(part);
+        let mut sheet = read_sheet(&xml, &strings, &relations_of)?;
         entry
             .attribute("sheetId")
             .unwrap_or_default()
@@ -91,6 +93,14 @@ pub(crate) fn read(file: &[u8]) -> Result<Model, Unreadable> {
         sheet.number = sheet.id.parse().map_err(broken)?;
         if !numbers.insert(sheet.number) {
             return Err(Unreadable("the workbook repeats a sheet number".into()));
+        }
+        for relation in relations_of.values() {
+            if relation.kind.ends_with("/table")
+                && let Some(xml) = package.text(&relation.target)
+                && let Ok(parsed) = Document::parse(&xml)
+            {
+                tables.extend(Table::read(parsed.root_element(), &sheet.id));
+            }
         }
         sheets.push(sheet);
     }
@@ -116,6 +126,7 @@ pub(crate) fn read(file: &[u8]) -> Result<Model, Unreadable> {
         sheets,
         looks,
         names,
+        tables,
         last_number,
         dates_from_1904,
     })

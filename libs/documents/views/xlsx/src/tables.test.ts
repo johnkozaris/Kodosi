@@ -1,0 +1,139 @@
+import { expect, test } from "bun:test";
+import {
+  InsertRowMutation,
+  ISuperTableService,
+  SetFormulaCalculationNotificationMutation,
+  SetRangeValuesMutation,
+  UniverFormulaEnginePlugin,
+  UniverSheetsFormulaPlugin,
+  UniverSheetsPlugin,
+} from "@univerjs/preset-sheets-core";
+import {
+  ICommandService,
+  IUniverInstanceService,
+  LocaleType,
+  Univer,
+  type Workbook,
+} from "@univerjs/presets";
+import type { Snapshot } from "./change";
+import { moveTables, nameColumns, type Table, Tables, tableMutations } from "./tables";
+import { WORKBOOK, workbookData } from "./workbook";
+
+const TOTAL = [8, 2] as const;
+const FORMULAS: Record<string, string> = {
+  "SUM(Table1[Amount])": "2280",
+  "IFERROR(SUM(table1[[#All],[Item]:[amount]]),0)": "2280",
+  'INDEX(Table1[Amount],MATCH("Food",Table1[Item],0))': "460",
+  "C9*2": "4560",
+  // The library cannot read this, so the number of the file stays.
+  "SUM(Table1[[#Headers],[#Data],[Amount]])": "2280",
+};
+
+/** The sheet library without a page, and a sheet with a table in B2:D6 and formulas over it in C9:C13. */
+function open() {
+  const rows = [
+    [0, "Item", "Amount", "Note"],
+    [7777, "Rent", 1200, "monthly"],
+    [0, "Travel", 340, "two trips"],
+    [0, "Software", 280, "licences"],
+    [0, "Food", 460, ""],
+  ];
+  const cells: Snapshot["sheets"][0]["cells"] = {};
+  for (const [index, row] of rows.entries()) {
+    cells[index + 1] = Object.fromEntries(row.map((value, column) => [column, { value }]));
+  }
+  for (const [index, [formula, value]] of Object.entries(FORMULAS).entries()) {
+    cells[TOTAL[0] + index] = { [TOTAL[1]]: { formula, value: Number(value) } };
+  }
+  const nothing = { merges: [], widths: {}, columnStyles: {}, heights: {}, links: [] };
+  const frozen = { top: 0, left: 0, rows: 0, columns: 0 };
+  const shown = { ...nothing, hiddenRows: [], hiddenColumns: [], frozen, rows: 13, columns: 4 };
+  const table: Table = {
+    name: "Table1",
+    sheet: "1",
+    cells: [1, 1, 5, 3],
+    columns: ["Item", "Amount", "Note"],
+    hasHeadings: true,
+    hasTotals: false,
+  };
+  const univer = new Univer({ locale: LocaleType.EN_US });
+  univer.registerPlugins([
+    [UniverFormulaEnginePlugin],
+    [UniverSheetsPlugin],
+    [UniverSheetsFormulaPlugin],
+  ]);
+  const injector = univer.__getInjector();
+  injector.replace([ISuperTableService, { useClass: Tables }]);
+  const sheets = [{ id: "1", name: "Budget", cells, ...shown }];
+  const defaultFont = { name: "Arial", size: 11 };
+  const snapshot = { sheets, tables: [table], looks: [], defaultFont, date1904: false };
+  univer.createUnit(2, workbookData(snapshot));
+  const commands = injector.get(ICommandService);
+  const book = injector.get(IUniverInstanceService).getUnit<Workbook>(WORKBOOK);
+  if (!book) throw new Error("no workbook");
+  const matrix = book.getSheetBySheetId("1")?.getCellMatrix();
+
+  let tables: readonly Table[] = [];
+  /** Runs mutations, and waits until the library has worked out what follows from them. */
+  const run = async (mutations: { id: string; params: object }[]) => {
+    const worked = Promise.withResolvers<void>();
+    const ended = commands.onCommandExecuted(({ id, params }) => {
+      if (id !== SetFormulaCalculationNotificationMutation.id) return;
+      if ("functionsExecutedState" in (params ?? {})) worked.resolve();
+    });
+    for (const { id, params } of mutations) commands.syncExecuteCommand(id, params);
+    await worked.promise;
+    await Bun.sleep(0);
+    ended.dispose();
+  };
+  /** The tables are these from now on. */
+  const learned = (now: readonly Table[]) => {
+    const mutations = tableMutations(book, tables, now);
+    tables = now;
+    return mutations;
+  };
+  return {
+    opened: () => run(learned([table])),
+    /** A row comes in, and the table goes along. */
+    insertRow(row: number) {
+      const range = { startRow: row, endRow: row, startColumn: 0, endColumn: 9 };
+      const params = { unitId: WORKBOOK, subUnitId: "1", range };
+      const now = moveTables(tables, { kind: "rows", sheet: "1", at: row, count: 1 });
+      return run([{ id: InsertRowMutation.id, params }, ...learned(now)]);
+    },
+    /** The table loses a column or gets one, while the cells stay as they are. */
+    moveColumn(at: number, count: number) {
+      const now = moveTables(tables, { kind: "columns", sheet: "1", at, count });
+      return run(learned(nameColumns(now, book)));
+    },
+    set(row: number, column: number, value: number) {
+      const cellValue = { [row]: { [column]: { v: value } } };
+      const params = { unitId: WORKBOOK, subUnitId: "1", cellValue };
+      return run([{ id: SetRangeValuesMutation.id, params }]);
+    },
+    results(first: number = TOTAL[0]) {
+      return Object.keys(FORMULAS).map((_, index) =>
+        String(matrix?.getValue(first + index, TOTAL[1])?.v),
+      );
+    },
+  };
+}
+
+test("a total over a table follows its amounts, its rows and its columns", async () => {
+  const sheet = open();
+  await sheet.opened();
+  expect(sheet.results()).toEqual(Object.values(FORMULAS));
+  await sheet.set(2, 2, 1300);
+  expect(sheet.results()).toEqual(["2380", "2380", "460", "4760", "2280"]);
+  await sheet.insertRow(3);
+  await sheet.set(3, 2, 100);
+  const totals = () => sheet.results(TOTAL[0] + 1);
+  expect(totals()[0]).toBe("2480");
+  // The library would take the numbers before the table for a column that is gone.
+  await sheet.moveColumn(2, -1);
+  await sheet.set(2, 0, 8888);
+  for (const result of [0, 2]) expect(totals()[result]).toStartWith("#");
+  // It comes back, and is called by its heading.
+  await sheet.moveColumn(2, 1);
+  expect(totals().slice(0, 3)).toEqual(["2480", "2480", "460"]);
+}, 30_000);
