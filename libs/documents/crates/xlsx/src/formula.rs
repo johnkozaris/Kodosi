@@ -120,7 +120,7 @@ fn parse_reference(text: &str) -> Option<Reference> {
     })
 }
 
-fn is_name_letter(letter: char) -> bool {
+pub(crate) fn is_name_letter(letter: char) -> bool {
     letter.is_alphanumeric() || matches!(letter, '_' | '.' | '$')
 }
 
@@ -145,158 +145,9 @@ pub(crate) fn edit_sheets(formula: &mut String, names: &SheetEdits) {
     }
 }
 
-/// A table as formulas know it: where it stands, and the name that each of its columns has now by the one
-/// that they use. None for a column that is no more.
-#[derive(Debug, Clone)]
-pub(crate) struct Table {
-    pub name: String,
-    pub sheet: u32,
-    pub cells: [u32; 4],
-    pub columns: Vec<(String, Option<String>)>,
-}
-
-/// The tables that a formula can name, and the one in which it stands itself.
-#[derive(Clone, Copy)]
-pub(crate) struct Tables<'a> {
-    pub all: &'a [Table],
-    pub own: Option<&'a Table>,
-    /// Excel takes a file for damaged if a formula names what is not there. In an open workbook such words
-    /// stay, because Undo or another heading can make them right again.
-    pub in_file: bool,
-}
-
-pub(crate) fn edit_columns(formula: &mut String, tables: Tables<'_>) {
-    if !formula.contains('[') {
-        return;
-    }
-    let letters: Vec<char> = formula.chars().collect();
-    let mut out = String::with_capacity(formula.len());
-    let mut index = 0;
-    while index < letters.len() {
-        let start = index;
-        if matches!(letters[start], '"' | '\'') {
-            index = quoted_end(&letters, start);
-            out.extend(&letters[start..index]);
-            continue;
-        }
-        let (table, open) = word_at(&letters, start);
-        if letters.get(open) != Some(&'[') {
-            index = open.max(start + 1);
-            out.extend(&letters[start..index]);
-            continue;
-        }
-        let Some(end) = bracket_end(&letters, open) else {
-            out.extend(&letters[start..]);
-            break;
-        };
-        index = end;
-        // What stands beside a `!` belongs to another file, and so does a word behind `[2]`.
-        let next = letters.get(index);
-        let is_foreign = (start > 0 && letters[start - 1] == '!')
-            || next.is_some_and(|next| *next == '!' || (table.is_empty() && is_name_letter(*next)));
-        if is_foreign {
-            out.extend(&letters[start..index]);
-        } else {
-            out.push_str(&tables.reference(&table, &letters[open..index]));
-        }
-    }
-    *formula = out;
-}
-
-fn is_same_name(one: &str, other: &str) -> bool {
-    one.trim().to_uppercase() == other.trim().to_uppercase()
-}
-
-impl Tables<'_> {
-    /// What a formula calls some cells of a table, as it has to say it now: `Table1[Amount]`, or
-    /// `[[#Totals],[Amount]:[Note]]` in the table itself.
-    fn reference(self, table: &str, brackets: &[char]) -> String {
-        let named = self
-            .all
-            .iter()
-            .find(|known| is_same_name(&known.name, table));
-        let now = match named.or(self.own.filter(|_| table.is_empty())) {
-            Some(known) => self.in_brackets(known, brackets),
-            None if self.in_file && !table.is_empty() => None,
-            None => Some(brackets.iter().collect()),
-        };
-        now.map_or_else(|| GONE.to_owned(), |now| table.to_owned() + &now)
-    }
-
-    /// None if one of the columns is no more.
-    fn in_brackets(self, table: &Table, brackets: &[char]) -> Option<String> {
-        let inside = &brackets[1..brackets.len() - 1];
-        let (mut now, mut is_list, mut index) = (String::new(), false, 0);
-        while index < inside.len() {
-            let start = index;
-            index = match inside[start] {
-                '[' => bracket_end(inside, start)?,
-                '\'' => inside.len().min(start + 2),
-                _ => start + 1,
-            };
-            if inside[start] == '[' {
-                is_list = true;
-                let name = self.column(table, &inside[start + 1..index - 1])?;
-                let _ = write!(now, "[{name}]");
-            } else {
-                now.extend(&inside[start..index]);
-            }
-        }
-        if is_list {
-            return Some(format!("[{now}]"));
-        }
-        // `[Amount]`, or `[@Amount]` for the one in the same row. Only a name with signs needs more brackets.
-        let (row, spelled) = inside.split_at(usize::from(inside.first() == Some(&'@')));
-        let name = self.column(table, spelled)?;
-        let row = if row.is_empty() { "" } else { "@" };
-        let is_plain = name.chars().all(|c| c.is_alphanumeric() || c == ' ');
-        if is_plain || name.chars().eq(spelled.iter().copied()) {
-            return Some(format!("[{row}{name}]"));
-        }
-        Some(format!("[{row}[{name}]]"))
-    }
-
-    /// The name of a column as a formula has to spell it now. None if the column is no more.
-    fn column(self, table: &Table, spelled: &[char]) -> Option<String> {
-        let same = || Some(spelled.iter().collect());
-        // Such as `#Totals` or `#This Row`.
-        if spelled.first().is_none_or(|first| *first == '#') {
-            return same();
-        }
-        let mut letters = spelled.iter();
-        let mut name = String::new();
-        while let Some(letter) = letters.next() {
-            name.extend(if *letter == '\'' {
-                letters.next()
-            } else {
-                Some(letter)
-            });
-        }
-        let columns = || table.columns.iter();
-        let known = || columns().filter(|(old, _)| is_same_name(old, &name));
-        if let Some((old, now)) = known().find_map(|(old, now)| Some((old, now.as_ref()?))) {
-            let is_sign = |letter: &char| matches!(letter, '[' | ']' | '#' | '\'');
-            let spell = |letter| is_sign(&letter).then_some('\'').into_iter().chain([letter]);
-            return if now == old {
-                same()
-            } else {
-                Some(now.chars().flat_map(spell).collect())
-            };
-        }
-        let is_used =
-            columns().any(|(_, now)| now.as_ref().is_some_and(|now| is_same_name(now, &name)));
-        match (known().next().is_some(), is_used) {
-            // Another column has the name that this one had.
-            (true, true) => None,
-            (false, true) => same(),
-            _ => same().filter(|_| !self.in_file),
-        }
-    }
-}
-
 /// The end of what stands in brackets, which can hold others. A quote takes its meaning from the next sign.
 /// None if they stay open.
-fn bracket_end(letters: &[char], start: usize) -> Option<usize> {
+pub(crate) fn bracket_end(letters: &[char], start: usize) -> Option<usize> {
     let mut depth = 0;
     let mut index = start;
     while index < letters.len() {
@@ -314,7 +165,7 @@ fn bracket_end(letters: &[char], start: usize) -> Option<usize> {
     None
 }
 
-fn quoted_end(letters: &[char], start: usize) -> usize {
+pub(crate) fn quoted_end(letters: &[char], start: usize) -> usize {
     let quote = letters[start];
     let mut index = start + 1;
     while index < letters.len() {
@@ -333,6 +184,11 @@ pub(crate) fn sheet_name(token: &str) -> String {
     token
         .strip_circumfix('\'', '\'')
         .map_or_else(|| token.to_owned(), |s| s.replace("''", "'"))
+}
+
+/// How a formula says that the cells behind this are on another sheet.
+pub(crate) fn sheet_token(name: &str) -> String {
+    format!("'{}'!", name.replace('\'', "''"))
 }
 
 fn renamed_sheet(sheet: &str, names: &SheetEdits) -> Option<String> {
@@ -393,14 +249,14 @@ fn rewrite(formula: &str, edit: Edit<'_>) -> String {
             }
         }
         if first != '"' && letters.get(index) == Some(&'!') {
-            let sheet_token = |token: &[char]| sheet_name(&token.iter().collect::<String>());
+            let named = |token: &[char]| sheet_name(&token.iter().collect::<String>());
             let sheet = match split {
                 Some(colon) => format!(
                     "{}:{}",
-                    sheet_token(&letters[start..colon]),
-                    sheet_token(&letters[colon + 1..index])
+                    named(&letters[start..colon]),
+                    named(&letters[colon + 1..index])
                 ),
-                None => sheet_token(&letters[start..index]),
+                None => named(&letters[start..index]),
             };
             index += 1;
             match edit {
@@ -417,9 +273,7 @@ fn rewrite(formula: &str, edit: Edit<'_>) -> String {
                     }
                     match renamed_sheet(&sheet, names) {
                         Some(name) if name == sheet => out.extend(&letters[start..index]),
-                        Some(name) => {
-                            let _ = write!(out, "'{}'!", name.replace('\'', "''"));
-                        }
+                        Some(name) => out.push_str(&sheet_token(&name)),
                         None => {
                             out.push_str(GONE);
                             let (_, end) = word_at(&letters, index);
@@ -446,7 +300,7 @@ fn rewrite(formula: &str, edit: Edit<'_>) -> String {
     out
 }
 
-fn word_at(letters: &[char], start: usize) -> (String, usize) {
+pub(crate) fn word_at(letters: &[char], start: usize) -> (String, usize) {
     let mut end = start;
     while end < letters.len() && is_name_letter(letters[end]) {
         end += 1;
@@ -563,7 +417,7 @@ impl Shift {
 }
 
 /// What Excel writes for cells that are no more.
-const GONE: &str = "#REF!";
+pub(crate) const GONE: &str = "#REF!";
 
 pub(crate) fn shift_formula(formula: &str, own_sheet: bool, sheet: &str, shift: Shift) -> String {
     map_references(formula, &|named, first, second| {
@@ -623,81 +477,6 @@ pub(crate) fn translate_shared(formula: &str, rows: i64, columns: i64) -> String
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_reference_to_a_table_follows_its_columns_and_no_other_word_does() {
-        let column = |old: &str, now: Option<&str>| (old.to_owned(), now.map(str::to_owned));
-        let sales = Table {
-            name: "Sales".to_owned(),
-            sheet: 1,
-            cells: [0, 0, 9, 3],
-            columns: vec![
-                column("2025", Some("2026")),
-                column("2024", Some("2025")),
-                column("It's [#1]", Some("a.b")),
-                column("Gone", None),
-                column("Taken", None),
-                column("First\nLine", Some("Taken")),
-            ],
-        };
-        let edited = |formula: &str, own: bool, in_file: bool| {
-            let mut formula = formula.to_owned();
-            let all = std::slice::from_ref(&sales);
-            let own = own.then_some(&sales);
-            edit_columns(&mut formula, Tables { all, own, in_file });
-            formula
-        };
-        for (formula, own, expected) in [
-            (
-                "SUM(sales[2025])-Sales[ 2024 ]",
-                false,
-                "SUM(sales[2026])-Sales[2025]",
-            ),
-            (
-                "Sales[[#This Row],[2024]:[2025]]",
-                false,
-                "Sales[[#This Row],[2025]:[2026]]",
-            ),
-            (
-                "Sales[It''s '['#1']]&Sales[@[2024]]",
-                false,
-                "Sales[[a.b]]&Sales[@[2025]]",
-            ),
-            (
-                "Sales[@2024]+ROWS(Sales[])+Sales[#All]",
-                false,
-                "Sales[@2025]+ROWS(Sales[])+Sales[#All]",
-            ),
-            ("SUM(Sales[First\nLine])", false, "SUM(Sales[Taken])"),
-            ("[2024]*[@2025]", true, "[2025]*[@2026]"),
-            ("[2024]*A1", false, "[2024]*A1"),
-            (
-                "\"Sales[2024]\"&'Sales[2024]'!A1&[2024]!Sales[2024]&[2024]Data!A1&Book.xlsx!Sales[2024]",
-                true,
-                "\"Sales[2024]\"&'Sales[2024]'!A1&[2024]!Sales[2024]&[2024]Data!A1&Book.xlsx!Sales[2024]",
-            ),
-        ] {
-            assert_eq!(edited(formula, own, true), expected);
-            assert_eq!(edited(formula, own, false), expected);
-        }
-        // Nobody closed the bracket.
-        for formula in ["SUM(Sales[", "Sales[[2024]", "Sales[2024", "Sales[2024']"] {
-            for in_file in [false, true] {
-                assert_eq!(edited(formula, false, in_file), formula);
-            }
-        }
-        for (formula, open, in_file) in [
-            ("SUM(Sales[Gone])", "SUM(Sales[Gone])", "SUM(#REF!)"),
-            ("Sales[[2024]:[Gone]]", "Sales[[2025]:[Gone]]", "#REF!"),
-            ("SUM(Sales[Taken])", "SUM(#REF!)", "SUM(#REF!)"),
-            ("SUM(Sales[2026])", "SUM(Sales[2026])", "SUM(Sales[2026])"),
-            ("SUM(Sales[Misspelt])", "SUM(Sales[Misspelt])", "SUM(#REF!)"),
-            ("SUM(Nowhere[2024])", "SUM(Nowhere[2024])", "SUM(#REF!)"),
-        ] {
-            assert_eq!(edited(formula, false, false), open);
-            assert_eq!(edited(formula, false, true), in_file);
-        }
-    }
 
     #[test]
     fn references_follow_the_rows_that_come_and_go() {

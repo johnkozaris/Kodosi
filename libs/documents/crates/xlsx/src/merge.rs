@@ -118,8 +118,9 @@ impl<'a> LocalEdits<'a> {
             return true;
         }
         match change {
-            Change::Workbook { names, .. } => {
-                self.has_tab_edit || (names.is_some() && !self.moved.is_empty())
+            Change::Workbook { names, tables, .. } => {
+                let named = names.is_some() || tables.is_some();
+                self.has_tab_edit || (named && !self.moved.is_empty())
             }
             // Excel stores dates as numbers relative to the workbook calendar.
             Change::DateSystem { .. } => self.has_number || self.has_formula,
@@ -241,10 +242,12 @@ pub(crate) fn compare(from: &Model, to: &Model) -> Vec<Change> {
         .map(|s| s.number)
         .ne(to.sheets.iter().map(|s| s.number));
     let names = from.names != to.names;
-    if order || names {
+    let tables = from.tables != to.tables;
+    if order || names || tables {
         changes.push(Change::Workbook {
             order: order.then(|| to.sheets.iter().map(|s| s.number).collect()),
             names: names.then(|| to.names.clone()),
+            tables: tables.then(|| to.tables.clone()),
         });
     }
     changes

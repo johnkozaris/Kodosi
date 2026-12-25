@@ -9,6 +9,7 @@ use serde_json::{Map, json};
 use crate::{
     Op,
     formula::{Shift, grid_range, sheet_name},
+    table::Table,
 };
 
 pub struct Xlsx;
@@ -175,6 +176,7 @@ pub struct Model {
     pub(crate) sheets: Vec<Sheet>,
     pub(crate) looks: Vec<Look>,
     pub(crate) names: Vec<DefinedName>,
+    pub(crate) tables: Vec<Table>,
     pub(crate) last_number: u32,
     pub(crate) dates_from_1904: bool,
 }
@@ -257,6 +259,8 @@ pub enum Change {
         order: Option<Vec<u32>>,
         #[serde(skip_serializing_if = "Option::is_none")]
         names: Option<Vec<DefinedName>>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        tables: Option<Vec<Table>>,
     },
     DateSystem {
         date1904: bool,
@@ -471,7 +475,7 @@ impl Model {
         let sheets: Vec<serde_json::Value> = self.sheets.iter().map(Sheet::snapshot).collect();
         let (font, size) = self.default_font();
         json!({
-            "sheets": sheets, "looks": self.looks, "date1904": self.dates_from_1904,
+            "sheets": sheets, "looks": self.looks, "tables": self.tables, "date1904": self.dates_from_1904,
             "defaultFont": { "name": font, "size": size }
         })
     }

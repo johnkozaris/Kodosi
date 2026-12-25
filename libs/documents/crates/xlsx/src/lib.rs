@@ -8,6 +8,7 @@ mod model;
 mod ops;
 mod place;
 mod read;
+mod table;
 mod write;
 
 use std::collections::HashSet;
@@ -45,6 +46,7 @@ impl Format for Xlsx {
     fn match_ids(file: &mut Model, ids: &FileIds) {
         let reserved: HashSet<_> = ids.aliases.values().collect();
         file.last_number = ids.last_number;
+        let old: Vec<_> = file.sheets.iter().map(|tab| tab.id.clone()).collect();
         for tab in &mut file.sheets {
             file.last_number = file.last_number.max(tab.number);
             if let Some(alias) = ids.aliases.get(&tab.number) {
@@ -56,6 +58,11 @@ impl Format for Xlsx {
                 while reserved.contains(&tab.id) {
                     tab.id.push('_');
                 }
+            }
+        }
+        for table in &mut file.tables {
+            if let Some(index) = old.iter().position(|id| *id == table.sheet) {
+                table.sheet.clone_from(&file.sheets[index].id);
             }
         }
     }

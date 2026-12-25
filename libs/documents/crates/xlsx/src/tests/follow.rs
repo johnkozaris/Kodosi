@@ -358,7 +358,7 @@ fn named_columns(file: &[u8]) -> Vec<String> {
         let xml = part(file, name);
         let parsed = Document::parse(&xml).unwrap();
         let elements = parsed.descendants().filter(package::Xml::is_element);
-        let formulas = elements.filter(|element| element.tag_name().name() != "t");
+        let formulas = elements.filter(|element| !["t", "v"].contains(&element.tag_name().name()));
         let texts = formulas.filter_map(|element| element.text());
         found.extend(
             texts

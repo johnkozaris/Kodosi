@@ -18,6 +18,7 @@ use formualizer::{
 use crate::{
     formula::{parse_range, sheet_name},
     model::{Cell, Model, Value},
+    table::{Table, with_cells},
 };
 
 pub(crate) const CALCULATION_TIME: Duration = Duration::from_secs(5);
@@ -141,16 +142,22 @@ fn workbook(model: &Model, time: Duration) -> Option<(Workbook, Kept)> {
         book.add_sheet(&sheet.name).ok()?;
     }
     let mut untold = HashSet::new();
-    for name in &model.names {
-        if let Some(address) = address(&name.text) {
-            let scope = if name.sheet_number.is_some() {
-                NamedRangeScope::Sheet
-            } else {
-                NamedRangeScope::Workbook
-            };
-            drop(book.define_named_range(&name.name, &address, scope));
+    let names = model.names.iter().map(|name| {
+        let scope = name.sheet_number.map(|_| NamedRangeScope::Sheet);
+        (&name.name, Cow::Borrowed(&*name.text), scope)
+    });
+    let whole = |table: &Table| Cow::Owned(format!("{}[]", table.name));
+    let tables = model
+        .tables
+        .iter()
+        .map(|table| (&table.name, whole(table), None));
+    for (name, text, scope) in names.chain(tables) {
+        let text = with_cells(&text, model, None);
+        if let Some(address) = text.and_then(|text| address(&text)) {
+            let scope = scope.unwrap_or(NamedRangeScope::Workbook);
+            drop(book.define_named_range(name, &address, scope));
         } else {
-            untold.insert(name.name.to_uppercase());
+            untold.insert(name.to_uppercase());
         }
     }
     let mut kept = Kept::new();
@@ -160,10 +167,12 @@ fn workbook(model: &Model, time: Duration) -> Option<(Workbook, Kept)> {
                 return None;
             }
             if let Some(formula) = &cell.formula {
-                if let Some(gap) = gap(formula, &untold) {
+                let formula = with_cells(formula, model, Some((&sheet.id, (row, column))));
+                let gap = formula.as_deref().map(|formula| gap(formula, &untold));
+                if let Some(gap) = gap.unwrap_or(Some(Gap::Name)) {
                     kept.insert((index, row, column), gap);
                 } else {
-                    book.set_formula(&sheet.name, row + 1, column + 1, formula)
+                    book.set_formula(&sheet.name, row + 1, column + 1, &formula?)
                         .ok()?;
                     continue;
                 }

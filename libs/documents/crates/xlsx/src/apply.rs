@@ -282,6 +282,7 @@ fn apply_one(model: &mut Model, change: &mut Change) -> Result<(), Refused> {
                 model
                     .names
                     .retain(|name| name.sheet_number != Some(removed.number));
+                model.tables.retain(|table| table.sheet != removed.id);
             }
         }
         Change::Size {
@@ -325,7 +326,11 @@ fn apply_one(model: &mut Model, change: &mut Change) -> Result<(), Refused> {
             within([frozen.left.saturating_add(frozen.columns)], false)?;
             sheet_with_cells(&mut model.sheets, sheet)?.frozen = frozen;
         }
-        Change::Workbook { order, names } => {
+        Change::Workbook {
+            order,
+            names,
+            tables,
+        } => {
             if let Some(order) = order {
                 let ranks: HashMap<_, _> =
                     order.iter().enumerate().map(|(i, &id)| (id, i)).collect();
@@ -340,6 +345,9 @@ fn apply_one(model: &mut Model, change: &mut Change) -> Result<(), Refused> {
             }
             if let Some(names) = names {
                 model.names.clone_from(names);
+            }
+            if let Some(tables) = tables {
+                model.tables.clone_from(tables);
             }
         }
         Change::DateSystem { date1904 } => model.dates_from_1904 = *date1904,
