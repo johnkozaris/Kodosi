@@ -150,32 +150,37 @@ internal sealed partial class SessionAlerts(ConnectionDirectory directory, TimeP
         lock (sync)
         {
             if (!queued.Remove(owner, out var batch) || batch is null) return;
-            var removed = false;
+            var missed = false;
             foreach (var alert in batch.Alerts)
             {
-                var id = alert.SessionId;
-                if (!batch.Reached.Contains(id))
+                if (batch.Reached.Contains(alert.SessionId))
                 {
-                    pushed.Forget(owner, id);
-                    if (batch.Cancelled.Contains(id))
-                    {
-                        if (directory.Away(owner) && directory.Live(id) is (true, { Attention: true } status))
-                            WaitIfBlocked(owner, id, status, clock.GetUtcNow() + Delay);
-                    }
-                    else if (!alert.Retried && batch.Retry.Contains(id) && waiting.Count < ConnectionDirectory.MaximumHostedSessions
-                             && Current(owner, id, alert.Status))
-                        waiting.TryAdd(id, new Waiting(owner, alert.Status, clock.GetUtcNow() + Delay, "no device took the alert", Retried: true));
-                    else if (directory.Away(owner) && directory.Live(id) is (true, { Attention: true } live)
-                             && live.State == alert.Status.State && !SameStatus(live, alert.Status))
-                        WaitIfBlocked(owner, id, live, clock.GetUtcNow() + Delay);
-                    removed = true;
+                    pushed.Save(owner, alert.SessionId);
+                    rate.Sent(owner, batch.At, alert.Sound);
                     continue;
                 }
-                pushed.Save(owner, id);
-                rate.Sent(owner, batch.At, alert.Sound);
+                missed = true;
+                pushed.Forget(owner, alert.SessionId);
+                WaitAgain(owner, alert, batch);
             }
-            if (removed && (batch.Withdraw || batch.Reached.Count > 0)) withdrawals.Add(owner);
+            if (missed && (batch.Withdraw || batch.Reached.Count > 0)) withdrawals.Add(owner);
         }
+    }
+
+    // No device took this alert. It goes out once more, or the newer thing does that the session waits with now.
+    private void WaitAgain(Guid ownerId, PushAlert alert, Dispatch batch)
+    {
+        var id = alert.SessionId;
+        var due = clock.GetUtcNow() + Delay;
+        var cancelled = batch.Cancelled.Contains(id);
+        if (!cancelled && !alert.Retried && batch.Retry.Contains(id) && waiting.Count < ConnectionDirectory.MaximumHostedSessions
+            && Current(ownerId, id, alert.Status))
+        {
+            waiting.TryAdd(id, new Waiting(ownerId, alert.Status, due, "no device took the alert", Retried: true));
+            return;
+        }
+        if (!directory.Away(ownerId) || directory.Live(id) is not (true, { Attention: true } live)) return;
+        if (cancelled || (live.State == alert.Status.State && !SameStatus(live, alert.Status))) WaitIfBlocked(ownerId, id, live, due);
     }
 
     public List<PushNotice> Take(PushWork work, bool hasDevices)
