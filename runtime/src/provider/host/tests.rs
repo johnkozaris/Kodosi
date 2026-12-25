@@ -37,7 +37,7 @@ impl Home {
         let project = self
             .state(Provider::Claude)
             .join("projects")
-            .join(storage::encoded_claude_directory(directory).unwrap());
+            .join(claude::folder_of(directory).unwrap());
         fs::create_dir_all(&project).unwrap();
         let path = project.join(format!("{}.jsonl", id(index)));
         let first = serde_json::json!({"type": "system", "cwd": directory});
@@ -95,10 +95,7 @@ async fn a_conversation_opens_only_for_its_own_folder_and_never_through_a_link()
     let (first, second) = (home.folder.join("a-b"), home.folder.join("a/b"));
     fs::create_dir_all(&first).unwrap();
     fs::create_dir_all(&second).unwrap();
-    assert_eq!(
-        storage::encoded_claude_directory(&first),
-        storage::encoded_claude_directory(&second)
-    );
+    assert_eq!(claude::folder_of(&first), claude::folder_of(&second));
     let path = home.claude(&first, 1, "");
     let state = home.state(Provider::Claude);
     let listed = async |folder: &Path| {
@@ -225,7 +222,7 @@ fn a_transcript_names_what_the_person_wrote_and_hides_commands_and_secrets() {
     );
     let home = Home::new();
     let path = home.claude(&home.folder, 1, records);
-    let read = storage::claude_conversation(&mut fs::File::open(path).unwrap(), &id(1)).unwrap();
+    let read = claude::described(&mut fs::File::open(path).unwrap(), &id(1)).unwrap();
     assert_eq!(read.title.as_deref(), Some("Count the yellow pears."));
 }
 
