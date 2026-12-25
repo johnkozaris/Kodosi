@@ -561,6 +561,7 @@
     <string name="chat">聊天</string>
     <string name="chat_message_agent">给 %1$s 发消息</string>
     <string name="chat_say_instead">或者说明改做什么</string>
+    <string name="chat_answer">回答</string>
     <string name="chat_allow">仅允许一次</string>
     <string name="chat_deny">拒绝</string>
     <string name="chat_always">始终 %1$s</string>

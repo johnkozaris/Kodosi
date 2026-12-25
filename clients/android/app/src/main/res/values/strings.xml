@@ -573,6 +573,7 @@
     <string name="chat">Chat</string>
     <string name="chat_message_agent">Message %1$s</string>
     <string name="chat_say_instead">Or say what to do instead</string>
+    <string name="chat_answer">Answer</string>
     <string name="chat_allow">Allow once</string>
     <string name="chat_deny">Deny</string>
     <string name="chat_always">Always %1$s</string>
