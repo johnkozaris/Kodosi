@@ -155,10 +155,10 @@ const { getI18n, ofTypeI18n } = i18nBuilder
 
       kdsDeleteTitle: "Delete your Kodosi account?",
       kdsDeleteLead: "You cannot undo this.",
-      kdsDeleteGoes: "Kodosi deletes your sign-in, devices, friends, notes and sharing.",
+      kdsDeleteGoes: "Kodosi deletes your sign-in, devices, friends and sharing.",
+      kdsDeleteNotes: "Your notes stay on your devices. Kodosi deletes the copy on its server.",
       kdsDeleteProjects: "Projects that you own close for everyone in them.",
-      kdsDeleteWords:
-        'What you wrote in other people\'s projects stays there, from "deleted account".',
+      kdsDeleteWords: "What you wrote in other people's projects stays there, with your name.",
       kdsDeleteSessions: "Sessions on your computers keep running.",
       kdsDelete: "Delete account",
       kdsKeepAccount: "Keep my account",
@@ -397,11 +397,12 @@ const { getI18n, ofTypeI18n } = i18nBuilder
       kdsRemove: "Entfernen",
       kdsDeleteTitle: "Dein Kodosi-Konto löschen?",
       kdsDeleteLead: "Du kannst das nicht rückgängig machen.",
-      kdsDeleteGoes:
-        "Kodosi löscht deine Anmeldung, Geräte, Freunde und Notizen und beendet das Teilen.",
+      kdsDeleteGoes: "Kodosi löscht deine Anmeldung, Geräte und Freunde und beendet das Teilen.",
+      kdsDeleteNotes:
+        "Deine Notizen bleiben auf deinen Geräten. Kodosi löscht die Kopie auf seinem Server.",
       kdsDeleteProjects: "Projekte, die dir gehören, werden für alle darin geschlossen.",
       kdsDeleteWords:
-        "Was du in den Projekten anderer geschrieben hast, bleibt dort, mit „gelöschtes Konto“ als Absender.",
+        "Was du in den Projekten anderer geschrieben hast, bleibt dort, mit deinem Namen.",
       kdsDeleteSessions: "Die Sessions auf deinen Computern laufen weiter.",
       kdsDelete: "Konto löschen",
       kdsKeepAccount: "Mein Konto behalten",
@@ -636,9 +637,11 @@ const { getI18n, ofTypeI18n } = i18nBuilder
       kdsDeleteTitle: "Διαγραφή του λογαριασμού σας στο Kodosi;",
       kdsDeleteLead: "Δεν μπορείτε να το αναιρέσετε.",
       kdsDeleteGoes:
-        "Το Kodosi διαγράφει τη σύνδεση, τις συσκευές, τους φίλους και τις σημειώσεις σας και σταματά ό,τι μοιράζεστε.",
+        "Το Kodosi διαγράφει τη σύνδεση, τις συσκευές και τους φίλους σας και σταματά ό,τι μοιράζεστε.",
+      kdsDeleteNotes:
+        "Οι σημειώσεις σας μένουν στις συσκευές σας. Το Kodosi διαγράφει το αντίγραφο στον διακομιστή του.",
       kdsDeleteProjects: "Τα έργα που σας ανήκουν κλείνουν για όλα τα μέλη τους.",
-      kdsDeleteWords: "Ό,τι γράψατε σε έργα άλλων μένει εκεί, ως «διαγραμμένος λογαριασμός».",
+      kdsDeleteWords: "Ό,τι γράψατε σε έργα άλλων μένει εκεί, με το όνομά σας.",
       kdsDeleteSessions: "Οι συνεδρίες στους υπολογιστές σας συνεχίζουν να τρέχουν.",
       kdsDelete: "Διαγραφή λογαριασμού",
       kdsKeepAccount: "Διατήρηση του λογαριασμού μου",
@@ -879,10 +882,12 @@ const { getI18n, ofTypeI18n } = i18nBuilder
       kdsDeleteTitle: "¿Eliminar tu cuenta de Kodosi?",
       kdsDeleteLead: "No puedes deshacerlo.",
       kdsDeleteGoes:
-        "Kodosi elimina tus datos de acceso, tus dispositivos, tus amigos y tus notas, y deja de compartir tus sesiones.",
+        "Kodosi elimina tus datos de acceso, tus dispositivos y tus amigos, y deja de compartir tus sesiones.",
+      kdsDeleteNotes:
+        "Tus notas se quedan en tus dispositivos. Kodosi elimina la copia de su servidor.",
       kdsDeleteProjects: "Los proyectos que son tuyos se cierran para todos sus miembros.",
       kdsDeleteWords:
-        "Lo que hayas escrito en proyectos de otras personas se queda allí, firmado como «cuenta eliminada».",
+        "Lo que hayas escrito en proyectos de otras personas se queda allí, con tu nombre.",
       kdsDeleteSessions: "Las sesiones de tus ordenadores siguen en marcha.",
       kdsDelete: "Eliminar cuenta",
       kdsKeepAccount: "Conservar mi cuenta",
@@ -1119,11 +1124,12 @@ const { getI18n, ofTypeI18n } = i18nBuilder
       kdsDeleteTitle: "Supprimer votre compte Kodosi ?",
       kdsDeleteLead: "Cette action est irréversible.",
       kdsDeleteGoes:
-        "Kodosi supprime votre connexion, vos appareils, vos amis et vos notes, et arrête vos partages.",
+        "Kodosi supprime votre connexion, vos appareils et vos amis, et arrête vos partages.",
+      kdsDeleteNotes:
+        "Vos notes restent sur vos appareils. Kodosi supprime la copie de son serveur.",
       kdsDeleteProjects:
         "Les projets dont vous êtes propriétaire se ferment pour tous leurs membres.",
-      kdsDeleteWords:
-        "Ce que vous avez écrit dans les projets des autres y reste, signé « compte supprimé ».",
+      kdsDeleteWords: "Ce que vous avez écrit dans les projets des autres y reste, avec votre nom.",
       kdsDeleteSessions: "Les sessions de vos ordinateurs continuent de fonctionner.",
       kdsDelete: "Supprimer le compte",
       kdsKeepAccount: "Garder mon compte",
@@ -1356,11 +1362,11 @@ const { getI18n, ofTypeI18n } = i18nBuilder
       kdsRemove: "Rimuovi",
       kdsDeleteTitle: "Eliminare il tuo account Kodosi?",
       kdsDeleteLead: "Non puoi annullare questa azione.",
-      kdsDeleteGoes:
-        "Kodosi elimina il tuo accesso, i dispositivi, gli amici, le note e le condivisioni.",
+      kdsDeleteGoes: "Kodosi elimina il tuo accesso, i dispositivi, gli amici e le condivisioni.",
+      kdsDeleteNotes:
+        "Le tue note restano sui tuoi dispositivi. Kodosi elimina la copia sul suo server.",
       kdsDeleteProjects: "I progetti che possiedi verranno chiusi per tutti i membri.",
-      kdsDeleteWords:
-        "Ciò che hai scritto nei progetti di altri resta lì, firmato «account eliminato».",
+      kdsDeleteWords: "Ciò che hai scritto nei progetti di altri resta lì, con il tuo nome.",
       kdsDeleteSessions: "Le sessioni sui tuoi computer continuano a funzionare.",
       kdsDelete: "Elimina account",
       kdsKeepAccount: "Mantieni il mio account",
@@ -1595,9 +1601,10 @@ const { getI18n, ofTypeI18n } = i18nBuilder
       kdsRemove: "削除",
       kdsDeleteTitle: "Kodosi アカウントを削除しますか？",
       kdsDeleteLead: "この操作は元に戻せません。",
-      kdsDeleteGoes: "Kodosi はサインイン情報、デバイス、フレンド、ノート、共有を削除します。",
+      kdsDeleteGoes: "Kodosi はサインイン情報、デバイス、フレンド、共有を削除します。",
+      kdsDeleteNotes: "ノートはあなたのデバイスに残ります。Kodosi はサーバーのコピーを削除します。",
       kdsDeleteProjects: "あなたがオーナーのプロジェクトは、全員に対して閉じられます。",
-      kdsDeleteWords: "ほかの人のプロジェクトに書いた内容は「削除済みアカウント」として残ります。",
+      kdsDeleteWords: "ほかの人のプロジェクトに書いた内容は、あなたの名前のまま残ります。",
       kdsDeleteSessions: "コンピュータのセッションは実行を続けます。",
       kdsDelete: "アカウントを削除",
       kdsKeepAccount: "アカウントを残す",
@@ -1833,9 +1840,10 @@ const { getI18n, ofTypeI18n } = i18nBuilder
       kdsRemove: "제거",
       kdsDeleteTitle: "Kodosi 계정을 삭제할까요?",
       kdsDeleteLead: "되돌릴 수 없어요.",
-      kdsDeleteGoes: "Kodosi가 로그인 정보, 기기, 친구, 노트, 공유를 삭제해요.",
+      kdsDeleteGoes: "Kodosi가 로그인 정보, 기기, 친구, 공유를 삭제해요.",
+      kdsDeleteNotes: "노트는 내 기기에 남아요. Kodosi는 서버에 있는 사본을 삭제해요.",
       kdsDeleteProjects: "내가 소유한 프로젝트는 모든 멤버에게 닫혀요.",
-      kdsDeleteWords: '다른 사람의 프로젝트에 쓴 글은 "삭제된 계정" 이름으로 남아요.',
+      kdsDeleteWords: "다른 사람의 프로젝트에 쓴 글은 내 이름과 함께 남아요.",
       kdsDeleteSessions: "컴퓨터의 세션은 계속 실행돼요.",
       kdsDelete: "계정 삭제",
       kdsKeepAccount: "계정 유지",
@@ -2060,9 +2068,10 @@ const { getI18n, ofTypeI18n } = i18nBuilder
       kdsRemove: "移除",
       kdsDeleteTitle: "删除你的 Kodosi 账号？",
       kdsDeleteLead: "此操作无法撤销。",
-      kdsDeleteGoes: "Kodosi 会删除你的登录信息、设备、好友和笔记，并停止所有共享。",
+      kdsDeleteGoes: "Kodosi 会删除你的登录信息、设备和好友，并停止所有共享。",
+      kdsDeleteNotes: "笔记会保留在你的设备上。Kodosi 会删除服务器上的副本。",
       kdsDeleteProjects: "你拥有的项目会对所有成员关闭。",
-      kdsDeleteWords: "你在他人项目中写的内容会保留，署名为“已删除的账号”。",
+      kdsDeleteWords: "你在他人项目中写的内容会保留，并显示你的名字。",
       kdsDeleteSessions: "你电脑上的会话会继续运行。",
       kdsDelete: "删除账号",
       kdsKeepAccount: "保留我的账号",
