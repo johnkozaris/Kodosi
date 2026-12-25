@@ -94,7 +94,7 @@ final class ConversationBrowser {
         readTask = Task { [weak self, commands] in
             defer { if !Task.isCancelled { self?.readTask = nil } }
             do {
-                let page: ConversationPage = try await commands.request("provider.readConversation", fields).value("result")
+                let page: ConversationEntries = try await commands.request("provider.readConversation", fields).value("result")
                 guard let self, !Task.isCancelled else { return }
                 switch direction {
                 case .older: pageEnds.append(end)
