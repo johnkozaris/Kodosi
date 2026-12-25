@@ -21,19 +21,22 @@ use super::{
     screen::{Keyframe, Receipts},
     upload::{Upload, file_not_confirmed},
 };
-use crate::network::{
-    BackendClient, Error, RemoteUpdate, Result, connection_lost,
-    http::Credentials,
-    invalid,
-    terminal_connections::{
-        CHANNEL_SILENCE, TRUST_CHECK,
-        channel::Channel,
-        route::Finder,
-        traffic::{RemoteRequest, TerminalControl},
-        typing::{Carried, Line, TypingLine},
-        wire::Frame,
+use crate::{
+    clock::until,
+    network::{
+        BackendClient, Error, RemoteUpdate, Result, connection_lost,
+        http::Credentials,
+        invalid,
+        terminal_connections::{
+            CHANNEL_SILENCE, TRUST_CHECK,
+            channel::Channel,
+            route::Finder,
+            traffic::{RemoteRequest, TerminalControl},
+            typing::{Carried, Line, TypingLine},
+            wire::Frame,
+        },
+        wire::{ControlResult, FileArrival, FileOffer, FileStep, FileUse, SessionDto},
     },
-    wire::{ControlResult, FileArrival, FileOffer, FileStep, FileUse, SessionDto},
 };
 
 pub(super) struct Viewer<T> {
@@ -167,9 +170,7 @@ impl<T: Transport> Viewer<T> {
             Ok(()) = self.path.changed() => {}
             () = self.pipes.moved() => {}
             () = std::future::ready(()), if self.upload.as_ref().is_some_and(Upload::wants_part) => self.send_part().await?,
-            () = async { tokio::time::sleep_until(receipt.unwrap_or_else(Instant::now)).await }, if receipt.is_some() => {
-                self.acknowledge().await?;
-            }
+            () = until(receipt) => self.acknowledge().await?,
             Ok(()) = self.line.changed() => self.send_typed().await?,
             // What was typed before goes first.
             request = self.commands.recv(), if self.sent.is_some() || !self.has_screen => match request {

@@ -23,6 +23,7 @@ use super::{
     wire::{ControlResult, End, Frame},
 };
 use crate::{
+    clock::until,
     network::{CheckpointCut, Error, Result, invalid, unconfirmed, wire},
     pipe::PIPE_QUEUE,
     terminal::{SessionView, TerminalMetadata},
@@ -222,7 +223,7 @@ impl<'a, T: Transport> Stream<'a, T> {
                     }
                 }
                 () = self.pipes.read(), if self.pipes.listening() => {}
-                () = async { tokio::time::sleep_until(snapshot.unwrap_or_else(Instant::now)).await }, if snapshot.is_some() => {}
+                () = until(snapshot) => {}
             }
         }
     }
