@@ -901,73 +901,6 @@
     </message>
 </context>
 <context>
-    <name>ChatActivity</name>
-    <message>
-        <source>Tasks: %1 of %2 done</source>
-        <translation>タスク: %2 件中 %1 件完了</translation>
-    </message>
-    <message>
-        <source>Hide the tasks</source>
-        <translation>タスクを非表示</translation>
-    </message>
-    <message>
-        <source>Show the tasks</source>
-        <translation>タスクを表示</translation>
-    </message>
-    <message>
-        <source>Done</source>
-        <translation>完了</translation>
-    </message>
-    <message numerus="yes">
-        <source>%n helpers work</source>
-        <translation>
-            <numerusform>%n 個のサブエージェントが作業中</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>Hide the helpers</source>
-        <translation>サブエージェントを非表示</translation>
-    </message>
-    <message>
-        <source>Show the helpers</source>
-        <translation>サブエージェントを表示</translation>
-    </message>
-    <message numerus="yes">
-        <source>%n steps</source>
-        <translation>
-            <numerusform>%n ステップ</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>Hide what the helper said</source>
-        <translation>サブエージェントの発言を非表示</translation>
-    </message>
-    <message>
-        <source>Show what the helper said</source>
-        <translation>サブエージェントの発言を表示</translation>
-    </message>
-    <message>
-        <source>Remove</source>
-        <translation>削除</translation>
-    </message>
-    <message>
-        <source>Command needs terminal view</source>
-        <translation>ターミナル表示が必要なコマンド</translation>
-    </message>
-    <message>
-        <source>%1 reads this before its next step.</source>
-        <translation>%1 は次のステップの前にこれを読みます。</translation>
-    </message>
-    <message>
-        <source>%1 reads this after its turn.</source>
-        <translation>%1 は今のターンが終わるとこれを読みます。</translation>
-    </message>
-    <message>
-        <source>Waiting for %1</source>
-        <translation>%1 を待っています</translation>
-    </message>
-</context>
-<context>
     <name>ChatAskCard</name>
     <message>
         <source>Plan</source>
@@ -1003,14 +936,21 @@
     </message>
 </context>
 <context>
-    <name>ChatDock</name>
+    <name>ChatCommandList</name>
     <message>
-        <source>Your answer was not confirmed. Check before sending again.</source>
-        <translation>回答を確認できませんでした。再送する前にご確認ください。</translation>
+        <source>Commands</source>
+        <translation>コマンド</translation>
     </message>
     <message>
         <source>Command needs terminal view</source>
         <translation>ターミナル表示が必要なコマンド</translation>
+    </message>
+</context>
+<context>
+    <name>ChatDock</name>
+    <message>
+        <source>Your answer was not confirmed. Check before sending again.</source>
+        <translation>回答を確認できませんでした。再送する前にご確認ください。</translation>
     </message>
     <message>
         <source>Waiting for %1</source>
@@ -1019,10 +959,6 @@
     <message>
         <source>No agent runs in this session</source>
         <translation>このセッションではエージェントが動いていません</translation>
-    </message>
-    <message>
-        <source>Commands</source>
-        <translation>コマンド</translation>
     </message>
     <message>
         <source>Or say what to do instead</source>
@@ -1070,6 +1006,37 @@
     <message>
         <source>Hand-off from %1</source>
         <translation>%1 からの引き継ぎ</translation>
+    </message>
+</context>
+<context>
+    <name>ChatHelpers</name>
+    <message numerus="yes">
+        <source>%n helpers work</source>
+        <translation>
+            <numerusform>%n 個のサブエージェントが作業中</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Hide the helpers</source>
+        <translation>サブエージェントを非表示</translation>
+    </message>
+    <message>
+        <source>Show the helpers</source>
+        <translation>サブエージェントを表示</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n steps</source>
+        <translation>
+            <numerusform>%n ステップ</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Hide what the helper said</source>
+        <translation>サブエージェントの発言を非表示</translation>
+    </message>
+    <message>
+        <source>Show what the helper said</source>
+        <translation>サブエージェントの発言を表示</translation>
     </message>
 </context>
 <context>
@@ -1230,6 +1197,29 @@
     </message>
 </context>
 <context>
+    <name>ChatQueuedMessage</name>
+    <message>
+        <source>Remove</source>
+        <translation>削除</translation>
+    </message>
+    <message>
+        <source>Command needs terminal view</source>
+        <translation>ターミナル表示が必要なコマンド</translation>
+    </message>
+    <message>
+        <source>%1 reads this before its next step.</source>
+        <translation>%1 は次のステップの前にこれを読みます。</translation>
+    </message>
+    <message>
+        <source>%1 reads this after its turn.</source>
+        <translation>%1 は今のターンが終わるとこれを読みます。</translation>
+    </message>
+    <message>
+        <source>Waiting for %1</source>
+        <translation>%1 を待っています</translation>
+    </message>
+</context>
+<context>
     <name>ChatRow</name>
     <message>
         <source>Stopped</source>
@@ -1338,6 +1328,25 @@
     <message>
         <source>Running</source>
         <translation>実行中</translation>
+    </message>
+</context>
+<context>
+    <name>ChatTasks</name>
+    <message>
+        <source>Tasks: %1 of %2 done</source>
+        <translation>タスク: %2 件中 %1 件完了</translation>
+    </message>
+    <message>
+        <source>Hide the tasks</source>
+        <translation>タスクを非表示</translation>
+    </message>
+    <message>
+        <source>Show the tasks</source>
+        <translation>タスクを表示</translation>
+    </message>
+    <message>
+        <source>Done</source>
+        <translation>完了</translation>
     </message>
 </context>
 <context>
@@ -2932,6 +2941,49 @@
     </message>
 </context>
 <context>
+    <name>MachineAgents</name>
+    <message>
+        <source>Agents</source>
+        <translation>エージェント</translation>
+    </message>
+    <message>
+        <source>Checking…</source>
+        <translation>確認中…</translation>
+    </message>
+    <message>
+        <source>Check for updates</source>
+        <translation>アップデートを確認</translation>
+    </message>
+    <message>
+        <source>Update all</source>
+        <translation>すべてアップデート</translation>
+    </message>
+    <message>
+        <source>Not installed</source>
+        <translation>未インストール</translation>
+    </message>
+    <message>
+        <source>Updating…</source>
+        <translation>アップデート中…</translation>
+    </message>
+    <message>
+        <source>Up to date</source>
+        <translation>最新</translation>
+    </message>
+    <message>
+        <source>Update</source>
+        <translation>アップデート</translation>
+    </message>
+    <message>
+        <source>Run in a session</source>
+        <translation>セッションで実行</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>再試行</translation>
+    </message>
+</context>
+<context>
     <name>MachinesSheet</name>
     <message>
         <source>Machines</source>
@@ -2960,10 +3012,6 @@
     <message>
         <source>Check…</source>
         <translation>確認…</translation>
-    </message>
-    <message>
-        <source>Run in a session</source>
-        <translation>セッションで実行</translation>
     </message>
     <message>
         <source>Check that %1 wakes from sleep?</source>
@@ -2998,10 +3046,6 @@
         <translation>なし</translation>
     </message>
     <message>
-        <source>Agents</source>
-        <translation>エージェント</translation>
-    </message>
-    <message>
         <source>Put %1 to sleep?</source>
         <translation>%1 をスリープさせますか？</translation>
     </message>
@@ -3012,34 +3056,6 @@
     <message>
         <source>Its sessions pause until it wakes.</source>
         <translation>スリープが解除されるまで、そのセッションは一時停止します。</translation>
-    </message>
-    <message>
-        <source>Check for updates</source>
-        <translation>アップデートを確認</translation>
-    </message>
-    <message>
-        <source>Update all</source>
-        <translation>すべてアップデート</translation>
-    </message>
-    <message>
-        <source>Update</source>
-        <translation>アップデート</translation>
-    </message>
-    <message>
-        <source>Not installed</source>
-        <translation>未インストール</translation>
-    </message>
-    <message>
-        <source>Updating…</source>
-        <translation>アップデート中…</translation>
-    </message>
-    <message>
-        <source>Up to date</source>
-        <translation>最新</translation>
-    </message>
-    <message>
-        <source>Try again</source>
-        <translation>再試行</translation>
     </message>
 </context>
 <context>
@@ -3755,47 +3771,7 @@
     </message>
 </context>
 <context>
-    <name>ProjectTasks</name>
-    <message>
-        <source>Reopen %1</source>
-        <translation>%1 を再オープン</translation>
-    </message>
-    <message>
-        <source>Complete %1</source>
-        <translation>%1 を完了</translation>
-    </message>
-    <message>
-        <source>Reopen</source>
-        <translation>再オープン</translation>
-    </message>
-    <message>
-        <source>Complete</source>
-        <translation>完了</translation>
-    </message>
-    <message>
-        <source>Pick up</source>
-        <translation>引き受ける</translation>
-    </message>
-    <message>
-        <source>Pick up %1</source>
-        <translation>%1 を引き受ける</translation>
-    </message>
-    <message>
-        <source>Result or pull request link</source>
-        <translation>結果またはプルリクエストのリンク</translation>
-    </message>
-    <message>
-        <source>Open issue #%1</source>
-        <translation>Issue #%1 を開く</translation>
-    </message>
-    <message>
-        <source>Release</source>
-        <translation>担当を外れる</translation>
-    </message>
-    <message>
-        <source>Save note</source>
-        <translation>メモを保存</translation>
-    </message>
+    <name>ProjectTaskBox</name>
     <message>
         <source>Add a task</source>
         <translation>タスクを追加</translation>
@@ -3836,6 +3812,52 @@
         <source>No issue</source>
         <translation>Issue なし</translation>
     </message>
+</context>
+<context>
+    <name>ProjectTaskCard</name>
+    <message>
+        <source>Reopen</source>
+        <translation>再オープン</translation>
+    </message>
+    <message>
+        <source>Complete</source>
+        <translation>完了</translation>
+    </message>
+    <message>
+        <source>Reopen %1</source>
+        <translation>%1 を再オープン</translation>
+    </message>
+    <message>
+        <source>Complete %1</source>
+        <translation>%1 を完了</translation>
+    </message>
+    <message>
+        <source>Pick up</source>
+        <translation>引き受ける</translation>
+    </message>
+    <message>
+        <source>Pick up %1</source>
+        <translation>%1 を引き受ける</translation>
+    </message>
+    <message>
+        <source>Result or pull request link</source>
+        <translation>結果またはプルリクエストのリンク</translation>
+    </message>
+    <message>
+        <source>Open issue #%1</source>
+        <translation>Issue #%1 を開く</translation>
+    </message>
+    <message>
+        <source>Release</source>
+        <translation>担当を外れる</translation>
+    </message>
+    <message>
+        <source>Save note</source>
+        <translation>メモを保存</translation>
+    </message>
+</context>
+<context>
+    <name>ProjectTasks</name>
     <message>
         <source>No tasks yet</source>
         <translation>まだタスクはありません</translation>
@@ -4581,6 +4603,33 @@
     </message>
 </context>
 <context>
+    <name>SidebarFolder</name>
+    <message>
+        <source>%1 on %2</source>
+        <translation>%2 の %1</translation>
+    </message>
+    <message>
+        <source>New session on a new branch in %1</source>
+        <translation>%1 の新しいブランチでセッションを開始</translation>
+    </message>
+    <message>
+        <source>New session on a new branch</source>
+        <translation>新しいブランチでセッションを開始</translation>
+    </message>
+    <message>
+        <source>New %1 in %2</source>
+        <translation>%2 で %1 を起動</translation>
+    </message>
+    <message>
+        <source>New session in %1</source>
+        <translation>%1 で新しいセッションを開始</translation>
+    </message>
+    <message>
+        <source>Close sessions</source>
+        <translation>セッションを閉じる</translation>
+    </message>
+</context>
+<context>
     <name>SidebarInvitation</name>
     <message>
         <source>%1 invited you</source>
@@ -4612,30 +4661,6 @@
     <message>
         <source>Sessions</source>
         <translation>セッション</translation>
-    </message>
-    <message>
-        <source>%1 on %2</source>
-        <translation>%2 の %1</translation>
-    </message>
-    <message>
-        <source>New session on a new branch in %1</source>
-        <translation>%1 の新しいブランチでセッションを開始</translation>
-    </message>
-    <message>
-        <source>New session on a new branch</source>
-        <translation>新しいブランチでセッションを開始</translation>
-    </message>
-    <message>
-        <source>New %1 in %2</source>
-        <translation>%2 で %1 を起動</translation>
-    </message>
-    <message>
-        <source>New session in %1</source>
-        <translation>%1 で新しいセッションを開始</translation>
-    </message>
-    <message>
-        <source>Close sessions</source>
-        <translation>セッションを閉じる</translation>
     </message>
 </context>
 <context>

@@ -901,73 +901,6 @@
     </message>
 </context>
 <context>
-    <name>ChatActivity</name>
-    <message>
-        <source>Tasks: %1 of %2 done</source>
-        <translation>任务：已完成 %1/%2</translation>
-    </message>
-    <message>
-        <source>Hide the tasks</source>
-        <translation>隐藏任务</translation>
-    </message>
-    <message>
-        <source>Show the tasks</source>
-        <translation>显示任务</translation>
-    </message>
-    <message>
-        <source>Done</source>
-        <translation>完成</translation>
-    </message>
-    <message numerus="yes">
-        <source>%n helpers work</source>
-        <translation>
-            <numerusform>%n 个助手正在工作</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>Hide the helpers</source>
-        <translation>隐藏助手</translation>
-    </message>
-    <message>
-        <source>Show the helpers</source>
-        <translation>显示助手</translation>
-    </message>
-    <message numerus="yes">
-        <source>%n steps</source>
-        <translation>
-            <numerusform>%n 个步骤</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>Hide what the helper said</source>
-        <translation>隐藏助手说的话</translation>
-    </message>
-    <message>
-        <source>Show what the helper said</source>
-        <translation>显示助手说的话</translation>
-    </message>
-    <message>
-        <source>Remove</source>
-        <translation>移除</translation>
-    </message>
-    <message>
-        <source>Command needs terminal view</source>
-        <translation>此命令需要终端视图</translation>
-    </message>
-    <message>
-        <source>%1 reads this before its next step.</source>
-        <translation>%1 会在下一步之前读取此消息。</translation>
-    </message>
-    <message>
-        <source>%1 reads this after its turn.</source>
-        <translation>%1 会在这一轮结束后读取此消息。</translation>
-    </message>
-    <message>
-        <source>Waiting for %1</source>
-        <translation>正在等待 %1</translation>
-    </message>
-</context>
-<context>
     <name>ChatAskCard</name>
     <message>
         <source>Plan</source>
@@ -1003,14 +936,21 @@
     </message>
 </context>
 <context>
-    <name>ChatDock</name>
+    <name>ChatCommandList</name>
     <message>
-        <source>Your answer was not confirmed. Check before sending again.</source>
-        <translation>你的回答尚未确认。请核实后再发送。</translation>
+        <source>Commands</source>
+        <translation>命令</translation>
     </message>
     <message>
         <source>Command needs terminal view</source>
         <translation>此命令需要终端视图</translation>
+    </message>
+</context>
+<context>
+    <name>ChatDock</name>
+    <message>
+        <source>Your answer was not confirmed. Check before sending again.</source>
+        <translation>你的回答尚未确认。请核实后再发送。</translation>
     </message>
     <message>
         <source>Waiting for %1</source>
@@ -1019,10 +959,6 @@
     <message>
         <source>No agent runs in this session</source>
         <translation>此会话中没有运行的 Agent</translation>
-    </message>
-    <message>
-        <source>Commands</source>
-        <translation>命令</translation>
     </message>
     <message>
         <source>Or say what to do instead</source>
@@ -1070,6 +1006,37 @@
     <message>
         <source>Hand-off from %1</source>
         <translation>来自 %1 的交接</translation>
+    </message>
+</context>
+<context>
+    <name>ChatHelpers</name>
+    <message numerus="yes">
+        <source>%n helpers work</source>
+        <translation>
+            <numerusform>%n 个助手正在工作</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Hide the helpers</source>
+        <translation>隐藏助手</translation>
+    </message>
+    <message>
+        <source>Show the helpers</source>
+        <translation>显示助手</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n steps</source>
+        <translation>
+            <numerusform>%n 个步骤</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Hide what the helper said</source>
+        <translation>隐藏助手说的话</translation>
+    </message>
+    <message>
+        <source>Show what the helper said</source>
+        <translation>显示助手说的话</translation>
     </message>
 </context>
 <context>
@@ -1230,6 +1197,29 @@
     </message>
 </context>
 <context>
+    <name>ChatQueuedMessage</name>
+    <message>
+        <source>Remove</source>
+        <translation>移除</translation>
+    </message>
+    <message>
+        <source>Command needs terminal view</source>
+        <translation>此命令需要终端视图</translation>
+    </message>
+    <message>
+        <source>%1 reads this before its next step.</source>
+        <translation>%1 会在下一步之前读取此消息。</translation>
+    </message>
+    <message>
+        <source>%1 reads this after its turn.</source>
+        <translation>%1 会在这一轮结束后读取此消息。</translation>
+    </message>
+    <message>
+        <source>Waiting for %1</source>
+        <translation>正在等待 %1</translation>
+    </message>
+</context>
+<context>
     <name>ChatRow</name>
     <message>
         <source>Stopped</source>
@@ -1338,6 +1328,25 @@
     <message>
         <source>Running</source>
         <translation>运行中</translation>
+    </message>
+</context>
+<context>
+    <name>ChatTasks</name>
+    <message>
+        <source>Tasks: %1 of %2 done</source>
+        <translation>任务：已完成 %1/%2</translation>
+    </message>
+    <message>
+        <source>Hide the tasks</source>
+        <translation>隐藏任务</translation>
+    </message>
+    <message>
+        <source>Show the tasks</source>
+        <translation>显示任务</translation>
+    </message>
+    <message>
+        <source>Done</source>
+        <translation>完成</translation>
     </message>
 </context>
 <context>
@@ -2932,6 +2941,49 @@
     </message>
 </context>
 <context>
+    <name>MachineAgents</name>
+    <message>
+        <source>Agents</source>
+        <translation>Agent</translation>
+    </message>
+    <message>
+        <source>Checking…</source>
+        <translation>正在检查…</translation>
+    </message>
+    <message>
+        <source>Check for updates</source>
+        <translation>检查更新</translation>
+    </message>
+    <message>
+        <source>Update all</source>
+        <translation>全部更新</translation>
+    </message>
+    <message>
+        <source>Not installed</source>
+        <translation>未安装</translation>
+    </message>
+    <message>
+        <source>Updating…</source>
+        <translation>正在更新…</translation>
+    </message>
+    <message>
+        <source>Up to date</source>
+        <translation>已是最新</translation>
+    </message>
+    <message>
+        <source>Update</source>
+        <translation>更新</translation>
+    </message>
+    <message>
+        <source>Run in a session</source>
+        <translation>在会话中运行</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>重试</translation>
+    </message>
+</context>
+<context>
     <name>MachinesSheet</name>
     <message>
         <source>Machines</source>
@@ -2960,10 +3012,6 @@
     <message>
         <source>Check…</source>
         <translation>检查…</translation>
-    </message>
-    <message>
-        <source>Run in a session</source>
-        <translation>在会话中运行</translation>
     </message>
     <message>
         <source>Check that %1 wakes from sleep?</source>
@@ -2998,10 +3046,6 @@
         <translation>永不</translation>
     </message>
     <message>
-        <source>Agents</source>
-        <translation>Agent</translation>
-    </message>
-    <message>
         <source>Put %1 to sleep?</source>
         <translation>要让 %1 进入睡眠吗？</translation>
     </message>
@@ -3012,34 +3056,6 @@
     <message>
         <source>Its sessions pause until it wakes.</source>
         <translation>在它被唤醒之前，它的会话将暂停。</translation>
-    </message>
-    <message>
-        <source>Check for updates</source>
-        <translation>检查更新</translation>
-    </message>
-    <message>
-        <source>Update all</source>
-        <translation>全部更新</translation>
-    </message>
-    <message>
-        <source>Update</source>
-        <translation>更新</translation>
-    </message>
-    <message>
-        <source>Not installed</source>
-        <translation>未安装</translation>
-    </message>
-    <message>
-        <source>Updating…</source>
-        <translation>正在更新…</translation>
-    </message>
-    <message>
-        <source>Up to date</source>
-        <translation>已是最新</translation>
-    </message>
-    <message>
-        <source>Try again</source>
-        <translation>重试</translation>
     </message>
 </context>
 <context>
@@ -3755,47 +3771,7 @@
     </message>
 </context>
 <context>
-    <name>ProjectTasks</name>
-    <message>
-        <source>Reopen %1</source>
-        <translation>重新打开 %1</translation>
-    </message>
-    <message>
-        <source>Complete %1</source>
-        <translation>完成 %1</translation>
-    </message>
-    <message>
-        <source>Reopen</source>
-        <translation>重新打开</translation>
-    </message>
-    <message>
-        <source>Complete</source>
-        <translation>已完成</translation>
-    </message>
-    <message>
-        <source>Pick up</source>
-        <translation>认领</translation>
-    </message>
-    <message>
-        <source>Pick up %1</source>
-        <translation>认领 %1</translation>
-    </message>
-    <message>
-        <source>Result or pull request link</source>
-        <translation>结果或 Pull Request 链接</translation>
-    </message>
-    <message>
-        <source>Open issue #%1</source>
-        <translation>打开 Issue #%1</translation>
-    </message>
-    <message>
-        <source>Release</source>
-        <translation>放弃认领</translation>
-    </message>
-    <message>
-        <source>Save note</source>
-        <translation>保存备注</translation>
-    </message>
+    <name>ProjectTaskBox</name>
     <message>
         <source>Add a task</source>
         <translation>添加任务</translation>
@@ -3836,6 +3812,52 @@
         <source>No issue</source>
         <translation>无 Issue</translation>
     </message>
+</context>
+<context>
+    <name>ProjectTaskCard</name>
+    <message>
+        <source>Reopen</source>
+        <translation>重新打开</translation>
+    </message>
+    <message>
+        <source>Complete</source>
+        <translation>已完成</translation>
+    </message>
+    <message>
+        <source>Reopen %1</source>
+        <translation>重新打开 %1</translation>
+    </message>
+    <message>
+        <source>Complete %1</source>
+        <translation>完成 %1</translation>
+    </message>
+    <message>
+        <source>Pick up</source>
+        <translation>认领</translation>
+    </message>
+    <message>
+        <source>Pick up %1</source>
+        <translation>认领 %1</translation>
+    </message>
+    <message>
+        <source>Result or pull request link</source>
+        <translation>结果或 Pull Request 链接</translation>
+    </message>
+    <message>
+        <source>Open issue #%1</source>
+        <translation>打开 Issue #%1</translation>
+    </message>
+    <message>
+        <source>Release</source>
+        <translation>放弃认领</translation>
+    </message>
+    <message>
+        <source>Save note</source>
+        <translation>保存备注</translation>
+    </message>
+</context>
+<context>
+    <name>ProjectTasks</name>
     <message>
         <source>No tasks yet</source>
         <translation>还没有任务</translation>
@@ -4581,6 +4603,33 @@
     </message>
 </context>
 <context>
+    <name>SidebarFolder</name>
+    <message>
+        <source>%1 on %2</source>
+        <translation>%2 上的 %1</translation>
+    </message>
+    <message>
+        <source>New session on a new branch in %1</source>
+        <translation>在 %1 的新分支上新建会话</translation>
+    </message>
+    <message>
+        <source>New session on a new branch</source>
+        <translation>在新分支上新建会话</translation>
+    </message>
+    <message>
+        <source>New %1 in %2</source>
+        <translation>在 %2 中启动 %1</translation>
+    </message>
+    <message>
+        <source>New session in %1</source>
+        <translation>在 %1 中新建会话</translation>
+    </message>
+    <message>
+        <source>Close sessions</source>
+        <translation>关闭会话</translation>
+    </message>
+</context>
+<context>
     <name>SidebarInvitation</name>
     <message>
         <source>%1 invited you</source>
@@ -4612,30 +4661,6 @@
     <message>
         <source>Sessions</source>
         <translation>会话</translation>
-    </message>
-    <message>
-        <source>%1 on %2</source>
-        <translation>%2 上的 %1</translation>
-    </message>
-    <message>
-        <source>New session on a new branch in %1</source>
-        <translation>在 %1 的新分支上新建会话</translation>
-    </message>
-    <message>
-        <source>New session on a new branch</source>
-        <translation>在新分支上新建会话</translation>
-    </message>
-    <message>
-        <source>New %1 in %2</source>
-        <translation>在 %2 中启动 %1</translation>
-    </message>
-    <message>
-        <source>New session in %1</source>
-        <translation>在 %1 中新建会话</translation>
-    </message>
-    <message>
-        <source>Close sessions</source>
-        <translation>关闭会话</translation>
     </message>
 </context>
 <context>

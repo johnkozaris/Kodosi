@@ -904,75 +904,6 @@
     </message>
 </context>
 <context>
-    <name>ChatActivity</name>
-    <message>
-        <source>Tasks: %1 of %2 done</source>
-        <translation>Tareas: %1 de %2 listas</translation>
-    </message>
-    <message>
-        <source>Hide the tasks</source>
-        <translation>Ocultar las tareas</translation>
-    </message>
-    <message>
-        <source>Show the tasks</source>
-        <translation>Mostrar las tareas</translation>
-    </message>
-    <message>
-        <source>Done</source>
-        <translation>Listo</translation>
-    </message>
-    <message numerus="yes">
-        <source>%n helpers work</source>
-        <translation>
-            <numerusform>%n ayudante trabaja</numerusform>
-            <numerusform>%n ayudantes trabajan</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>Hide the helpers</source>
-        <translation>Ocultar los ayudantes</translation>
-    </message>
-    <message>
-        <source>Show the helpers</source>
-        <translation>Mostrar los ayudantes</translation>
-    </message>
-    <message numerus="yes">
-        <source>%n steps</source>
-        <translation>
-            <numerusform>%n paso</numerusform>
-            <numerusform>%n pasos</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>Hide what the helper said</source>
-        <translation>Ocultar lo que dijo el ayudante</translation>
-    </message>
-    <message>
-        <source>Show what the helper said</source>
-        <translation>Mostrar lo que dijo el ayudante</translation>
-    </message>
-    <message>
-        <source>Remove</source>
-        <translation>Quitar</translation>
-    </message>
-    <message>
-        <source>Command needs terminal view</source>
-        <translation>El comando necesita la vista de terminal</translation>
-    </message>
-    <message>
-        <source>%1 reads this before its next step.</source>
-        <translation>%1 lo lee antes de su siguiente paso.</translation>
-    </message>
-    <message>
-        <source>%1 reads this after its turn.</source>
-        <translation>%1 lo lee cuando termina su turno.</translation>
-    </message>
-    <message>
-        <source>Waiting for %1</source>
-        <translation>Esperando a %1</translation>
-    </message>
-</context>
-<context>
     <name>ChatAskCard</name>
     <message>
         <source>Plan</source>
@@ -1008,14 +939,21 @@
     </message>
 </context>
 <context>
-    <name>ChatDock</name>
+    <name>ChatCommandList</name>
     <message>
-        <source>Your answer was not confirmed. Check before sending again.</source>
-        <translation>No se confirmó tu respuesta. Compruébala antes de volver a enviarla.</translation>
+        <source>Commands</source>
+        <translation>Comandos</translation>
     </message>
     <message>
         <source>Command needs terminal view</source>
         <translation>El comando necesita la vista de terminal</translation>
+    </message>
+</context>
+<context>
+    <name>ChatDock</name>
+    <message>
+        <source>Your answer was not confirmed. Check before sending again.</source>
+        <translation>No se confirmó tu respuesta. Compruébala antes de volver a enviarla.</translation>
     </message>
     <message>
         <source>Waiting for %1</source>
@@ -1024,10 +962,6 @@
     <message>
         <source>No agent runs in this session</source>
         <translation>No hay ningún agente en esta sesión</translation>
-    </message>
-    <message>
-        <source>Commands</source>
-        <translation>Comandos</translation>
     </message>
     <message>
         <source>Or say what to do instead</source>
@@ -1076,6 +1010,39 @@
     <message>
         <source>Hand-off from %1</source>
         <translation>Traspaso de %1</translation>
+    </message>
+</context>
+<context>
+    <name>ChatHelpers</name>
+    <message numerus="yes">
+        <source>%n helpers work</source>
+        <translation>
+            <numerusform>%n ayudante trabaja</numerusform>
+            <numerusform>%n ayudantes trabajan</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Hide the helpers</source>
+        <translation>Ocultar los ayudantes</translation>
+    </message>
+    <message>
+        <source>Show the helpers</source>
+        <translation>Mostrar los ayudantes</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n steps</source>
+        <translation>
+            <numerusform>%n paso</numerusform>
+            <numerusform>%n pasos</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Hide what the helper said</source>
+        <translation>Ocultar lo que dijo el ayudante</translation>
+    </message>
+    <message>
+        <source>Show what the helper said</source>
+        <translation>Mostrar lo que dijo el ayudante</translation>
     </message>
 </context>
 <context>
@@ -1236,6 +1203,29 @@
     </message>
 </context>
 <context>
+    <name>ChatQueuedMessage</name>
+    <message>
+        <source>Remove</source>
+        <translation>Quitar</translation>
+    </message>
+    <message>
+        <source>Command needs terminal view</source>
+        <translation>El comando necesita la vista de terminal</translation>
+    </message>
+    <message>
+        <source>%1 reads this before its next step.</source>
+        <translation>%1 lo lee antes de su siguiente paso.</translation>
+    </message>
+    <message>
+        <source>%1 reads this after its turn.</source>
+        <translation>%1 lo lee cuando termina su turno.</translation>
+    </message>
+    <message>
+        <source>Waiting for %1</source>
+        <translation>Esperando a %1</translation>
+    </message>
+</context>
+<context>
     <name>ChatRow</name>
     <message>
         <source>Stopped</source>
@@ -1345,6 +1335,25 @@
     <message>
         <source>Running</source>
         <translation>En ejecución</translation>
+    </message>
+</context>
+<context>
+    <name>ChatTasks</name>
+    <message>
+        <source>Tasks: %1 of %2 done</source>
+        <translation>Tareas: %1 de %2 listas</translation>
+    </message>
+    <message>
+        <source>Hide the tasks</source>
+        <translation>Ocultar las tareas</translation>
+    </message>
+    <message>
+        <source>Show the tasks</source>
+        <translation>Mostrar las tareas</translation>
+    </message>
+    <message>
+        <source>Done</source>
+        <translation>Listo</translation>
     </message>
 </context>
 <context>
@@ -2947,6 +2956,49 @@
     </message>
 </context>
 <context>
+    <name>MachineAgents</name>
+    <message>
+        <source>Agents</source>
+        <translation>Agentes</translation>
+    </message>
+    <message>
+        <source>Checking…</source>
+        <translation>Comprobando…</translation>
+    </message>
+    <message>
+        <source>Check for updates</source>
+        <translation>Buscar actualizaciones</translation>
+    </message>
+    <message>
+        <source>Update all</source>
+        <translation>Actualizar todo</translation>
+    </message>
+    <message>
+        <source>Not installed</source>
+        <translation>No instalado</translation>
+    </message>
+    <message>
+        <source>Updating…</source>
+        <translation>Actualizando…</translation>
+    </message>
+    <message>
+        <source>Up to date</source>
+        <translation>Actualizado</translation>
+    </message>
+    <message>
+        <source>Update</source>
+        <translation>Actualizar</translation>
+    </message>
+    <message>
+        <source>Run in a session</source>
+        <translation>Ejecutar en una sesión</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Reintentar</translation>
+    </message>
+</context>
+<context>
     <name>MachinesSheet</name>
     <message>
         <source>Machines</source>
@@ -2975,10 +3027,6 @@
     <message>
         <source>Check…</source>
         <translation>Comprobar…</translation>
-    </message>
-    <message>
-        <source>Run in a session</source>
-        <translation>Ejecutar en una sesión</translation>
     </message>
     <message>
         <source>Check that %1 wakes from sleep?</source>
@@ -3013,10 +3061,6 @@
         <translation>Nunca</translation>
     </message>
     <message>
-        <source>Agents</source>
-        <translation>Agentes</translation>
-    </message>
-    <message>
         <source>Put %1 to sleep?</source>
         <translation>¿Suspender %1?</translation>
     </message>
@@ -3027,34 +3071,6 @@
     <message>
         <source>Its sessions pause until it wakes.</source>
         <translation>Sus sesiones se pausan hasta que se reactive.</translation>
-    </message>
-    <message>
-        <source>Check for updates</source>
-        <translation>Buscar actualizaciones</translation>
-    </message>
-    <message>
-        <source>Update all</source>
-        <translation>Actualizar todo</translation>
-    </message>
-    <message>
-        <source>Update</source>
-        <translation>Actualizar</translation>
-    </message>
-    <message>
-        <source>Not installed</source>
-        <translation>No instalado</translation>
-    </message>
-    <message>
-        <source>Updating…</source>
-        <translation>Actualizando…</translation>
-    </message>
-    <message>
-        <source>Up to date</source>
-        <translation>Actualizado</translation>
-    </message>
-    <message>
-        <source>Try again</source>
-        <translation>Reintentar</translation>
     </message>
 </context>
 <context>
@@ -3775,47 +3791,7 @@
     </message>
 </context>
 <context>
-    <name>ProjectTasks</name>
-    <message>
-        <source>Reopen %1</source>
-        <translation>Reabrir %1</translation>
-    </message>
-    <message>
-        <source>Complete %1</source>
-        <translation>Completar %1</translation>
-    </message>
-    <message>
-        <source>Reopen</source>
-        <translation>Reabrir</translation>
-    </message>
-    <message>
-        <source>Complete</source>
-        <translation>Completadas</translation>
-    </message>
-    <message>
-        <source>Pick up</source>
-        <translation>Encargarme</translation>
-    </message>
-    <message>
-        <source>Pick up %1</source>
-        <translation>Encargarme de %1</translation>
-    </message>
-    <message>
-        <source>Result or pull request link</source>
-        <translation>Resultado o enlace a la pull request</translation>
-    </message>
-    <message>
-        <source>Open issue #%1</source>
-        <translation>Abrir issue #%1</translation>
-    </message>
-    <message>
-        <source>Release</source>
-        <translation>Liberar</translation>
-    </message>
-    <message>
-        <source>Save note</source>
-        <translation>Guardar nota</translation>
-    </message>
+    <name>ProjectTaskBox</name>
     <message>
         <source>Add a task</source>
         <translation>Añadir una tarea</translation>
@@ -3856,6 +3832,52 @@
         <source>No issue</source>
         <translation>Sin issue</translation>
     </message>
+</context>
+<context>
+    <name>ProjectTaskCard</name>
+    <message>
+        <source>Reopen</source>
+        <translation>Reabrir</translation>
+    </message>
+    <message>
+        <source>Complete</source>
+        <translation>Completadas</translation>
+    </message>
+    <message>
+        <source>Reopen %1</source>
+        <translation>Reabrir %1</translation>
+    </message>
+    <message>
+        <source>Complete %1</source>
+        <translation>Completar %1</translation>
+    </message>
+    <message>
+        <source>Pick up</source>
+        <translation>Encargarme</translation>
+    </message>
+    <message>
+        <source>Pick up %1</source>
+        <translation>Encargarme de %1</translation>
+    </message>
+    <message>
+        <source>Result or pull request link</source>
+        <translation>Resultado o enlace a la pull request</translation>
+    </message>
+    <message>
+        <source>Open issue #%1</source>
+        <translation>Abrir issue #%1</translation>
+    </message>
+    <message>
+        <source>Release</source>
+        <translation>Liberar</translation>
+    </message>
+    <message>
+        <source>Save note</source>
+        <translation>Guardar nota</translation>
+    </message>
+</context>
+<context>
+    <name>ProjectTasks</name>
     <message>
         <source>No tasks yet</source>
         <translation>Aún no hay tareas</translation>
@@ -4604,6 +4626,33 @@
     </message>
 </context>
 <context>
+    <name>SidebarFolder</name>
+    <message>
+        <source>%1 on %2</source>
+        <translation>%1 en %2</translation>
+    </message>
+    <message>
+        <source>New session on a new branch in %1</source>
+        <translation>Nueva sesión en una rama nueva de %1</translation>
+    </message>
+    <message>
+        <source>New session on a new branch</source>
+        <translation>Nueva sesión en una rama nueva</translation>
+    </message>
+    <message>
+        <source>New %1 in %2</source>
+        <translation>Iniciar %1 en %2</translation>
+    </message>
+    <message>
+        <source>New session in %1</source>
+        <translation>Nueva sesión en %1</translation>
+    </message>
+    <message>
+        <source>Close sessions</source>
+        <translation>Cerrar las sesiones</translation>
+    </message>
+</context>
+<context>
     <name>SidebarInvitation</name>
     <message>
         <source>%1 invited you</source>
@@ -4635,30 +4684,6 @@
     <message>
         <source>Sessions</source>
         <translation>Sesiones</translation>
-    </message>
-    <message>
-        <source>%1 on %2</source>
-        <translation>%1 en %2</translation>
-    </message>
-    <message>
-        <source>New session on a new branch in %1</source>
-        <translation>Nueva sesión en una rama nueva de %1</translation>
-    </message>
-    <message>
-        <source>New session on a new branch</source>
-        <translation>Nueva sesión en una rama nueva</translation>
-    </message>
-    <message>
-        <source>New %1 in %2</source>
-        <translation>Iniciar %1 en %2</translation>
-    </message>
-    <message>
-        <source>New session in %1</source>
-        <translation>Nueva sesión en %1</translation>
-    </message>
-    <message>
-        <source>Close sessions</source>
-        <translation>Cerrar las sesiones</translation>
     </message>
 </context>
 <context>

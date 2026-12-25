@@ -32,7 +32,17 @@
     </message>
 </context>
 <context>
-    <name>ChatActivity</name>
+    <name>ChatFacts</name>
+    <message numerus="yes">
+        <source>%n commands run in the background</source>
+        <translation>
+            <numerusform>%n command runs in the background</numerusform>
+            <numerusform>%n commands run in the background</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>ChatHelpers</name>
     <message numerus="yes">
         <source>%n helpers work</source>
         <translation>
@@ -45,16 +55,6 @@
         <translation>
             <numerusform>%n step</numerusform>
             <numerusform>%n steps</numerusform>
-        </translation>
-    </message>
-</context>
-<context>
-    <name>ChatFacts</name>
-    <message numerus="yes">
-        <source>%n commands run in the background</source>
-        <translation>
-            <numerusform>%n command runs in the background</numerusform>
-            <numerusform>%n commands run in the background</numerusform>
         </translation>
     </message>
 </context>
