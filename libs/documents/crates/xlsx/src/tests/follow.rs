@@ -34,7 +34,7 @@ const COLUMNS: &str = concat!(
 );
 
 /// A sheet whose cells are named by everything that Excel can put beside them.
-fn rich_book() -> Vec<u8> {
+pub(super) fn rich_book() -> Vec<u8> {
     let new = tabs(&[(1, "Data", 1.0), (2, "Report", 2.0)]);
     let words = |cell: &str, text: &str| {
         format!(r#"<c r="{cell}" t="inlineStr"><is><t xml:space="preserve">{text}</t></is></c>"#)

@@ -21,7 +21,7 @@ use workbook::{
 };
 
 use crate::{
-    calculate::{calculated, without_results},
+    calculate::{Gap, calculated, without_results},
     formula::edit_columns,
     merge::compare,
     model::{Cell, Change, Model, Sheet, Value},
@@ -199,10 +199,13 @@ pub(crate) fn write(
                 let left = time.saturating_sub(started.elapsed());
                 keep_saved_results(evaluated, &saved, since, left);
             }
-            let recalculation = if calculation.every_formula {
-                Recalculation::NotAsked
-            } else {
-                Recalculation::AsTheFileHasIt
+            let mut here = since.iter().filter(|ordered| !ordered.from_file());
+            let recalculation = match calculation.gap {
+                None => Recalculation::NotAsked,
+                Some(Gap::Name) if here.any(|ordered| ordered.change.changes_results()) => {
+                    Recalculation::Asked
+                }
+                Some(_) => Recalculation::AsTheFileHasIt,
             };
             (current, recalculation)
         }

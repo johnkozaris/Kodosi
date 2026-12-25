@@ -367,6 +367,21 @@ impl Change {
         }
     }
 
+    /// Whether the results of formulas can be others after it.
+    pub(crate) fn changes_results(&self) -> bool {
+        match self {
+            Self::Cells { cells, .. } => cells
+                .iter()
+                .any(|cell| cell.value.is_some() || cell.formula.is_some()),
+            Self::Clear { .. }
+            | Self::Rows { .. }
+            | Self::Columns { .. }
+            | Self::RemoveSheet { .. } => true,
+            Self::Group { changes } => changes.iter().any(Self::changes_results),
+            _ => false,
+        }
+    }
+
     pub(crate) fn is_tab_edit(&self) -> bool {
         matches!(
             self,
