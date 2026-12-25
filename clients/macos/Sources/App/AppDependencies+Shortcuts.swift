@@ -88,8 +88,8 @@ extension AppDependencies {
         case .close where windows.notesFront: windows.closeNotes()
         case .close where showsDosiCanvas: workbench.dosiCanvasShown = false
         case .close: closeSelected()
-        case .goTo: workbench.overlay = workbench.overlay == .palette ? nil : .palette
-        case .newProject: workbench.overlay = .newProject
+        case .goTo: if workbench.overlay == .palette { workbench.overlay = nil } else { openField(in: .palette) }
+        case .newProject: openField(in: .newProject)
         case .machines: workbench.showMachines()
         case .friends: workbench.togglePage(.people)
         case .sidebar: workbench.sidebar.collapsed.toggle()
@@ -109,6 +109,13 @@ extension AppDependencies {
         case .layout: stage.setLayout(stage.layout == .single ? .grid : .single)
         default: move(action, number: number)
         }
+    }
+
+    /// Opens a place whose field takes the keyboard. What the person types from now on is for that field.
+    func openField(in place: WorkbenchState.Overlay) {
+        guard workbench.overlay != place else { return }
+        keys.holdForField()
+        workbench.overlay = place
     }
 
     func openNotes() {

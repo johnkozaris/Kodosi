@@ -13,7 +13,7 @@ extension AppDependencies {
         if onHome, projectId == nil {
             workbench.launcherFocus += 1
         } else {
-            workbench.overlay = .launcher
+            openField(in: .launcher)
         }
     }
 
