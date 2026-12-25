@@ -121,8 +121,10 @@ impl RemoteControl {
         }
         Ok(terminal_connections::open_pipe(
             self.commands.clone(),
-            self.cancellation.clone(),
-            (pipe, key, name),
+            &self.cancellation,
+            pipe,
+            key,
+            name,
         ))
     }
 
