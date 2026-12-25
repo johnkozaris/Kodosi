@@ -169,6 +169,9 @@ impl Runtime {
     pub(super) fn postpone_restart(&mut self) {}
     pub(super) fn account_leaves_here(&mut self, _next: Option<&String>) {}
     pub(super) fn before_listing(&mut self) {}
+    pub(super) fn is_back(&self) -> bool {
+        true
+    }
     pub(super) fn listed_here(&mut self, _entries: &[SessionEntry]) {}
     pub(super) fn server_listed(&mut self, _remotes: &[RemoteSession]) {}
     pub(super) fn changed_here(&mut self, _id: Uuid, _command: &Command) {}

@@ -14,10 +14,13 @@ struct TilingStage: View {
         let listed = deps.sessions.ids
         let ids = stage.staged.filter(listed.contains)
         if ids.isEmpty {
-            StageOverview().transition(.opacity)
-                .onGeometryChange(for: CGSize.self, of: \.size) { size in
-                    stage.room = CGSize(width: size.width - 2 * Self.edge, height: size.height - 2 * Self.edge)
-                }
+            Group {
+                if deps.stageAwaits { StageLoading() } else { StageOverview() }
+            }
+            .transition(.opacity)
+            .onGeometryChange(for: CGSize.self, of: \.size) { size in
+                stage.room = CGSize(width: size.width - 2 * Self.edge, height: size.height - 2 * Self.edge)
+            }
         } else {
             let alone = stage.focused != nil || ids.count == 1
             let presented: (String) -> RuntimeSession? = { ids.contains($0) ? deps.session($0) : nil }
@@ -76,6 +79,18 @@ struct TilingStage: View {
                 }
             }
         }
+    }
+}
+
+private struct StageLoading: View {
+    @State private var late = false
+
+    var body: some View {
+        Color.clear
+            .overlay {
+                if late { ProgressCaption(text: String(localized: "Loading")) }
+            }
+            .turns($late, to: true, after: .seconds(1))
     }
 }
 

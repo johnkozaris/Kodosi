@@ -7,6 +7,11 @@ extension AppDependencies {
         return (stage.staged.filter { session($0) != nil && isShown($0) } + [viewedDosiCanvas].compactMap(\.self)).sorted()
     }
 
+    /// The sessions of the last start may still come. Who types already means one of them, so nothing else takes the keyboard.
+    var stageAwaits: Bool {
+        account.online && (account.state.step == .restoring || stage.awaits && !sessions.listed)
+    }
+
     /// The session that the person works in.
     var frontSessionId: String? {
         guard windows.mainShown else { return nil }

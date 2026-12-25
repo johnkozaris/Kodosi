@@ -13,8 +13,9 @@ Item {
     readonly property int count: Models.Stage.staged.length
     readonly property bool focusMode: Models.Stage.mode === Models.Stage.Focus
     readonly property string countText: qsTr("%n sessions", "", count)
-    /// The sessions are not here yet, and this computer is about to hear of them.
-    readonly property bool pending: !Models.Sessions.listed && Models.Sessions.count === 0 && Models.Account.online
+    /// The sessions of the last start may still come. Who types already means one of them, so nothing else takes the keyboard.
+    readonly property bool pending: count === 0 && Models.Account.online
+        && (Models.Account.state.step === "restoring" || Models.Stage.awaits && !Models.Sessions.listed)
     readonly property string scrollHint: stage.contentHeight > stage.height ? qsTr("Scroll for more sessions") : ""
 
     signal keysGiven()

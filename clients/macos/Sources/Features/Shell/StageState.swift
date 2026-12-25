@@ -21,6 +21,8 @@ final class StageState {
     }
 
     private(set) var staged: [String] = []
+    /// Sessions of the last start are not back.
+    private(set) var awaits = false
     private(set) var selected: String?
     private(set) var focused: String?
     private(set) var layout = Layout.single
@@ -214,6 +216,7 @@ final class StageState {
     private struct Step: Decodable {
         struct Shown: Decodable {
             let staged: [String]
+            let waiting: [String]
             let selected: String?
             let focused: String?
             let layout: Layout
@@ -267,6 +270,7 @@ final class StageState {
         }
         // A view draws again only for the values that are other ones.
         if staged != next.staged { staged = next.staged }
+        if awaits == next.waiting.isEmpty { awaits.toggle() }
         if reselects { selected = next.selected }
         if focused != next.focused { focused = next.focused }
         if layout != next.layout { layout = next.layout }

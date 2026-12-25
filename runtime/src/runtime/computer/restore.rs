@@ -100,6 +100,8 @@ pub(super) struct Restore {
     updating: PathBuf,
     updated_at: Option<u64>,
     can_prune: bool,
+    /// Nobody has asked for the sessions of the last host yet.
+    unasked: bool,
     pending: Vec<Saved>,
     waiting: VecDeque<Saved>,
     starting: BTreeMap<Uuid, Saved>,
@@ -142,6 +144,7 @@ impl Restore {
             // A failed read prevents pruning. Leave that list untouched while
             // idle. Only an unsaved change can hold up an update.
             save_rejected: false,
+            unasked: !pending.is_empty(),
             pending,
             waiting: VecDeque::new(),
             starting: BTreeMap::new(),
@@ -204,8 +207,14 @@ impl Restore {
         std::mem::take(&mut self.pending)
     }
 
+    /// Whether sessions of the last host are still to come. Only an app asks for them.
+    pub(super) fn is_under_way(&self, app: bool) -> bool {
+        app && self.unasked || !self.waiting.is_empty() || !self.starting.is_empty()
+    }
+
     /// Lets the sessions of the last host wait for their start.
     fn queue(&mut self) {
+        self.unasked = false;
         let saved = self.take();
         if !saved.is_empty() {
             tracing::info!(

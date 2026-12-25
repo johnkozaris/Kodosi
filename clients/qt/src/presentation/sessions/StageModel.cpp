@@ -230,6 +230,7 @@ void StageModel::take(const QJsonObject& next)
         m_settings.setValue(u"window/stageLayout"_s, layout == "grid"_L1 ? layout : u"focus"_s);
     m_stage = next;
     const auto staged = strings(next["staged"_L1]);
+    const bool awaits = !next["waiting"_L1].toArray().isEmpty();
     const auto selected = next["selected"_L1].toString();
     const auto focused = next["focused"_L1].toString();
     const auto front = focused.isEmpty() ? selected : focused;
@@ -239,6 +240,7 @@ void StageModel::take(const QJsonObject& next)
     const auto mode = layout == "grid"_L1 && focused.isEmpty() ? Grid : Focus;
     const auto before = std::exchange(m_staged, staged);
     const bool stagedMoved = before != staged;
+    const bool awaitsMoved = std::exchange(m_awaits, awaits) != awaits;
     const bool selectedMoved = std::exchange(m_selected, selected) != selected;
     const bool frontMoved = std::exchange(m_front, front) != front;
     const bool canvasMoved = std::exchange(m_canvas, canvas) != canvas;
@@ -252,6 +254,8 @@ void StageModel::take(const QJsonObject& next)
         emit changed();
     if (stagedMoved)
         emit stagedChanged();
+    if (awaitsMoved)
+        emit awaitsChanged();
     if (selectedMoved)
         emit selectedChanged();
     if (pinsMoved)

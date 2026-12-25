@@ -192,14 +192,16 @@ impl Runtime {
         }
     }
 
-    /// Whether no session is missing: the server named them on the connection that this computer
-    /// has now, or nobody is signed in who could have others.
+    /// Whether no session is missing. Those of this computer are back after a start, and the server
+    /// named the others on the connection that this computer has now, or nobody is signed in who
+    /// could have others.
     fn lists_all(&self) -> bool {
-        if self.is_trusted() {
+        let others = if self.is_trusted() {
             self.remotes.is_listed_on(self.network.link().connection())
         } else {
             self.network.saved_sign_in() == SavedSignIn::Settled
-        }
+        };
+        others && self.is_back()
     }
 
     /// Puts the list together as the apps get it.

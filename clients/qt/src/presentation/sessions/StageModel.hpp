@@ -18,6 +18,8 @@ class SessionCatalogModel;
 class StageModel final : public QObject {
     Q_OBJECT
     Q_PROPERTY(QStringList staged READ staged NOTIFY stagedChanged FINAL)
+    /// Sessions of the last start are not back.
+    Q_PROPERTY(bool awaits MEMBER m_awaits NOTIFY awaitsChanged FINAL)
     Q_PROPERTY(QString selected READ selected NOTIFY selectedChanged FINAL)
     Q_PROPERTY(Mode mode READ mode WRITE setMode NOTIFY changed FINAL)
     Q_PROPERTY(QStringList pins MEMBER m_pins NOTIFY pinsChanged FINAL)
@@ -67,6 +69,7 @@ signals:
     /// Other sessions are on the stage, or they stand in another way.
     void changed();
     void stagedChanged();
+    void awaitsChanged();
     void selectedChanged();
     void pinsChanged();
     void groupsUnreadsChanged();
@@ -91,6 +94,7 @@ private:
     /// The list that the stage followed last. Showing a session makes the next one count, also when it is the same.
     std::optional<QJsonArray> m_listed;
     QStringList m_staged;
+    bool m_awaits = false;
     QString m_selected;
     QString m_front;
     Mode m_mode;
