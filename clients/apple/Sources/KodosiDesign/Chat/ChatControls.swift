@@ -24,12 +24,19 @@ enum ChatCommandMatch {
         }
         return exact + starting + named + described
     }
+
+    /// The one that Return takes while the person went to none. A word in a description names no command.
+    static func meant(by draft: String, in found: [ChatCommand]) -> ChatCommand? {
+        let typed = draft.dropFirst().lowercased()
+        return found.first.flatMap { typed.isEmpty || $0.name.lowercased().contains(typed) ? $0 : nil }
+    }
 }
 
 struct ChatCommandList: View {
     @Environment(\.theme) private var theme
     @Namespace private var pill
     let commands: [ChatCommand]
+    let selected: String?
     @Binding var picked: String?
     let choose: (ChatCommand) -> Void
     @State private var fromHover = false
@@ -37,7 +44,6 @@ struct ChatCommandList: View {
     private static let rowHeight: CGFloat = 30
 
     var body: some View {
-        let selected = commands.first { $0.id == picked }?.id ?? commands.first?.id
         ScrollViewReader { proxy in
             ComposerChoices {
                 VStack(alignment: .leading, spacing: 0) {
