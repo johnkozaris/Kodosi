@@ -253,7 +253,7 @@ printf '\036end\n'"#
         let mut stdout = helper.child.stdout.take()?;
         let mut output = Vec::new();
         let read = async {
-            let mut chunk = [0_u8; 8192];
+            let mut chunk = vec![0; 8192];
             while output.len() < MOST_SAID
                 && !output
                     .windows(END.len())
