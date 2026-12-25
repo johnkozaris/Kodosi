@@ -109,6 +109,7 @@ export class Sheet {
         this.targets = targets;
         this.sharePopover.refresh();
         this.agents.refresh();
+        this.answers.refresh();
       },
       asked: (asks) => this.answers.take(asks),
       searched: (query, leaves) => this.sidebar.searchResult(query, leaves),
@@ -270,6 +271,7 @@ export class Sheet {
         host.openChat && (({ target, ...draft }) => this.outgoing.openChat(target.session, draft)),
     });
     this.answers = new Answers({
+      waits: (session) => this.targets.find((one) => one.session === session)?.doing === "waits",
       picture: (id) => this.book.picture(id),
       append: async (answer) => {
         const added = await this.incoming.answer(answer);

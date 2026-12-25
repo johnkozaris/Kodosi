@@ -2,7 +2,7 @@ import type { Asked } from "@notes/contract";
 import { say } from "@notes/words";
 import { base64ToBytes } from "./attachments";
 import { button, icon, iconButton, make } from "./dom";
-import { sheet } from "./ink";
+import { plainTextOf } from "./lines";
 import { isSketch, readSketch, type Sketch } from "./pencil";
 
 /** What an agent drew for an answer. */
@@ -19,6 +19,8 @@ export interface Answer {
 }
 
 interface Hooks {
+  /** Whether the agent of this session waits for the person. */
+  waits(session: string | undefined): boolean;
   picture(id: string): Promise<string | undefined>;
   append(answer: Answer): Promise<boolean>;
   /** The sketch that the question was about, if it can take another one now. */
@@ -62,6 +64,11 @@ export class Answers {
     this.draw();
   }
 
+  /** The agents do something else now. */
+  refresh(): void {
+    if (this.shown?.state === "working") this.draw();
+  }
+
   private get shown(): Asked | undefined {
     return this.asks.findLast(({ leaf, state }) => leaf === this.leaf && state !== "sent");
   }
@@ -77,9 +84,11 @@ export class Answers {
       const head = make("div", "answer-head");
       head.append(title, keys);
       this.root.append(head);
-      if (ask.state === "working")
-        title.append(make("span", "answer-state", `· ${say("Working…")}`));
-      else if (ask.state === "failed") this.root.append(make("p", "answer-failure", ask.why));
+      if (ask.state === "working") {
+        const waits = this.hooks.waits(ask.session);
+        const state = waits ? say("Needs your answer") : say("Working…");
+        title.append(make("span", `answer-state${waits ? " waits" : ""}`, `· ${state}`));
+      } else if (ask.state === "failed") this.root.append(make("p", "answer-failure", ask.why));
       else if (ask.state === "answered") this.drawAnswer(ask, keys);
       if (ask.state !== "working")
         this.key(keys, ask.state === "failed" ? "primary" : "", say("Retry"), () =>
@@ -122,13 +131,8 @@ export class Answers {
       });
     }
     const body = make("div", "answer-body");
-    if (text) body.append(make("p", "answer-text", text));
-    if (drawn?.sketch) {
-      const { height, paths } = drawn.sketch;
-      const paper = make("div", "answer-sketch");
-      paper.append(sheet({ height, strokes: [], sketch: paths }));
-      body.append(paper);
-    } else if (drawn?.data) {
+    if (text) body.append(make("p", "answer-text", plainTextOf(text)));
+    if (drawn?.data) {
       const picture = document.createElement("img");
       picture.alt = drawn.name;
       picture.src = `data:${pictureType(drawn.name)};base64,${drawn.data}`;

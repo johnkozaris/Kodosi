@@ -241,8 +241,9 @@ export class Toolbox {
     this.undoKey.addEventListener("click", () => hooks.undo());
     this.redoKey.addEventListener("click", () => hooks.redo());
     this.tuckedUndo.addEventListener("click", () => hooks.undo());
+    // The popover opens at the key that a person presses.
     const ask = iconButton("tool", "ask", say("AI agents"));
-    ask.addEventListener("click", () => hooks.agents.click());
+    ask.setAttribute("popovertarget", hooks.agents.getAttribute("popovertarget")!);
     const tucked = make("div", "tools-tuck");
     tucked.append(ask, this.tuckedUndo);
     this.body.id = "drawing-tools";

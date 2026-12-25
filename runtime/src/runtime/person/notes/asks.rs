@@ -207,10 +207,10 @@ impl Runtime {
             session: None,
             name: "Dosi".to_owned(),
             about: status.line.to_string(),
-            doing: if status.state == DosiState::Working {
-                Doing::Works
-            } else {
-                Doing::Nothing
+            doing: match status.state {
+                _ if status.questions > 0 => Doing::Waits,
+                DosiState::Working => Doing::Works,
+                _ => Doing::Nothing,
             },
         });
         if self.asks.dosi != dosi {

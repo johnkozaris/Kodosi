@@ -1,6 +1,6 @@
 .file-block {
   position: relative;
-  margin: 0.625rem 0 0.625rem calc(var(--margin) + var(--gap));
+  margin: 0.625rem var(--inset-end) 0.625rem var(--inset);
   border-radius: 0.75rem;
   overflow: hidden;
 }

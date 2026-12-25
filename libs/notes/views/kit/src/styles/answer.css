@@ -40,6 +40,10 @@
   font-weight: 500;
 }
 
+.answer-state.waits {
+  color: var(--accent);
+}
+
 .answer-body {
   display: flex;
   flex-direction: column;
@@ -62,13 +66,10 @@
   color: var(--ink-soft);
 }
 
-.answer-body :is(img, .answer-sketch > svg) {
+.answer-body img {
   max-inline-size: 100%;
   max-block-size: 9rem;
   border-radius: 0.5rem;
-  background: var(--canvas);
-}
-
-.answer-body .answer-sketch > svg {
-  inline-size: auto;
+  /* Dark ink on no ground needs light paper. */
+  background: #fefbf5;
 }

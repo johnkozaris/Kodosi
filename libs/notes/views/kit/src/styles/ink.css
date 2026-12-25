@@ -58,20 +58,14 @@
   }
 
   .sheet-inner {
+    --inset: clamp(0.75rem, 2.5cqi, 1.5rem);
+    --inset-end: var(--inset);
     max-inline-size: none;
     padding: 0.25rem 0 0;
   }
 
-  :is(.column, .head) {
-    --inset: clamp(0.75rem, 2.5cqi, 1.5rem);
-  }
-
   :is(.stationery, .page-ink) {
     inset: 0;
-  }
-
-  :is(.text, .head) {
-    margin-inline: var(--inset);
   }
 }
 

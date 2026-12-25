@@ -236,5 +236,6 @@
   "Open chat": "チャットを開く",
   "Reply ready from {name}": "{name}から返信が届きました",
   "Retry": "再試行",
+  "Needs your answer": "回答が必要",
   "Working…": "処理中…"
 }

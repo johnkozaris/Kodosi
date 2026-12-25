@@ -3,7 +3,6 @@
   flex: 1;
   display: flex;
   flex-direction: column;
-  --inset: calc(var(--margin) + var(--gap));
 }
 
 .lines {
@@ -15,7 +14,7 @@
 }
 
 .text {
-  margin-inline-start: calc(var(--margin) + var(--gap));
+  margin-inline: var(--inset) var(--inset-end);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   cursor: text;
@@ -115,6 +114,11 @@
 .ln[data-kind="open"],
 .ln[data-kind="done"] {
   transition: color 160ms ease;
+}
+
+/* The key beside such a line keeps its place where the words begin further out. */
+.ln:is([data-kind="open"], [data-kind="done"], .named) {
+  padding-inline-start: calc(var(--margin) + var(--gap) - var(--inset));
 }
 
 .ln[data-kind="done"] {
