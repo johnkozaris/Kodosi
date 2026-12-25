@@ -9,7 +9,7 @@ private func canvasEvent(_ type: String, fields: JSONValue = [:]) throws -> Runt
     value["type"] = .string(type)
     value["accountEpoch"] = .uint(1)
     value["accountUserId"] = "owner"
-    return try value.decode(as: RuntimeEvent.self)
+    return try RuntimeEvent(JSONEncoder().encode(value))
 }
 
 /// A canvas store for these tests, which run without the runtime: its canvas views draw nothing.
@@ -33,7 +33,7 @@ func canvasTerminal(canvas: JSONValue?, remote: Bool = false, overrides: [String
         "isOwner": true, "status": "running", "attention": false, "needsYou": false, "hidden": false, "working": false,
         "connectionState": remote ? "connected" : "local", "sharedWith": [], "shownFace": "terminal", "canvas": canvas,
         // What the engine says of a running session that this device reaches.
-        "isConnected": true, "canOpen": true, "canControl": true, "canClose": true, "offersContinue": false,
+        "isConnected": true, "canOpen": true, "canControl": true, "canClose": true, "canLeave": false, "canAsk": true, "offersContinue": false,
         "canSwitchFace": false, "showsChat": false, "showsChatProgress": false, "waitsForConnection": false,
         "hostOffline": false, "unreachable": false, "isTroubled": false, "hasPrivateDesktop": true,
         "hostLabel": "Studio", "statusLabel": "Running",
@@ -41,7 +41,7 @@ func canvasTerminal(canvas: JSONValue?, remote: Bool = false, overrides: [String
     for (key, value) in overrides {
         fields[key] = value
     }
-    return try fields.decode(as: RuntimeSession.self)
+    return try JSONDecoder().decode(RuntimeSession.self, from: JSONEncoder().encode(fields))
 }
 
 func canvasFile(_ name: String) throws -> CanvasItem {
@@ -49,7 +49,7 @@ func canvasFile(_ name: String) throws -> CanvasItem {
         "key": .string(name), "name": .string(name), "kind": "document", "view": "text",
         "revision": .uint(1), "bytes": .uint(4), "changed": .uint(1),
     ]
-    return try fields.decode(as: CanvasItem.self)
+    return try JSONDecoder().decode(CanvasItem.self, from: JSONEncoder().encode(fields))
 }
 
 @Test func `Notes rejects a stale chat recipient`() throws {
@@ -166,7 +166,7 @@ private struct DesktopRequests {
         var state: JSONValue = [
             "phase": .string(phase), "generation": .uint(generation), "mine": .bool(mine),
             "canResume": .bool(mine), "inputGeneration": .uint(phase == "human" ? generation : generation + 1),
-            "watchable": true, "watching": [],
+            "watchable": true, "canWatch": .bool(phase != "idle"), "watching": [],
         ]
         if phase != "idle" {
             state["run"] = .string(run)

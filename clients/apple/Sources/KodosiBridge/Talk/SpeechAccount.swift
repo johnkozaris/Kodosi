@@ -6,49 +6,52 @@ import Synchronization
 @MainActor
 @Observable
 public final class SpeechAccount {
+    /// The person's own voice service, as the runtime keeps it.
+    public struct State: Decodable, Equatable {
+        public var enabled = false
+        public var configured = false
+        public var region = "us"
+        public var voice = ""
+        public internal(set) var revision: UInt64 = 0
+    }
+
+    private struct Heard: Decodable {
+        let stream: String
+        let frame: SpeechStream.Frame
+    }
+
     public static let shared = SpeechAccount()
-    public private(set) var configured = false
-    public private(set) var enabled = false
-    public private(set) var revision: UInt64 = 0
-    public private(set) var region = "us"
-    public private(set) var voice = "Emma"
-    public var active: UInt64? { enabled ? revision : nil }
+    public private(set) var state = State()
+    public var active: UInt64? { state.enabled ? state.revision : nil }
 
     @ObservationIgnored fileprivate weak var commands: CommandSink?
     @ObservationIgnored fileprivate var streams: [String: SpeechStream] = [:]
 
     public func reset(_ commands: CommandSink) {
         self.commands = commands
-        enabled = false
-        configured = false
-        revision = 0
-        region = "us"
-        voice = "Emma"
+        state = State()
         closeStreams()
     }
 
-    public func receive(_ event: RuntimeEvent) {
-        if event.type == "speech.state" {
-            let next = event.uint("revision") ?? 0
-            let use = event.bool("enabled") == true
-            let changed = revision != next || enabled != use
-            revision = next
-            enabled = use
-            configured = event.bool("configured") == true
-            region = event.string("region") ?? "us"
-            let name = event.string("voice") ?? ""
-            voice = name.isEmpty ? "Emma" : name
-            if changed { closeStreams() }
-        } else if event.type == "speech.frame", let id = event.string("stream"), let frame = event.payload["frame"] {
-            streams[id]?.receive(frame)
+    public func receive(_ event: RuntimeEvent) throws {
+        switch event.type {
+        case "speech.state":
+            let before = active
+            state = try event.decoded()
+            if active != before { closeStreams() }
+        case "speech.frame":
+            let heard = try event.decoded(as: Heard.self)
+            streams[heard.stream]?.receive(heard.frame)
+        default:
+            break
         }
     }
 
     public func save(enabled: Bool, key: String, region: String, voice: String, remove: Bool = false) async throws {
         guard let commands else { throw RuntimeError.unavailable }
         var fields: JSONValue = [
-            "revision": .uint(revision), "enabled": .bool(enabled), "region": .string(region),
-            "voice": .string(voice.isEmpty ? "Emma" : voice), "remove": .bool(remove),
+            "revision": .uint(state.revision), "enabled": .bool(enabled), "region": .string(region),
+            "voice": .string(voice), "remove": .bool(remove),
         ]
         let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
         if enabled, !remove, !trimmed.isEmpty { fields["key"] = .string(trimmed) }
@@ -75,6 +78,18 @@ public final class SpeechAccount {
 
 @MainActor
 public final class SpeechStream {
+    fileprivate struct Frame: Decodable {
+        enum Kind: String, Decodable { case words, heard, audio, closed }
+
+        let kind: Kind
+        let text: String?
+        let settled: Bool?
+        let start: Double?
+        let end: Double?
+        let data: Data?
+        let problem: String?
+    }
+
     private let id = UUIDv7.generate()
     private let commands: CommandSink
     private let revision: UInt64
@@ -208,18 +223,17 @@ public final class SpeechStream {
         }
     }
 
-    fileprivate func receive(_ frame: JSONValue) {
-        switch frame["kind"]?.stringValue {
-        case "words":
-            guard let text = frame["text"]?.stringValue, let settled = frame["settled"]?.boolValue,
-                  let start = frame["start"]?.doubleValue, let end = frame["end"]?.doubleValue else { return failed() }
+    fileprivate func receive(_ frame: Frame) {
+        switch frame.kind {
+        case .words:
+            guard let text = frame.text, let settled = frame.settled, let start = frame.start, let end = frame.end else { return failed() }
             onWords?(TalkResult(words: text, final: settled, start: start / 1000, end: end / 1000))
-        case "audio":
-            guard let encoded = frame["data"]?.stringValue, let data = Data(base64Encoded: encoded) else { return failed() }
+        case .audio:
+            guard let data = frame.data else { return failed() }
             onAudio?(data)
-        case "closed":
-            close(frame["problem"]?.stringValue.map(RuntimeError.operation))
-        default:
+        case .closed:
+            close(frame.problem.map(RuntimeError.operation))
+        case .heard:
             failed()
         }
     }

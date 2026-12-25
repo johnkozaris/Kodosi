@@ -108,7 +108,7 @@ struct MeetingStart: View {
                 row(.everything, selected: choice == .everything)
                 row(.room, selected: choice == .room)
             }
-            if SpeechAccount.shared.enabled {
+            if SpeechAccount.shared.state.enabled {
                 Toggle("Use on-device speech for this meeting", isOn: $local)
                     .toggleStyle(TickStyle())
             }

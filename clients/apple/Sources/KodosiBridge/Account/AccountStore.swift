@@ -28,6 +28,11 @@ public final class AccountStore {
         case failed(String)
     }
 
+    private struct DeviceList: Decodable {
+        let devices: [MyDeviceEntry]
+        let reset: DeviceReset?
+    }
+
     public private(set) var userId: String?
     /// The sign-in of this device. Nothing here changes it but the runtime.
     public private(set) var state = AccountState()
@@ -138,7 +143,7 @@ public final class AccountStore {
 
     public func receiveAccount(_ event: RuntimeEvent) throws {
         if event.type == "account.state" {
-            state = try JSONValue.object(event.payload).decode(as: AccountState.self)
+            state = try event.decoded()
             heard = true
         }
     }
@@ -146,8 +151,8 @@ public final class AccountStore {
     public func receiveDevices(_ event: RuntimeEvent) throws {
         switch event.type {
         case "devices.list":
-            devices = try event.value("devices")
-            otherDeviceReset = try event.payload["reset"].map { try $0.decode(as: DeviceReset?.self) } ?? nil
+            let list = try event.decoded(as: DeviceList.self)
+            (devices, otherDeviceReset) = (list.devices, list.reset)
         case "devices.link.snapshot":
             deviceRequests = try event.value("requests")
         case "devices.link.offerResolved":

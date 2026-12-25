@@ -170,7 +170,7 @@ public struct ProjectInvitationEntry: Decodable, Equatable, Identifiable, Sendab
     public let inviterName: String
 }
 
-public struct ProjectDetail: Equatable {
+public struct ProjectDetail: Decodable, Equatable {
     public let project: ProjectEntry
     public let members: [ProjectMemberEntry]
 

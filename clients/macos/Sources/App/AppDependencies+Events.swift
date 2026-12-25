@@ -10,12 +10,10 @@ extension AppDependencies {
         case "system.updateRequired":
             updater.checkInBackground()
         case "system.restart":
-            let stops: Int = try event.value("stops")
-            let quiet: Bool = try event.value("quiet")
-            restartStops = stops
-            updater.quiet = quiet && stops == 0 && !hostForeground
+            restartStops = try event.value("stops")
+            updater.quiet = try event.value("quiet")
         case "dosi.item":
-            try dosiTouches.follow(event.value("item"), session: terminal(named:))
+            if case let .dosi(item) = event.frequent { dosiTouches.follow(item, session: terminal(named:)) }
         case "dosi.snapshot" where conversation != dosi.snapshot?.conversation?.id:
             dosiDictation.end(keepingWords: false)
         case "dosi.status":

@@ -68,7 +68,7 @@ struct SharingApprovalsTests {
         payload["accountUserId"] = "user-1"
         payload["accountEpoch"] = 1
         let data = try JSONSerialization.data(withJSONObject: payload)
-        let event = try JSONDecoder().decode(RuntimeEvent.self, from: data)
+        let event = try RuntimeEvent(data)
         commands.receive(event)
         try approvals.receive(event)
     }

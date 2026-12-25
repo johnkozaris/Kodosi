@@ -5,6 +5,13 @@ import Observation
 @MainActor
 @Observable
 public final class PeopleStore {
+    private struct Snapshot: Decodable {
+        let friends: [FriendEntry]
+        let incoming: [PersonEntry]
+        let outgoing: [PersonEntry]
+        let blocked: [PersonEntry]
+    }
+
     public private(set) var friends: [FriendEntry] = []
     public private(set) var incoming: [PersonEntry] = []
     public private(set) var outgoing: [PersonEntry] = []
@@ -52,10 +59,8 @@ public final class PeopleStore {
 
     public func receive(_ event: RuntimeEvent) throws {
         guard event.type == "friends.snapshot" else { return }
-        friends = try event.value("friends")
-        incoming = try event.value("incoming")
-        outgoing = try event.value("outgoing")
-        blocked = try event.value("blocked")
+        let next = try event.decoded(as: Snapshot.self)
+        (friends, incoming, outgoing, blocked) = (next.friends, next.incoming, next.outgoing, next.blocked)
         loaded = true
     }
 

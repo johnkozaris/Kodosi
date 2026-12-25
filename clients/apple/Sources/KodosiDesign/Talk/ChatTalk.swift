@@ -13,7 +13,7 @@ public final class ChatTalk {
     private(set) var turn = TalkTurn()
     public private(set) var level = 0.0
     public var trouble: TalkTrouble?
-    public var available: Bool { SpeechAccount.shared.enabled || localAvailable }
+    public var available: Bool { SpeechAccount.shared.state.enabled || localAvailable }
     private var localAvailable: Bool
     public private(set) var usingSoniox = false
 

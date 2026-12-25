@@ -79,7 +79,7 @@ public final class RuntimeEventInbox: Sendable {
 
     @concurrent
     private static func decode(_ data: Data) async throws -> RuntimeEvent {
-        try JSONDecoder().decode(RuntimeEvent.self, from: data)
+        try RuntimeEvent(data)
     }
 
     private static func reason(_ error: any Error) -> String {

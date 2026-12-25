@@ -2,6 +2,14 @@ import Foundation
 import KodosiKit
 import Synchronization
 
+/// A piece of what came through a pipe.
+public struct DocumentPart: Decodable, Sendable {
+    let pipe: String
+    let sequence: UInt64
+    let more: Bool
+    let data: Data
+}
+
 public final class DocumentLink: Sendable {
     public enum News: Equatable, Sendable {
         case open
@@ -194,9 +202,16 @@ public final class DocumentLink: Sendable {
         }
     }
 
-    func receive(_ event: RuntimeEvent) {
-        guard let pipe = event.string("pipe"), pipe == self.pipe else { return }
-        switch event.type == "document.frame" ? part(event, of: pipe) : news(event, of: pipe) {
+    func receive(_ event: RuntimeEvent, of pipe: String) {
+        hear(news(event, of: pipe), of: pipe)
+    }
+
+    func receive(_ part: DocumentPart) {
+        hear(take(part), of: part.pipe)
+    }
+
+    private func hear(_ heard: Heard, of pipe: String) {
+        switch heard {
         case .nothing:
             break
         case let .news(news, onNews):
@@ -232,16 +247,13 @@ public final class DocumentLink: Sendable {
         }
     }
 
-    private func part(_ event: RuntimeEvent, of pipe: String) -> Heard {
-        let sequence = event.uint("sequence")
-        let more = event.bool("more")
-        let data = event.string("data").flatMap { Data(base64Encoded: $0) }
-        return state.withLock { state in
-            guard state.pipe == pipe, let expected = state.next else { return .nothing }
-            guard sequence == expected, let more, let data else { return .broken }
+    private func take(_ part: DocumentPart) -> Heard {
+        state.withLock { state in
+            guard state.pipe == part.pipe, let expected = state.next else { return .nothing }
+            guard part.sequence == expected else { return .broken }
             state.next = expected + 1
-            state.filling.append(data)
-            guard !more else { return .nothing }
+            state.filling.append(part.data)
+            guard !part.more else { return .nothing }
             defer { state.filling = Data() }
             return .frame(state.filling, state.onFrame)
         }

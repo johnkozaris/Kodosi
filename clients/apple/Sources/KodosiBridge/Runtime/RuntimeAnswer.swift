@@ -52,8 +52,9 @@ public struct RuleState<Step: Decodable> {
     /// Takes one action. A `dry` one only asks what would follow.
     public mutating func take(_ action: JSONValue, by rule: RuntimeRule, dry: Bool = false) -> Step? {
         guard let action = action.encoded(), let answer = rule(kept, action),
-              let raw = try? JSONDecoder().decode([String: JSONValue].self, from: answer), let next = raw[name]?.encoded(),
-              let step = try? JSONDecoder().decode(Step.self, from: answer) else { return nil }
+              let step = try? JSONDecoder().decode(Step.self, from: answer),
+              let fields = try? JSONSerialization.jsonObject(with: answer) as? [String: Any], let state = fields[name],
+              let next = try? JSONSerialization.data(withJSONObject: state, options: .fragmentsAllowed) else { return nil }
         if !dry { kept = next }
         return step
     }

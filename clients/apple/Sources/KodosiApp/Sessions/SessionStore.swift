@@ -133,7 +133,7 @@ public final class SessionStore {
     public func receive(_ event: RuntimeEvent) throws {
         switch event.type {
         case "sessions.snapshot":
-            try event.sessionList.map(receive)
+            if case let .sessions(list) = event.frequent { try receive(list) }
         case "session.file":
             try live.receiveFile(event)
         case let type where type.hasPrefix("document."):

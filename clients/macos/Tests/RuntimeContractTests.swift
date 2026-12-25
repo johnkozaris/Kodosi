@@ -13,7 +13,7 @@ func runtimeEvent(_ type: String, epoch: UInt64 = 1, userId: String? = "owner", 
     value["type"] = .string(type)
     value["accountEpoch"] = .uint(epoch)
     value["accountUserId"] = userId.map(JSONValue.string) ?? .null
-    return try JSONDecoder().decode(RuntimeEvent.self, from: JSONEncoder().encode(value))
+    return try RuntimeEvent(JSONEncoder().encode(value))
 }
 
 func runtimeReady(epoch: UInt64 = 1, userId: String? = "owner") throws -> RuntimeEvent {
@@ -44,6 +44,7 @@ func sessionFields(_ id: String, kind: String = "remote", connection: String = "
         "connectionState": .string(connection),
         "sharedWith": .array([]), "shownFace": .string("terminal"),
         "isConnected": .bool(reached), "canOpen": .bool(true), "canControl": .bool(reached), "canClose": .bool(reached),
+        "canLeave": .bool(false), "canAsk": .bool(false),
         "offersContinue": .bool(false), "canSwitchFace": .bool(false), "showsChat": .bool(false),
         "showsChatProgress": .bool(false), "waitsForConnection": .bool(false), "hostOffline": .bool(false),
         "unreachable": .bool(false), "isTroubled": .bool(false), "hasPrivateDesktop": .bool(reached),

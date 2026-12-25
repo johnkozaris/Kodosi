@@ -318,7 +318,7 @@ open class AppCore {
             if event.type == "dosi.canvases" {
                 sessions.observe(dosiCanvases: dosi.canvases)
             }
-        case "speech": SpeechAccount.shared.receive(event)
+        case "speech": try SpeechAccount.shared.receive(event)
         case "sharing": try approvals.receive(event)
         default: break
         }

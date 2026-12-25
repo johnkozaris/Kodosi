@@ -11,7 +11,7 @@ struct ShareInboxTests {
         payload["type"] = type
         payload["accountUserId"] = user ?? NSNull()
         payload["accountEpoch"] = epoch
-        try model.receive(JSONDecoder().decode(RuntimeEvent.self, from: JSONSerialization.data(withJSONObject: payload)))
+        try model.receive(RuntimeEvent(JSONSerialization.data(withJSONObject: payload)))
     }
 
     @Test(.timeLimit(.minutes(1))) func `a locked app restoring the same account keeps pending shares until unlock`() async throws {

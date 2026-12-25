@@ -34,7 +34,7 @@ final class DosiTalk {
     var trouble: TalkTrouble?
     private var localAvailable = false
     private(set) var usingSoniox = false
-    var available: Bool { SpeechAccount.shared.enabled ? Self.hasDetector : localAvailable }
+    var available: Bool { SpeechAccount.shared.state.enabled ? Self.hasDetector : localAvailable }
 
     @ObservationIgnored var notify: (String) -> Void = { _ in }
     @ObservationIgnored var changed: () -> Void = {}

@@ -67,6 +67,12 @@ private struct MeetingAction: Decodable {
     let everyoneKnows: Bool?
 }
 
+private struct MeetingRequest: Decodable {
+    let ticket: String
+    let target: MeetingTarget?
+    let action: MeetingAction
+}
+
 extension AppDependencies {
     func startMeeting(_ source: ListenSource, target: MeetingTarget?, notes: Bool, speech: UInt64? = nil) {
         guard !listener.busy, !listener.recordingOnHost else { return }
@@ -87,11 +93,9 @@ extension AppDependencies {
         case "meeting.notice":
             event.string("message").map(show)
         case "meeting.request":
-            let ticket: String = try event.value("ticket")
-            let target: MeetingTarget? = try event.value("target")
-            let action: MeetingAction = try event.value("action")
+            let asked = try event.decoded(as: MeetingRequest.self)
             commands.perform("meeting.reply", [
-                "ticket": .string(ticket), "report": controlMeeting(action, target: target),
+                "ticket": .string(asked.ticket), "report": controlMeeting(asked.action, target: asked.target),
             ])
         default:
             break
@@ -123,7 +127,7 @@ extension AppDependencies {
             guard !listener.busy, !listener.recordingOnHost else {
                 return failure(String(localized: "A meeting is already being recorded."))
             }
-            guard !SpeechAccount.shared.enabled else {
+            guard !SpeechAccount.shared.state.enabled else {
                 return failure(String(localized: "Start the meeting in the Mac app to choose whether to send audio to Soniox."))
             }
             guard action.everyoneKnows == true, let name = action.source, let notes = action.notes,

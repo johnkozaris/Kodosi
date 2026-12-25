@@ -4,6 +4,13 @@ import Observation
 @MainActor
 @Observable
 public final class ProjectStore {
+    private struct Listed: Decodable {
+        let projects: [ProjectEntry]
+        let invitations: [ProjectInvitationEntry]
+        let projectsTruncated: Bool
+        let invitationsTruncated: Bool
+    }
+
     public private(set) var entries: [ProjectEntry] = []
     public private(set) var invitations: [ProjectInvitationEntry] = []
     public private(set) var listTruncated = false
@@ -161,9 +168,9 @@ public final class ProjectStore {
         do {
             let reply = try await commands.request("project.open", ["projectId": .string(projectId)])
             guard memberships[projectId] === member, member.detailLoad == load else { return }
-            let project: ProjectEntry = try reply.value("project")
+            let opened = try reply.decoded(as: ProjectDetail.self)
             let listed = entries.first { $0.id == projectId }
-            details[projectId] = try ProjectDetail(project: listed ?? project, members: reply.value("members"))
+            details[projectId] = ProjectDetail(project: listed ?? opened.project, members: opened.members)
         } catch {
             if memberships[projectId] === member, member.detailLoad == load, !(error is CancellationError) {
                 detailFailures[projectId] = error.localizedDescription
@@ -228,25 +235,23 @@ public final class ProjectStore {
     }
 
     private func receiveList(_ event: RuntimeEvent) throws {
-        let received: [ProjectEntry] = try event.value("projects")
-        let receivedInvitations: [ProjectInvitationEntry] = try event.value("invitations")
-        let truncated = event.payload["projectsTruncated"] == true
-        let present = Set(received.map(\.id))
-        entries = received
-        invitations = receivedInvitations
+        let list = try event.decoded(as: Listed.self)
+        let present = Set(list.projects.map(\.id))
+        entries = list.projects
+        invitations = list.invitations
         listed = true
-        listTruncated = truncated || event.payload["invitationsTruncated"] == true
+        listTruncated = list.projectsTruncated || list.invitationsTruncated
         departed.subtract(present)
-        if !truncated {
+        if !list.projectsTruncated {
             forget(Set(memberships.keys).subtracting(present))
         }
-        for project in received {
+        for project in list.projects {
             if memberships[project.id] == nil { memberships[project.id] = Membership() }
             if let detail = details[project.id], detail.project != project {
                 details[project.id] = ProjectDetail(project: project, members: detail.members)
             }
         }
-        if let visible = visibleProjectId, !departed.contains(visible), truncated || present.contains(visible) {
+        if let visible = visibleProjectId, !departed.contains(visible), list.projectsTruncated || present.contains(visible) {
             Task { try? await loadDetail(visible) }
         }
     }

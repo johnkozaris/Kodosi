@@ -209,7 +209,7 @@ private func `a late remote open cannot take the stage back from a newer choice`
     try app.receive(runtimeEvent("account.state", epoch: 101, fields: ["step": "ready", "done": .uint(3), "deviceId": "this"]))
     try app.receive(runtimeReady(epoch: 500, userId: nil))
     try app.receive(runtimeEvent("account.state", epoch: 500, userId: nil, fields: ["step": "signedOut", "done": .uint(0)]))
-    #expect(restores.map { $0["accountEpoch"]?.uint64Value } == [100, 101, 500])
+    #expect(restores.map { $0["accountEpoch"] } == [.int(100), .int(101), .int(500)])
 }
 
 @Test func `keys wait after a pick until the session has the keyboard, but not after a click in a tile that is there`() throws {

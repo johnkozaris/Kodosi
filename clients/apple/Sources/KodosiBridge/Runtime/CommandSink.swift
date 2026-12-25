@@ -186,8 +186,7 @@ public final class CommandSink {
 
     /// Gives an answer to the one who asked. The runtime answers every command but the few that go out with `post`.
     public func receive(_ event: RuntimeEvent) {
-        guard let requestId = event.string("requestId"), let operation = event.string("operation"),
-              pending[requestId]?.operation == operation else { return }
+        guard let requestId = event.requestId, let operation = event.operation, pending[requestId]?.operation == operation else { return }
         switch event.type {
         case "command.done", "command.result": finish(requestId, result: .success(event))
         case "command.error": finish(requestId, result: .failure(RuntimeError(event)))

@@ -3,18 +3,20 @@ import SwiftUI
 
 public struct SpeechSettings: View {
     @Environment(\.theme) private var theme
-    private let speech = SpeechAccount.shared
+    private let account = SpeechAccount.shared
     private let symbol: KodosiIcon?
     @State private var editing = false
     @State private var key = ""
     @State private var region = "us"
-    @State private var voice = "Emma"
+    @State private var voice = ""
     @State private var saving = Attempt()
 
     /// With a symbol, the row leads with its tile.
     public init(symbol: KodosiIcon? = nil) {
         self.symbol = symbol
     }
+
+    private var speech: SpeechAccount.State { account.state }
 
     public var body: some View {
         let title = String(localized: "Use Soniox for speech", bundle: .module)
@@ -113,8 +115,8 @@ public struct SpeechSettings: View {
 
     private func save(_ enabled: Bool, remove: Bool = false) {
         saving.run {
-            try await speech.save(enabled: enabled, key: enabled ? key : "", region: enabled ? region : speech.region,
-                                  voice: enabled ? voice : speech.voice, remove: remove)
+            try await account.save(enabled: enabled, key: enabled ? key : "", region: enabled ? region : speech.region,
+                                   voice: enabled ? voice : speech.voice, remove: remove)
             dismiss()
         }
     }

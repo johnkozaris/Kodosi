@@ -91,7 +91,7 @@ public final class DosiStore {
             if next.turn != status.turn { invalidateRows() }
             if status != next { status = next }
         case "dosi.snapshot": try apply(event.value("dosi"))
-        case "dosi.item": try upsert(event.value("item"))
+        case "dosi.item": if case let .dosi(item) = event.frequent { upsert(item) }
         case "dosi.canvases":
             let next: [RuntimeSession] = try event.value("canvases")
             if canvases != next {
@@ -128,10 +128,10 @@ public final class DosiStore {
         unsent.line(words)
     }
 
-    public func question(forTerminal session: RuntimeSession) -> (DosiItem, DosiQuestion)? {
+    /// The newest open question about a session. `find` finds the session that a question names.
+    public func question(about session: String, find: (String) -> RuntimeSession?) -> (DosiItem, DosiQuestion)? {
         for item in openQuestions.reversed() {
-            guard case let .question(question) = item.body, let reference = question.terminal else { continue }
-            if refers(reference, to: session.id, named: session.name) {
+            if case let .question(question) = item.body, let reference = question.terminal, find(reference)?.id == session {
                 return (item, question)
             }
         }

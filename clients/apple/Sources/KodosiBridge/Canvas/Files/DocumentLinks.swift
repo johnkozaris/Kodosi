@@ -21,9 +21,15 @@ public final class DocumentLinks {
     }
 
     public func receive(_ event: RuntimeEvent) {
-        for link in open.allObjects {
-            link.receive(event)
+        if case let .part(part) = event.frequent {
+            link(of: part.pipe)?.receive(part)
+        } else if let pipe = event.string("pipe") {
+            link(of: pipe)?.receive(event, of: pipe)
         }
+    }
+
+    private func link(of pipe: String) -> DocumentLink? {
+        open.allObjects.first { $0.pipe == pipe }
     }
 
     public func renewAfterLoss() {

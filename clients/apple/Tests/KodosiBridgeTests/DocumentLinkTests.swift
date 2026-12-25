@@ -11,7 +11,7 @@ func documentEvent(_ type: String, _ fields: [String: Any]) throws -> RuntimeEve
     payload["type"] = type
     payload["accountEpoch"] = 0
     payload["accountUserId"] = NSNull()
-    return try JSONDecoder().decode(RuntimeEvent.self, from: JSONSerialization.data(withJSONObject: payload))
+    return try RuntimeEvent(JSONSerialization.data(withJSONObject: payload))
 }
 
 @MainActor

@@ -2,6 +2,15 @@ import Foundation
 import KodosiBridge
 import KodosiKit
 
+/// How far a pasted file is on its way to the session's computer.
+private struct FileNews: Decodable {
+    let name: String
+    let state: String
+    let sent: UInt64
+    let total: UInt64
+    let message: String?
+}
+
 extension LiveTerminal {
     #if os(macOS)
         func paste(files: [URL]) {
@@ -69,15 +78,13 @@ extension LiveTerminal {
         }
     }
 
-    /// The runtime copies a pasted file to the session's computer and tells how far it is.
     func follow(file event: RuntimeEvent) throws {
-        let name: String = try event.value("name")
-        let total = event.uint("total") ?? 0
-        switch event.string("state") {
+        let news = try event.decoded(as: FileNews.self)
+        switch news.state {
         case "sending":
-            file = TerminalFile(name: name, sent: event.uint("sent") ?? 0, total: total, arrived: false)
+            file = TerminalFile(name: news.name, sent: news.sent, total: news.total, arrived: false)
         case "sent":
-            let arrived = TerminalFile(name: name, sent: total, total: total, arrived: true)
+            let arrived = TerminalFile(name: news.name, sent: news.total, total: news.total, arrived: true)
             file = arrived
             Task {
                 try? await Task.sleep(for: .seconds(2))
@@ -85,7 +92,7 @@ extension LiveTerminal {
             }
         default:
             file = nil
-            inputError = event.string("message")
+            inputError = news.message
         }
     }
 }

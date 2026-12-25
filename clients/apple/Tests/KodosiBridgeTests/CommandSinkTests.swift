@@ -22,7 +22,7 @@ import Testing
         fields["type"] = .string(type)
         fields["accountUserId"] = "owner"
         fields["accountEpoch"] = .uint(1)
-        return try fields.decode(as: RuntimeEvent.self)
+        return try RuntimeEvent(JSONEncoder().encode(fields))
     }
     func post(_ words: String, next: String) throws -> String {
         state.message = words

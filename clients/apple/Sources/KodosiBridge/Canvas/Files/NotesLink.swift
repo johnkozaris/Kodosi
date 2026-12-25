@@ -15,15 +15,10 @@ public final class NotesLink {
     }
 
     public func receive(_ event: RuntimeEvent) {
-        switch event.type {
-        case "notes.frame":
-            if let frame = event.string("frame") {
-                onFrame(frame)
-            }
-        case "notes.state":
+        if case let .notes(frame) = event.frequent {
+            onFrame(frame)
+        } else if event.type == "notes.state" {
             onNotebook(try? event.value("notebook"))
-        default:
-            break
         }
     }
 }
