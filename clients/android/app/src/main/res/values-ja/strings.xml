@@ -96,7 +96,7 @@
     <string name="settings">設定</string>
     <string name="dosi">Dosi</string>
     <string name="notes">ノート</string>
-    <string name="notes_export_failed">ファイルを保存できませんでした。別の保存先をお試しください。</string>
+    <string name="file_not_saved">ファイルを保存できませんでした。別の保存先をお試しください。</string>
     <string name="machines">マシン</string>
     <string name="next_to_sessions">セッションの隣</string>
     <string name="bar_no_place">なし</string>
@@ -736,4 +736,8 @@
     <string name="send_to_chat">チャットに送信</string>
     <string name="undo">元に戻す</string>
     <string name="clear">クリア</string>
+    <string name="pen_red">赤</string>
+    <string name="pen_blue">青</string>
+    <string name="pen_ink">インク</string>
+    <string name="pen_highlight">ハイライト</string>
 </resources>

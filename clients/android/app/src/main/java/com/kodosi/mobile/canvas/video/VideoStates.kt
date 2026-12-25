@@ -12,10 +12,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -29,16 +25,15 @@ import com.kodosi.mobile.ui.ButtonKind
 import com.kodosi.mobile.ui.ButtonSize
 import com.kodosi.mobile.ui.Fading
 import com.kodosi.mobile.ui.KodosiButton
-import com.kodosi.mobile.ui.KodosiSpinner
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
+import com.kodosi.mobile.ui.LateSpinner
 import com.kodosi.mobile.ui.ProgressCaption
 import com.kodosi.mobile.ui.ReconnectingNotice
 import com.kodosi.mobile.ui.copyText
 import com.kodosi.mobile.ui.percentWords
 import com.kodosi.mobile.ui.well
 import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.delay
 
 /** What a person sees where the picture of a computer goes. */
 internal sealed interface VideoShows {
@@ -87,7 +82,7 @@ internal fun BoxScope.VideoCover(shows: VideoShows, retry: () -> Unit) {
         when (shown) {
             is VideoShows.Note -> VideoNote(shown.symbol, shown.line, retry.takeIf { shown.retries })
             is VideoShows.Getting -> Getting(shown.percent)
-            VideoShows.Opening -> FirstWait()
+            VideoShows.Opening -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LateSpinner() }
             VideoShows.Live, VideoShows.Resting -> Unit
         }
     }
@@ -134,21 +129,9 @@ private fun VideoNote(symbol: AppSymbol, line: String, retry: (() -> Unit)? = nu
 }
 
 @Composable
-private fun FirstWait() {
-    var long by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        delay(FIRST_WAIT_MS)
-        long = true
-    }
-    if (long) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { KodosiSpinner(Modifier.size(18.dp)) }
-}
-
-@Composable
 internal fun CopiesToClipboard(feed: VideoFeed) {
     val context = LocalContext.current
     LaunchedEffect(feed) {
         feed.copies.collect { context.copyText(it) }
     }
 }
-
-private const val FIRST_WAIT_MS = 500L

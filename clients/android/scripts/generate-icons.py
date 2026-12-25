@@ -42,6 +42,7 @@ SYMBOLS = {
     "COMPOSE": "compose",
     "REFRESH": "refresh",
     "STOP": "stop",
+    "UNDO": "undo",
     "CHECK": "check",
     "TASKS": "tasks",
     "REPOSITORY": "repository",
@@ -174,6 +175,7 @@ def symbols() -> str:
     if missing := sorted(set(SYMBOLS.values()) - set(icons.names())):
         raise SystemExit(f"These icons of AppSymbol are not in clients/assets/icons/svg: {', '.join(missing)}")
     entries = ",\n".join(entry(name, icon) for name, icon in SYMBOLS.items())
+    # The lint of the system takes the pieces of a path for words that miss a space.
     return f"""// {HOW}
 package com.kodosi.mobile.ui
 
@@ -181,6 +183,7 @@ package com.kodosi.mobile.ui
  * The Kodosi icons that the app shows, each as filled outlines on a 24-point grid: [line] at rest, and [solid] for a
  * selected state or a filled mark. A `PLACE_` icon is a place's key in the bar.
  */
+@Suppress("TextConcatSpace")
 enum class AppSymbol(internal val line: String, internal val solid: String = line) {{
 {entries}
 }}

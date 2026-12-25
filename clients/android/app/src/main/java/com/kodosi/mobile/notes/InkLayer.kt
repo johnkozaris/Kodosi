@@ -20,6 +20,10 @@ import androidx.ink.authoring.InProgressShapesView
 import androidx.ink.authoring.InProgressStrokeId
 import androidx.input.motionprediction.MotionEventPredictor
 
+/**
+ * Holds the page and draws what a pen writes until the page shows it. On a BOOX the panel draws that itself, see
+ * [BooxPen].
+ */
 @SuppressLint("ViewConstructor")
 @OptIn(ExperimentalCustomShapeWorkflowApi::class)
 internal class InkLayer(context: Context, private val web: WebView, private val page: NotesPage) :

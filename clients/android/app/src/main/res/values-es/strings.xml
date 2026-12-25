@@ -96,7 +96,7 @@
     <string name="settings">Ajustes</string>
     <string name="dosi">Dosi</string>
     <string name="notes">Notas</string>
-    <string name="notes_export_failed">No se pudo guardar el archivo. Prueba con otra ubicación.</string>
+    <string name="file_not_saved">No se pudo guardar el archivo. Prueba con otra ubicación.</string>
     <string name="machines">Equipos</string>
     <string name="next_to_sessions">Junto a Sesiones</string>
     <string name="bar_no_place">Ninguno</string>
@@ -644,6 +644,7 @@
     <string name="chat_latest">Lo más reciente</string>
     <plurals name="new_count">
         <item quantity="one">%1$d nuevo</item>
+        <item quantity="many">%1$d nuevos</item>
         <item quantity="other">%1$d nuevos</item>
     </plurals>
     <string name="chat_context_used">Contexto: %1$d %% usado</string>
@@ -775,4 +776,8 @@
     <string name="send_to_chat">Enviar al chat</string>
     <string name="undo">Deshacer</string>
     <string name="clear">Borrar</string>
+    <string name="pen_red">Rojo</string>
+    <string name="pen_blue">Azul</string>
+    <string name="pen_ink">Tinta</string>
+    <string name="pen_highlight">Resaltador</string>
 </resources>

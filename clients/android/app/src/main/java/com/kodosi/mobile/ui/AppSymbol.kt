@@ -5,6 +5,7 @@ package com.kodosi.mobile.ui
  * The Kodosi icons that the app shows, each as filled outlines on a 24-point grid: [line] at rest, and [solid] for a
  * selected state or a filled mark. A `PLACE_` icon is a place's key in the bar.
  */
+@Suppress("TextConcatSpace")
 enum class AppSymbol(internal val line: String, internal val solid: String = line) {
     TERMINAL(
         "M8.76 3.5Q2 3.5 2 10.26L2 13.74Q2 20.5 8.76 20.5H15.24Q22 20.5 22 13.74V10.26Q22 3.5 15.24 3.5ZM8.76 5.5 15." +
@@ -218,6 +219,10 @@ enum class AppSymbol(internal val line: String, internal val solid: String = lin
             "0.4Q6.6 6.6 10.4 6.6Z",
         "M10.4 4.6Q7.5 4.6 6.05 6.05Q4.6 7.5 4.6 10.4L4.6 13.6Q4.6 19.4 10.4 19.4H13.6Q19.4 19.4 19.4 13.6V10.4Q19.4 " +
             "4.6 13.6 4.6Z"
+    ),
+    UNDO(
+        "M18 18.6H20V13.4Q20 8.2 14.8 8.2H7.814L9.643 6.371L8.229 4.957L4.693 8.493Q4.339 8.846 4.339 9.2Q4.339 9.554" +
+            " 4.693 9.907L8.229 13.443L9.643 12.029L7.814 10.2H14.8Q18 10.2 18 13.4Z"
     ),
     CHECK("M5.507 11.893 4.093 13.307 8.893 18.107Q9.6 18.814 10.307 18.107L19.907 8.507L18.493 7.093L9.6 15.986Z"),
     TASKS(

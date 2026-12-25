@@ -50,9 +50,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kodosi.mobile.R
+import com.kodosi.mobile.bitmap
 import com.kodosi.mobile.canvas.CanvasItem
 import com.kodosi.mobile.canvas.CanvasStore
-import com.kodosi.mobile.scale
 import com.kodosi.mobile.ui.Elevation
 import com.kodosi.mobile.ui.FileIcon
 import com.kodosi.mobile.ui.KodosiTheme
@@ -200,13 +200,8 @@ private sealed interface ShelfPreview {
 
 private fun shelfPreview(content: ByteArray, kind: CanvasItem.Kind, directory: File): ShelfPreview? = runCatching {
     when (kind) {
-        CanvasItem.Kind.PICTURE -> ShelfPreview.Picture(
-            ImageDecoder.decodeBitmap(
-                ImageDecoder.createSource(ByteBuffer.wrap(content))
-            ) { decoder, info, _ ->
-                decoder.scale(info.size, 360f / maxOf(info.size.width, info.size.height))
-            }
-        )
+        CanvasItem.Kind.PICTURE ->
+            ShelfPreview.Picture(ImageDecoder.createSource(ByteBuffer.wrap(content)).bitmap(360))
 
         CanvasItem.Kind.PDF -> {
             val file = File.createTempFile("canvas-preview-", ".pdf", directory)

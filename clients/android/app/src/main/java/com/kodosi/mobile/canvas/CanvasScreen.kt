@@ -19,20 +19,25 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
 import com.kodosi.mobile.canvas.browser.BrowserScreen
 import com.kodosi.mobile.canvas.files.CanvasItemView
 import com.kodosi.mobile.canvas.files.CanvasShelf
+import com.kodosi.mobile.canvas.files.FileView
 import com.kodosi.mobile.canvas.files.rememberFileActions
+import com.kodosi.mobile.canvas.markup.CanvasMarking
+import com.kodosi.mobile.canvas.markup.CanvasMarkup
 import com.kodosi.mobile.canvas.screen.ScreenView
 import com.kodosi.mobile.runtime.NativeRuntime
 import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.sessions.RuntimeSession
-import com.kodosi.mobile.sessions.SessionFace
+import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.DockItem
 import com.kodosi.mobile.ui.EmptyState
@@ -66,7 +71,10 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
     val choose: (CanvasItem) -> Unit = { model.canvas.pick(sessionId, it.key) }
     val actions: (CanvasItem) -> Unit = { menu = CanvasMenu(it) }
     val files = rememberFileActions(model, sessionId, canvas, session?.canControl == true)
-    var selection by remember(item?.key) { mutableStateOf<suspend () -> String?>({ null }) }
+    var view by remember(item?.key) { mutableStateOf(FileView()) }
+    // Only the file in front has a view.
+    val menuView = if (menuItem == item) view else FileView()
+    var marking by remember(sessionId) { mutableStateOf<CanvasMarking?>(null) }
 
     fun askAbout(key: String?, words: suspend () -> String?) {
         val current = session ?: return
@@ -92,68 +100,79 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
     }
     CanvasWatched(model, sessionId, part, drawn.current)
     val parts = canvasParts(session, drawn, part)
-    val asks =
-        session?.canAsk == true && (menuItem != null || (part == CanvasPart.BROWSER && canvas?.browser != null))
-    Column(Modifier.fillMaxSize().background(KodosiTheme.colors.sheet)) {
-        PageHeader(stringResource(R.string.canvas), back, titleContent = {
-            if (parts.isEmpty()) {
-                Text(stringResource(R.string.canvas), style = KodosiType.headline)
-            } else {
-                SectionDock(parts.map { it.second }, parts.indexOfFirst { it.first == part }) { show(parts[it].first) }
-            }
-        }, actions = {
-            if (menuItem != null || asks) {
-                CanvasMenuKey(
-                    model,
-                    sessionId,
-                    open = menu != null,
-                    item = menuItem,
-                    several = (canvas?.items?.size ?: 0) > 1,
-                    show = { menu = CanvasMenu(null) },
-                    close = { menu = null },
-                    save = files.save,
-                    ask = { askAbout(menuItem?.key, if (menuItem == item) selection else ({ null })) }.takeIf { asks }
-                )
-            }
-        })
-        if (shownFile != null) {
-            CanvasFilesBar(
-                canvas.tabs,
-                shownFile.key,
-                shelf,
-                { model.canvas.shelf(sessionId, !shelf) },
-                choose,
-                remove = { file -> model.act { model.canvas.remove(sessionId, file.key) } },
-                actions = actions,
-                add = files.add
-            )
-        }
-        Unfolding(files.working) { ProgressCaption(stringResource(R.string.uploading)) }
-        Unfolding(drawn.opening) { ProgressCaption(stringResource(R.string.loading)) }
-        CanvasLinks(session?.hostName) {
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                when {
-                    shelf -> CanvasShelf(canvas.items, model.canvas, sessionId, choose, actions)
-
-                    item != null -> CanvasItemView(model, sessionId, item) { selection = it }
-
-                    part == CanvasPart.BROWSER && canvas?.browser != null -> BrowserScreen(
+    val browser = canvas?.browser?.takeIf { part == CanvasPart.BROWSER }
+    val asks = session?.canAsk == true && (menuItem != null || browser != null)
+    val takesMarks = if (item != null) item.takesMarks else browser?.takesMarks == true
+    val mark = { marking = session?.let { CanvasMarking(it, item) } }.takeIf { session?.canAsk == true && takesMarks }
+    // On a small phone the parts of the canvas need the header, and More has Markup too.
+    val roomToMark = LocalWindowInfo.current.containerDpSize.width >= 390.dp
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().background(KodosiTheme.colors.sheet)) {
+            PageHeader(stringResource(R.string.canvas), back, titleContent = {
+                if (parts.isEmpty()) {
+                    Text(stringResource(R.string.canvas), style = KodosiType.headline)
+                } else {
+                    SectionDock(parts.map { it.second }, parts.indexOfFirst { it.first == part }) {
+                        show(parts[it].first)
+                    }
+                }
+            }, actions = {
+                if (mark != null && roomToMark) ActionIcon(AppSymbol.PENCIL, R.string.markup, mark)
+                if (menuItem != null || asks) {
+                    CanvasMenuKey(
                         model,
                         sessionId,
-                        canvas.browser,
-                        session.hostLabel,
-                        session.hostOffline,
-                        profile = session.hostDeviceId?.takeUnless { canvas.browser.ownSignIns } ?: sessionId,
-                        ask = if (session.canAsk) ({ words -> askAbout(null) { words } }) else null
+                        open = menu != null,
+                        item = menuItem,
+                        several = (canvas?.items?.size ?: 0) > 1,
+                        show = { menu = CanvasMenu(null) },
+                        close = { menu = null },
+                        save = files.save,
+                        ask = { askAbout(menuItem?.key, menuView.words) }.takeIf { asks },
+                        mark = mark.takeIf { menuItem == item }
                     )
+                }
+            })
+            if (shownFile != null) {
+                CanvasFilesBar(
+                    canvas.tabs,
+                    shownFile.key,
+                    shelf,
+                    { model.canvas.shelf(sessionId, !shelf) },
+                    choose,
+                    remove = { file -> model.act { model.canvas.remove(sessionId, file.key) } },
+                    actions = actions,
+                    add = files.add
+                )
+            }
+            Unfolding(files.working) { ProgressCaption(stringResource(R.string.uploading)) }
+            Unfolding(drawn.opening) { ProgressCaption(stringResource(R.string.loading)) }
+            CanvasLinks(session?.hostName) {
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    when {
+                        shelf -> CanvasShelf(canvas.items, model.canvas, sessionId, choose, actions)
 
-                    part == CanvasPart.SCREEN && canvas?.screen != null ->
-                        ScreenView(model, sessionId, session.hostLabel, canvas.screen.shared, session.hostOffline)
+                        item != null -> CanvasItemView(model, sessionId, item) { view = it }
 
-                    !drawn.opening -> EmptyCanvas(files.add, ofFiles = drawn.emptyFiles)
+                        browser != null -> BrowserScreen(
+                            model,
+                            sessionId,
+                            browser,
+                            session.hostLabel,
+                            session.hostOffline,
+                            profile = session.hostDeviceId?.takeUnless { browser.ownSignIns } ?: sessionId,
+                            ask = if (session.canAsk) ({ words -> askAbout(null) { words } }) else null
+                        )
+
+                        part == CanvasPart.SCREEN && canvas?.screen != null ->
+                            ScreenView(model, sessionId, session.hostLabel, canvas.screen.shared, session.hostOffline)
+
+                        !drawn.opening -> EmptyCanvas(files.add, ofFiles = drawn.emptyFiles)
+                    }
                 }
             }
         }
+        marking?.let { CanvasMarkup(model, it, view, close = { marking = null }, ask) }
     }
 }
 
@@ -205,7 +224,7 @@ private suspend fun AppModel.askAbout(session: RuntimeSession, key: String?, sel
     )?.decodeToString() ?: throw RuntimeFailure(words.didNotWork)
     if (session.dosi) {
         dosi.ask(question)
-    } else if (session.shownFace == SessionFace.CHAT && session.face != null) {
+    } else if (session.chats) {
         chats.chat(session.id).write(question)
     } else {
         sessions.act("session.input", session, fields("text" to question))

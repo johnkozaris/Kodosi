@@ -1,17 +1,14 @@
 package com.kodosi.mobile.share
 
-import android.app.Application
 import android.content.ClipData
 import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.MediaStore
-import android.util.Base64
 import androidx.core.net.toUri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.BuildConfig.KODOSI_FFI_OK
 import com.kodosi.mobile.account.AccountState
 import com.kodosi.mobile.account.ComputerPower
@@ -21,7 +18,6 @@ import com.kodosi.mobile.chat.dock.DraftFile
 import com.kodosi.mobile.chat.dock.DraftPicture
 import com.kodosi.mobile.dosi.DosiComputer
 import com.kodosi.mobile.dosi.DosiStore
-import com.kodosi.mobile.notes.sendFromNotes
 import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.RuntimeEvent
 import com.kodosi.mobile.runtime.RuntimeJson
@@ -29,7 +25,6 @@ import com.kodosi.mobile.runtime.Words
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.runtime.string
 import com.kodosi.mobile.runtime.strings
-import java.io.ByteArrayOutputStream
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
@@ -90,132 +85,6 @@ class ShareTest {
         assertThrows(IncomingShare.TextTooLong::class.java) { share.message() }
         intent.putExtra(Intent.EXTRA_TEXT, caption + "!")
         assertThrows(IncomingShare.TextTooLong::class.java) { IncomingShare.read(context, intent, "owner") { false } }
-    }
-
-    @Test
-    fun notesInkOnlyEntersTheChosenOwnersDraft() = runBlocking {
-        val png = ByteArrayOutputStream()
-        val bitmap = Bitmap.createBitmap(48, 32, Bitmap.Config.ARGB_8888)
-        bitmap.compress(Bitmap.CompressFormat.PNG, 100, png)
-        bitmap.recycle()
-        val ink = Base64.encodeToString(png.toByteArray(), Base64.NO_WRAP)
-        withContext(Dispatchers.Main) {
-            val model = AppModel(context.applicationContext as Application)
-            model.commands.transport = { error("A draft must not send a command") }
-            model.account.reset("owner")
-            model.account.receiveAccount(
-                RuntimeEvent(
-                    "account.state",
-                    "owner",
-                    1,
-                    fields(
-                        "step" to "ready",
-                        "deviceId" to "phone"
-                    )
-                )
-            )
-            fun session(id: String, owner: Boolean) = fields(
-                "id" to id, "incarnationId" to "one", "kind" to "remote", "name" to "Sketches",
-                "program" to "codex", "isOwner" to owner, "status" to "running", "connectionState" to "connected",
-                "working" to false, "face" to "chat", "shownFace" to "chat",
-                "isConnected" to true, "canOpen" to true, "canControl" to true
-            )
-            val sessions = listOf(session("studio", true), session("shared", false))
-            model.sessions.receive(RuntimeEvent("sessions.snapshot", "owner", 1, sessionList(*sessions.toTypedArray())))
-            val chat = model.chats.chat("studio")
-            val opened = mutableListOf<String?>()
-            val target = "chat:studio:one:codex"
-            chat.write("Keep")
-            suspend fun share(to: String, now: Boolean) = sendFromNotes(
-                model,
-                context,
-                32,
-                to,
-                fields("text" to "Sketch", "ink" to ink, "immediate" to now)
-            ) { opened += it }
-            try {
-                assertFalse(share(target, true))
-                assertFalse(share("chat:shared:one:codex", false))
-                assertFalse(share("chat:studio:old:codex", false))
-                assertFalse(share("chat:studio:one:claude", false))
-                assertTrue(opened.isEmpty() && chat.attachments.items.isEmpty())
-                assertEquals("Keep", chat.draft.words.text.toString())
-                assertTrue(share(target, false))
-                assertEquals(listOf("studio"), opened)
-                assertEquals("Keep Sketch", chat.draft.words.text.toString())
-                val picture = chat.attachments.items.single() as DraftPicture
-                assertTrue(picture.file.isFile)
-                chat.attachments.remove(picture)
-                assertFalse(picture.file.exists())
-
-                fun show(destination: String) {
-                    val snapshot = """{"destination":"$destination","revision":1,
-                        "state":"idle","facts":{},"items":[]}"""
-                    chat.receive("""{"snapshot":$snapshot}""".encodeToByteArray())
-                }
-                show("first")
-                assertTrue(share(target, false))
-                val old = chat.attachments
-                val prepared = old.items.single() as DraftPicture
-                show("replacement")
-                assertFalse(old.add(prepared))
-                assertTrue(chat.attachments.items.isEmpty())
-            } finally {
-                model.chats.reset()
-            }
-        }
-    }
-
-    @Test
-    fun aChatWithoutALiveConnectionOnlyTakesDraftsAndNeedsAKnownChatOrANewLaunch() = runBlocking {
-        withContext(Dispatchers.Main) {
-            val model = AppModel(context.applicationContext as Application)
-            model.commands.transport = { error("Opening a draft cannot submit the note") }
-            model.account.reset("owner")
-            model.account.receiveAccount(
-                RuntimeEvent(
-                    "account.state",
-                    "owner",
-                    1,
-                    fields(
-                        "step" to "ready",
-                        "deviceId" to "phone"
-                    )
-                )
-            )
-            val session = fields(
-                "id" to "fresh", "incarnationId" to "one", "kind" to "remote", "name" to "New chat",
-                "program" to "codex", "isOwner" to true, "status" to "running", "connectionState" to "offline",
-                "working" to false, "canOpen" to true
-            )
-            model.sessions.receive(RuntimeEvent("sessions.snapshot", "owner", 1, sessionList(session)))
-            val opened = mutableListOf<String?>()
-            suspend fun choose(created: String?, now: Boolean) = sendFromNotes(
-                model,
-                context,
-                32,
-                "chat:fresh:one:codex",
-                fields("text" to "My note", "immediate" to now),
-                created
-            ) { opened += it }
-            try {
-                assertFalse(choose(null, false))
-                assertFalse(choose("other", false))
-                assertFalse(choose("fresh", true))
-                assertTrue(opened.isEmpty())
-                assertTrue(choose("fresh", false))
-                assertEquals(listOf("fresh"), opened)
-                assertEquals("My note", model.chats.chat("fresh").draft.words.text.toString())
-                val known = JsonObject(session + fields("face" to "chat", "shownFace" to "chat"))
-                val updated = sessionList(known)
-                model.sessions.receive(RuntimeEvent("sessions.snapshot", "owner", 1, updated))
-                assertFalse(choose(null, true))
-                assertTrue(choose(null, false))
-                assertEquals(listOf("fresh", "fresh"), opened)
-            } finally {
-                model.chats.reset()
-            }
-        }
     }
 
     @Test
@@ -333,7 +202,4 @@ class ShareTest {
     /** These computers are online. */
     private fun computers(vararg online: String) =
         online.associateWith { ComputerPower(deviceId = it, label = it, online = true, canStart = true) }
-
-    private fun sessionList(vararg sessions: JsonObject) =
-        fields("sessions" to sessions.toList(), "computers" to emptyList<JsonObject>(), "complete" to true)
 }

@@ -96,7 +96,7 @@
     <string name="settings">设置</string>
     <string name="dosi">Dosi</string>
     <string name="notes">笔记</string>
-    <string name="notes_export_failed">无法保存文件。请尝试其他位置。</string>
+    <string name="file_not_saved">无法保存文件。请尝试其他位置。</string>
     <string name="machines">电脑</string>
     <string name="next_to_sessions">会话旁边</string>
     <string name="bar_no_place">无</string>
@@ -736,4 +736,8 @@
     <string name="send_to_chat">发送到聊天</string>
     <string name="undo">撤销</string>
     <string name="clear">清除</string>
+    <string name="pen_red">红色</string>
+    <string name="pen_blue">蓝色</string>
+    <string name="pen_ink">墨水</string>
+    <string name="pen_highlight">高亮</string>
 </resources>

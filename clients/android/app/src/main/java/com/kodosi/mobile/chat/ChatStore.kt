@@ -12,7 +12,6 @@ import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.runtime.Words
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.runtime.string
-import com.kodosi.mobile.sessions.RuntimeSession
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.sync.Semaphore
@@ -70,19 +69,6 @@ class ChatStore(
                 "draft" to message.json,
                 "pictures" to pictures.map(File::getAbsolutePath),
                 "files" to files.map(File::getAbsolutePath)
-            )
-        )
-    }
-
-    /** Gives these words to this agent, in this run of the session and nowhere else. */
-    suspend fun prompt(session: RuntimeSession, words: String) {
-        commands.request(
-            "chat.prompt",
-            fields(
-                "sessionId" to session.id,
-                "incarnationId" to session.incarnationId,
-                "agent" to session.agent.name.lowercase(),
-                "text" to words
             )
         )
     }

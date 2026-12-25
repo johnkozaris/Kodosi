@@ -51,6 +51,7 @@ internal class BooxStroke(points: List<TouchPoint>, scale: Float, maxPressure: F
     }
 }
 
+/** Lets the panel of a BOOX draw what the pen writes, faster than an app can, and gives each stroke to the page. */
 internal class BooxPen private constructor(private val view: InkLayer) : RawInputCallback() {
     private val reader = RawInputReader()
     private val main = Handler.createAsync(Looper.getMainLooper())
@@ -275,7 +276,11 @@ internal class BooxPen private constructor(private val view: InkLayer) : RawInpu
                 }
                 val old = pen.ink
                 pen.ink = ink
-                if (old == null) pen.arm() else if (pen.started) pen.change(old, ink)
+                if (old == null) {
+                    pen.arm()
+                } else if (pen.started) {
+                    pen.change(old, ink)
+                }
                 true
             }.onFailure { failed(view, it) }.getOrDefault(false)
         }

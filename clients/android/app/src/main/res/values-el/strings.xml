@@ -96,7 +96,7 @@
     <string name="settings">Ρυθμίσεις</string>
     <string name="dosi">Dosi</string>
     <string name="notes">Σημειώσεις</string>
-    <string name="notes_export_failed">Δεν ήταν δυνατή η αποθήκευση του αρχείου. Δοκιμάστε άλλη τοποθεσία.</string>
+    <string name="file_not_saved">Δεν ήταν δυνατή η αποθήκευση του αρχείου. Δοκιμάστε άλλη τοποθεσία.</string>
     <string name="machines">Υπολογιστές</string>
     <string name="next_to_sessions">Δίπλα στις Συνεδρίες</string>
     <string name="bar_no_place">Κανένα</string>
@@ -756,4 +756,8 @@
     <string name="send_to_chat">Αποστολή στη συνομιλία</string>
     <string name="undo">Αναίρεση</string>
     <string name="clear">Εκκαθάριση</string>
+    <string name="pen_red">Κόκκινο</string>
+    <string name="pen_blue">Μπλε</string>
+    <string name="pen_ink">Μελάνι</string>
+    <string name="pen_highlight">Επισήμανση</string>
 </resources>

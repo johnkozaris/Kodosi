@@ -160,7 +160,12 @@ fun KodosiTextButton(
 }
 
 @Composable
-fun KodosiSendKey(enabled: Boolean, working: Boolean, onClick: () -> Unit) {
+fun KodosiSendKey(
+    enabled: Boolean,
+    working: Boolean,
+    description: String = stringResource(R.string.send),
+    onClick: () -> Unit
+) {
     val colors = KodosiTheme.colors
     val reduced = reducedMotion()
     ComposerKey(
@@ -174,7 +179,7 @@ fun KodosiSendKey(enabled: Boolean, working: Boolean, onClick: () -> Unit) {
         AppIcon(
             AppSymbol.SEND,
             modifier = Modifier.size(14.dp),
-            description = stringResource(R.string.send),
+            description = description,
             tint = if (enabled) colors.onAccent else colors.inkFaint
         )
         if (working && !reduced) {

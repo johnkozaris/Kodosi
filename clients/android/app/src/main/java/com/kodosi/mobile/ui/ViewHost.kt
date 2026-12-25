@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.MutableContextWrapper
 import android.content.res.AssetManager
+import android.graphics.Bitmap
 import android.view.ViewGroup
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
@@ -20,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.core.view.drawToBitmap
 import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
@@ -66,6 +68,9 @@ internal suspend fun WebView.words(script: String, lifetime: Job): String? {
         words.cancel()
     }
 }
+
+/** The page as the person has it before them now. */
+internal fun WebView.picture(): Bitmap? = runCatching { drawToBitmap() }.getOrNull()
 
 internal abstract class ViewHost(
     context: Context,
