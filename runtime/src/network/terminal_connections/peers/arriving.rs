@@ -11,7 +11,8 @@ use tokio::sync::oneshot;
 use uuid::Uuid;
 
 use super::{
-    ARRIVAL, Bound, DIAL, MOST_CONNECTIONS, Peers, REFUSED, RELAY_HEAD_START, TAKEN, identity,
+    ARRIVAL, Bound, Peers, REFUSED, RELAY_HEAD_START, TAKEN,
+    bound::{DIAL, MOST_CONNECTIONS, identity},
     lane::{Lane, Use},
     networks::usable,
 };

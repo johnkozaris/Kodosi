@@ -86,9 +86,8 @@ impl Runtime {
             return;
         }
         self.speech.reading = true;
-        let network = self.network.clone();
-        self.spawn_for_person(
-            async move { network.speech_read(account).await },
+        self.ask_server(
+            move |network| async move { network.speech_read(account).await },
             |runtime, result| runtime.speech_updated(None, result.map_err(Error::from)),
         );
     }

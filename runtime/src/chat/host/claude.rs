@@ -17,10 +17,11 @@ use super::{
     agent::{Agent, Route, is_command, list, number, text, words},
     cut::{ends_of, start_of},
     items::Items,
-    mention::with_pictures,
+    mention::with_attached_pictures,
     state::{Chat, Doing},
 };
 use crate::{
+    agents::AgentSettings,
     chat::{
         facts::{ChatContext, ChatFacts, ChatNow},
         items::{ChatBody, ChatGiven, ChatNote, TurnEnd},
@@ -61,6 +62,8 @@ pub(super) struct Claude {
     switches: bool,
     conversation: String,
     model: Option<String>,
+    /// The effort that a command has set. Claude does not say which one it started with.
+    effort: Option<String>,
     ways: Ways,
 }
 
@@ -173,10 +176,14 @@ impl Claude {
         }
         conversation.clone_into(&mut self.conversation);
         chat.linked = true;
-        self.ways.greeted(event);
+        let started_in = self.ways.greeted(event).and_then(mode);
         self.saw_mode(chat, event);
         self.switched(chat, event);
         chat.change_facts(|facts| {
+            // Claude itself says both only with its first answer.
+            facts.mode = facts.mode.or(started_in);
+            let effort = started_with(event, "--effort").map(str::to_owned);
+            facts.effort = facts.effort.take().or(effort);
             facts.agent = Some(Self::NAME.to_owned());
             facts.draft_key = crate::chat::facts::draft_key(Self::NAME, Some(conversation));
             facts.folder = words(event, "cwd").or_else(|| facts.folder.take());
@@ -201,6 +208,7 @@ impl Claude {
             handed: std::mem::take(&mut self.handed),
             sent: self.sent,
             conversation: std::mem::take(&mut self.conversation),
+            effort: self.effort.take(),
             ways: self.ways.clone(),
             ..Self::default()
         };
@@ -259,8 +267,12 @@ impl Agent for Claude {
         Self::NAME
     }
 
-    fn runs<'a>(&'a self, _facts: &'a ChatFacts) -> Option<(&'a str, Option<&'a str>)> {
-        self.model.as_deref().map(|model| (model, None))
+    fn runs(&self, _facts: &ChatFacts) -> AgentSettings {
+        AgentSettings {
+            model: self.model.clone(),
+            effort: self.effort.clone(),
+            ..AgentSettings::default()
+        }
     }
 
     fn apply(&mut self, chat: &mut Chat, event: &Value) {
@@ -295,7 +307,7 @@ impl Agent for Claude {
             "tool" => self.begin(chat, event, at),
             "stepEnd" => self.end_step(chat, event, at),
             "turnEnd" if helper.is_empty() => self.end_turn(chat, event, at),
-            "turnEnd" => self.end_helper(chat, helper, text(event, "reason")),
+            "turnEnd" => self.end_helper(chat, helper, event),
             "ask" => self.ask(chat, event),
             "releaseAsk" => {
                 let id = text(event, "ask");
@@ -315,6 +327,10 @@ impl Agent for Claude {
             }
             "measure" => measure(chat, event),
             "model" => self.switched(chat, event),
+            "effort" => {
+                self.effort = words(event, "effort");
+                chat.change_facts(|facts| facts.effort.clone_from(&self.effort));
+            }
             "cwd" => chat.change_facts(|facts| {
                 facts.folder = words(event, "cwd").or_else(|| facts.folder.take());
             }),
@@ -439,7 +455,7 @@ impl Agent for Claude {
             let text = if command {
                 next.said.clone()
             } else {
-                with_pictures(&next.said, &next.pictured)
+                with_attached_pictures(&next.said, &next.pictured)
             };
             self.sent += 1;
             let what = if command { "command" } else { "prompt" };
@@ -512,6 +528,21 @@ impl Agent for Claude {
         let stops = !chat.refuse_asks() && self.turn.is_some();
         stops.then(|| json!({"do": "stop"}))
     }
+}
+
+/// What the line that started Claude gives for this option.
+fn started_with<'a>(hello: &'a Value, option: &str) -> Option<&'a str> {
+    let mut arguments = list(hello, "arguments").filter_map(Value::as_str);
+    while let Some(argument) = arguments.next() {
+        if argument == option {
+            return arguments.next();
+        }
+        let value = argument.strip_prefix(option);
+        if let Some(value) = value.and_then(|value| value.strip_prefix('=')) {
+            return Some(value);
+        }
+    }
+    None
 }
 
 fn measure(chat: &mut Chat, usage: &Value) {

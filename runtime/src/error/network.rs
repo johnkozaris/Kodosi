@@ -119,6 +119,12 @@ impl From<serde_json::Error> for Error {
     }
 }
 
+impl From<bytes::TryGetError> for Error {
+    fn from(_: bytes::TryGetError) -> Self {
+        invalid("A message ended too early.")
+    }
+}
+
 impl From<Text> for Error {
     fn from(text: Text) -> Self {
         Self::Text(text)

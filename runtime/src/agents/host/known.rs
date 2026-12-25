@@ -379,12 +379,12 @@ impl Agent {
             .map(|name| format!("/rename {name}"))
     }
 
-    /// What the chat of a running agent says about its model.
-    pub(crate) fn running(self, model: &str, context: Option<&str>) -> Option<AgentSettings> {
+    /// What the chat of a running agent says about its model, with Kodosi's name for it.
+    pub(crate) fn running(self, runs: AgentSettings) -> Option<AgentSettings> {
+        let model = (self.known().model_named)(runs.model.as_deref()?)?.to_owned();
         Some(AgentSettings {
-            model: Some((self.known().model_named)(model)?.to_owned()),
-            context: context.map(str::to_owned),
-            ..AgentSettings::default()
+            model: Some(model),
+            ..runs
         })
         .filter(AgentSettings::is_valid)
     }

@@ -3,19 +3,20 @@
 use serde_json::Value;
 
 use super::{
-    Claude,
+    Claude, REFUSED_WITH_WORDS,
     tools::{described, fail, finish, is_hidden, kind},
 };
 use crate::chat::{
     facts::ChatNow,
     host::{
         MOST_TARGET,
-        agent::{list, number, parts, said_in, sources, text},
+        agent::{list, number, parts, person, said_in, sources, text},
         cut::start_of,
         diff, pictures,
         places::Places,
         state::Chat,
     },
+    items::ChatBody,
     steps::{ChatTool, ToolDetail, ToolState},
 };
 
@@ -68,7 +69,7 @@ impl Claude {
         }
     }
 
-    pub(super) fn result(&self, chat: &mut Chat, block: &Value) {
+    pub(super) fn result(&self, chat: &mut Chat, block: &Value, at: u64) {
         let id = text(block, "tool_use_id");
         Self::close(chat, id);
         let Some(item) = self.item_of(id) else {
@@ -95,6 +96,23 @@ impl Claude {
                 finish(tool, &output);
             }
         });
+        if let Some(words) = output.strip_prefix(REFUSED_WITH_WORDS) {
+            Self::refused(chat, words, at);
+        }
+    }
+
+    /// What a person said with a no. From the chat it is there already.
+    fn refused(chat: &mut Chat, words: &str, at: u64) {
+        let said = person(words, None);
+        let ChatBody::Person { text: words, .. } = &said else {
+            return;
+        };
+        let there = chat
+            .this_turn()
+            .any(|item| matches!(&item.body, ChatBody::Person { text, .. } if text == words));
+        if !there {
+            chat.push(at, said);
+        }
     }
 
     pub(super) fn done(&self, chat: &mut Chat, event: &Value) {
@@ -210,16 +228,26 @@ impl Claude {
         }
     }
 
-    pub(super) fn end_helper(&mut self, chat: &mut Chat, id: &str, reason: &str) {
+    /// A helper is done. The record says what it did in all, and a new helper step by step.
+    pub(super) fn end_helper(&mut self, chat: &mut Chat, id: &str, event: &Value) {
         self.helper(id).working = false;
-        if let Some(row) = self.row_of(id) {
-            let state = match reason {
-                "aborted" => ToolState::Stopped,
-                "error" | "refusal" => ToolState::Failed,
-                _ => ToolState::Done,
-            };
-            chat.go_on(row, state);
-        }
+        let Some(row) = self.row_of(id) else {
+            return;
+        };
+        chat.change_helper(row, |steps, _, said| {
+            if let Some(all) = event["steps"].as_u64() {
+                *steps = u32::try_from(all).unwrap_or(u32::MAX);
+            }
+            if let Some(last) = event["said"].as_str() {
+                start_of(last.trim(), MOST_TARGET).clone_into(said);
+            }
+        });
+        let state = match text(event, "reason") {
+            "aborted" => ToolState::Stopped,
+            "error" | "refusal" => ToolState::Failed,
+            _ => ToolState::Done,
+        };
+        chat.go_on(row, state);
     }
 
     pub(super) fn works(&self, call: &str) -> bool {

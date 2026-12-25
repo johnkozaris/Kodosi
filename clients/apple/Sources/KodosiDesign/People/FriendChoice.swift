@@ -1,48 +1,4 @@
-import KodosiBridge
 import SwiftUI
-
-public extension ProjectStore {
-    func selectionIds(including selected: String?) -> [String?] {
-        let ids = entries.map(\.id)
-        if let selected, !ids.contains(selected) {
-            return [nil, selected] + ids
-        }
-        return [nil] + ids
-    }
-
-    func selectionLabel(_ id: String?) -> String {
-        guard let id else { return String(localized: "No project", bundle: .module) }
-        return project(id)?.name ?? String(localized: "Project unavailable", bundle: .module)
-    }
-}
-
-struct ProjectChoice: View {
-    @Environment(\.theme) private var theme
-    let name: String
-    let key: String
-    let selected: Bool
-
-    var body: some View {
-        HStack(spacing: 7) {
-            ProjectSigil(key: key, size: 18)
-            Text(name).appTextStyle(.footnote).fontWeight(.medium).lineLimit(1)
-            if selected {
-                Image(icon: .check).font(scaled: 9, weight: .bold)
-                    .foregroundStyle(theme.colors.accentStrong).transition(AnyTransition.pop)
-            }
-        }
-        .foregroundStyle(selected ? theme.colors.ink : theme.colors.inkMuted)
-        .padding(.leading, 5).padding(.trailing, 10).controlHeight(28)
-        .background {
-            if selected {
-                RaisedBackground(shape: Capsule(), fill: theme.colors.lifted, elevation: .resting)
-            } else {
-                WellBackground(shape: Capsule())
-            }
-        }
-        .touchTarget()
-    }
-}
 
 public struct FriendChoice: View {
     @Environment(\.theme) private var theme

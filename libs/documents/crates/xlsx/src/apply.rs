@@ -10,7 +10,7 @@ use lines::move_lines;
 
 use crate::{
     formula::{MOST_COLUMNS, MOST_ROWS, SheetEdits, edit_sheets},
-    model::{CellChange, Change, Frozen, Look, Model, Sheet},
+    model::{CellChange, Change, Frozen, Look, Model, Sheet, SheetSource},
     ops,
 };
 
@@ -161,20 +161,7 @@ fn apply_one(model: &mut Model, change: &mut Change) -> Result<(), Refused> {
             }
         }
         Change::Clear { sheet, range } => {
-            let cells = &mut sheet_with_cells(&mut model.sheets, sheet)?.cells;
-            let [top, left, bottom, right] = *range;
-            cells
-                .extract_if((top, left)..=(bottom, right), |&(_, column), cell| {
-                    if !(left..=right).contains(&column) {
-                        return false;
-                    }
-                    cell.value = None;
-                    cell.iso_date = false;
-                    cell.formula = None;
-                    cell.kept = None;
-                    cell.style.is_none()
-                })
-                .for_each(drop);
+            clear(sheet_with_cells(&mut model.sheets, sheet)?, *range);
         }
         Change::Format {
             sheet,
@@ -185,23 +172,7 @@ fn apply_one(model: &mut Model, change: &mut Change) -> Result<(), Refused> {
             let target = sheet_with_cells(&mut model.sheets, sheet)?;
             let style = look_index(&mut model.looks, look);
             *assigned = Some(style);
-            let [top, left, bottom, right] = *range;
-            if whole_columns(*range) {
-                target
-                    .column_styles
-                    .extend((left..=right).map(|col| (col, style)));
-                for (&(_, column), cell) in &mut target.cells {
-                    if (left..=right).contains(&column) {
-                        cell.style = Some(style);
-                    }
-                }
-            } else {
-                for row in top..=bottom {
-                    for column in left..=right {
-                        target.cells.entry((row, column)).or_default().style = Some(style);
-                    }
-                }
-            }
+            format(target, *range, style);
         }
         Change::ColumnStyle {
             sheet,
@@ -239,40 +210,7 @@ fn apply_one(model: &mut Model, change: &mut Change) -> Result<(), Refused> {
             name,
             index,
             source,
-        } => {
-            if model.sheet(id).is_some() {
-                return Err(Refused::Invalid(format!(
-                    "The sheet {name} is there already."
-                )));
-            }
-            let mut sheet = Sheet {
-                id: id.clone(),
-                name: name.clone(),
-                ..Sheet::default()
-            };
-            if let Some(source) = source {
-                if model
-                    .sheets
-                    .iter()
-                    .any(|known| known.number == source.number)
-                {
-                    return Err(Refused::Invalid(format!(
-                        "The sheet number {} is already in use.",
-                        source.number
-                    )));
-                }
-                sheet.number = source.number;
-                sheet.chart = source.chart;
-            } else {
-                sheet.number = model
-                    .last_number
-                    .checked_add(1)
-                    .ok_or_else(|| Refused::Invalid("No sheet number is available.".into()))?;
-            }
-            model.last_number = model.last_number.max(sheet.number);
-            let end = model.sheets.len();
-            model.sheets.insert(index.unwrap_or(end).min(end), sheet);
-        }
+        } => add_sheet(model, id, name, *index, source.as_ref())?,
         Change::RenameSheet { sheet, name } => {
             model
                 .sheet_mut(sheet)
@@ -280,20 +218,7 @@ fn apply_one(model: &mut Model, change: &mut Change) -> Result<(), Refused> {
                 .name
                 .clone_from(name);
         }
-        Change::RemoveSheet { sheet } => {
-            if model.sheets.len() == 1 {
-                return Err(Refused::Invalid(
-                    "A workbook keeps its last sheet.".to_owned(),
-                ));
-            }
-            if let Some(index) = model.sheets.iter().position(|known| known.id == *sheet) {
-                let removed = model.sheets.remove(index);
-                model
-                    .names
-                    .retain(|name| name.sheet_number != Some(removed.number));
-                model.tables.retain(|table| table.sheet != removed.id);
-            }
-        }
+        Change::RemoveSheet { sheet } => remove_sheet(model, sheet)?,
         Change::Size {
             sheet,
             widths,
@@ -341,16 +266,7 @@ fn apply_one(model: &mut Model, change: &mut Change) -> Result<(), Refused> {
             tables,
         } => {
             if let Some(order) = order {
-                let ranks: HashMap<_, _> =
-                    order.iter().enumerate().map(|(i, &id)| (id, i)).collect();
-                if ranks.len() != model.sheets.len()
-                    || model.sheets.iter().any(|s| !ranks.contains_key(&s.number))
-                {
-                    return Err(Refused::Behind(
-                        "The sheet list changed. Read the workbook again.".into(),
-                    ));
-                }
-                model.sheets.sort_unstable_by_key(|s| ranks[&s.number]);
+                order_sheets(&mut model.sheets, order)?;
             }
             if let Some(names) = names {
                 model.names.clone_from(names);
@@ -370,6 +286,111 @@ fn apply_one(model: &mut Model, change: &mut Change) -> Result<(), Refused> {
             return Err(Refused::Invalid("Ops cannot hold ops.".to_owned()));
         }
     }
+    Ok(())
+}
+
+fn clear(sheet: &mut Sheet, [top, left, bottom, right]: [u32; 4]) {
+    let cells = (top, left)..=(bottom, right);
+    let emptied = sheet.cells.extract_if(cells, |&(_, column), cell| {
+        if !(left..=right).contains(&column) {
+            return false;
+        }
+        cell.value = None;
+        cell.iso_date = false;
+        cell.formula = None;
+        cell.kept = None;
+        cell.style.is_none()
+    });
+    emptied.for_each(drop);
+}
+
+fn format(sheet: &mut Sheet, range: [u32; 4], style: u32) {
+    let [top, left, bottom, right] = range;
+    if whole_columns(range) {
+        let columns = (left..=right).map(|column| (column, style));
+        sheet.column_styles.extend(columns);
+        for (&(_, column), cell) in &mut sheet.cells {
+            if (left..=right).contains(&column) {
+                cell.style = Some(style);
+            }
+        }
+        return;
+    }
+    for row in top..=bottom {
+        for column in left..=right {
+            sheet.cells.entry((row, column)).or_default().style = Some(style);
+        }
+    }
+}
+
+fn add_sheet(
+    model: &mut Model,
+    id: &str,
+    name: &str,
+    index: Option<usize>,
+    source: Option<&SheetSource>,
+) -> Result<(), Refused> {
+    if model.sheet(id).is_some() {
+        return Err(Refused::Invalid(format!(
+            "The sheet {name} is there already."
+        )));
+    }
+    let number = match source {
+        Some(source) => {
+            if model
+                .sheets
+                .iter()
+                .any(|known| known.number == source.number)
+            {
+                return Err(Refused::Invalid(format!(
+                    "The sheet number {} is already in use.",
+                    source.number
+                )));
+            }
+            source.number
+        }
+        None => model
+            .last_number
+            .checked_add(1)
+            .ok_or_else(|| Refused::Invalid("No sheet number is available.".into()))?,
+    };
+    model.last_number = model.last_number.max(number);
+    let sheet = Sheet {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        number,
+        chart: source.is_some_and(|source| source.chart),
+        ..Sheet::default()
+    };
+    let end = model.sheets.len();
+    model.sheets.insert(index.unwrap_or(end).min(end), sheet);
+    Ok(())
+}
+
+fn remove_sheet(model: &mut Model, id: &str) -> Result<(), Refused> {
+    if model.sheets.len() == 1 {
+        return Err(Refused::Invalid(
+            "A workbook keeps its last sheet.".to_owned(),
+        ));
+    }
+    if let Some(index) = model.sheets.iter().position(|known| known.id == id) {
+        let removed = model.sheets.remove(index);
+        model
+            .names
+            .retain(|name| name.sheet_number != Some(removed.number));
+        model.tables.retain(|table| table.sheet != removed.id);
+    }
+    Ok(())
+}
+
+fn order_sheets(sheets: &mut [Sheet], order: &[u32]) -> Result<(), Refused> {
+    let ranks: HashMap<_, _> = order.iter().enumerate().map(|(i, &id)| (id, i)).collect();
+    if ranks.len() != sheets.len() || sheets.iter().any(|s| !ranks.contains_key(&s.number)) {
+        return Err(Refused::Behind(
+            "The sheet list changed. Read the workbook again.".into(),
+        ));
+    }
+    sheets.sort_unstable_by_key(|s| ranks[&s.number]);
     Ok(())
 }
 

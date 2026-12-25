@@ -337,11 +337,11 @@ impl<R: Transport> Actor<R> {
         if from == Carrier::Lane && optional(&message) {
             return Err(broken());
         }
-        match message.try_get_u8().map_err(|_| broken())? {
+        match message.try_get_u8()? {
             kind @ (DATA | TRIAL) => {
-                let sequence = message.try_get_u64().map_err(|_| broken())?;
+                let sequence = message.try_get_u64()?;
                 if kind == DATA {
-                    self.acknowledge(message.try_get_u64().map_err(|_| broken())?);
+                    self.acknowledge(message.try_get_u64()?);
                 } else if !matches!(self.phase, Phase::Lane | Phase::Offering(_)) {
                     return Ok(());
                 }

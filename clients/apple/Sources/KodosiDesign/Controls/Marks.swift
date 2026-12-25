@@ -1,309 +1,6 @@
 import KodosiBridge
 import SwiftUI
 
-public struct PersonAvatar: View {
-    static let ringWidth: CGFloat = 2
-
-    @Environment(\.theme) private var theme
-    public let name: String
-    public var key: String?
-    public var size: CGFloat = 28
-    public var isSelf = false
-    public var ring: Color?
-    public var online = false
-    public var color: Color?
-
-    public init(
-        name: String, key: String? = nil, size: CGFloat = 28, isSelf: Bool = false, ring: Color? = nil, online: Bool = false,
-        color: Color? = nil,
-    ) {
-        self.name = name
-        self.key = key
-        self.size = size
-        self.isSelf = isSelf
-        self.ring = ring
-        self.online = online
-        self.color = color
-    }
-
-    static func initials(of name: String) -> String {
-        let letters = name.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined().uppercased()
-        return letters.isEmpty ? "·" : letters
-    }
-
-    static func initialsReachRightOfMiddle(of name: String, size: CGFloat) -> CGFloat {
-        AvatarLetters.Setting(initials(of: name), in: size).inkWidth / 2
-    }
-
-    private var tint: Color {
-        color ?? (isSelf ? theme.colors.accent : PersonTint.color(for: key ?? name))
-    }
-
-    public var body: some View {
-        AvatarLetters(Self.initials(of: name), size: size)
-            .foregroundStyle(isSelf ? theme.colors.onAccent : .white)
-            .frame(width: size, height: size)
-            .background {
-                Circle().fill(LinearGradient.lit(tint))
-            }
-            .overlay {
-                if let ring {
-                    Circle().stroke(ring, lineWidth: Self.ringWidth).padding(-Self.ringWidth / 2)
-                }
-            }
-            .overlay(alignment: .bottomTrailing) {
-                if online {
-                    Circle().fill(theme.colors.ready).frame(width: size * 0.3, height: size * 0.3)
-                        .overlay { Circle().stroke(ring ?? theme.colors.surface, lineWidth: 1.5) }
-                        .offset(x: 1, y: 1)
-                }
-            }
-            .accessibilityLabel(name)
-    }
-}
-
-public struct AvatarStack: View {
-    @Environment(\.theme) private var theme
-    @Environment(\.cardFill) private var cardFill
-    public struct Person: Identifiable, Sendable {
-        public let id: String
-        public let name: String
-        public var isSelf = false
-
-        public init(id: String, name: String, isSelf: Bool = false) {
-            self.id = id
-            self.name = name
-            self.isSelf = isSelf
-        }
-    }
-
-    public let people: [Person]
-    public var size: CGFloat = 24
-    public var limit = 4
-    public var ring: Color?
-
-    public init(people: [Person], size: CGFloat = 24, limit: Int = 4, ring: Color? = nil) {
-        self.people = people
-        self.size = size
-        self.limit = limit
-        self.ring = ring
-    }
-
-    private var shown: ArraySlice<Person> {
-        people.prefix(limit)
-    }
-
-    private var overlap: CGFloat {
-        let covered = people.count > limit ? shown : shown.dropLast()
-        let reach = covered.map { PersonAvatar.initialsReachRightOfMiddle(of: $0.name, size: size) }.max() ?? 0
-        return max(0, min(size * 0.28, size / 2 - reach - PersonAvatar.ringWidth))
-    }
-
-    public var body: some View {
-        let ring = ring ?? cardFill ?? theme.colors.surface
-        HStack(spacing: -overlap) {
-            ForEach(shown) { person in
-                PersonAvatar(name: person.name, key: person.id, size: size, isSelf: person.isSelf, ring: ring)
-                    .transition(AnyTransition.pop)
-            }
-            if people.count > limit {
-                AvatarLetters("+\(people.count - limit)", size: size)
-                    .foregroundStyle(theme.colors.inkMuted)
-                    .frame(width: size, height: size)
-                    .background(theme.colors.well, in: Circle())
-                    .overlay { Circle().stroke(ring, lineWidth: PersonAvatar.ringWidth).padding(-PersonAvatar.ringWidth / 2) }
-            }
-        }
-        .animation(theme.motion.snappy, value: people.map(\.id))
-    }
-}
-
-public struct AgentMark: View {
-    public enum Activity: Equatable, Sendable { case asleep, awake, working, progress(Int) }
-
-    @Environment(\.theme) private var theme
-    public let kind: AgentKind
-    public var account: Int?
-    public var size: CGFloat = 22
-    public var activity: Activity = .awake
-    public var root = false
-
-    public init(kind: AgentKind, account: Int? = nil, size: CGFloat = 22, activity: Activity = .awake, root: Bool = false) {
-        self.kind = kind
-        self.account = account
-        self.size = size
-        self.activity = activity
-        self.root = root
-    }
-
-    private var shape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: size * 0.3, style: .continuous)
-    }
-
-    private var asleep: Bool {
-        activity == .asleep
-    }
-
-    private var tint: Color {
-        kind.tint(account: account)
-    }
-
-    public var body: some View {
-        ZStack {
-            shape.fill(asleep
-                ? LinearGradient.fromTopLeft([theme.colors.raised.mix(with: tint, by: 0.14), theme.colors.raised.mix(with: tint, by: 0.3)])
-                : .lit(tint))
-            shape.strokeBorder(LinearGradient.rim(asleep ? 0.12 : 0.4), lineWidth: max(0.5, size * 0.03))
-            light
-            glyph.foregroundStyle(asleep ? tint.mix(with: theme.colors.ink, by: 0.35) : .white)
-        }
-        .frame(width: size, height: size)
-        .shadow(color: theme.colors.shadow.opacity(asleep ? 0 : (theme.isDark ? 0.45 : 0.2)), radius: size * 0.1, x: size * 0.03, y: size * 0.07)
-        .animation(theme.motion.fade, value: activity)
-        .accessibilityElement(children: .ignore)
-        .accessibilityHidden(true)
-    }
-
-    @ContentBuilder
-    private var light: some View {
-        let width = max(1.5, size * 0.07)
-        switch activity {
-        case .working:
-            LightRim(onTile: .working, cornerRadius: size * 0.3, lineWidth: width).transition(.opacity)
-        case let .progress(percent):
-            LightRim(onTile: .progress(Double(percent) / 100), cornerRadius: size * 0.3, lineWidth: width).transition(.opacity)
-        case .asleep, .awake:
-            EmptyView()
-        }
-    }
-
-    @ContentBuilder
-    private var glyph: some View {
-        if let asset = kind.asset {
-            Image(asset, bundle: .module).renderingMode(.template).resizable().scaledToFit().frame(width: size * 0.6, height: size * 0.6)
-        } else {
-            if root {
-                HStack(spacing: size * 0.05) {
-                    Image(icon: .hash).font(.system(size: size * 0.4))
-                        .foregroundStyle(asleep ? AppTheme.dark.colors.caution.opacity(0.7) : AppTheme.dark.colors.caution)
-                    RoundedRectangle(cornerRadius: size * 0.03).frame(width: size * 0.15, height: size * 0.36)
-                }
-            } else {
-                Image(icon: .prompt).font(.system(size: size * 0.52))
-            }
-        }
-    }
-}
-
-public struct HelperMarks: View {
-    @Environment(\.theme) private var theme
-    public let kind: AgentKind
-    public var account: Int?
-    public let count: Int
-
-    public init(kind: AgentKind, account: Int? = nil, count: Int) {
-        self.kind = kind
-        self.account = account
-        self.count = count
-    }
-
-    public var body: some View {
-        HStack(spacing: 2) {
-            ForEach(0 ..< min(count, 3), id: \.self) { _ in
-                RoundedRectangle(cornerRadius: 2, style: .continuous).fill(kind.tint(account: account))
-                    .frame(width: 6, height: 6)
-                    .transition(AnyTransition.pop)
-            }
-        }
-        .animation(theme.motion.snappy, value: min(count, 3))
-        .accessibilityElement()
-        .accessibilityLabel(Text("\(count) helpers work", bundle: .module))
-        .tip(Text("\(count) helpers work", bundle: .module))
-    }
-}
-
-public struct StatusSign: View {
-    public typealias Form = SessionSign
-
-    @Environment(\.theme) private var theme
-    public let form: Form
-    public var size: CGFloat = 11
-    public var backing: Color?
-
-    public init(form: Form, size: CGFloat = 11, backing: Color? = nil) {
-        self.form = form
-        self.size = size
-        self.backing = backing
-    }
-
-    public var body: some View {
-        ZStack {
-            if let backing {
-                Circle().fill(backing)
-            }
-            glyph.id(form).transition(.asymmetric(insertion: .scale(scale: 0.6).combined(with: .opacity), removal: .opacity))
-        }
-        .frame(width: size + 5, height: size + 5)
-        .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + size * 0.36 }
-        .alignmentGuide(.lastTextBaseline) { $0[VerticalAlignment.center] + size * 0.36 }
-        .animation(theme.motion.snappy, value: form)
-        .accessibilityElement()
-        .accessibilityLabel(Text(form.label))
-        .tip(verbatim: form.label)
-    }
-
-    @ContentBuilder
-    private var glyph: some View {
-        switch form {
-        case .changed:
-            BreathingDot(color: theme.colors.accent, size: size * 0.62)
-        case .hand:
-            symbol(.wave.fill, theme.colors.accent)
-                .symbolEffect(.wiggle.byLayer, options: .nonRepeating, isActive: !theme.motion.reduced)
-        case .question:
-            symbol(.ask.fill, theme.colors.accent)
-        case .key:
-            symbol(.key.fill, theme.colors.accent)
-        case .done:
-            DrawnCheck(lineWidth: max(1.5, size * 0.17)).frame(width: size, height: size)
-        case .failed:
-            symbol(.warning.fill, theme.colors.caution)
-        }
-    }
-
-    private func symbol(_ name: KodosiIcon, _ color: Color) -> some View {
-        Image(icon: name).font(.system(size: size, weight: .semibold)).foregroundStyle(color)
-    }
-}
-
-private struct DrawnCheck: View {
-    @Environment(\.theme) private var theme
-    @State private var drawn = false
-    let lineWidth: CGFloat
-
-    var body: some View {
-        CheckStroke().trim(from: 0, to: drawn ? 1 : 0)
-            .stroke(theme.colors.ready, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round))
-            .onAppear {
-                withAnimation(theme.motion.fade?.delay(0.1)) { drawn = true }
-            }
-    }
-}
-
-struct CheckStroke: Shape {
-    func path(in rect: CGRect) -> Path {
-        let unit = min(rect.width, rect.height) / 24
-        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-            CGPoint(x: rect.minX + x * unit, y: rect.minY + y * unit)
-        }
-        var path = Path()
-        path.move(to: point(4.6, 12.8))
-        path.addLine(to: point(9.6, 17.6))
-        path.addLine(to: point(19.4, 6.8))
-        return path
-    }
-}
-
 public struct IconTile: View {
     @Environment(\.theme) private var theme
     public let symbol: KodosiIcon
@@ -499,5 +196,112 @@ public struct CautionDot: View {
 
     public var body: some View {
         Circle().fill(theme.colors.caution).frame(width: 6, height: 6).accessibilityHidden(true)
+    }
+}
+
+public struct ProgressRing: View {
+    @Environment(\.theme) private var theme
+    public let value: Double
+    public var size: CGFloat = 16
+    public var lineWidth: CGFloat = 2.5
+
+    public init(value: Double, size: CGFloat = 16, lineWidth: CGFloat = 2.5) {
+        self.value = value
+        self.size = size
+        self.lineWidth = lineWidth
+    }
+
+    public var body: some View {
+        let done = value >= 1
+        ZStack {
+            Circle().stroke(theme.colors.ink.opacity(0.16), lineWidth: lineWidth)
+            Circle().trim(from: 0, to: max(0, min(1, value)))
+                .stroke(done ? theme.colors.ready : theme.colors.accent, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+        }
+        .frame(width: size, height: size)
+        .animation(theme.motion.soft, value: value)
+        .accessibilityHidden(true)
+    }
+}
+
+public struct CountBadge: View {
+    @Environment(\.theme) private var theme
+    public let count: Int
+    public var quiet = false
+
+    public init(count: Int, quiet: Bool = false) {
+        self.count = count
+        self.quiet = quiet
+    }
+
+    public var body: some View {
+        Text(verbatim: count > 99 ? "99+" : "\(count)")
+            .font(scaled: 10, weight: .semibold, design: .rounded).monospacedDigit()
+            .foregroundStyle(quiet ? theme.colors.inkMuted : theme.colors.onAccent)
+            .padding(.horizontal, 5)
+            .frame(minWidth: 17, minHeight: 17)
+            .background(quiet ? theme.colors.ink.opacity(0.1) : theme.colors.accent, in: Capsule())
+            .animation(theme.motion.snappy, value: count)
+    }
+}
+
+public struct NewDot: View {
+    @Environment(\.theme) private var theme
+
+    public init() {}
+
+    public var body: some View {
+        Circle().fill(theme.colors.accent).frame(width: 8, height: 8)
+    }
+}
+
+public struct Tag: View {
+    public enum Tone: Sendable { case neutral, accent, ready, caution, danger }
+
+    @Environment(\.theme) private var theme
+    public let text: String
+    public var symbol: KodosiIcon?
+    public var tone: Tone = .neutral
+
+    public init(text: String, symbol: KodosiIcon? = nil, tone: Tone = .neutral) {
+        self.text = text
+        self.symbol = symbol
+        self.tone = tone
+    }
+
+    public var body: some View {
+        HStack(spacing: 4) {
+            if let symbol {
+                Image(icon: symbol).imageScale(.small).fontWeight(.bold)
+            }
+            Text(text).lineLimit(1)
+        }
+        .appTextStyle(.caption)
+        .foregroundStyle(foreground)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .frame(minHeight: 20)
+        .background(background, in: Capsule())
+    }
+
+    private var foreground: Color {
+        switch tone {
+        case .neutral: theme.colors.inkMuted
+        case .accent: theme.colors.accentStrong
+        case .ready: theme.colors.ready
+        case .caution: theme.colors.caution
+        case .danger: theme.colors.danger
+        }
+    }
+
+    private var background: Color {
+        switch tone {
+        case .neutral: theme.colors.ink.opacity(0.08)
+        case .accent: theme.colors.accentSoft
+        case .ready: theme.colors.readySoft
+        case .caution: theme.colors.cautionSoft
+        case .danger: theme.colors.dangerSoft
+        }
     }
 }
