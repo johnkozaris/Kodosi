@@ -71,6 +71,18 @@ fun CodeScanDialog(words: CodeScanWords, accepts: (String) -> String?, found: (S
     LaunchedEffect(Unit) {
         if (!camera.permanentlyDenied) camera.request { asked = true }
     }
+
+    fun read(code: String) {
+        if (done) return
+        val accepted = accepts(code)
+        if (accepted == null) {
+            otherCode = true
+        } else {
+            done = true
+            found(accepted)
+        }
+    }
+
     Dialog(dismiss, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Column(
             Modifier.fillMaxSize().background(colors.surface).systemBarsPadding().padding(16.dp),
@@ -86,51 +98,15 @@ fun CodeScanDialog(words: CodeScanWords, accepts: (String) -> String?, found: (S
                 ActionIcon(AppSymbol.CLOSE, R.string.close, dismiss)
             }
             when {
-                !camera.granted && (asked || camera.permanentlyDenied) -> Column(
-                    Modifier.fillMaxWidth().weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    val explain = camera.shouldExplain
-                    Text(
-                        stringResource(if (explain) R.string.camera_rationale else R.string.camera_off),
-                        style = KodosiType.body,
-                        color = colors.ink,
-                        textAlign = TextAlign.Center
-                    )
-                    KodosiButton(
-                        stringResource(if (explain) R.string.allow_camera else R.string.open_settings),
-                        { camera.request(opensSettings = true) }
-                    )
-                }
+                !camera.granted && (asked || camera.permanentlyDenied) ->
+                    CameraOff(camera, Modifier.fillMaxWidth().weight(1f))
 
                 failed -> ErrorNote(words.unavailable, Modifier.fillMaxWidth())
 
                 else -> {
-                    Box(
-                        Modifier.fillMaxWidth().weight(
-                            1f
-                        ).clip(RoundedCornerShape(Radius.xl)).background(DarkColors.terminal)
-                    ) {
-                        if (camera.granted) {
-                            CameraReader(
-                                read = { code ->
-                                    val accepted = accepts(code)
-                                    when {
-                                        done -> Unit
-
-                                        accepted == null -> otherCode = true
-
-                                        else -> {
-                                            done = true
-                                            found(accepted)
-                                        }
-                                    }
-                                },
-                                failed = { failed = true },
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
+                    val frame = Modifier.clip(RoundedCornerShape(Radius.xl)).background(DarkColors.terminal)
+                    Box(Modifier.fillMaxWidth().weight(1f).then(frame)) {
+                        if (camera.granted) CameraReader(::read, { failed = true }, Modifier.fillMaxSize())
                     }
                     if (otherCode) {
                         ErrorNote(words.other, Modifier.fillMaxWidth())
@@ -146,6 +122,27 @@ fun CodeScanDialog(words: CodeScanWords, accepts: (String) -> String?, found: (S
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun CameraOff(camera: RuntimePermission, modifier: Modifier) {
+    val explain = camera.shouldExplain
+    Column(
+        modifier,
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            stringResource(if (explain) R.string.camera_rationale else R.string.camera_off),
+            style = KodosiType.body,
+            color = KodosiTheme.colors.ink,
+            textAlign = TextAlign.Center
+        )
+        KodosiButton(
+            stringResource(if (explain) R.string.allow_camera else R.string.open_settings),
+            { camera.request(opensSettings = true) }
+        )
     }
 }
 

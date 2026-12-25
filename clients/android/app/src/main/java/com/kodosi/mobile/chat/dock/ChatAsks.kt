@@ -362,13 +362,7 @@ private fun Questions(chat: SessionChat, view: ChatView, ask: ChatAsk, draft: Qu
                                     haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                                 }
                             } else {
-                                val now = draft.picked[index].orEmpty()
-                                draft.picked[index] = when {
-                                    question.optional && it.label in now -> now - it.label
-                                    !question.multiple -> listOf(it.label)
-                                    it.label in now -> now - it.label
-                                    else -> now + it.label
-                                }
+                                draft.pick(index, it.label)
                             }
                         }
                     }

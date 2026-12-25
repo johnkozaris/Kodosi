@@ -57,7 +57,6 @@ fun ProjectSessions(model: AppModel, projectId: String, terminal: (String) -> Un
     val projects by model.projects.state.collectAsStateWithLifecycle()
     val people by model.people.state.collectAsStateWithLifecycle()
     val viewers = rememberViewers(model)
-    var choosing by remember { mutableStateOf(false) }
     val work = rememberWork()
     val sessions = catalog.sessions.filter { it.projectId == projectId }
     val members = projects.projects.firstOrNull { it.id == projectId }?.members.orEmpty()
@@ -71,23 +70,8 @@ fun ProjectSessions(model: AppModel, projectId: String, terminal: (String) -> Un
                 FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
                     KodosiTextButton(stringResource(R.string.new_session)) { start(projectId) }
                     if (mine.isNotEmpty()) {
-                        Box {
-                            KodosiTextButton(
-                                stringResource(R.string.add_my_session),
-                                enabled = account.online && !work.busy
-                            ) {
-                                choosing = true
-                            }
-                            KodosiMenu(choosing, { choosing = false }) {
-                                mine.forEach { session ->
-                                    Item(
-                                        session.name,
-                                        detail = session.projectName?.let { stringResource(R.string.in_project, it) }
-                                            ?: session.hostLabel,
-                                        leading = { AgentMark(session, 24.dp) }
-                                    ) { work.start { model.sessions.attach(session, projectId) } }
-                                }
-                            }
+                        AddMine(mine, enabled = account.online && !work.busy) { session ->
+                            work.start { model.sessions.attach(session, projectId) }
                         }
                     }
                 }
@@ -123,6 +107,23 @@ fun ProjectSessions(model: AppModel, projectId: String, terminal: (String) -> Un
                 stringResource(R.string.project_sessions_caption),
                 AppSymbol.TERMINAL
             )
+        }
+    }
+}
+
+@Composable
+private fun AddMine(mine: List<RuntimeSession>, enabled: Boolean, add: (RuntimeSession) -> Unit) {
+    var choosing by remember { mutableStateOf(false) }
+    Box {
+        KodosiTextButton(stringResource(R.string.add_my_session), enabled = enabled) { choosing = true }
+        KodosiMenu(choosing, { choosing = false }) {
+            mine.forEach { session ->
+                Item(
+                    session.name,
+                    detail = session.projectName?.let { stringResource(R.string.in_project, it) } ?: session.hostLabel,
+                    leading = { AgentMark(session, 24.dp) }
+                ) { add(session) }
+            }
         }
     }
 }

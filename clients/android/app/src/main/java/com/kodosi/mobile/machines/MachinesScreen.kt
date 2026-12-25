@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
+import com.kodosi.mobile.account.ComputerPower
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.ButtonKind
 import com.kodosi.mobile.ui.ButtonSize
@@ -38,7 +39,6 @@ import com.kodosi.mobile.ui.rememberWakeGate
 @Composable
 fun MachinesScreen(model: AppModel, back: (() -> Unit)?, terminal: (String) -> Unit, open: (String) -> Unit) {
     val account by model.account.state.collectAsStateWithLifecycle()
-    val colors = KodosiTheme.colors
     val machines = account.machines
     val wakeGate = rememberWakeGate(model.preferences)
     machines.singleOrNull()?.let {
@@ -62,34 +62,41 @@ fun MachinesScreen(model: AppModel, back: (() -> Unit)?, terminal: (String) -> U
             item {
                 ListGroup {
                     machines.forEach { machine ->
-                        ListButton({ open(machine.deviceId) }) {
-                            ListLine(
-                                machine.label,
-                                subtitle = machine.kind,
-                                leading = { IconTile(computerSymbol(machine.system), TileTint.graphite) }
-                            ) {
-                                if (machine.busy != null) {
-                                    Text(
-                                        stringResource(if (machine.waking) R.string.waking else R.string.checking_wake),
-                                        style = KodosiType.footnote,
-                                        color = colors.inkMuted
-                                    )
-                                } else if (machine.canWake) {
-                                    val wake = stringResource(R.string.wake_named, machine.label)
-                                    KodosiButton(
-                                        stringResource(R.string.wake_computer),
-                                        { wakeGate { model.account.wakeComputer(machine.deviceId) } },
-                                        Modifier.semantics { contentDescription = wake },
-                                        kind = ButtonKind.SECONDARY,
-                                        size = ButtonSize.SMALL
-                                    )
-                                }
-                                RowArrow()
-                            }
+                        MachineRow(machine, { open(machine.deviceId) }) {
+                            wakeGate { model.account.wakeComputer(machine.deviceId) }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun MachineRow(machine: ComputerPower, open: () -> Unit, wake: () -> Unit) {
+    ListButton(open) {
+        ListLine(
+            machine.label,
+            subtitle = machine.kind,
+            leading = { IconTile(computerSymbol(machine.system), TileTint.graphite) }
+        ) {
+            if (machine.busy != null) {
+                Text(
+                    stringResource(if (machine.waking) R.string.waking else R.string.checking_wake),
+                    style = KodosiType.footnote,
+                    color = KodosiTheme.colors.inkMuted
+                )
+            } else if (machine.canWake) {
+                val named = stringResource(R.string.wake_named, machine.label)
+                KodosiButton(
+                    stringResource(R.string.wake_computer),
+                    wake,
+                    Modifier.semantics { contentDescription = named },
+                    kind = ButtonKind.SECONDARY,
+                    size = ButtonSize.SMALL
+                )
+            }
+            RowArrow()
         }
     }
 }
