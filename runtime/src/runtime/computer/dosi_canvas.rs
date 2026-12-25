@@ -5,13 +5,13 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use tokio::sync::{broadcast, mpsc, watch};
+use tokio::sync::{mpsc, watch};
 use uuid::Uuid;
 
 use super::Runtime;
 use crate::{
     canvas::{Canvas, CanvasHandle, Place, SavedCanvas},
-    network::{HostRequest, LocalPublication, PublishedFrame, PublishedStatus},
+    network::{LocalPublication, ToPublish},
     protocol::SessionEntry,
     saver::Saver,
     terminal::{SessionChange, TerminalLook},
@@ -109,17 +109,10 @@ impl DosiCanvas {
         (!open.published).then_some(open.id)
     }
 
-    pub(super) fn publication(
-        &self,
-    ) -> Option<(
-        LocalPublication,
-        mpsc::Sender<HostRequest>,
-        broadcast::Receiver<PublishedFrame>,
-        PublishedStatus,
-    )> {
+    pub(super) fn publication(&self) -> Option<ToPublish> {
         let open = self.open.as_ref()?;
-        Some((
-            LocalPublication {
+        Some(ToPublish {
+            session: LocalPublication {
                 session_id: open.id,
                 incarnation_id: open.place.incarnation_id,
                 name: NAME.to_owned(),
@@ -129,10 +122,10 @@ impl DosiCanvas {
                 restored_from: None,
                 dosi: true,
             },
-            open.place.host_requests.clone(),
-            open.place.output(),
-            watch::Sender::default().subscribe(),
-        ))
+            requests: open.place.host_requests.clone(),
+            output: open.place.output(),
+            status: watch::Sender::default().subscribe(),
+        })
     }
 
     /// The server lists this run of the canvas now. False if it is another one that it lists.

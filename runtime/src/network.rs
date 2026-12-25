@@ -185,6 +185,15 @@ pub(crate) struct LocalPublication {
     pub dosi: bool,
 }
 
+/// A session of this computer that others may reach: what it is, and the ways in and out of it.
+#[cfg(feature = "host")]
+pub(crate) struct ToPublish {
+    pub session: LocalPublication,
+    pub requests: tokio::sync::mpsc::Sender<HostRequest>,
+    pub output: PublicationOutput,
+    pub status: PublishedStatus,
+}
+
 #[expect(
     clippy::struct_excessive_bools,
     reason = "the server's facts of a session"

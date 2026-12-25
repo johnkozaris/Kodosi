@@ -153,7 +153,10 @@ async fn a_restored_terminal_rejoins_its_project_for_its_account_and_leaves_a_re
         people: Vec::new(),
     });
     assert_eq!(
-        runtime.here.local[&id].publication(id).0.restored_from,
+        runtime.here.local[&id]
+            .publication(id)
+            .session
+            .restored_from,
         Some(replaced)
     );
     let project_of = |runtime: &Runtime| runtime.here.local[&id].access.project.clone();
