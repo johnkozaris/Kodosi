@@ -77,9 +77,9 @@ Every session has a canvas beside it where the agent can display files (includin
 `.ink.svg` sketches) and use a shared browser.
 Choosing Files with no files shows an empty page until someone adds a file or the person leaves it.
 If the browser stops unexpectedly, the viewer waits for a retry before opening it again.
-**Markup** freezes the current picture, HTML page, or shared browser frame so pen strokes draw
-over an inert snapshot without activating the underlying UI, and sends the annotated PNG directly
-back to that session's chat.
+**Markup** freezes the picture, the page or the shared browser that the canvas shows, so a pen
+draws on it without pressing anything there. The drawing goes with a short note, or without one, to
+who works there: the agent's chat, its terminal, or Dosi.
 Each person chooses whether to hear the active browser tab on their device. Everyone shares
 playback controls. Switching tabs mutes the browser on each device.
 A page's question shows while its tab is in front. Closing a tab asks the page first, so unsaved

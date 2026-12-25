@@ -432,6 +432,12 @@ conversation. The backend excludes it from sharing, projects and the session cou
 state. What takes longer, such as an agent's browser command, runs in the future of who asked, with
 the window that the task gave out for it.
 
+An app draws a file as a picture or as a page. For Markdown, text and SVG the host writes that page
+itself, so every app shows them alike. When a person draws on what the canvas shows, the app takes a
+picture of its own page, and the browser takes its picture itself, because an app on the same
+computer shows the browser's layer and has no pixels of it. The runtime writes the words around the
+drawing and picks where it goes.
+
 ### Live documents
 
 In [the document library](../libs/documents/), one host task orders edits to each file and
@@ -602,6 +608,13 @@ revision, not the whole page, together with the bytes of the attachments that th
 The notebook saves those first, then the page and the receipt of the edit in one write, and only
 then answers. If it no longer has the revision, it returns the current page and says which edit it
 has seen, so the editor can put its draft on top rather than applying a range to different text.
+
+A person can ask Dosi or an agent from a note, and the notebook knows neither of them. The library
+passes a question on, and [the runtime](../runtime/src/runtime/person/notes/asks.rs) owns it from
+there. It tells the pages who can be asked, gives the words once to that agent in that run of its
+session, and waits for the end of the turn that read them, also over lost connections. Every open
+page hears how far each question is, so an answer finds its note after the page was closed. A new
+start of the runtime forgets the questions, and the chat still has the answers.
 
 The pencil module produces a path-only `.ink.svg` preview. When the person picks a drawing from
 their own canvas, the runtime reads that revision and the editor copies its curves and fills into
