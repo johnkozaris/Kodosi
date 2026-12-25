@@ -13,6 +13,27 @@ fn texts(sent: &[Value]) -> Vec<&str> {
     texts.map(Option::unwrap_or_default).collect()
 }
 
+/// Claude has a conversation on record, with these calls in each turn.
+pub(super) fn past(play: &mut Play, turns: &[[String; 5]]) {
+    let row = |door: &str, block: Value| json!({"k":"row","door":door,"content":[block]});
+    let rows = turns.iter().enumerate().map(|(turn, calls)| {
+        let mut events = vec![json!({"k":"row","door":"prompt","said":format!("Ask {turn}")})];
+        for call in calls {
+            let used = json!({"type":"tool_use","id":call,"name":"Bash","input":{"command":call}});
+            events.push(row("response", used));
+            let gave = json!({"type":"tool_result","tool_use_id":call,"content":[]});
+            events.push(row("tool-result", gave));
+        }
+        let answer = json!({"type":"text","text":format!("Answer {turn}")});
+        events.push(row("response", answer));
+        events.push(json!({"k":"turnEnd","reason":"answer"}));
+        json!({"uuid":turn.to_string(),"events":events})
+    });
+    for rows in rows.collect::<Vec<_>>().chunks(20) {
+        play.take(json!({"k":"history","rows":rows}));
+    }
+}
+
 #[test]
 fn claude_hears_its_own_offer_and_the_answers_that_a_person_gave() {
     let play = Play::of("claude", record!("claude/text"), &[]);

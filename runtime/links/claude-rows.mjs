@@ -5,10 +5,9 @@ import {
   MOST_EVENT_PICTURES, MOST_HISTORY_PICTURES, MOST_PICTURE,
 } from './chat.mjs'
 
-const MOST_ROWS = 4000
 const LISTED = 20
 const PART = 4 * 1024 * 1024
-const MOST_READ = 32 * PART
+const MOST_READ = 64 * PART
 const TITLE = 160
 
 export function toolInput(name, input) {
@@ -107,43 +106,14 @@ function parsed(line) {
   }
 }
 
-const isResult = row => row.type === 'user' && row.message?.content?.[0]?.type === 'tool_result'
-
-// The rows that lead to the last one of `known`, in their order, also from before Claude made its context smaller. What
-// a person left behind by going back is not among them. The tools of one answer, and what Claude notes, can stand beside
-// the line that the rows make.
-export async function line($, path, known) {
-  const found = []
-  const beside = new Map()
-  let next
-  let place = 0
-  const take = row => {
-    found.push(row)
-    for (const other of beside.get(row.uuid) ?? []) {
-      if (!other.message || isResult(other) || (other.message.id && other.message.id === row.message?.id)) take(other)
-    }
-  }
-  for await (const written of linesFromEnd($, path)) {
-    const row = parsed(written)
-    if (!row?.uuid || row.isSidechain) continue
-    row.place = place++
-    if (next ? row.uuid !== next : !known.has(row.uuid)) {
-      beside.set(row.parentUuid, [...beside.get(row.parentUuid) ?? [], row])
-      continue
-    }
-    take(row)
-    next = row.parentUuid ?? row.logicalParentUuid
-    if (!next || found.length >= MOST_ROWS) break
-  }
-  return found.sort((a, b) => b.place - a.place)
-}
-
 function wordsIn(content) {
   if (typeof content === 'string') return content
   return (Array.isArray(content) ? content : []).filter(block => block?.type === 'text').map(block => block.text).join('\n')
 }
 
 const tagged = (text, name) => new RegExp(`<${name}>([\\s\\S]*)</${name}>`).exec(text)?.[1]
+
+const isResult = row => row.type === 'user' && row.message?.content?.[0]?.type === 'tool_result'
 
 // What a row of the record is to the chat. Nothing, when Claude wrote it for itself.
 function doorOf(row, words) {
@@ -161,11 +131,67 @@ function doorOf(row, words) {
   return words.startsWith('<bash-') ? undefined : 'prompt'
 }
 
+// What the chat can use of a row. The whole row can be a hundred times as much.
+function shaped(row, room) {
+  const written = row.message?.content ?? row.content ?? row.attachment?.prompt
+  const words = wordsIn(written)
+  const door = doorOf(row, words)
+  if (!door) return undefined
+  const left = { pictures: Math.min(room.pictures, MOST_EVENT_PICTURES) }
+  const before = left.pictures
+  const content = blocks(written, door === 'answer', left)
+  room.pictures -= before - left.pictures
+  const { agentId, isAsync, status, totalToolUseCount, results, backgroundedByTurnAbort } = row.toolUseResult ?? {}
+  return {
+    uuid: row.uuid, t: Date.parse(row.timestamp), door, words, content,
+    // A message that Claude read while it worked, and an older one that does not say who wrote it.
+    during: Boolean(row.attachment), unsigned: !(row.attachment ?? row).origin,
+    aborted: row.isAbortedMidStream || row.toolCallEnded === 'stopped_during_run' || backgroundedByTurnAbort,
+    failed: row.isApiErrorMessage, denied: Boolean(row.toolDenialKind), ms: row.durationMs,
+    asked: row.compactMetadata?.trigger === 'manual',
+    helper: agentId && { id: agentId, isAsync, status, steps: totalToolUseCount, said: wordsIn(row.toolUseResult.content) },
+    result: row.toolUseResult && { results, ...resultOf('', row.toolUseResult).result },
+  }
+}
+
+// The rows that lead to the last one of `known`, in their order, also from before Claude made its context smaller. What
+// a person left behind by going back is not among them. The tools of one answer, and what Claude notes, can stand beside
+// the line that the rows make.
+async function line($, path, known) {
+  const found = []
+  const beside = new Map()
+  const room = { pictures: MOST_HISTORY_PICTURES }
+  let next
+  let place = 0
+  const take = row => {
+    const seen = shaped(row, room)
+    if (seen) found.push([row.place, seen])
+    for (const other of row.beside) {
+      if (!other.message || isResult(other) || (other.message.id && other.message.id === row.message?.id)) take(other)
+    }
+  }
+  for await (const written of linesFromEnd($, path)) {
+    const row = parsed(written)
+    if (!row?.uuid || row.isSidechain) continue
+    row.place = place++
+    row.beside = beside.get(row.uuid) ?? []
+    beside.delete(row.uuid)
+    if (next ? row.uuid !== next : !known.has(row.uuid)) {
+      if (!beside.get(row.parentUuid)?.push(row)) beside.set(row.parentUuid, [row])
+      continue
+    }
+    take(row)
+    next = row.parentUuid ?? row.logicalParentUuid
+    if (!next) break
+  }
+  return found.sort(([a], [b]) => b - a).map(([, row]) => row)
+}
+
 // What the chat heard of these rows when they were new, together with the row that said it. A turn still `runs`, or it
 // ended with its last row.
-export function told(rows, runs) {
+function told(rows, runs) {
   const groups = []
-  const calls = new Map()
+  const tools = new Map()
   // The helpers that began, each with the events of its beginning until it reports.
   const helpers = new Map()
   let turn
@@ -185,100 +211,80 @@ export function told(rows, runs) {
   }
 
   const doors = {
-    prompt(row, words) {
+    prompt({ words, content, during, unsigned }) {
       // What a person writes while Claude works belongs to the same turn.
-      if (!row.attachment) {
+      if (!during) {
         ends()
         goes('aborted')
       }
-      const pictures = blocks(row.message?.content ?? row.attachment?.prompt).filter(block => block.type === 'image')
-      hears('row', { door: 'prompt', said: words, content: pictures, unsigned: !(row.attachment ?? row).origin })
+      hears('row', { door: 'prompt', said: words, content: content.filter(block => block.type === 'image'), unsigned })
     },
-    command(row, words) {
+    command({ words, unsigned }) {
       const said = `${tagged(words, 'command-name')} ${tagged(words, 'command-args') ?? ''}`.trim()
       if (said === '/clear') return
       // One that Claude answers starts a turn, and one that only the program answers does not.
-      if (row.origin) ends()
+      if (!unsigned) ends()
       hears('row', { door: 'prompt', said })
       if (compacted) hears('compact', { phase: 'end' })
     },
-    output(row, words) {
-      if (!compacted) hears('row', { door: 'command', content: blocks(words) })
+    output({ content }) {
+      if (!compacted) hears('row', { door: 'command', content })
       compacted = false
     },
-    answer(row) {
-      const { content } = row.message
-      for (const { type, id, name, input } of content) if (type === 'tool_use') calls.set(id, { name, input })
-      const said = !row.isAbortedMidStream && content.some(block => block.type === 'text')
-      goes(row.isApiErrorMessage ? 'error' : said ? 'answer' : 'aborted')
-      hears('row', { door: 'response', content: blocks(content, true) })
+    answer({ content, aborted, failed }) {
+      for (const { type, id, name, input } of content) if (type === 'tool_use') tools.set(id, { name, task: input?.description })
+      const said = !aborted && content.some(block => block.type === 'text')
+      goes(failed ? 'error' : said ? 'answer' : 'aborted')
+      hears('row', { door: 'response', content })
     },
-    result(row) {
-      const { content } = row.message
-      const { tool_use_id: id, is_error: failed } = content[0]
-      const { name, input } = calls.get(id) ?? {}
-      const result = row.toolUseResult
-      if (row.toolCallEnded === 'stopped_during_run' || result?.backgroundedByTurnAbort) {
+    result({ content, aborted, denied, helper, result }) {
+      const [{ tool_use_id: id, is_error: failed }] = content
+      const { name, task } = tools.get(id) ?? {}
+      if (aborted) {
         goes('aborted')
         hears('halted', { id, ok: true })
         return
       }
-      goes(row.toolDenialKind ? 'answer' : 'aborted')
-      if (name === 'Agent' && result?.agentId) {
-        hears('agent', { call: id, id: result.agentId, description: input.description })
-        if (result.isAsync) helpers.set(result.agentId, events)
-        else reports(result.agentId, result.status, result.totalToolUseCount, wordsIn(result.content))
+      goes(denied ? 'answer' : 'aborted')
+      if (helper && name === 'Agent') {
+        hears('agent', { call: id, id: helper.id, description: task })
+        if (helper.isAsync) helpers.set(helper.id, events)
+        else reports(helper.id, helper.status, helper.steps, helper.said)
       }
-      if (row.toolDenialKind) hears('decided', { id, decision: 'reject' })
+      if (denied) hears('decided', { id, decision: 'reject' })
       else if (!failed) hears('done', { id, ...resultOf(name, result) })
-      hears('row', { door: 'tool-result', content: blocks(content) })
+      hears('row', { door: 'tool-result', content })
     },
-    report(row, words) {
+    report({ words }) {
       const agent = tagged(words, 'task-id')
       if (helpers.has(agent)) reports(agent, tagged(words, 'status'), Number(tagged(words, 'tool_uses')), tagged(words, 'result'))
     },
-    interruption(row, words) {
+    interruption({ words }) {
       if (turn && !words.includes('for tool use')) Object.assign(turn, { last: t, how: 'aborted' })
     },
-    turn_duration(row) {
+    turn_duration({ ms }) {
       turn = undefined
-      hears('turnEnd', { ms: row.durationMs, reason: 'answer' })
+      hears('turnEnd', { ms, reason: 'answer' })
     },
     // When a person asked for it, their command comes after it.
-    compact_boundary(row) {
-      compacted = row.compactMetadata?.trigger === 'manual'
-      if (!compacted) hears('compact', { phase: 'end' })
+    compact_boundary({ asked }) {
+      compacted = asked
+      if (!asked) hears('compact', { phase: 'end' })
     },
-    away_summary: row => hears('recap', { content: blocks(row.content) }),
+    away_summary: ({ content }) => hears('recap', { content }),
   }
 
   for (const row of rows) {
-    const words = wordsIn(row.message?.content ?? row.content ?? row.attachment?.prompt)
     events = []
-    t = Date.parse(row.timestamp)
-    doors[doorOf(row, words)]?.(row, words)
+    t = row.t
+    doors[row.door]?.(row)
     if (events.length) groups.push({ uuid: row.uuid, events })
   }
   if (!runs) {
     ends()
     for (const [agent, events] of helpers) events?.push({ k: 'turnEnd', agent, reason: 'aborted' })
   }
-
-  // The newest pictures come first where there is no room for all of them.
-  let room = MOST_HISTORY_PICTURES
-  for (const image of [...images(groups)].reverse()) {
-    if (image.picture.length > room) delete image.picture
-    else room -= image.picture.length
-  }
   return groups
-}
-
-function* images(groups) {
-  for (const { content } of groups.flatMap(group => group.events)) {
-    for (const block of (content ?? []).flatMap(block => [block, ...block.content ?? []])) {
-      if (block.picture) yield block
-    }
-  }
 }
 
 // The conversation up to now, from the record that Claude keeps of it.

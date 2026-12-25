@@ -293,6 +293,30 @@ fn steps_give_way_to_the_conversation_and_a_snapshot_fits_the_pipe() {
 }
 
 #[test]
+fn however_many_steps_an_agent_made_all_its_words_come_back() {
+    let turns = (0..400).map(|turn| [1, 2, 3, 4, 5].map(|call| format!("call {turn} {call}")));
+    let turns = turns.collect::<Vec<_>>();
+    let words = (0..turns.len()).flat_map(|turn| {
+        let ends = ".".to_owned();
+        [format!("Ask {turn}"), format!("Answer {turn}"), ends]
+    });
+    let words = words.collect::<Vec<_>>();
+    let pasts: [(_, fn(&mut Play, &[[String; 5]])); 3] = [
+        ("claude", claude::past),
+        ("copilot", copilot::past),
+        ("codex", codex::past),
+    ];
+    for (name, past) in pasts {
+        let mut play = Play::new(name);
+        past(&mut play, &turns);
+        assert_eq!(play.words(), words, "{name}");
+        let steps = play.tools();
+        assert_eq!(steps.len(), MOST_STEPS, "{name}: only steps leave");
+        assert_eq!(steps.last().unwrap().target, "call 399 5", "{name}");
+    }
+}
+
+#[test]
 fn an_output_that_grows_past_its_room_reads_the_same_for_every_viewer() {
     for batch in [1, 2, 7, 31] {
         let mut play = Play::new("codex");

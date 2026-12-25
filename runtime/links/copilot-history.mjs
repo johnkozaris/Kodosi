@@ -8,37 +8,6 @@ import { MOST_EVENT_PICTURES, MOST_HISTORY_PICTURES, MOST_PICTURE } from './chat
 export const READABLE_PICTURE = /\.(png|jpe?g|gif|webp)$/i
 const KEPT_PICTURE = /(^|[\\/])picture-[0-9a-f]{16}\.(png|jpg|gif|webp)$/
 
-export function copilotHistory(events, limit) {
-  if (events.length <= limit) return events
-  // Keep the event tail intact for calls in flight. Earlier dialogue has
-  // its own allowance so a long run of tools cannot erase the prompts.
-  const start = events.length - limit
-  const earlier = []
-  let messages = 0
-  const discarded = new Set()
-  for (let i = events.length - 1; i >= 0 && messages < limit; i--) {
-    const event = events[i]
-    if (event.agentId) continue
-    if (event.type === 'assistant.service_tier_wait') {
-      const ids = event.data?.discardedMessageIds
-      if (Array.isArray(ids)) {
-        for (const id of ids) {
-          if (discarded.size >= limit) break
-          discarded.add(id)
-        }
-      }
-    }
-    if (event.type === 'user.message' || event.type === 'session.error' || event.type === 'abort'
-        || event.type === 'assistant.idle' || event.type === 'session.idle'
-        || (event.type === 'assistant.message' && discarded.size < limit && typeof event.data?.content === 'string'
-            && event.data.content.trim() && !discarded.has(event.data.messageId))) {
-      messages++
-      if (i < start) earlier.push(event)
-    }
-  }
-  return earlier.reverse().concat(events.slice(start))
-}
-
 function pictureFile(path, left) {
   if (typeof path !== 'string' || !READABLE_PICTURE.test(path)) return undefined
   try {

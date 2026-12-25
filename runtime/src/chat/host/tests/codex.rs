@@ -18,6 +18,29 @@ fn turn(id: &str, status: &str, items: &[Value]) -> Value {
     json!({"id":id,"status":status,"items":items})
 }
 
+/// Codex has a conversation with these calls in each turn, and gives it out by pages from its end.
+pub(super) fn past(play: &mut Play, turns: &[[String; 5]]) {
+    let turns = turns.iter().enumerate().rev().map(|(n, calls)| {
+        let mut items = vec![wrote(&format!("ask {n}"), &format!("Ask {n}"))];
+        items.extend(calls.iter().map(
+            |call| json!({"id":call,"type":"commandExecution","command":call,"status":"completed"}),
+        ));
+        items.push(said(&format!("answer {n}"), &format!("Answer {n}")));
+        turn(&format!("turn {n}"), "completed", &items)
+    });
+    let turns = turns.collect::<Vec<_>>();
+    play.take(json!({"k":"note","m":"thread/started","p":{"thread":{
+        "id":"long", "ephemeral":false, "cwd":"/home/sam/shop", "model":"small"
+    }}}));
+    play.reply("thread/resume", json!({}));
+    for (page, turns) in turns.chunks(20).enumerate() {
+        play.reply(
+            "thread/turns/list",
+            json!({"data":turns,"nextCursor":format!("page {page}")}),
+        );
+    }
+}
+
 /// The chat opens while a turn runs, and waits for the history of the conversation.
 fn joining() -> Play {
     let mut play = Play::alone("codex");
