@@ -1,16 +1,25 @@
 package com.kodosi.mobile.canvas.browser
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
+import com.kodosi.mobile.SentFiles
 import com.kodosi.mobile.canvas.BrowserWindow
 import com.kodosi.mobile.canvas.video.canPaste
 import com.kodosi.mobile.canvas.video.copiedText
@@ -20,7 +29,77 @@ import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.KodosiDialog
 import com.kodosi.mobile.ui.KodosiField
 import com.kodosi.mobile.ui.KodosiTextButton
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
+
+/** What a help sheet of the browser explains. */
+internal enum class BrowserHelpTopic { SIGN_INS, SHARED }
+
+/** What the browser asks or explains: a question of the page, its menu, a file for it, and how it signs in. */
+@Composable
+internal fun BrowserQuestions(
+    model: AppModel,
+    session: String,
+    feed: BrowserFeed,
+    ownSignIns: Boolean,
+    help: BrowserHelpTopic?,
+    closeHelp: () -> Unit,
+    pasteTooLarge: () -> Unit,
+    ask: ((String?) -> Unit)?
+) {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val window by feed.window.collectAsStateWithLifecycle()
+    val notebook by model.notes.notebook.collectAsStateWithLifecycle()
+    val selection by feed.files.state.collectAsStateWithLifecycle()
+    val chooser = selection.dialog
+
+    fun picked(files: List<Uri>) {
+        scope.launch {
+            feed.files.finish(files, feed::input) { file ->
+                var key: String? = null
+                model.runAction {
+                    key = SentFiles.withCopy(context, file) {
+                        model.canvas.attach(session, it.absolutePath, page = true)
+                    }
+                }
+                key
+            }
+        }
+    }
+
+    val single = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { picked(listOfNotNull(it)) }
+    val multiple = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments(), ::picked)
+    window?.dialog?.let { dialog -> key(dialog.id) { BrowserPrompt(dialog, feed::input) } }
+    when (help) {
+        BrowserHelpTopic.SIGN_INS -> {
+            val signIns = if (ownSignIns) R.string.browser_shared_explained else R.string.browser_private_sign_ins
+            BrowserHelp(
+                stringResource(R.string.browser_sign_in_options),
+                stringResource(R.string.browser_passkey_help) + "\n\n" + stringResource(signIns),
+                closeHelp
+            )
+        }
+
+        BrowserHelpTopic.SHARED ->
+            BrowserHelp(stringResource(R.string.shared), stringResource(R.string.browser_shared_explained), closeHelp)
+
+        null -> {}
+    }
+    window?.menu?.let { menu ->
+        BrowserMenu(menu, feed::input, pasteTooLarge, ask, notebook?.let { { words -> model.notes.add(words) } })
+    }
+    if (chooser != null) {
+        BrowserFileDialog(chooser, feed.files, feed::input) {
+            val picker = if (chooser.several) multiple else single
+            try {
+                picker.launch(arrayOf("*/*"))
+            } catch (_: android.content.ActivityNotFoundException) {
+                picked(emptyList())
+            }
+        }
+    }
+}
 
 @Composable
 internal fun BrowserMenu(
