@@ -3,7 +3,6 @@ package com.kodosi.mobile.sessions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -45,6 +44,7 @@ import com.kodosi.mobile.ui.ButtonSize
 import com.kodosi.mobile.ui.CheckRow
 import com.kodosi.mobile.ui.ChoicePill
 import com.kodosi.mobile.ui.ErrorNote
+import com.kodosi.mobile.ui.FittingLayout
 import com.kodosi.mobile.ui.IconTile
 import com.kodosi.mobile.ui.KodosiButton
 import com.kodosi.mobile.ui.KodosiSheet
@@ -67,63 +67,64 @@ import com.kodosi.mobile.ui.rememberWork
 
 @Composable
 fun SharingSheet(model: AppModel, session: RuntimeSession, dismiss: () -> Unit, addFriend: () -> Unit) {
-    val colors = KodosiTheme.colors
     val work = rememberWork()
     KodosiSheet(dismiss, work.busy) { close ->
-        Column(
-            Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                AgentMark(
-                    session.agent,
-                    34.dp,
-                    account = session.programAccount,
-                    activity = if (session.isWorking) MarkActivity.WORKING else MarkActivity.AWAKE
-                )
-                Column(Modifier.weight(1f).padding(start = 11.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    OneLine(
-                        if (session.isOwner) stringResource(R.string.share_session, session.name) else session.name,
-                        KodosiType.headline,
-                        colors.ink,
-                        Modifier.semantics { heading() }
-                    )
-                    SpacedRow(4.dp) {
-                        AppIcon(AppSymbol.LOCK, Modifier.size(10.dp), tint = colors.inkMuted, solid = true)
-                        Text(
-                            stringResource(R.string.encrypted_end_to_end),
-                            style = KodosiType.caption,
-                            color = colors.inkMuted
-                        )
-                    }
-                }
-                ActionIcon(AppSymbol.CLOSE, R.string.close, close, enabled = !work.busy)
-            }
-            val here = rememberViewers(model)(session)
-            Unfolding(here.isNotEmpty()) {
-                SpacedRow(8.dp) {
-                    AvatarStack(here, 22.dp, ring = colors.sheet, limit = 4)
-                    Text(stringResource(R.string.here_now), style = KodosiType.footnote, color = colors.inkMuted)
-                }
-            }
+        Box(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 20.dp)) {
             if (session.isOwner) {
                 OwnerChoices(model, session, work, close, addFriend)
             } else {
-                SharedBy(session)
+                Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                    About(model, session, work, close)
+                    SharedBy(session)
+                }
             }
         }
     }
 }
 
-/** The projects and friends to choose from. The key under them stays in view, whatever their number. */
+/** The session, and who has it open now. */
 @Composable
-private fun ColumnScope.OwnerChoices(
-    model: AppModel,
-    live: RuntimeSession,
-    work: Work,
-    close: () -> Unit,
-    addFriend: () -> Unit
-) {
+private fun About(model: AppModel, session: RuntimeSession, work: Work, close: () -> Unit) {
+    val colors = KodosiTheme.colors
+    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            AgentMark(
+                session.agent,
+                34.dp,
+                account = session.programAccount,
+                activity = if (session.isWorking) MarkActivity.WORKING else MarkActivity.AWAKE
+            )
+            Column(Modifier.weight(1f).padding(start = 11.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                OneLine(
+                    if (session.isOwner) stringResource(R.string.share_session, session.name) else session.name,
+                    KodosiType.headline,
+                    colors.ink,
+                    Modifier.semantics { heading() }
+                )
+                SpacedRow(4.dp) {
+                    AppIcon(AppSymbol.LOCK, Modifier.size(10.dp), tint = colors.inkMuted, solid = true)
+                    Text(
+                        stringResource(R.string.encrypted_end_to_end),
+                        style = KodosiType.caption,
+                        color = colors.inkMuted
+                    )
+                }
+            }
+            ActionIcon(AppSymbol.CLOSE, R.string.close, close, enabled = !work.busy)
+        }
+        val here = rememberViewers(model)(session)
+        Unfolding(here.isNotEmpty()) {
+            SpacedRow(8.dp) {
+                AvatarStack(here, 22.dp, ring = colors.sheet, limit = 4)
+                Text(stringResource(R.string.here_now), style = KodosiType.footnote, color = colors.inkMuted)
+            }
+        }
+    }
+}
+
+/** The projects and friends to choose from. What sharing means and its key stay in view, whatever their number. */
+@Composable
+private fun OwnerChoices(model: AppModel, live: RuntimeSession, work: Work, close: () -> Unit, addFriend: () -> Unit) {
     val colors = KodosiTheme.colors
     val projects by model.projects.state.collectAsStateWithLifecycle()
     val people by model.people.state.collectAsStateWithLifecycle()
@@ -143,81 +144,91 @@ private fun ColumnScope.OwnerChoices(
     val changed = projectChanged || chosen != had
     // The project that the person picked is still there.
     val eligible = projectId == null || projects.projects.any { it.id == projectId }
-    Column(
-        Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
-    ) {
-        Unfolding(projects.projects.isNotEmpty()) {
-            ProjectPills(projects.projects, projectId, enabled = !saving) { picked ->
-                projectId = picked
-                chosen = had
-                work.forgetFailure()
-            }
-        }
-        Unfolding(projectId == null && session.projectId == null) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionLabel(stringResource(R.string.friends))
-                when {
-                    !people.loaded -> ProgressCaption(stringResource(R.string.loading))
-
-                    people.friends.isEmpty() -> ListGroup {
-                        ListButton(onClick = addFriend, enabled = !saving) {
-                            ListLine(
-                                stringResource(R.string.add_friend),
-                                leading = { IconTile(AppSymbol.PERSON_ADD, TileTint.blue) }
-                            )
-                        }
+    FittingLayout(
+        header = { About(model, live, work, close) },
+        body = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(18.dp)
+            ) {
+                Unfolding(projects.projects.isNotEmpty()) {
+                    ProjectPills(projects.projects, projectId, enabled = !saving) { picked ->
+                        projectId = picked
+                        chosen = had
+                        work.forgetFailure()
                     }
+                }
+                Unfolding(projectId == null && session.projectId == null) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SectionLabel(stringResource(R.string.friends))
+                        when {
+                            !people.loaded -> ProgressCaption(stringResource(R.string.loading))
 
-                    else -> Column {
-                        people.friends.forEach { friend ->
-                            FriendRow(friend, friend.userId in chosen, enabled = !saving) { on ->
-                                chosen = if (on) chosen + friend.userId else chosen - friend.userId
-                                work.forgetFailure()
+                            people.friends.isEmpty() -> ListGroup {
+                                ListButton(onClick = addFriend, enabled = !saving) {
+                                    ListLine(
+                                        stringResource(R.string.add_friend),
+                                        leading = { IconTile(AppSymbol.PERSON_ADD, TileTint.blue) }
+                                    )
+                                }
+                            }
+
+                            else -> Column {
+                                people.friends.forEach { friend ->
+                                    FriendRow(friend, friend.userId in chosen, enabled = !saving) { on ->
+                                        chosen = if (on) chosen + friend.userId else chosen - friend.userId
+                                        work.forgetFailure()
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(stringResource(R.string.share_caption), style = KodosiType.caption, color = colors.inkFaint)
-            Unfolding(projectId != null) {
-                Text(stringResource(R.string.share_project_caption), style = KodosiType.caption, color = colors.inkFaint)
-            }
-        }
-    }
-    Unfolding(work.failure) { ErrorNote(it, Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }) }
-    Unfolding(!account.online) { OfflineNote(model.account::retryConnection, Modifier.fillMaxWidth()) }
-    KodosiButton(
-        if (saving) {
-            stringResource(R.string.working)
-        } else {
-            saveTitle(projectId, projectChanged, changed, had, chosen, projects.projects, people.friends)
         },
-        onClick = {
-            sent = session
-            work.start {
-                try {
-                    if (projectChanged) {
-                        model.sessions.attach(session, projectId)
-                    } else {
-                        model.sessions.act(
-                            "session.share",
-                            session,
-                            fields("userIds" to chosen.sorted(), "expectedUserIds" to had.sorted())
-                        )
+        keys = {
+            Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(stringResource(R.string.share_caption), style = KodosiType.caption, color = colors.inkFaint)
+                    Unfolding(projectId != null) {
+                        Text(stringResource(R.string.share_project_caption), style = KodosiType.caption, color = colors.inkFaint)
                     }
-                } catch (failure: Exception) {
-                    sent = null
-                    throw failure
                 }
-                close()
+                Unfolding(work.failure) { ErrorNote(it, Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }) }
+                Unfolding(!account.online) { OfflineNote(model.account::retryConnection, Modifier.fillMaxWidth()) }
+                KodosiButton(
+                    if (saving) {
+                        stringResource(R.string.working)
+                    } else {
+                        saveTitle(projectId, projectChanged, changed, had, chosen, projects.projects, people.friends)
+                    },
+                    onClick = {
+                        sent = session
+                        work.start {
+                            try {
+                                if (projectChanged) {
+                                    model.sessions.attach(session, projectId)
+                                } else {
+                                    model.sessions.act(
+                                        "session.share",
+                                        session,
+                                        fields("userIds" to chosen.sorted(), "expectedUserIds" to had.sorted())
+                                    )
+                                }
+                            } catch (failure: Exception) {
+                                sent = null
+                                throw failure
+                            }
+                            close()
+                        }
+                    },
+                    enabled = changed && eligible && account.online && !saving,
+                    size = ButtonSize.LARGE,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         },
-        enabled = changed && eligible && account.online && !saving,
-        size = ButtonSize.LARGE,
-        modifier = Modifier.fillMaxWidth()
+        space = 18.dp
     )
 }
 

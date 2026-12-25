@@ -1,7 +1,7 @@
 import KodosiBridge
 import SwiftUI
 
-/// Whom a session is shared with. The key that shares it stays in view, whatever the number of friends.
+/// Whom a session is shared with. What that means and the key that does it stay in view, whatever the number of friends.
 public struct SessionSharingEditor<About: View>: View {
     private struct Selection {
         let original: SessionAudience
@@ -79,28 +79,34 @@ public struct SessionSharingEditor<About: View>: View {
                     meaning
                 }
             #else
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
-                        about
-                        choices
-                        meaning
+                ViewThatFits(in: .vertical) {
+                    VStack(spacing: 0) {
+                        ScrollView { column { about; choices } }
+                            .frame(minHeight: 160, idealHeight: 160, maxHeight: .infinity)
+                        column { confirmation }
                     }
-                    .padding(20).frame(maxWidth: 640, alignment: .leading).frame(maxWidth: .infinity)
-                }
-                .safeAreaInset(edge: .bottom) {
-                    VStack(spacing: 12) {
-                        failure
-                        key.accessibilityIdentifier("terminal.sharing.save")
-                    }
-                    .padding(.horizontal, 20).padding(.vertical, 12)
-                    .frame(maxWidth: 640).frame(maxWidth: .infinity)
-                    .background(theme.colors.surface)
+                    // Very large text leaves no room for two rows of friends. Then everything scrolls, and the key comes last.
+                    ScrollView { column { about; choices; confirmation } }
                 }
             #endif
         }
         .onChange(of: session.audience) { reset() }
         .onChange(of: available) { if !available { reset() } }
     }
+
+    #if os(iOS)
+        private func column(@ContentBuilder _ content: () -> some View) -> some View {
+            VStack(alignment: .leading, spacing: 18, content: content)
+                .padding(.horizontal, 20).padding(.vertical, 12)
+                .frame(maxWidth: 640, alignment: .leading).frame(maxWidth: .infinity)
+        }
+
+        @ContentBuilder private var confirmation: some View {
+            meaning
+            failure
+            key.accessibilityIdentifier("terminal.sharing.save")
+        }
+    #endif
 
     @ContentBuilder private var failure: some View {
         if let failure = saving.failure {
@@ -110,7 +116,7 @@ public struct SessionSharingEditor<About: View>: View {
 
     private var key: some View {
         Button(action: save) {
-            Text(actionTitle).frame(maxWidth: .infinity).shimmer(saving.running)
+            Text(actionTitle).lineLimit(3).multilineTextAlignment(.center).frame(maxWidth: .infinity).shimmer(saving.running)
         }
         .buttonStyle(.kodosi(.primary, size: .large))
         .disabled(saving.running || !selection.changed || !session.canOpen || !available ||
