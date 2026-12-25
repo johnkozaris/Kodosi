@@ -17,7 +17,7 @@ use crate::chat::{
         state::Chat,
     },
     items::ChatBody,
-    questions::{AskAlways, AskBody, ChatAnswer, PlanChoice},
+    questions::{AskAlways, AskBody, ChatAnswer, ChatQuestion, PlanChoice},
     steps::{ChatTool, ToolDetail, ToolState},
 };
 

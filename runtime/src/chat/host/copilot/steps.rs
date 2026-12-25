@@ -4,6 +4,7 @@ use serde_json::Value;
 
 use super::{
     Copilot, Helper, MOST_HELPERS,
+    asks::{NOT_APPROVED, answered},
     tools::{DRAWS, change, described, saved_pictures},
 };
 use crate::chat::{
@@ -92,8 +93,23 @@ impl Copilot {
             {
                 return;
             }
+            // Copilot calls these done also when the person said no.
+            let refused = match &mut tool.detail {
+                Some(ToolDetail::Question { questions, answers }) if answers.is_empty() => {
+                    let given = answered(questions, shown);
+                    *answers = given.clone().unwrap_or_default();
+                    given.is_none()
+                }
+                Some(ToolDetail::Plan { .. }) => {
+                    let told = [text(result, "content"), text(&data["error"], "message")];
+                    told.iter().any(|told| told.starts_with(NOT_APPROVED))
+                }
+                _ => false,
+            };
             if tool.state.is_open() {
-                tool.state = if success {
+                tool.state = if refused {
+                    ToolState::Denied
+                } else if success {
                     ToolState::Done
                 } else {
                     ToolState::Failed

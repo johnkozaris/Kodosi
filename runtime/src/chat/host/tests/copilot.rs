@@ -1,5 +1,9 @@
 use super::*;
-use crate::chat::{items::ChatBody, questions::ChatAnswer, steps::ToolState};
+use crate::chat::{
+    items::ChatBody,
+    questions::ChatAnswer,
+    steps::{ToolDetail, ToolState},
+};
 
 fn event(kind: &str, data: Value) -> Value {
     json!({"k":"event","type":kind,"data":data})
@@ -217,6 +221,50 @@ fn a_command_to_copilot_goes_once_and_the_next_message_waits_for_its_work() {
         [("/review", true)],
         "the picker went with its conversation"
     );
+}
+
+/// Copilot writes the words of an answer down only in what it tells its model.
+#[test]
+fn what_a_person_answered_comes_back_from_the_record_of_copilot() {
+    let call = |id: &str, name: &str, arguments: Value| {
+        let start = json!({"toolCallId":id,"toolName":name,"arguments":arguments});
+        event("tool.execution_start", start)
+    };
+    let ended = |id: &str, result: Value| {
+        let end = json!({"toolCallId":id,"success":true,"result":result});
+        event("tool.execution_complete", end)
+    };
+    let form = json!({"message":"Your pizza","requestedSchema":{"type":"object","properties":{
+        "size":{"type":"string","title":"Size","enum":["small","large"]},
+        "top":{"type":"string","title":"Topping","enum":["basil","olives"]}
+    }}});
+    let mut play = Play::new("copilot");
+    play.take(json!({"k":"history","events":[
+        wrote("a", "Make a folder"),
+        call("a", "bash", json!({"command":"mkdir box"})),
+        event("permission.completed", json!({"toolCallId":"a","result":{
+            "kind":"denied-interactively-by-user","feedback":"Name it crate"
+        }})),
+        call("b", "ask_user", form),
+        ended("b", json!({"detailedContent":"User responded:\nSize: large\nTopping: olives"})),
+        call("c", "exit_plan_mode", json!({"summary":"One line"})),
+        ended("c", json!({"content":"Plan not approved. User feedback:\n\nTwo lines\n\nPlease update the plan based on this feedback and try again."})),
+    ]}));
+    assert_eq!(
+        play.words(),
+        ["Make a folder", "Name it crate", "Two lines", "."]
+    );
+    let [step, question, plan] = &play.tools()[..] else {
+        panic!("three steps");
+    };
+    assert_eq!(
+        (step.state, question.state, plan.state),
+        (ToolState::Denied, ToolState::Done, ToolState::Denied)
+    );
+    let Some(ToolDetail::Question { answers, .. }) = &question.detail else {
+        panic!("a question");
+    };
+    assert_eq!(*answers, ["large", "olives"]);
 }
 
 #[test]

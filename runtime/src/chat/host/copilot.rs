@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use super::{
     agent::{
         Agent, Route, answer, failed_note, is_command, list, native_command, number, offered,
-        plan_command, reasoning, sources, tasks, text, words, writing,
+        person, plan_command, reasoning, sources, tasks, text, words, writing,
     },
     items::Items,
     state::{Chat, Doing},
@@ -26,7 +26,7 @@ use crate::{
     },
 };
 
-use asks::helper_call;
+use asks::{helper_call, refusal};
 
 pub(crate) use steps::tool_succeeded;
 
@@ -169,6 +169,9 @@ impl Copilot {
             }
             self.history_at = at;
             self.event(chat, earlier, at);
+            if let Some(words) = refusal(earlier) {
+                chat.push(at, person(words, None));
+            }
         }
         if event.get("more").and_then(Value::as_bool) != Some(true) {
             self.restoring = false;

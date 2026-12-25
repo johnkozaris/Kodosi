@@ -115,7 +115,7 @@ function shaped(event, assets) {
     } else if (thinking || field === 'deltaContent' || (message && field === 'content')) {
       data[field] = display(raw[field])
     } else if (field === 'result' && event.type === 'permission.completed') {
-      data.result = { kind: typeof raw.result?.kind === 'string' ? raw.result.kind : undefined }
+      data.result = { kind: display(raw.result?.kind, 400), feedback: display(raw.result?.feedback, 64 * 1024) }
     } else if (field === 'arguments' && (raw.mcpServerName || raw.mcpToolName || raw.mcpServerDisplayName)) {
       data.arguments = mcpInput(raw.arguments)
     } else {
