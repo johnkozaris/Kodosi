@@ -186,7 +186,7 @@ qt_add_executable(kodosi-qt
 )
 
 kodosi_files(controls controls/*.[ch]pp)
-kodosi_files(views qml/*.qml qml/*/*.qml)
+kodosi_files(views qml/*.qml qml/*/*.qml qml/*/*/*.qml)
 qt_add_library(kodosi-ui STATIC)
 if(NOT CMAKE_BUILD_TYPE STREQUAL "Release")
     set_target_properties(kodosi-ui PROPERTIES QT_QMLCACHEGEN_ARGUMENTS "--only-bytecode")
