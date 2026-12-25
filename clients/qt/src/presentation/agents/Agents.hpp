@@ -10,8 +10,6 @@ class Agents final : public QObject {
     Q_OBJECT
 
 public:
-    /// Whether the program of a session is an agent.
-    Q_INVOKABLE [[nodiscard]] static bool knows(const QString& program);
     /// The agent that a program is, or "shell".
     Q_INVOKABLE [[nodiscard]] static QString kind(const QString& program);
     /// The agent that a person's or a program's words name, or "shell".

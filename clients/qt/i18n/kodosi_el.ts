@@ -459,6 +459,10 @@
         <translation>Επικόλληση</translation>
     </message>
     <message>
+        <source>Markup</source>
+        <translation>Σημείωση</translation>
+    </message>
+    <message>
         <source>Save to Notes</source>
         <translation>Αποθήκευση στις σημειώσεις</translation>
     </message>
@@ -732,6 +736,10 @@
         <translation>Εμφάνιση στον φάκελο</translation>
     </message>
     <message>
+        <source>Markup</source>
+        <translation>Σημείωση</translation>
+    </message>
+    <message>
         <source>Remove from canvas</source>
         <translation>Αφαίρεση από το canvas</translation>
     </message>
@@ -791,6 +799,49 @@
     </message>
 </context>
 <context>
+    <name>CanvasMarkup</name>
+    <message>
+        <source>Markup</source>
+        <translation>Σημείωση</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Ακύρωση</translation>
+    </message>
+    <message>
+        <source>Red</source>
+        <translation>Κόκκινο</translation>
+    </message>
+    <message>
+        <source>Blue</source>
+        <translation>Μπλε</translation>
+    </message>
+    <message>
+        <source>Ink</source>
+        <translation>Μελάνι</translation>
+    </message>
+    <message>
+        <source>Highlight</source>
+        <translation>Επισήμανση</translation>
+    </message>
+    <message>
+        <source>Undo</source>
+        <translation>Αναίρεση</translation>
+    </message>
+    <message>
+        <source>Clear</source>
+        <translation>Εκκαθάριση</translation>
+    </message>
+    <message>
+        <source>Add a note about your markup…</source>
+        <translation>Προσθέστε μια σημείωση για τη σήμανσή σας…</translation>
+    </message>
+    <message>
+        <source>Send to chat</source>
+        <translation>Αποστολή στη συνομιλία</translation>
+    </message>
+</context>
+<context>
     <name>CanvasPanel</name>
     <message>
         <source>Canvas of %1</source>
@@ -805,8 +856,16 @@
         <translation>Ρωτήστε το %1 γι&apos; αυτό</translation>
     </message>
     <message>
+        <source>Browser</source>
+        <translation>Browser</translation>
+    </message>
+    <message>
         <source>Computer</source>
         <translation>Υπολογιστής</translation>
+    </message>
+    <message>
+        <source>Markup</source>
+        <translation>Σημείωση</translation>
     </message>
     <message>
         <source>Add a file…</source>

@@ -135,17 +135,6 @@ void SessionChats::savePicture(const QString& sessionId, const QString& name)
     });
 }
 
-void SessionChats::prompt(const QString& request, const QString& sessionId, const QString& incarnation, const QString& agent,
-    const QString& words)
-{
-    m_commands.ask("chat.prompt"_L1, { { u"sessionId"_s, sessionId }, { u"incarnationId"_s, incarnation }, { u"agent"_s, agent }, { u"text"_s, words } },
-        this, [this, request](const CommandSink::Answer& answer) {
-            if (!answer)
-                m_commands.report(answer.error());
-            emit prompted(request, answer.has_value());
-        });
-}
-
 SessionChat* SessionChats::byPipe(const QString& pipe) const
 {
     if (pipe.isEmpty())

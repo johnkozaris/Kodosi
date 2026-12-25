@@ -45,6 +45,7 @@ Item {
     property string picking: ""
 
     signal asking(string words)
+    signal marking()
 
     function pickFiles(): void {
         if (!fileRequest || picking === fileRequest || Models.DesktopFiles.busy || !visible)
@@ -441,6 +442,7 @@ Item {
                 feed: video
                 askTitle: root.askTitle
                 onAsking: words => root.asking(words)
+                onMarking: root.marking()
             }
             Repeater {
                 id: prompts

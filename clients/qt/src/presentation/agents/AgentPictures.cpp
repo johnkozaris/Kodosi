@@ -53,13 +53,6 @@ QByteArray pngBytes(const QImage& image)
     return bytes;
 }
 
-QByteArray inkPicture(const QString& encoded)
-{
-    if (encoded.size() > 4 * 1024 * 1024 || !encoded.startsWith("iVBORw0KGgo"_L1))
-        return {};
-    return QByteArray::fromBase64(encoded.toLatin1(), QByteArray::AbortOnBase64DecodingErrors);
-}
-
 PictureSource pictureIn(const QMimeData& mime)
 {
     QByteArray picture;
@@ -130,6 +123,14 @@ std::optional<qint64> readyPicture(QIODevice& source, const QString& file)
         else
             picture = picture.scaled(picture.width() * 3 / 4, picture.height() * 3 / 4, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
     }
+}
+
+std::optional<qint64> readyPicture(const QImage& picture, const QString& file)
+{
+    QBuffer source;
+    source.setData(pngBytes(picture));
+    source.open(QIODevice::ReadOnly);
+    return readyPicture(source, file);
 }
 
 void removePictureFiles(QStringList files)

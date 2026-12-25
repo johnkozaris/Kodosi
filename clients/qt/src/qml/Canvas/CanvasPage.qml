@@ -124,7 +124,7 @@ LocalWebView {
         rightPadding: 12
         opacity: offered ? 1 : 0
         scale: offered ? 1 : 0.92
-        visible: opacity > 0
+        visible: opacity > 0 && !root.pictured
         transformOrigin: Item.Bottom
         focusPolicy: Qt.NoFocus
         Accessible.name: root.askTitle

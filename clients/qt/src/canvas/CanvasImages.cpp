@@ -4,8 +4,6 @@
 #include <QBuffer>
 #include <QImageReader>
 
-#include <algorithm>
-
 using namespace Qt::StringLiterals;
 
 namespace kodosi {
@@ -26,17 +24,10 @@ QImage CanvasImages::requestImage(const QString& id, QSize* size, const QSize& r
             QImageReader reader(&buffer);
             reader.setAutoTransform(true);
             const auto natural = reader.size();
-            if (requestedSize.isValid() && natural.isValid()) {
-                if (reader.format() == "svg") {
-                    constexpr int maxSvgDimension = 2048;
-                    const QSize capped(
-                        std::min(requestedSize.width(), maxSvgDimension),
-                        std::min(requestedSize.height(), maxSvgDimension));
-                    reader.setScaledSize(natural.scaled(capped, Qt::KeepAspectRatio));
-                } else if (natural.width() > requestedSize.width() || natural.height() > requestedSize.height()) {
-                    reader.setScaledSize(natural.scaled(requestedSize, Qt::KeepAspectRatio));
-                }
-            }
+            // A picture to draw on names no size. This is more than a window shows of it.
+            const auto most = requestedSize.isValid() ? requestedSize : QSize(4096, 4096);
+            if (natural.width() > most.width() || natural.height() > most.height())
+                reader.setScaledSize(natural.scaled(most, Qt::KeepAspectRatio));
             image = reader.read();
         }
     }

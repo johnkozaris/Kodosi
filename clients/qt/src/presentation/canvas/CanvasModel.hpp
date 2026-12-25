@@ -2,6 +2,7 @@
 
 #include <QDateTime>
 #include <QHash>
+#include <QImage>
 #include <QJsonObject>
 #include <QObject>
 #include <QString>
@@ -62,6 +63,9 @@ public:
     Q_INVOKABLE void follow(const QString& sessionId, const QUrl& link);
     /// The start of a question about a thing on the canvas, as the runtime writes it for every app.
     Q_INVOKABLE [[nodiscard]] QString question(const QString& sessionId, const QString& key, const QString& words) const;
+    /// Gives a picture that someone drew on to who works there: the agent in this run of the session, or Dosi. `marked` follows.
+    Q_INVOKABLE void mark(
+        const QString& sessionId, const QString& incarnation, const QString& key, const QImage& picture, const QString& note);
 
     [[nodiscard]] const QVariantMap& desktopWindows() const { return m_desktopWindows; }
     /// An agent works in a window of this computer.
@@ -75,6 +79,7 @@ signals:
     void desktopChanged();
     void videoChosen(const QString& sessionId, const QString& section);
     void filesGiven(const QString& sessionId, const QString& chooser, const QStringList& keys);
+    void marked(const QString& sessionId, bool arrived);
 
 private:
     struct Canvas {

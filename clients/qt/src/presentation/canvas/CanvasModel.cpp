@@ -6,9 +6,12 @@
 
 #include <kodosi_runtime.h>
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QJsonArray>
+#include <QPointer>
 #include <QSet>
+#include <QThreadPool>
 
 #include <algorithm>
 #include <memory>
@@ -342,6 +345,31 @@ QString CanvasModel::question(const QString& sessionId, const QString& key, cons
     return answerOf([&](std::uint8_t* out, std::uintptr_t capacity) {
         return kodosi_canvas_question(runtimeBytes(place), runtimeSize(place), runtimeBytes(page), runtimeSize(page),
             runtimeBytes(said), runtimeSize(said), out, capacity);
+    });
+}
+
+void CanvasModel::mark(
+    const QString& sessionId, const QString& incarnation, const QString& key, const QImage& picture, const QString& note)
+{
+    const auto file = agentPictureFile();
+    const QJsonObject fields { { u"sessionId"_s, sessionId }, { u"expectedRuntimeIncarnationId"_s, incarnation }, { u"key"_s, key },
+        { u"picture"_s, file }, { u"note"_s, note } };
+    QThreadPool::globalInstance()->start([owner = QPointer(this), sessionId, picture, file, fields] {
+        const bool ready = readyPicture(picture, file).has_value();
+        QMetaObject::invokeMethod(QCoreApplication::instance(), [owner, sessionId, file, fields, ready] {
+            if (!owner)
+                return;
+            const auto end = [owner, sessionId, file](const CommandSink::Answer& answer) {
+                removePictureFiles({ file });
+                if (!answer)
+                    owner->m_commands.report(answer.error());
+                emit owner->marked(sessionId, answer.has_value());
+            };
+            if (ready)
+                owner->m_commands.ask("canvas.mark"_L1, fields, owner, end);
+            else
+                end(std::unexpected(Refusal { .message = unreadablePicture(), .cause = {} }));
+        });
     });
 }
 

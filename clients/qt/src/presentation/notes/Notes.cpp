@@ -1,4 +1,4 @@
-#include "presentation/Notes.hpp"
+#include "presentation/notes/Notes.hpp"
 
 #include <QCoreApplication>
 #include <QDate>
@@ -30,7 +30,7 @@ std::optional<QByteArray> bounded(const QString& path, const qint64 most)
 
 QJsonArray attached(const QStringList& paths)
 {
-    qint64 budget = 10 * 1024 * 1024;
+    qint64 budget = 30 * 1024 * 1024;
     const QMimeDatabase kinds;
     QJsonArray files;
     for (const auto& path : paths) {
@@ -38,7 +38,7 @@ QJsonArray attached(const QStringList& paths)
         const auto kind = kinds.mimeTypeForFile(info).name();
         QJsonObject file { { u"name"_s, info.fileName() }, { u"mime"_s, kind },
             { u"size"_s, info.size() }, { u"localPath"_s, path } };
-        const qint64 most = kind.startsWith("image/"_L1) ? 4 * 1024 * 1024 : 22 * 1024;
+        const qint64 most = kind.startsWith("image/"_L1) ? 25 * 1024 * 1024 : 22 * 1024;
         if (const auto bytes = bounded(path, std::min(budget, most))) {
             budget -= bytes->size();
             file.insert(u"size"_s, bytes->size());
@@ -49,20 +49,21 @@ QJsonArray attached(const QStringList& paths)
     return files;
 }
 
+/// The page says that it could not import one without a text.
 QJsonArray written(const QStringList& paths)
 {
     qint64 budget = 2 * 1024 * 1024;
     QJsonArray notes;
     for (const auto& path : paths) {
-        const auto bytes = bounded(path, std::min<qint64>(budget, 256 * 1024));
-        if (!bytes)
-            continue;
-        QStringDecoder utf8(QStringDecoder::Utf8);
-        const QString text = utf8(*bytes);
-        if (utf8.hasError())
-            continue;
-        budget -= bytes->size();
-        notes.append(QJsonObject { { u"name"_s, QFileInfo(path).fileName() }, { u"text"_s, text } });
+        QJsonObject note { { u"name"_s, QFileInfo(path).fileName() } };
+        if (const auto bytes = bounded(path, std::min<qint64>(budget, 256 * 1024))) {
+            budget -= bytes->size();
+            QStringDecoder utf8(QStringDecoder::Utf8);
+            const QString text = utf8(*bytes);
+            if (!utf8.hasError())
+                note.insert(u"text"_s, text);
+        }
+        notes.append(note);
     }
     return notes;
 }

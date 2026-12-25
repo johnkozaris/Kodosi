@@ -1,8 +1,11 @@
 #include "presentation/canvas/CanvasFiles.hpp"
+#include "presentation/agents/AgentPictures.hpp"
 #include "presentation/sessions/SessionCatalogModel.hpp"
 #include "runtime/CommandSink.hpp"
 
+#include <QDateTime>
 #include <QJsonArray>
+#include <QMutexLocker>
 
 #include <algorithm>
 #include <utility>
@@ -16,6 +19,7 @@ constexpr qsizetype mostStored = 64;
 constexpr qsizetype mostPublished = 16;
 constexpr int mostRounds = 4;
 const auto pageScheme = u"kodosi-canvas"_s;
+const auto browserItem = u"browser"_s;
 
 /// Lets the oldest contents go. The newest always stays.
 void bound(auto& contents, qsizetype most)
@@ -49,56 +53,75 @@ QJsonObject CanvasFiles::item(const QString& sessionId, const QString& key) cons
 }
 
 // A computer that is out of reach says nothing about its files, so what came from it stays.
-bool CanvasFiles::keeps(const File& file, std::optional<qint64> revision) const
+bool CanvasFiles::keeps(const File& file, qint64 revision) const
 {
     const auto* session = m_sessions.session(file.sessionId);
     if (!session)
         return false;
     if (!session->connected)
         return true;
+    if (file.key == browserItem)
+        return session->canvas[browserItem].isObject();
     const auto item = this->item(file.sessionId, file.key);
-    return !item.isEmpty() && !item["missing"_L1].toBool() && (!revision || item["revision"_L1].toInteger() <= *revision);
+    return !item.isEmpty() && !item["missing"_L1].toBool() && item["revision"_L1].toInteger() <= revision;
 }
 
 void CanvasFiles::observe()
 {
-    m_readings.removeIf([this](const auto& entry) { return !keeps(entry.key(), std::nullopt); });
     m_stored.removeIf([this](const Stored& content) { return !keeps(content.file, content.revision); });
+    const QMutexLocker lock(&m_publishing);
     m_published.removeIf([this](const Published& content) { return !keeps(content.file, content.revision); });
 }
 
 bool CanvasFiles::load(const QString& sessionId, const QString& key)
 {
-    return read(sessionId, key, false);
+    return read(sessionId, key, &Reading::display);
 }
 
 void CanvasFiles::saveCopy(const QString& sessionId, const QString& key)
 {
-    read(sessionId, key, true);
+    if (read(sessionId, key, &Reading::copy))
+        emit copyReady(item(sessionId, key)["name"_L1].toString(), m_stored.last().data);
 }
 
-bool CanvasFiles::read(const QString& sessionId, const QString& key, bool copy)
+void CanvasFiles::takePicture(const QString& sessionId, const QString& key)
+{
+    // The browser takes a new picture each time, and the moment names it.
+    if (key == browserItem)
+        begin({ sessionId, key, false }, QDateTime::currentMSecsSinceEpoch(), &Reading::drawing);
+    else if (read(sessionId, key, &Reading::drawing))
+        emit pictured(sessionId, key, pictureAddress(sessionId, key));
+}
+
+void CanvasFiles::reportUnreadable()
+{
+    m_commands.report(unreadablePicture());
+}
+
+bool CanvasFiles::read(const QString& sessionId, const QString& key, bool Reading::* use)
 {
     const auto item = this->item(sessionId, key);
     if (item.isEmpty() || item["missing"_L1].toBool())
         return false;
-    const File file { sessionId, key, !copy && item["hasPreview"_L1].toBool() };
+    const File file { sessionId, key, use != &Reading::copy && item["hasPreview"_L1].toBool() };
     const auto revision = item["revision"_L1].toInteger();
     if (const auto found = std::ranges::find(m_stored, file, &Stored::file); found != m_stored.end() && found->revision >= revision) {
         std::ranges::rotate(found, found + 1, m_stored.end());
-        if (copy)
-            emit copyReady(item["name"_L1].toString(), m_stored.last().data);
         return true;
     }
+    begin(file, revision, use);
+    return false;
+}
+
+void CanvasFiles::begin(const File& file, qint64 revision, bool Reading::* use)
+{
     auto& reading = m_readings[file];
     const bool begins = !reading;
     if (begins)
         reading = std::make_shared<Reading>(Reading { .revision = revision, .data = {} });
-    reading->copy |= copy;
-    reading->display |= !copy;
+    (*reading).*use = true;
     if (begins)
         askPart(file, reading);
-    return false;
 }
 
 void CanvasFiles::askPart(const File& file, const std::shared_ptr<Reading>& reading)
@@ -107,13 +130,10 @@ void CanvasFiles::askPart(const File& file, const std::shared_ptr<Reading>& read
         { u"revision"_s, reading->revision }, { u"offset"_s, reading->data.size() } };
     m_commands.ask("canvas.request"_L1, { { u"sessionId"_s, file.sessionId }, { u"request"_s, request } }, this,
         [this, file, reading](const CommandSink::Answer& answer) {
-            // The file went meanwhile, and another reading of it can have begun.
-            if (m_readings.value(file) != reading)
-                return;
             if (answer)
                 receivePart(file, reading, answer->value("answer"_L1).toObject());
             else
-                endReading(file, answer.error().message);
+                endReading(file, *reading, answer.error().message);
         });
 }
 
@@ -124,7 +144,7 @@ void CanvasFiles::receivePart(const File& file, const std::shared_ptr<Reading>& 
     if (kind == "stale"_L1 || listed > reading->revision) {
         const auto newer = answer["revision"_L1].toInteger(-1);
         if (newer < 0 || ++reading->rounds >= mostRounds) {
-            endReading(file, tr("This item kept changing while Kodosi read it."));
+            endReading(file, *reading, tr("This item kept changing while Kodosi read it."));
             return;
         }
         reading->revision = std::max(listed, newer);
@@ -135,7 +155,7 @@ void CanvasFiles::receivePart(const File& file, const std::shared_ptr<Reading>& 
     const auto total = answer["total"_L1].toInteger(-1);
     const auto part = QByteArray::fromBase64Encoding(answer["data"_L1].toString().toLatin1(), QByteArray::AbortOnBase64DecodingErrors);
     if (kind != "part"_L1 || !part || ((*part).isEmpty() && total != 0)) {
-        endReading(file, tr("Kodosi got a canvas answer it cannot read."));
+        endReading(file, *reading, tr("Kodosi got a canvas answer it cannot read."));
         return;
     }
     reading->data += *part;
@@ -151,15 +171,19 @@ void CanvasFiles::receivePart(const File& file, const std::shared_ptr<Reading>& 
         emit loaded(file.sessionId, file.key);
     if (reading->copy)
         emit copyReady(item(file.sessionId, file.key)["name"_L1].toString(), reading->data);
+    if (reading->drawing)
+        emit pictured(file.sessionId, file.key, pictureAddress(file.sessionId, file.key));
 }
 
-void CanvasFiles::endReading(const File& file, const QString& failure)
+void CanvasFiles::endReading(const File& file, const Reading& reading, const QString& failure)
 {
-    const auto reading = m_readings.take(file);
-    if (reading->display)
+    m_readings.remove(file);
+    if (reading.display)
         emit failed(file.sessionId, file.key, failure);
-    if (reading->copy)
+    if (reading.copy || reading.drawing)
         m_commands.report({ .message = failure, .cause = {} });
+    if (reading.drawing)
+        emit pictured(file.sessionId, file.key, {});
 }
 
 int CanvasFiles::publish(const QString& sessionId, const QString& key)
@@ -169,6 +193,7 @@ int CanvasFiles::publish(const QString& sessionId, const QString& key)
     const auto content = std::ranges::find(m_stored, file, &Stored::file);
     if (content == m_stored.end() || content->revision < item["revision"_L1].toInteger())
         return 0;
+    const QMutexLocker lock(&m_publishing);
     const auto shown = std::ranges::find_if(
         m_published, [&](const Published& page) { return page.file == file && page.revision == content->revision; });
     if (shown != m_published.end()) {
@@ -195,6 +220,7 @@ QString CanvasFiles::pictureAddress(const QString& sessionId, const QString& key
 
 std::optional<QByteArray> CanvasFiles::published(int number) const
 {
+    const QMutexLocker lock(&m_publishing);
     const auto found = std::ranges::find(m_published, number, &Published::number);
     return found == m_published.end() ? std::nullopt : std::optional(found->data);
 }
@@ -210,7 +236,8 @@ std::optional<std::pair<QByteArray, QByteArray>> CanvasFiles::published(const QU
 void CanvasFiles::reset()
 {
     m_stored.clear();
-    m_published.clear();
     m_readings.clear();
+    const QMutexLocker lock(&m_publishing);
+    m_published.clear();
 }
 }

@@ -14,14 +14,9 @@ const QMap<QString, QString> labels { { u"claude"_s, u"Claude Code"_s }, { u"cod
 
 }
 
-bool Agents::knows(const QString& program)
-{
-    return labels.contains(program);
-}
-
 QString Agents::kind(const QString& program)
 {
-    return knows(program) ? program : u"shell"_s;
+    return labels.contains(program) ? program : u"shell"_s;
 }
 
 QString Agents::kindNamed(const QString& name)

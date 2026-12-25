@@ -105,7 +105,7 @@ QByteArray DraftAttachments::inkFor(const QString& encoded) const
 {
     if (m_sending || !m_waiting.isEmpty() || m_pictures.size() + m_files.size() >= KODOSI_MESSAGE_MAX_FILES)
         return {};
-    const auto png = inkPicture(encoded);
+    const auto png = QByteArray::fromBase64(encoded.toLatin1(), QByteArray::AbortOnBase64DecodingErrors);
     return bytes() + png.size() <= KODOSI_MESSAGE_MAX_BYTES ? png : QByteArray {};
 }
 
