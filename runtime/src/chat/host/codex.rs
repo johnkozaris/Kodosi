@@ -479,7 +479,8 @@ impl Codex {
         };
         let cancelling = stopped && end == TurnEnd::Stopped;
         let mut cancelled = Vec::new();
-        chat.finish_open(!stopped && end == TurnEnd::Stopped, |id, tool| {
+        // Codex lets a command run on after its turn. Only a stop in the chat ends it too.
+        chat.finish_open(!stopped, |id, tool| {
             if tool.in_background() {
                 return false;
             }
