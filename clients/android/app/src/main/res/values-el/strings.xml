@@ -67,7 +67,7 @@
     <string name="storage_failed">Το Kodosi δεν μπόρεσε να προετοιμάσει τον χώρο αποθήκευσής του.</string>
     <string name="straight_connection">Απευθείας σύνδεση</string>
     <string name="session_closed">Η συνεδρία έκλεισε.</string>
-    <string name="session_ended">Αυτή η συνεδρία τερματίστηκε.</string>
+    <string name="session_unavailable">Αυτή η συνεδρία δεν είναι πλέον διαθέσιμη.</string>
     <string name="terminal_input_too_large">Η επικόλληση είναι πολύ μεγάλη, οπότε το Kodosi δεν την έστειλε.</string>
     <string name="terminal_typing_interrupted">Παύση πληκτρολόγησης</string>
     <string name="terminal_unsent_text">Κείμενο που δεν στάλθηκε</string>
@@ -746,7 +746,6 @@
     <string name="share_answer_first">Απάντησε πρώτα στο αίτημα στη συνεδρία.</string>
     <string name="share_add_message">Προσθήκη μηνύματος</string>
     <string name="choose_computer">Επιλογή υπολογιστή</string>
-    <string name="share_session_unavailable">Αυτή η συνεδρία δεν είναι πλέον διαθέσιμη.</string>
     <plurals name="share_items_count">
         <item quantity="one">%d αρχείο</item>
         <item quantity="other">%d αρχεία</item>

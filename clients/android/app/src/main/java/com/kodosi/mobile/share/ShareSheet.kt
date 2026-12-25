@@ -217,7 +217,7 @@ private fun LazyListScope.toSession(
     item {
         when {
             !account.online -> Note(R.string.offline)
-            session == null -> Note(R.string.share_session_unavailable)
+            session == null -> Note(R.string.session_unavailable)
             session.answersFirst -> Note(R.string.share_answer_first)
             visible != session.id || !session.readyForShare() -> Note(R.string.share_not_ready)
             else -> SessionAction(model, share, session)
