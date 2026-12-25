@@ -185,7 +185,11 @@ pub(crate) fn edit_columns(formula: &mut String, tables: Tables<'_>) {
             out.extend(&letters[start..index]);
             continue;
         }
-        index = bracket_end(&letters, open);
+        let Some(end) = bracket_end(&letters, open) else {
+            out.extend(&letters[start..]);
+            break;
+        };
+        index = end;
         // What stands beside a `!` belongs to another file, and so does a word behind `[2]`.
         let next = letters.get(index);
         let is_foreign = (start > 0 && letters[start - 1] == '!')
@@ -226,7 +230,7 @@ impl Tables<'_> {
         while index < inside.len() {
             let start = index;
             index = match inside[start] {
-                '[' => bracket_end(inside, start),
+                '[' => bracket_end(inside, start)?,
                 '\'' => inside.len().min(start + 2),
                 _ => start + 1,
             };
@@ -291,7 +295,8 @@ impl Tables<'_> {
 }
 
 /// The end of what stands in brackets, which can hold others. A quote takes its meaning from the next sign.
-fn bracket_end(letters: &[char], start: usize) -> usize {
+/// None if they stay open.
+fn bracket_end(letters: &[char], start: usize) -> Option<usize> {
     let mut depth = 0;
     let mut index = start;
     while index < letters.len() {
@@ -303,10 +308,10 @@ fn bracket_end(letters: &[char], start: usize) -> usize {
         }
         index += 1;
         if depth == 0 {
-            break;
+            return Some(index);
         }
     }
-    index.min(letters.len())
+    None
 }
 
 fn quoted_end(letters: &[char], start: usize) -> usize {
@@ -354,7 +359,7 @@ fn rewrite(formula: &str, edit: Edit<'_>) -> String {
         match first {
             '"' | '\'' => index = quoted_end(&letters, start),
             '[' => {
-                index = bracket_end(&letters, start);
+                index = bracket_end(&letters, start).unwrap_or(letters.len());
                 // Keep the workbook qualifier attached so a local shift never moves [2]Data!A1.
                 while index < letters.len() && is_name_letter(letters[index]) {
                     index += 1;
@@ -674,6 +679,12 @@ mod tests {
         ] {
             assert_eq!(edited(formula, own, true), expected);
             assert_eq!(edited(formula, own, false), expected);
+        }
+        // Nobody closed the bracket.
+        for formula in ["SUM(Sales[", "Sales[[2024]", "Sales[2024", "Sales[2024']"] {
+            for in_file in [false, true] {
+                assert_eq!(edited(formula, false, in_file), formula);
+            }
         }
         for (formula, open, in_file) in [
             ("SUM(Sales[Gone])", "SUM(Sales[Gone])", "SUM(#REF!)"),
