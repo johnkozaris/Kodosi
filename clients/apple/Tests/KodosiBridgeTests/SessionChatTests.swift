@@ -360,6 +360,27 @@ final class SessionChatTests {
         #expect(chat.draft == "Never sent")
     }
 
+    @Test func `a field that writes late mixes neither the message with an answer nor an answer with the message`() async throws {
+        try await open()
+        func show(asking: Bool) {
+            let ask = asking ? #"{"id":"a","body":{"kind":"plan","text":"Review","choices":["go"]}}"# : ""
+            chat.receive(Data("""
+            {"snapshot":{"destination":"one","revision":1,"state":"asking","facts":{},"items":[],"asks":[\(ask)]}}
+            """.utf8))
+        }
+        show(asking: false)
+        chat.draft = "Look at the foot"
+        show(asking: true)
+        chat[wordsFor: nil] = "Look at the footer"
+        #expect(chat.draft.isEmpty && !chat.submit())
+        let question = try #require(chat.question)
+        chat.draft = "Not now"
+        #expect(chat.submit())
+        show(asking: false)
+        chat[wordsFor: question] = "Not now, later"
+        #expect(chat.draft == "Look at the footer")
+    }
+
     @Test func `stale text actions cannot change another draft`() throws {
         func show(_ destination: String, asks: String = "[]") {
             chat.receive(Data("""

@@ -240,8 +240,16 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
     }
 
     private var field: some View {
-        MessageField(
-            placeholder, text: $chat.draft, mentions: $mentions, targets: { peers }, focus: focus, lines: 8,
+        #if os(iOS)
+            // The system's field writes all that it holds once more after a question came. So its words stay those of the message,
+            // and the question gets a field of its own.
+            let ask = chat.question
+            let words = Binding { chat[wordsFor: ask] } set: { chat[wordsFor: ask] = $0 }
+        #else
+            let words = $chat.draft
+        #endif
+        return MessageField(
+            placeholder, text: words, mentions: $mentions, targets: { peers }, focus: focus, lines: 8,
             enabled: chat.canCompose, identifier: "chat.input", submit: send,
         )
         .offering(.init(take: takeCommand, move: moveCommand))
@@ -251,6 +259,8 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
                 editingReply = nil
                 if reply == chat.replyTarget { focus.take() }
             }
+            .id(ask?.id)
+            .transition(.identity)
         #endif
             .padding(.horizontal, 10).padding(.top, 7).padding(.bottom, 4)
     }
