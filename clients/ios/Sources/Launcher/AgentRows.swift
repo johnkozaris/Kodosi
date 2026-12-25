@@ -28,14 +28,18 @@ struct AgentRows: View {
             .accessibilityLabel(Text(verbatim: limit.spoken))
             .accessibilityIdentifier("terminals.new.usage")
         }
-        if plan.listsModels {
-            modelRow
-        }
-        if !plan.efforts.isEmpty {
-            effortRow
-        }
-        if !plan.contexts.isEmpty {
-            contextRow
+        ModelRows(
+            agent: agent.kind, models: plan.models?.models, loading: agent.modelsPending, model: plan.pick?.model, listsModels: plan.listsModels,
+            efforts: plan.efforts, effort: plan.pick?.effort, contexts: plan.contexts, context: plan.pick?.context, auto: true,
+            identifier: "terminals.new", askModels: { await launcher.askModels(agent.agent) },
+        ) { choice in
+            draft.choose { pick in
+                switch choice {
+                case let .model(model): pick.model = model
+                case let .effort(effort): pick.effort = effort
+                case let .context(context): pick.context = context
+                }
+            }
         }
         if agent.fast {
             fastRow
@@ -65,53 +69,6 @@ struct AgentRows: View {
             },
         )
         .accessibilityIdentifier("terminals.new.account")
-    }
-
-    private var modelRow: some View {
-        let ids: [String?] = [nil] + (plan.models?.models.map(\.id) ?? [plan.pick?.model].compactMap(\.self))
-        let label = { (id: String?) in
-            id.map { id in plan.models?.models.first { $0.id == id }?.label ?? id } ?? String(localized: "Default")
-        }
-        return ChoiceRow(
-            title: String(localized: "Model"), value: label(plan.pick?.model),
-            loading: agent.modelsPending,
-            values: ids, selection: plan.pick?.model, label: label,
-            choose: { model in draft.choose { $0.model = model } },
-            actions: plan.models == nil ? [ChoiceAction(
-                id: "terminals.new.models", title: String(localized: "Load models"),
-                disabled: agent.modelsPending,
-            ) { Task { await launcher.askModels(agent.agent) } }] : [],
-            leading: { IconTile(symbol: .agent, tint: agent.kind.tint, size: 28) },
-        )
-        .accessibilityIdentifier("terminals.new.model")
-    }
-
-    private var effortRow: some View {
-        let level = plan.efforts.firstIndex { $0.id == plan.pick?.effort }
-        let label = { (id: String?) in id.map { id in plan.efforts.first { $0.id == id }?.label ?? id } ?? String(localized: "Auto") }
-        return ChoiceRow(
-            title: String(localized: "Effort"), value: label(plan.pick?.effort), values: [nil] + plan.efforts.map(\.id),
-            selection: plan.pick?.effort, label: label, choose: { effort in draft.choose { $0.effort = effort } },
-            leading: { IconTile(symbol: .gauge, tint: TileTint.amber, size: 28) },
-            accessory: {
-                if let level {
-                    EffortBars(level: level, count: plan.efforts.count, height: 12).transition(AnyTransition.pop)
-                }
-            },
-        )
-        .accessibilityIdentifier("terminals.new.effort")
-    }
-
-    private var contextRow: some View {
-        let label = { (id: String?) in id.map { id in plan.contexts.first { $0.id == id }?.label ?? id } ?? String(localized: "Auto") }
-        return ChoiceRow(
-            title: String(localized: "Context window"),
-            subtitle: plan.context?.costsMore == true ? String(localized: "Costs more with this model.") : nil,
-            value: label(plan.pick?.context), values: [nil] + plan.contexts.map(\.id), selection: plan.pick?.context, label: label,
-            choose: { context in draft.choose { $0.context = context } },
-            leading: { IconTile(symbol: .chip, tint: TileTint.blue, size: 28) },
-        )
-        .accessibilityIdentifier("terminals.new.context")
     }
 
     private var fastRow: some View {
