@@ -1,23 +1,9 @@
-use std::{
-    collections::VecDeque,
-    fs,
-    io::{self, Read, Seek, Write},
-    path::{Path, PathBuf},
-};
+//! What people say in a meeting, line by line in the order in which they said it.
 
-use same_file::Handle;
-use time::{OffsetDateTime, UtcOffset};
-use tokio_util::sync::CancellationToken;
-use uuid::Uuid;
+use std::collections::VecDeque;
 
-use crate::{
-    protocol::Meeting,
-    speech::{ListenSide, ListenWord},
-    text::language,
-};
+use crate::speech::{ListenSide, ListenWord};
 
-const FOLDER: &str = "calls";
-const MOST_BYTES: u64 = crate::canvas::MOST_PAGE_SOURCE;
 const PAUSE: u32 = 1_500;
 const LONG_LINE: usize = 600;
 const LONGEST_LINE: usize = 1_200;
@@ -28,9 +14,11 @@ const ECHO_RECENT: u32 = 60_000;
 const SPEECH_GAP: u32 = 150;
 const SAID: usize = 2_000;
 
+/// How much of a line is the others' voice, heard again.
 enum Echo {
     None,
     Whole,
+    /// These words are the person's own.
     Part(Vec<ListenWord>),
 }
 
@@ -120,12 +108,15 @@ pub(crate) struct Transcript {
     you: Side,
     others: Side,
     speakers: Vec<u8>,
+    /// The latest words of the others, each with its start and end.
     said: VecDeque<(u32, u32, String)>,
+    /// When the microphone last heard one of them again.
     echoed: Option<u32>,
 }
 
 impl Transcript {
-    fn of_a_room() -> Self {
+    /// In a room one microphone hears everybody.
+    pub(super) fn of_a_room() -> Self {
         let mut transcript = Self::default();
         transcript.you.until = u32::MAX;
         transcript
@@ -214,6 +205,7 @@ impl Transcript {
         u8::try_from(place + 1).unwrap_or(u8::MAX)
     }
 
+    /// Gives the lines that nothing earlier can come before any more.
     fn release(&mut self, all: bool) -> Vec<Line> {
         let mut lines = Vec::new();
         loop {
@@ -268,69 +260,62 @@ impl Transcript {
         lines
     }
 
+    /// Looks for the others in the next words of the person. The microphone hears them too when they
+    /// come out of a speaker.
     fn echo(&mut self) -> Echo {
         let Some(line) = self.you.done.front() else {
             return Echo::None;
         };
-        let heard = |word: &ListenWord| {
-            let mut words = plain_words(&word.text).peekable();
-            words.peek().is_some()
-                && words.all(|plain| {
-                    self.said.iter().any(|(start, _, said)| {
-                        *said == plain && start.abs_diff(word.start) <= ECHO_NEAR
-                    })
-                })
-        };
-        let words = line.words.clone();
-        let matched: Vec<bool> = words.iter().map(heard).collect();
-        let echo: Vec<bool> = (0..words.len())
-            .map(|at| {
-                matched[at]
-                    && (at.checked_sub(1).is_some_and(|before| matched[before])
-                        || matched.get(at + 1).copied().unwrap_or(false))
-            })
-            .chain(std::iter::once(true))
-            .collect();
-        let mut kept = Vec::new();
-        let mut piece = Vec::new();
-        let mut echoed = 0;
-        for (word, end_of_piece) in words
+        let words = &line.words;
+        let said = words
             .iter()
-            .chain(std::iter::once(&ListenWord {
-                text: String::new(),
-                start: u32::MAX,
-                end: u32::MAX,
-                speaker: None,
-            }))
-            .zip(echo)
-        {
-            if !end_of_piece {
-                piece.push(word.clone());
+            .map(|word| self.was_said(word))
+            .collect::<Vec<_>>();
+        // One word alone can be the same by chance.
+        let echo = (0..words.len())
+            .map(|at| said[at] && (at > 0 && said[at - 1] || said.get(at + 1) == Some(&true)))
+            .collect::<Vec<_>>();
+        let (mut kept, mut echoed, mut end) = (Vec::new(), self.echoed, 0);
+        for run in echo.chunk_by(|a, b| a == b) {
+            let piece = &words[end..end + run.len()];
+            end += run.len();
+            let last = &piece[piece.len() - 1];
+            if run[0] {
+                echoed = Some(last.start);
                 continue;
             }
-            if word.start != u32::MAX {
-                echoed += 1;
-                self.echoed = Some(word.start);
+            // A few words beside an echo are one too, only misheard, if the others spoke meanwhile.
+            let beside = end < words.len()
+                || echoed.is_some_and(|at| last.end.saturating_sub(at) <= ECHO_RECENT);
+            if !(beside && piece.len() <= ECHO_PIECE && self.covered(piece) >= 5) {
+                kept.extend_from_slice(piece);
             }
-            let sounds = self.echoed.is_some_and(|at| {
-                piece
-                    .last()
-                    .is_some_and(|last| last.end.saturating_sub(at) <= ECHO_RECENT)
-            });
-            if !(sounds && piece.len() <= ECHO_PIECE && self.covered(&piece) >= 5) {
-                kept.append(&mut piece);
-            }
-            piece.clear();
         }
-        if kept.is_empty() || (echoed * 10 >= words.len() * 4 && self.covered(&kept) >= 8) {
+        let echoes = echo.iter().filter(|echo| **echo).count();
+        let whole = kept.is_empty() || echoes * 10 >= words.len() * 4 && self.covered(&kept) >= 8;
+        let none = kept.len() == words.len();
+        self.echoed = echoed;
+        if whole {
             Echo::Whole
-        } else if kept.len() == words.len() {
+        } else if none {
             Echo::None
         } else {
             Echo::Part(kept)
         }
     }
 
+    /// Whether the others said this word at that time.
+    fn was_said(&self, word: &ListenWord) -> bool {
+        let mut words = plain_words(&word.text).peekable();
+        words.peek().is_some()
+            && words.all(|plain| {
+                self.said.iter().any(|(start, _, said)| {
+                    *said == plain && start.abs_diff(word.start) <= ECHO_NEAR
+                })
+            })
+    }
+
+    /// How many tenths of the time of these words the others spoke.
     fn covered(&self, words: &[ListenWord]) -> u32 {
         let (Some(first), Some(last)) = (words.first(), words.last()) else {
             return 0;
@@ -364,363 +349,8 @@ impl Transcript {
     }
 }
 
-pub(crate) enum Ended {
-    Empty(PathBuf),
-    Transcript { name: String, notes: bool },
-}
-
-pub(crate) struct Listening {
-    call: Uuid,
-    source: String,
-    since: i64,
-    offset: UtcOffset,
-    path: PathBuf,
-    file: Handle,
-    header: String,
-    name: String,
-    transcript: Transcript,
-    bytes: u64,
-    pending: Vec<u8>,
-    full: bool,
-    notes: bool,
-    app: CancellationToken,
-}
-
-impl Listening {
-    pub(crate) fn start(
-        folder: &Path,
-        source: &str,
-        now: i64,
-        offset_minutes: i16,
-        notes: bool,
-        room: bool,
-        app: CancellationToken,
-    ) -> io::Result<Self> {
-        let offset =
-            UtcOffset::from_whole_seconds(i32::from(offset_minutes) * 60).unwrap_or(UtcOffset::UTC);
-        let at = moment(now, offset);
-        let day = format!(
-            "{:04}-{:02}-{:02}",
-            at.year(),
-            u8::from(at.month()),
-            at.day()
-        );
-        let title = |time: &str| {
-            let (day, time) = (day.clone(), time.to_owned());
-            if room {
-                text!("Meeting {day} {time}", day = day, time = time)
-            } else {
-                text!("Call {day} {time}", day = day, time = time)
-            }
-            .in_language(language())
-        };
-        let hour = format!("{:02}.{:02}", at.hour(), at.minute());
-        let stem: String = title(&hour)
-            .chars()
-            .filter(|character| !matches!(character, '/' | ':' | '\\') && !character.is_control())
-            .collect();
-        let clock = format!("{:02}:{:02}", at.hour(), at.minute());
-        let head = format!("# {}\n\n", title(&clock));
-        let calls = folder.join(FOLDER);
-        let mut free = None;
-        for copy in 1..=99 {
-            let name = if copy == 1 {
-                format!("{stem}.md")
-            } else {
-                format!("{stem} {copy}.md")
-            };
-            match kodosi_os::fs::create_private_log(&calls.join(&name), head.as_bytes()) {
-                Ok(file) => {
-                    free = Some((name, Handle::from_file(file)?));
-                    break;
-                }
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-                Err(error) => return Err(error),
-            }
-        }
-        let (name, file) =
-            free.ok_or_else(|| io::Error::other("the folder of calls has no free name"))?;
-        Ok(Self {
-            call: Uuid::now_v7(),
-            source: source.to_owned(),
-            since: now,
-            offset,
-            path: kodosi_os::fs::canonicalize(&calls)
-                .unwrap_or(calls)
-                .join(&name),
-            file,
-            name: format!("{FOLDER}/{name}"),
-            transcript: if room {
-                Transcript::of_a_room()
-            } else {
-                Transcript::default()
-            },
-            bytes: head.len() as u64,
-            header: head,
-            pending: Vec::new(),
-            full: false,
-            notes,
-            app,
-        })
-    }
-
-    pub(crate) fn is(&self, call: &str) -> bool {
-        self.call.to_string() == call
-    }
-
-    pub(crate) fn state(&self) -> Meeting {
-        Meeting {
-            call: self.call.to_string(),
-            since: self.since,
-            source: self.source.clone(),
-            file: self.path.to_string_lossy().into_owned(),
-        }
-    }
-
-    pub(crate) fn name(&self) -> &str {
-        &self.name
-    }
-
-    pub(crate) fn id(&self) -> Uuid {
-        self.call
-    }
-
-    pub(crate) fn path(&self) -> &Path {
-        &self.path
-    }
-
-    pub(crate) fn has_lost_its_app(&self) -> bool {
-        self.app.is_cancelled()
-    }
-
-    pub(crate) const fn is_over(&self, now: i64) -> bool {
-        now.saturating_sub(self.since) >= LONGEST || self.full
-    }
-
-    pub(crate) fn hear(
-        &mut self,
-        side: ListenSide,
-        words: Vec<ListenWord>,
-        until: u32,
-    ) -> io::Result<()> {
-        let lines = self.transcript.hear(side, words, until);
-        self.write(&lines, false)
-    }
-
-    pub(crate) fn finish(&mut self) -> io::Result<()> {
-        let lines = self.transcript.finish();
-        self.write(&lines, true)
-    }
-
-    pub(super) fn recover_tail(&self) -> io::Result<Option<PathBuf>> {
-        if self.pending.is_empty() {
-            return Ok(None);
-        }
-        let mut path = self.path.with_extension("md.part");
-        match kodosi_os::fs::write_private_new(&path, &self.pending) {
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                path = self.path.with_extension(format!("{}.md.part", self.call));
-                kodosi_os::fs::write_private_new(&path, &self.pending)?;
-            }
-            result => result?,
-        }
-        Ok(Some(path))
-    }
-
-    pub(super) fn displaced(&self) -> bool {
-        match self.goes_on() {
-            Ok(goes_on) => !goes_on,
-            Err(error) => error.kind() == io::ErrorKind::NotFound,
-        }
-    }
-
-    // A person or an agent can correct the transcript while it grows. Many editors put a new file there.
-    fn goes_on(&self) -> io::Result<bool> {
-        let metadata = fs::symlink_metadata(&self.path)?;
-        Ok(metadata.is_file() && metadata.len() > 0)
-    }
-
-    fn header_only(&mut self) -> io::Result<bool> {
-        let file = self.file.as_file_mut();
-        file.rewind()?;
-        let mut bytes = Vec::new();
-        file.take(self.header.len() as u64 + 1)
-            .read_to_end(&mut bytes)?;
-        Ok(bytes == self.header.as_bytes()
-            && self.goes_on()?
-            && Handle::from_path(&self.path)? == self.file)
-    }
-
-    pub(crate) fn close(mut self) -> Ended {
-        let empty = self.bytes == self.header.len() as u64;
-        if empty && self.header_only().unwrap_or(false) {
-            match fs::remove_file(&self.path) {
-                Ok(()) => return Ended::Empty(self.path),
-                Err(error) => tracing::warn!(%error, "the empty transcript of a call stays"),
-            }
-        }
-        let notes = self.notes
-            && !empty
-            && !self.full
-            && self.pending.is_empty()
-            && self.goes_on().unwrap_or(false);
-        Ended::Transcript {
-            name: self.name,
-            notes,
-        }
-    }
-
-    fn write(&mut self, lines: &[Line], finishing: bool) -> io::Result<()> {
-        for line in lines {
-            let voice = match line.voice {
-                Voice::You => text!("You"),
-                Voice::Other(Some(number)) => {
-                    text!("Speaker {number}", number = number.to_string())
-                }
-                Voice::Other(None) => text!("Others"),
-            };
-            let at = moment(
-                self.since.saturating_add(i64::from(line.start)),
-                self.offset,
-            );
-            let clock = format!("{:02}:{:02}:{:02}", at.hour(), at.minute(), at.second());
-            let entry = format!(
-                "**{clock} {}:** {}\n\n",
-                voice.in_language(language()),
-                line.text
-            );
-            if self.bytes + entry.len() as u64 > MOST_BYTES {
-                self.full = true;
-                break;
-            }
-            self.pending.extend_from_slice(entry.as_bytes());
-            self.bytes += entry.len() as u64;
-        }
-        if self.pending.is_empty() && (!finishing || self.bytes == self.header.len() as u64) {
-            return Ok(());
-        }
-        if !self.goes_on()? {
-            return Err(io::Error::other("The transcript changed during recording."));
-        }
-        if Handle::from_path(&self.path)? != self.file {
-            self.file = Handle::from_file(kodosi_os::fs::append_private(&self.path)?)?;
-        }
-        let file = self.file.as_file_mut();
-        while !self.pending.is_empty() {
-            match file.write(&self.pending) {
-                Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
-                Ok(count) => drop(self.pending.drain(..count)),
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                Err(error) => return Err(error),
-            }
-        }
-        if finishing {
-            file.sync_all()?;
-        }
-        Ok(())
-    }
-}
-
-const LONGEST: i64 = 4 * 60 * 60 * 1000;
-
-fn moment(at: i64, offset: UtcOffset) -> OffsetDateTime {
-    OffsetDateTime::from_unix_timestamp_nanos(i128::from(at) * 1_000_000)
-        .unwrap_or(OffsetDateTime::UNIX_EPOCH)
-        .to_offset(offset)
-}
-
 fn plain_words(text: &str) -> impl Iterator<Item = String> + '_ {
     text.split(|character: char| !character.is_alphanumeric())
         .filter(|word| !word.is_empty())
         .map(str::to_lowercase)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn words(text: &str, start: u32, speaker: Option<u8>) -> Vec<ListenWord> {
-        text.split(' ')
-            .enumerate()
-            .map(|(index, word)| {
-                let at = start + u32::try_from(index).unwrap() * 300;
-                ListenWord {
-                    text: format!(" {word}"),
-                    start: at,
-                    end: at + 250,
-                    speaker,
-                }
-            })
-            .collect()
-    }
-
-    #[test]
-    fn a_correction_during_the_call_ends_neither_the_recording_nor_its_notes() {
-        for replaced in [false, true] {
-            let folder = tempfile::tempdir().unwrap();
-            let mut call = Listening::start(
-                folder.path(),
-                "room",
-                0,
-                0,
-                true,
-                true,
-                CancellationToken::new(),
-            )
-            .unwrap();
-            call.hear(ListenSide::Others, words("Ask Jonathan.", 0, Some(0)), 2400)
-                .unwrap();
-            let corrected = fs::read_to_string(call.path())
-                .unwrap()
-                .replace("Jonathan", "Ana");
-            if replaced {
-                let new = call.path().with_extension("new");
-                fs::write(&new, corrected).unwrap();
-                fs::rename(new, call.path()).unwrap();
-            } else {
-                fs::write(call.path(), corrected).unwrap();
-            }
-            call.hear(ListenSide::Others, words("Second.", 3000, Some(0)), 5200)
-                .unwrap();
-            call.finish().unwrap();
-            let transcript = fs::read_to_string(call.path()).unwrap();
-            assert!(transcript.contains("Ask Ana."));
-            assert_eq!(transcript.matches("Second.").count(), 1);
-            assert!(matches!(
-                call.close(),
-                Ended::Transcript { notes: true, .. }
-            ));
-        }
-    }
-
-    #[test]
-    fn a_forced_close_after_truncation_recovers_the_unsaved_tail_without_notes() {
-        let folder = tempfile::tempdir().unwrap();
-        let mut call = Listening::start(
-            folder.path(),
-            "room",
-            0,
-            0,
-            true,
-            true,
-            CancellationToken::new(),
-        )
-        .unwrap();
-        call.hear(ListenSide::Others, words("First.", 0, Some(0)), 2400)
-            .unwrap();
-        fs::write(call.path(), []).unwrap();
-        assert!(
-            call.hear(ListenSide::Others, words("Second.", 3000, Some(0)), 5200)
-                .is_err()
-        );
-        assert!(call.finish().is_err());
-        let recovered = call.recover_tail().unwrap().unwrap();
-        assert_eq!(recovered, call.path().with_extension("md.part"));
-        let part = fs::read_to_string(recovered).unwrap();
-        assert_eq!(part.matches("Second.").count(), 1);
-        assert!(matches!(
-            call.close(),
-            Ended::Transcript { notes: false, .. }
-        ));
-    }
 }
