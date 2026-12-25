@@ -44,7 +44,10 @@ public:
     bool unread = false;
     bool hidden = false;
     bool dosi = false;
-    /// What a person can do with it, as the runtime says: open it, type in it, and let an agent work with its windows.
+    // What the runtime says of it: its terminal reaches this computer, its computer is offline, and a person can open it,
+    // type in it, and let an agent work with its windows.
+    bool connected = false;
+    bool away = false;
     bool canOpen = false;
     bool canControl = false;
     bool hasPrivateDesktop = false;
@@ -58,18 +61,12 @@ public:
     [[nodiscard]] bool local() const;
     [[nodiscard]] bool blocked() const;
     [[nodiscard]] bool closing() const;
-    [[nodiscard]] bool away() const;
     /// It runs on another computer that this one can connect to.
-    [[nodiscard]] bool connectable() const { return !local() && !blocked() && live(); }
-    /// Its terminal reaches this computer.
-    [[nodiscard]] bool connected() const;
+    [[nodiscard]] bool connectable() const { return !local() && canOpen; }
 
     /// What a sign says in words.
     [[nodiscard]] static QString signLabel(const QString& form);
     [[nodiscard]] static QString folderName(const QString& path);
-
-private:
-    [[nodiscard]] bool live() const;
 };
 
 }

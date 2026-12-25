@@ -55,7 +55,7 @@ bool CanvasFiles::keeps(const File& file, std::optional<qint64> revision) const
     const auto* session = m_sessions.session(file.sessionId);
     if (!session)
         return false;
-    if (!session->local() && session->connectionState != "connected"_L1)
+    if (!session->connected)
         return true;
     const auto item = this->item(file.sessionId, file.key);
     return !item.isEmpty() && !item["missing"_L1].toBool() && (!revision || item["revision"_L1].toInteger() <= *revision);

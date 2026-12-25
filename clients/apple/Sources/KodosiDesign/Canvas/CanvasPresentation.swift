@@ -69,10 +69,6 @@ public extension RuntimeSession {
         isDosi ? nil : AgentKind(program: program)
     }
 
-    var asks: Bool {
-        isDosi ? isConnected : canControl && AgentKind(program: program).isAgent
-    }
-
     var askTitle: String {
         let name = isDosi ? "Dosi" : AgentKind(program: program).label
         return isDosi || AgentKind(program: program).isAgent ? String(localized: "Ask \(name) about this", bundle: .module)

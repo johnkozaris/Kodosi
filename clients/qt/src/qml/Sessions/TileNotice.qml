@@ -24,8 +24,7 @@ ColumnLayout {
         font.pixelSize: KodosiTheme.fontHeadline
         font.weight: Font.DemiBold
         horizontalAlignment: Text.AlignHCenter
-        text: root.absence === "closing" ? qsTr("Closing") : root.absence === "lost" ? qsTr("This session is not available")
-            : root.absence === "unreachable" ? qsTr("Offline") : root.session.trouble || ""
+        text: root.absence === "lost" ? qsTr("This session is not available") : root.session.statusLabel || ""
     }
     Footnote {
         color: root.look.inkMuted

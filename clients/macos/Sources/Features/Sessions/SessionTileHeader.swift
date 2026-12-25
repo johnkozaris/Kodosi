@@ -121,7 +121,7 @@ struct SessionTileHeader: View {
                     .sessionHeaderHandle(session, draggable: draggable, select: select)
                     .layoutPriority(-1)
             }
-            if deps.dosi.status.on, let (item, question) = deps.dosi.question(forTerminal: session) {
+            if deps.dosi.status.on, let (item, question) = deps.dosi.question(about: session.id, find: deps.terminal(named:)) {
                 DosiKeys(sessionId: session.id, item: item, question: question).layoutPriority(2).transition(AnyTransition.pop)
             }
             if session.offersContinue {
@@ -156,35 +156,28 @@ struct SessionTileHeader: View {
 
     @ContentBuilder
     private var status: some View {
-        if session.unreachable, session.isConnected {
-            Text("Offline").appTextStyle(.caption).foregroundStyle(theme.colors.caution).lineLimit(1)
-                .accessibilityIdentifier("\(stageId).unreachable")
-            Button("Try again") { deps.account.retryConnection() }
-                .buttonStyle(.kodosi(.ghost, size: .small))
-                .resting(!showsActions)
-                .accessibilityIdentifier("\(stageId).unreachable.retry")
-        } else {
-            if session.kind == .remote, session.isConnected, session.status == .offline {
-                let power = deps.power[session.hostDeviceId]
-                Text(power?.problem ?? session.statusLabel).appTextStyle(.caption).foregroundStyle(theme.colors.caution).lineLimit(1)
-                    .help(power?.problem ?? "")
-                    .accessibilityIdentifier("\(stageId).offline")
-                if power?.checkLocalNetwork == true {
-                    IconButton(title: "Open System Settings", symbol: .settings, identifier: "\(stageId).offline.localNetwork", size: 24) {
-                        Privacy.open(.localNetwork)
-                    }
-                }
-                if let power, power.away == .asleep {
-                    Button(power.canWake ? "Wake" : "Waking…") { deps.power.wake(power.deviceId) }
-                        .buttonStyle(.kodosi(.ghost, size: .small))
-                        .disabled(!power.canWake)
-                        .resting(!showsActions)
-                        .accessibilityIdentifier("\(stageId).offline.wake")
+        if let notice = session.notice {
+            let power = session.hostOffline && !session.unreachable ? deps.power[session.hostDeviceId] : nil
+            Text(power?.problem ?? notice).appTextStyle(.caption).foregroundStyle(theme.colors.caution).lineLimit(1)
+                .help(power?.problem ?? "")
+                .accessibilityIdentifier("\(stageId).notice")
+            if session.unreachable {
+                Button("Try again") { deps.account.retryConnection() }
+                    .buttonStyle(.kodosi(.ghost, size: .small))
+                    .resting(!showsActions)
+                    .accessibilityIdentifier("\(stageId).unreachable.retry")
+            }
+            if power?.checkLocalNetwork == true {
+                IconButton(title: "Open System Settings", symbol: .settings, identifier: "\(stageId).offline.localNetwork", size: 24) {
+                    Privacy.open(.localNetwork)
                 }
             }
-            if session.kind == .remote, session.isConnected, let notice = session.message {
-                Text(notice).appTextStyle(.caption).foregroundStyle(theme.colors.caution).lineLimit(1)
-                    .accessibilityIdentifier("\(stageId).notice")
+            if let power, power.away == .asleep {
+                Button(power.canWake ? "Wake" : "Waking…") { deps.power.wake(power.deviceId) }
+                    .buttonStyle(.kodosi(.ghost, size: .small))
+                    .disabled(!power.canWake)
+                    .resting(!showsActions)
+                    .accessibilityIdentifier("\(stageId).offline.wake")
             }
         }
     }

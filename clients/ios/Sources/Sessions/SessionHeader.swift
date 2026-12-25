@@ -108,13 +108,12 @@ struct SessionTitle: View {
     }
 
     private enum Caption: Hashable {
-        case away, notice(String), state(String), activity, place(String?)
+        case notice(String), state(String), activity, place(String?)
     }
 
     private var captionKind: Caption {
-        if session.isConnected, session.status == .offline {
-            .away
-        } else if session.isConnected, let notice = session.message {
+        // Without a connection the stage says so, with the key that tries again.
+        if !session.unreachable, let notice = session.notice {
             .notice(notice)
         } else if !session.isConnected {
             .state(session.statusLabel)
@@ -128,9 +127,6 @@ struct SessionTitle: View {
     @ContentBuilder
     private func caption(of kind: Caption) -> some View {
         switch kind {
-        case .away:
-            Text(session.statusLabel)
-                .foregroundStyle(theme.colors.caution)
         case let .notice(notice):
             Text(notice)
                 .foregroundStyle(theme.colors.caution)

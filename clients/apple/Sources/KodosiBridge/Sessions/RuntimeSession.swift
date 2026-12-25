@@ -1,11 +1,5 @@
 import Foundation
 
-public func refers(_ reference: String, to id: String, named name: String) -> Bool {
-    guard !reference.isEmpty else { return false }
-    return id == reference || (reference.count >= 4 && id.hasSuffix(reference))
-        || name.caseInsensitiveCompare(reference) == .orderedSame
-}
-
 public extension [RuntimeSession] {
     func restart(of id: String, owner: String?, host: String?) -> RuntimeSession? {
         first { $0.restoredFrom == id && $0.ownerUserId == owner && $0.hostDeviceId == host }
@@ -17,8 +11,13 @@ public extension [RuntimeSession] {
     }
 }
 
+/// The one thing that a step of Dosi names by its ID, the end of its ID, or its name.
 public func referred<Item>(_ reference: String, in items: [Item], id: KeyPath<Item, String>, name: KeyPath<Item, String>) -> Item? {
-    let named = items.filter { refers(reference, to: $0[keyPath: id], named: $0[keyPath: name]) }
+    guard !reference.isEmpty else { return nil }
+    let named = items.filter { item in
+        item[keyPath: id] == reference || (reference.count >= 4 && item[keyPath: id].hasSuffix(reference))
+            || item[keyPath: name].caseInsensitiveCompare(reference) == .orderedSame
+    }
     let exact = named.filter { $0[keyPath: id] == reference || $0[keyPath: name] == reference }
     return exact.count == 1 ? exact[0] : named.count == 1 ? named[0] : nil
 }
@@ -143,6 +142,10 @@ public struct RuntimeSession: Decodable, Equatable, Identifiable, Sendable {
     public let canOpen: Bool
     public let canControl: Bool
     public let canClose: Bool
+    /// Its owner shares it with this person alone. What a project shares goes with the project.
+    public let canLeave: Bool
+    /// Its agent, or Dosi, takes a question about what is on the canvas.
+    public let canAsk: Bool
     public let offersContinue: Bool
     /// Whether there is a chat and a terminal to switch between. A chat that is shown can always be left.
     public let canSwitchFace: Bool
@@ -159,6 +162,8 @@ public struct RuntimeSession: Decodable, Equatable, Identifiable, Sendable {
     public let statusLabel: String
     /// What stands under its name in a list, while that matters more than what its agent does.
     public let condition: SessionCondition?
+    /// What a person who has it open must know: no connection, its computer is offline, or typed words did not go in.
+    public let notice: String?
     /// What stands under its name about its computer and the way there.
     public let hostLine: String?
     public let placeLabel: String?

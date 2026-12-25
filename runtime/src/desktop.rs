@@ -193,6 +193,13 @@ pub enum DesktopPhase {
     Stopping,
 }
 
+impl DesktopPhase {
+    /// There is a picture of the window.
+    const fn has_picture(self) -> bool {
+        !matches!(self, Self::Idle | Self::Starting | Self::Stopping)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DesktopWindow {
@@ -277,7 +284,11 @@ pub struct DesktopState {
     #[check(that(|next| self.may_give(*next), "input belongs to this generation or the next"))]
     pub input_generation: Option<u64>,
     pub can_resume: bool,
+    /// Its computer shares its screen.
     pub watchable: bool,
+    /// A person at another device can look at the window now. The device that shows it says that itself.
+    #[check(that(|can| !can, "only the device that shows it says that"))]
+    pub can_watch: bool,
     #[check(at_most(crate::protocol::TERMINAL_VIEWERS_MOST + 1), words(MOST_WORDS))]
     pub watching: Vec<String>,
     #[check(words(MOST_WORDS))]
@@ -311,8 +322,17 @@ pub struct DesktopState {
 }
 
 impl DesktopState {
+    /// As an app gets it: with words, and with what a person can do.
+    pub(crate) fn shown(self) -> Self {
+        Self {
+            can_watch: self.watchable && self.run.is_some() && self.phase.has_picture(),
+            words: self.says(),
+            ..self
+        }
+    }
+
     /// How it reads. None when there is only the agent to name that controls the window.
-    pub(crate) fn says(&self) -> Option<Text> {
+    fn says(&self) -> Option<Text> {
         Some(match self.phase {
             DesktopPhase::Human | DesktopPhase::Live => match &self.driver {
                 _ if self.mine => text!("You"),

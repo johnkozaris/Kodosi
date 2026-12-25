@@ -17,10 +17,7 @@ QVariantMap shownFields(const Session& session)
     const auto changes = entry["changes"_L1].toObject();
     const auto condition = entry["condition"_L1].toObject();
     const bool local = session.local();
-    const bool away = flag("hostOffline"_L1);
     const bool working = flag("working"_L1);
-    // The engine says what a person can do with the session and has the words for its state.
-    const auto trouble = session.blocked() || away ? text("statusLabel"_L1) : QString {};
     const auto sign = text("sign"_L1);
     const auto face = text("face"_L1);
     const auto shownFace = entry["shownFace"_L1].toString(u"terminal"_s);
@@ -29,12 +26,13 @@ QVariantMap shownFields(const Session& session)
     const bool desktop = canvas.remove(u"desktopRevision"_s) > 0;
     return { { u"id"_s, session.id }, { u"incarnationId"_s, session.incarnationId }, { u"name"_s, session.name },
         { u"kind"_s, session.kind }, { u"status"_s, session.status }, { u"message"_s, session.message },
-        { u"connectionState"_s, session.connectionState }, { u"isOwner"_s, session.isOwner }, { u"hidden"_s, session.hidden },
+        { u"isOwner"_s, session.isOwner }, { u"hidden"_s, session.hidden },
         { u"dosi"_s, session.dosi }, { u"direct"_s, !local && flag("direct"_L1) },
-        { u"connected"_s, flag("isConnected"_L1) }, { u"waitsForConnection"_s, flag("waitsForConnection"_L1) },
+        { u"connected"_s, session.connected }, { u"waitsForConnection"_s, flag("waitsForConnection"_L1) },
         { u"unreachable"_s, flag("unreachable"_L1) },
-        { u"noAccess"_s, session.blocked() }, { u"away"_s, away }, { u"trouble"_s, trouble },
+        { u"noAccess"_s, session.blocked() }, { u"away"_s, session.away },
         { u"troubled"_s, flag("isTroubled"_L1) },
+        { u"statusLabel"_s, text("statusLabel"_L1) }, { u"notice"_s, text("notice"_L1) },
         { u"condition"_s, condition["words"_L1].toString() }, { u"wrong"_s, condition["wrong"_L1].toBool() },
         { u"activity"_s, text("activity"_L1) }, { u"summary"_s, text("summary"_L1) },
         { u"working"_s, working }, { u"progress"_s, working ? report["progress"_L1].toInt(-1) : -1 },
@@ -61,6 +59,7 @@ QVariantMap shownFields(const Session& session)
         { u"startingChat"_s, flag("startingChat"_L1) }, { u"helpers"_s, entry["helpers"_L1].toInt() },
         { u"added"_s, changes["added"_L1].toInteger(-1) }, { u"removed"_s, changes["removed"_L1].toInteger(-1) },
         { u"canControl"_s, session.canControl }, { u"canClose"_s, flag("canClose"_L1) },
+        { u"canLeave"_s, flag("canLeave"_L1) }, { u"canAsk"_s, flag("canAsk"_L1) },
         { u"showsScreen"_s, flag("showsScreen"_L1) }, { u"hasDesktopRun"_s, desktop && session.hasPrivateDesktop },
         { u"canvas"_s, canvas.isEmpty() ? QVariant {} : QVariant(canvas) } };
 }
@@ -107,6 +106,8 @@ Session Session::read(const QJsonObject& entry)
         .unread = flag("unread"_L1),
         .hidden = flag("hidden"_L1),
         .dosi = flag("dosi"_L1),
+        .connected = flag("isConnected"_L1),
+        .away = flag("hostOffline"_L1),
         .canOpen = flag("canOpen"_L1),
         .canControl = flag("canControl"_L1),
         .hasPrivateDesktop = flag("hasPrivateDesktop"_L1),
@@ -135,21 +136,6 @@ bool Session::blocked() const
 bool Session::closing() const
 {
     return status == "closing"_L1;
-}
-
-bool Session::away() const
-{
-    return status == "offline"_L1;
-}
-
-bool Session::live() const
-{
-    return status == "running"_L1 || status == "reconnecting"_L1 || away();
-}
-
-bool Session::connected() const
-{
-    return live() && (local() || connectionState == "connected"_L1);
 }
 
 QString Session::signLabel(const QString& form)

@@ -102,17 +102,29 @@ pub(in crate::runtime) fn shown(entry: &SessionEntry, online: bool) -> SessionSh
     } else {
         status_label(entry, &host_label)
     };
-    let connecting = entry.connection_state == ConnectionState::Connecting;
-    let wrong = unreachable || troubled || entry.status == SessionStatus::Reconnecting;
-    let condition = (wrong || connecting || closing).then(|| SessionCondition {
+    let reconnecting = entry.status == SessionStatus::Reconnecting;
+    let wrong = unreachable || troubled || reconnecting;
+    // What a person typed did not go in. A session that is not open says why in the card in its place.
+    let unsent = entry.message.as_ref().filter(|_| connected);
+    let condition = if wrong || closing {
         // Its computer stands above it in the list.
-        words: if offline {
+        let words = if offline {
             text!("Offline")
         } else {
             status_label.clone()
-        },
-        wrong,
-    });
+        };
+        Some(SessionCondition { words, wrong })
+    } else {
+        unsent.map(|words| SessionCondition {
+            words: words.clone(),
+            wrong: true,
+        })
+    };
+    let notice = if connected && (unreachable || offline) {
+        Some(status_label.clone())
+    } else {
+        unsent.cloned()
+    };
     let host_line = if offline || unreachable {
         Some(status_label.clone())
     } else if connected {
@@ -125,14 +137,21 @@ pub(in crate::runtime) fn shown(entry: &SessionEntry, online: bool) -> SessionSh
                 .unwrap_or_else(|| status_label.clone()),
         )
     };
+    let program = entry.program.as_deref();
+    let has_agent = program.is_some_and(crate::agents::is_agent_name);
     // A session that is listed but not open here still says what its agent does.
-    let agent = entry.program.as_deref();
-    let reports = running && condition.is_none() && agent.is_some_and(crate::agents::is_agent_name);
+    let reports = running && condition.is_none() && has_agent;
     SessionShown {
         is_connected: connected,
         can_open: !closing && !blocked,
         can_control,
-        can_close: can_control || (remote && offline),
+        can_close: can_control || (remote && !unreachable && !blocked && (running || offline)),
+        can_leave: !entry.is_owner && entry.project_id.is_none(),
+        can_ask: if entry.dosi {
+            connected
+        } else {
+            can_control && has_agent
+        },
         offers_continue: entry.stopped && can_control && !entry.working,
         can_switch_face: entry.face.is_some() || chat,
         shows_chat: connected && chat,
@@ -152,6 +171,7 @@ pub(in crate::runtime) fn shown(entry: &SessionEntry, online: bool) -> SessionSh
         host_label: Some(host_label),
         status_label: Some(status_label),
         condition,
+        notice,
         host_line,
         place_label: entry.context.as_ref().and_then(|context| {
             let place = context.place.as_ref()?;

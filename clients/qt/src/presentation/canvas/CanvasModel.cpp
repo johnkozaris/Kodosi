@@ -70,8 +70,7 @@ void CanvasModel::observe()
         windowsGone = observeDesktop(*session, canvas) || windowsGone;
         if (session->canvas[browserItem]["state"_L1] != "asleep"_L1)
             canvas.woken = false;
-        QJsonObject action { { u"type"_s, u"observe"_s },
-            { u"connected"_s, session->local() || session->connectionState == "connected"_L1 } };
+        QJsonObject action { { u"type"_s, u"observe"_s }, { u"connected"_s, session->connected } };
         if (!session->canvas.isEmpty())
             action.insert("canvas"_L1, seenOf(session->canvas));
         if (session->local())

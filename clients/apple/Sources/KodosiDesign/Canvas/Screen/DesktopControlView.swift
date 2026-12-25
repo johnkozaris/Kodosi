@@ -86,7 +86,7 @@ private struct DesktopActions: View {
                     .appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted).lineLimit(2)
             }
             .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-            if !presented, state.watchable, [.agent, .human, .paused, .live].contains(state.phase) {
+            if !presented, state.canWatch {
                 Button(action: control.watch) { Text("Watch", bundle: .module) }
                     .buttonStyle(.kodosi(.secondary, size: .small)).accessibilityIdentifier("desktop.watch")
             } else if expanded {

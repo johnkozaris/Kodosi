@@ -31,7 +31,7 @@ inline QJsonObject session(int value, bool remote = false, const QJsonObject& mo
                     { u"kind"_s, remote ? u"remote"_s : u"local"_s }, { u"workingDir"_s, u"/repo"_s }, { u"isOwner"_s, true },
                     { u"status"_s, u"running"_s }, { u"connectionState"_s, remote ? u"connected"_s : u"local"_s },
                     { u"sharedWith"_s, QJsonArray {} }, { u"isConnected"_s, true }, { u"canOpen"_s, true },
-                    { u"canControl"_s, true }, { u"canClose"_s, true } },
+                    { u"canControl"_s, true }, { u"canClose"_s, true }, { u"canAsk"_s, true } },
         more);
 }
 

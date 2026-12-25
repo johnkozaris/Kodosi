@@ -29,7 +29,7 @@ Item {
     readonly property bool away: session.away === true && !session.noAccess
     readonly property var power: away ? Models.Devices.power[session.hostDeviceId || ""] || ({}) : ({})
     readonly property bool unreachable: session.unreachable === true
-    readonly property bool remoteConnected: session.kind === "remote" && session.connectionState === "connected"
+    readonly property bool remoteConnected: session.kind === "remote" && session.connected === true
     readonly property bool waitsForConnection: session.waitsForConnection === true
     readonly property string shownFace: session.shownFace || "terminal"
     final readonly property bool chatting: session.showsChat === true

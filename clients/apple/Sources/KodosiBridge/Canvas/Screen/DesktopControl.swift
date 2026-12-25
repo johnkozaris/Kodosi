@@ -52,6 +52,8 @@ public struct DesktopState: Decodable, Equatable, Sendable {
     public let inputGeneration: UInt64?
     public let canResume: Bool
     public let watchable: Bool
+    /// A person at another device can look at the window now.
+    public let canWatch: Bool
     public let watching: [String]
     public let driver: String?
     public let computer: Computer?
@@ -160,7 +162,7 @@ public final class DesktopControl {
         if let current = state?.revision, (next.revision ?? 0) < current, revision != nil { return }
         let changed = next.run != state?.run || next.computer?.device != state?.computer?.device
         if let takeover, !takeover.owns(next) || (!local || next.computer != nil) && !next.watchable { endTakeover() }
-        if changed || !next.watchable || next.phase == .stopping { hide() }
+        if changed || !next.canWatch { hide() }
         if next.result == "interrupted", next.revision != state?.revision { takeover?.touched() }
         if watching { feed.authorize(next.inputGeneration) }
         state = next
@@ -205,7 +207,7 @@ public final class DesktopControl {
     }
 
     public func watch() {
-        guard available, !watching, !here, let state, state.watchable, state.run != nil, [.agent, .human, .live, .paused].contains(state.phase) else { return }
+        guard available, !watching, !here, let state, state.canWatch else { return }
         feed.beginWindow()
         feed.authorize(state.inputGeneration)
         watching = true

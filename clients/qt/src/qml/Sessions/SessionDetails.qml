@@ -126,7 +126,7 @@ KSheet {
                     compact: true
                     variant: KButton.Ghost
                     text: qsTr("Leave…")
-                    visible: root.session.isOwner === false && !root.session.projectId
+                    visible: root.session.canLeave === true
 
                     onClicked: (leaveConfirmation.made() as Question).open()
                 }

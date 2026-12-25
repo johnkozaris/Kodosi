@@ -119,7 +119,7 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
     }
     CanvasWatched(model, sessionId, part, drawn.current)
     val parts = canvasParts(session, drawn, part)
-    val asks = session?.asks == true && (menuItem != null || (part == "browser" && canvas?.browser != null))
+    val asks = session?.canAsk == true && (menuItem != null || (part == "browser" && canvas?.browser != null))
     Column(Modifier.fillMaxSize().background(KodosiTheme.colors.sheet)) {
         PageHeader(stringResource(R.string.canvas), back, titleContent = {
             if (parts.isEmpty()) {
@@ -170,7 +170,7 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
                         session.hostLabel,
                         session.hostOffline,
                         profile = session.hostDeviceId?.takeUnless { canvas.browser.ownSignIns } ?: sessionId,
-                        ask = if (session.asks) ({ words -> askAbout(null) { words } }) else null
+                        ask = if (session.canAsk) ({ words -> askAbout(null) { words } }) else null
                     )
 
                     part == "screen" && canvas?.screen != null ->

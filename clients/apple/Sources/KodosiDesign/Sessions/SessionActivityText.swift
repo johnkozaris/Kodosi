@@ -48,15 +48,11 @@ public struct SessionLine<Activity: View>: View {
         self.activity = activity()
     }
 
-    private var opens: Bool {
-        !session.unreachable && (session.connectionState == .connecting || session.status == .reconnecting)
-    }
-
     public var body: some View {
         if let condition = session.condition {
             Text(condition.words).lineLimit(1)
                 .foregroundStyle(condition.wrong ? theme.colors.caution : theme.colors.inkFaint)
-                .shimmer(opens)
+                .shimmer(session.status == .reconnecting && !session.unreachable)
         } else {
             activity
         }

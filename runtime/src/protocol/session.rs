@@ -109,6 +109,10 @@ pub struct SessionShown {
     /// It takes typing, answers and changes.
     pub can_control: bool,
     pub can_close: bool,
+    /// Its owner shares it with this person alone. What a project shares goes with the project.
+    pub can_leave: bool,
+    /// Its agent, or Dosi, takes a question about what is on the canvas.
+    pub can_ask: bool,
     /// Its agent stopped and can go on.
     pub offers_continue: bool,
     /// There is a chat and a terminal to switch between.
@@ -134,6 +138,9 @@ pub struct SessionShown {
     /// What stands under its name in a list, while that matters more than what its agent does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub condition: Option<SessionCondition>,
+    /// What a person who has it open must know: no connection, its computer is offline, or typed words did not go in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notice: Option<Text>,
     /// What stands under its name about its computer and the way there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_line: Option<Text>,

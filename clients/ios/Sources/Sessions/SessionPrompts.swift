@@ -105,9 +105,3 @@ struct SessionEndKeys: View {
         }
     }
 }
-
-extension RuntimeSession {
-    var canLeave: Bool {
-        !isOwner && projectId == nil
-    }
-}

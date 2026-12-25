@@ -116,7 +116,7 @@ private fun WindowActions(
             Text(label, style = KodosiType.footnote, color = KodosiTheme.colors.inkMuted, maxLines = 2)
         }
         if (feed == null) {
-            if (state.mayWatch) {
+            if (state.canWatch) {
                 KodosiButton(stringResource(R.string.control_watch), control::watch, size = ButtonSize.SMALL)
             }
         } else {

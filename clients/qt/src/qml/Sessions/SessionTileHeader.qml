@@ -28,10 +28,7 @@ Rectangle {
     /// What the session could not do last.
     property string problem: ""
     readonly property var viewers: Identity.viewers(session)
-    readonly property bool remoteConnected: session.kind === "remote" && session.connectionState === "connected"
-    readonly property bool lostComputer: remoteConnected && away && !unreachable
-    readonly property string remoteState: !remoteConnected ? "" : unreachable ? qsTr("Offline") : session.trouble || ""
-    readonly property string notice: remoteConnected && !away && session.status !== "reconnecting" ? session.message || "" : ""
+    readonly property bool lostComputer: session.connected === true && away && !unreachable
 
     signal selected()
     signal facePicked(string face)
@@ -206,11 +203,12 @@ Rectangle {
             size: 12
         }
         Caption {
-            color: root.away || root.unreachable ? root.look.caution : root.look.inkFaint
-            text: root.lostComputer && root.power.problem ? root.power.problem
-                : root.remoteState || (root.session.status === "closing" ? qsTr("Closing") : "")
+            Layout.fillWidth: true
+            Layout.maximumWidth: Math.ceil(implicitWidth)
+            color: root.session.notice ? root.look.caution : root.look.inkFaint
+            text: root.lostComputer && root.power.problem || root.session.notice
+                || (root.session.status === "closing" ? root.session.condition : "")
             visible: text.length > 0
-            Layout.maximumWidth: 420
         }
         Loader {
             active: root.lostComputer && root.power.away === "asleep"
@@ -227,7 +225,7 @@ Rectangle {
             }
         }
         Loader {
-            active: root.unreachable && root.remoteConnected
+            active: root.unreachable && root.session.connected === true
             visible: active
             sourceComponent: KButton {
                 compact: true
@@ -238,13 +236,6 @@ Rectangle {
 
                 onClicked: Models.Account.retryConnection()
             }
-        }
-        Caption {
-            Layout.fillWidth: true
-            Layout.maximumWidth: Math.ceil(implicitWidth)
-            color: root.look.inkFaint
-            text: root.notice
-            visible: root.notice.length > 0
         }
         Loader {
             active: root.viewers.length > 0

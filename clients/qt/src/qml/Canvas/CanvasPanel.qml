@@ -30,9 +30,7 @@ Item {
     /// What the canvas shows, as long as it is there.
     readonly property string shownKey: (section === "files" ? files.some(item => item.key === currentKey) : section.length > 0 && !!canvas[section])
         ? currentKey : ""
-    readonly property bool agent: Models.Agents.knows(session.program || "")
-    readonly property bool asks: session.canControl === true && (dosi || agent)
-    readonly property string askTitle: !asks ? ""
+    readonly property string askTitle: session.canAsk !== true ? ""
         : qsTr("Ask %1 about this").arg(dosi ? "Dosi" : Models.Agents.label(session.program))
     property bool revealed: false
     readonly property bool onScreen: visible
@@ -267,8 +265,7 @@ Item {
                         }
                         PlainLabel {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            text: root.session.canControl === true ? qsTr("The canvas shows nothing.")
-                                : root.session.trouble || qsTr("Connecting")
+                            text: root.session.canControl === true ? qsTr("The canvas shows nothing.") : root.session.statusLabel || ""
                             color: KodosiTheme.inkMuted
                         }
                     }

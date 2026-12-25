@@ -141,7 +141,7 @@ void TerminalSurfaceController::reconcile()
             continue;
         }
         binding.view->setCanType(session->canControl);
-        const auto connected = !session->connectable() || session->connected();
+        const auto connected = !session->connectable() || session->connected;
         if (std::exchange(binding.runtimeConnected, connected) != connected) {
             binding.retryPending = false;
         }
@@ -162,7 +162,7 @@ void TerminalSurfaceController::tryAttach(Binding& binding)
     const auto* session = m_sessions.session(binding.sessionId);
     if (binding.attached() || binding.retryPending || !m_runtime.isRunning()
         || m_waitingForFreshCatalog || binding.runtimeIncarnationId.isEmpty()
-        || (session && session->connectable() && (!session->connected() || session->away()))) {
+        || (session && session->connectable() && (!session->connected || session->away))) {
         return;
     }
     const auto shared = std::ranges::find_if(m_bindings, [&](const Binding& other) {

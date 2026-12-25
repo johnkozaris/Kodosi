@@ -14,8 +14,7 @@ Item {
     readonly property var control: Models.Canvas.desktopWindows[sessionId] || ({})
     readonly property bool remote: session.kind === "remote" || !!control.computer
     readonly property bool presenting: session.isOwner === true && !!control.run
-    readonly property bool watchable: presenting && remote && control.watchable === true
-        && ["agent", "human", "paused", "pausing", "live"].includes(control.phase)
+    readonly property bool watchable: presenting && remote && control.canWatch === true
     readonly property string run: control.run || ""
 
     implicitHeight: presenting ? strip.implicitHeight + 8 : 0
@@ -66,7 +65,7 @@ Item {
             }
         }
         KButton {
-            visible: root.watchable && !actions.expanded && root.control.phase !== "pausing"
+            visible: root.watchable && !actions.expanded
             text: qsTr("Watch")
             compact: true
             onClicked: (watch.made() as KDialog).open()

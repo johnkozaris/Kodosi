@@ -40,7 +40,7 @@ class DesktopControlTest {
     private val idle = RuntimeJson.decodeFromString<DesktopState>(
         """{"phase":"idle","generation":0,"revision":null,"run":null,"window":null,
             "activity":null,"marker":null,"mine":false,"inputGeneration":null,"canResume":false,
-            "watching":[],"driver":null,"watchable":true,"result":null}"""
+            "watching":[],"driver":null,"watchable":true,"canWatch":false,"result":null}"""
     )
     private val human = idle.copy(
         phase = "human",
@@ -48,6 +48,7 @@ class DesktopControlTest {
         revision = 1,
         run = "run",
         computer = computer,
+        canWatch = true,
         mine = true,
         inputGeneration = 1,
         canResume = true

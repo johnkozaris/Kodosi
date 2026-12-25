@@ -154,7 +154,7 @@ Item {
 
                         required property int index
                         readonly property var session: Models.Sessions.of(root.sessions[index] ?? "").fields
-                        readonly property bool connected: session.connectionState === "local" || session.connectionState === "connected"
+                        readonly property bool awake: session.connected === true && Models.Stage.staged.indexOf(session.id) >= 0
 
                         selected: root.selection === "terminal:" + session.id
                         Accessible.name: session.name || ""
@@ -163,7 +163,7 @@ Item {
                                 anchors.centerIn: parent
                                 program: mark.session.program || ""
                                 size: 26
-                                asleep: !mark.connected || Models.Stage.staged.indexOf(mark.session.id) < 0
+                                asleep: !mark.awake
                                 session: mark.session
                                 opacity: railMarkSpot.hidden ? 0 : 1
 
@@ -173,7 +173,7 @@ Item {
                                     key: "terminal:" + (mark.session.id || "")
                                     place: "rail"
                                     session: mark.session
-                                    asleep: !mark.connected || Models.Stage.staged.indexOf(mark.session.id) < 0
+                                    asleep: !mark.awake
                                     view: railFlick
                                 }
                             }

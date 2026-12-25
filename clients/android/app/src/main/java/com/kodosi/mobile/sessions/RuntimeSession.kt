@@ -63,6 +63,11 @@ data class RuntimeSession(
     val isConnected: Boolean = false,
     val canOpen: Boolean = false,
     val canControl: Boolean = false,
+    val canClose: Boolean = false,
+    /** Its owner shares it with this person alone. What a project shares goes with the project. */
+    val canLeave: Boolean = false,
+    /** Its agent, or Dosi, takes a question about what is on the canvas. */
+    val canAsk: Boolean = false,
     val offersContinue: Boolean = false,
     val waitsForConnection: Boolean = false,
     val hostOffline: Boolean = false,
@@ -75,6 +80,8 @@ data class RuntimeSession(
     val statusLabel: String = "",
     /** What stands under its name in a list, while that matters more than what its agent does. */
     val condition: Condition? = null,
+    /** What a person who has it open must know: no connection, its computer is offline, or typed words did not go in. */
+    val notice: String? = null,
     val folderName: String? = null,
     /** What its agent does, when that is worth the first line. */
     val summary: String? = null,
@@ -97,7 +104,6 @@ data class RuntimeSession(
     @Serializable
     data class Condition(val words: String, val wrong: Boolean)
 
-    val asks: Boolean get() = if (dosi) isConnected else canControl && agent.isAgent
     val isShared: Boolean get() = projectId != null || (isOwner && sharedWith.isNotEmpty())
 
     val needsUser: Boolean get() = waiting == Waiting.BLOCKED
@@ -128,12 +134,7 @@ enum class AgentKind {
     val isAgent: Boolean get() = this != SHELL
 
     companion object {
-        fun of(program: String?): AgentKind = when (program) {
-            "cursor-agent" -> CURSOR
-            "agy" -> ANTIGRAVITY
-            null -> SHELL
-            else -> entries.firstOrNull { it.name.lowercase() == program } ?: SHELL
-        }
+        fun of(program: String?): AgentKind = entries.firstOrNull { it.name.lowercase() == program } ?: SHELL
 
         fun named(agent: String?): AgentKind {
             val name = agent?.lowercase().orEmpty()

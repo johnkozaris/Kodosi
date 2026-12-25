@@ -48,10 +48,13 @@ impl Runtime {
     }
 }
 
-fn reply(command: &Command, mut answer: CanvasAnswer) -> Result<Reply> {
-    if let CanvasAnswer::Desktop { state } = &mut answer {
-        state.words = state.says();
-    }
+fn reply(command: &Command, answer: CanvasAnswer) -> Result<Reply> {
+    let answer = match answer {
+        CanvasAnswer::Desktop { state } => CanvasAnswer::Desktop {
+            state: state.shown(),
+        },
+        other => other,
+    };
     Ok(match command {
         Command::CanvasAsk { .. } => Reply::CanvasAnswer { answer },
         Command::CanvasAttach { .. } => Reply::CanvasAttached { answer },

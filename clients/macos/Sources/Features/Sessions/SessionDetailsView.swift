@@ -61,7 +61,7 @@ struct SessionDetailsView: View {
                     }
                     access(current)
                 }
-                if !current.isOwner, current.projectId == nil {
+                if current.canLeave {
                     Button("Leave this session…") { confirmingLeave = true }
                         .buttonStyle(.kodosi(.ghost)).foregroundStyle(theme.colors.danger)
                         .accessibilityIdentifier("panel.sessionDetails.leave")

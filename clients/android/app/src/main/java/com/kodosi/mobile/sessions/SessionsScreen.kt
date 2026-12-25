@@ -338,7 +338,7 @@ fun SessionCard(
 }
 
 internal fun RuntimeSession.cardLines(summaryFirst: Boolean): Pair<String, String?> {
-    val first = summary?.takeIf { summaryFirst && !(isConnected && message != null) }
+    val first = summary?.takeIf { summaryFirst }
     return if (first != null) first to name else name to activity
 }
 
@@ -348,7 +348,7 @@ fun SessionCaption(session: RuntimeSession, detail: String? = session.activity, 
     OneLine(words, KodosiType.footnote, color)
 }
 
-/** What stands below the name: why a person cannot use the session as usual, a message, or what its agent does. */
+/** What stands below the name: why a person cannot use the session as usual, or what its agent does. */
 @Composable
 fun captionOf(
     session: RuntimeSession,
@@ -359,7 +359,6 @@ fun captionOf(
     val condition = session.condition
     return when {
         condition != null -> condition.words to if (condition.wrong) colors.caution else colors.inkFaint
-        session.message != null && session.isConnected -> session.message to colors.caution
         detail != null -> detail to colors.inkMuted
         else -> (session.folderName.takeIf { showsFolder } ?: agentLabel(session.agent)) to colors.inkFaint
     }

@@ -140,7 +140,7 @@ public struct CanvasContent: View {
                 }
             #endif
         }
-        if session.asks {
+        if session.canAsk {
             Button(session.askTitle, icon: .messageAgent) { ask(about: .item(item), words: nil) }
         }
         Divider()
@@ -167,7 +167,7 @@ public struct CanvasContent: View {
     }
 
     private func ask(_ current: CanvasShown) -> CanvasAsk? {
-        guard session.asks else { return nil }
+        guard session.canAsk else { return nil }
         return CanvasAsk(title: session.askTitle, agent: session.asked) { ask(about: current, words: $0) }
     }
 

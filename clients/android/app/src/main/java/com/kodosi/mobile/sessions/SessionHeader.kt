@@ -19,7 +19,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -60,7 +59,8 @@ internal fun SessionActions(
     canvas: (String?) -> Unit,
     rename: () -> Unit,
     share: () -> Unit,
-    end: () -> Unit,
+    close: () -> Unit,
+    leave: () -> Unit,
     find: (() -> Unit)? = null
 ) {
     MenuKey(AppSymbol.MENU, R.string.session_actions) {
@@ -69,23 +69,20 @@ internal fun SessionActions(
             Item(stringResource(R.string.wake_browser)) { canvas("browser") }
         }
         Item(stringResource(if (session.isOwner) R.string.share_menu else R.string.sharing), choose = share)
-        if (session.isOwner) {
-            Item(stringResource(R.string.rename), choose = rename)
-            Item(stringResource(R.string.interrupt), enabled = session.canControl) {
-                model.act { model.sessions.act("session.interrupt", session) }
-            }
-            Item(stringResource(R.string.close_session), choose = end)
-            if (session.hostOffline) {
-                Item(stringResource(R.string.hide_session)) {
-                    model.act {
-                        model.sessions.act("session.hide", session)
-                        back()
-                    }
+        if (session.isOwner) Item(stringResource(R.string.rename), choose = rename)
+        Item(stringResource(R.string.interrupt), enabled = session.canControl) {
+            model.act { model.sessions.act("session.interrupt", session) }
+        }
+        Item(stringResource(R.string.close_session), enabled = session.canClose, choose = close)
+        if (session.isOwner && session.hostOffline) {
+            Item(stringResource(R.string.hide_session)) {
+                model.act {
+                    model.sessions.act("session.hide", session)
+                    back()
                 }
             }
-        } else {
-            Item(stringResource(R.string.leave_session), choose = end)
         }
+        if (session.canLeave) Item(stringResource(R.string.leave_session), choose = leave)
         LocalScreenRefresh.current?.let { Item(stringResource(R.string.refresh_screen), choose = it) }
         if (view != null) {
             Item(
@@ -104,7 +101,7 @@ private fun <T : Any> NameSign(value: T?, content: @Composable (T) -> Unit) = Po
 }
 
 private sealed interface HeaderLine {
-    data class Caption(val words: String, val color: Color) : HeaderLine
+    data class Notice(val words: String) : HeaderLine
 
     data class Place(val host: String, val folder: String?, val system: String?) : HeaderLine
 }
@@ -151,19 +148,15 @@ internal fun SessionHeader(
                 }
                 NameSign(session.sign) { sign -> StatusSign(sign, 13.dp) }
             }
-            val line = if (session.unreachable) {
-                captionOf(session).let { (words, color) -> HeaderLine.Caption(words, color) }
-            } else {
-                val host = session.hostLabel
-                HeaderLine.Place(
-                    if (session.direct) "$host · ${stringResource(R.string.straight_connection)}" else host,
-                    session.folderName,
-                    system
-                )
-            }
+            val host = session.hostLabel
+            val line = session.notice?.let { HeaderLine.Notice(it) } ?: HeaderLine.Place(
+                if (session.direct) "$host · ${stringResource(R.string.straight_connection)}" else host,
+                session.folderName,
+                system
+            )
             Crossfade(line, animationSpec = fade(), label = "line") { shown ->
                 when (shown) {
-                    is HeaderLine.Caption -> OneLine(shown.words, KodosiType.footnote, shown.color)
+                    is HeaderLine.Notice -> OneLine(shown.words, KodosiType.footnote, colors.caution)
 
                     is HeaderLine.Place -> SpacedRow(4.dp) {
                         AppIcon(computerSymbol(shown.system), Modifier.size(10.dp), tint = colors.inkFaint)

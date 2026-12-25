@@ -188,7 +188,8 @@ fun SessionScreen(
             canvas,
             { prompt = SessionPrompt.RENAME },
             { prompt = SessionPrompt.SHARE },
-            { prompt = if (session.isOwner) SessionPrompt.CLOSE else SessionPrompt.LEAVE },
+            { prompt = SessionPrompt.CLOSE },
+            { prompt = SessionPrompt.LEAVE },
             find = if (finds) ({ finding = true }) else null
         )
     }

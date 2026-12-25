@@ -32,6 +32,8 @@ data class DesktopState(
     val watching: List<String>,
     val driver: String?,
     val watchable: Boolean,
+    /** A person at another device can look at the window now. */
+    val canWatch: Boolean,
     val result: String?,
     val computer: Computer? = null,
     val decisions: Boolean = false,
@@ -58,11 +60,6 @@ data class DesktopState(
         val note: String?,
         val verified: Boolean
     )
-
-    val mayWatch get() = watchable && run != null && when (phase) {
-        "agent", "human", "paused", "live" -> true
-        else -> false
-    }
 }
 
 internal class LiveTurn(val run: String, val generation: Long, val device: String?) {
@@ -138,7 +135,7 @@ internal class DesktopControl(
     }
 
     fun watch() {
-        watching.value = available && state.value?.mayWatch == true
+        watching.value = available && state.value?.canWatch == true
     }
 
     fun stop() {
@@ -179,7 +176,7 @@ internal class DesktopControl(
 
     fun startTakeover(source: DesktopState) {
         val current = state.value ?: return
-        if (!decisions.value || changing.value || !watching.value || !current.mayWatch ||
+        if (!decisions.value || changing.value || !watching.value || !current.canWatch ||
             current.inputGeneration == null ||
             current.phase == "live" || current.run != source.run || current.generation != source.generation ||
             current.computer?.device != source.computer?.device
@@ -240,9 +237,7 @@ internal class DesktopControl(
         if (revision != null && (previous?.revision ?: 0) > (answer.revision ?: 0)) return
         if (takeover.value?.owns(answer) == false) takeover.value = null
         if (answer.result == "interrupted" && answer.revision != previous?.revision) touches.value++
-        if (previous?.run != answer.run || previous?.computer?.device != answer.computer?.device ||
-            !answer.watchable || answer.phase == "stopping"
-        ) {
+        if (previous?.run != answer.run || previous?.computer?.device != answer.computer?.device || !answer.canWatch) {
             watching.value = false
         }
         state.value = answer

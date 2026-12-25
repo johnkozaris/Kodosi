@@ -69,9 +69,7 @@ impl Session {
         name: String,
     ) -> Result<PipeEnds, Text> {
         let id = owner.seat().ok_or_else(unavailable)?;
-        let shown = |run: &WindowRun| {
-            !run.expired() && !matches!(run.state.phase, Phase::Stopping | Phase::Starting)
-        };
+        let shown = |run: &WindowRun| !run.expired() && run.state.phase.has_picture();
         let window = self.held(shown, |run| {
             let target = run.target.as_ref()?;
             Some((run.id.clone(), target.binding.clone()))
