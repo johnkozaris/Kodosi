@@ -3,8 +3,9 @@ use std::path::Path;
 use tokio::sync::oneshot;
 
 use super::super::{
-    CellPixels, ProgramStatus, Resize, SessionChange, TERMINAL_REMOTE_IMAGE_DATA_MAX_BYTES,
-    TERMINAL_REMOTE_IMAGE_DATA_MIN_BYTES, TerminalSize, mailbox::MOST_WAITING_INPUT,
+    CellPixels, ProgramState, ProgramStatus, Resize, SessionChange,
+    TERMINAL_REMOTE_IMAGE_DATA_MAX_BYTES, TERMINAL_REMOTE_IMAGE_DATA_MIN_BYTES, TerminalSize,
+    mailbox::MOST_WAITING_INPUT,
 };
 use super::*;
 use crate::network::TerminalControl;
@@ -487,14 +488,27 @@ async fn meeting_notes_cannot_answer_a_question_or_go_to_a_different_agent() {
 
 #[tokio::test]
 async fn a_message_does_not_answer_a_question_that_only_the_screen_shows() {
-    let (session, _changes, _root) = shell(
-        "printf '  Implement this plan?\\r\\n\\033]7501;state=idle:app=codex\\007'; exec /bin/cat",
-    )
-    .await;
-    status(&session).await;
-    let answer = session.message("Hello".to_owned(), Uuid::now_v7()).await;
-    assert!(matches!(answer, Err(Error::Text(_))), "{answer:?}");
-    session.close().await.expect("close");
+    let questions = [
+        ("codex", "  Implement this plan?"),
+        ("copilot", "│ Do you trust the files in this folder?   │"),
+    ];
+    for (agent, question) in questions {
+        let (session, _changes, _root) = shell(&format!(
+            "printf '{question}\\r\\n\\033]7501;state=idle:app={agent}\\007'; exec /bin/cat"
+        ))
+        .await;
+        status(&session).await;
+        let answer = session.message("Hello".to_owned(), Uuid::now_v7()).await;
+        assert!(matches!(answer, Err(Error::Text(_))), "{agent}: {answer:?}");
+        let mut record = session.record.subscribe();
+        let waits = record.wait_for(|record| {
+            let status = record.status.as_ref();
+            status.is_some_and(|status| status.state == ProgramState::Blocked)
+        });
+        let waits = tokio::time::timeout(Duration::from_secs(5), waits).await;
+        assert!(waits.is_ok_and(|waits| waits.is_ok()), "{agent} rests");
+        session.close().await.expect("close");
+    }
 }
 
 #[tokio::test]
