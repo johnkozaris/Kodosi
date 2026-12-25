@@ -146,6 +146,7 @@ pub(super) static KNOWN: Known = Known {
     },
     model_line: Some(ModelLine::Together("--reasoning=", "")),
     resume: Some("resume"),
+    questions: &["Implement this plan?"],
     lists_conversations: true,
     shown: codex_shown,
     keeps: codex_keeps,

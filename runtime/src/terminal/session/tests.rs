@@ -486,6 +486,18 @@ async fn meeting_notes_cannot_answer_a_question_or_go_to_a_different_agent() {
 }
 
 #[tokio::test]
+async fn a_message_does_not_answer_a_question_that_only_the_screen_shows() {
+    let (session, _changes, _root) = shell(
+        "printf '  Implement this plan?\\r\\n\\033]7501;state=idle:app=codex\\007'; exec /bin/cat",
+    )
+    .await;
+    status(&session).await;
+    let answer = session.message("Hello".to_owned(), Uuid::now_v7()).await;
+    assert!(matches!(answer, Err(Error::Text(_))), "{answer:?}");
+    session.close().await.expect("close");
+}
+
+#[tokio::test]
 async fn a_delayed_agent_can_tell_the_end_of_a_message_from_enter() {
     let (session, _changes, _root) = shell(
         "stty raw -echo; printf '\\033[?2004h\\033]7501;state=idle:app=codex\\007'; exec /bin/cat",

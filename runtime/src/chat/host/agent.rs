@@ -43,6 +43,8 @@ pub(crate) struct ChatAgent {
     pub helpers: u8,
     pub runs: Option<AgentRuns>,
     pub plan: Option<Arc<GroupedPlan>>,
+    /// It rests, and its chat shows a question that its program does not report.
+    pub asks: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,6 +91,11 @@ pub(super) trait Agent: Send {
 
     /// Whether an Escape in the terminal closes what this command opened there.
     fn closes(&mut self, _chat: &mut Chat, _queued: &str) -> bool {
+        false
+    }
+
+    /// Whether its terminal still shows a question that got its answer in the chat.
+    fn leaves_question(&mut self, _chat: &Chat) -> bool {
         false
     }
 

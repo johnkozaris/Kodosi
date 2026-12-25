@@ -66,6 +66,8 @@ pub(super) struct Codex {
     plan_mode: Option<Value>,
     loading_modes: bool,
     plan: Option<String>,
+    /// The terminal shows the question about its plan too.
+    asks_there: bool,
     now: Option<ChatNow>,
 }
 
@@ -352,6 +354,7 @@ impl Codex {
         self.now = None;
         self.summary_part = None;
         self.plan = None;
+        self.asks_there = false;
         chat.queue.rests = false;
         let plan = |ask: &Ask| matches!(ask.body, AskBody::Plan { .. });
         chat.end_ask(plan, |_| (ToolState::Done, None));
@@ -503,6 +506,7 @@ impl Agent for Codex {
         self.turn = None;
         self.now = None;
         self.plan = None;
+        self.asks_there = false;
         self.handed = None;
         self.reverted_by.clear();
         self.children.clear();
@@ -553,6 +557,10 @@ impl Agent for Codex {
             }
         }
         self.calls.take()
+    }
+
+    fn leaves_question(&mut self, chat: &Chat) -> bool {
+        chat.asks.is_empty() && std::mem::take(&mut self.asks_there)
     }
 
     fn stop(&mut self, chat: &mut Chat) -> Option<Value> {

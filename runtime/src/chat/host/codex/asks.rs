@@ -43,6 +43,7 @@ impl Codex {
                 then: [ToolState::Done; 2],
                 ..Ask::new(&id, "", Some(item), body)
             });
+            self.asks_there = true;
         }
     }
 

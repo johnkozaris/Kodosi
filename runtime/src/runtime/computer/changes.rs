@@ -203,7 +203,6 @@ impl Runtime {
                 continue;
             };
             let agent = local.agent();
-            let questions = agent.map_or(&[][..], |agent| agent.known().questions);
             let chat = local.terminal.chat.clone();
             let terminal: Target = Arc::new(local.terminal.clone());
             let Some(line) = self.here.agent_changes.take(id) else {
@@ -215,10 +214,7 @@ impl Runtime {
                 if chat.change(words.clone()).await {
                     return Ok(());
                 }
-                if !typed
-                    || (!questions.is_empty()
-                        && crate::agents::asks(questions, &terminal.read(false).await?))
-                {
+                if !typed {
                     return Err(Error::Busy);
                 }
                 type_line(&terminal, words, true).await

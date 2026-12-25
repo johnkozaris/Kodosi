@@ -68,6 +68,8 @@ pub(crate) enum Key {
     Enter,
     /// Closes what a command of the chat opened.
     Escape,
+    /// Closes a question that got its answer in the chat, while the screen still shows it.
+    Answered,
 }
 
 /// The link that the chat follows, and what waits for it.
@@ -486,12 +488,17 @@ impl Room {
                 helpers: u8::try_from(self.chat.helpers().0.len()).unwrap_or(u8::MAX),
                 runs: runs(agent, &self.chat),
                 plan: agent.plan(),
+                asks: matches!(agent.does(), Doing::Rests) && !self.chat.asks.is_empty(),
             });
         self.linked.send_if_modified(|current| {
             let changed = *current != linked;
             *current = linked;
             changed
         });
+        let agent = self.agent.as_mut();
+        if agent.is_some_and(|agent| agent.leaves_question(&self.chat)) {
+            self.press(Key::Answered);
+        }
         let next = self.told + TEXT_PACE;
         if self.link.as_ref().is_some_and(|link| link.past) {
             // The viewers get it in one piece, without the steps that leave again at once.
