@@ -36,6 +36,7 @@ public struct ConversationPage<Row: Identifiable<String>, Head: View, Content: V
     private let parts: [ConversationPart<Row>]
     private let following: Bool
     @Binding private var position: ScrollPosition
+    private let begins: String?
     private let found: String?
     private let arrives: AnyTransition
     private let reading: (String) -> Void
@@ -44,16 +45,18 @@ public struct ConversationPage<Row: Identifiable<String>, Head: View, Content: V
     @State private var opened = RowStates()
     @State private var page = PageParts()
 
-    /// `found` is the part with a found word. It exists wherever it is, so that the page can go straight to the word. `reading`
-    /// hears which part the person reads. `head` stands above the first part, like the key for earlier messages.
+    /// The page begins at the part `begins`, and without one where `position` says. `found` is the part with a found word. It
+    /// exists wherever it is, so that the page can go straight to the word. `reading` hears which part the person reads. `head`
+    /// stands above the first part, like the key for earlier messages.
     public init(
-        parts: [ConversationPart<Row>], following: Bool, position: Binding<ScrollPosition>, found: String? = nil,
+        parts: [ConversationPart<Row>], following: Bool, position: Binding<ScrollPosition>, begins: String? = nil, found: String? = nil,
         arrives: AnyTransition = .opacity, reading: @escaping (String) -> Void = { _ in },
         @ContentBuilder head: () -> Head, @ContentBuilder content: @escaping (ConversationPart<Row>) -> Content,
     ) {
         self.parts = parts
         self.following = following
         _position = position
+        self.begins = begins
         self.found = found
         self.arrives = arrives
         self.reading = reading
@@ -66,16 +69,19 @@ public struct ConversationPage<Row: Identifiable<String>, Head: View, Content: V
         VStack(alignment: .leading, spacing: 0) {
             VStack(spacing: 0) { head }.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { told(head: $0) }
             ForEach(parts.enumerated(), id: \.element.id) { index, part in
-                PartOrSpace(state: page[part], stays: index >= newest || part.id == found) { content(part) } told: { told($0, of: part) }
+                PartOrSpace(state: page[part], stays: index >= newest || part.id == found, before: index > 0 ? parts[index - 1].id : nil) {
+                    content(part)
+                } told: { told($0, of: part, joined: $1) }
                     .environment(\.rowName, part.id)
                     .id(part.id).transition(arrives)
             }
         }
         .environment(\.rowStates, opened)
         .onGeometryChange(for: CGRect.self) { $0.bounds(of: .scrollView(axis: .vertical)) ?? .zero } action: { sight in
+            guard page.sight != .zero else { return begin(sight) }
             // The page is where `move` put it, unless somebody scrolled. Only then the person reads something else.
-            let scrolled = abs(sight.minY - page.sight.minY) > 1
-            sees(sight)
+            let scrolled = place?.standsWherePut() != true && abs(sight.minY - page.sight.minY) > 1
+            sees(scrolled ? sight : CGRect(origin: page.sight.origin, size: sight.size))
             if scrolled { reads() }
         }
         .onChange(of: parts.map(\.id), came)
@@ -94,6 +100,14 @@ public struct ConversationPage<Row: Identifiable<String>, Head: View, Content: V
             rows += parts[first].rows.count
         }
         return first
+    }
+
+    /// The page has its layout. It can go somewhere one step later, when its scroll view is on the screen as well.
+    private func begin(_ sight: CGRect) {
+        sees(sight)
+        guard let begins, parts.contains(where: { $0.id == begins }) else { return }
+        page.reading = begins
+        Task { move(by: page.head + page.top(of: begins, in: parts.map(\.id)) - page.sight.minY) }
     }
 
     /// Decides for all parts at once, with heights and a place of the page that belong together. A part that looked for itself
@@ -120,14 +134,15 @@ public struct ConversationPage<Row: Identifiable<String>, Head: View, Content: V
     }
 
     /// A part has another height than the page counted with. The parts below stand somewhere else then, and for somebody who
-    /// does not scroll nothing else says so.
-    private func told(_ height: CGFloat, of part: ConversationPart<Row>) {
+    /// does not scroll nothing else says so. `joined` when another part came to stand before it: then it changed at its top, as
+    /// a message does that no longer begins a group.
+    private func told(_ height: CGFloat, of part: ConversationPart<Row>, joined: Bool) {
         let state = page[part], more = height - state.height
         guard more != 0 else { return }
         state.height = height
         // It stands above what the person reads. To the found part Find goes anyway.
         if let reading = page.reading, part.id != found,
-           parts.prefix(while: { $0.id != reading }).contains(where: { $0.id == part.id })
+           part.id == reading ? joined : parts.prefix(while: { $0.id != reading }).contains(where: { $0.id == part.id })
         {
             move(by: more)
         }
@@ -170,14 +185,34 @@ final class PagePlace {
     #if os(iOS)
         fileprivate weak var mark: UIView?
 
+        /// The offset that the page gave itself last.
+        private var put: CGFloat?
+
+        private var scrollView: UIScrollView? {
+            var view = mark?.superview
+            while let around = view, !(around is UIScrollView) { view = around.superview }
+            return view as? UIScrollView
+        }
+
         /// SwiftUI can only send a page to a place. That ends its roll, and a finger on the page pulls it back to where it was.
         /// A new offset of the scroll view itself leaves both alone: they go on from there.
         fileprivate func move(by points: CGFloat) {
-            var view = mark?.superview
-            while let around = view, !(around is UIScrollView) { view = around.superview }
-            (view as? UIScrollView)?.contentOffset.y += points
+            guard let scrollView else { return }
+            scrollView.contentOffset.y += points
+            put = scrollView.contentOffset.y
         }
     #endif
+
+    /// Nobody scrolled since the page moved itself. When it moves some times in one go, SwiftUI tells each of these places one
+    /// after the other while the page stands at the last one already.
+    fileprivate func standsWherePut() -> Bool {
+        #if os(iOS)
+            if put != scrollView?.contentOffset.y { put = nil }
+            return put != nil
+        #else
+            return false
+        #endif
+    }
 }
 
 extension EnvironmentValues {
@@ -232,15 +267,25 @@ private final class PartState {
     }
 }
 
+/// How high a part is, and which one stands before it.
+private struct PartShape: Equatable {
+    let height: CGFloat
+    let before: String?
+}
+
 private struct PartOrSpace<Content: View>: View {
     let state: PartState
     let stays: Bool
+    let before: String?
     @ContentBuilder let content: () -> Content
-    let told: (CGFloat) -> Void
+    let told: (_ height: CGFloat, _ joined: Bool) -> Void
 
     var body: some View {
         if stays || state.exists {
-            content().onGeometryChange(for: CGFloat.self) { $0.size.height } action: { told($0) }
+            content().onGeometryChange(for: PartShape.self) { [before] in PartShape(height: $0.size.height, before: before) } action: { old, new in
+                // It can be a space again already, and that has the height that the page counts with.
+                if stays || state.exists { told(new.height, old.before != new.before) }
+            }
         } else {
             Color.clear.frame(height: state.height)
         }

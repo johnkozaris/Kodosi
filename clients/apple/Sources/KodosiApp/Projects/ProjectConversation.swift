@@ -6,12 +6,41 @@ import SwiftUI
 public struct ProjectConversation: View {
     @Environment(ProjectStore.self) private var projects
     @Environment(SessionStore.self) private var sessions
-    @Environment(\.theme) private var theme
     let projectId: String
     let snapshot: ProjectSnapshot
     let steps: [ProjectWelcome.Step]
-    @State private var position = ScrollPosition(edge: .bottom)
 
+    public init(projectId: String, snapshot: ProjectSnapshot, steps: [ProjectWelcome.Step]) {
+        self.projectId = projectId
+        self.snapshot = snapshot
+        self.steps = steps
+    }
+
+    public var body: some View {
+        let state = projects.view(projectId)
+        let targets = Mentions.targets(
+            members: projects.members(of: projectId),
+            sessions: sessions.inProject(projectId),
+            userId: projects.userId,
+        )
+        let composer = ProjectComposer(projectId: projectId, targets: targets)
+        let transcript = ProjectTranscript(projectId: projectId, snapshot: snapshot, steps: steps, targets: targets, state: state)
+        Group {
+            #if os(macOS)
+                VStack(spacing: 0) {
+                    transcript
+                    composer
+                }
+            #else
+                transcript.safeAreaInset(edge: .bottom) { composer }
+            #endif
+        }
+        .showsProjectPart(.conversation, of: state)
+    }
+}
+
+/// The messages of a project. It begins at its end, or at the message that the person read when they left it.
+private struct ProjectTranscript: View {
     private struct Row: Identifiable {
         let message: ProjectMessage
         let previous: ProjectMessage?
@@ -22,49 +51,29 @@ public struct ProjectConversation: View {
         }
     }
 
-    public init(projectId: String, snapshot: ProjectSnapshot, steps: [ProjectWelcome.Step]) {
+    @Environment(ProjectStore.self) private var projects
+    @Environment(\.theme) private var theme
+    let projectId: String
+    let snapshot: ProjectSnapshot
+    let steps: [ProjectWelcome.Step]
+    let targets: [MentionTarget]
+    @Bindable var state: ProjectViewState
+    @State private var begins: String?
+    @State private var position: ScrollPosition
+
+    init(projectId: String, snapshot: ProjectSnapshot, steps: [ProjectWelcome.Step], targets: [MentionTarget], state: ProjectViewState) {
         self.projectId = projectId
         self.snapshot = snapshot
         self.steps = steps
+        self.targets = targets
+        self.state = state
+        let left = state.followsLatest ? nil : snapshot.messages.first { $0.id == state.readingMessage }?.id
+        _begins = State(initialValue: left)
+        // A page that was once told to stand at its end goes back there when the box below takes its room.
+        _position = State(initialValue: left == nil ? ScrollPosition(edge: .bottom) : ScrollPosition())
     }
 
-    private var state: ProjectViewState {
-        projects.view(projectId)
-    }
-
-    public var body: some View {
-        let targets = Mentions.targets(
-            members: projects.members(of: projectId),
-            sessions: sessions.inProject(projectId),
-            userId: projects.userId,
-        )
-        let composer = ProjectComposer(projectId: projectId, targets: targets)
-        Group {
-            #if os(macOS)
-                VStack(spacing: 0) {
-                    transcript(targets)
-                    composer
-                }
-            #else
-                transcript(targets).safeAreaInset(edge: .bottom) { composer }
-            #endif
-        }
-        .showsProjectPart(.conversation, of: state)
-        .onAppear {
-            guard !state.followsLatest else { return }
-            guard let reading = state.readingMessage, snapshot.messages.contains(where: { $0.id == reading }) else {
-                state.followsLatest = true
-                return
-            }
-            position.scrollTo(id: reading, anchor: .top)
-        }
-        .onDisappear {
-            if state.followsLatest { state.readingMessage = nil }
-        }
-    }
-
-    private func transcript(_ targets: [MentionTarget]) -> some View {
-        @Bindable var state = state
+    var body: some View {
         let messages = state.displayedMessages(snapshot.messages)
         let rows = messages.indices.map { index in
             Row(message: messages[index], previous: index > 0 ? messages[index - 1] : nil,
@@ -72,14 +81,14 @@ public struct ProjectConversation: View {
         }
         let pending = state.pendingPost?.id
         let new = projects.newMessages(in: projectId)
-        return SteadyScrollView(page: messages.isEmpty ? .center : .top) {
+        SteadyScrollView(page: messages.isEmpty ? .center : .top) {
             if messages.isEmpty {
                 ProjectWelcome(name: projects.project(projectId)?.name ?? "", key: projectId, steps: steps)
                     .frame(maxWidth: .infinity)
             }
             // Each message is a part of its own, so older ones that come in above change none of them.
             ConversationPage(parts: ConversationPart.parts(rows) { _ in true }, following: state.followsLatest, position: $position,
-                             arrives: .rise, reading: { state.readingMessage = $0 })
+                             begins: begins, arrives: .rise, reading: { state.readingMessage = $0 })
             {
                 if snapshot.hasOlder, let first = snapshot.messages.first {
                     EarlierKey(loading: state.loading, identifier: "project.messages.earlier") {
@@ -108,6 +117,12 @@ public struct ProjectConversation: View {
             .padding(.vertical, messages.isEmpty ? 0 : 10)
             .frame(maxWidth: 760)
             .frame(maxWidth: .infinity)
+        }
+        .onAppear {
+            if !snapshot.messages.contains(where: { $0.id == state.readingMessage }) { state.followsLatest = true }
+        }
+        .onDisappear {
+            if state.followsLatest { state.readingMessage = nil }
         }
         .showsMessageWords()
         .followsEnd($state.followsLatest, position: $position)
