@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import GhosttyKit
 
 extension AppTerminalView {
     func setupTrackingArea() {
@@ -199,13 +200,8 @@ extension AppTerminalView {
     }
 
     func updateColorScheme() {
-        let scheme: TerminalColorScheme = switch effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) {
-        case .darkAqua: .dark
-        default: .light
-        }
-        surface?.setColorScheme(scheme.ghosttyValue)
-        guard configuration?.hasSurfaceConfiguration != true else { return }
-        controller?.setColorScheme(scheme)
+        let isDark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        surface?.setColorScheme(isDark ? GHOSTTY_COLOR_SCHEME_DARK : GHOSTTY_COLOR_SCHEME_LIGHT)
     }
 }
 #endif

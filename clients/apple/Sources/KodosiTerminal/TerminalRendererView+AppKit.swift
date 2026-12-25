@@ -276,7 +276,8 @@
 
     @MainActor
     public struct TerminalRendererView: NSViewRepresentable {
-        @ObservedObject private var session: TerminalRendererSession
+        private let session: TerminalRendererSession
+        private let configuration: TerminalSurfaceOptions
         private let sessionName: String
         private let accessibilityIdentifier: String
         private let shouldFocus: Bool
@@ -300,6 +301,7 @@
             onFocus: @escaping () -> Void, onFocusChange: @escaping (Bool) -> Void,
         ) {
             self.session = session
+            configuration = session.configuration
             self.sessionName = sessionName
             self.accessibilityIdentifier = accessibilityIdentifier
             self.shouldFocus = shouldFocus
@@ -333,8 +335,7 @@
 
         public static func dismantleNSView(_ view: TerminalRendererHostedView, coordinator _: ()) {
             view.onFocusChange = nil
-            view.delegateProxy.target = nil
-            view.delegateProxy.viewportDidResize = nil
+            view.delegateProxy.session = nil
             view.disconnectClipboard()
             view.delegateProxy.filesPasted = nil
             view.delegateProxy.picturePasted = nil
@@ -369,8 +370,7 @@
             view.allowsFocus = allowsFocus
             view.allowsInput = allowsInput
             view.setSurfaceVisible(isSurfaceVisible)
-            view.delegateProxy.target = session.viewState
-            view.delegateProxy.viewportDidResize = { session.wordsChanged() }
+            view.delegateProxy.session = session
             view.configureClipboard(sessionName: sessionName, ask: asksBeforeClipboardRead)
             view.delegateProxy.otherComputer = otherComputer
             view.delegateProxy.filesPasted = allowsInput ? session.pasteFiles : nil
@@ -382,9 +382,9 @@
             if view.delegate !== view.delegateProxy {
                 view.delegate = view.delegateProxy
             }
-            view.configuration = session.viewState.configuration
-            if view.controller !== session.viewState.controller {
-                view.controller = session.viewState.controller
+            view.configuration = configuration
+            if view.controller !== TerminalController.shared {
+                view.controller = TerminalController.shared
             }
             view.onFocusChange = { focused in
                 onFocusChange(focused)

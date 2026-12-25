@@ -142,7 +142,7 @@ final class TerminalSurfaceCoordinator {
         synchronizeMetrics()
         guard surface === newSurface, session.shows(rawSurface) else { return }
         (delegate as? any TerminalSurfaceLifecycleDelegate)?
-            .terminalDidAttachSurface(newSurface)
+            .terminalDidAttachSurface()
     }
 
     private func applySurfaceConfiguration() {
@@ -326,8 +326,6 @@ final class TerminalSurfaceCoordinator {
         lastReportedOcclusion = nil
         lastMetrics = nil
         onSurfaceFreed?()
-        (delegate as? any TerminalSurfaceLifecycleDelegate)?
-            .terminalDidDetachSurface()
     }
 
     isolated deinit {

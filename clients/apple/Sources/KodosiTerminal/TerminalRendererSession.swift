@@ -1,4 +1,3 @@
-import Combine
 import CoreText
 import Foundation
 import GhosttyTerminal
@@ -28,21 +27,24 @@ private extension TerminalViewport {
 #endif
 
 @MainActor
-public final class TerminalRendererSession: ObservableObject {
+@Observable
+public final class TerminalRendererSession {
     public nonisolated var nativeSurfaceGeneration: UInt64 {
         backend.surfaceGeneration
     }
 
     #if os(iOS)
-        @Published public private(set) var rowMetrics: TerminalRowMetrics?
+        public private(set) var rowMetrics: TerminalRowMetrics?
         public let cursor = TerminalCursor()
     #endif
 
-    public var pasteFiles: ((TerminalFiles) -> Void)?
-    public var pastePicture: ((Data) -> Void)?
+    /// How the terminal looks and what it shows, for its view.
+    private(set) var configuration: TerminalSurfaceOptions
+    @ObservationIgnored public var pasteFiles: ((TerminalFiles) -> Void)?
+    @ObservationIgnored public var pastePicture: ((Data) -> Void)?
+    let surfaceAttached: @MainActor @Sendable () -> Void
     private let backend: InMemoryTerminalSession
     private let allowsInput: @Sendable () -> Bool
-    let viewState: TerminalViewState
 
     public init(
         allowsInput: @escaping @Sendable () -> Bool,
@@ -52,6 +54,7 @@ public final class TerminalRendererSession: ObservableObject {
     ) {
         Self.configureDebugLoggingIfRequested()
         self.allowsInput = allowsInput
+        surfaceAttached = onSurfaceAttached
         let backend = InMemoryTerminalSession(
             write: { data in
                 guard allowsInput() else { return }
@@ -62,22 +65,15 @@ public final class TerminalRendererSession: ObservableObject {
             },
         )
         self.backend = backend
-        let configuration = TerminalSurfaceOptions(session: backend)
-        viewState = TerminalViewState(
-            controller: TerminalController.shared,
-            configuration: configuration,
-        )
-        viewState.onSurfaceAttached = onSurfaceAttached
+        configuration = TerminalSurfaceOptions(session: backend)
+    }
+
+    func resized(_ size: TerminalGridMetrics) {
         #if os(iOS)
-            viewState.$surfaceSize
-                .map { size in
-                    size.map {
-                        TerminalRowMetrics(rows: $0.rows, heightPixels: $0.heightPixels, cellHeightPixels: $0.cellHeightPixels)
-                    }
-                }
-                .removeDuplicates()
-                .assign(to: &$rowMetrics)
+            let metrics = TerminalRowMetrics(rows: size.rows, heightPixels: size.heightPixels, cellHeightPixels: size.cellHeightPixels)
+            if rowMetrics != metrics { rowMetrics = metrics }
         #endif
+        wordsChanged()
     }
 
     public var currentViewport: TerminalViewport? {
@@ -96,12 +92,12 @@ public final class TerminalRendererSession: ObservableObject {
             return source
         }()
 
-        private var expiry: Task<Void, Never>?
+        @ObservationIgnored private var expiry: Task<Void, Never>?
 
-        public var onLeftViewEvicted: (@MainActor () -> Void)?
+        @ObservationIgnored public var onLeftViewEvicted: (@MainActor () -> Void)?
         let mountedViews = NSHashTable<TerminalRendererHostedView>.weakObjects()
         private nonisolated let wordsAreNew = Atomic<Bool>(false)
-        private var reads = false
+        @ObservationIgnored private var reads = false
 
         public var hasLiveView: Bool {
             mountedViews.anyObject != nil || leftView != nil
@@ -133,7 +129,7 @@ public final class TerminalRendererSession: ObservableObject {
         }
     #endif
 
-    private var leftView: TerminalRendererHostedView?
+    @ObservationIgnored private var leftView: TerminalRendererHostedView?
 
     func takeLeftView() -> TerminalRendererHostedView? {
         #if os(macOS)
@@ -159,7 +155,7 @@ public final class TerminalRendererSession: ObservableObject {
     }
 
     #if os(iOS)
-        weak var inputView: TerminalRendererHostedView?
+        @ObservationIgnored weak var inputView: TerminalRendererHostedView?
 
         @discardableResult
         public func sendKeyPress(_ usage: UIKeyboardHIDUsage, modifiers: UIKeyModifierFlags = []) -> Bool {
@@ -212,8 +208,7 @@ public final class TerminalRendererSession: ObservableObject {
     #endif
 
     public func setStyle(_ style: TerminalStyle) {
-        objectWillChange.send()
-        viewState.configuration = TerminalSurfaceOptions(
+        configuration = TerminalSurfaceOptions(
             session: backend,
             fontSize: style.ghosttyFontSize,
             terminalConfiguration: Self.makeConfiguration(style: style),

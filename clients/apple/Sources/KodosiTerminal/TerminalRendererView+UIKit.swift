@@ -71,7 +71,8 @@
 
     @MainActor
     public struct TerminalRendererView: UIViewRepresentable {
-        @ObservedObject private var session: TerminalRendererSession
+        private let session: TerminalRendererSession
+        private let configuration: TerminalSurfaceOptions
         private let viewportHeight: CGFloat
         private let sessionName: String
         private let accessibilityIdentifier: String
@@ -90,6 +91,7 @@
             isSurfaceVisible: Bool, onFocusChange: @escaping (Bool) -> Void, onTap: @escaping () -> Void,
         ) {
             self.session = session
+            configuration = session.configuration
             self.viewportHeight = viewportHeight
             self.sessionName = sessionName
             self.accessibilityIdentifier = accessibilityIdentifier
@@ -128,7 +130,7 @@
             view.onTap = nil
             view.onCursorRowChange = nil
             view.onScreenChange = nil
-            view.delegateProxy.target = nil
+            view.delegateProxy.session = nil
             view.disconnectClipboard()
             if view.owner?.inputView === view { view.owner?.inputView = nil }
             view.delegateProxy.filesPasted = nil
@@ -158,7 +160,7 @@
             view.allowsFocus = allowsFocus
             view.allowsInput = allowsInput
             view.setSurfaceVisible(isSurfaceVisible)
-            view.delegateProxy.target = session.viewState
+            view.delegateProxy.session = session
             view.configureClipboard(sessionName: sessionName, ask: asksBeforeClipboardRead)
             view.delegateProxy.otherComputer = otherComputer
             view.delegateProxy.filesPasted = allowsInput ? session.pasteFiles : nil
@@ -170,10 +172,10 @@
             if view.delegate !== view.delegateProxy {
                 view.delegate = view.delegateProxy
             }
-            if view.controller !== session.viewState.controller {
-                view.controller = session.viewState.controller
+            if view.controller !== TerminalController.shared {
+                view.controller = TerminalController.shared
             }
-            view.configuration = session.viewState.configuration
+            view.configuration = configuration
             view.onFocusChange = onFocusChange
             view.onTap = onTap
             view.onCursorRowChange = { [weak cursor = session.cursor] row in

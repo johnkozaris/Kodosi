@@ -47,6 +47,5 @@ public protocol TerminalSurfacePasteDelegate: TerminalSurfaceViewDelegate {
 
 @MainActor
 public protocol TerminalSurfaceLifecycleDelegate: TerminalSurfaceViewDelegate {
-    func terminalDidAttachSurface(_ surface: TerminalSurface)
-    func terminalDidDetachSurface()
+    func terminalDidAttachSurface()
 }
