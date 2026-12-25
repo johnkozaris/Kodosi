@@ -3,6 +3,7 @@ package com.kodosi.mobile.ui
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.MutableContextWrapper
+import android.content.res.AssetManager
 import android.view.ViewGroup
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
@@ -28,6 +29,7 @@ import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.runtime.number
 import java.io.ByteArrayInputStream
+import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -70,7 +72,7 @@ internal abstract class ViewHost(
     protected val scope: CoroutineScope,
     private val name: String,
     bundle: String,
-    policy: String? = null,
+    sealed: Boolean = false,
     private val zoom: Int? = null
 ) {
     enum class Problem { OUTDATED, UNAVAILABLE }
@@ -88,6 +90,8 @@ internal abstract class ViewHost(
         private set
     private var theme: JsonObject = fields()
     private val start = "$ORIGIN/assets/$bundle/index.html"
+    private val policy = if (sealed) context.assets.policyOf(bundle) else null
+    private val refused = sealed && policy == null
     private val headers =
         listOfNotNull("Cache-Control" to "no-store", policy?.let { "Content-Security-Policy" to it }).toMap()
     private val loader = WebViewAssetLoader.Builder()
@@ -159,7 +163,7 @@ internal abstract class ViewHost(
         }
         web.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
-                val response = loader.shouldInterceptRequest(request.url) ?: denied()
+                val response = loader.shouldInterceptRequest(request.url).takeUnless { refused } ?: denied()
                 response.responseHeaders = headers
                 return response
             }
@@ -300,6 +304,13 @@ internal abstract class ViewHost(
     private companion object {
         const val ORIGIN = "https://appassets.androidplatform.net"
     }
+}
+
+/** What a page that shows files of others may load, as its bundle says. Without that rule nothing is served. */
+private fun AssetManager.policyOf(bundle: String): String? = try {
+    open("$bundle/content-security-policy.txt").bufferedReader().use { it.readText().trim() }.ifEmpty { null }
+} catch (_: IOException) {
+    null
 }
 
 internal fun denied() =

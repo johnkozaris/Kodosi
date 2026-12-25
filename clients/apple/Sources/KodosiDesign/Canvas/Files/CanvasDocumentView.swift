@@ -168,8 +168,6 @@ public final class CanvasDocumentPages {
 @Observable
 final class CanvasDocumentPage {
     nonisolated static let scheme = "kodosi-document"
-    nonisolated static let policy = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; "
-        + "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; form-action 'none'; base-uri 'none'"
 
     @ObservationIgnored let page: WebPage
     @ObservationIgnored let links = CanvasLinks()
@@ -195,7 +193,7 @@ final class CanvasDocumentPage {
         self.preferences = preferences
         var configuration = WebPage.Configuration()
         configuration.websiteDataStore = .nonPersistent()
-        configuration.urlSchemeHandlers[URLScheme(Self.scheme)!] = ViewBundleHandler(folder: "DocumentViews", policy: Self.policy)
+        configuration.urlSchemeHandlers[URLScheme(Self.scheme)!] = ViewBundleHandler(folder: "DocumentViews", isSealed: true)
         configuration.upgradeKnownHostsToHTTPS = false
         scripts = configuration.userContentController
         scripts.add(messages, contentWorld: .page, name: "document")

@@ -169,7 +169,7 @@ internal class DocumentPage(
     private val link: DocumentLink,
     private val kind: String,
     private val failure: (String) -> Unit
-) : ViewHost(context, scope, name = "document", bundle = "documents", policy = POLICY) {
+) : ViewHost(context, scope, name = "document", bundle = "documents", sealed = true) {
     private var openLink: (String) -> Unit = {}
     var openFailed by mutableStateOf(false)
         private set
@@ -301,9 +301,5 @@ internal class DocumentPage(
 
     private companion object {
         const val LEAVING_MILLIS = 3_000L
-        const val POLICY =
-            "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; " +
-                "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; " +
-                "connect-src 'self'; form-action 'none'; base-uri 'none'; frame-src 'none'"
     }
 }

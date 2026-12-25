@@ -428,6 +428,8 @@ copies that other programs keep. The table of contents loses the words that no p
 more. A page that nobody can read counts as showing nothing, so a scan can lose all of its titles.
 
 The editor loads a bundled page without network access. The page treats document text as data.
+What it may load stands beside it in `content-security-policy.txt`. The apps and the browser host
+send that rule with every file of the page, and without it they do not open the page.
 Agents use the same host task through `kodosi doc`.
 
 ### Shared browser
