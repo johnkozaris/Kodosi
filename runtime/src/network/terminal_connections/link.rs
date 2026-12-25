@@ -613,7 +613,7 @@ fn refusal(value: &Value) -> Error {
             .as_u64()
             .and_then(|status| u16::try_from(status).ok())
             .unwrap_or(500),
-        message: super::super::http::backend_text(&serde_json::json!({"error": value["message"]}))
+        message: super::super::http::words_of(&serde_json::json!({"error": value["message"]}))
             .unwrap_or_else(|| text!("The Kodosi server could not complete the request.")),
         limit: None,
     }
