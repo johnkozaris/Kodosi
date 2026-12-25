@@ -80,6 +80,9 @@ public:
     Q_INVOKABLE void open(const QString& place, const QString& value);
     Q_INVOKABLE void show(const QString& itemId, const QString& sessionId, const QString& key);
     Q_INVOKABLE void ask(const QString& words);
+    /// Opens the conversation, or the settings when nobody here can be Dosi.
+    Q_INVOKABLE void openConversation();
+    Q_INVOKABLE void toggleConversation();
     Q_INVOKABLE static QString moodLabel(const QString& name);
     void reset();
 
@@ -123,6 +126,8 @@ private:
 
     /// The one session or project that a step names by its ID, the end of its ID, or its name.
     [[nodiscard]] Named named(const QString& kind, const QString& reference) const;
+    /// Whether the settings opened, because nobody here can be Dosi.
+    bool asksForSettings();
     void setStatus(const QVariantMap& status);
     void receive(const QJsonObject& snapshot);
     void upsert(const QJsonObject& item);

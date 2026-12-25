@@ -213,6 +213,26 @@ void DosiModel::ask(const QString& words)
     emit asked();
 }
 
+bool DosiModel::asksForSettings()
+{
+    if (m_status.value(u"state"_s) != u"unavailable"_s)
+        return false;
+    m_workbench.showSettings(WorkbenchModel::Dosi);
+    return true;
+}
+
+void DosiModel::openConversation()
+{
+    if (!asksForSettings())
+        m_workbench.openDosi();
+}
+
+void DosiModel::toggleConversation()
+{
+    if (!asksForSettings())
+        m_workbench.toggleDosi();
+}
+
 QJsonObject DosiModel::context() const
 {
     QJsonObject shown;

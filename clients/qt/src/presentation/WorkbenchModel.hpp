@@ -53,8 +53,8 @@ public:
     /// The sidebar shows the conversation with Dosi in place of the sessions.
     [[nodiscard]] bool showsDosi() const { return m_dosiOpen && m_sidebarOpen; }
     void setDosiOpen(bool value);
-    Q_INVOKABLE void openDosi();
-    Q_INVOKABLE void toggleDosi();
+    void openDosi();
+    void toggleDosi();
     [[nodiscard]] bool dosiCanvasShown() const { return m_dosiCanvasShown; }
     void setDosiCanvasShown(bool value);
     [[nodiscard]] QString dosiCanvasComputer() const { return m_dosiCanvasComputer; }
