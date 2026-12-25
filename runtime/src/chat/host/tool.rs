@@ -133,15 +133,17 @@ impl ChatTool {
             Some(ToolDetail::Question { questions, answers })
                 if self.kind == ToolKind::Question =>
             {
-                match (questions.first(), answers.first()) {
-                    (Some(first), Some(answer)) => {
-                        return text!(
-                            "{question}: {answer}",
-                            question = &first.question,
-                            answer = answer
-                        );
+                match (
+                    questions.first().map(|first| &first.question),
+                    answers.first(),
+                ) {
+                    (Some(question), Some(answer)) if question.ends_with(char::is_alphanumeric) => {
+                        return text!("{question}: {answer}", question = question, answer = answer);
                     }
-                    (Some(first), None) => return Text::verbatim(&first.question),
+                    (Some(question), Some(answer)) => {
+                        return Text::verbatim(format!("{question} {answer}"));
+                    }
+                    (Some(question), None) => return Text::verbatim(question),
                     (None, _) => {}
                 }
             }
