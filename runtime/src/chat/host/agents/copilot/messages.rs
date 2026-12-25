@@ -208,6 +208,9 @@ impl Copilot {
             if !said.trim().is_empty() {
                 chat.push(at, answer(&said, false));
             }
+        } else if !handed.expects_echo && handed.text.is_empty() {
+            // It planned nothing yet, and says so only by its mode.
+            chat.ran(&handed.queued, at);
         } else if !handed.expects_echo {
             chat.queue.remove(&handed.queued);
         } else {
