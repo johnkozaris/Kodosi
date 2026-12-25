@@ -93,11 +93,13 @@ impl Copilot {
             self.helpers.retain(|_, helper| helper.item != item);
         }
         let shell = words(data, "shell");
-        let runs_on =
-            tool.kind == ToolKind::Command && success && data["shellExecution"].is_null();
+        let runs_on = tool.kind == ToolKind::Command && success && data["shellExecution"].is_null();
         let runs_on = shell.clone().filter(|_| runs_on);
         let reads = tool.name == "read_bash" || tool.name == "read_powershell";
-        if let Some(command) = shell.filter(|_| reads).and_then(|shell| self.shells.get(&shell)) {
+        if let Some(command) = shell
+            .filter(|_| reads)
+            .and_then(|shell| self.shells.get(&shell))
+        {
             chat.change_tool(command, |tool| {
                 if let Some(ToolDetail::Command { output, .. }) = &mut tool.detail {
                     *output = ends_of(&format!("{output}{}", printed(shown)), MOST_OUTPUT);
