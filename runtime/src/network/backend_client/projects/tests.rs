@@ -6,8 +6,12 @@ use super::*;
 use crate::dosi::{DosiFile, WorkspaceEdit, WorkspaceResult, WorkspaceWrite};
 use crate::projects::{Action, Snapshot};
 use crate::{
-    EventBody,
-    identity::keys::DeviceKeys,
+    Command, EventBody,
+    hex::hex,
+    identity::{
+        friends::{Friend, FriendList},
+        keys::DeviceKeys,
+    },
     network::{NetworkEvent, backend_client::BackendClient, http::Credentials},
 };
 use crate::{
@@ -285,6 +289,68 @@ async fn a_device_keeps_the_project_state_that_it_signed_when_the_server_withhol
             .await
             .is_err()
     );
+}
+
+#[tokio::test]
+async fn a_second_invitation_of_a_friend_leaves_the_project_readable() {
+    let ((alice, alice_identity), (bob, bob_identity)) = (person(), person());
+    let (owner, friend) = (alice_identity.user_id.clone(), bob_identity.user_id.clone());
+    let (first, key) = first_state(&alice, &alice_identity, &[&bob_identity]);
+    let project = first.project_id;
+    let invited = known([(judged(&first, &alice, None).unwrap(), &key)]);
+    let mut friends = FriendList::new(&owner);
+    let bob_as_friend = Friend {
+        handle: "bob".into(),
+        root: Some(hex(&bob_identity.root().unwrap())),
+        verified: true,
+    };
+    friends.friends.insert(friend.clone(), bob_as_friend);
+    let on = identity::friends::Head::default();
+    let (friends, _) = friends
+        .sign(&on, &alice.device_id, alice.signing_key())
+        .unwrap();
+    let published = |keys: &DeviceKeys, identity: &IdentityBundle| {
+        let key = recipient_key(keys, &identity.user_id);
+        let key = json!([{"userId": key.user_id, "deviceId": key.device_id,
+            "publicKey": key.public_key, "signature": key.signature}]);
+        (serde_json::to_value(identity).unwrap(), key)
+    };
+    let people = [
+        published(&alice, &alice_identity),
+        published(&bob, &bob_identity),
+    ];
+    let history =
+        json!({"ownerUserId": owner, "members": [owner, friend], "version": 1, "states": []});
+    let other = friend.clone();
+    let address = serve(move |request| {
+        let (_, path) = request.line.split_once(' ').unwrap();
+        let (identity, key) = &people[usize::from(path.contains(&other))];
+        admits(&request.line).unwrap_or_else(|| {
+            let answer = match path.rsplit('/').next().unwrap() {
+                // The same answer as to a first invitation, but the server keeps nothing.
+                "invitations" => &Value::Null,
+                "identity" => identity,
+                "project-keys" => key,
+                _ => &history,
+            };
+            (200, answer.clone())
+        })
+    })
+    .await;
+    let (_storage, network) = client(&address);
+    let credentials = device(&network, &owner, alice, [(project, invited)]).await;
+    let mut kept = network.inner.kept.lock().await;
+    kept.friend_lists.put(&owner, friends).unwrap();
+    drop(kept);
+
+    let invite = Command::InviteProject {
+        request_id: Uuid::now_v7().to_string(),
+        project_id: project.to_string(),
+        user_id: friend,
+    };
+    network.change_project(&invite).await.unwrap();
+    let read = network.project_keys(&credentials, project).await.unwrap();
+    assert_eq!(read.version(), 1);
 }
 
 fn continued(keys: &DeviceKeys, cached: &CachedProject, created_at_ms: u64) -> CachedProject {
