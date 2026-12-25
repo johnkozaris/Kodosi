@@ -131,6 +131,7 @@
     <string name="all_friends_here">フレンドは全員ここにいます。</string>
     <string name="add_friends_to_invite">招待するには、「設定」でフレンドを追加してください。</string>
     <string name="invite">招待</string>
+    <string name="invited">招待済み</string>
     <string name="leave_project">プロジェクトから退出</string>
     <string name="leave_title">%1$s から退出しますか？</string>
     <string name="delete_project">プロジェクトを削除</string>

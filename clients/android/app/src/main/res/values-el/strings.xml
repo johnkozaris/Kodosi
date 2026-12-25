@@ -131,6 +131,7 @@
     <string name="all_friends_here">Όλοι οι φίλοι σας είναι εδώ.</string>
     <string name="add_friends_to_invite">Προσθέστε φίλους στις Ρυθμίσεις για να τους προσκαλέσετε.</string>
     <string name="invite">Πρόσκληση</string>
+    <string name="invited">Προσκεκλημένος</string>
     <string name="leave_project">Αποχώρηση από το έργο</string>
     <string name="leave_title">Αποχώρηση από %1$s;</string>
     <string name="delete_project">Διαγραφή έργου</string>
