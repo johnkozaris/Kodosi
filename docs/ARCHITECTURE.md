@@ -206,7 +206,8 @@ conversation, its models, its plan, how it gets the note, and what it needs in i
 it starts. The [launcher](../runtime/src/agents/host/launch.rs) is the only part that asks the agents'
 programs and the shell. It keeps each answer until the answer is old or the program changed, and
 everybody who asks at the same time gets the same one. A new agent is one more description, beside its
-names in `Agent` and what it lets change in `AgentLive`.
+names in `Agent` and what it lets change in `AgentLive`. Each app adds its name, its sign and color, and one
+sentence on what Auto means for it.
 
 An app gets all of it with one question to the computer that has the agents, be it its own or another
 one: `agents.read` ([look](../runtime/src/agents/host/look.rs)). The question says what the open pages
