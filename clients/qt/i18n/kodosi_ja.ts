@@ -5072,6 +5072,10 @@
         <translation>デバイスを開く</translation>
     </message>
     <message>
+        <source>Connect</source>
+        <translation>接続</translation>
+    </message>
+    <message>
         <source>Try again</source>
         <translation>再試行</translation>
     </message>

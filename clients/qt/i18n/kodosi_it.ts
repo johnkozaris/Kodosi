@@ -5095,6 +5095,10 @@
         <translation>Vedi i dispositivi</translation>
     </message>
     <message>
+        <source>Connect</source>
+        <translation>Collega</translation>
+    </message>
+    <message>
         <source>Try again</source>
         <translation>Riprova</translation>
     </message>

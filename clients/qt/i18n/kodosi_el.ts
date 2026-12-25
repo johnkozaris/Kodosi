@@ -5095,6 +5095,10 @@
         <translation>Άνοιγμα συσκευών</translation>
     </message>
     <message>
+        <source>Connect</source>
+        <translation>Σύνδεση</translation>
+    </message>
+    <message>
         <source>Try again</source>
         <translation>Δοκιμάστε ξανά</translation>
     </message>

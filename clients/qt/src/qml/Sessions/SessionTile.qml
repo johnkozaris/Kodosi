@@ -37,7 +37,7 @@ Item {
     readonly property bool chatWritable: (chatView.item as SessionChatView)?.chat?.canCompose === true
     /// Why no terminal is shown. The first reason that holds counts.
     readonly property string absence: session.noAccess ? "noAccess" : closing ? "closing" : lost ? "lost"
-        : unreachable && !remoteConnected ? "unreachable" : away ? "away" : ""
+        : unreachable && !remoteConnected ? "unreachable" : away ? "away" : session.troubled ? "cutOff" : ""
     /// The terminal went or did not come. Why, as far as that is known.
     property bool lost: false
     property string loss: ""
