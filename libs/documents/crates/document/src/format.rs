@@ -138,6 +138,7 @@ pub trait Format: 'static {
         None
     }
 
+    /// How much is different. A program had read the saved state that is nearest to what it wrote.
     fn distance(changes: &[Self::Change]) -> usize {
         changes.len()
     }

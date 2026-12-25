@@ -81,6 +81,15 @@ impl Format for Xlsx {
         merge::compare(from, to)
     }
 
+    /// Cell by cell. Otherwise an older copy of the file passes for the newest one with many cells changed.
+    fn distance(changes: &[Change]) -> usize {
+        let cells = changes.iter().map(|change| match change {
+            Change::Cells { cells, .. } => cells.len(),
+            _ => 1,
+        });
+        cells.sum()
+    }
+
     fn can_merge(
         base: &Model,
         live: &Model,
