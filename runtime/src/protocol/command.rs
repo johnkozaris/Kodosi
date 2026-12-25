@@ -6,11 +6,11 @@ use super::{
     ResizeIdentity, SignInBrowser, StartSize, WakeDetails, area, check, parse_id,
 };
 use crate::agents::{Agent, AgentChoiceChange, AgentStart, AgentsLook};
-use crate::canvas::ENCODED_PART_BYTES;
 use crate::dosi::{DosiContext, MAX_ANSWER_BYTES, MAX_OPTION_BYTES, MAX_QUESTION_BYTES};
 use crate::identity::friends::parse_invite;
+use crate::pipe::ENCODED_PART_BYTES;
 use crate::provider::{ConversationIdentity, Provider};
-use crate::terminal::{TERMINAL_INPUT_MAX_BYTES, is_picture_name};
+use crate::{files::is_picture_name, terminal::TERMINAL_INPUT_MAX_BYTES};
 use serde::{Deserialize, Deserializer, Serialize};
 
 const DEVICE_CODE_BYTES: usize = 256;
@@ -556,7 +556,7 @@ pub enum Command {
         #[check(id)]
         pipe: String,
         more: bool,
-        #[check(that(|data| data.len() <= ENCODED_PART_BYTES, "The document part is too long."))]
+        #[check(that(|data| data.len() <= ENCODED_PART_BYTES, "The part is too long."))]
         data: String,
     },
     #[serde(rename = "pipe.close")]

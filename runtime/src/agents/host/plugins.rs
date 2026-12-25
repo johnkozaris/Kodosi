@@ -10,38 +10,19 @@ use std::{
 use serde_json::{Value, json};
 
 use super::{Launch, Launcher, quiet};
-use crate::{agents::Agent, text::Text};
+use crate::{agents::Agent, skills, text::Text};
 
-pub(crate) const CONTEXT: &str = include_str!("../../../skills/kodosi/CONTEXT.md");
 pub(crate) const CONTEXT_VARIABLE: &str = "KODOSI_AGENT_CONTEXT";
 const COPILOT_INSTRUCTIONS: &str = "COPILOT_CUSTOM_INSTRUCTIONS_DIRS";
 const COPILOT_SKILLS: &str = "COPILOT_SKILLS_DIRS";
 const CLAUDE_PLUGINS: &str = "CLAUDE_CODE_PLUGIN_DIRS";
 pub(super) const OPENCODE_CONFIG: &str = "OPENCODE_CONFIG_CONTENT";
-pub(crate) const SKILL: &str = include_str!("../../../skills/kodosi/SKILL.md");
-pub(crate) const CANVAS_SKILL: &str = include_str!("../../../skills/kodosi-canvas/SKILL.md");
-pub(crate) const DESKTOP_SKILL: &str = include_str!("../../../skills/kodosi-desktop/SKILL.md");
-pub(crate) const DOCUMENTS_SKILL: &str = include_str!("../../../skills/kodosi-documents/SKILL.md");
-pub(crate) const MEETING_SKILL: &str = include_str!("../../../skills/kodosi-call-notes/SKILL.md");
-pub(crate) const DRAWING_SKILL: &str = include_str!("../../../skills/kodosi-drawing/SKILL.md");
-pub(crate) const PENCIL: &str = include_str!("../../../../libs/notes/views/kit/src/pencil.ts");
-pub(crate) const PAGE: &str = include_str!("../../../skills/kodosi-canvas/assets/page.html");
 const PLUGIN: &str = "plugin";
 const CURSOR_PLUGIN: &str = "cursor";
 const COPILOT_PLUGIN: &str = "copilot";
 pub(super) const ANTIGRAVITY_PLUGIN: &str = "antigravity";
 const COPILOT_EXTENSION: &str = "plugin:kodosi:kodosi";
 const NOTE: &str = "kodosi.md";
-const SKILLS: [(&str, &str); 8] = [
-    ("skills/kodosi/SKILL.md", SKILL),
-    ("skills/kodosi-desktop/SKILL.md", DESKTOP_SKILL),
-    ("skills/kodosi-canvas/SKILL.md", CANVAS_SKILL),
-    ("skills/kodosi-canvas/assets/page.html", PAGE),
-    ("skills/kodosi-documents/SKILL.md", DOCUMENTS_SKILL),
-    ("skills/kodosi-call-notes/SKILL.md", MEETING_SKILL),
-    ("skills/kodosi-drawing/SKILL.md", DRAWING_SKILL),
-    ("skills/kodosi-drawing/assets/pencil.ts", PENCIL),
-];
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Notes {
@@ -107,7 +88,7 @@ const ANTIGRAVITY_HOOKS: &str = r#"{
 "#;
 
 pub(crate) fn write_notes(folder: &Path) -> io::Result<()> {
-    let note = CONTEXT.trim();
+    let note = skills::CONTEXT.trim();
     let note_with = |head: &str| format!("---\n{head}\n---\n\n{note}\n");
     let manifest = format!(
         "{{\n  \"name\": \"{PLUGIN_NAME}\",\n  \"version\": \"{}\",\n  \"description\": \"Work with the people and agents in Kodosi, show files, apps, or a remote desktop on the canvas, use the shared browser, and co-edit documents.\"\n}}\n",
@@ -141,18 +122,9 @@ pub(crate) fn write_notes(folder: &Path) -> io::Result<()> {
         ("antigravity/plugin.json", &manifest),
         ("antigravity/hooks.json", ANTIGRAVITY_HOOKS),
     ];
-    let skills = [PLUGIN, CURSOR_PLUGIN, ANTIGRAVITY_PLUGIN]
-        .into_iter()
-        .flat_map(|plugin| SKILLS.map(|(file, text)| (folder.join(plugin).join(file), text)));
-    let own = own.map(|(file, text)| (folder.join(file), text));
-    for (file, text) in own.into_iter().chain(skills) {
-        if fs::read_to_string(&file).is_ok_and(|now| now == text) {
-            continue;
-        }
-        if let Some(parent) = file.parent() {
-            kodosi_os::fs::create_private_dir(parent)?;
-        }
-        kodosi_os::fs::write_private(&file, text.as_bytes())?;
+    skills::put(folder, own)?;
+    for plugin in [PLUGIN, CURSOR_PLUGIN, ANTIGRAVITY_PLUGIN] {
+        skills::put(&folder.join(plugin).join("skills"), skills::FILES)?;
     }
     Ok(())
 }

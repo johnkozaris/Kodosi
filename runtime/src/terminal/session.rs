@@ -16,7 +16,6 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::SentFile;
 use super::emulator::{SessionTerminal, TerminalEffect};
 use super::mailbox::{Answer, Mailbox, refused};
 use super::subscribers::MAX_RAW_BYTES;
@@ -29,6 +28,7 @@ use crate::{
     agents::{Agent, QuietHold},
     canvas::{Canvas, CanvasHandle, screen::ScreenState},
     chat::{ChatHandle, Enter},
+    files::{self, SentFile},
     network::{HostRequest, PublishedFrame},
     text::Text,
 };
@@ -36,6 +36,7 @@ use crate::{
 mod host_requests;
 mod input;
 mod launch;
+mod paste;
 mod program;
 mod record;
 mod report;
@@ -144,7 +145,7 @@ impl TerminalSession {
             let mut kept = tokio::task::spawn_blocking(move || {
                 pictures
                     .iter()
-                    .map(|file| super::keep_file(&folder, file))
+                    .map(|file| files::keep_file(&folder, file))
                     .collect::<Result<Vec<_>>>()
             })
             .await
@@ -308,7 +309,7 @@ impl Terminal for TerminalSession {
     fn paste(&self, text: String, pictures: Vec<SentFile>, files: Vec<PathBuf>) -> Answer<()> {
         let terminal = self.clone();
         Box::pin(async move {
-            let there = super::all_there(files.clone()).await;
+            let there = paste::all_there(files.clone()).await;
             there.map_err(Error::before_send)?;
             terminal.paste_here(pictures, files, text).await
         })

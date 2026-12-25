@@ -11,9 +11,9 @@ use super::{super::Runtime, Kept, Pipes, State};
 use crate::{
     Command, Error, Result,
     chat::{CHAT_PIPE, ChatRequest},
+    files::Attached,
     hex::hex,
     protocol::{DraftPlace, message_wait, parse_id},
-    terminal::Attached,
     text::Text,
 };
 

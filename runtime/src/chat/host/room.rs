@@ -27,12 +27,12 @@ use super::{
 };
 use crate::{
     agents::PlanReading,
-    canvas::PipeEnds,
     chat::{
         frames::{ChatFrame, ChatRequest},
         items::{ChatBody, ChatPerson},
         questions::ChatAnswer,
     },
+    pipe::PipeEnds,
     terminal::{AgentRuns, ChatAgent, TerminalFace},
 };
 

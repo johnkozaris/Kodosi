@@ -115,7 +115,7 @@ impl RemoteControl {
         pipe: Uuid,
         key: String,
         name: String,
-    ) -> Result<(crate::canvas::PipeEnds, tokio::task::JoinHandle<()>)> {
+    ) -> Result<(crate::pipe::PipeEnds, tokio::task::JoinHandle<()>)> {
         if self.cancellation.is_cancelled() {
             return Err(Error::Closed);
         }
@@ -128,7 +128,7 @@ impl RemoteControl {
 
     pub(crate) fn send_file(
         &self,
-        file: crate::terminal::SentFile,
+        file: crate::files::SentFile,
         to: FileUse,
     ) -> impl Future<Output = Result<Option<String>>> + Send + use<> {
         let (reply, answer) = oneshot::channel();

@@ -13,8 +13,9 @@ use super::page;
 use crate::{
     canvas::{
         CanvasAnswer, CanvasItem, CanvasKind, DocumentView, MOST_FILE_BYTES, MOST_ITEMS, MOST_KEY,
-        PART_BYTES, kind_of,
+        kind_of,
     },
+    pipe::PART_BYTES,
     text::Text,
 };
 
@@ -538,7 +539,7 @@ impl Files {
             revision,
             offset,
             total: total as u64,
-            data: crate::canvas::BASE64.encode(&bytes[start..end]),
+            data: crate::pipe::BASE64.encode(&bytes[start..end]),
         })
     }
 }

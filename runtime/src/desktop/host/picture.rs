@@ -4,8 +4,8 @@ use tokio::sync::watch;
 
 use super::{Session, run::WindowRun, viewer::Viewer};
 use crate::{
-    canvas::{PipeEnds, pipe},
     desktop::{DesktopMarker as Marker, DesktopPhase as Phase},
+    pipe::{self, PipeEnds},
     text::Text,
 };
 

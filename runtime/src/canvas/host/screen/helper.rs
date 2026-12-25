@@ -6,7 +6,7 @@ use std::{
 use screen::{Notice, Screens, Settings};
 use tokio::sync::watch;
 
-use crate::canvas::pipe::Viewed;
+use crate::pipe::Viewed;
 
 pub(super) fn screens(
     data_root: &Path,

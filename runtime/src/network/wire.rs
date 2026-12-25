@@ -115,11 +115,9 @@ pub(crate) fn decode_control(value: &[u8]) -> Result<TerminalControl> {
 fn check_control(control: &TerminalControl) -> Result<()> {
     let refused = match control {
         TerminalControl::Paste { names, text } => {
-            names.len() > crate::terminal::MOST_PASTED_FILES
-                || names
-                    .iter()
-                    .any(|name| !crate::terminal::is_file_name(name))
-                || text.len() > crate::terminal::MOST_PASTED_TEXT
+            names.len() > crate::files::MOST_PASTED_FILES
+                || names.iter().any(|name| !crate::files::is_file_name(name))
+                || text.len() > crate::files::MOST_PASTED_TEXT
                 || names.is_empty() && text.is_empty()
         }
         TerminalControl::Canvas { request } => !request.is_valid(),

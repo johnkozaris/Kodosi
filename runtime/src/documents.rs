@@ -6,8 +6,11 @@ use clap::{Args, Parser, Subcommand};
 use documents::{Documents, Viewer};
 use documents_cli::{Agents, Command, formats};
 
-use crate::canvas::{CanvasAnswer, PipeEnds, pipe};
 use crate::text::Text;
+use crate::{
+    canvas::CanvasAnswer,
+    pipe::{self, PipeEnds},
+};
 
 const STATE_FOLDER: &str = "documents";
 
@@ -173,7 +176,11 @@ mod tests {
         observed(&mut reader, full).await;
         // The clock goes on only when nobody has anything left to do.
         tokio::time::sleep(Duration::from_millis(1)).await;
-        assert_eq!(editor.receiver.len(), room, "the writer has room for replies");
+        assert_eq!(
+            editor.receiver.len(),
+            room,
+            "the writer has room for replies"
+        );
         editor.sender.send(edit(full + 1)).await.unwrap();
         observed(&mut reader, full + 1).await;
         editor.sender.send(edit(full + 2)).await.unwrap();

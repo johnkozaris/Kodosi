@@ -12,7 +12,6 @@ mod files;
 mod handle;
 mod measure;
 mod page;
-pub(crate) mod pipe;
 mod place;
 mod render;
 pub(crate) mod screen;

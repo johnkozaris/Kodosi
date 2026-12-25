@@ -88,10 +88,14 @@ data and the rules about it: who uses the runtime, what they have open, the view
 requests that change access. It never calls the runtime. It answers with what follows, and the runtime does
 that: it takes what comes in, lets the parts change, and tells who has to know. The parts stand by subject:
 the [sessions](../runtime/src/runtime/sessions), the [person](../runtime/src/runtime/person) who is signed
-in and what is theirs, who may do what ([sharing](../runtime/src/runtime/sharing)), and the documents, chats
-and videos that an app has open ([pipes](../runtime/src/runtime/pipes)). Every command starts in
+in and what is theirs, who may do what ([sharing](../runtime/src/runtime/sharing)), and the chats, files,
+browsers and screens that an app has open ([pipes](../runtime/src/runtime/pipes)). Every command starts in
 [commands.rs](../runtime/src/runtime/commands.rs), which does it or passes it to the table of the computer,
 the phone or the server.
+
+What several parts use has a file of its own beside them in `runtime/src`: the clock, paths of any system,
+files that people send, the pipe, small files that are saved soon after a change, the words for what an
+agent does, the manuals for agents. So no part looks into another one for them.
 
 There are two builds. `host` is a computer: it runs sessions, agents and the canvas, and serves the apps and
 commands on it. `phone` only views other computers, and talks with Dosi. What only one of them has stands in
@@ -111,7 +115,7 @@ busy, and one that was taken waits for its turn. It ends in one of three ways: i
 brought something back, or it failed with words for the person and what the failure means. What an app only
 tells, such as what is on its screen or that a person is at the keyboard of a session, has no answer. News
 go to every client, an answer only to the one who asked, a question about access only to the apps, and the
-frames of a document or a picture only to who opened it. What the server tells, and what a command changed
+frames of a pipe only to who opened it. What the server tells, and what a command changed
 there, comes to the runtime in one line and in its order, and an answer comes after the news of what it did
 ([backend.rs](../runtime/src/runtime/backend.rs)). So a client takes the news as they come. Only where a
 state carries a number, as a controlled window does, the client drops the older one.

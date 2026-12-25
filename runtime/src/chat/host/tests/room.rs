@@ -10,7 +10,7 @@ use crate::chat::{
     frames::{ChatFrame, ChatRequest, ChatSentFile, ChatSnapshot},
     questions::{ChatAnswer, ChatAsk},
 };
-use crate::{agents, canvas::PipeEnds};
+use crate::{agents, pipe::PipeEnds};
 
 /// The chat of a session with the link of its agent, and Sam, who looks at it.
 struct Room {
@@ -47,7 +47,7 @@ fn with_file(mut message: ChatRequest) -> ChatRequest {
     if let ChatRequest::Send { files, .. } = &mut message {
         files.push(ChatSentFile {
             name: "notes.txt".into(),
-            data: crate::canvas::BASE64.encode("abc"),
+            data: crate::pipe::BASE64.encode("abc"),
         });
     }
     message

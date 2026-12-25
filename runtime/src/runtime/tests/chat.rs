@@ -4,7 +4,7 @@ use super::*;
 use crate::{protocol::DraftPlace, text::Text};
 
 struct RemoteChat {
-    pipe: OpenDocument,
+    pipe: OpenPipe,
     requests: mpsc::Receiver<crate::network::TestRemoteRequest>,
     frames: mpsc::Sender<Vec<u8>>,
     changes: mpsc::Receiver<SessionChange>,
@@ -59,7 +59,7 @@ impl RemoteChat {
             if let Ok(crate::chat::ChatRequest::Send { id, pictures, .. }) =
                 serde_json::from_slice(&frame)
             {
-                let photo = crate::canvas::BASE64.decode(&pictures[0]).unwrap();
+                let photo = crate::pipe::BASE64.decode(&pictures[0]).unwrap();
                 return Sent {
                     request: String::new(),
                     number: id,
@@ -115,7 +115,7 @@ async fn told(events: &mut broadcast::Receiver<Event>, request: &str) -> Value {
 
 #[tokio::test]
 async fn a_message_leaves_without_where_its_photo_was_taken_and_its_app_hears_what_the_chat_did() {
-    use crate::terminal::picture_fixtures::{PHOTO, assert_bare};
+    use crate::files::picture_fixtures::{PHOTO, assert_bare};
     let (mut runtime, root) = registry_fixture();
     let mut chat = open_chat(&mut runtime).await;
     let mut events = runtime.clients.listen();
@@ -123,7 +123,7 @@ async fn a_message_leaves_without_where_its_photo_was_taken_and_its_app_hears_wh
     std::fs::write(&photo, PHOTO).unwrap();
 
     let sent = chat.send(&mut runtime, &photo).await;
-    let bare = crate::terminal::Picture::new(sent.photo.clone().into()).unwrap();
+    let bare = crate::files::Picture::new(sent.photo.clone().into()).unwrap();
     assert_bare(PHOTO, &bare);
     chat.answers(&mut runtime, &sent, None).await;
     let done = told(&mut events, &sent.request).await;
@@ -148,7 +148,7 @@ async fn a_message_without_an_answer_goes_out_again_as_the_same_one_until_it_arr
     let mut chat = open_chat(&mut runtime).await;
     let mut events = runtime.clients.listen();
     let photo = root.path().join("photo.jpg");
-    std::fs::write(&photo, crate::terminal::picture_fixtures::PHOTO).unwrap();
+    std::fs::write(&photo, crate::files::picture_fixtures::PHOTO).unwrap();
 
     let first = chat.send(&mut runtime, &photo).await;
     chat.is_lost_and_comes_back(&mut runtime).await;
@@ -308,7 +308,7 @@ async fn pasted_files_go_to_a_session_of_another_computer_one_after_the_other_a_
     let (_view, mut requests, _updates) = open_view(&mut runtime, &remote).await;
     let files = [
         ("A plan.md", &b"# Plan"[..]),
-        ("photo.jpg", crate::terminal::picture_fixtures::PHOTO),
+        ("photo.jpg", crate::files::picture_fixtures::PHOTO),
     ];
     let paths = files
         .iter()
@@ -340,9 +340,9 @@ async fn pasted_files_go_to_a_session_of_another_computer_one_after_the_other_a_
             (name, crate::network::FileUse::Paste)
         );
         if name == "photo.jpg" {
-            crate::terminal::picture_fixtures::assert_bare(
+            crate::files::picture_fixtures::assert_bare(
                 bytes,
-                &crate::terminal::Picture::new(file.bytes).expect("a picture"),
+                &crate::files::Picture::new(file.bytes).expect("a picture"),
             );
         } else {
             assert_eq!(&file.bytes[..], bytes);
@@ -362,11 +362,11 @@ async fn pasted_files_go_to_a_session_of_another_computer_one_after_the_other_a_
     complete_next_job(&mut runtime).await;
 }
 
-async fn chat_frame(chat: &mut OpenDocument) -> Value {
+async fn chat_frame(chat: &mut OpenPipe) -> Value {
     let event = serde_json::to_value(heard(chat).await).unwrap();
     assert_eq!(event["type"], "pipe.frame");
     let data = event["data"].as_str().unwrap();
-    serde_json::from_slice(&crate::canvas::BASE64.decode(data).unwrap()).unwrap()
+    serde_json::from_slice(&crate::pipe::BASE64.decode(data).unwrap()).unwrap()
 }
 
 #[tokio::test]

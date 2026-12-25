@@ -410,7 +410,7 @@ async fn only_a_device_of_the_owner_puts_this_computers_screen_on_the_canvas_or_
     let (reply, opened) = oneshot::channel();
     session
         .host_requests
-        .send(HostRequest::Document {
+        .send(HostRequest::Pipe {
             connection_id: friend_view,
             key: crate::canvas::SCREEN_PIPE.to_owned(),
             name: "Friend".to_owned(),

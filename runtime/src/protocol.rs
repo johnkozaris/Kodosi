@@ -333,20 +333,19 @@ pub fn answer_time(operation: &str) -> std::time::Duration {
             std::time::Duration::from_mins(3)
         }
         "canvas.attach" | "dosi.send" => {
-            message_wait(crate::terminal::MOST_FILE_BYTES) + std::time::Duration::from_mins(1)
+            message_wait(crate::files::MOST_FILE_BYTES) + std::time::Duration::from_mins(1)
         }
         "session.paste" => {
-            message_wait(crate::terminal::MOST_PASTED_FILES * crate::terminal::MOST_FILE_BYTES)
+            message_wait(crate::files::MOST_PASTED_FILES * crate::files::MOST_FILE_BYTES)
                 + std::time::Duration::from_mins(1)
         }
         "chat.send" => {
-            message_wait(2 * crate::terminal::MOST_MESSAGE_BYTES)
-                + std::time::Duration::from_mins(1)
+            message_wait(2 * crate::files::MOST_MESSAGE_BYTES) + std::time::Duration::from_mins(1)
         }
         "chat.prompt" => {
             message_wait(crate::chat::MOST_MESSAGE) + std::time::Duration::from_mins(1)
         }
-        "chat.picture" => message_wait(crate::terminal::MOST_FILE_BYTES),
+        "chat.picture" => message_wait(crate::files::MOST_FILE_BYTES),
         _ => std::time::Duration::from_secs(30),
     }
 }

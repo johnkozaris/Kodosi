@@ -184,7 +184,7 @@ impl Runtime {
 }
 
 async fn read_conversation(
-    chat: impl Future<Output = Result<crate::canvas::PipeEnds>>,
+    chat: impl Future<Output = Result<crate::pipe::PipeEnds>>,
     folders: Vec<PathBuf>,
 ) -> Result<String> {
     let mut ends = chat.await?;
