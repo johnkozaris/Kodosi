@@ -1,4 +1,4 @@
-//! Packs the output of a terminal, and unpacks it with an end to its size.
+//! Packs the output of a terminal and the messages of a pipe, and unpacks them with an end to their size.
 
 use flate2::{Decompress, FlushDecompress, Status};
 #[cfg(any(feature = "host", test))]
@@ -6,7 +6,11 @@ use libdeflater::{CompressionLvl, Compressor};
 
 use super::{Result, invalid};
 
-#[cfg(feature = "host")]
+/// What is shorter goes as it is.
+#[cfg(any(feature = "host", test))]
+pub(super) const PACK_FROM: usize = 256;
+
+#[cfg(any(feature = "host", test))]
 pub(super) fn pack_output(input: &[u8], output: &mut [u8]) -> Result<Option<usize>> {
     use libdeflater::CompressionError;
     use std::cell::RefCell;
@@ -23,6 +27,24 @@ pub(super) fn pack_output(input: &[u8], output: &mut [u8]) -> Result<Option<usiz
         Ok(size) => Ok(Some(size)),
         Err(CompressionError::InsufficientSpace) => Ok(None),
     }
+}
+
+/// The body packed, when that makes it smaller.
+#[cfg(any(feature = "host", test))]
+pub(crate) fn smaller(body: &[u8]) -> Option<Vec<u8>> {
+    if body.len() < PACK_FROM {
+        return None;
+    }
+    let mut packed = vec![0; body.len() - 1];
+    let size = pack_output(body, &mut packed).ok()??;
+    packed.truncate(size);
+    Some(packed)
+}
+
+/// A phone has no packer.
+#[cfg(not(any(feature = "host", test)))]
+pub(crate) const fn smaller(_: &[u8]) -> Option<Vec<u8>> {
+    None
 }
 
 #[cfg(any(feature = "host", test))]

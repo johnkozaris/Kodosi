@@ -20,10 +20,10 @@ fn picture(id: u32, kind: stream::FrameKind) -> Vec<u8> {
 }
 
 async fn said(requests: &mut mpsc::Receiver<crate::network::TestRemoteRequest>) -> Value {
-    let part = timeout(Duration::from_secs(5), pipe_part(requests))
+    let message = timeout(Duration::from_secs(5), pipe_message(requests))
         .await
         .expect("the viewer never sent the expected receipt or request");
-    serde_json::from_slice(&part[1..]).unwrap()
+    serde_json::from_slice(&message[1..]).unwrap()
 }
 
 fn acknowledged(id: u32) -> Value {

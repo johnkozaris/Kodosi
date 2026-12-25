@@ -21,6 +21,7 @@ pub(crate) use frame::{
     CALL_ANSWER, ControlResult, End, FILE_PART, FileArrival, FileOffer, FileStep, FileUse, Frame,
     PIPE_PART, unpack_canvas_read,
 };
+pub(crate) use packing::{smaller, unpack};
 
 pub(crate) const RAW_CHUNK_LIMIT: usize = 64 * 1024;
 pub(crate) const RAW_BATCH_LIMIT: usize = 128;
