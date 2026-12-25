@@ -1,19 +1,15 @@
 import AVFoundation
+import KodosiBridge
 
 #if os(iOS)
     @MainActor
     public struct TalkAudio: @unchecked Sendable {
-        private let category: AVAudioSession.Category
-        private let mode: AVAudioSession.Mode
-        private let options: AVAudioSession.CategoryOptions
+        private let before = SoundSetup()
         private let hapticsWhileRecording: Bool
         private let quietAlerts: Bool
 
         public init() {
             let session = AVAudioSession.sharedInstance()
-            category = session.category
-            mode = session.mode
-            options = session.categoryOptions
             hapticsWhileRecording = session.allowHapticsAndSystemSoundsDuringRecording
             quietAlerts = session.prefersNoInterruptionsFromSystemAlerts
         }
@@ -31,9 +27,8 @@ import AVFoundation
         }
 
         public nonisolated func restore() {
+            before.putBack()
             let session = AVAudioSession.sharedInstance()
-            try? session.setActive(false, options: .notifyOthersOnDeactivation)
-            try? session.setCategory(category, mode: mode, options: options)
             try? session.setAllowHapticsAndSystemSoundsDuringRecording(hapticsWhileRecording)
             try? session.setPrefersNoInterruptionsFromSystemAlerts(quietAlerts)
         }
