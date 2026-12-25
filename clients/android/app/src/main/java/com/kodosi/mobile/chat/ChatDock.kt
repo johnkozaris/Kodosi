@@ -219,7 +219,9 @@ private fun DockLayout(
 }
 
 private val ThreadKeeps = 72.dp
-private val CardKeeps = 140.dp
+
+/** Room for the head of a question, some lines of it and a row of keys. */
+private val CardKeeps = 192.dp
 
 /** The tasks of the agent, its helpers, and the messages that wait for it. */
 @Composable
