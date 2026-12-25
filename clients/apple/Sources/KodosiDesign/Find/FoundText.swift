@@ -49,9 +49,7 @@ struct FoundLine: PreferenceKey {
 }
 
 /// Keeps the found line in the middle until the person scrolls. What is folded around it opens only after the first step.
-///
-/// A lazy list guesses the heights of the parts that it has not made, and guesses again after each step. So a place in points
-/// does not hold there. A place inside a part does.
+/// Heights change above it, so its place is one inside its part.
 private struct FoundLineKeeper<Part: Hashable & Sendable>: ViewModifier {
     private struct Goal: Equatable {
         let token: String
@@ -83,32 +81,6 @@ private struct FoundLineKeeper<Part: Hashable & Sendable>: ViewModifier {
     }
 }
 
-/// Goes to the part with the found line, which a lazy list may not have made yet. From where the list stands it does not
-/// always get there. From its top it does.
-private struct FoundPartFinder<Part: Hashable & Sendable>: ViewModifier {
-    let part: Part?
-    let token: String?
-    @Binding var reached: String?
-    @Binding var position: ScrollPosition
-
-    func body(content: Content) -> some View {
-        content.task(id: token) {
-            guard let part, let token else {
-                reached = nil
-                return
-            }
-            for fromTop in [false, true] where reached != token {
-                if fromTop {
-                    position.scrollTo(edge: .top)
-                    guard await (try? Task.sleep(for: .milliseconds(30))) != nil else { return }
-                }
-                position.scrollTo(id: part, anchor: .top)
-                guard await (try? Task.sleep(for: .milliseconds(80))) != nil else { return }
-            }
-        }
-    }
-}
-
 private struct FoundOutline: View {
     @Environment(\.theme) private var theme
 
@@ -127,17 +99,23 @@ extension View {
         }
     }
 
-    /// On the part of a lazy list with this ID. `token` names the search while the found line is in there.
+    /// On the part of a page with this ID. `token` names the search while the found line is in there.
     func keepsFoundLine(
         in part: some Hashable & Sendable, token: String?, reached: Binding<String?>, position: Binding<ScrollPosition>,
     ) -> some View {
         modifier(FoundLineKeeper(part: part, token: token, reached: reached, position: position))
     }
 
-    /// On the list itself.
+    /// On the page. A part far from what is in sight has its found line only once the page is there.
     func goesToFoundPart(
         _ part: (some Hashable & Sendable)?, token: String?, reached: Binding<String?>, position: Binding<ScrollPosition>,
     ) -> some View {
-        modifier(FoundPartFinder(part: part, token: token, reached: reached, position: position))
+        onChange(of: token, initial: true) {
+            if let part, token != nil {
+                position.wrappedValue.scrollTo(id: part, anchor: .top)
+            } else {
+                reached.wrappedValue = nil
+            }
+        }
     }
 }

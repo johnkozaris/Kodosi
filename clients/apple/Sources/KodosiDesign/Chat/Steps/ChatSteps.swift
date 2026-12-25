@@ -72,7 +72,7 @@ struct ChatWork: View {
     let trail: ChatTrail
     let hold: () -> Void
     @Binding var openedThought: String?
-    @State private var folds = TrailFolds()
+    @RowState("folds") private var folds = TrailFolds()
 
     private var foldedThought: Bool {
         openedThought.map { thought in items.contains { $0.id == thought } } ?? false
@@ -142,8 +142,10 @@ struct ChatWork: View {
                 case let .item(item):
                     ChatStepLine(item: item, reveal: item.id == folds.step || item.id == findHit?.target, hold: hold)
                         .foundOutline(item.id == findHit?.target)
+                        .environment(\.rowName, item.id)
                 case let .fileBatch(_, batch, files):
                     ChatFileBatchLine(files: files, match: batch.contains { $0.id == findHit?.target } ? findHit : nil, hold: hold)
+                        .environment(\.rowName, entry.id)
                 }
             }
         }

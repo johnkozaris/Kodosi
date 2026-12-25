@@ -16,6 +16,29 @@ struct ChatLine: Identifiable, Equatable {
         return (id, by)
     }
 
+    static func lines(_ rows: [ChatRow], now: Bool) -> [ChatLine] {
+        var lines: [ChatLine] = []
+        let calendar = Calendar.current
+        var day: DateInterval?
+        var agentBefore = false
+        for row in rows {
+            if let date = row.date, day.map({ date < $0.start || date >= $0.end }) ?? true {
+                if day != nil {
+                    lines.append(ChatLine(id: "day.\(row.id)", kind: .day(date)))
+                    agentBefore = false
+                }
+                day = calendar.dateInterval(of: .day, for: date)
+            }
+            let agent = row.isAgents
+            lines.append(ChatLine(id: row.id, kind: .row(row, lead: agent && !agentBefore)))
+            agentBefore = agent
+        }
+        if now {
+            lines.append(ChatLine(id: "now", kind: .now(lead: !agentBefore)))
+        }
+        return lines
+    }
+
     /// The row that closes an answer. The last one keeps its copy and read keys in view.
     var closesAnswer: Bool {
         guard case let .row(row, _) = kind else { return false }
@@ -24,44 +47,6 @@ struct ChatLine: Identifiable, Equatable {
         case let .end(_, words): words != nil
         default: false
         }
-    }
-}
-
-/// The list makes a part as a whole, and only the parts in sight. A message of a person begins one, and a long turn
-/// has many.
-private struct ChatPart: Identifiable {
-    private static let mostLines = 30
-
-    let id: String
-    var lines: [ChatLine]
-
-    static func parts(_ rows: [ChatRow], now: Bool) -> [ChatPart] {
-        var parts: [ChatPart] = []
-        let calendar = Calendar.current
-        var day: DateInterval?
-        var agentBefore = false
-        func append(_ line: ChatLine) {
-            if line.person != nil || (parts.last?.lines.count ?? mostLines) == mostLines {
-                parts.append(ChatPart(id: line.id, lines: []))
-            }
-            parts[parts.count - 1].lines.append(line)
-        }
-        for row in rows {
-            if let date = row.date, day.map({ date < $0.start || date >= $0.end }) ?? true {
-                if day != nil {
-                    append(ChatLine(id: "day.\(row.id)", kind: .day(date)))
-                    agentBefore = false
-                }
-                day = calendar.dateInterval(of: .day, for: date)
-            }
-            let agent = row.isAgents
-            append(ChatLine(id: row.id, kind: .row(row, lead: agent && !agentBefore)))
-            agentBefore = agent
-        }
-        if now {
-            append(ChatLine(id: "now", kind: .now(lead: !agentBefore)))
-        }
-        return parts
     }
 }
 
@@ -95,7 +80,7 @@ struct ChatThread: View {
         // Covered windows search the snapshot without subscribing to each streamed word.
         let candidates = finding && !query.isEmpty ? rows.flatMap { $0.findCandidates(query, streaming: onScreen) } : []
         ChatTranscript(chat: chat, agent: agent, me: me,
-                       parts: ChatPart.parts(rows, now: chat.now != nil), starting: starting?.id,
+                       lines: ChatLine.lines(rows, now: chat.now != nil), starting: starting?.id,
                        candidates: candidates, wantsNextTurn: $wantsNextTurn, finding: $finding, query: $query)
     }
 }
@@ -107,7 +92,7 @@ private struct ChatTranscript: View {
     let chat: SessionChat
     let agent: AgentKind
     let me: String?
-    let parts: [ChatPart]
+    let lines: [ChatLine]
     let starting: String?
     let candidates: [FindHit]
     @Binding var wantsNextTurn: Bool
@@ -122,84 +107,67 @@ private struct ChatTranscript: View {
     @State private var reached: String?
 
     var body: some View {
-        let newest = parts.last { $0.lines.first?.person != nil }?.lines.first?.person
-        let latest = parts.lazy.flatMap(\.lines).last(where: \.closesAnswer)?.id
+        let parts = ConversationPart.parts(lines) { $0.person != nil }
+        let newest = lines.last { $0.person != nil }?.person
+        let latest = lines.last(where: \.closesAnswer)?.id
         let hits = onScreen ? candidates.filter { $0.matches(query, in: chat) } : candidates
         let hit = FindSelection(hits, query: query, keeping: match)?.hit
         let reveal = hit.map { "\(tileCount):\($0.row):\($0.target):\(query)" }
-        let found = hit.flatMap { hit in parts.first { $0.lines.contains { $0.id == hit.row } }?.id }
+        let found = hit.flatMap { hit in parts.first { $0.rows.contains { $0.id == hit.row } }?.id }
         return VStack(spacing: 0) {
             if finding {
                 FindBar(query: $query, hits: hits, selection: $match, close: { finding = false })
             }
-            ScrollViewReader { reader in
-                SteadyScrollView(page: .top) {
-                    VStack(spacing: 0) {
-                        LazyVStack(alignment: .leading, spacing: 0) {
-                            ForEach(parts) { part in
-                                VStack(alignment: .leading, spacing: 0) {
-                                    ForEach(part.lines) { line in
-                                        lineView(line, waiting: line.id == starting, latest: line.id == latest)
-                                            .environment(\.findQuery, hit?.row == line.id ? query : nil)
-                                            .environment(\.findHit, hit?.row == line.id ? hit : nil)
-                                            .foundOutline(hit?.target == line.id)
-                                    }
-                                }
-                                .keepsFoundLine(in: part.id, token: part.id == found ? reveal : nil, reached: $reached, position: $position)
-                                .id(part.id)
-                            }
-                        }
-                        .environment(\.measuresProseBlocks, true)
-                        .padding(.horizontal, 14).padding(.top, 6)
-                        .chatColumn()
-                        .goesToFoundPart(found, token: reveal, reached: $reached, position: $position)
-                        // A lazy end marker can land beyond the last part as its estimated height changes.
-                        Color.clear.frame(height: 16).id("latest")
-                    }
-                }
-                .followsEnd($following, position: $position, holding: $finding, atEnd: $endShown, marker: reader)
-                .scrollDismissesKeyboard(.interactively)
-                .overlay {
-                    let empty = chat.loaded && parts.isEmpty && !chat.working
-                    ZStack {
-                        if empty {
-                            AgentMark(kind: agent, size: 40).accessibilityHidden(true).transition(.opacity)
+            SteadyScrollView(page: .top) {
+                ConversationPage(parts: parts, following: following && !finding, position: $position) { part in
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(part.rows) { line in
+                            lineView(line, waiting: line.id == starting, latest: line.id == latest)
+                                .environment(\.rowName, line.id)
+                                .environment(\.findQuery, hit?.row == line.id ? query : nil)
+                                .environment(\.findHit, hit?.row == line.id ? hit : nil)
+                                .foundOutline(hit?.target == line.id)
                         }
                     }
-                    .animation(theme.motion.fade, value: empty)
+                    .keepsFoundLine(in: part.id, token: part.id == found ? reveal : nil, reached: $reached, position: $position)
                 }
-                .onChange(of: parts.isEmpty) { wasEmpty, isEmpty in
-                    if wasEmpty, !isEmpty, following, !finding {
-                        snapToEnd(reader)
+                .environment(\.measuresProseBlocks, true)
+                .padding(.horizontal, 14).padding(.top, 6).padding(.bottom, 16)
+                .chatColumn()
+            }
+            .followsEnd($following, position: $position, holding: $finding, atEnd: $endShown)
+            .goesToFoundPart(found, token: reveal, reached: $reached, position: $position)
+            .scrollDismissesKeyboard(.interactively)
+            .overlay {
+                let empty = chat.loaded && lines.isEmpty && !chat.working
+                ZStack {
+                    if empty {
+                        AgentMark(kind: agent, size: 40).accessibilityHidden(true).transition(.opacity)
                     }
                 }
-                .onChange(of: starting == nil && !chat.queued.isEmpty) { _, waiting in
-                    if waiting {
-                        wantsNextTurn = false
-                    }
+                .animation(theme.motion.fade, value: empty)
+            }
+            .onChange(of: starting == nil && !chat.queued.isEmpty) { _, waiting in
+                if waiting {
+                    wantsNextTurn = false
                 }
-                .onChange(of: chat.attachments.refusal) {
-                    if chat.attachments.refusal != nil {
-                        wantsNextTurn = false
-                    }
+            }
+            .onChange(of: chat.attachments.refusal) {
+                if chat.attachments.refusal != nil {
+                    wantsNextTurn = false
                 }
-                .onChange(of: reveal) {
-                    if reveal != nil { following = false }
+            }
+            .onChange(of: reveal) {
+                if reveal != nil { following = false }
+            }
+            .onChange(of: newest?.id) { _, id in
+                let own = newest?.by == nil || me == nil || newest?.by?.id == me
+                if id != nil, !finding, following || (wantsNextTurn && own) || endShown {
+                    toEnd()
                 }
-                .onChange(of: newest?.id) { _, id in
-                    let own = newest?.by == nil || me == nil || newest?.by?.id == me
-                    if id != nil, !finding, following || (wantsNextTurn && own) || endShown {
-                        toEnd()
-                    }
-                    if own || newest == nil {
-                        wantsNextTurn = false
-                    }
+                if own || newest == nil {
+                    wantsNextTurn = false
                 }
-                #if os(macOS)
-                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { before, height in
-                    if height < before, following, !finding { snapToEnd(reader) }
-                }
-                #endif
             }
             ZStack {
                 if !following, !endShown {
@@ -242,16 +210,6 @@ private struct ChatTranscript: View {
     private func toEnd() {
         following = true
         position.scrollTo(edge: .bottom)
-    }
-
-    private func snapToEnd(_ reader: ScrollViewProxy) {
-        Task { @MainActor in
-            guard following, !finding else { return }
-            withTransaction(\.disablesAnimations, true) {
-                reader.scrollTo("latest", anchor: .bottom)
-                position.scrollTo(edge: .bottom)
-            }
-        }
     }
 
     /// An unchanged row keeps the action that it was drawn with. This one holds no copy of the conversation.

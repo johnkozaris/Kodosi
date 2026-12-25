@@ -75,7 +75,7 @@ struct ChatFileBatchLine: View {
     let files: [ChangedFileEntry]
     let match: FindHit?
     let hold: () -> Void
-    @State private var open = false
+    @RowState("open") private var open = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -114,9 +114,9 @@ struct ChangedFilesExplorer: View {
     let files: [ChangedFileEntry]
     var findTarget: String?
     let hold: () -> Void
-    @State private var filter = ""
-    @State private var scope = ""
-    @State private var openedId: String?
+    @RowState("filter") private var filter = ""
+    @RowState("scope") private var scope = ""
+    @RowState("file") private var openedId: String? = nil
     @State private var position = ScrollPosition()
 
     private var filtered: [ChangedFileEntry] {
