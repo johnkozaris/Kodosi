@@ -121,7 +121,8 @@ Item {
                         }
                         PlainLabel {
                             anchors.verticalCenter: parent.verticalCenter
-                            width: Math.min(implicitWidth, 160)
+                            // It gives way to the parts of the canvas.
+                            width: Math.min(implicitWidth, 160, Math.max(0, lead.width - KodosiTheme.scaled(200)))
                             text: root.session.name || ""
                             color: root.look.ink
                             font.weight: Font.DemiBold
