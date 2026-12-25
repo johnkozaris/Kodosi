@@ -16,7 +16,9 @@ data class Person(
     val handle: String,
     val displayName: String,
     val verified: Boolean = false,
-    val identityState: Identity? = null
+    val identityState: Identity? = null,
+    /** Only a new invite from them can show that their new identity is theirs. */
+    val inviteNeeded: Boolean = false
 ) {
     @Serializable
     enum class Identity { FIXED, CHANGED }
@@ -47,7 +49,7 @@ class PeopleStore(private val commands: CommandSink) {
     }
 
     fun receive(event: RuntimeEvent) {
-        if (event.type != "friends.snapshot") return
+        if (event.type != "friends.snapshot") event.untaken()
         state.value = PeopleState(
             friends = event.value("friends"),
             incoming = event.value("incoming"),

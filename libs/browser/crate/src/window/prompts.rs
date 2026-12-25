@@ -157,7 +157,9 @@ impl Live {
             accept,
             text,
         });
-        self.may_download |= accept;
+        if accept {
+            self.downloads.allow();
+        }
         true
     }
 
@@ -245,7 +247,9 @@ impl Live {
                 }
             }
             Some(OpenMenu::List { tab, frame, menu }) => {
-                self.may_download |= choice.is_some();
+                if choice.is_some() {
+                    self.downloads.allow();
+                }
                 self.engine.command(ToEngine::Pick {
                     tab,
                     frame,

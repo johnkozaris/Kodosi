@@ -1,3 +1,4 @@
+use bytes::Bytes;
 #[cfg(feature = "host")]
 use serde_json::json;
 

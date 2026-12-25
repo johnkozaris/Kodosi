@@ -176,10 +176,14 @@ impl Claude {
         }
         conversation.clone_into(&mut self.conversation);
         chat.linked = true;
-        self.ways.greeted(event);
+        let started_in = self.ways.greeted(event).and_then(mode);
         self.saw_mode(chat, event);
         self.switched(chat, event);
         chat.change_facts(|facts| {
+            // Claude itself says both only with its first answer.
+            facts.mode = facts.mode.or(started_in);
+            let effort = started_with(event, "--effort").map(str::to_owned);
+            facts.effort = facts.effort.take().or(effort);
             facts.agent = Some(Self::NAME.to_owned());
             facts.draft_key = crate::chat::facts::draft_key(Self::NAME, Some(conversation));
             facts.folder = words(event, "cwd").or_else(|| facts.folder.take());
@@ -524,6 +528,21 @@ impl Agent for Claude {
         let stops = !chat.refuse_asks() && self.turn.is_some();
         stops.then(|| json!({"do": "stop"}))
     }
+}
+
+/// What the line that started Claude gives for this option.
+fn started_with<'a>(hello: &'a Value, option: &str) -> Option<&'a str> {
+    let mut arguments = list(hello, "arguments").filter_map(Value::as_str);
+    while let Some(argument) = arguments.next() {
+        if argument == option {
+            return arguments.next();
+        }
+        let value = argument.strip_prefix(option);
+        if let Some(value) = value.and_then(|value| value.strip_prefix('=')) {
+            return Some(value);
+        }
+    }
+    None
 }
 
 fn measure(chat: &mut Chat, usage: &Value) {

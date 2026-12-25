@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use serde_json::json;
 
@@ -24,18 +24,52 @@ pub(super) enum Navigation {
     Reload,
 }
 
+/// The icons of the tabs, as PNG. A tab without one has none here.
+#[derive(Default)]
+pub(super) struct Icons {
+    all: BTreeMap<String, String>,
+    /// What the viewers have not heard yet. An empty one says that the icon is gone.
+    news: BTreeMap<String, String>,
+}
+
+impl Icons {
+    pub(super) const fn all(&self) -> &BTreeMap<String, String> {
+        &self.all
+    }
+
+    pub(super) fn news(&mut self) -> BTreeMap<String, String> {
+        std::mem::take(&mut self.news)
+    }
+
+    fn keep(&mut self, open: &HashSet<&str>) {
+        self.all.retain(|tab, _| open.contains(tab.as_str()));
+        self.news.retain(|tab, _| open.contains(tab.as_str()));
+    }
+
+    /// Whether it is another one than before.
+    fn set(&mut self, tab: String, mut png: String) -> bool {
+        if png.len() > MOST_ICON {
+            png.clear();
+        }
+        if self.all.get(&tab).map_or("", String::as_str) == png {
+            return false;
+        }
+        if png.is_empty() {
+            self.all.remove(&tab);
+        } else {
+            self.all.insert(tab.clone(), png.clone());
+        }
+        self.news.insert(tab, png);
+        true
+    }
+}
+
 impl Live {
     /// The page in front is another one, so nothing that belongs to the old one goes on.
     fn retire_tab(&mut self, had_front: bool) {
-        self.sound = None;
-        for seat in self.seats.values_mut() {
-            seat.listener = None;
-            seat.place.mailbox.silence();
-        }
+        self.silence();
         self.interrupt_input();
-        self.dirty |= !self.state.pointers.is_empty();
-        self.state.pointers.clear();
-        self.moved.clear();
+        self.forget_pointers();
         if had_front
             && let Some(control) = &mut self.control
             && control.selection.is_none()
@@ -96,8 +130,7 @@ impl Live {
             .collect();
         self.show_blocker();
         let open: HashSet<&str> = self.state.tabs.iter().map(|tab| tab.id.as_str()).collect();
-        self.icons.retain(|tab, _| open.contains(tab.as_str()));
-        self.new_icons.retain(|tab, _| open.contains(tab.as_str()));
+        self.icons.keep(&open);
         self.send_navigation();
         self.update_capture();
         if foreground {
@@ -123,26 +156,7 @@ impl Live {
     }
 
     pub(crate) fn icon(&mut self, tab: i64, png: String) {
-        let tab = tab.to_string();
-        let png = if png.len() <= MOST_ICON {
-            png
-        } else {
-            String::new()
-        };
-        if self
-            .icons
-            .get(&tab)
-            .map_or(png.is_empty(), |icon| *icon == png)
-        {
-            return;
-        }
-        if png.is_empty() {
-            self.icons.remove(&tab);
-        } else {
-            self.icons.insert(tab.clone(), png.clone());
-        }
-        self.new_icons.insert(tab, png);
-        self.dirty = true;
+        self.dirty |= self.icons.set(tab.to_string(), png);
     }
 
     pub(super) fn select(&mut self, selection: Selection) {
@@ -223,7 +237,7 @@ impl Live {
             return;
         };
         self.engine.devtools.send(method, &params, Some(&session));
-        self.may_download = true;
+        self.downloads.allow();
         self.cancel_navigation();
     }
 

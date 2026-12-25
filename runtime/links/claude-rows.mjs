@@ -10,7 +10,7 @@ const PART = 4 * 1024 * 1024
 const MOST_READ = 64 * PART
 const TITLE = 160
 
-export function toolInput(name, input) {
+function toolInput(name, input) {
   if (typeof name !== 'string' || !name.startsWith('mcp__')) return brief(input)
   return mcpInput(input)
 }
@@ -213,10 +213,8 @@ function told(rows, runs) {
   const doors = {
     prompt({ words, content, during, unsigned }) {
       // What a person writes while Claude works belongs to the same turn.
-      if (!during) {
-        ends()
-        goes('aborted')
-      }
+      if (!during) ends()
+      goes('aborted')
       hears('row', { door: 'prompt', said: words, content: content.filter(block => block.type === 'image'), unsigned })
     },
     command({ words, unsigned }) {

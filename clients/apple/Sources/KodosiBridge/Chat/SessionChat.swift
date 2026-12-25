@@ -31,18 +31,25 @@ public final class SessionChat {
     public private(set) var attachments = DraftAttachments()
 
     public var draft: String {
-        get {
-            guard let reply = replies.current, reply.ask.body != .terminal else { return unsent.words.text }
-            return reply.text
-        }
+        get { self[wordsFor: question] }
+        set { self[wordsFor: question] = newValue }
+    }
+
+    /// The words for a question, or without one those of the message. Words for a question that is gone go nowhere.
+    public subscript(wordsFor ask: ChatAsk?) -> String {
+        get { reply(to: ask)?.text ?? unsent.words.text }
         set {
-            guard newValue != draft else { return }
-            if let reply = replies.current, reply.ask.body != .terminal {
-                reply.text = newValue
-            } else {
+            if let reply = reply(to: ask) {
+                if reply.text != newValue { reply.text = newValue }
+            } else if ask == nil || ask == question {
                 unsent.text = newValue
             }
         }
+    }
+
+    private func reply(to ask: ChatAsk?) -> ChatReplies.Reply? {
+        guard let reply = replies.current, reply.ask == ask, reply.ask.body != .terminal else { return nil }
+        return reply
     }
 
     /// Counts the unsent messages that came back into the message box.

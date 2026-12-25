@@ -103,10 +103,13 @@ struct ApproveDeviceSheet: View {
 
     private var codeField: some View {
         TextField(
-            String(localized: "Code shown on the other device"),
-            text: Binding(get: { code }, set: { code = DeviceCode.format($0) }),
-            prompt: Text(verbatim: "XXXX-XXXX-XXXX"),
+            String(localized: "Code shown on the other device"), text: $code, prompt: Text(verbatim: "XXXX-XXXX-XXXX"),
         )
+        .onChange(of: code) { _, typed in
+            code = DeviceCode.format(typed)
+            // The error was about the code that stood here before.
+            if case .failed = account.approval { account.finishApproval() }
+        }
         .font(.system(.title2, design: .monospaced, weight: .semibold))
         .multilineTextAlignment(.center)
         .textInputAutocapitalization(.characters)

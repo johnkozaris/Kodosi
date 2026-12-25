@@ -21,7 +21,10 @@ class WorkbenchModel;
 /// The projects of the account, and the one that the window shows with its conversation, tasks and repositories.
 class ProjectsModel final : public QObject {
     Q_OBJECT
-    Q_PROPERTY(bool busy READ busy NOTIFY busyChanged FINAL)
+    Q_PROPERTY(bool creating READ creating NOTIFY workChanged FINAL)
+    Q_PROPERTY(bool inviting READ inviting NOTIFY workChanged FINAL)
+    Q_PROPERTY(bool addingTask READ addingTask NOTIFY workChanged FINAL)
+    Q_PROPERTY(bool changingTask READ changingTask NOTIFY workChanged FINAL)
     Q_PROPERTY(QVariantList projects READ projects NOTIFY catalogChanged FINAL)
     Q_PROPERTY(QVariantList invitations MEMBER m_invitations NOTIFY catalogChanged FINAL)
     Q_PROPERTY(QStringList unreadProjects READ unreadProjects NOTIFY catalogChanged FINAL)
@@ -42,7 +45,10 @@ public:
     ProjectsModel(CommandSink& commands, SessionCatalogModel& sessions, WorkbenchModel& workbench, AppWindows& windows,
         AccountModel& account);
 
-    [[nodiscard]] bool busy() const;
+    [[nodiscard]] bool creating() const { return m_commands.asks(this, QLatin1StringView("project.create")); }
+    [[nodiscard]] bool inviting() const { return m_commands.asks(this, QLatin1StringView("project.invite")); }
+    [[nodiscard]] bool addingTask() const;
+    [[nodiscard]] bool changingTask() const;
     [[nodiscard]] QVariantList projects() const { return m_projects; }
     [[nodiscard]] QStringList unreadProjects() const;
     [[nodiscard]] QString selectedProjectId() const { return m_selectedId; }
@@ -84,7 +90,7 @@ public:
 
 signals:
     void readingChanged();
-    void busyChanged();
+    void workChanged();
     void asked();
     void contentChanged();
     void messagesChanged();
@@ -126,6 +132,8 @@ private:
     [[nodiscard]] static QString kindOf(const QJsonObject& fields);
     /// The content of a project with this news in it. The runtime tells the news in their order, so what comes last is right.
     [[nodiscard]] static QVariantMap with(const QVariantMap& content, QVariantMap news);
+    /// Whether the person did something of these kinds that has no answer yet.
+    [[nodiscard]] bool waitsFor(const QStringList& kinds) const;
     QString ask(QLatin1StringView type, QJsonObject fields, CommandSink::Answered answered);
     /// Changes the project that is open.
     void change(QLatin1StringView type, QJsonObject fields = {}, std::function<void(const QString& projectId)> done = {});

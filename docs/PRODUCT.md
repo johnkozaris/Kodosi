@@ -270,8 +270,8 @@ The mic in a session chat dictates a draft. Stopping, leaving the chat or pausin
 message. A file selected for one conversation cannot follow a switch to another conversation.
 
 Unsent text stays on the device where you wrote it. It comes back when you open the same
-conversation, project, Dosi or new session again, also after the app was closed. It never goes
-to another device or the agent until you send it. If the connection falls while a message is on
+conversation, terminal, project, Dosi or new session again, also after the app was closed. It never
+goes to another device or the agent until you send it. If the connection falls while a message is on
 its way, Kodosi sends it again by itself, and it arrives once. A provider question has its own
 reply field. Answering it leaves the message you were writing, its quote and its attachments
 together. Reopening a draft does not reopen files or answer a provider's question.

@@ -69,7 +69,6 @@ struct SharingApprovalsTests {
         payload["accountEpoch"] = 1
         let data = try JSONSerialization.data(withJSONObject: payload)
         let event = try RuntimeEvent(data)
-        commands.receive(event)
-        try approvals.receive(event)
+        if type.hasPrefix("command.") { commands.receive(event) } else { try approvals.receive(event) }
     }
 }

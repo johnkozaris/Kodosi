@@ -129,11 +129,11 @@ enum AppShortcut: String, CaseIterable, Identifiable {
         }
     }
 
-    /// The keyboard goes to another view with it, so the very next key is for that one.
+    /// The keyboard goes to another view or field with it, so the very next key is for that one.
     var movesKeys: Bool {
         switch self {
         case .previousTerminal, .nextTerminal, .numberedTerminal, .leftTerminal, .rightTerminal, .upTerminal, .downTerminal,
-             .sameAgent, .quickTerminal, .face: true
+             .newTerminal, .sameAgent, .quickTerminal, .face, .goTo, .newProject, .dosi: true
         default: false
         }
     }

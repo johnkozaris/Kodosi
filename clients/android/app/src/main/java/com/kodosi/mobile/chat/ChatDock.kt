@@ -14,8 +14,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -35,12 +37,16 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -79,6 +85,7 @@ import com.kodosi.mobile.ui.fade
 import com.kodosi.mobile.ui.reducedMotion
 import com.kodosi.mobile.ui.rememberHideKeyboard
 import com.kodosi.mobile.ui.snappy
+import kotlinx.coroutines.delay
 
 /**
  * What stands under a chat's thread: what goes on, the question of the agent, problems and suggestions, and the box to
@@ -261,7 +268,7 @@ private fun DockQuestion(
         label = "question"
     ) { shown ->
         if (shown != null) {
-            Box(Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
+            Box(Modifier.padding(horizontal = 10.dp, vertical = 4.dp).afterTyping()) {
                 ChatAskCard(chat, view, shown, agent, showTerminal)
             }
         } else if (view.replies.isNotEmpty()) {
@@ -277,6 +284,28 @@ private fun DockQuestion(
                 kind = ButtonKind.SECONDARY,
                 size = ButtonSize.SMALL
             )
+        }
+    }
+}
+
+/** A question takes the keyboard from typing fingers, and its card stands where the letters were. It takes no press until they rest. */
+@Composable
+private fun Modifier.afterTyping(): Modifier {
+    val typing = WindowInsets.isImeVisible
+    var waits by remember { mutableStateOf(typing) }
+    var taps by remember { mutableIntStateOf(0) }
+    LaunchedEffect(taps) {
+        delay(1_000)
+        waits = false
+    }
+    if (!waits) return this
+    return pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                if (event.type == PointerEventType.Press) taps++
+                event.changes.forEach { it.consume() }
+            }
         }
     }
 }

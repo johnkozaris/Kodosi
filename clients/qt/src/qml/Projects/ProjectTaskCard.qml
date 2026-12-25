@@ -83,7 +83,7 @@ Item {
                 radius: width / 2
                 give: 0.95
                 tip: root.modelData.closed ? qsTr("Reopen") : qsTr("Complete")
-                enabled: !Models.Projects.busy
+                enabled: !Models.Projects.changingTask
                 Accessible.name: root.modelData.closed ? qsTr("Reopen %1").arg(root.modelData.title) : qsTr("Complete %1").arg(root.modelData.title)
 
                 contentItem: Item {
@@ -156,7 +156,7 @@ Item {
                 variant: KButton.Tinted
                 visible: !root.modelData.assignedName && !root.modelData.closed
                 opacity: hover.hovered || root.expanded || visualFocus ? 1 : 0
-                enabled: !Models.Projects.busy
+                enabled: !Models.Projects.changingTask
                 text: qsTr("Pick up")
                 Accessible.name: qsTr("Pick up %1").arg(root.modelData.title)
                 onClicked: root.changed("claim", "")
@@ -214,7 +214,7 @@ Item {
                     variant: KButton.Ghost
                     text: qsTr("Release")
                     visible: !root.modelData.closed && !!root.modelData.assignedTo
-                    enabled: !Models.Projects.busy
+                    enabled: !Models.Projects.changingTask
                     onClicked: root.changed("release", "")
                 }
                 Item { Layout.fillWidth: true }
@@ -222,7 +222,7 @@ Item {
                     compact: true
                     variant: KButton.Primary
                     text: root.modelData.closed ? qsTr("Save note") : qsTr("Complete")
-                    enabled: !Models.Projects.busy && (!root.modelData.closed || root.edited)
+                    enabled: !Models.Projects.changingTask && (!root.modelData.closed || root.edited)
                     onClicked: root.changed("close", root.edited ? root.note : "")
                 }
             }

@@ -43,7 +43,7 @@ public final class SpeechAccount {
             let heard = try event.decoded(as: Heard.self)
             streams[heard.stream]?.receive(heard.frame)
         default:
-            break
+            throw UntakenEvent()
         }
     }
 

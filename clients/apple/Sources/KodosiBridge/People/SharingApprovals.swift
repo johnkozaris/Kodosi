@@ -44,7 +44,7 @@ public final class SharingApprovals {
             let id: String = try event.value("approvalId")
             waiting.removeAll { $0.id == id }
         default:
-            break
+            throw UntakenEvent()
         }
     }
 

@@ -8,14 +8,6 @@ final class TileHover {
     var inside = false
 }
 
-@MainActor
-private extension CanvasPlace {
-    func showChanges(of session: RuntimeSession, using deps: AppDependencies) {
-        show(session, .files)
-        deps.sessions.showChanges(session)
-    }
-}
-
 struct SessionTileHeader: View {
     static let height: CGFloat = 38
 
@@ -48,8 +40,8 @@ struct SessionTileHeader: View {
         canvasPlace.open == session.id
     }
 
-    private var draggable: Bool {
-        !projectEmbedded && !renaming
+    private var handle: HeaderHandle {
+        HeaderHandle(session: session, draggable: !projectEmbedded && !renaming, select: select)
     }
 
     var body: some View {
@@ -62,52 +54,31 @@ struct SessionTileHeader: View {
     private func header(compact: Bool) -> some View {
         HStack(spacing: compact ? 6 : 9) {
             if projectEmbedded {
-                SessionLocation(host: session.hostLabel, system: deps.hostSystem(session.hostDeviceId), glyph: .folder, name: session.folderName)
+                SessionLocation(host: session.hostLabel, system: system, glyph: .folder, name: session.folderName)
                     .help(session.workingDir ?? session.hostLabel)
-                    .frame(maxHeight: .infinity)
-                    .contentShape(Rectangle()).onTapGesture(perform: select)
-                    .layoutPriority(1)
-                if session.canSwitchFace {
-                    SessionFaceSwitch(face: face, identifier: "\(stageId).face").transition(AnyTransition.pop)
-                }
-                if !compact, session.activity != nil || session.progress != nil {
-                    HeaderActivity(session: session)
-                        .frame(maxHeight: .infinity)
-                        .contentShape(Rectangle()).onTapGesture(perform: select)
-                }
+                    .modifier(handle).layoutPriority(1)
             } else {
                 HStack(spacing: 9) {
                     AgentMark(session: session, size: 20, activity: session.mark(rested: .awake))
                     SessionName(session: session, renaming: $renaming, select: select, identifier: "\(stageId).name")
                 }
-                .sessionHeaderHandle(session, draggable: draggable, select: select)
-                .layoutPriority(3)
-                if session.canSwitchFace {
-                    SessionFaceSwitch(face: face, identifier: "\(stageId).face").transition(AnyTransition.pop)
-                }
-                if !compact, session.activity != nil || session.progress != nil {
-                    HeaderActivity(session: session)
-                        .sessionHeaderHandle(session, draggable: draggable, select: select)
-                }
+                .modifier(handle).layoutPriority(3)
+            }
+            if session.canSwitchFace {
+                SessionFaceSwitch(face: face, identifier: "\(stageId).face").transition(AnyTransition.pop)
+            }
+            if !compact, session.activity != nil || session.progress != nil {
+                HeaderActivity(session: session).modifier(handle)
+            }
+            if !projectEmbedded {
                 if !compact, session.workingHelpers > 0 {
-                    HelperMarks(session: session)
-                        .sessionHeaderHandle(session, draggable: draggable, select: select)
-                        .transition(AnyTransition.pop)
+                    HelperMarks(session: session).modifier(handle).transition(AnyTransition.pop)
                 }
                 if let sign = session.sign {
-                    StatusSign(form: sign)
-                        .sessionHeaderHandle(session, draggable: draggable, select: select)
-                        .transition(AnyTransition.pop)
+                    StatusSign(form: sign).modifier(handle).transition(AnyTransition.pop)
                 }
-                if !compact, let place = session.place {
-                    SessionLocation(host: session.kind == .remote ? session.hostLabel : nil, system: deps.hostSystem(session.hostDeviceId), glyph: PlaceGlyph.symbol(for: place.kind), name: place.name)
-                        .help(session.placeLabel ?? session.hostLabel)
-                        .sessionHeaderHandle(session, draggable: draggable, select: select)
-                        .layoutPriority(1)
-                } else if !compact, session.kind == .remote {
-                    SessionLocation(host: session.hostLabel, system: deps.hostSystem(session.hostDeviceId), glyph: .folder, name: nil)
-                        .sessionHeaderHandle(session, draggable: draggable, select: select)
-                        .layoutPriority(1)
+                if !compact {
+                    place
                 }
             }
             if !compact, let changes = session.changes {
@@ -117,9 +88,7 @@ struct SessionTileHeader: View {
             if inTitleBar {
                 Color.clear.frame(minWidth: 4, maxWidth: .infinity).titleBarGap().layoutPriority(-1)
             } else {
-                Color.clear.frame(minWidth: 4, maxWidth: .infinity)
-                    .sessionHeaderHandle(session, draggable: draggable, select: select)
-                    .layoutPriority(-1)
+                Color.clear.frame(minWidth: 4, maxWidth: .infinity).modifier(handle).layoutPriority(-1)
             }
             if deps.dosi.status.on, let (item, question) = deps.dosi.question(about: session.id, find: deps.terminal(named:)) {
                 DosiKeys(sessionId: session.id, item: item, question: question).layoutPriority(2).transition(AnyTransition.pop)
@@ -143,6 +112,23 @@ struct SessionTileHeader: View {
             }
         }
         .padding(.leading, 11).padding(.trailing, canvasOpen ? 10 + CanvasBody.clearance : 6)
+    }
+
+    private var system: ComputerPower.System? {
+        deps.hostSystem(session.hostDeviceId)
+    }
+
+    /// Where the session works, unless that is this Mac itself.
+    @ContentBuilder
+    private var place: some View {
+        let host = session.kind == .remote ? session.hostLabel : nil
+        if let place = session.place {
+            SessionLocation(host: host, system: system, glyph: PlaceGlyph.symbol(for: place.kind), name: place.name)
+                .help(session.placeLabel ?? session.hostLabel)
+                .modifier(handle).layoutPriority(1)
+        } else if let host {
+            SessionLocation(host: host, system: system, glyph: .folder, name: nil).modifier(handle).layoutPriority(1)
+        }
     }
 
     private var face: Binding<SessionFace> {
@@ -256,9 +242,14 @@ extension View {
     }
 }
 
-private extension View {
-    func sessionHeaderHandle(_ session: RuntimeSession, draggable: Bool, select: @escaping () -> Void) -> some View {
-        frame(maxHeight: .infinity)
+/// A part of the header that brings the session to work with a press, and moves it with a drag.
+private struct HeaderHandle: ViewModifier {
+    let session: RuntimeSession
+    let draggable: Bool
+    let select: () -> Void
+
+    func body(content: Content) -> some View {
+        content.frame(maxHeight: .infinity)
             .contentShape(Rectangle())
             .onTapGesture(perform: select)
             .sessionDrag(session, when: draggable)
@@ -280,36 +271,6 @@ private struct HeaderActivity: View {
 
     private var line: some View {
         SessionActivityText(session: session).appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
-    }
-}
-
-/// Takes a new name for a session in place of the old one. Leaving the field gives it up.
-struct SessionNameField: View {
-    @Environment(SessionStore.self) private var sessions
-    let session: RuntimeSession
-    @Binding var renaming: Bool
-    /// Runs after Return and Escape.
-    var done: () -> Void = {}
-    @State private var draft = ""
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        TextField("Name", text: $draft)
-            .textFieldStyle(.plain)
-            .startsFocused($focused)
-            .onAppear { draft = session.name }
-            .onSubmit {
-                sessions.rename(session, to: draft)
-                renaming = false
-                done()
-            }
-            .onExitCommand {
-                renaming = false
-                done()
-            }
-            .onChange(of: focused) { _, focused in
-                if !focused { renaming = false }
-            }
     }
 }
 
@@ -349,143 +310,5 @@ private struct SessionName: View {
     private var name: some View {
         Text(session.name).appTextStyle(.subhead).foregroundStyle(theme.colors.ink).lineLimit(1)
             .contentTransition(.interpolate)
-    }
-}
-
-/// The session's menu: its work first (find, the branch's changes), then its place on the stage and who it is
-/// shared with.
-private struct SessionActions: View {
-    @Environment(AppDependencies.self) private var deps
-    @Environment(\.theme) private var theme
-    @Environment(\.canvasPlace) private var canvasPlace
-    let session: RuntimeSession
-    let stageId: String
-    let isFocused: Bool
-    let projectEmbedded: Bool
-    let canvasWide: Bool
-    let widen: ((Bool) -> Void)?
-    var find: (() -> Void)?
-    @State private var open = false
-    @State private var hovered = false
-
-    var body: some View {
-        Button { open.toggle() } label: {
-            IconButtonFace(symbol: .more, size: 26, hovered: hovered, open: open)
-        }
-        .buttonStyle(PressScaleStyle(scale: 0.9))
-        .onHover { hovered = $0 }
-        .animation(theme.motion.hover, value: hovered)
-        .animation(theme.motion.snappy, value: open)
-        .help("Actions")
-        .accessibilityLabel(Text("Actions"))
-        .accessibilityIdentifier("\(stageId).actions")
-        .kodosiPopover(isPresented: $open, arrowEdge: .bottom, alignment: .trailing) { menu.chromeScope() }
-        .background {
-            Color.clear.kodosiPopover(isPresented: Binding(get: { deps.workbench.overlay == .share(session.id) }, set: {
-                if !$0 {
-                    deps.workbench.close(.share(session.id))
-                }
-            })) {
-                SessionSharingPopover(sessionId: session.id).chromeScope()
-            }
-        }
-    }
-
-    private var menu: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            if let find {
-                PanelMenuRow(Text("Find in chat"), icon: .search, identifier: "\(stageId).find", action: find)
-            }
-            if session.changes != nil {
-                PanelMenuRow(Text(BranchChangesKey.title), icon: .diff, identifier: "\(stageId).showChanges") {
-                    canvasPlace.showChanges(of: session, using: deps)
-                }
-            }
-            if find != nil || session.changes != nil {
-                PanelMenuDivider()
-            }
-            PanelMenuRow(Text("Minimize"), icon: .minimize, identifier: "\(stageId).minimize") {
-                deps.stage.dismiss(session.id)
-            }
-            if !projectEmbedded {
-                PanelMenuRow(Text(isFocused ? "Show all" : "Zoom"),
-                             icon: isFocused ? .shrink : .expand,
-                             identifier: "\(stageId).focus")
-                {
-                    deps.stage.toggleFocus(session.id)
-                }
-            }
-            if let widen {
-                PanelMenuRow(Text(canvasWide ? "Side by side" : "More room for the canvas"), icon: .canvas,
-                             identifier: "\(stageId).canvasWide")
-                {
-                    widen(!canvasWide)
-                }
-            }
-            if session.isOwner {
-                PanelMenuRow(Text("Share…"), icon: .share, identifier: "\(stageId).share") {
-                    deps.workbench.overlay = .share(session.id)
-                }
-            }
-            PanelMenuRow(Text("Details"), icon: .info, identifier: "\(stageId).details") {
-                deps.workbench.overlay = .details(session.id)
-            }
-            if session.isOwner, session.projectId != nil {
-                PanelMenuRow(Text("Remove from project"), icon: .leave,
-                             identifier: "\(stageId).removeFromProject", destructive: true)
-                {
-                    deps.commands.attempt {
-                        try await deps.removeFromProject(session)
-                    }
-                }
-            }
-        }
-        .padding(6).panelMenuWidth(220)
-    }
-}
-
-struct DosiKeys: View {
-    @Environment(AppDependencies.self) private var deps
-    @Environment(\.theme) private var theme
-    let sessionId: String
-    let item: DosiItem
-    let question: DosiQuestion
-    @State private var hovered = false
-
-    private var brief: Bool {
-        !question.multiple && question.options.count <= 3 && question.options.allSatisfy { $0.count <= 12 }
-    }
-
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            if brief {
-                HStack(spacing: 4) {
-                    face
-                    ForEach(question.options, id: \.self) { option in
-                        Button(option) { deps.dosi.answer(item, choices: [option]) }
-                            .buttonStyle(.kodosi(.secondary, size: .small))
-                            .accessibilityIdentifier("dosi.keys.\(AccessibilityIdentifier.token(option)).\(AccessibilityIdentifier.token(sessionId))")
-                    }
-                }
-            }
-            HStack(spacing: 4) {
-                face
-                Button("Answer") { deps.workbench.sidebar.openDosi() }.buttonStyle(.kodosi(.tinted, size: .small))
-            }
-            Button { deps.workbench.sidebar.openDosi() } label: {
-                GhostKeyFace(lit: hovered) { DosiFace(mood: .asking, size: 16) }
-            }
-            .buttonStyle(PressScaleStyle(scale: 0.9))
-            .onHover { hovered = $0 }
-            .animation(theme.motion.hover, value: hovered)
-            .help(question.question)
-            .accessibilityLabel(Text("Answer"))
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text(question.question))
-    }
-
-    private var face: some View {
-        DosiFace(mood: .asking, size: 16).help(question.question)
     }
 }

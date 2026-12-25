@@ -12,7 +12,7 @@ use stream::{
     detail::{BLOCK, MAX_PIXELS, MAX_REFRESH, Update},
 };
 
-use self::state::{Block, SETTLE, STAMPS, State};
+use self::state::{Block, Rect, SETTLE, STAMPS, State};
 use crate::{Output, Settings, retry_after};
 #[cfg(target_os = "macos")]
 use crate::{Picture, videotoolbox::Original};
@@ -332,12 +332,44 @@ fn png(bgra: &[u8], w: u16, h: u16) -> Option<Vec<u8>> {
     Some(data)
 }
 
+/// The picture of an area. As long as it is over the budget, half of the area waits for later. One
+/// that hardly gets smaller by packing has none.
+fn packed(
+    mut area: Rect,
+    size: [u16; 2],
+    mut pixels: Vec<u8>,
+    budget: usize,
+) -> (Rect, Option<Vec<u8>>) {
+    let mut rect = area.pixels(size);
+    let mut data = png(&pixels, rect[2], rect[3]);
+    if pixels.len() > 32_768 && data.as_ref().is_some_and(|p| p.len() > pixels.len() / 2) {
+        return (area, None);
+    }
+    while data.as_ref().is_some_and(|p| p.len() > budget) && (area.width > 1 || area.height > 1) {
+        let stride = usize::from(rect[2]) * 4;
+        if area.height > 1 {
+            area.height /= 2;
+            pixels.truncate(area.height * BLOCK * stride);
+        } else {
+            area.width /= 2;
+            let kept = area.width * BLOCK * 4;
+            for y in 1..usize::from(rect[3]) {
+                pixels.copy_within(y * stride..y * stride + kept, y * kept);
+            }
+            pixels.truncate(kept * usize::from(rect[3]));
+        }
+        rect = area.pixels(size);
+        data = png(&pixels, rect[2], rect[3]);
+    }
+    (area, data)
+}
+
 fn work(shared: &Shared, output: &dyn Output) {
     let mut state = shared.lock();
     let mut refusals = 0;
     while !state.stop {
         let now = Instant::now();
-        let mut area = match state.next(now) {
+        let area = match state.next(now) {
             Ok(area) => area,
             Err(at) => {
                 state = if let Some(at) = at {
@@ -361,34 +393,14 @@ fn work(shared: &Shared, output: &dyn Output) {
             .is_some_and(|at| now.saturating_duration_since(at) < SETTLE);
         let share = if moving { 1600 } else { 400 };
         let budget = (state.bitrate as usize / share).clamp(2048, 32_768);
-        let Some(mut pixels) = state.copy(area) else {
+        let Some(pixels) = state.copy(area) else {
             state.shown = None;
             state.reset = true;
             continue;
         };
         drop(state);
-        let mut rect = area.pixels(size);
-        let mut data = png(&pixels, rect[2], rect[3]);
-        if pixels.len() > 32_768 && data.as_ref().is_some_and(|p| p.len() > pixels.len() / 2) {
-            data = None;
-        }
-        while data.as_ref().is_some_and(|p| p.len() > budget) && (area.width > 1 || area.height > 1)
-        {
-            let stride = usize::from(rect[2]) * 4;
-            if area.height > 1 {
-                area.height /= 2;
-                pixels.truncate(area.height * BLOCK * stride);
-            } else {
-                area.width /= 2;
-                let kept = area.width * BLOCK * 4;
-                for y in 1..usize::from(rect[3]) {
-                    pixels.copy_within(y * stride..y * stride + kept, y * kept);
-                }
-                pixels.truncate(kept * usize::from(rect[3]));
-            }
-            rect = area.pixels(size);
-            data = png(&pixels, rect[2], rect[3]);
-        }
+        let (area, data) = packed(area, size, pixels, budget);
+        let rect = area.pixels(size);
         state = shared.lock();
         while state.shown.is_none() && !state.reset && !state.stop {
             state = shared

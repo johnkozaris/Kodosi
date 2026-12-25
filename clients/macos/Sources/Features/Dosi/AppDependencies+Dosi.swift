@@ -34,6 +34,7 @@ extension AppDependencies {
         if dosi.status.state == .unavailable {
             workbench.showDosiSettings()
         } else {
+            if !workbench.sidebar.showsDosi { keys.holdForField() }
             workbench.toggleDosi()
         }
     }

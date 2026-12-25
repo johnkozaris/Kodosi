@@ -142,7 +142,10 @@ android {
         getByName("main") { assets.directories += layout.buildDirectory.dir("talk-models").get().asFile.path }
         getByName("debug") { jniLibs.directories += runtimeLibraries.get().dir("dev").asFile.path }
         getByName("release") { jniLibs.directories += runtimeLibraries.get().dir("release").asFile.path }
-        getByName("test") { resources.directories += rootDir.resolve("../../runtime/src/chat/fixtures/clients").path }
+        getByName("test") {
+            resources.directories += rootDir.resolve("../../runtime/src/chat/fixtures/clients").path
+            resources.directories += rootDir.resolve("../../protocol").path
+        }
         getByName("androidTest") { assets.directories += ghostty.resolve("Tests/GhosttyKitTest/Resources").path }
     }
 

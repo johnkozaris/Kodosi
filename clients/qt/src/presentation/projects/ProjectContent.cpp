@@ -61,7 +61,6 @@ void ProjectsModel::retire(const QString& id)
         const auto kind = kindOf(fields);
         return fields["projectId"_L1] == id && (kind == "read"_L1 || kind == "issues"_L1);
     });
-    emit busyChanged();
     auto view = m_presentations.take(id);
     view.removeIf([](QVariantMap::iterator entry) {
         const auto& key = entry.key();
@@ -247,7 +246,6 @@ void ProjectsModel::take(const QVariantMap& news)
             view.remove(pendingPost);
             m_unsent.value(projectId)->settle(true);
             m_commands.forget(this, [&pending](const QString&, const QJsonObject& fields) { return fields["requestId"_L1] == pending; });
-            emit busyChanged();
         }
     }
     if (projectId == m_selectedId) {

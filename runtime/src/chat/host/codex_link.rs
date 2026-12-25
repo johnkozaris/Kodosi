@@ -1,5 +1,6 @@
 //! The link of Codex: Kodosi is a second client of the server that runs for the session.
 
+mod addresses;
 mod server;
 
 use std::{
@@ -25,24 +26,24 @@ use super::{
     room::{ChatHandle, WeakChat},
 };
 
+pub(super) use addresses::Addresses;
 #[cfg(target_os = "macos")]
-pub(super) use server::Packages;
-use server::Server;
-pub(super) use server::ServerAddress;
+use server::Packages;
 #[cfg(unix)]
 pub(super) use server::end_left_servers;
+use server::{Server, ServerAddress};
 
 const START: Duration = Duration::from_secs(15);
 const END: Duration = Duration::from_secs(2);
 const MOST_GREETING: usize = 16 * 1024;
 
-pub(super) const NAME: &str = "codex-";
+const NAME: &str = "codex-";
 
-pub(super) fn address(socket: &Path) -> Option<String> {
+fn address(socket: &Path) -> Option<String> {
     socket.to_str().map(|path| format!("unix://{path}"))
 }
 
-pub(super) async fn serve(
+async fn serve(
     endpoint: kodosi_os::ipc::Endpoint,
     server: ServerAddress,
     chat: WeakChat,

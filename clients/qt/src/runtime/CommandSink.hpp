@@ -69,6 +69,8 @@ public:
 
     /// Gives every event of a type to its one owner.
     void hear(QLatin1StringView type, QObject* owner, Heard heard);
+    /// An event that nobody hears goes nowhere, without a word.
+    [[nodiscard]] bool hears(const QString& type) const { return m_hearers.contains(type); }
     void receive(const QJsonObject& event);
     /// Notes once that the app could not use an event.
     void unreadable(const QString& type, const QString& reason);

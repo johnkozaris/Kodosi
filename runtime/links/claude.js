@@ -2,7 +2,7 @@ import {
   VERSION,
   answerTo, batches, brief, commandList, display, eventQueue, optional, runCommands,
 } from './chat.mjs'
-import { blocks, earlier, effortIn, resultOf, toolInput } from './claude-rows.mjs'
+import { blocks, earlier, effortIn, resultOf } from './claude-rows.mjs'
 
 const HISTORY_PART = 20
 const ASKED = 64
@@ -121,7 +121,7 @@ async function hello($, rewound) {
   const arriving = new Set(early.filter(event => event.k === 'row' && event.uuid).map(event => event.uuid))
   const history = (rows || []).filter(row => !arriving.has(row.uuid))
   if (history.length) {
-    for (const { items } of batches(history, HISTORY_PART)) tell($, 'history', { rows: items })
+    for (const { items, more } of batches(history, HISTORY_PART)) tell($, 'history', { rows: items, more })
   }
   for (const event of early) delivery.push(event)
 }

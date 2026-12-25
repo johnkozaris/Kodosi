@@ -215,3 +215,31 @@ public struct SessionSharingEditor: View {
         }
     }
 }
+
+private struct ProjectChoice: View {
+    @Environment(\.theme) private var theme
+    let name: String
+    let key: String
+    let selected: Bool
+
+    var body: some View {
+        HStack(spacing: 7) {
+            ProjectSigil(key: key, size: 18)
+            Text(name).appTextStyle(.footnote).fontWeight(.medium).lineLimit(1)
+            if selected {
+                Image(icon: .check).font(scaled: 9, weight: .bold)
+                    .foregroundStyle(theme.colors.accentStrong).transition(AnyTransition.pop)
+            }
+        }
+        .foregroundStyle(selected ? theme.colors.ink : theme.colors.inkMuted)
+        .padding(.leading, 5).padding(.trailing, 10).controlHeight(28)
+        .background {
+            if selected {
+                RaisedBackground(shape: Capsule(), fill: theme.colors.lifted, elevation: .resting)
+            } else {
+                WellBackground(shape: Capsule())
+            }
+        }
+        .touchTarget()
+    }
+}

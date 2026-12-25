@@ -182,7 +182,7 @@ impl Usage {
 
 impl Chat {
     /// Steps leave first, the oldest ones first. A word leaves only when words alone fill the chat.
-    pub(super) fn trim(&mut self) {
+    pub(in crate::chat::host) fn trim(&mut self) {
         let groups = groups(&self.items);
         let mut steps = Usage::of(&groups, true);
         let mut dialogue = Usage::of(&groups, false);

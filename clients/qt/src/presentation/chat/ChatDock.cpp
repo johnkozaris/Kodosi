@@ -13,7 +13,8 @@ namespace kodosi::dock {
 using namespace chat;
 namespace {
 
-constexpr qsizetype mostAskLines = 14;
+/// One line more than the card shows, so that it knows when there are more.
+constexpr qsizetype mostAskLines = 15;
 
 QVariantMap permission(const QJsonObject& values)
 {

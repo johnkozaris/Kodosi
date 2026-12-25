@@ -133,10 +133,10 @@ public final class SessionStore {
             if case let .sessions(list) = event.frequent { try receive(list) }
         case "session.file":
             try live.receiveFile(event)
-        case let type where type.hasPrefix("pipe."):
+        case "pipe.opened", "pipe.lost", "pipe.closed":
             links.receive(event)
         default:
-            break
+            throw UntakenEvent()
         }
     }
 

@@ -14,11 +14,13 @@ public final class NotesLink {
         commands.send("notes.send", ["notebook": .uint(notebook), "frame": .string(frame)])
     }
 
-    public func receive(_ event: RuntimeEvent) {
+    public func receive(_ event: RuntimeEvent) throws {
         if case let .notes(frame) = event.frequent {
             onFrame(frame)
         } else if event.type == "notes.state" {
             onNotebook(try? event.value("notebook"))
+        } else {
+            throw UntakenEvent()
         }
     }
 }

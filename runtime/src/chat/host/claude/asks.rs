@@ -2,7 +2,7 @@
 
 use serde_json::{Value, json};
 
-use super::{Claude, REFUSED_WITH_WORDS, tools::described};
+use super::{Claude, REFUSED_WITH_WORDS, started_with, tools::described};
 use crate::chat::{
     facts::{ChatMode, ChatNow},
     host::{
@@ -24,21 +24,15 @@ pub(super) struct Ways {
 }
 
 impl Ways {
-    /// Claude says what it can do, and how it was started.
-    pub(super) fn greeted(&mut self, hello: &Value) {
+    /// Claude says what it can do, and how it was started. Gives the mode that it was started in.
+    pub(super) fn greeted<'a>(&mut self, hello: &'a Value) -> Option<&'a str> {
         self.bypass |= hello["bypass"] == true;
         self.bypass_off = hello["bypassOff"] == true;
         self.auto_off = hello["autoOff"] == true;
-        let (mut skip, mut allow, mut mode) = (false, false, None);
-        let mut rest = list(hello, "arguments").filter_map(Value::as_str);
-        while let Some(argument) = rest.next() {
-            match argument {
-                "--dangerously-skip-permissions" => skip = true,
-                "--allow-dangerously-skip-permissions" => allow = true,
-                "--permission-mode" => mode = rest.next(),
-                other => mode = other.strip_prefix("--permission-mode=").or(mode),
-            }
-        }
+        let has = |flag: &str| list(hello, "arguments").any(|argument| argument == flag);
+        let skip = has("--dangerously-skip-permissions");
+        let allow = has("--allow-dangerously-skip-permissions");
+        let mode = started_with(hello, "--permission-mode");
         let mode = mode.map(|mode| if mode == "manual" { "default" } else { mode });
         let bypass = !self.bypass_off && (skip || allow || mode == Some("bypassPermissions"));
         self.bypass |= bypass;
@@ -52,6 +46,7 @@ impl Ways {
         {
             start.clone_into(&mut self.before_plan);
         }
+        start
     }
 
     fn choices(&self, no_plan: bool) -> Vec<PlanChoice> {

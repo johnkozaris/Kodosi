@@ -174,6 +174,8 @@ class DosiStore(private val commands: CommandSink, private val scope: CoroutineS
                 if (index < 0) items += item else items[index] = item
                 show(state.value.copy(items = items))
             }
+
+            else -> event.untaken()
         }
     }
 

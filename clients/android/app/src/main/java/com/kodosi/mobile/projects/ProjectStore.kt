@@ -73,6 +73,8 @@ class ProjectStore(private val commands: CommandSink, private val scope: Corouti
                 val earlier = event.value<ProjectSnapshot>("content")
                 if (memberships[earlier.projectId]?.readsEarlier == true) take(earlier)
             }
+
+            else -> event.untaken()
         }
     }
 

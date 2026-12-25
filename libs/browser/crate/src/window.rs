@@ -1,12 +1,14 @@
 mod capture;
 mod control;
 mod downloads;
+mod pointers;
 mod prompts;
 mod size;
+mod sound;
 mod tabs;
 
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{BTreeMap, HashMap},
     path::PathBuf,
     sync::Arc,
     time::{Duration, Instant},
@@ -33,10 +35,14 @@ use crate::{
     message::{Motion, State, ToWindow, Viewer},
 };
 
-use capture::{Front, Layer, RETRY_CAPTURE};
+use capture::{Capture, Layer};
 use control::{Actor, Control, Copied};
+use downloads::Downloads;
+use pointers::Moves;
 pub(crate) use prompts::Dialogs;
 use prompts::{OpenMenu, Waiting};
+use sound::Sound;
+use tabs::Icons;
 
 type News = pipe::News<State, Motion>;
 
@@ -238,30 +244,22 @@ pub(crate) struct Live {
     published: watch::Sender<State>,
     used: watch::Sender<Option<Instant>>,
     dirty: bool,
-    moved: HashSet<String>,
-    next_motion: Instant,
+    motion: Moves,
     size: Size,
     /// The tabs of this window. The one in front has a selection.
     tabs: Vec<EngineTab>,
-    capturing: Option<Front>,
-    capture_failed_at: Option<Instant>,
-    layering: Option<Front>,
-    layer: Layer,
-    layer_revision: u32,
-    next_sound: u32,
-    sound: Option<u32>,
+    icons: Icons,
+    capture: Capture,
+    sound: Sound,
     used_at: Instant,
     control: Option<Control>,
     device: input::Device,
     actor: Actor,
     answering: bool,
     copied: Option<Copied>,
-    icons: BTreeMap<String, String>,
-    new_icons: BTreeMap<String, String>,
     open_menu: Option<OpenMenu>,
     chooser: Option<Waiting>,
-    downloads: HashMap<String, usize>,
-    may_download: bool,
+    downloads: Downloads,
     blocker: Arc<Blocker>,
     privacy: watch::Receiver<Privacy>,
 }
@@ -313,29 +311,21 @@ impl Live {
             published,
             used,
             dirty: false,
-            moved: HashSet::new(),
-            next_motion: now,
+            motion: Moves::new(now),
             size: FIRST_SIZE,
             tabs: Vec::new(),
-            capturing: None,
-            capture_failed_at: None,
-            layering: None,
-            layer: Layer::Coming,
-            layer_revision: 0,
-            next_sound: 0,
-            sound: None,
+            icons: Icons::default(),
+            capture: Capture::new(),
+            sound: Sound::default(),
             used_at: now,
             control: None,
             device: input::Device::default(),
             actor: Actor::Person,
             answering: false,
             copied: None,
-            icons: BTreeMap::new(),
-            new_icons: BTreeMap::new(),
             open_menu: None,
             chooser: None,
-            downloads: HashMap::new(),
-            may_download: true,
+            downloads: Downloads::new(),
             blocker,
             privacy,
         }
@@ -350,13 +340,12 @@ impl Live {
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut stopped = self.engine.stopped();
         let reason = loop {
+            let pointers = self.motion.due();
             tokio::select! {
                 Some(step) = steps.recv() => step(&mut self),
                 Some(Ok(step)) = self.work.join_next() => step(&mut self),
                 Ok(()) = self.privacy.changed() => self.block(),
-                () = tokio::time::sleep_until(self.next_motion.into()), if !self.moved.is_empty() => {
-                    self.publish_motion();
-                }
+                () = sleep_until(pointers), if pointers.is_some() => self.publish_motion(),
                 _ = tick.tick() => self.tick(),
                 _ = stopped.wait_for(|stopped| *stopped) => break WindowEnd::Disconnected,
             }
@@ -386,11 +375,7 @@ impl Live {
     fn tick(&mut self) {
         self.send_navigation();
         let now = Instant::now();
-        if self
-            .capture_failed_at
-            .take_if(|at| now.duration_since(*at) >= RETRY_CAPTURE)
-            .is_some()
-        {
+        if self.capture.takes_up_again(now) {
             self.update_capture();
         }
         let mut gone = self.flow.tick(now);
@@ -420,9 +405,9 @@ impl Live {
 
     fn publish(&mut self) {
         self.dirty = false;
-        self.moved.clear();
+        self.motion.told();
         self.published.send_replace(self.state.clone());
-        let icons = std::mem::take(&mut self.new_icons);
+        let icons = self.icons.news();
         for seat in self.seats.values().filter(|seat| seat.watching.is_some()) {
             self.inform(seat, &icons);
         }
@@ -443,11 +428,11 @@ impl Live {
     fn state_for(&self, seat: &Seat) -> State {
         let viewer = &seat.place.viewer;
         let mut state = self.state.clone();
-        if let (Layer::Shows(context), true) = (self.layer, seat.hosts_layer()) {
+        if let Some((context, revision)) = self.capture.shows().filter(|_| seat.hosts_layer()) {
             state.layer = Some(context);
             if !cfg!(target_os = "macos") {
                 state.layer_process = self.engine.process;
-                state.layer_revision = Some(self.layer_revision);
+                state.layer_revision = Some(revision);
             }
         }
         state
@@ -489,18 +474,6 @@ impl Live {
         }
     }
 
-    pub(crate) fn hear(&mut self, packet: &stream::sound::Packet, at: Instant) {
-        if self.sound == Some(packet.stream) {
-            for seat in self.seats.values() {
-                if let Some((stream, since)) = seat.listener
-                    && at > since
-                {
-                    seat.place.mailbox.hear(packet.for_listener(stream), at);
-                }
-            }
-        }
-    }
-
     pub(crate) fn shape(&mut self, shape: String) {
         self.state.shape = shape;
         self.publish();
@@ -531,7 +504,7 @@ impl Live {
                     resumes
                 });
                 let local = seat.place.viewer.local;
-                let watching = if layer && local && self.layer != Layer::Missing {
+                let watching = if layer && local && self.capture.layer != Layer::Missing {
                     Watching::Layer
                 } else {
                     Watching::Video
@@ -566,7 +539,7 @@ impl Live {
                     self.engine.command(ToEngine::Still { window: self.id });
                 }
                 if let Some(seat) = self.seats.get(viewer) {
-                    self.inform(seat, &self.icons);
+                    self.inform(seat, self.icons.all());
                 }
             }
             ToWindow::Listen { selection, stream } => {
@@ -591,6 +564,12 @@ impl Live {
                 self.input(viewer, input);
             }
         }
+    }
+}
+
+async fn sleep_until(at: Option<Instant>) {
+    if let Some(at) = at {
+        tokio::time::sleep_until(at.into()).await;
     }
 }
 

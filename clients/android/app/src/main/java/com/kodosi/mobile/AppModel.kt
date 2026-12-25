@@ -360,6 +360,8 @@ class AppModel(
     }
 
     private fun dispatch(event: RuntimeEvent) {
+        // On a phone a push tells the person.
+        if (event.type == "term.attention") return
         when (event.type.substringBefore('.')) {
             "system" -> receiveSystem(event)
 
@@ -375,14 +377,13 @@ class AppModel(
 
             "power" -> account.receivePower(event)
 
-            "sessions", "session" -> {
-                if (event.type == "session.file" && event.string("state") == "failed") {
-                    notify(event.string("message") ?: words.didNotWork)
-                }
+            "sessions" -> {
                 sessions.receive(event)
                 visits.settle()
                 observeCanvases()
             }
+
+            "session" -> receiveFile(event)
 
             "friends" -> people.receive(event)
 
@@ -407,12 +408,23 @@ class AppModel(
                 links.receive(event)
                 video.receive(event)
             }
+
+            else -> event.untaken()
         }
     }
 
+    /** A file that the person sent into a session. Only a failure needs words. */
+    private fun receiveFile(event: RuntimeEvent) {
+        if (event.type != "session.file") event.untaken()
+        if (event.string("state") == "failed") notify(event.string("message") ?: words.didNotWork)
+    }
+
     private fun receiveSystem(event: RuntimeEvent) {
-        if (event.type == "system.updateRequired") updateRequired = true
-        if (event.type != "system.ready") return
+        if (event.type == "system.updateRequired") {
+            updateRequired = true
+            return
+        }
+        if (event.type != "system.ready") event.untaken()
         speech.interruptStreams()
         phase.value = Phase.Ready
         presence.reset()
