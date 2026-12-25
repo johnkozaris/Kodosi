@@ -6,6 +6,8 @@
 #include <QPainterPath>
 #include <QRawFont>
 
+#include <kodosi_runtime.h>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -471,10 +473,9 @@ std::vector<bool> changedRows(const TerminalFrame& earlier, const Options& earli
 
 TerminalRasterizer::Palette TerminalRasterizer::palette(TerminalLook look)
 {
-    const auto& colors = terminalColors(look);
-    const auto color = [](TerminalRgb rgb) { return QColor(rgb.red, rgb.green, rgb.blue); };
-    return { .selectionBackground = color(colors.selectionBackground), .selectionForeground = color(colors.selectionForeground),
-        .minimumContrast = colors.minimumContrast };
+    const auto colors = kodosi_terminal_colors(look == TerminalLook::Light);
+    return { .selectionBackground = QColor(colors.selection_background), .selectionForeground = QColor(colors.selection_foreground),
+        .minimumContrast = colors.minimum_contrast };
 }
 
 QSizeF TerminalRasterizer::cellSize(const QFont& font, qreal lineHeight, qreal devicePixelRatio)

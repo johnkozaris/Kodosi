@@ -34,6 +34,7 @@ mod subscriptions;
 #[cfg(feature = "phone")]
 mod talk;
 mod terminal_bridge;
+mod terminal_look;
 mod video;
 
 pub use app::{kodosi_close_app, kodosi_forward_activation, kodosi_log, kodosi_prepare};
@@ -44,6 +45,7 @@ use instance::{Done, Instance, caught, code_words, done, payload, with_instance}
 #[cfg(feature = "phone")]
 pub use talk::*;
 pub use terminal_bridge::*;
+pub use terminal_look::*;
 pub use video::{kodosi_video_restart, kodosi_video_unwatch, kodosi_video_watch};
 
 pub const KODOSI_FFI_ABI_VERSION: u32 = 22;

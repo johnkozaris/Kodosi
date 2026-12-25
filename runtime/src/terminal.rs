@@ -1,5 +1,6 @@
 //! A session's terminal, on this computer or on another one, behind one interface.
 
+mod colors;
 mod context;
 #[cfg(feature = "host")]
 mod emulator;
@@ -34,6 +35,7 @@ pub(crate) fn agent_asks() -> crate::text::Text {
 #[cfg(feature = "host")]
 pub(crate) const NO_AGENT: &str = "No agent in this session reports its state, so it gets no messages. Type into it with kodosi session input.";
 
+pub use colors::{TerminalColors, scrollback_bytes};
 pub use context::{ContextPlace, PlaceKind, TerminalContext};
 pub(crate) use mailbox::{Answer, MOST_WAITING_INPUT, reserve};
 pub(crate) use remote::RemoteTerminal;

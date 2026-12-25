@@ -1,4 +1,5 @@
 import KodosiDesign
+import KodosiKit
 import KodosiTerminal
 import SwiftUI
 
@@ -26,19 +27,15 @@ public struct TerminalPreview: View {
     }
 
     private var ink: Color {
-        color(palette.foreground)
+        hex(colors.foreground)
     }
 
     private var path: Color {
-        color(palette.ansiColors[6])
+        hex(colors.ansi.6)
     }
 
-    private var palette: TerminalPalette {
-        theme.isDark ? .dark : .light
-    }
-
-    private func color(_ digits: String) -> Color {
-        hex(UInt32(digits, radix: 16) ?? 0)
+    private var colors: kodosi_terminal_colors_t {
+        kodosi_terminal_colors(!theme.isDark)
     }
 
     public var body: some View {

@@ -90,9 +90,9 @@ GhosttyResult restoreHistory(GhosttySnapshotDecoder decoder, std::size_t size)
     }
 }
 
-GhosttyColorRgb ghosttyColor(TerminalRgb color)
+GhosttyColorRgb ghosttyColor(std::uint32_t color)
 {
-    return { color.red, color.green, color.blue };
+    return { static_cast<std::uint8_t>(color >> 16U), static_cast<std::uint8_t>(color >> 8U), static_cast<std::uint8_t>(color) };
 }
 
 GhosttyResult applySettings(GhosttyTerminal terminal, const TerminalKernelSettings& settings)
@@ -101,13 +101,13 @@ GhosttyResult applySettings(GhosttyTerminal terminal, const TerminalKernelSettin
     const auto known = ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_COLOR_PALETTE_DEFAULT, palette.data());
     if (known != GHOSTTY_SUCCESS)
         return known;
-    const auto& colors = terminalColors(settings.look);
+    const auto colors = kodosi_terminal_colors(settings.look == TerminalLook::Light);
     std::ranges::transform(colors.ansi, palette.begin(), ghosttyColor);
     const auto foreground = ghosttyColor(colors.foreground);
     const auto background = ghosttyColor(colors.background);
     const auto cursor = ghosttyColor(colors.cursor);
     const auto cursorStyle = static_cast<GhosttyCursorStyle>(settings.cursorStyle);
-    const auto scrollbackBytes = terminalScrollbackByteBudget(settings.scrollbackLines);
+    const auto scrollbackBytes = kodosi_terminal_scrollback_bytes(settings.scrollbackLines);
     return each(ghostty_terminal_set, terminal,
         { { GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_STYLE, &cursorStyle },
             { GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_BLINK, &settings.cursorBlink },

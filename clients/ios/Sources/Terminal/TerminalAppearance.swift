@@ -1,6 +1,6 @@
 import KodosiBridge
+import KodosiKit
 import KodosiTerminal
-import KodosiTerminalSessions
 import UIKit
 
 enum TerminalAppearance {
@@ -31,14 +31,11 @@ enum TerminalAppearance {
         TerminalStyle(
             fontFamily: fontFamily,
             fontSize: textSize.points,
-            lineHeightAdjustment: 10,
+            lineHeight: 1.1,
             cursorStyle: .block,
             cursorBlink: false,
-            scrollback: TerminalScrollbackBudget(lines: 5000),
-            paddingX: 4,
-            paddingY: 4,
-            minimumContrast: look.minimumContrast,
-            palette: look.palette,
+            colors: kodosi_terminal_colors(look == .light),
+            scrollbackBytes: kodosi_terminal_scrollback_bytes(5000),
         )
     }
 }

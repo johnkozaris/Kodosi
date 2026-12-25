@@ -36,7 +36,7 @@ let package = Package(
         // Its texts are in Resources/Localizable.xcstrings, the catalog that both apps carry.
         .target(
             name: "KodosiApp",
-            dependencies: ["KodosiBridge", "KodosiDesign", "KodosiTerminal", "KodosiTerminalSessions"],
+            dependencies: ["KodosiBridge", "KodosiDesign", "KodosiKit", "KodosiTerminal", "KodosiTerminalSessions"],
             swiftSettings: swiftSettings,
         ),
         .target(name: "KodosiAudio", swiftSettings: swiftSettings),
