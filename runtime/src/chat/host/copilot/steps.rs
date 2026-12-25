@@ -30,7 +30,7 @@ pub(crate) fn tool_succeeded(data: &Value) -> bool {
 /// What a command printed, without the line about it that Copilot adds for its model.
 fn printed(shown: &str) -> &str {
     let (before, last) = shown.rsplit_once('\n').unwrap_or(("", shown));
-    let tells = ["<shellId: ", "<detached command with shellId: "];
+    let tells = ["<shellId: ", "<command with shellId: ", "<detached command with shellId: "];
     if tells.iter().any(|start| last.starts_with(start)) && last.ends_with('>') {
         before
     } else {
