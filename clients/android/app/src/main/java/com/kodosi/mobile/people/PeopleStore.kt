@@ -49,7 +49,7 @@ class PeopleStore(private val commands: CommandSink) {
     }
 
     fun receive(event: RuntimeEvent) {
-        if (event.type != "friends.snapshot") return
+        if (event.type != "friends.snapshot") event.untaken()
         state.value = PeopleState(
             friends = event.value("friends"),
             incoming = event.value("incoming"),

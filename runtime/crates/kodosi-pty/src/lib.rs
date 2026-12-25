@@ -15,10 +15,7 @@
 #[cfg(target_os = "ios")]
 compile_error!("iOS views terminals hosted elsewhere; build it with --no-default-features");
 
-use std::{
-    path::{Path, PathBuf},
-    time::Duration,
-};
+use std::path::{Path, PathBuf};
 
 #[cfg(unix)]
 mod prompt_marks;
@@ -29,7 +26,7 @@ pub use unix::{KodosiPty, PtyReader, open_files, process_group, process_session,
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
-pub use windows::{KodosiPty, PtyReader, process_start};
+pub use windows::{KodosiPty, PtyReader, open_files, process_group, process_start};
 
 type Result<T> = std::result::Result<T, KodosiError>;
 
@@ -59,31 +56,6 @@ const TERMINAL_VARIABLES: [(&str, &str); 4] = [
     ("TERM_PROGRAM", TERMINAL_PROGRAM),
     ("TERM_PROGRAM_VERSION", GHOSTTY_VERSION),
 ];
-
-const REST_OF_WRITE: Duration = Duration::from_millis(4);
-
-#[cfg(not(target_os = "macos"))]
-impl PtyReader {
-    pub async fn read_rest(&mut self, buf: &mut [u8], mut filled: usize) -> usize {
-        const PIECE: usize = 4095;
-        const NEXT_PIECE: Duration = Duration::from_millis(1);
-        if cfg!(windows) || filled < PIECE || filled >= buf.len() {
-            return filled;
-        }
-        let rest = async {
-            while let Ok(Ok(count)) =
-                tokio::time::timeout(NEXT_PIECE, self.read(&mut buf[filled..])).await
-            {
-                filled += count;
-                if count < PIECE || filled == buf.len() {
-                    break;
-                }
-            }
-        };
-        drop(tokio::time::timeout(REST_OF_WRITE, rest).await);
-        filled
-    }
-}
 
 #[derive(Default)]
 pub struct Foreground {
@@ -123,16 +95,6 @@ pub struct ProcessStart {
     pub arguments: Vec<String>,
     pub variables: Vec<(String, String)>,
     pub directory: PathBuf,
-}
-
-#[cfg(windows)]
-pub const fn process_group(_pid: u32) -> Option<u32> {
-    None
-}
-
-#[cfg(windows)]
-pub const fn open_files(_group: u32) -> Option<Vec<PathBuf>> {
-    None
 }
 
 pub const CONSOLE_HOST: bool = cfg!(windows);

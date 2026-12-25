@@ -1,6 +1,8 @@
 mod chromium;
 mod firefox;
 mod safari;
+#[cfg(unix)]
+mod unix;
 #[cfg(windows)]
 mod windows;
 

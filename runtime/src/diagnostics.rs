@@ -41,11 +41,22 @@ impl Role {
 
 pub fn install(data_root: &Path, role: Role) {
     let home = kodosi_os::fs::home_dir().ok();
-    drop(tracing::subscriber::set_global_default(Log::new(
-        data_root,
-        role,
-        home.as_deref(),
-    )));
+    let log = Log::new(data_root, role, home.as_deref());
+    if tracing::subscriber::set_global_default(log).is_ok() {
+        log_panics();
+    }
+}
+
+/// Neither a host nor an app has an error output that somebody reads, so a task that stops shows
+/// only here. The message stays out, because it can hold the words of a person.
+fn log_panics() {
+    let usual = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic| {
+        if let Some(place) = panic.location() {
+            tracing::error!("a task stopped at {place}");
+        }
+        usual(panic);
+    }));
 }
 
 pub fn client(level: Level, message: &[u8]) {

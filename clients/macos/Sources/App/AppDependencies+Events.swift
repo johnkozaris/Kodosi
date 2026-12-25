@@ -9,9 +9,6 @@ extension AppDependencies {
         switch event.type {
         case "system.updateRequired":
             updater.checkInBackground()
-        case "system.restart":
-            restartStops = try event.value("stops")
-            updater.quiet = try event.value("quiet")
         case "dosi.item":
             if case let .dosi(item) = event.frequent { dosiTouches.follow(item, session: terminal(named:)) }
         case "dosi.snapshot" where conversation != dosi.snapshot?.conversation?.id:
@@ -20,8 +17,6 @@ extension AppDependencies {
             followDosi()
         case let type where type.hasPrefix("devices."):
             leaveWhatNeedsAccount()
-        case let type where type.hasPrefix("meeting."):
-            try receiveMeeting(event)
         default:
             break
         }

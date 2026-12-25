@@ -6,16 +6,51 @@ use stream::{Encoded, FrameKind, viewer::Frame};
 use super::{Live, Seat, Watching};
 use crate::link::{EngineTab, ToEngine};
 
-pub(super) const RETRY_CAPTURE: Duration = Duration::from_secs(1);
+const RETRY_CAPTURE: Duration = Duration::from_secs(1);
 
 /// A tab in front, and how often another one was in between.
-pub(super) type Front = (i64, Option<u32>);
+type Front = (i64, Option<u32>);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Layer {
     Coming,
     Shows(u32),
     Missing,
+}
+
+/// What the engine sends of the page in front: a video, or for people at this computer the layer itself.
+pub(super) struct Capture {
+    video: Option<Front>,
+    /// The engine could not record then. It tries again after a while.
+    failed_at: Option<Instant>,
+    layered: Option<Front>,
+    pub(super) layer: Layer,
+    revision: u32,
+}
+
+impl Capture {
+    pub(super) const fn new() -> Self {
+        Self {
+            video: None,
+            failed_at: None,
+            layered: None,
+            layer: Layer::Coming,
+            revision: 0,
+        }
+    }
+
+    pub(super) fn takes_up_again(&mut self, now: Instant) -> bool {
+        let over = |at: &mut Instant| now.duration_since(*at) >= RETRY_CAPTURE;
+        self.failed_at.take_if(over).is_some()
+    }
+
+    /// The layer to show, and how often it changed.
+    pub(super) fn shows(&self) -> Option<(u32, u32)> {
+        match self.layer {
+            Layer::Shows(context) => Some((context, self.revision)),
+            Layer::Coming | Layer::Missing => None,
+        }
+    }
 }
 
 impl Live {
@@ -34,8 +69,8 @@ impl Live {
 
     pub(crate) fn capture_failed(&mut self) {
         self.stop_video();
-        self.capturing = None;
-        self.capture_failed_at = Some(Instant::now());
+        self.capture.video = None;
+        self.capture.failed_at = Some(Instant::now());
     }
 
     pub(crate) fn frame(&mut self, picture: Encoded) {
@@ -43,7 +78,7 @@ impl Live {
     }
 
     pub(crate) fn still(&mut self, picture: Encoded) {
-        if self.layering.is_none() {
+        if self.capture.layered.is_none() {
             return;
         }
         let now = Instant::now();
@@ -65,50 +100,13 @@ impl Live {
         }
     }
 
-    pub(super) fn listen(
-        &mut self,
-        viewer: &str,
-        selection: u32,
-        stream: Option<u32>,
-        now: Instant,
-    ) {
-        if self.state.selection == Some(selection)
-            && let Some(seat) = self.seats.get_mut(viewer)
-            && seat.watching.is_some()
-            && seat.listener.map(|(id, _)| id) != stream
-        {
-            seat.place.mailbox.silence();
-            seat.listener = stream.map(|id| (id, now));
-            self.update_sound();
-        }
-    }
-
-    fn update_sound(&mut self) {
-        let Some(selection) = self.state.selection else {
-            return;
-        };
-        let listened = self.seats.values().any(|seat| seat.listener.is_some());
-        if listened == self.sound.is_some() {
-            return;
-        }
-        self.sound = listened.then(|| {
-            self.next_sound = self.next_sound.wrapping_add(1);
-            self.next_sound
-        });
-        self.engine.command(ToEngine::Listen {
-            window: self.id,
-            selection,
-            stream: self.sound,
-        });
-    }
-
     pub(super) fn update_capture(&mut self) {
         self.update_sound();
         let window = self.id;
         let front = self.front().map(|tab| (tab.id, tab.selection));
         let video = front.filter(|_| !self.flow.is_empty());
-        if video != self.capturing {
-            self.capturing = video;
+        if video != self.capture.video {
+            self.capture.video = video;
             if let Some((tab, _)) = video {
                 let control = self.control.as_ref().map(|control| control.viewer.as_str());
                 let settings = self.flow.start(control, Instant::now());
@@ -123,39 +121,40 @@ impl Live {
             }
         }
         let layer = front.filter(|_| self.seats.values().any(Seat::hosts_layer));
-        if layer != self.layering {
-            self.layering = layer;
+        if layer != self.capture.layered {
+            self.capture.layered = layer;
             let tab = layer.map(|(tab, _)| tab);
             self.engine.command(ToEngine::Layer { window, tab });
-            if layer.is_none() && !cfg!(target_os = "macos") && self.layer != Layer::Missing {
-                self.layer = Layer::Coming;
+            let shown = &mut self.capture.layer;
+            if layer.is_none() && !cfg!(target_os = "macos") && *shown != Layer::Missing {
+                *shown = Layer::Coming;
             }
         }
     }
 
     pub(crate) fn show_layer(&mut self, context: u32, revision: u32) {
-        if self.layer == Layer::Missing || (!cfg!(target_os = "macos") && self.layering.is_none()) {
+        let mac = cfg!(target_os = "macos");
+        let capture = &mut self.capture;
+        if capture.layer == Layer::Missing || (!mac && capture.layered.is_none()) {
             return;
         }
-        if !cfg!(target_os = "macos") && revision <= self.layer_revision {
-            if revision == self.layer_revision && self.layer == Layer::Shows(context) {
-                for seat in self.seats.values().filter(|seat| seat.hosts_layer()) {
-                    let pictures = &seat.place.mailbox.pictures;
-                    if pictures.queued() == 0 {
-                        pictures.push(Bytes::from_static(b"\0{\"paint\":true}"));
-                    }
+        if mac || revision > capture.revision {
+            capture.revision = revision;
+            capture.layer = Layer::Shows(context);
+            self.publish();
+        } else if capture.shows() == Some((context, revision)) {
+            for seat in self.seats.values().filter(|seat| seat.hosts_layer()) {
+                let pictures = &seat.place.mailbox.pictures;
+                if pictures.queued() == 0 {
+                    pictures.push(Bytes::from_static(b"\0{\"paint\":true}"));
                 }
             }
-            return;
         }
-        self.layer_revision = revision;
-        self.layer = Layer::Shows(context);
-        self.publish();
     }
 
     pub(crate) fn take_video(&mut self) {
         let now = Instant::now();
-        self.layer = Layer::Missing;
+        self.capture.layer = Layer::Missing;
         let mut moved = false;
         for (viewer, seat) in &mut self.seats {
             if seat.hosts_layer() {

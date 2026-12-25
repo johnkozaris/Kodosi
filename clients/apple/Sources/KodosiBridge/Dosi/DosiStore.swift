@@ -82,7 +82,7 @@ public final class DosiStore {
             let next: [RuntimeSession] = try event.value("canvases")
             if canvases != next { canvases = next }
         case "dosi.rows": rows = try Array(rows.prefix(event.value("from"))) + event.value("rows")
-        default: break
+        default: throw UntakenEvent()
         }
     }
 

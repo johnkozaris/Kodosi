@@ -1,4 +1,7 @@
-use std::path::{Path, PathBuf};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+};
 
 use serde_json::json;
 use stream::pipe::Step;
@@ -8,9 +11,31 @@ use crate::{Error, message::Download};
 
 const MOST_DOWNLOADS: usize = 16;
 
+/// The downloads on their way, each with its place among those that the viewers see.
+pub(super) struct Downloads {
+    running: HashMap<String, usize>,
+    allowed: bool,
+}
+
+impl Downloads {
+    /// The page that a window opens with may be a file.
+    pub(super) fn new() -> Self {
+        Self {
+            running: HashMap::new(),
+            allowed: true,
+        }
+    }
+
+    /// Somebody did something in the window that may start one download.
+    pub(super) const fn allow(&mut self) {
+        self.allowed = true;
+    }
+}
+
 impl Live {
     pub(crate) fn download_began(&mut self, guid: String, name: String) {
-        if !std::mem::take(&mut self.may_download) || self.downloads.len() >= MOST_DOWNLOADS {
+        let allowed = std::mem::take(&mut self.downloads.allowed);
+        if !allowed || self.downloads.running.len() >= MOST_DOWNLOADS {
             self.engine
                 .devtools
                 .send("Browser.cancelDownload", &json!({ "guid": guid }), None);
@@ -21,8 +46,8 @@ impl Live {
         {
             self.remove_download(index);
         }
-        self.downloads
-            .insert(guid.clone(), self.state.downloads.len());
+        let place = self.state.downloads.len();
+        self.downloads.running.insert(guid.clone(), place);
         self.state.downloads.push(Download {
             id: guid,
             name,
@@ -34,7 +59,7 @@ impl Live {
 
     pub(crate) fn download_ended(&mut self, guid: String, done: bool) {
         let source = self.engine.download_path(&guid);
-        let Some(&index) = self.downloads.get(&guid).filter(|_| done) else {
+        let Some(&index) = self.downloads.running.get(&guid).filter(|_| done) else {
             self.delivered(&guid, None);
             tokio::spawn(async move { drop(tokio::fs::remove_file(source).await) });
             return;
@@ -55,7 +80,7 @@ impl Live {
     }
 
     pub(super) fn delivered(&mut self, guid: &str, path: Option<PathBuf>) {
-        let Some(index) = self.downloads.remove(guid) else {
+        let Some(index) = self.downloads.running.remove(guid) else {
             return;
         };
         if let Some(path) = path {
@@ -70,7 +95,7 @@ impl Live {
 
     fn remove_download(&mut self, index: usize) {
         self.state.downloads.remove(index);
-        for position in self.downloads.values_mut() {
+        for position in self.downloads.running.values_mut() {
             if *position > index {
                 *position -= 1;
             }

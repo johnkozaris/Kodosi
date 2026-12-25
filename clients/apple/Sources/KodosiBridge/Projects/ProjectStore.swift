@@ -136,7 +136,7 @@ public final class ProjectStore {
             let earlier: ProjectSnapshot = try event.value("content")
             if memberships[earlier.projectId]?.readsEarlier == true { take(earlier) }
         default:
-            break
+            throw UntakenEvent()
         }
     }
 

@@ -49,34 +49,8 @@ impl Form {
         }
         let schema = request.get("requestedSchema")?;
         let properties = schema.get("properties")?.as_object()?;
-        if properties.is_empty() || properties.len() > MOST_QUESTIONS * 2 {
-            return None;
-        }
-        let mut keys = properties.keys().collect::<Vec<_>>();
-        if numbered {
-            keys.retain(|key| {
-                key.strip_suffix("_other")
-                    .is_none_or(|base| !properties.contains_key(base))
-            });
-            keys.sort_by_key(|key| {
-                key.trim_start_matches(|c: char| !c.is_ascii_digit())
-                    .parse::<u64>()
-                    .unwrap_or(u64::MAX)
-            });
-        }
-        if keys.is_empty() || keys.len() > MOST_QUESTIONS {
-            return None;
-        }
-        let mut required = Vec::new();
-        if let Some(names) = schema.get("required") {
-            for name in names.as_array()? {
-                let name = name.as_str()?;
-                if !keys.iter().any(|key| *key == name) || required.contains(&name) {
-                    return None;
-                }
-                required.push(name);
-            }
-        }
+        let keys = names_of(properties, numbered)?;
+        let required = required_of(schema, &keys)?;
         let mut fields = Vec::new();
         let mut questions = Vec::new();
         let message = text(request, "message").trim();
@@ -84,24 +58,7 @@ impl Form {
             let optional = !required.contains(&name.as_str());
             let schema = &properties[name];
             let kind = Kind::read(schema)?;
-            let mut options = Vec::new();
-            let multiple = match &kind {
-                Kind::Choice {
-                    options: choices,
-                    multiple,
-                    ..
-                } => {
-                    options = choices
-                        .iter()
-                        .map(|(label, _)| ChatOption {
-                            label: label.clone(),
-                            description: String::new(),
-                        })
-                        .collect();
-                    *multiple
-                }
-                Kind::Text(_) | Kind::Number { .. } => false,
-            };
+            let (options, multiple) = kind.choices();
             let other = numbered
                 .then(|| format!("{name}_other"))
                 .filter(|key| properties.contains_key(key));
@@ -146,6 +103,43 @@ impl Form {
     }
 }
 
+/// The names of the fields in their order. A `numbered` form has the free words for a choice in a
+/// field of their own beside it, which is no question.
+fn names_of(properties: &Map<String, Value>, numbered: bool) -> Option<Vec<&String>> {
+    if properties.len() > MOST_QUESTIONS * 2 {
+        return None;
+    }
+    let mut names = properties.keys().collect::<Vec<_>>();
+    if numbered {
+        names.retain(|name| {
+            name.strip_suffix("_other")
+                .is_none_or(|base| !properties.contains_key(base))
+        });
+        names.sort_by_key(|name| {
+            name.trim_start_matches(|c: char| !c.is_ascii_digit())
+                .parse::<u64>()
+                .unwrap_or(u64::MAX)
+        });
+    }
+    (1..=MOST_QUESTIONS).contains(&names.len()).then_some(names)
+}
+
+/// The fields that need an answer. `None` when the form names one twice, or one that it does not have.
+fn required_of<'a>(schema: &'a Value, names: &[&String]) -> Option<Vec<&'a str>> {
+    let mut required = Vec::new();
+    let Some(listed) = schema.get("required") else {
+        return Some(required);
+    };
+    for name in listed.as_array()? {
+        let name = name.as_str()?;
+        if !names.iter().any(|known| *known == name) || required.contains(&name) {
+            return None;
+        }
+        required.push(name);
+    }
+    Some(required)
+}
+
 impl Fields for Form {
     /// Words instead of an answer count when there is one field that takes them.
     fn fill(&self, answer: &ChatAnswer) -> Filled {
@@ -175,6 +169,21 @@ impl Fields for Form {
 }
 
 impl Kind {
+    /// What a person can choose from, and whether more than one.
+    fn choices(&self) -> (Vec<ChatOption>, bool) {
+        let Self::Choice {
+            options, multiple, ..
+        } = self
+        else {
+            return (Vec::new(), false);
+        };
+        let options = options.iter().map(|(label, _)| ChatOption {
+            label: label.clone(),
+            description: String::new(),
+        });
+        (options.collect(), *multiple)
+    }
+
     fn read(schema: &Value) -> Option<Self> {
         let multiple = text(schema, "type") == "array";
         let shape = if multiple {
