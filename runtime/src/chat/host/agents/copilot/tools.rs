@@ -160,52 +160,6 @@ pub(super) fn is_picture(attached: &Value) -> bool {
                 .any(|kind| path.ends_with(kind))
 }
 
-pub(super) fn change(given: &str, path: &str) -> Option<ToolDetail> {
-    let mut files = Vec::new();
-    let mut current_path = None;
-    let mut current = diff::Change::default();
-    let mut in_hunk = false;
-    for line in given.lines() {
-        if let Some(rest) = line.strip_prefix("diff --git ") {
-            if !current.lines.is_empty() {
-                files.push(std::mem::take(&mut current).file(current_path.unwrap_or(path)));
-                if files.len() == diff::MOST_FILES {
-                    break;
-                }
-            }
-            in_hunk = false;
-            current_path = rest
-                .split_once(" b")
-                .map(|(_, b)| b)
-                .filter(|b| b.starts_with('/'));
-        } else if line.starts_with("@@") {
-            in_hunk = true;
-        } else if in_hunk {
-            current.hunk_line(line);
-        } else if let Some(file) = line.strip_prefix("+++ b")
-            && file.starts_with('/')
-        {
-            current_path = Some(file);
-        } else if let Some(file) = line.strip_prefix("+++ ")
-            && file != "/dev/null"
-        {
-            current_path = Some(file);
-        } else if let Some(file) = line.strip_prefix("--- a")
-            && file.starts_with('/')
-            && current_path.is_none()
-        {
-            current_path = Some(file);
-        }
-    }
-    if !current.lines.is_empty() {
-        files.push(current.file(current_path.unwrap_or(path)));
-    }
-    if files.len() == 1 && !path.is_empty() {
-        files[0].path = start_of(path, MOST_TARGET).to_owned();
-    }
-    diff::detail_many(files)
-}
-
 fn change_of(old: &str, new: &str, path: &str) -> Option<ToolDetail> {
     if old.is_empty() && new.is_empty() {
         return None;

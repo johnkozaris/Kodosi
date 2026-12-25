@@ -257,12 +257,14 @@ author, so the plugin puts what a person sends, words and commands alike, into C
 the terminal gives the Enter. Claude's own events then say what it has taken up. And a new model for Codex
 is a line in its terminal.
 
-One task owns the chat of a session. The agent's link, the people who look at it, and the runtime
-hand it steps, which run in the order they arrive. An adapter for each agent only translates. A
-question holds what the agent hears for each answer, so it is answered once and closes with its
-conversation. A message waits in one queue until the agent has read it. If the agent leaves in
-between, the message returns to its sender as unconfirmed and does not go out again. The host knows
-what the viewers have, and derives each update from that and from the chat as it is.
+One task owns the chat of a session ([room.rs](../runtime/src/chat/host/room.rs)). The agent's link, the
+people who look at it, and the runtime hand it steps, which run in the order they arrive. The links that
+Claude and Copilot load are in [links](../runtime/links). The host hears them, and the server of Codex, in
+[link](../runtime/src/chat/host/link.rs), and an adapter for each agent only translates
+([agents](../runtime/src/chat/host/agents)). A question holds what the agent hears for each answer, so it is
+answered once and closes with its conversation. A message waits in one queue until the agent has read it. If
+the agent leaves in between, the message returns to its sender as unconfirmed and does not go out again. The
+host knows what the viewers have, and derives each update from that and from the chat as it is.
 
 The host turns an agent's history and its live events into one ordered view, and decides which items
 belong together, where each answer ends and which steps need attention. Dialogue and the previews of

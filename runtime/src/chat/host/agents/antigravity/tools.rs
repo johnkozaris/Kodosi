@@ -40,70 +40,27 @@ pub(super) fn described(update: &Value) -> ChatTool {
     }
 }
 
+/// Brings a step up to date with what the agent says of it.
 pub(super) fn news(tool: &mut ChatTool, update: &Value, places: &Places) {
-    let input = &update["rawInput"];
-    let output = &update["rawOutput"];
-    let exited = output["exit_code"].as_i64();
-    tool.state = match text(update, "status") {
-        "pending" => ToolState::Preparing,
-        "in_progress" => ToolState::Running,
-        "completed" if exited.is_some_and(|code| code != 0) => ToolState::Failed,
-        "completed" => ToolState::Done,
-        "failed" if tool.state == ToolState::Denied => ToolState::Denied,
-        "failed" => ToolState::Failed,
-        _ => tool.state,
-    };
-    let command = command_line(update);
-    let place = list(update, "locations")
-        .find_map(|location| words(location, "path"))
-        .map(|path| places.file(&path));
-    let subject = command
-        .map(|command| start_of(command, MOST_TARGET).to_owned())
-        .or(place)
-        .or_else(|| words(input, "query"))
-        .or_else(|| words(input, "Role"))
-        .or_else(|| list(input, "questions").find_map(|question| words(question, "question")))
-        .or_else(|| words(update, "title"));
-    if let Some(subject) = subject {
+    let deletes = text(update, "kind") == "delete";
+    tool.state = state_of(update, tool.state);
+    if let Some(subject) = subject_of(update, places) {
         start_of(&subject, MOST_TARGET).clone_into(&mut tool.target);
     }
-    if matches!(tool.kind, ToolKind::Read | ToolKind::Edit | ToolKind::Write)
-        && text(update, "kind") != "delete"
-    {
+    if matches!(tool.kind, ToolKind::Read | ToolKind::Edit | ToolKind::Write) && !deletes {
         let names =
             pictures::target(list(update, "locations").map(|location| text(location, "path")));
         if !names.is_empty() {
             tool.picture_target = names;
         }
     }
-    let printed = output["output"]
-        .as_str()
-        .map(str::to_owned)
-        .or_else(|| {
-            let texts = parts(update, "content", "content")
-                .filter_map(|content| content.pointer("/content/text").and_then(Value::as_str))
-                .collect::<Vec<_>>();
-            (!texts.is_empty()).then(|| texts.join("\n"))
-        })
-        .map(|printed| command_output(&printed));
-    let change = parts(update, "content", "diff")
-        .map(|content| {
-            let old = content["oldText"].as_str();
-            let new = text(content, "newText");
-            (
-                text(content, "path").to_owned(),
-                old.map_or_else(|| diff::written(new), |old| diff::between(old, new)),
-            )
-        })
-        .reduce(|(path, first), (_, next)| (path, first.then(next)));
+    let printed = printed_in(update);
     match &mut tool.detail {
         Some(ToolDetail::Command {
-            command: shown,
-            output,
-            ..
+            command, output, ..
         }) => {
-            if let Some(command) = command {
-                start_of(command, MOST_OUTPUT).clone_into(shown);
+            if let Some(line) = command_line(update) {
+                start_of(line, MOST_OUTPUT).clone_into(command);
             }
             if let Some(printed) = printed {
                 *output = ends_of(&printed, MOST_OUTPUT);
@@ -116,8 +73,8 @@ pub(super) fn news(tool: &mut ChatTool, update: &Value, places: &Places) {
         }
         Some(ToolDetail::Question { .. }) => {}
         detail => {
-            if let Some((path, lines)) = change {
-                if tool.picture_target.is_empty() && text(update, "kind") != "delete" {
+            if let Some((path, lines)) = change_in(update) {
+                if tool.picture_target.is_empty() && !deletes {
                     tool.picture_target = pictures::target([path.as_str()]);
                 }
                 if tool.kind == ToolKind::Edit && lines.removed == 0 {
@@ -131,6 +88,62 @@ pub(super) fn news(tool: &mut ChatTool, update: &Value, places: &Places) {
             }
         }
     }
+}
+
+fn state_of(update: &Value, before: ToolState) -> ToolState {
+    let exited = update["rawOutput"]["exit_code"].as_i64();
+    match text(update, "status") {
+        "pending" => ToolState::Preparing,
+        "in_progress" => ToolState::Running,
+        "completed" if exited.is_some_and(|code| code != 0) => ToolState::Failed,
+        "completed" => ToolState::Done,
+        "failed" if before == ToolState::Denied => ToolState::Denied,
+        "failed" => ToolState::Failed,
+        _ => before,
+    }
+}
+
+/// What the step is about, in a few words.
+fn subject_of(update: &Value, places: &Places) -> Option<String> {
+    let input = &update["rawInput"];
+    let place = || {
+        let path = list(update, "locations").find_map(|location| words(location, "path"))?;
+        Some(places.file(&path))
+    };
+    command_line(update)
+        .map(|command| start_of(command, MOST_TARGET).to_owned())
+        .or_else(place)
+        .or_else(|| words(input, "query"))
+        .or_else(|| words(input, "Role"))
+        .or_else(|| list(input, "questions").find_map(|question| words(question, "question")))
+        .or_else(|| words(update, "title"))
+}
+
+fn printed_in(update: &Value) -> Option<String> {
+    let texts = || {
+        let texts = parts(update, "content", "content")
+            .filter_map(|content| content.pointer("/content/text").and_then(Value::as_str))
+            .collect::<Vec<_>>();
+        (!texts.is_empty()).then(|| texts.join("\n"))
+    };
+    let printed = update["rawOutput"]["output"].as_str().map(str::to_owned);
+    printed
+        .or_else(texts)
+        .map(|printed| command_output(&printed))
+}
+
+/// The file that the step changes, and how.
+fn change_in(update: &Value) -> Option<(String, diff::Change)> {
+    parts(update, "content", "diff")
+        .map(|content| {
+            let new = text(content, "newText");
+            let change = match content["oldText"].as_str() {
+                Some(old) => diff::between(old, new),
+                None => diff::written(new),
+            };
+            (text(content, "path").to_owned(), change)
+        })
+        .reduce(|(path, first), (_, next)| (path, first.then(next)))
 }
 
 pub(super) fn command_line(update: &Value) -> Option<&str> {
