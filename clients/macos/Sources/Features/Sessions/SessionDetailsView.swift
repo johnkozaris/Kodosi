@@ -8,9 +8,14 @@ struct SessionDetailsView: View {
     @Environment(\.theme) private var theme
     let session: RuntimeSession
     @State private var sharing = false
-    @State private var name = ""
+    @State private var name: String
     @State private var confirmingLeave = false
     @State private var attempt = Attempt()
+
+    init(session: RuntimeSession) {
+        self.session = session
+        _name = State(initialValue: session.name)
+    }
 
     private var current: RuntimeSession? {
         deps.session(session.id)
@@ -76,7 +81,6 @@ struct SessionDetailsView: View {
         .padding(24)
         .frame(width: 480)
         .buttonStyle(.kodosi(.secondary))
-        .onAppear { name = current?.name ?? session.name }
         .onChange(of: current?.name) { _, value in
             if let value {
                 name = value
