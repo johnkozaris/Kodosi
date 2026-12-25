@@ -301,7 +301,6 @@ async fn session_here(
         name: entry.name,
         access: local::Access {
             project: entry.project_id,
-            project_name: entry.project_name,
             project_sequence: 0,
             people: entry.shared_with,
         },

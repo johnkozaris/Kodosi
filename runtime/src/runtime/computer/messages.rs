@@ -268,6 +268,8 @@ impl Runtime {
             )
             .collect::<Vec<_>>();
         let names = crate::names::MentionNames::new(terminals.iter().map(|(_, name)| *name));
+        let name = self.lists.project_name(id);
+        let name = name.unwrap_or_else(|| "project".to_owned());
         let now = tokio::time::Instant::now();
         for message in fresh {
             let targets = names
@@ -298,11 +300,7 @@ impl Runtime {
                 }
                 let mention = Mention {
                     author: author.to_owned(),
-                    project: access
-                        .project_name
-                        .clone()
-                        .or_else(|| self.lists.project_name(id))
-                        .unwrap_or_else(|| "project".to_owned()),
+                    project: name.clone(),
                     project_id: project,
                     from: sender.clone(),
                     text: message.text.clone(),

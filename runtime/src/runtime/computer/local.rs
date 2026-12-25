@@ -19,6 +19,7 @@ use crate::{
     agents::{Agent, AgentSettings, Launcher},
     network::{LocalPublication, TerminalStatus},
     protocol::{Joined, SessionEntry, SessionStatus},
+    runtime::lists::Lists,
     terminal::{ChatAgent, TerminalLook, TerminalMetadata, TerminalSession},
     text::Text,
 };
@@ -49,7 +50,6 @@ pub(super) struct Local {
 #[derive(Default)]
 pub(super) struct Access {
     pub(super) project: Option<String>,
-    pub(super) project_name: Option<String>,
     pub(super) project_sequence: u64,
     pub(super) people: Vec<String>,
 }
@@ -139,7 +139,9 @@ impl Local {
         id: Uuid,
         owner: Option<&str>,
         device: Option<&str>,
+        lists: &Lists,
     ) -> SessionEntry {
+        let project = self.access.project.as_deref();
         let mut entry = SessionEntry {
             id: id.to_string(),
             incarnation_id: self.terminal.incarnation_id.to_string(),
@@ -153,7 +155,7 @@ impl Local {
                 SessionStatus::Running
             },
             project_id: self.access.project.clone(),
-            project_name: self.access.project_name.clone(),
+            project_name: project.and_then(|id| lists.project_name(id)),
             shared_with: self.access.people.clone(),
             restored_from: self.restored_from.map(|id| id.to_string()),
             joined: self.joined.clone(),
@@ -273,7 +275,6 @@ impl Local {
         if self.access.project != project {
             mentions.forget(id);
             self.access.project = project;
-            self.access.project_name = None;
         }
     }
 

@@ -390,14 +390,15 @@ impl Runtime {
     pub(super) fn local_entry(&self, id: Uuid) -> Option<SessionEntry> {
         let device = self.network.identity().map(|identity| identity.device_id);
         let local = self.here.local.get(&id)?;
-        Some(local.entry(id, self.scope.user.as_deref(), device.as_deref()))
+        let owner = self.scope.user.as_deref();
+        Some(local.entry(id, owner, device.as_deref(), &self.lists))
     }
 
     pub(super) fn local_entries(&self) -> impl Iterator<Item = SessionEntry> {
         let owner = self.scope.user.as_deref();
         let device = self.network.identity().map(|identity| identity.device_id);
         let locals = self.here.local.iter();
-        locals.map(move |(id, local)| local.entry(*id, owner, device.as_deref()))
+        locals.map(move |(id, local)| local.entry(*id, owner, device.as_deref(), &self.lists))
     }
 
     pub(super) fn before_listing(&mut self) {
@@ -420,16 +421,10 @@ impl Runtime {
     /// Takes over what the server lists of the sessions here.
     pub(super) fn server_listed(&mut self, remotes: &[RemoteSession]) {
         for remote in remotes {
-            if let Some(local) = self
-                .here
-                .local
-                .get_mut(&remote.id)
-                .filter(|local| local.terminal.incarnation_id == remote.incarnation_id)
+            let local = self.here.local.get(&remote.id);
+            if local.is_some_and(|local| local.terminal.incarnation_id == remote.incarnation_id)
                 && !self.publications.changes(remote.id)
             {
-                let project = remote.project_id.map(|id| id.to_string());
-                let name = remote.project_name.clone();
-                local.access.project_name = name.filter(|_| local.access.project == project);
                 self.rename_here(remote.id, &remote.name);
             }
         }

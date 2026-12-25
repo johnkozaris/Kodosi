@@ -78,6 +78,7 @@ impl Runtime {
         }
         self.lists.keep(list.clone());
         self.emit(list);
+        self.publish_catalog();
     }
 
     fn app_event(&mut self, event: EventBody) {
