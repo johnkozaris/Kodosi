@@ -1,5 +1,6 @@
 package com.kodosi.mobile.sharing
 
+import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -154,6 +155,55 @@ internal class ConfirmGate(private val readMillis: Long, ticked: Boolean = false
     }
 }
 
+/** How far the panel has come in: it rises, its mark pops up and shakes once. */
+@Stable
+private class Entrance(reduced: Boolean) {
+    val rise = Animatable(if (reduced) 1f else 0f)
+    val pop = Animatable(if (reduced) 1f else 0.6f)
+    val wiggle = Animatable(0f)
+}
+
+@Composable
+private fun rememberEntrance(): Entrance {
+    val reduced = reducedMotion()
+    val popping = snappy<Float>()
+    val haptics = LocalHapticFeedback.current
+    val entrance = remember { Entrance(reduced) }
+    LaunchedEffect(Unit) {
+        haptics.performHapticFeedback(HapticFeedbackType.Reject)
+        if (reduced) return@LaunchedEffect
+        launch { entrance.rise.animateTo(1f, Rising) }
+        delay(MARK_DELAY_MILLIS)
+        launch { entrance.pop.animateTo(1f, popping) }
+        entrance.wiggle.animateTo(0f, Wiggle)
+    }
+    return entrance
+}
+
+/** Only the time counts in which the question is in front. */
+@Composable
+private fun CountsReading(gate: ConfirmGate) {
+    val steps = reducedMotion() || KodosiTheme.colors.paper
+    val resumed = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value
+        .isAtLeast(Lifecycle.State.RESUMED)
+    val front = resumed && LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(gate, front, steps) {
+        if (!front) return@LaunchedEffect
+        try {
+            while (!gate.read) {
+                if (steps) {
+                    gate.front(SystemClock.uptimeMillis())
+                    if (!gate.read) delay(1_000L)
+                } else {
+                    withFrameMillis(gate::front)
+                }
+            }
+        } finally {
+            gate.away()
+        }
+    }
+}
+
 @Composable
 private fun QuestionPanel(
     approval: SharingApproval,
@@ -162,39 +212,8 @@ private fun QuestionPanel(
     refuse: () -> Unit
 ) {
     val colors = KodosiTheme.colors
-    val reduced = reducedMotion()
-    val popping = snappy<Float>()
-    val haptics = LocalHapticFeedback.current
-    val rise = remember { Animatable(if (reduced) 1f else 0f) }
-    val pop = remember { Animatable(if (reduced) 1f else 0.6f) }
-    val wiggle = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        haptics.performHapticFeedback(HapticFeedbackType.Reject)
-        if (reduced) return@LaunchedEffect
-        launch { rise.animateTo(1f, Rising) }
-        delay(MARK_DELAY_MILLIS)
-        launch { pop.animateTo(1f, popping) }
-        wiggle.animateTo(0f, Wiggle)
-    }
-    val resumed = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value
-        .isAtLeast(Lifecycle.State.RESUMED)
-    val front = resumed && LocalWindowInfo.current.isWindowFocused
-    LaunchedEffect(gate, front, reduced, colors.paper) {
-        if (front) {
-            try {
-                if (reduced || colors.paper) {
-                    while (!gate.read) {
-                        gate.front(android.os.SystemClock.uptimeMillis())
-                        if (!gate.read) delay(1_000L)
-                    }
-                } else {
-                    while (!gate.read) withFrameMillis(gate::front)
-                }
-            } finally {
-                gate.away()
-            }
-        }
-    }
+    val entrance = rememberEntrance()
+    CountsReading(gate)
     val spoken = listOfNotNull(approval.title, approval.asker, approval.message).joinToString("\n")
     Box(
         Modifier.fillMaxWidth().semantics { testTagsAsResourceId = true }
@@ -204,7 +223,7 @@ private fun QuestionPanel(
         Column(
             Modifier.widthIn(max = 440.dp).fillMaxWidth()
                 .graphicsLayer {
-                    val shown = rise.value
+                    val shown = entrance.rise.value
                     alpha = shown.coerceIn(0f, 1f)
                     scaleX = 0.95f + 0.05f * shown
                     scaleY = scaleX
@@ -220,39 +239,37 @@ private fun QuestionPanel(
                 Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                CautionMark({ pop.value }, { wiggle.value })
+                CautionMark({ entrance.pop.value }, { entrance.wiggle.value })
                 Text(approval.title, Modifier.semantics { heading() }, style = KodosiType.title, color = colors.ink)
                 approval.asker?.let { Asker(it) }
                 Text(approval.message, style = KodosiType.body, color = colors.ink)
                 Consent(approval.consent, gate.ticked) { gate.ticked = it }
             }
-            FlowRow(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                KodosiButton(
-                    stringResource(R.string.cancel),
-                    onClick = refuse,
-                    modifier = Modifier.testTag("sharing.question.cancel"),
-                    kind = ButtonKind.SECONDARY
-                )
-                KodosiButton(
-                    onClick = { answer(true) },
-                    modifier = Modifier.testTag("sharing.question.confirm"),
-                    kind = ButtonKind.DANGER,
-                    enabled = gate.opens
-                ) {
-                    Text(
-                        approval.confirm,
-                        Modifier.weight(1f, fill = false),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    ReadRing(!gate.read, { gate.left }, approval.readSeconds)
-                }
-            }
+            Answers(approval, gate, refuse) { answer(true) }
         }
+    }
+}
+
+@Composable
+private fun Answers(approval: SharingApproval, gate: ConfirmGate, refuse: () -> Unit, allow: () -> Unit) = FlowRow(
+    Modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+    verticalArrangement = Arrangement.spacedBy(8.dp)
+) {
+    KodosiButton(
+        stringResource(R.string.cancel),
+        onClick = refuse,
+        modifier = Modifier.testTag("sharing.question.cancel"),
+        kind = ButtonKind.SECONDARY
+    )
+    KodosiButton(
+        onClick = allow,
+        modifier = Modifier.testTag("sharing.question.confirm"),
+        kind = ButtonKind.DANGER,
+        enabled = gate.opens
+    ) {
+        Text(approval.confirm, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        ReadRing(!gate.read, { gate.left }, approval.readSeconds)
     }
 }
 
