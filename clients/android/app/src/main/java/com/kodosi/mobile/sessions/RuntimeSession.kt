@@ -121,6 +121,9 @@ data class RuntimeSession(
     val unseen: Boolean get() = attention || unread
 
     val agent: AgentKind get() = AgentKind.of(program)
+
+    /** What a person writes for it goes into its chat, and otherwise into its terminal. */
+    val chats: Boolean get() = face != null && shownFace == SessionFace.CHAT
 }
 
 fun lastName(path: String): String =

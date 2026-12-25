@@ -32,7 +32,6 @@ import com.kodosi.mobile.runtime.NativeRuntime
 import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.sessions.RuntimeSession
-import com.kodosi.mobile.sessions.SessionFace
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.DockItem
 import com.kodosi.mobile.ui.EmptyState
@@ -205,7 +204,7 @@ private suspend fun AppModel.askAbout(session: RuntimeSession, key: String?, sel
     )?.decodeToString() ?: throw RuntimeFailure(words.didNotWork)
     if (session.dosi) {
         dosi.ask(question)
-    } else if (session.shownFace == SessionFace.CHAT && session.face != null) {
+    } else if (session.chats) {
         chats.chat(session.id).write(question)
     } else {
         sessions.act("session.input", session, fields("text" to question))
