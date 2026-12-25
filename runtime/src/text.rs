@@ -39,7 +39,8 @@ pub enum Language {
 }
 
 /// Each language with its tag and its words, in the order of `Language`. The code itself is English.
-const LANGUAGES: [(Language, &str, &str); 9] = [
+/// It is a static, because the compiler copies half a megabyte of words to each place that uses a const.
+static LANGUAGES: [(Language, &str, &str); 9] = [
     (Language::English, "en", "{}"),
     (Language::German, "de", include_str!("../texts/de.json")),
     (Language::Greek, "el", include_str!("../texts/el.json")),
