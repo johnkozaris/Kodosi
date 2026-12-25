@@ -32,6 +32,8 @@ class SharingApprovals(private val commands: CommandSink) {
             }
 
             "sharing.approvalEnded" -> event.string("approvalId")?.let(::drop)
+
+            else -> event.untaken()
         }
     }
 

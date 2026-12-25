@@ -30,6 +30,15 @@ struct AppModelTests {
         try model.receive(RuntimeEvent(data))
     }
 
+    @Test func `every event of the runtime reaches somebody`() throws {
+        try deliver("account.state", ["step": "ready", "done": 3, "deviceId": "iphone"])
+        // Only the app of a computer gets these. The C interface keeps the last for itself.
+        #expect(try RuntimeContract.untaken(by: model.receive) == [
+            "meeting.notice", "meeting.request", "meeting.state", "project.show", "session.notice", "session.show",
+            "system.restart", "term.bell", "term.notification", "sharing.waiting",
+        ])
+    }
+
     @Test func `a notification tap survives cold account restoration but not a different sign-in`() throws {
         model.asked = .session("s1")
         try deliver("system.ready", userId: nil, epoch: 0, [:])

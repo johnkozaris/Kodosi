@@ -28,6 +28,22 @@ enum RuntimeContract {
         return "\(type) is missing \(missing) and has unknown fields \(unknown)."
     }
 
+    /// The kinds of events that nobody takes here. Who takes one shows also without what it says, so only those that are
+    /// read on the way in say something.
+    static func untaken(by receive: (RuntimeEvent) throws -> Void) throws -> Set<String> {
+        let fields: [String: Any] = [
+            "accountUserId": "user-1", "accountEpoch": 1, "sessions": [], "computers": [], "complete": false, "frame": "",
+            "item": ["id": "", "turn": "", "at": 0, "body": ["kind": "person", "text": ""]],
+        ]
+        let kinds = (schema()["events"] as? [String: Any])?["by type"] as? [String: Any]
+        var untaken: Set<String> = []
+        for kind in try #require(kinds).keys {
+            let event = try RuntimeEvent(JSONSerialization.data(withJSONObject: fields.merging(["type": kind]) { $1 }))
+            do { try receive(event) } catch is UntakenEvent { untaken.insert(kind) } catch {}
+        }
+        return untaken
+    }
+
     private static func schema() -> [String: Any] {
         let url = URL(filePath: #filePath)
             .deletingLastPathComponent()

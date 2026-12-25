@@ -35,6 +35,28 @@ private func testApp(prefix: String) throws -> AppDependencies {
     return app
 }
 
+@Test func `every event of the runtime reaches somebody`() throws {
+    let app = try testApp(prefix: "Events")
+    defer { app.shutdown() }
+    app.commands.transport { _ in 0 }
+    try app.receive(runtimeEvent("account.state", fields: ["step": "ready", "done": .uint(3), "deviceId": "this"]))
+    let contract = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../../protocol/desktop-runtime.json")
+    let shapes = try JSONSerialization.jsonObject(with: Data(contentsOf: contract)) as? [String: Any]
+    let kinds = try #require((shapes?["events"] as? [String: Any])?["by type"] as? [String: Any]).keys
+    // Who takes an event shows also without what it says, so only those that are read on the way in say something.
+    let fields: [String: JSONValue] = [
+        "sessions": [], "computers": [], "complete": false, "frame": "",
+        "item": ["id": "", "turn": "", "at": .uint(0), "body": ["kind": "person", "text": ""]],
+    ]
+    let untaken = try kinds.filter { kind in
+        let event = try runtimeEvent(kind, fields: fields)
+        do { try app.receive(event) } catch is UntakenEvent { return true } catch {}
+        return false
+    }
+    // The first two are a phone's. The C interface keeps the last for itself.
+    #expect(Set(untaken) == ["talk.state", "talk.finish", "sharing.waiting"])
+}
+
 @Test func `a new session keeps its words for their computer, and a late answer takes only what was sent`() async throws {
     let app = try testApp(prefix: "LaunchTarget")
     defer { app.shutdown() }

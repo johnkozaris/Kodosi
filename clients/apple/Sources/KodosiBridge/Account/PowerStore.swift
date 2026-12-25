@@ -71,9 +71,8 @@ public final class PowerStore {
     }
 
     public func receive(_ event: RuntimeEvent) throws {
-        if event.type == "power.state" {
-            list = try event.value("computers", as: [ComputerPower].self)
-        }
+        guard event.type == "power.state" else { throw UntakenEvent() }
+        list = try event.value("computers", as: [ComputerPower].self)
     }
 
     public subscript(deviceId: String?) -> ComputerPower? {

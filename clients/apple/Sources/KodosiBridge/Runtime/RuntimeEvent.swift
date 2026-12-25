@@ -7,6 +7,11 @@ public enum RuntimeNews: Sendable {
     case frame(Data, pipe: String)
 }
 
+/// Nobody in the app takes an event of this type.
+public struct UntakenEvent: Error {
+    public init() {}
+}
+
 /// News from the runtime. Whoever needs something of it reads that in the type that it has.
 public struct RuntimeEvent: DecodableWithConfiguration, Sendable {
     /// What comes many times a second, or can be large. It is read beside the main thread.
