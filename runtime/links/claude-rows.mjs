@@ -213,10 +213,8 @@ function told(rows, runs) {
   const doors = {
     prompt({ words, content, during, unsigned }) {
       // What a person writes while Claude works belongs to the same turn.
-      if (!during) {
-        ends()
-        goes('aborted')
-      }
+      if (!during) ends()
+      goes('aborted')
       hears('row', { door: 'prompt', said: words, content: content.filter(block => block.type === 'image'), unsigned })
     },
     command({ words, unsigned }) {

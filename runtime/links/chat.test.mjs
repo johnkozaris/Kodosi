@@ -120,6 +120,7 @@ test('an earlier conversation of Claude keeps every word of a person, and what c
     ['asks', 'next', says('four', call('third'))],
     ['no', 'asks', gave('third', 'Not this one', { toolDenialKind: 'user-rejected' })],
     ['cut', 'no', { ...says('five', words('Then I')), isAbortedMidStream: true }],
+    ['too', 'cut', queued('human', 'This too')],
   ].map(([uuid, parentUuid, row], at) => ({ uuid, parentUuid, timestamp: new Date(at).toISOString(), ...row }))
   const file = Buffer.from(record.map(row => JSON.stringify(row) + '\n').join(''))
   const $ = {
@@ -145,6 +146,7 @@ test('an earlier conversation of Claude keeps every word of a person, and what c
     ['next', 'prompt', 'Go on'],
     ['asks', 'response', 'third'],
     ['no', 'decided', 'third'], ['no', 'tool-result', 'third'],
-    ['cut', 'response', 'Then I'], ['cut', 'turnEnd', 'aborted'],
+    ['cut', 'response', 'Then I'],
+    ['too', 'prompt', 'This too'], ['too', 'turnEnd', 'aborted'],
   ])
 })
