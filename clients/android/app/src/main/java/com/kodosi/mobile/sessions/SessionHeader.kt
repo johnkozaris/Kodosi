@@ -104,12 +104,8 @@ private sealed interface HeaderLine {
     data class Notice(val words: String) : HeaderLine
 
     /** A session on its computer, and there in a folder or on a machine that its shell reached from there. */
-    data class Place(
-        val host: String,
-        val system: ComputerPower.System?,
-        val symbol: AppSymbol,
-        val name: String?
-    ) : HeaderLine
+    data class Place(val host: String, val system: ComputerPower.System?, val symbol: AppSymbol, val name: String?) :
+        HeaderLine
 }
 
 private val ShellContext.Place.symbol: AppSymbol
