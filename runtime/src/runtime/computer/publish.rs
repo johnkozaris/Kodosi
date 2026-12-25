@@ -54,41 +54,25 @@ impl Runtime {
     }
 
     fn publish(&mut self, id: Uuid, publication: ToPublish) {
-        let network = self.network.clone();
-        let generation = self.scope.network_generation;
         self.publications.publish(id);
         let incarnation = publication.session.incarnation_id;
-        let publishing = async move {
-            if network.generation() != generation {
-                return Err(network::Error::Stale);
-            }
-            network.publish(publication).await
-        };
-        self.spawn_for_person(publishing, move |runtime, result| {
-            runtime.published(id, incarnation, result);
-        });
+        self.ask_server(
+            move |network| async move { network.publish(publication).await },
+            move |runtime, result| runtime.published(id, incarnation, result),
+        );
     }
 
     pub(super) fn retire_publications(&mut self) {
         let available = MAX_JOBS.saturating_sub(self.jobs.len());
         for id in self.publications.to_retire(available) {
-            let network = self.network.clone();
-            let generation = self.scope.network_generation;
             self.publications.unpublish(id);
-            let ending = async move {
-                if network.generation() != generation {
-                    return Err(Error::Stale);
-                }
-                network.unpublish(id).await.map_err(Error::from)
-            };
-            self.spawn_for_person(ending, move |runtime, result| {
-                runtime.unpublished(id, result);
-            });
+            self.ask_server(
+                move |network| async move { network.unpublish(id).await },
+                move |runtime, result| runtime.unpublished(id, result),
+            );
         }
     }
-}
 
-impl Runtime {
     pub(in crate::runtime) fn sharing_changed(&mut self, sharing: SessionSharing) {
         let id = sharing.session;
         let Some(local) = self

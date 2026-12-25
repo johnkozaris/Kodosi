@@ -10,7 +10,7 @@ use super::{Link, Opening, Phase, View};
 use crate::runtime::Runtime;
 use crate::{
     Command, Error, Result,
-    network::{RemoteConnection, STABLE_CONNECTION},
+    network::{self, RemoteConnection, STABLE_CONNECTION},
     runtime::{Client, sessions::attention::Shown},
     terminal::RemoteTerminal,
     text::Text,
@@ -177,20 +177,16 @@ impl Runtime {
         view.problem = None;
         let typing = Arc::clone(&view.typing);
         self.publish_catalog();
-        let network = self.network.clone();
-        let generation = self.scope.network_generation;
-        let connecting = async move {
-            if network.generation() != generation {
-                return Err(Error::Stale);
-            }
-            tokio::select! {
-                () = cancellation.cancelled() => Err(Error::Stale),
-                result = network.connect_remote(id, typing) => result.map_err(Error::from),
-            }
-        };
-        self.spawn_for_person(connecting, move |runtime, result| {
-            runtime.connected(id, attempt, result);
-        });
+        self.ask_server(
+            move |network| async move {
+                let connecting = network.connect_remote(id, typing);
+                let connected = cancellation.run_until_cancelled(connecting).await;
+                connected.ok_or(network::Error::Stale)?
+            },
+            move |runtime, result| {
+                runtime.connected(id, attempt, result.map_err(Error::from));
+            },
+        );
         Ok(())
     }
 
