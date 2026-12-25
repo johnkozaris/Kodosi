@@ -1,7 +1,7 @@
 //! An agent that runs: what its command line says, the lines that change it, and the words that
 //! start it again as it runs.
 
-use super::{Notes, known::ModelLine, shell_word};
+use super::{known::ModelLine, shell_word};
 use crate::agents::{
     Agent, Permissions, SessionFace,
     live::{AgentSettings, is_value},
@@ -76,7 +76,7 @@ impl Agent {
         self,
         arguments: &[String],
         changed: &AgentSettings,
-        notes: &Notes,
+        with_permissions: bool,
     ) -> Vec<String> {
         fn words(now: Option<&[&str]>, said: Vec<String>) -> Vec<String> {
             now.map_or(said, |words| {
@@ -87,7 +87,7 @@ impl Agent {
         let known = self.known();
         let started = self.started_with(arguments);
         let mut chosen = self.model_words(&started.changed(changed));
-        if !(known.keeps_permissions)(notes) {
+        if with_permissions {
             let mode = &known.permissions;
             let now = changed
                 .permissions

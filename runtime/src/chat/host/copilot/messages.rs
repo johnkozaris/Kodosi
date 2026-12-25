@@ -3,13 +3,16 @@
 use serde_json::Value;
 
 use super::{Copilot, tools::is_picture};
-use crate::chat::{
-    host::{
-        agent::{failed_note, list, pictured, text, words},
-        pictures,
-        state::Chat,
+use crate::{
+    chat::{
+        host::{
+            agent::{answer, failed_note, list, pictured, text, words},
+            pictures,
+            state::Chat,
+        },
+        items::ChatGiven,
     },
-    items::ChatGiven,
+    text::without_escapes,
 };
 
 impl Copilot {
@@ -32,7 +35,7 @@ impl Copilot {
         self.people.remember(chat, id, row);
     }
 
-    pub(super) fn did(&mut self, chat: &mut Chat, event: &Value) {
+    pub(super) fn did(&mut self, chat: &mut Chat, event: &Value, at: u64) {
         let n = event["n"].as_u64();
         let error = if event["timedOut"] == true {
             Some(
@@ -57,14 +60,14 @@ impl Copilot {
                 }
                 self.retire_handed(chat);
             }
-        } else if let Some(at) = self.changes.iter().position(|change| Some(*change) == n) {
-            self.changes.remove(at);
+        } else if let Some(change) = self.changes.iter().position(|change| Some(*change) == n) {
+            self.changes.remove(change);
         } else if n.is_some() {
-            self.sent_message(chat, n, error, event);
+            self.sent_message(chat, n, error, event, at);
             return;
         }
         if let Some(error) = error {
-            chat.push(crate::clock::now_ms(), failed_note(&error, ""));
+            chat.push(at, failed_note(&error, ""));
         }
     }
 
@@ -74,6 +77,7 @@ impl Copilot {
         n: Option<u64>,
         error: Option<String>,
         event: &Value,
+        at: u64,
     ) {
         let Some(handed) = self.handed.take_if(|handed| Some(handed.n) == n) else {
             return;
@@ -92,6 +96,12 @@ impl Copilot {
         } else if event["terminal"] == true {
             chat.queue.take_back(&handed.queued);
             chat.queue.in_terminal(&handed.queued);
+        } else if let Some(said) = event["said"].as_str() {
+            chat.ran(&handed.queued, at);
+            let said = without_escapes(said);
+            if !said.trim().is_empty() {
+                chat.push(at, answer(&said, false));
+            }
         } else if !handed.expects_echo {
             chat.queue.remove(&handed.queued);
         } else {

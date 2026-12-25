@@ -251,6 +251,14 @@ async fn a_restored_agent_continues_its_conversation_or_lists_them() {
         back(Agent::Claude, &["claude"], Some("$(id)")).await,
         "claude --resume '$(id)'"
     );
+    // Claude has written nothing before the first message, so it cannot come back to this one.
+    let silent = crate::agents::Front {
+        silent: true,
+        ..front(&claude, Some(id))
+    };
+    let line = launcher.line_back(Agent::Claude, silent).await.unwrap();
+    assert!(line.named);
+    assert_eq!(line.line, "claude --model opus --effort high");
     let codex = [
         "codex",
         "-m",
@@ -287,5 +295,14 @@ async fn a_codex_that_comes_back_through_its_server_keeps_the_permissions_of_its
     assert_eq!(
         launcher.line_back(Agent::Codex, front).await.unwrap().line,
         format!("codex -m gpt-5.6-sol --remote \"$KODOSI_CODEX_SERVER\" resume {id}")
+    );
+    let silent = crate::agents::Front {
+        silent: true,
+        ..self::front(&words, Some(id))
+    };
+    assert_eq!(
+        launcher.line_back(Agent::Codex, silent).await.unwrap().line,
+        "codex -m gpt-5.6-sol -s read-only -a on-request --remote \"$KODOSI_CODEX_SERVER\"",
+        "a new conversation has no permissions of its own"
     );
 }

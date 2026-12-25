@@ -37,6 +37,7 @@ const READ = {
   'tool.shell_output': ['toolCallId', 'text'],
   'tool.execution_progress': ['toolCallId', 'progressMessage'],
   'tool.execution_complete': ['toolCallId', 'success'],
+  'system.notification': ['kind'],
   'permission.completed': ['toolCallId', 'result'],
   'elicitation.requested': ['requestId', 'toolCallId'],
   'elicitation.completed': ['requestId', 'action', 'content'],
@@ -53,6 +54,12 @@ const READ = {
 }
 const QUOTA = ['remainingPercentage', 'isUnlimitedEntitlement', 'usageAllowedWithExhaustedQuota', 'resetDateEpochMs']
 const NANO_PER_CREDIT = 1e9
+// Copilot's own line before the words that a person scheduled.
+const SCHEDULED = /^\[Scheduled prompt #\d+\]\n/
+// What these two do shows in the chat by itself.
+const SHOW_THEMSELVES = ['autopilot', 'compact']
+// The terminal has these two and shows nothing for them: another conversation is there.
+const START_ANEW = ['clear', 'new']
 
 let socket = process.env.KODOSI_AGENT_PIPE || process.env.KODOSI_AGENT_LINK || ''
 const sessionId = process.env.KODOSI_SESSION_ID || ''
@@ -60,6 +67,7 @@ const loaded = Date.now().toString(36)
 let asks = 0
 let session = null
 const steered = new Map()
+const offered = new Map()
 let idle = 0
 let early = []
 let restoring
@@ -99,27 +107,25 @@ function shaped(event, assets) {
   if (raw.fusion && !raw.fusion.commitId &&
       (thinking || event.type === 'assistant.message_start' || event.type === 'assistant.message_delta')) return null
   const message = event.type === 'user.message' || event.type === 'assistant.message'
+  if (event.type === 'user.message' && !isPersons(raw)) return null
   const data = {}
   for (const field of fields) {
     if (raw[field] === undefined) continue
     if (field === 'discardedMessageIds' || field === 'discardedReasoningIds') {
       if (Array.isArray(raw[field])) data[field] = raw[field].filter(id => typeof id === 'string' && id.length <= 400).slice(-400)
     } else if (event.type === 'user.message' && field === 'content') {
-      data[field] = display(raw[field], 64 * 1024)
+      data[field] = display(raw[field]?.replace(SCHEDULED, ''), 64 * 1024)
     } else if (thinking || field === 'deltaContent' || (message && field === 'content')) {
       data[field] = display(raw[field])
     } else if (field === 'result' && event.type === 'permission.completed') {
-      data.result = { kind: typeof raw.result?.kind === 'string' ? raw.result.kind : undefined }
+      data.result = { kind: display(raw.result?.kind, 400), feedback: display(raw.result?.feedback, 64 * 1024) }
     } else if (field === 'arguments' && (raw.mcpServerName || raw.mcpToolName || raw.mcpServerDisplayName)) {
       data.arguments = mcpInput(raw.arguments)
     } else {
       data[field] = brief(raw[field])
     }
   }
-  if (event.type === 'assistant.message' && !event.agentId && Array.isArray(raw.citations?.sources)) {
-    data.sources = raw.citations.sources.slice(0, 64).filter(source => typeof source?.url === 'string' && source.url.length <= 2048)
-      .slice(0, 16).map(({ url, title }) => ({ url, title: display(title, 400) }))
-  }
+  if (event.type === 'assistant.message' && !event.agentId) data.sources = sourcesOf(raw.citations?.sources)
   if (event.type === 'user.message' && Array.isArray(event.data && event.data.attachments)) {
     data.attachments = event.data.attachments.slice(0, 16).map(attached => {
       const { type, path, mimeType } = attached || {}
@@ -140,6 +146,8 @@ function shaped(event, assets) {
     }
     const exitCode = raw.shellExecution?.exitCode
     if (Number.isSafeInteger(exitCode)) data.shellExecution = { exitCode }
+    data.sources = sourcesOf(pagesOf(result?.content))
+    data.shell = display(result?.structuredContent?.shellId, 400)
     if (result) {
       data.result = {}
       for (const key of ['content', 'detailedContent']) {
@@ -151,6 +159,33 @@ function shaped(event, assets) {
     within(data.pictures)
   }
   return { type: event.type, data, id: event.id, agent: event.agentId, at: Date.parse(event.timestamp) || undefined }
+}
+
+// The record keeps a thought only with the message that came of it.
+function thoughtBefore({ type, data, ...event }) {
+  if (type !== 'assistant.message' || !data?.reasoningText) return null
+  return { ...event, type: 'assistant.reasoning', data: { reasoningId: 'before ' + data.messageId, content: data.reasoningText } }
+}
+
+// Copilot slips in messages of its own, and names their source.
+function isPersons({ source = 'user', isAutopilotContinuation }) {
+  return !isAutopilotContinuation && (source === 'user' || source.startsWith('schedule-'))
+}
+
+function sourcesOf(pages) {
+  if (!Array.isArray(pages)) return undefined
+  return pages.slice(0, 64).filter(page => typeof page?.url === 'string' && page.url.length <= 2048)
+    .slice(0, 16).map(({ url, title }) => ({ url, title: display(title, 400) }))
+}
+
+// The pages that Copilot's own search of the web found.
+function pagesOf(content) {
+  if (typeof content !== 'string' || !content.startsWith('{"search_result_groups":')) return undefined
+  try {
+    return JSON.parse(content).search_result_groups.flatMap(group => group.items ?? [])
+  } catch {
+    return undefined
+  }
 }
 
 function bytesOf(blob, assets) {
@@ -257,6 +292,8 @@ const readTasks = readings('tasks', async () => {
 
 const readCommands = readings('commands', async () => {
   const { commands } = await session.rpc.commands.list()
+  offered.clear()
+  for (const command of commands) for (const name of [command.name, ...command.aliases ?? []]) offered.set(name, command)
   return { commands: commandList(commands).map(({ name, description, input, kind }) => ({
     name, description: display(description, 400), hint: display(input?.hint, 400), origin: display(kind, 400),
   })) }
@@ -326,7 +363,7 @@ async function restore(facts) {
   }
   const recorded = events.filter(event =>
     READ[event.type] && event.type !== 'assistant.message_delta' && event.type !== 'assistant.reasoning_delta')
-  const history = recorded.map(event => shaped(event, assets)).filter(Boolean)
+  const history = recorded.flatMap(event => [thoughtBefore(event), event]).map(event => shaped(event, assets)).filter(Boolean)
   const journal = await pictureJournal(session, sessionId, history, arriving)
   if (arriving !== early) return restore(facts)
   // The listener appends to this same array while reading the journal. From here
@@ -390,13 +427,27 @@ async function change(command) {
   }
 }
 
+// Copilot gives the answer to a command of its own back. Its queue takes what starts work, and what only its terminal
+// has or leaves to the person there. The queue never says which of the two it was.
+async function obey(text) {
+  const [, name, input] = /^\/(\S*)\s*([^]*)$/.exec(text)
+  const command = offered.get(name)
+  const works = command && (command.kind !== 'builtin' || command.schedulable || SHOW_THEMSELVES.includes(command.name))
+  const result = command && !works ? await optional(() => session.rpc.commands.invoke({ name, input })) : undefined
+  if (result?.kind === 'text') return { said: display(result.text) }
+  if (result?.kind === 'completed') return { said: display(result.message ?? '') }
+  if (result?.kind === 'add-timeline-entry') return { said: display(result.entry.text) }
+  await session.rpc.commands.enqueue({ command: text })
+  return { terminal: !works && !START_ANEW.includes(name) && !['agent-prompt', 'set-model', 'set-plan-model'].includes(result?.kind) }
+}
+
 async function run(command) {
   const loadedHistory = restoring
   if (command.do === 'change') return change(command)
   if (command.do === 'command') {
     try {
-      const result = await session.rpc.commands.enqueue({ command: command.text })
-      if (loadedHistory === restoring) tell('did', { n: command.n, terminal: !result.queued })
+      const answer = await obey(String(command.text).trim())
+      if (loadedHistory === restoring) tell('did', { n: command.n, ...answer })
     } catch (error) {
       if (loadedHistory === restoring) tell('did', { n: command.n, error: reason(error) })
     }

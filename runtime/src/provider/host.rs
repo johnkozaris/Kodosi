@@ -15,9 +15,9 @@ use std::path::{Path, PathBuf};
 
 use super::{ConversationListPage, ConversationPage, Provider, ProviderInfo};
 
-pub(crate) use codex::shown as codex_shown;
+pub(crate) use codex::{keeps as codex_keeps, shown as codex_shown};
 pub(crate) use decode::claude_prompt;
-pub(crate) use resume::{claude_background, claude_shown, copilot_shown};
+pub(crate) use resume::{claude_background, claude_keeps, claude_shown, copilot_shown};
 
 /// Reads files beside the caller. `what` names the work when it breaks off.
 async fn beside<T: Send + 'static>(

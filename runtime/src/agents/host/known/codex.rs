@@ -17,7 +17,7 @@ use crate::{
             variable_word,
         },
     },
-    provider::codex_shown,
+    provider::{codex_keeps, codex_shown},
 };
 
 const SANDBOXES: &[(&str, Permissions)] = &[
@@ -148,6 +148,7 @@ pub(super) static KNOWN: Known = Known {
     resume: Some("resume"),
     lists_conversations: true,
     shown: codex_shown,
+    keeps: codex_keeps,
     keeps_permissions: |notes| notes.codex_servers.is_some(),
     chat: Chat::Linked,
     model_named: |name| Some(name),

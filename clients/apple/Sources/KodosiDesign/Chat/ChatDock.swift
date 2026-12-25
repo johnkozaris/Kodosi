@@ -197,7 +197,7 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
             let found = commands.isEmpty ? mentions.found(in: chat.draft, focused: focus.isFocused, targets: peers) : []
             ComposerStack {
                 if !commands.isEmpty {
-                    ChatCommandList(commands: commands, picked: $picked, choose: choose)
+                    ChatCommandList(commands: commands, selected: selectedCommand(in: commands)?.id, picked: $picked, choose: choose)
                         .transition(AnyTransition.rise.animation(theme.motion.snappy))
                 } else if !found.isEmpty {
                     MentionSuggestions(
@@ -410,17 +410,21 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
         return true
     }
 
+    private func selectedCommand(in commands: [ChatCommand]) -> ChatCommand? {
+        commands.first { $0.id == picked } ?? ChatCommandMatch.meant(by: chat.draft, in: commands)
+    }
+
     private func moveCommand(by step: Int) -> Bool? {
         let commands = offered
         guard !commands.isEmpty else { return nil }
-        let index = commands.firstIndex { $0.id == picked } ?? 0
+        let selected = selectedCommand(in: commands)?.id
+        let index = commands.firstIndex { $0.id == selected } ?? (step > 0 ? -1 : commands.count)
         picked = commands[(index + step + commands.count) % commands.count].id
         return true
     }
 
     private func takeCommand() -> Bool? {
-        let commands = offered
-        guard let command = commands.first(where: { $0.id == picked }) ?? commands.first else { return nil }
+        guard let command = selectedCommand(in: offered) else { return nil }
         guard chat.draft != "/\(command.name)" else { return false }
         choose(command)
         return true
