@@ -228,20 +228,16 @@
         <translation>这台电脑</translation>
     </message>
     <message>
-        <source>Type a command</source>
-        <translation>输入命令</translation>
+        <source>Close</source>
+        <translation>关闭</translation>
     </message>
     <message>
         <source>Type a task</source>
         <translation>输入任务</translation>
     </message>
     <message>
-        <source>Close</source>
-        <translation>关闭</translation>
-    </message>
-    <message>
-        <source>Folder</source>
-        <translation>文件夹</translation>
+        <source>Type a command</source>
+        <translation>输入命令</translation>
     </message>
     <message>
         <source>First prompt</source>
@@ -256,28 +252,16 @@
         <translation>打开终端</translation>
     </message>
     <message>
-        <source>Start %1</source>
-        <translation>启动 %1</translation>
-    </message>
-    <message>
         <source>Install %1</source>
         <translation>安装 %1</translation>
     </message>
     <message>
+        <source>Start %1</source>
+        <translation>启动 %1</translation>
+    </message>
+    <message>
         <source>Resume a conversation</source>
         <translation>继续对话</translation>
-    </message>
-    <message>
-        <source>Project unavailable</source>
-        <translation>项目不可用</translation>
-    </message>
-    <message>
-        <source>No project</source>
-        <translation>无项目</translation>
-    </message>
-    <message>
-        <source>Project</source>
-        <translation>项目</translation>
     </message>
 </context>
 <context>
@@ -2931,6 +2915,13 @@
     </message>
 </context>
 <context>
+    <name>LauncherFolderKey</name>
+    <message>
+        <source>Folder</source>
+        <translation>文件夹</translation>
+    </message>
+</context>
+<context>
     <name>LauncherFolders</name>
     <message>
         <source>Home</source>
@@ -2997,6 +2988,21 @@
     <message>
         <source>Verbosity</source>
         <translation>详细程度</translation>
+    </message>
+</context>
+<context>
+    <name>LauncherProjectKey</name>
+    <message>
+        <source>Project unavailable</source>
+        <translation>项目不可用</translation>
+    </message>
+    <message>
+        <source>No project</source>
+        <translation>无项目</translation>
+    </message>
+    <message>
+        <source>Project</source>
+        <translation>项目</translation>
     </message>
 </context>
 <context>

@@ -228,20 +228,16 @@
         <translation>このコンピュータ</translation>
     </message>
     <message>
-        <source>Type a command</source>
-        <translation>コマンドを入力</translation>
+        <source>Close</source>
+        <translation>閉じる</translation>
     </message>
     <message>
         <source>Type a task</source>
         <translation>タスクを入力</translation>
     </message>
     <message>
-        <source>Close</source>
-        <translation>閉じる</translation>
-    </message>
-    <message>
-        <source>Folder</source>
-        <translation>フォルダ</translation>
+        <source>Type a command</source>
+        <translation>コマンドを入力</translation>
     </message>
     <message>
         <source>First prompt</source>
@@ -256,28 +252,16 @@
         <translation>ターミナルを開く</translation>
     </message>
     <message>
-        <source>Start %1</source>
-        <translation>%1 を起動</translation>
-    </message>
-    <message>
         <source>Install %1</source>
         <translation>%1 をインストール</translation>
     </message>
     <message>
+        <source>Start %1</source>
+        <translation>%1 を起動</translation>
+    </message>
+    <message>
         <source>Resume a conversation</source>
         <translation>会話を再開</translation>
-    </message>
-    <message>
-        <source>Project unavailable</source>
-        <translation>プロジェクトを利用できません</translation>
-    </message>
-    <message>
-        <source>No project</source>
-        <translation>プロジェクトなし</translation>
-    </message>
-    <message>
-        <source>Project</source>
-        <translation>プロジェクト</translation>
     </message>
 </context>
 <context>
@@ -2931,6 +2915,13 @@
     </message>
 </context>
 <context>
+    <name>LauncherFolderKey</name>
+    <message>
+        <source>Folder</source>
+        <translation>フォルダ</translation>
+    </message>
+</context>
+<context>
     <name>LauncherFolders</name>
     <message>
         <source>Home</source>
@@ -2997,6 +2988,21 @@
     <message>
         <source>Verbosity</source>
         <translation>詳細度</translation>
+    </message>
+</context>
+<context>
+    <name>LauncherProjectKey</name>
+    <message>
+        <source>Project unavailable</source>
+        <translation>プロジェクトを利用できません</translation>
+    </message>
+    <message>
+        <source>No project</source>
+        <translation>プロジェクトなし</translation>
+    </message>
+    <message>
+        <source>Project</source>
+        <translation>プロジェクト</translation>
     </message>
 </context>
 <context>

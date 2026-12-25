@@ -229,20 +229,16 @@
         <translation>Este ordenador</translation>
     </message>
     <message>
-        <source>Type a command</source>
-        <translation>Escribe un comando</translation>
+        <source>Close</source>
+        <translation>Cerrar</translation>
     </message>
     <message>
         <source>Type a task</source>
         <translation>Escribe una tarea</translation>
     </message>
     <message>
-        <source>Close</source>
-        <translation>Cerrar</translation>
-    </message>
-    <message>
-        <source>Folder</source>
-        <translation>Carpeta</translation>
+        <source>Type a command</source>
+        <translation>Escribe un comando</translation>
     </message>
     <message>
         <source>First prompt</source>
@@ -257,28 +253,16 @@
         <translation>Abrir un terminal</translation>
     </message>
     <message>
-        <source>Start %1</source>
-        <translation>Iniciar %1</translation>
-    </message>
-    <message>
         <source>Install %1</source>
         <translation>Instalar %1</translation>
     </message>
     <message>
+        <source>Start %1</source>
+        <translation>Iniciar %1</translation>
+    </message>
+    <message>
         <source>Resume a conversation</source>
         <translation>Retomar una conversación</translation>
-    </message>
-    <message>
-        <source>Project unavailable</source>
-        <translation>Proyecto no disponible</translation>
-    </message>
-    <message>
-        <source>No project</source>
-        <translation>Sin proyecto</translation>
-    </message>
-    <message>
-        <source>Project</source>
-        <translation>Proyecto</translation>
     </message>
 </context>
 <context>
@@ -2947,6 +2931,13 @@
     </message>
 </context>
 <context>
+    <name>LauncherFolderKey</name>
+    <message>
+        <source>Folder</source>
+        <translation>Carpeta</translation>
+    </message>
+</context>
+<context>
     <name>LauncherFolders</name>
     <message>
         <source>Home</source>
@@ -3013,6 +3004,21 @@
     <message>
         <source>Verbosity</source>
         <translation>Verbosidad</translation>
+    </message>
+</context>
+<context>
+    <name>LauncherProjectKey</name>
+    <message>
+        <source>Project unavailable</source>
+        <translation>Proyecto no disponible</translation>
+    </message>
+    <message>
+        <source>No project</source>
+        <translation>Sin proyecto</translation>
+    </message>
+    <message>
+        <source>Project</source>
+        <translation>Proyecto</translation>
     </message>
 </context>
 <context>

@@ -229,20 +229,16 @@
         <translation>Cet ordinateur</translation>
     </message>
     <message>
-        <source>Type a command</source>
-        <translation>Saisissez une commande</translation>
+        <source>Close</source>
+        <translation>Fermer</translation>
     </message>
     <message>
         <source>Type a task</source>
         <translation>Saisissez une tâche</translation>
     </message>
     <message>
-        <source>Close</source>
-        <translation>Fermer</translation>
-    </message>
-    <message>
-        <source>Folder</source>
-        <translation>Dossier</translation>
+        <source>Type a command</source>
+        <translation>Saisissez une commande</translation>
     </message>
     <message>
         <source>First prompt</source>
@@ -257,28 +253,16 @@
         <translation>Ouvrir un terminal</translation>
     </message>
     <message>
-        <source>Start %1</source>
-        <translation>Lancer %1</translation>
-    </message>
-    <message>
         <source>Install %1</source>
         <translation>Installer %1</translation>
     </message>
     <message>
+        <source>Start %1</source>
+        <translation>Lancer %1</translation>
+    </message>
+    <message>
         <source>Resume a conversation</source>
         <translation>Reprendre une conversation</translation>
-    </message>
-    <message>
-        <source>Project unavailable</source>
-        <translation>Projet indisponible</translation>
-    </message>
-    <message>
-        <source>No project</source>
-        <translation>Aucun projet</translation>
-    </message>
-    <message>
-        <source>Project</source>
-        <translation>Projet</translation>
     </message>
 </context>
 <context>
@@ -2947,6 +2931,13 @@
     </message>
 </context>
 <context>
+    <name>LauncherFolderKey</name>
+    <message>
+        <source>Folder</source>
+        <translation>Dossier</translation>
+    </message>
+</context>
+<context>
     <name>LauncherFolders</name>
     <message>
         <source>Home</source>
@@ -3013,6 +3004,21 @@
     <message>
         <source>Verbosity</source>
         <translation>Verbosité</translation>
+    </message>
+</context>
+<context>
+    <name>LauncherProjectKey</name>
+    <message>
+        <source>Project unavailable</source>
+        <translation>Projet indisponible</translation>
+    </message>
+    <message>
+        <source>No project</source>
+        <translation>Aucun projet</translation>
+    </message>
+    <message>
+        <source>Project</source>
+        <translation>Projet</translation>
     </message>
 </context>
 <context>

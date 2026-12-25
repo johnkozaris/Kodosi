@@ -228,20 +228,16 @@
         <translation>이 컴퓨터</translation>
     </message>
     <message>
-        <source>Type a command</source>
-        <translation>명령어 입력</translation>
+        <source>Close</source>
+        <translation>닫기</translation>
     </message>
     <message>
         <source>Type a task</source>
         <translation>작업 입력</translation>
     </message>
     <message>
-        <source>Close</source>
-        <translation>닫기</translation>
-    </message>
-    <message>
-        <source>Folder</source>
-        <translation>폴더</translation>
+        <source>Type a command</source>
+        <translation>명령어 입력</translation>
     </message>
     <message>
         <source>First prompt</source>
@@ -256,28 +252,16 @@
         <translation>터미널 열기</translation>
     </message>
     <message>
-        <source>Start %1</source>
-        <translation>%1 시작</translation>
-    </message>
-    <message>
         <source>Install %1</source>
         <translation>%1 설치</translation>
     </message>
     <message>
+        <source>Start %1</source>
+        <translation>%1 시작</translation>
+    </message>
+    <message>
         <source>Resume a conversation</source>
         <translation>대화 이어가기</translation>
-    </message>
-    <message>
-        <source>Project unavailable</source>
-        <translation>프로젝트를 사용할 수 없음</translation>
-    </message>
-    <message>
-        <source>No project</source>
-        <translation>프로젝트 없음</translation>
-    </message>
-    <message>
-        <source>Project</source>
-        <translation>프로젝트</translation>
     </message>
 </context>
 <context>
@@ -2931,6 +2915,13 @@
     </message>
 </context>
 <context>
+    <name>LauncherFolderKey</name>
+    <message>
+        <source>Folder</source>
+        <translation>폴더</translation>
+    </message>
+</context>
+<context>
     <name>LauncherFolders</name>
     <message>
         <source>Home</source>
@@ -2997,6 +2988,21 @@
     <message>
         <source>Verbosity</source>
         <translation>상세도</translation>
+    </message>
+</context>
+<context>
+    <name>LauncherProjectKey</name>
+    <message>
+        <source>Project unavailable</source>
+        <translation>프로젝트를 사용할 수 없음</translation>
+    </message>
+    <message>
+        <source>No project</source>
+        <translation>프로젝트 없음</translation>
+    </message>
+    <message>
+        <source>Project</source>
+        <translation>프로젝트</translation>
     </message>
 </context>
 <context>

@@ -229,20 +229,16 @@
         <translation>Αυτός ο υπολογιστής</translation>
     </message>
     <message>
-        <source>Type a command</source>
-        <translation>Πληκτρολογήστε μια εντολή</translation>
+        <source>Close</source>
+        <translation>Κλείσιμο</translation>
     </message>
     <message>
         <source>Type a task</source>
         <translation>Πληκτρολογήστε μια εργασία</translation>
     </message>
     <message>
-        <source>Close</source>
-        <translation>Κλείσιμο</translation>
-    </message>
-    <message>
-        <source>Folder</source>
-        <translation>Φάκελος</translation>
+        <source>Type a command</source>
+        <translation>Πληκτρολογήστε μια εντολή</translation>
     </message>
     <message>
         <source>First prompt</source>
@@ -257,28 +253,16 @@
         <translation>Άνοιγμα τερματικού</translation>
     </message>
     <message>
-        <source>Start %1</source>
-        <translation>Εκκίνηση %1</translation>
-    </message>
-    <message>
         <source>Install %1</source>
         <translation>Εγκατάσταση %1</translation>
     </message>
     <message>
+        <source>Start %1</source>
+        <translation>Εκκίνηση %1</translation>
+    </message>
+    <message>
         <source>Resume a conversation</source>
         <translation>Συνέχιση συζήτησης</translation>
-    </message>
-    <message>
-        <source>Project unavailable</source>
-        <translation>Το έργο δεν είναι διαθέσιμο</translation>
-    </message>
-    <message>
-        <source>No project</source>
-        <translation>Χωρίς έργο</translation>
-    </message>
-    <message>
-        <source>Project</source>
-        <translation>Έργο</translation>
     </message>
 </context>
 <context>
@@ -2947,6 +2931,13 @@
     </message>
 </context>
 <context>
+    <name>LauncherFolderKey</name>
+    <message>
+        <source>Folder</source>
+        <translation>Φάκελος</translation>
+    </message>
+</context>
+<context>
     <name>LauncherFolders</name>
     <message>
         <source>Home</source>
@@ -3013,6 +3004,21 @@
     <message>
         <source>Verbosity</source>
         <translation>Λεπτομέρεια</translation>
+    </message>
+</context>
+<context>
+    <name>LauncherProjectKey</name>
+    <message>
+        <source>Project unavailable</source>
+        <translation>Το έργο δεν είναι διαθέσιμο</translation>
+    </message>
+    <message>
+        <source>No project</source>
+        <translation>Χωρίς έργο</translation>
+    </message>
+    <message>
+        <source>Project</source>
+        <translation>Έργο</translation>
     </message>
 </context>
 <context>
