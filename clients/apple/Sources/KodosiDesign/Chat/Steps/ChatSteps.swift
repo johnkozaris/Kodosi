@@ -170,6 +170,7 @@ struct ChatWork: View {
 
 struct StepSymbol: View {
     @Environment(\.theme) private var theme
+    @ScaledMetric(relativeTo: .caption) private var width: CGFloat = 15
     let kind: ChatToolKind
     var sign: StatusSign.Form?
 
@@ -182,7 +183,7 @@ struct StepSymbol: View {
                     .foregroundStyle(theme.colors.inkFaint).accessibilityHidden(true)
             }
         }
-        .frame(width: 15)
+        .frame(width: width)
     }
 }
 
