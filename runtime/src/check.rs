@@ -1,10 +1,10 @@
 //! The limits of what an app, a command or another computer gives. A type says them where it
-//! declares its fields. What several fields owe each other stands in `validate.rs`.
+//! declares its fields. What the fields of a command owe each other stands in `protocol/validate.rs`.
 
-use super::{MAX_COMMAND_BYTES, parse_id};
-use crate::{Error, Result, canvas::MOST_ARGUMENTS, paths};
+use crate::{Error, Result, ids::parse_id, limits::MAX_COMMAND_BYTES, paths};
 
 const MOST_NAME: usize = 128;
+const MOST_ARGUMENTS: usize = 512;
 const MOST_CHOICE: usize = 128;
 const MOST_COMMAND: usize = 1024;
 
@@ -254,7 +254,7 @@ pub(crate) fn conversation_key(value: &impl Texts, _name: &str) -> Result<()> {
 }
 
 pub(crate) fn hardware(value: &impl Texts, _name: &str) -> Result<()> {
-    let known = |text: &str| crate::wake::hardware(text).is_some();
+    let known = |text: &str| kodosi_os::network::hardware(text, ':').is_some();
     each(value, known, || {
         "a hardware address is not valid".to_owned()
     })

@@ -14,8 +14,8 @@ use zeroize::Zeroizing;
 use super::{Error, Identity, Result, backend_client::Account, invalid, proofs};
 use crate::{
     identity::{crypto, keys::DeviceKeys},
-    network::{read_bounded, validate_url},
     text::Text,
+    web::{read_bounded, validate_url},
 };
 
 pub(crate) struct Http {
@@ -127,14 +127,14 @@ impl Http {
                 .ok_or_else(|| invalid("The server did not report its Kodosi versions."))
         };
         supported(
-            crate::protocol::BACKEND_API_VERSION,
+            crate::limits::BACKEND_API_VERSION,
             reported("oldestApiContractVersion")?,
             reported("apiContractVersion")?,
         )?;
         let auth = reported("authContractVersion")?;
-        supported(crate::protocol::AUTH_VERSION, auth, auth)?;
+        supported(crate::limits::AUTH_VERSION, auth, auth)?;
         supported(
-            crate::protocol::TERMINAL_CONNECTION_VERSION,
+            crate::limits::TERMINAL_CONNECTION_VERSION,
             reported("oldestTerminalConnectionProtocolVersion")?,
             reported("terminalConnectionProtocolVersion")?,
         )?;
@@ -579,10 +579,10 @@ fn backend_refusals() -> Vec<Text> {
 #[cfg(test)]
 pub(crate) fn current_versions() -> Value {
     serde_json::json!({
-        "apiContractVersion": crate::protocol::BACKEND_API_VERSION,
-        "oldestApiContractVersion": crate::protocol::BACKEND_API_VERSION,
-        "authContractVersion": crate::protocol::AUTH_VERSION,
-        "terminalConnectionProtocolVersion": crate::protocol::TERMINAL_CONNECTION_VERSION,
-        "oldestTerminalConnectionProtocolVersion": crate::protocol::TERMINAL_CONNECTION_VERSION,
+        "apiContractVersion": crate::limits::BACKEND_API_VERSION,
+        "oldestApiContractVersion": crate::limits::BACKEND_API_VERSION,
+        "authContractVersion": crate::limits::AUTH_VERSION,
+        "terminalConnectionProtocolVersion": crate::limits::TERMINAL_CONNECTION_VERSION,
+        "oldestTerminalConnectionProtocolVersion": crate::limits::TERMINAL_CONNECTION_VERSION,
     })
 }

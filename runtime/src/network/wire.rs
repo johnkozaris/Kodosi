@@ -5,7 +5,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use super::{Result, TerminalControl, TerminalStatus, invalid};
-use crate::protocol::check::Checked as _;
+use crate::check::Checked as _;
 use crate::terminal::{
     TERMINAL_CHECKPOINT_SCHEMA_VERSION, TERMINAL_INPUT_MAX_BYTES, TERMINAL_SNAPSHOT_MAX_BYTES,
 };

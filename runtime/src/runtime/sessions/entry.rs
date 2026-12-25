@@ -3,13 +3,14 @@
 use std::collections::BTreeSet;
 
 use crate::{
+    agents::SessionFace,
     protocol::{
         ConnectionState, Joined, SessionCondition, SessionEntry, SessionKind, SessionShown,
         SessionSign, SessionStatus,
     },
     terminal::{
-        BlockedKind, PlaceKind, ProgramState, ProgramStatus, TerminalFace, TerminalMetadata,
-        Waiting, title_spins, title_words,
+        BlockedKind, PlaceKind, ProgramState, ProgramStatus, TerminalMetadata, Waiting,
+        title_spins, title_words,
     },
     text::Text,
 };
@@ -92,7 +93,7 @@ pub(in crate::runtime) fn shown(entry: &SessionEntry, online: bool) -> SessionSh
     let connected = connected(entry);
     let running = entry.status == SessionStatus::Running;
     let can_control = connected && running;
-    let chat = entry.shown_face == TerminalFace::Chat;
+    let chat = entry.shown_face == SessionFace::Chat;
     let unreachable = remote && !online && !blocked;
     let cut_off = entry.connection_state == ConnectionState::Offline;
     let troubled = blocked || offline || (cut_off && entry.message.is_some());

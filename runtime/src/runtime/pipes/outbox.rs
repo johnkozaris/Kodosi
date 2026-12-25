@@ -13,8 +13,9 @@ use crate::{
     chat::ChatRequest,
     files::Attached,
     hex::hex,
+    ids::parse_id,
     pipe::CHAT_PIPE,
-    protocol::{DraftPlace, message_wait, parse_id},
+    protocol::{DraftPlace, message_wait},
     text::Text,
 };
 

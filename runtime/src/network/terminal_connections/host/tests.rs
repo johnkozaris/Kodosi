@@ -920,7 +920,7 @@ async fn an_unapproved_host_refuses_to_publish_without_calling_the_server() {
 
 struct CanvasView {
     viewer: Channel<Pipe>,
-    _place: crate::canvas::Place,
+    _place: crate::terminal::CanvasOnly,
     _folder: tempfile::TempDir,
     _changes: mpsc::Receiver<crate::terminal::SessionChange>,
 }
@@ -950,7 +950,7 @@ async fn canvas_view(user: &str) -> CanvasView {
     let id = Uuid::now_v7();
     let canvas = crate::canvas::CanvasHandle::spawn(id, folder.path(), services);
     let (told, _changes) = mpsc::channel(8);
-    let place = crate::canvas::Place::open(
+    let place = crate::terminal::CanvasOnly::open(
         id,
         kodosi_os::fs::canonicalize(folder.path()).unwrap(),
         canvas,

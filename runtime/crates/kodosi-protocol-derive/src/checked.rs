@@ -24,7 +24,7 @@ pub(super) fn derive(input: &DeriveInput) -> syn::Result<TokenStream> {
         Data::Union(_) => return Err(Error::new_spanned(name, "a union has no checks")),
     };
     Ok(quote! {
-        impl crate::protocol::check::Checked for #name {
+        impl crate::check::Checked for #name {
             fn check(&self) -> crate::Result<()> {
                 #checks
                 Ok(())
@@ -35,7 +35,7 @@ pub(super) fn derive(input: &DeriveInput) -> syn::Result<TokenStream> {
 }
 
 /// `#[check]` checks a value that has limits of its own. `#[check(id, text(80))]` calls these
-/// functions of `protocol::check` with the value, its name on the wire and what else they need.
+/// functions of `crate::check` with the value, its name on the wire and what else they need.
 fn checks(fields: &Fields) -> syn::Result<(Vec<Ident>, Vec<impl ToTokens>)> {
     let (mut names, mut checks) = (Vec::new(), Vec::new());
     for field in fields {
@@ -48,7 +48,7 @@ fn checks(fields: &Fields) -> syn::Result<(Vec<Ident>, Vec<impl ToTokens>)> {
         };
         names.push(name.clone());
         if matches!(attribute.meta, Meta::Path(_)) {
-            checks.push(quote!(crate::protocol::check::Checked::check(#name)?;));
+            checks.push(quote!(crate::check::Checked::check(#name)?;));
             continue;
         }
         let wire = on_the_wire(name);
@@ -56,9 +56,9 @@ fn checks(fields: &Fields) -> syn::Result<(Vec<Ident>, Vec<impl ToTokens>)> {
         for rule in rules {
             checks.push(if let Expr::Call(call) = &rule {
                 let (rule, args) = (&call.func, call.args.iter());
-                quote!(crate::protocol::check::#rule(#name, #wire #(, #args)*)?;)
+                quote!(crate::check::#rule(#name, #wire #(, #args)*)?;)
             } else {
-                quote!(crate::protocol::check::#rule(#name, #wire)?;)
+                quote!(crate::check::#rule(#name, #wire)?;)
             });
         }
     }

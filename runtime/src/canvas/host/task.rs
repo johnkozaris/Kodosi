@@ -17,11 +17,12 @@ use super::{
     browser_agent::{self, AgentBrowser},
     files::{self, Files, key_of},
     handle::{CanvasHandle, CanvasServices, SavedCanvas, Step, pictures},
-    screen::ScreenState,
 };
+use crate::shared_screen::ScreenState;
 use crate::{
-    canvas::{Canvas, CanvasAnswer, CanvasOpen, CanvasScreen, ScreenShown},
+    canvas::{Canvas, CanvasAnswer, CanvasOpen, CanvasScreen},
     pipe::{BROWSER_PIPE, SCREEN_PIPE},
+    shared_screen::ScreenShown,
     steps::Jobs,
     text::Text,
 };

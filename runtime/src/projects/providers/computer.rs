@@ -6,10 +6,10 @@ use tokio::io::AsyncWriteExt as _;
 use zeroize::Zeroizing;
 
 use super::repository;
+use super::{GitHubState, RepositoryChoice, RepositoryList};
 use crate::{
-    network::{Error, Result, invalid},
+    error::network::{Error, Result, invalid},
     projects::{Issue, Repository, TaskChange},
-    protocol::{GitHubState, RepositoryChoice, RepositoryList},
 };
 
 async fn gh() -> Option<std::path::PathBuf> {
@@ -169,7 +169,7 @@ async fn api_with_token(
         .headers()
         .get("x-ratelimit-remaining")
         .is_some_and(|remaining| remaining.as_bytes() == b"0");
-    let bytes = crate::network::read_bounded(response, 2 * 1024 * 1024).await?;
+    let bytes = crate::web::read_bounded(response, 2 * 1024 * 1024).await?;
     if !status.is_success() {
         return Err(Error::Text(match status.as_u16() {
             403 | 429 if limited => text!(

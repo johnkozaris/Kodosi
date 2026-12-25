@@ -88,7 +88,7 @@ impl Commands {
 
     pub async fn command(&mut self, command: Box<CommandEnvelope>) -> Result<()> {
         let bytes = serde_json::to_vec(&ClientRequest::Command { command })?;
-        if bytes.len() > crate::protocol::MAX_COMMAND_BYTES {
+        if bytes.len() > crate::limits::MAX_COMMAND_BYTES {
             return Err(Error::Invalid("command exceeds 2 MiB".into()));
         }
         write_frame(&mut self.0, &bytes).await

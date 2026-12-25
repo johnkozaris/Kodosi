@@ -56,7 +56,7 @@ impl Viewers {
             return false;
         }
         self.prune();
-        let room = self.connected.len() < crate::protocol::TERMINAL_VIEWERS_MOST
+        let room = self.connected.len() < crate::limits::TERMINAL_VIEWERS_MOST
             || self.connected.contains_key(&connection);
         if room {
             self.disconnect(connection);

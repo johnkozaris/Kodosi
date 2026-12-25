@@ -2,12 +2,9 @@
 //! start it again as it runs.
 
 use super::{Notes, known::ModelLine, shell_word};
-use crate::{
-    agents::{
-        Agent, Permissions,
-        live::{AgentSettings, is_value},
-    },
-    terminal::TerminalFace,
+use crate::agents::{
+    Agent, Permissions, SessionFace,
+    live::{AgentSettings, is_value},
 };
 
 pub(crate) const NO_RUNNING_AGENT: &str = "No agent runs in front in this session.";
@@ -117,7 +114,7 @@ impl Agent {
     pub(crate) fn live_lines(
         self,
         change: &AgentSettings,
-        face: Option<TerminalFace>,
+        face: Option<SessionFace>,
         running: Option<Permissions>,
     ) -> Result<Vec<(String, AgentSettings)>, String> {
         self.takes_live(change, face, running)?;
@@ -128,7 +125,7 @@ impl Agent {
     fn takes_live(
         self,
         change: &AgentSettings,
-        face: Option<TerminalFace>,
+        face: Option<SessionFace>,
         running: Option<Permissions>,
     ) -> Result<(), String> {
         let (label, known) = (self.label(), self.known());
@@ -146,7 +143,7 @@ impl Agent {
             )
         };
         let can = self.live_in(face, running);
-        let in_chat = self.live_in(Some(TerminalFace::Chat), running);
+        let in_chat = self.live_in(Some(SessionFace::Chat), running);
         for (what, wanted, can, in_chat) in [
             ("model", change.model.is_some(), can.model, can.model),
             (

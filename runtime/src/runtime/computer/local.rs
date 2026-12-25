@@ -17,10 +17,11 @@ use super::{
 use crate::{
     Command,
     agents::{Agent, AgentSettings, Launcher},
+    chat::ChatAgent,
     network::{LocalPublication, TerminalStatus, ToPublish},
     protocol::{Joined, SessionEntry, SessionStatus},
     runtime::lists::Lists,
-    terminal::{ChatAgent, TerminalLook, TerminalMetadata, TerminalSession},
+    terminal::{TerminalLook, TerminalMetadata, TerminalSession},
     text::Text,
 };
 

@@ -14,8 +14,8 @@ use crate::{
         friends::{fingerprint, parse_invite},
         link_code::typed_code,
     },
+    ids::parse_id,
     network,
-    protocol::parse_id,
     text::{Arg, Text},
 };
 

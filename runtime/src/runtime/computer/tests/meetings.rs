@@ -48,8 +48,8 @@ async fn only_the_recording_app_writes_the_meeting_and_its_exit_ends_the_call() 
         Command::MeetingHeard {
             request_id: Uuid::now_v7().to_string(),
             call: call.clone(),
-            side: crate::protocol::ListenSide::Others,
-            words: vec![crate::protocol::ListenWord {
+            side: crate::speech::ListenSide::Others,
+            words: vec![crate::speech::ListenWord {
                 text: " We ship on Friday.".to_owned(),
                 start: 0,
                 end: 1_200,
@@ -90,7 +90,10 @@ async fn only_the_recording_app_writes_the_meeting_and_its_exit_ends_the_call() 
 #[cfg(unix)]
 #[tokio::test]
 async fn a_failed_meeting_stop_keeps_the_last_line_and_waits_to_ask_for_notes() {
-    use crate::protocol::{ListenSide, ListenWord, MeetingTarget};
+    use crate::{
+        protocol::MeetingTarget,
+        speech::{ListenSide, ListenWord},
+    };
     let (mut runtime, root) = registry_fixture();
     let (id, terminal, _) = shared_agent(&mut runtime, root.path()).await;
     let owner = joined(&mut runtime, Origin::App);
@@ -186,7 +189,10 @@ async fn a_failed_meeting_stop_keeps_the_last_line_and_waits_to_ask_for_notes() 
 #[cfg(unix)]
 #[tokio::test]
 async fn a_shared_agent_meeting_without_dosi_cannot_follow_a_replacement_or_another_recorder() {
-    use crate::protocol::{ListenSide, ListenWord, MeetingTarget};
+    use crate::{
+        protocol::MeetingTarget,
+        speech::{ListenSide, ListenWord},
+    };
     let (mut runtime, root) = registry_fixture();
     runtime.dosi.turn_on(false);
     let (id, terminal, _) = shared_agent(&mut runtime, root.path()).await;

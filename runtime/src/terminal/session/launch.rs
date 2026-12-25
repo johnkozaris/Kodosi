@@ -153,7 +153,8 @@ impl LocalActor {
         });
         let (press, keys) = mpsc::channel(1);
         let processes = cfg!(unix).then(|| pty.child_pid());
-        chat.runs_in(processes, press, record.subscribe()).await;
+        let (waits, person) = watch::channel(false);
+        chat.runs_in(processes, press, person).await;
         let (prompt, at_prompt) = watch::channel(false);
         let canvas_state = canvas.state();
         let screen_state = canvas.screen_state();
@@ -187,7 +188,7 @@ impl LocalActor {
             controllers: Views::default(),
             typing,
             program: Program::new(),
-            record: Record::new(id, record, prompt, changes),
+            record: Record::new(id, record, waits, prompt, changes),
             viewers: crate::canvas::Viewers::of(canvas.clone()),
             beside: Beside {
                 canvas,

@@ -13,9 +13,9 @@ use shared_browser::Viewer;
 use tokio::sync::watch;
 
 use crate::{
-    canvas::{ScreenAccess, ScreenShown},
     pipe::{self, PipeEnds},
     saver::Saver,
+    shared_screen::{ScreenAccess, ScreenShown},
     text::Text,
 };
 

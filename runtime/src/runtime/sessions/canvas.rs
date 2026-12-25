@@ -6,10 +6,7 @@ use uuid::Uuid;
 
 use crate::runtime::Runtime;
 use crate::{
-    Command, Error, Result,
-    canvas::CanvasAnswer,
-    protocol::{Reply, parse_id},
-    terminal::Board,
+    Command, Error, Result, canvas::CanvasAnswer, ids::parse_id, protocol::Reply, terminal::Board,
 };
 
 impl Runtime {

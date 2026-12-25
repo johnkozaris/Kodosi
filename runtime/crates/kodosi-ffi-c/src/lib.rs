@@ -430,7 +430,7 @@ pub unsafe extern "C" fn kodosi_send_command(
     len: usize,
 ) -> i32 {
     with_instance(handle, |instance| {
-        if len > protocol::MAX_COMMAND_BYTES {
+        if len > kodosi_runtime::limits::MAX_COMMAND_BYTES {
             return Err(KODOSI_FFI_PAYLOAD_TOO_LARGE);
         }
         let bytes = unsafe { payload(bytes, len) }?;

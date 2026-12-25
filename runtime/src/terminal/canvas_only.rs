@@ -1,4 +1,4 @@
-//! The canvas of Dosi, which has no terminal but can be viewed like the one of a session.
+//! A canvas without a terminal that other devices view like a session: the one of Dosi.
 
 use std::path::PathBuf;
 
@@ -6,18 +6,18 @@ use tokio::sync::{broadcast, mpsc, watch};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{CanvasHandle, Viewers, screen::ScreenState};
+use super::{Said, SessionChange, TerminalMetadata};
 use crate::{
-    canvas::Canvas,
+    canvas::{Canvas, CanvasHandle, Viewers},
     network::{FileUse, HostFile, HostRequest, PublishedFrame, TerminalControl},
-    terminal::{Said, SessionChange, TerminalMetadata},
+    shared_screen::ScreenState,
     text::Text,
 };
 
 const REQUESTS: usize = 64;
 
 #[derive(Clone)]
-pub(crate) struct Place {
+pub(crate) struct CanvasOnly {
     pub(crate) incarnation_id: Uuid,
     pub(crate) canvas: CanvasHandle,
     pub(crate) host_requests: mpsc::Sender<HostRequest>,
@@ -25,7 +25,7 @@ pub(crate) struct Place {
     closed: CancellationToken,
 }
 
-impl Place {
+impl CanvasOnly {
     pub(crate) fn open(
         id: Uuid,
         folder: PathBuf,

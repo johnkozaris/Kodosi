@@ -416,7 +416,7 @@ impl Runtime {
 
     fn asked(&mut self, command: &Command, computer: &str, answer: EventBody) -> Result<()> {
         if answer.request_id() != Some(command.request_id()) || !answer.is_answer() {
-            return Err(Error::Text(crate::protocol::other_version()));
+            return Err(Error::Text(crate::error::other_version()));
         }
         if let (Command::KeepAwake { keep_awake, .. }, EventBody::CommandDone { .. }) =
             (command, &answer)

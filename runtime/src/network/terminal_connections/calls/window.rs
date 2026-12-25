@@ -8,9 +8,8 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::connect;
+use super::{Welcoming, connect};
 use crate::{
-    desktop::{Listener, WindowLink},
     network::{
         BackendClient, Error, Result,
         http::Credentials,
@@ -30,14 +29,14 @@ const SILENCE: Duration = Duration::from_secs(6);
 const MAX_PACKET: usize = 12 * 1024 * 1024;
 
 impl BackendClient {
-    pub(crate) fn listen_for_windows(&self, listener: Listener) {
-        let _already_set = self.inner.calls.windows.set(listener);
+    pub(crate) fn listen_for_windows(&self, welcoming: Welcoming) {
+        let _already_set = self.inner.calls.windows.set(welcoming);
     }
 
     pub(crate) async fn window_link(
         &self,
         device: &str,
-        open: WindowLink,
+        open: String,
         end: CancellationToken,
     ) -> Result<PipeEnds> {
         let credentials = self.credentials()?;
@@ -50,7 +49,7 @@ impl BackendClient {
             .send(&Frame::PipeOpen {
                 pipe,
                 key: KEY.into(),
-                name: serde_json::to_string(&open)?,
+                name: open,
             })
             .await?;
         let (sender, outgoing) = mpsc::channel(8);
@@ -83,12 +82,10 @@ pub(super) async fn accept(
     if key != KEY || !credentials.enrolled {
         return Err(Error::Closed);
     }
-    let handler = network.inner.calls.windows.get().ok_or(Error::Closed)?;
-    let open = serde_json::from_str(name)?;
+    let welcoming = network.inner.calls.windows.get().ok_or(Error::Closed)?;
     let lifetime = CancellationToken::new();
     let _cancel = lifetime.clone().drop_guard();
-    let ends = handler
-        .accept(device.clone(), open, lifetime.clone())
+    let ends = welcoming(device.clone(), name.to_owned(), lifetime.clone())
         .await
         .ok_or(Error::Closed)?;
     let verify = async {

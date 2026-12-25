@@ -4,16 +4,18 @@ use kodosi_protocol_derive::Event;
 use serde::{Deserialize, Serialize};
 
 use super::{
-    Befriended, BrowserSource, ChatDraft, EventBody, FolderList, Meeting, MeetingReport,
-    RepositoryList, SessionDetail, WakeDetails, WakeSignal,
+    Befriended, EventBody, FolderList, Meeting, MeetingReport, SessionDetail, WakeDetails,
+    WakeSignal,
 };
 use crate::{
     Error, Result,
     agents::{AgentChoice, AgentsShown},
-    canvas::{CanvasAnswer, ScreenAccess},
+    canvas::{BrowserStatus, CanvasAnswer},
+    chat::ChatDraft,
     dosi::{DosiFileText, DosiFound, DosiLive, DosiPage},
-    projects::Issue,
+    projects::{Issue, providers::RepositoryList},
     provider::{ConversationListPage, ConversationPage, ProviderInfo},
+    shared_screen::SharedScreen,
     text::Text,
 };
 
@@ -29,16 +31,6 @@ pub enum ErrorCause {
     Refresh,
     /// Nobody knows whether it worked.
     TimedOut,
-}
-
-/// Whether other devices may see the screen of this computer, and whether they can.
-#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct SharedScreen {
-    pub allowed: bool,
-    pub available: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub access: Option<ScreenAccess>,
 }
 
 /// What a command brought back, by the name of the command. The others only say that they worked.
@@ -96,16 +88,8 @@ pub enum Reply {
     CanvasDesktop { answer: CanvasAnswer },
     #[serde(rename = "browser.status")]
     Browser {
-        sources: Vec<BrowserSource>,
-        sites: u64,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        engine: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        getting: Option<u8>,
-        form_predictions: bool,
-        cross_site_cookies: bool,
-        adblock: bool,
-        excluded_hosts: Vec<String>,
+        #[serde(flatten)]
+        browser: BrowserStatus,
     },
     #[serde(rename = "browser.copy")]
     SignInsCopied { sites: u64 },
@@ -197,7 +181,7 @@ impl EventBody {
             Self::CommandDone { .. } => Ok(None),
             Self::CommandResult { reply, .. } => Ok(Some(reply)),
             Self::CommandError { message, .. } => Err(Error::Refused(message)),
-            _ => Err(Error::Text(super::other_version())),
+            _ => Err(Error::Text(crate::error::other_version())),
         }
     }
 }

@@ -8,7 +8,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use zeroize::Zeroizing;
 
 use super::wire_codec::{LpWriter, ML_DSA_65_SIGNATURE_LEN};
-use crate::network::{Result, invalid};
+use crate::error::network::{Result, invalid};
 
 pub(crate) fn signed_fields(domain: &[u8], fields: &[&[u8]]) -> Result<Vec<u8>> {
     let mut writer = LpWriter::new("signed field");

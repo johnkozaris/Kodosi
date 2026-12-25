@@ -23,7 +23,7 @@ const UNANSWERED: Duration = Duration::from_secs(2);
 const WAKE_ANSWER: Duration = Duration::from_secs(5);
 const SILENCE: Duration = Duration::from_secs(45);
 const WAITING_FRAMES: usize = 256;
-const PRESENCE_REFRESH: Duration = Duration::from_secs(crate::protocol::PRESENCE_REFRESH_SECONDS);
+const PRESENCE_REFRESH: Duration = Duration::from_secs(crate::limits::PRESENCE_REFRESH_SECONDS);
 
 struct Hearing {
     heard: tokio::time::Instant,

@@ -1,6 +1,5 @@
 //! What can go wrong between this device and others, and the words for it.
 
-use super::backend_client::Over;
 use crate::text::Text;
 
 #[derive(Debug)]
@@ -152,16 +151,6 @@ impl Error {
     /// The server does not take the token of the sign-in.
     pub(crate) const fn refuses_token(&self) -> bool {
         matches!(self, Self::Backend { status: 401, .. })
-    }
-
-    /// Why the sign-in that asked is over, when that is what went wrong.
-    pub(crate) const fn over(&self) -> Option<Over> {
-        match self {
-            Self::SignedOut => Some(Over::Ended),
-            Self::AccountDeleted => Some(Over::Deleted),
-            Self::AccountBanned => Some(Over::Banned),
-            _ => None,
-        }
     }
 
     pub(crate) fn unanswered(&self) -> bool {

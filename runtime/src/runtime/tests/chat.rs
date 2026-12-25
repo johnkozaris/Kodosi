@@ -37,7 +37,7 @@ impl RemoteChat {
             pipe: self.pipe.pipe.to_string(),
             destination: Uuid::now_v7().to_string(),
             conversation: Some(crate::hex::sha256_hex(b"one")),
-            draft: crate::protocol::ChatDraft {
+            draft: crate::chat::ChatDraft {
                 text: "What is on it?".to_owned(),
                 ..Default::default()
             },
@@ -386,7 +386,7 @@ async fn an_unsent_message_comes_before_its_conversation_and_only_to_the_app() {
         let save = |text: &str| Command::SaveDraft {
             request_id: Uuid::now_v7().to_string(),
             place: place.clone(),
-            draft: crate::protocol::ChatDraft {
+            draft: crate::chat::ChatDraft {
                 text: text.to_owned(),
                 literal: true,
                 quote: Some("Original".into()),

@@ -13,9 +13,9 @@ use crate::{
     agents::Agent,
     chat::{ChatRequest, Frame},
     files::Attached,
-    pipe::CHAT_PIPE,
-    pipe::PipeEnds,
-    protocol::{message_wait, parse_id},
+    ids::parse_id,
+    pipe::{CHAT_PIPE, PipeEnds},
+    protocol::message_wait,
 };
 
 /// How long a chat has to link to its agent.

@@ -5,11 +5,7 @@ use std::{
     time::Duration,
 };
 
-use crate::{
-    Error, Result,
-    protocol::{FolderList, check::directory},
-    saver::Saver,
-};
+use crate::{Error, Result, check::directory, protocol::FolderList, saver::Saver};
 
 const SHOWN: usize = 500;
 const READ: usize = 20_000;

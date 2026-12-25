@@ -1,10 +1,18 @@
 //! The rules for words that a person has not sent yet. The runtime keeps the words and an app shows
 //! them in a text field, so both go by these.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use unicode_properties::{GeneralCategory, UnicodeGeneralCategory as _};
 
-use crate::protocol::ChatDraft;
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ChatDraft {
+    pub text: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub literal: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quote: Option<String>,
+}
 
 /// What happens to unsent words, besides typing.
 #[derive(Debug, Deserialize)]

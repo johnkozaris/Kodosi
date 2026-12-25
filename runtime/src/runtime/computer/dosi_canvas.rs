@@ -10,11 +10,11 @@ use uuid::Uuid;
 
 use super::Runtime;
 use crate::{
-    canvas::{Canvas, CanvasHandle, Place, SavedCanvas},
+    canvas::{Canvas, CanvasHandle, SavedCanvas},
     network::{LocalPublication, ToPublish},
     protocol::SessionEntry,
     saver::Saver,
-    terminal::{SessionChange, TerminalLook},
+    terminal::{CanvasOnly, SessionChange, TerminalLook},
 };
 
 pub(super) const NAME: &str = "Dosi";
@@ -29,7 +29,7 @@ pub(super) struct DosiCanvas {
 
 struct Open {
     id: Uuid,
-    place: Place,
+    place: CanvasOnly,
     folder: PathBuf,
     /// The name of this computer. The list of sessions needs it at every change, and asking for it takes a moment.
     computer: String,
@@ -153,7 +153,7 @@ impl DosiCanvas {
         changes: mpsc::Sender<SessionChange>,
     ) {
         canvas.restore(self.shown.clone(), id);
-        let place = Place::open(id, folder.clone(), canvas, changes);
+        let place = CanvasOnly::open(id, folder.clone(), canvas, changes);
         self.open = Some(Box::new(Open {
             id,
             place,

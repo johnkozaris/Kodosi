@@ -8,12 +8,12 @@ use super::{
     hidden::Hidden, no_keys,
 };
 use crate::{
+    limits::PROJECT_ITEM_BYTES,
     network::{Error, Result, http::Credentials, invalid},
     projects::{
         self, Payload, Snapshot,
         crypto::{Secret, VerifiedState},
     },
-    protocol::PROJECT_ITEM_BYTES,
 };
 
 impl ContentPage {

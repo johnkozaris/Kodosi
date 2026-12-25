@@ -353,7 +353,7 @@ async fn serve_commands(
         tokio::select! {
             biased;
             () = cancel.cancelled() => return Ok(()),
-            said = read_said(&mut reader, crate::protocol::MAX_COMMAND_BYTES) => match said? {
+            said = read_said(&mut reader, crate::limits::MAX_COMMAND_BYTES) => match said? {
                 Said::Frame(pipe, frame) => runtime.send_frame(pipe, frame).await,
                 Said::Json(ClientRequest::Command { mut command }) => {
                     let request = command.command.request_id().to_owned();

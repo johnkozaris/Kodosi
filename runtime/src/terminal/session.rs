@@ -20,16 +20,16 @@ use super::emulator::{SessionTerminal, TerminalEffect};
 use super::mailbox::{Answer, Mailbox, refused};
 use super::subscribers::MAX_RAW_BYTES;
 use super::views::Views;
-use super::{
-    AgentRuns, ChatAgent, Said, Subscription, Terminal, TerminalLook, TerminalMetadata, ViewSize,
-};
+use super::{Said, Subscription, Terminal, TerminalLook, TerminalMetadata, ViewSize};
+use crate::chat::{AgentRuns, ChatAgent};
 use crate::{
     Error, Result,
     agents::{Agent, QuietHold},
-    canvas::{Canvas, CanvasHandle, screen::ScreenState},
+    canvas::{Canvas, CanvasHandle},
     chat::{ChatHandle, Press},
     files::{self, SentFile},
     network::{HostRequest, PublishedFrame},
+    shared_screen::ScreenState,
     text::Text,
 };
 

@@ -21,7 +21,7 @@ use tokio::{
     sync::{Mutex, OwnedMutexGuard, watch},
 };
 
-use crate::{network::read_bounded, text::Text};
+use crate::{text::Text, web::read_bounded};
 
 const LINK: u32 = shared_browser::link::VERSION;
 const FEEDS: &str = "https://updates.kodosi.com/browser";

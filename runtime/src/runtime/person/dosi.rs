@@ -396,7 +396,7 @@ impl Runtime {
                     format!(
                         "the session \"{}\" ({})",
                         entry.name,
-                        crate::protocol::short_id(&entry.id)
+                        crate::ids::short_id(&entry.id)
                     )
                 })
         });
@@ -420,6 +420,6 @@ impl Runtime {
 fn live_of(reply: Option<Reply>) -> Result<(u64, Option<DosiLive>)> {
     match reply {
         Some(Reply::DosiLive { live_version, live }) => Ok((live_version, live)),
-        _ => Err(Error::Text(crate::protocol::other_version())),
+        _ => Err(Error::Text(crate::error::other_version())),
     }
 }

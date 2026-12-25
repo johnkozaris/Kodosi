@@ -8,8 +8,8 @@ use super::{
 };
 use crate::{
     canvas::{Canvas, CanvasAnswer, CanvasOpen, CanvasRequest},
+    check::Checked as _,
     pipe::PART_BYTES,
-    protocol::check::Checked as _,
 };
 
 async fn show(files: &mut Files, paths: Vec<PathBuf>) {

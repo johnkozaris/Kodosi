@@ -1,10 +1,10 @@
 use super::*;
 use crate::{
+    error::network::Result,
     identity::{
         keys::DeviceKeys,
         pins::{IdentityBundle, tests::started},
     },
-    network::Result,
 };
 use uuid::Uuid;
 
@@ -140,7 +140,7 @@ fn late_members_read_the_full_history_and_departed_members_cannot_open_future_co
     };
     let opens = |message: &Content, key: &Secret| {
         message
-            .decrypt(key, crate::protocol::PROJECT_ITEM_BYTES)
+            .decrypt(key, crate::limits::PROJECT_ITEM_BYTES)
             .map(|text| text.to_vec())
     };
     let before = b"A message posted before Bob joined";

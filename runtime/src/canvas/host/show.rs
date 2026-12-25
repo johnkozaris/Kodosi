@@ -7,8 +7,9 @@ use super::{
     task::Task,
 };
 use crate::{
-    canvas::{CanvasAnswer, ScreenShown},
+    canvas::CanvasAnswer,
     pipe::{BROWSER_PIPE, SCREEN_PIPE},
+    shared_screen::ScreenShown,
     text::Text,
 };
 

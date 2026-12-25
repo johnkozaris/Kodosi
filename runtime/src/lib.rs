@@ -33,6 +33,7 @@ pub mod text;
 pub mod agents;
 pub mod canvas;
 pub mod chat;
+mod check;
 #[cfg(feature = "host")]
 pub mod cli;
 mod clock;
@@ -49,6 +50,8 @@ mod folders;
 mod git;
 mod hex;
 pub(crate) mod identity;
+mod ids;
+pub mod limits;
 pub mod links;
 #[cfg(feature = "host")]
 pub mod local_host;
@@ -63,6 +66,7 @@ pub mod protocol;
 pub mod provider;
 mod runtime;
 mod saver;
+pub mod shared_screen;
 #[cfg(feature = "host")]
 mod skills;
 pub mod speech;
@@ -74,6 +78,7 @@ pub mod talk;
 pub mod terminal;
 pub mod video;
 mod wake;
+mod web;
 mod worktree;
 
 pub use config::{Config, HostKind};

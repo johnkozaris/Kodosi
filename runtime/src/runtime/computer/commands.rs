@@ -8,7 +8,8 @@ use super::{Here, Runtime, terminal};
 use crate::{
     Command, Error, Result,
     agents::{AgentStart, AgentTaskKind},
-    protocol::{Reply, WakeTest, parse_id},
+    ids::parse_id,
+    protocol::{Reply, WakeTest},
     runtime::commands::run_on_host,
 };
 

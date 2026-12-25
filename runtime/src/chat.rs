@@ -10,7 +10,7 @@ mod questions;
 mod steps;
 mod transcript;
 
-pub use draft::{DraftAction, joined};
+pub use draft::{ChatDraft, DraftAction, joined};
 pub use facts::*;
 pub use frames::*;
 #[cfg(feature = "host")]
@@ -22,6 +22,8 @@ pub(crate) use transcript::transcript;
 
 pub const MOST_MESSAGE_ID: usize = 64;
 pub(crate) const MOST_MESSAGE: usize = 64 * 1024;
+/// What one session writes to another.
+pub(crate) const MOST_RELAYED: usize = 1500;
 
 pub fn is_message_id(id: &str) -> bool {
     (1..=MOST_MESSAGE_ID).contains(&id.len())

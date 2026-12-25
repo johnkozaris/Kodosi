@@ -306,7 +306,7 @@ impl BackendClient {
             match restored {
                 Ok(()) if self.identity().is_some() => return Ok(None),
                 // The new sign-in takes the place of one that is over, or that the server refuses.
-                Err(error) if error.over().is_none() && !error.refuses_token() => {
+                Err(error) if Over::of(&error).is_none() && !error.refuses_token() => {
                     return Err(error);
                 }
                 _ => {}
@@ -405,7 +405,7 @@ const fn waits_for(error: &Error) -> Option<Waits> {
         Error::UpdateRequired => Waits::Update,
         Error::Dns | Error::Unreachable | Error::Timeout | Error::Dropped => Waits::Offline,
         Error::Stale | Error::Closed => return None,
-        _ if error.over().is_some() => return None,
+        _ if Over::of(&error).is_some() => return None,
         _ => Waits::Server,
     })
 }

@@ -3,6 +3,8 @@
 use bytes::Bytes;
 use serde::{Deserialize, Serialize};
 
+use crate::agents::SessionFace;
+
 const MAX_TERMINAL_ROWS: u16 = 512;
 const MAX_TERMINAL_COLS: u16 = 1024;
 
@@ -176,43 +178,19 @@ pub enum TerminalLook {
     Light,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "lowercase")]
-pub enum TerminalFace {
-    #[default]
-    Terminal,
-    Chat,
-}
-
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct SessionView {
-    face: Option<TerminalFace>,
+    face: Option<SessionFace>,
     canvas: crate::canvas::CanvasView,
 }
 
 impl SessionView {
-    pub(crate) fn new(face: Option<TerminalFace>, canvas: Option<&crate::canvas::Canvas>) -> Self {
+    pub(crate) fn new(face: Option<SessionFace>, canvas: Option<&crate::canvas::Canvas>) -> Self {
         Self {
             face,
             canvas: canvas.map_or_default(crate::canvas::Canvas::view),
         }
     }
-}
-
-#[cfg(feature = "host")]
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ChatAgent {
-    pub face: TerminalFace,
-    pub helpers: u8,
-    pub runs: Option<AgentRuns>,
-    pub plan: Option<std::sync::Arc<crate::agents::GroupedPlan>>,
-}
-
-#[cfg(feature = "host")]
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct AgentRuns {
-    pub agent: crate::agents::Agent,
-    pub settings: crate::agents::AgentSettings,
 }
 
 pub(crate) const fn no_helpers(helpers: &u8) -> bool {
@@ -243,7 +221,7 @@ pub struct TerminalMetadata {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub screen_available: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub face: Option<TerminalFace>,
+    pub face: Option<SessionFace>,
     #[serde(default, skip_serializing_if = "no_helpers")]
     pub helpers: u8,
     pub look: TerminalLook,
@@ -266,7 +244,7 @@ impl TerminalMetadata {
     }
 
     pub fn is_valid(&self) -> bool {
-        self.connected_users.len() <= crate::protocol::TERMINAL_VIEWERS_MOST
+        self.connected_users.len() <= crate::limits::TERMINAL_VIEWERS_MOST
             && self
                 .connected_users
                 .iter()
@@ -302,7 +280,7 @@ impl TerminalMetadata {
             && self
                 .canvas
                 .as_deref()
-                .is_none_or(crate::protocol::check::Checked::is_valid)
+                .is_none_or(crate::check::Checked::is_valid)
     }
 }
 

@@ -5,7 +5,9 @@ use std::sync::Arc;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
-use super::{BackendClient, Marked, account::Account, enrollment, named, sign_in, unsupported};
+use super::{
+    BackendClient, Marked, account::Account, enrollment, named, pass::Over, sign_in, unsupported,
+};
 use crate::{
     Command, EventBody,
     identity::qr_code,
@@ -78,7 +80,7 @@ impl BackendClient {
         let account = self.account();
         match self.dispatch(command, person, &account).await {
             // The apps hear of it as the end of their sign-in, not as something that failed.
-            Err(error) if error.over().is_some() && account.pass.over().is_some() => {
+            Err(error) if Over::of(&error).is_some() && account.pass.over().is_some() => {
                 account.lifetime.cancelled().await;
                 Err(account.pass.over().map_or(error, |over| over.text().into()))
             }

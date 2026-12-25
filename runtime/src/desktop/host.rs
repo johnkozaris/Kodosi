@@ -22,9 +22,9 @@ use super::{
 };
 use crate::{
     agents::decisions::Decisions,
-    canvas::{CanvasAnswer, screen::ScreenHost},
+    check::{self, Checked as _},
     network::BackendClient,
-    protocol::check::{self, Checked as _},
+    shared_screen::ScreenHost,
 };
 
 mod control;
@@ -40,7 +40,6 @@ mod viewer;
 mod words;
 
 use guest::Origin;
-pub(crate) use guest::{Listener, WindowLink};
 use run::{Grant, WindowRun};
 pub(crate) use viewer::Viewer;
 
@@ -290,26 +289,24 @@ impl Session {
     }
 
     /// What the owner asks from a device, for a window here or on another computer.
-    pub(crate) async fn owner(&self, viewer: Viewer, intent: Intent) -> CanvasAnswer {
+    pub(crate) async fn owner(&self, viewer: Viewer, intent: Intent) -> State {
         let reads = matches!(intent, Intent::LiveRead { .. });
         let answer = if self.open() && viewer.live() && intent.is_valid() {
             self.asked(&viewer, intent).await
         } else {
             Err(Code::Refused)
         };
-        let state = if self.open() && viewer.live() {
-            let state = answer.unwrap_or_else(|code| State {
-                result: Some(code),
-                ..self.state(&viewer)
-            });
-            if reads {
-                self.offer(&viewer, &state);
-            }
-            state
-        } else {
-            State::default()
-        };
-        CanvasAnswer::Desktop { state }
+        if !self.open() || !viewer.live() {
+            return State::default();
+        }
+        let state = answer.unwrap_or_else(|code| State {
+            result: Some(code),
+            ..self.state(&viewer)
+        });
+        if reads {
+            self.offer(&viewer, &state);
+        }
+        state
     }
 
     async fn asked(&self, viewer: &Viewer, intent: Intent) -> Result<State, Code> {
@@ -406,11 +403,8 @@ impl Session {
     }
 
     /// What an agent does with a window. The program must come from this session.
-    pub(crate) async fn tool(&self, program: Identity, request: &str, tool: Tool) -> CanvasAnswer {
-        let program = Caller::Local(program);
-        let result = self.use_tool(program, request, tool).await;
-        CanvasAnswer::DesktopTool {
-            result: result.unwrap_or_else(Reply::failed),
-        }
+    pub(crate) async fn tool(&self, program: Identity, request: &str, tool: Tool) -> Reply {
+        let result = self.use_tool(Caller::Local(program), request, tool).await;
+        result.unwrap_or_else(Reply::failed)
     }
 }

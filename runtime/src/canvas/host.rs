@@ -13,9 +13,7 @@ mod files;
 mod handle;
 mod measure;
 mod page;
-mod place;
 mod render;
-pub(crate) mod screen;
 mod show;
 mod task;
 #[cfg(test)]
@@ -26,7 +24,6 @@ pub(crate) use browser_command::BrowserCommand;
 pub(crate) use documents::DocumentAction;
 pub(crate) use files::MOST_PAGE_SOURCE;
 pub(crate) use handle::{CanvasHandle, CanvasServices, SavedCanvas};
-pub(crate) use place::Place;
 pub(crate) use show::Show;
 pub(crate) use task::{close_left, keep_profiles};
 pub(crate) use viewers::Viewers;

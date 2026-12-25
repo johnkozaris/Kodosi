@@ -98,9 +98,11 @@ browsers and screens that an app has open ([pipes](../runtime/src/runtime/pipes)
 [commands.rs](../runtime/src/runtime/commands.rs), which does it or passes it to the table of the computer,
 the phone or the server.
 
-What several parts use has a file of its own beside them in `runtime/src`: the clock, paths of any system,
-files that people send, the pipe, small files that are saved soon after a change, the words for what an
-agent does, the manuals for agents. So no part looks into another one for them.
+What several parts use has a file of its own beside them in `runtime/src`: IDs, limits and their checks,
+errors, the clock, paths of any system, files that people send, the pipe, small files that are saved soon
+after a change, the words for what an agent does, the manuals for agents. So no part looks into another one
+for them. A part also keeps the types of its subject, and the contract with the apps is put together from
+those.
 
 There are two builds. `host` is a computer: it runs sessions, agents and the canvas, and serves the apps and
 commands on it. `phone` only views other computers, and talks with Dosi. What only one of them has stands in
@@ -640,7 +642,7 @@ header; change them together. The backend advertises the versions that it suppor
 app asks to be updated and a newer one says that the server needs an upgrade.
 
 A field of a command or of a message from another computer says its limits where it is declared, with [these
-rules](../runtime/src/protocol/check.rs). What several fields owe each other, and a few limits that need
+rules](../runtime/src/check.rs). What several fields owe each other, and a few limits that need
 more than one line, stand in [validate.rs](../runtime/src/protocol/validate.rs). A rule for something that a
 person types, such as a name, refuses in words for that person, and an app shows them as they are instead of
 checking by itself.

@@ -249,7 +249,7 @@ async fn an_older_peer_meets_this_one_at_its_own_version_and_this_one_says_so() 
         DeviceKeys::generate().unwrap(),
         DeviceKeys::generate().unwrap(),
     );
-    let older = crate::protocol::CHANNEL_VERSION - 1;
+    let older = crate::limits::CHANNEL_VERSION - 1;
     let protocol = format!("kodosi-channel/{older}").into_bytes();
     let (view, hosted) = join(
         &channel_keys(&host),

@@ -6,7 +6,8 @@ use super::{Runtime, sessions::catalog};
 use crate::{
     Command, Error, Event, EventBody,
     canvas::CanvasAnswer,
-    protocol::{self, ErrorCause, PRESENCE_AWAY_SECONDS, Reply},
+    limits::PRESENCE_AWAY_SECONDS,
+    protocol::{self, ErrorCause, Reply},
 };
 
 fn failed(command: &Command, error: &Error) -> EventBody {

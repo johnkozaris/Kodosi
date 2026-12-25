@@ -241,7 +241,7 @@
       },
       "session.details": {"after?":"u64 | null","requestId":"string"},
       "session.disconnect": {"requestId":"string","sessionId":"string"},
-      "session.face": {"face":"TerminalFace","requestId":"string","sessionId":"string"},
+      "session.face": {"face":"SessionFace","requestId":"string","sessionId":"string"},
       "session.focus": {
         "expectedRuntimeIncarnationId": "string",
         "requestId": "string",
@@ -668,6 +668,16 @@
     "BrowserHighlight": {"agent":"string","at":"u64","height":"u32","width":"u32","x":"u32","y":"u32"},
     "BrowserSource": {"browser":"string","name":"string","protected":"boolean"},
     "BrowserState": "'starting' | 'awake' | 'asleep'",
+    "BrowserStatus": {
+      "adblock": "boolean",
+      "crossSiteCookies": "boolean",
+      "engine?": "string | null",
+      "excludedHosts": "[string]",
+      "formPredictions": "boolean",
+      "getting?": "u8 | null",
+      "sites": "u64",
+      "sources": "[BrowserSource]"
+    },
     "BrowserTab": {"active":"boolean","id":"string","title":"string","url":"string"},
     "Canvas": {
       "browser?": "CanvasBrowser | null",
@@ -1311,7 +1321,7 @@
       "context?": "TerminalContext | null",
       "direct?": "boolean",
       "dosi?": "boolean",
-      "face?": "TerminalFace | null",
+      "face?": "SessionFace | null",
       "folderName?": "string | null",
       "hasPrivateDesktop": "boolean",
       "helpers?": "u8",
@@ -1351,7 +1361,7 @@
       "repositoryDir?": "string | null",
       "restoredFrom?": "string | null",
       "sharedWith": "[string]",
-      "shownFace": "TerminalFace",
+      "shownFace": "SessionFace",
       "showsChat": "boolean",
       "showsChatProgress": "boolean",
       "showsScreen?": "boolean",
@@ -1369,6 +1379,7 @@
       "working": "boolean",
       "workingDir?": "string | null"
     },
+    "SessionFace": "'terminal' | 'chat'",
     "SessionFolder": {
       "directory?": "string | null",
       "id": "string",
@@ -1446,7 +1457,6 @@
     "TaskChange": "'claim' | 'release' | 'close' | 'reopen'",
     "TaskState": "'pending' | 'working' | 'done'",
     "TerminalContext": {"place?":"ContextPlace | null","root":"boolean"},
-    "TerminalFace": "'terminal' | 'chat'",
     "TerminalLook": "'dark' | 'light'",
     "ToolDetail": {
       "by kind": {

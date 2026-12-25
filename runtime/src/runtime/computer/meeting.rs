@@ -6,7 +6,9 @@ use super::{Client, Here, Runtime, local::Local, target::type_with};
 use crate::{
     Command, Error, EventBody, Result,
     canvas::{CanvasHandle, Show},
-    protocol::{ListenSide, ListenWord, MeetingReport, MeetingTarget, Reply, parse_id},
+    ids::parse_id,
+    protocol::{MeetingReport, MeetingTarget, Reply},
+    speech::{ListenSide, ListenWord},
     text::Text,
 };
 

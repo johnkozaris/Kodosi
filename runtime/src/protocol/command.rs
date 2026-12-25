@@ -1,14 +1,20 @@
 //! Everything that an app or a command can ask of the engine.
 
 use super::{
-    AppLifecycle, BrowserCopyScope, ChatDraft, DraftPlace, KeepAwake, ListenSide, ListenWord,
-    MeetingAction, MeetingReport, MeetingTarget, Presence, PushEnvironment, PushPlatform,
-    SignInBrowser, StartSize, WakeDetails, area, check, parse_id,
+    AppLifecycle, DraftPlace, KeepAwake, MeetingAction, MeetingReport, MeetingTarget, Presence,
+    PushEnvironment, PushPlatform, SignInBrowser, StartSize, WakeDetails, area,
 };
 use crate::agents::{Agent, AgentChoiceChange, AgentStart, AgentsLook};
 use crate::dosi::{DosiContext, MAX_ANSWER_BYTES, MAX_OPTION_BYTES, MAX_QUESTION_BYTES};
 use crate::identity::friends::parse_invite;
 use crate::provider::{ConversationIdentity, Provider};
+use crate::{
+    canvas::BrowserCopyScope,
+    chat::ChatDraft,
+    check,
+    ids::parse_id,
+    speech::{ListenSide, ListenWord},
+};
 use crate::{files::is_picture_name, terminal::TERMINAL_INPUT_MAX_BYTES};
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -403,7 +409,7 @@ pub enum Command {
     PickFace {
         request_id: String,
         session_id: String,
-        face: crate::terminal::TerminalFace,
+        face: crate::agents::SessionFace,
     },
     /// Puts sessions of a folder in this order.
     #[serde(rename = "session.arrange")]
@@ -463,7 +469,7 @@ pub enum Command {
         #[serde(default)]
         browser: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        screen: Option<crate::canvas::ScreenShown>,
+        screen: Option<crate::shared_screen::ScreenShown>,
         #[check(directory)]
         folder: String,
     },

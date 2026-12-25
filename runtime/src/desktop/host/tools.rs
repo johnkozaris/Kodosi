@@ -15,11 +15,11 @@ use super::{
     viewer::Viewer,
 };
 use crate::{
+    check::Checked as _,
     desktop::{
         DesktopCode as Code, DesktopComputer, DesktopPhase as Phase, DesktopReply as Reply,
         DesktopTool as Tool,
     },
-    protocol::check::Checked as _,
 };
 
 const RESUME: Duration = Duration::from_secs(45);

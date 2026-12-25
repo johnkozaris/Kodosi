@@ -6,7 +6,8 @@ use super::{Client, Origin, Runtime};
 use crate::{
     Command, CommandEnvelope, Error, EventBody, Result,
     files::SentFile,
-    protocol::{AppLifecycle, PowerBusy, Reply, parse_id},
+    ids::parse_id,
+    protocol::{AppLifecycle, PowerBusy, Reply},
 };
 
 // Android cuts an app's network access five seconds after the app moves to the background.

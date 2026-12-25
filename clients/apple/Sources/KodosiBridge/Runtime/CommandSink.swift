@@ -154,51 +154,6 @@ public final class CommandSink {
         }
     }
 
-    public func mutate(
-        _ operation: String, session target: RuntimeSession, current: RuntimeSession?, fields: JSONValue = [:],
-    ) async throws {
-        guard let current, current.incarnationId == target.incarnationId else {
-            throw RuntimeError.sessionChanged
-        }
-        try await mutate(operation, validated: current, fields: fields)
-    }
-
-    func share(_ operation: String, expected: SessionAudience, current: RuntimeSession?, fields: JSONValue) async throws {
-        guard let current, current.canOpen, current.isOwner, current.audience == expected else {
-            throw RuntimeError.sessionChanged
-        }
-        var fields = fields
-        fields["expectedUserIds"] = .strings(expected.people.sorted())
-        try await mutate(operation, validated: current, fields: fields)
-    }
-
-    private func mutate(_ operation: String, validated current: RuntimeSession, fields: JSONValue) async throws {
-        var fields = fields
-        fields["sessionId"] = .string(current.id)
-        fields["expectedRuntimeIncarnationId"] = .string(current.incarnationId)
-        _ = try await request(operation, fields)
-    }
-
-    public func paste(
-        into sessionId: String, incarnation: String, text: String = "", pictures: [Data] = [], files: [URL] = [],
-        stillCurrent: @MainActor @Sendable () -> Bool = { true },
-    ) async throws {
-        let owner = account
-        @MainActor func paste(_ written: [URL]) async throws {
-            guard account == owner else { throw RuntimeError.accountChanged }
-            guard stillCurrent() else { throw RuntimeError.unavailable }
-            _ = try await request("session.paste", [
-                "sessionId": .string(sessionId), "expectedRuntimeIncarnationId": .string(incarnation), "text": .string(text),
-                "pictures": .array(written.map { .string($0.path) }), "files": .array(files.map { .string($0.path) }),
-            ])
-        }
-        if pictures.isEmpty {
-            try await paste([])
-        } else {
-            try await AgentPicture.withFiles(pictures, paste)
-        }
-    }
-
     /// Gives an answer to the one who asked. The runtime answers every command but the few that go out with `post`.
     public func receive(_ event: RuntimeEvent) {
         guard let requestId = event.requestId, let operation = event.operation, pending[requestId]?.operation == operation else { return }

@@ -2,7 +2,7 @@
 
 use reqwest::Url;
 
-use super::{Result, invalid};
+use crate::error::network::{Result, invalid};
 
 pub(crate) fn validate_url(url: &Url) -> Result<()> {
     if !url.username().is_empty() || url.password().is_some() || url.fragment().is_some() {

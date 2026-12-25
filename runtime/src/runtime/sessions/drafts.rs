@@ -10,7 +10,8 @@ use uuid::Uuid;
 use super::entry::continues;
 use crate::{
     Error, Result,
-    protocol::{ChatDraft, ConnectionState, DraftPlace, SessionEntry, SessionKind},
+    chat::ChatDraft,
+    protocol::{ConnectionState, DraftPlace, SessionEntry, SessionKind},
     runtime::Runtime,
     saver::Saver,
 };

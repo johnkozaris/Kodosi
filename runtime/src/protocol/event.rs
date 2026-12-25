@@ -6,10 +6,11 @@ use uuid::Uuid;
 
 use super::{
     AccountState, ApprovalOutcome, BlockedEntry, Command, ComputerPower, Cue, DeviceEntry,
-    DeviceLinkOutcome, DeviceLinkRequest, DeviceReset, ErrorCause, FileState, FriendEntry,
-    FriendRequestEntry, KeepAwake, MeetingAction, MeetingTarget, ProjectEntry,
-    ProjectInvitationEntry, ProjectNews, Reply, SessionComputer, SessionEntry, Talk, is_final,
+    DeviceLinkOutcome, DeviceLinkRequest, DeviceReset, ErrorCause, FriendEntry, FriendRequestEntry,
+    KeepAwake, MeetingAction, MeetingTarget, ProjectEntry, ProjectInvitationEntry, ProjectNews,
+    Reply, SessionComputer, SessionEntry, Talk, is_final,
 };
+use crate::files::FileState;
 use crate::{Result, text::Text};
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]

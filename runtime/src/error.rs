@@ -1,6 +1,8 @@
 //! What can go wrong in the engine, and the words for it.
 
-use crate::{HostKind, network, text::Text};
+use crate::{HostKind, text::Text};
+
+pub(crate) mod network;
 
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -132,4 +134,8 @@ impl From<network::Error> for Error {
             other => Self::Text(other.text()),
         }
     }
+}
+
+pub(crate) fn other_version() -> Text {
+    text!("Update Kodosi on both computers.")
 }

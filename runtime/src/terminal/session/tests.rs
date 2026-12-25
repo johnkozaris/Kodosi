@@ -274,7 +274,7 @@ async fn a_cancelled_connection_cannot_keep_the_owner_out_of_its_canvas() {
     let views = &mut actor.viewers;
     views.reset(Some("owner".to_owned()));
     let lifetime = CancellationToken::new();
-    for _ in 0..crate::protocol::TERMINAL_VIEWERS_MOST {
+    for _ in 0..crate::limits::TERMINAL_VIEWERS_MOST {
         assert!(views.connect(
             Uuid::now_v7(),
             "guest".into(),

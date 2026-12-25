@@ -11,9 +11,9 @@ use crate::{
     network::{NetworkEvent, backend_client::BackendClient, http::Credentials},
 };
 use crate::{
+    limits::PROJECT_ITEM_BYTES,
     network::fake_backend::{Script, admits, client, serve},
     projects::crypto::tests::{after, first_state, judged, person, wrapped},
-    protocol::PROJECT_ITEM_BYTES,
 };
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -959,7 +959,7 @@ async fn a_complete_dosi_reply_fits_one_signed_message_even_with_json_escapes() 
         assert_eq!(items.len(), 1);
         let bytes = BASE64.decode(items[0]["body"].as_str().unwrap()).unwrap();
         assert!(bytes.len() > PROJECT_ITEM_BYTES);
-        assert!(bytes.len() <= crate::protocol::DOSI_MESSAGE_BYTES);
+        assert!(bytes.len() <= crate::limits::DOSI_MESSAGE_BYTES);
     }
     let log = network.dosi_read(user, 0).await.unwrap();
     assert_eq!(log.entries.len(), 1);
@@ -1051,7 +1051,7 @@ async fn a_dosi_edit_waits_for_project_keys_but_not_for_an_invalid_signature() {
         credentials.projects().await.unwrap().projects[&fake.project].synced_payload(
             fake.project,
             &item,
-            crate::protocol::PROJECT_ITEM_BYTES,
+            crate::limits::PROJECT_ITEM_BYTES,
         ),
         Err(Error::ProjectKeysPending)
     ));

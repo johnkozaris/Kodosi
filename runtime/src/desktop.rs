@@ -9,7 +9,7 @@ use crate::text::Text;
 #[cfg(feature = "host")]
 mod host;
 #[cfg(feature = "host")]
-pub(crate) use host::{Desktop, Listener, Session, Viewer, WindowLink};
+pub(crate) use host::{Desktop, Session, Viewer};
 
 const MOST_WORDS: usize = 512;
 const MOST_REFERENCE: usize = 96;
@@ -288,7 +288,7 @@ pub struct DesktopState {
     /// A person at another device can look at the window now. The device that shows it says that itself.
     #[check(that(|can| !can, "only the device that shows it says that"))]
     pub can_watch: bool,
-    #[check(at_most(crate::protocol::TERMINAL_VIEWERS_MOST + 1), words(MOST_WORDS))]
+    #[check(at_most(crate::limits::TERMINAL_VIEWERS_MOST + 1), words(MOST_WORDS))]
     pub watching: Vec<String>,
     #[check(words(MOST_WORDS))]
     pub driver: Option<String>,

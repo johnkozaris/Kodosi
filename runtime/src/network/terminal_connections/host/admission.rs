@@ -35,7 +35,7 @@ use crate::network::{
     wire::{Refuse, SessionDto},
 };
 
-pub(super) const VIEWERS: usize = crate::protocol::TERMINAL_VIEWERS_MOST;
+pub(super) const VIEWERS: usize = crate::limits::TERMINAL_VIEWERS_MOST;
 const STATUS_SPACING: Duration = Duration::from_secs(1);
 
 /// Checks who may view a session, with the account that this computer uses now.
@@ -508,7 +508,7 @@ impl Admission {
         };
         let info = publication.sharing.read().await.local.clone();
         let accept = Frame::Accept(Accept {
-            protocol_version: crate::protocol::CHANNEL_VERSION,
+            protocol_version: crate::limits::CHANNEL_VERSION,
             session_id: info.session_id,
             incarnation_id: info.incarnation_id,
             host_device_id: credentials.keys.device_id.clone(),
