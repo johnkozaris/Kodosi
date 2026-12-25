@@ -1,5 +1,7 @@
 import SwiftUI
-#if os(iOS)
+#if os(macOS)
+    import AppKit
+#else
     import UIKit
 #endif
 
@@ -85,9 +87,7 @@ public struct ConversationPage<Row: Identifiable<String>, Head: View, Content: V
             if scrolled { reads() }
         }
         .onChange(of: parts.map(\.id), came)
-        #if os(iOS)
-            .background { PageMark(place: place).allowsHitTesting(false) }
-        #endif
+        .background { PageMark(place: place) }
     }
 
     /// The first of the parts that always exist. They fill the page when each row is only a step. Its height is known before
@@ -167,14 +167,8 @@ public struct ConversationPage<Row: Identifiable<String>, Head: View, Content: V
 
     /// The one way that the page moves by a distance. SwiftUI holds the end by itself, but not while a person scrolls.
     private func move(by points: CGFloat) {
-        guard points != 0, let place, !following || position.isPositionedByUser else { return }
+        guard points != 0, !following || position.isPositionedByUser, place?.move(by: points) == true else { return }
         page.sight.origin.y += points
-        place.top += points
-        #if os(iOS)
-            place.move(by: points)
-        #else
-            position.scrollTo(y: place.top)
-        #endif
     }
 }
 
@@ -182,57 +176,64 @@ public struct ConversationPage<Row: Identifiable<String>, Head: View, Content: V
 @MainActor
 final class PagePlace {
     var top: CGFloat = 0
-    #if os(iOS)
-        fileprivate weak var mark: UIView?
+    fileprivate weak var mark: PlatformView?
+    /// The offset that the page gave itself last.
+    private var put: CGFloat?
 
-        /// The offset that the page gave itself last.
-        private var put: CGFloat?
+    /// SwiftUI can only send a page to a place, and does so one step later. That ends its roll, and a finger on the page pulls
+    /// it back to where it was. A new offset of the scroll view itself leaves both alone: they go on from there.
+    fileprivate func move(by points: CGFloat) -> Bool {
+        guard let from = offset else { return false }
+        top += points
+        offset = from + points
+        put = offset
+        return true
+    }
+
+    /// Nobody scrolled since the page moved itself. When it moves some times in one go, SwiftUI tells each of these places one
+    /// after the other while the page stands at the last one already.
+    fileprivate func standsWherePut() -> Bool {
+        if put != offset { put = nil }
+        return put != nil
+    }
+
+    #if os(macOS)
+        private var offset: CGFloat? {
+            get { mark?.enclosingScrollView?.contentView.bounds.minY }
+            set {
+                guard let newValue, let scrollView = mark?.enclosingScrollView else { return }
+                scrollView.contentView.scroll(to: NSPoint(x: scrollView.contentView.bounds.minX, y: newValue))
+                scrollView.reflectScrolledClipView(scrollView.contentView)
+            }
+        }
+    #else
+        private var offset: CGFloat? {
+            get { scrollView?.contentOffset.y }
+            set {
+                if let newValue { scrollView?.contentOffset.y = newValue }
+            }
+        }
 
         private var scrollView: UIScrollView? {
             var view = mark?.superview
             while let around = view, !(around is UIScrollView) { view = around.superview }
             return view as? UIScrollView
         }
-
-        /// SwiftUI can only send a page to a place. That ends its roll, and a finger on the page pulls it back to where it was.
-        /// A new offset of the scroll view itself leaves both alone: they go on from there.
-        fileprivate func move(by points: CGFloat) {
-            guard let scrollView else { return }
-            scrollView.contentOffset.y += points
-            put = scrollView.contentOffset.y
-        }
     #endif
-
-    /// Nobody scrolled since the page moved itself. When it moves some times in one go, SwiftUI tells each of these places one
-    /// after the other while the page stands at the last one already.
-    fileprivate func standsWherePut() -> Bool {
-        #if os(iOS)
-            if put != scrollView?.contentOffset.y { put = nil }
-            return put != nil
-        #else
-            return false
-        #endif
-    }
 }
 
 extension EnvironmentValues {
     @Entry var pagePlace: PagePlace?
 }
 
-#if os(iOS)
-    /// Stands behind a page, so that the scroll view around it can be found.
-    private struct PageMark: UIViewRepresentable {
-        let place: PagePlace?
+/// Stands behind a page, so that the scroll view around it can be found.
+private struct PageMark: LayerRepresentable {
+    let place: PagePlace?
 
-        func makeUIView(context _: Context) -> UIView {
-            let mark = UIView()
-            place?.mark = mark
-            return mark
-        }
-
-        func updateUIView(_: UIView, context _: Context) {}
+    func update(_ view: LayerView, _: EnvironmentValues) {
+        place?.mark = view
     }
-#endif
+}
 
 /// The parts of a page by their names, what of it is in sight, and the part that the person reads.
 @MainActor
