@@ -20,8 +20,7 @@ use super::{ConversationListPage, ConversationPage, Provider, ProviderInfo};
 use crate::{Error, Result, text::Text};
 
 pub(crate) use claude::{
-    background as claude_background, is_prompt as claude_prompt, keeps as claude_keeps,
-    shown as claude_shown,
+    background as claude_background, keeps as claude_keeps, shown as claude_shown,
 };
 pub(crate) use codex::{keeps as codex_keeps, shown as codex_shown};
 pub(crate) use copilot::shown as copilot_shown;

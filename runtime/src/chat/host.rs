@@ -22,7 +22,7 @@ mod tool;
 
 #[cfg(unix)]
 pub(crate) use agents::{AcpChoices, run_acp};
-pub(crate) use agents::{AgentRuns, ChatAgent, copilot_tool_succeeded};
+pub(crate) use agents::{AgentRuns, ChatAgent, claude_prompt, copilot_tool_succeeded};
 pub(crate) use link::{Links, SessionChat, report_shown};
 pub(crate) use mention::{Peer, in_words};
 pub(crate) use room::{ChatHandle, Key, Press};

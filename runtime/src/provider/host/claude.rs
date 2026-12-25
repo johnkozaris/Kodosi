@@ -18,7 +18,7 @@ use super::{
 };
 use crate::{
     Result,
-    chat::in_words,
+    chat::{claude_prompt, in_words},
     check::invalid,
     provider::{ConversationListPage, ConversationRef, Provider},
 };
@@ -272,35 +272,5 @@ pub(super) fn said(record: &Value) -> Option<String> {
         _ => return None,
     };
     let text = super::decode::text_content(content);
-    is_prompt(&text).then(|| in_words(&text))
-}
-
-/// Whether a person can have written this. Claude Code gives its own words the same place.
-pub(crate) fn is_prompt(text: &str) -> bool {
-    let text = text.trim_start();
-    if text.is_empty() || text.starts_with("[Request interrupted") {
-        return false;
-    }
-    let Some(rest) = text.strip_prefix('<') else {
-        return true;
-    };
-    let name = rest
-        .split(|c: char| c == '>' || c.is_ascii_whitespace())
-        .next()
-        .unwrap_or_default();
-    !name.starts_with("local-command")
-        && !matches!(
-            name,
-            "command-name"
-                | "command-message"
-                | "command-args"
-                | "bash-input"
-                | "bash-stdout"
-                | "bash-stderr"
-                | "task-notification"
-                | "teammate-message"
-                | "system-reminder"
-                | "ide_opened_file"
-                | "ide_selection"
-        )
+    claude_prompt(&text).then(|| in_words(&text))
 }

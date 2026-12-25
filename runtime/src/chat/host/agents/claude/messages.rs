@@ -169,7 +169,7 @@ impl Claude {
             str::to_owned,
         );
         // An older record does not say who wrote a message.
-        if event["unsigned"] == true && !crate::provider::claude_prompt(&words) {
+        if event["unsigned"] == true && !is_prompt(&words) {
             return;
         }
         let pictures = pictures::all(parts(event, "content", "image"));
@@ -299,4 +299,34 @@ impl Claude {
         self.renaming = false;
         chat.read(&handed.queued, at, |by| person(&handed.text, by));
     }
+}
+
+/// Whether a person can have written this. Claude Code gives its own words the same place.
+pub(crate) fn is_prompt(text: &str) -> bool {
+    let text = text.trim_start();
+    if text.is_empty() || text.starts_with("[Request interrupted") {
+        return false;
+    }
+    let Some(rest) = text.strip_prefix('<') else {
+        return true;
+    };
+    let name = rest
+        .split(|c: char| c == '>' || c.is_ascii_whitespace())
+        .next()
+        .unwrap_or_default();
+    !name.starts_with("local-command")
+        && !matches!(
+            name,
+            "command-name"
+                | "command-message"
+                | "command-args"
+                | "bash-input"
+                | "bash-stdout"
+                | "bash-stderr"
+                | "task-notification"
+                | "teammate-message"
+                | "system-reminder"
+                | "ide_opened_file"
+                | "ide_selection"
+        )
 }
