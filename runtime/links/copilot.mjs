@@ -53,6 +53,8 @@ const READ = {
 }
 const QUOTA = ['remainingPercentage', 'isUnlimitedEntitlement', 'usageAllowedWithExhaustedQuota', 'resetDateEpochMs']
 const NANO_PER_CREDIT = 1e9
+// Copilot's own line before the words that a person scheduled.
+const SCHEDULED = /^\[Scheduled prompt #\d+\]\n/
 // What these two do shows in the chat by itself.
 const SHOW_THEMSELVES = ['autopilot', 'compact']
 
@@ -102,13 +104,14 @@ function shaped(event, assets) {
   if (raw.fusion && !raw.fusion.commitId &&
       (thinking || event.type === 'assistant.message_start' || event.type === 'assistant.message_delta')) return null
   const message = event.type === 'user.message' || event.type === 'assistant.message'
+  if (event.type === 'user.message' && !isPersons(raw)) return null
   const data = {}
   for (const field of fields) {
     if (raw[field] === undefined) continue
     if (field === 'discardedMessageIds' || field === 'discardedReasoningIds') {
       if (Array.isArray(raw[field])) data[field] = raw[field].filter(id => typeof id === 'string' && id.length <= 400).slice(-400)
     } else if (event.type === 'user.message' && field === 'content') {
-      data[field] = display(raw[field], 64 * 1024)
+      data[field] = display(raw[field]?.replace(SCHEDULED, ''), 64 * 1024)
     } else if (thinking || field === 'deltaContent' || (message && field === 'content')) {
       data[field] = display(raw[field])
     } else if (field === 'result' && event.type === 'permission.completed') {
@@ -152,6 +155,11 @@ function shaped(event, assets) {
     within(data.pictures)
   }
   return { type: event.type, data, id: event.id, agent: event.agentId, at: Date.parse(event.timestamp) || undefined }
+}
+
+// Copilot slips in messages of its own, and names their source.
+function isPersons({ source = 'user', isAutopilotContinuation }) {
+  return !isAutopilotContinuation && (source === 'user' || source.startsWith('schedule-'))
 }
 
 function sourcesOf(pages) {
