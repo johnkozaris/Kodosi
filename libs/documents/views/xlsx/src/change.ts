@@ -1,5 +1,6 @@
 import type { LinkTarget } from "./links";
 import type { Look } from "./look";
+import type { Table } from "./tables";
 
 type Value = number | boolean | string | { error: string };
 
@@ -34,6 +35,7 @@ export interface Frozen {
 
 export interface Snapshot {
   sheets: Sheet[];
+  tables: Table[];
   looks: Look[];
   defaultFont: { name: string; size: number };
   date1904: boolean;
@@ -74,7 +76,7 @@ export type Change =
     }
   | ({ kind: "freeze"; sheet: string } & Frozen);
 
-type Bounds = [number, number, number, number];
+export type Bounds = [number, number, number, number];
 export type Merge = Bounds;
 
 export interface Place {
@@ -150,8 +152,10 @@ export function moveChange(change: Change, first: Change): Change | null {
     case "merges": {
       const moved = (merges: Merge[] = []) =>
         merges.flatMap((merge) => {
-          const place = moveMerge(merge, kind, at, count);
-          return place ? [place] : [];
+          const place = moveBounds(merge, kind, at, count);
+          // One of a single cell is none.
+          const isOne = place?.[0] === place?.[2] && place?.[1] === place?.[3];
+          return place && !isOne ? [place] : [];
         });
       const add = moved(change.add);
       const remove = moved(change.remove);
@@ -162,17 +166,16 @@ export function moveChange(change: Change, first: Change): Change | null {
   }
 }
 
-/** A merged block that loses lines at its edge shrinks, and one of a single cell is none. */
-function moveMerge(merge: Merge, kind: Line, at: number, count: number): Merge | null {
-  const [top, left, bottom, right] = merge;
+/** A block of cells after lines came or went. One that loses lines at its edge shrinks. */
+export function moveBounds(block: Bounds, kind: Line, at: number, count: number): Bounds | null {
+  const [top, left, bottom, right] = block;
   const [start, end] = kind === "rows" ? [top, bottom] : [left, right];
   const first = moveLine(start, at, count);
   const last = moveLine(end, at, count);
   if (first === null && last === null) return null;
   const from = first ?? at;
   const to = last ?? at - 1;
-  const moved: Merge = kind === "rows" ? [from, left, to, right] : [top, from, bottom, to];
-  return moved[0] === moved[2] && moved[1] === moved[3] ? null : moved;
+  return kind === "rows" ? [from, left, to, right] : [top, from, bottom, to];
 }
 
 function sameLook(a: Look | undefined, b: Look | undefined): boolean {

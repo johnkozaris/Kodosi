@@ -1,6 +1,6 @@
 //! A table of a sheet: where it stands, and the names of its columns, which are its headings as well.
 
-use std::{collections::HashSet, iter};
+use std::collections::HashSet;
 
 use package::{Edit, Xml, child, children, escape, tag_name};
 
@@ -9,8 +9,9 @@ use super::{
     set_attribute,
 };
 use crate::{
-    formula::{Shift, Table, parse_range, range_name},
+    formula::range_name,
     model::{Cell, Model, Sheet, Value},
+    table::{LINE_BREAK, Renamed, Table, order_of, spoken},
 };
 
 /// A heading that has to stand in a cell of a sheet, because Excel looks for the name of a column there.
@@ -24,7 +25,7 @@ pub(super) struct Heading {
 #[derive(Default)]
 pub(super) struct Found {
     pub(super) headings: Vec<Heading>,
-    pub(super) tables: Vec<Table>,
+    pub(super) tables: Vec<Renamed>,
     /// There are tables that nobody here can read.
     pub(super) has_others: bool,
 }
@@ -37,16 +38,16 @@ pub(super) fn table(
     sheet: &Sheet,
     found: &mut Found,
 ) -> Option<Vec<Edit>> {
-    let before = root.attribute("ref").and_then(parse_range);
-    let (Some(before), Some(list)) = (before, child(root, "tableColumns")) else {
+    let was = Table::read(root, &sheet.id);
+    let (Some(was), Some(list)) = (was, child(root, "tableColumns")) else {
         return Some(Vec::new());
     };
+    let before = was.cells;
     let mut shifts = moves.in_sheet(sheet.number);
     let [top, left, mut bottom, right] =
         shifts.try_fold(before, |range, shift| shift.range(range))?;
-    let has = |name: &str, usual: &str| root.attribute(name).unwrap_or(usual) != "0";
     let stays = |line: u32| moves.line(sheet.number, true, line).is_some();
-    let (had_head, had_totals) = (has("headerRowCount", "1"), has("totalsRowCount", "0"));
+    let (had_head, had_totals) = (was.has_headings, was.has_totals);
     let head = had_head && stays(before[0]);
     let mut totals = had_totals && stays(before[2]);
     // Excel wants a line between the headings and the totals.
@@ -57,9 +58,10 @@ pub(super) fn table(
     let now = [top, left, bottom, right];
     let mut edits = Vec::new();
     let mut follower = Follower::new(moves, sheet.number);
-    let called = root.attribute("displayName").or(root.attribute("name"));
-    let called = called.unwrap_or_default();
-    follower.table = moves.tables.iter().find(|table| table.name == called);
+    follower.table = moves
+        .tables
+        .iter()
+        .find(|known| known.table.name == was.name);
     if now != before || head != had_head {
         edits.push(set_attribute(root, "ref", &range_name(now)));
         let filter = [top, left, bottom - u32::from(totals), right];
@@ -102,12 +104,11 @@ pub(super) fn table(
             }
         })
         .collect();
-    let names = named.iter().filter_map(Named::same);
-    let mut taken: HashSet<String> = names.map(str::to_uppercase).collect();
-    let mut called_now: Vec<(String, Option<String>)> = columns
-        .iter()
-        .map(|column| (spoken(column.attribute("name").unwrap_or_default()), None))
-        .collect();
+    let same = named.iter().filter_map(Named::same);
+    let mut taken: HashSet<String> = same.map(str::to_uppercase).collect();
+    let old = was.columns.iter().cloned();
+    let mut names: Vec<(String, Option<String>)> = old.map(|name| (name, None)).collect();
+    let mut now_called = Vec::new();
     let ids = columns
         .iter()
         .filter_map(|column| column.attribute("id")?.parse::<u32>().ok());
@@ -115,8 +116,9 @@ pub(super) fn table(
     let mut end = columns.first().map_or(0, |column| column.range().start);
     for ((column, index), named) in (left..).zip(&order).zip(named) {
         let name = named.name(&mut taken);
+        now_called.push(spoken(&name));
         if let Some(index) = *index {
-            called_now[index].1 = Some(spoken(&name));
+            names[index].1 = Some(spoken(&name));
             let node = columns[index];
             if named.old != Some(&name) {
                 edits.push(set_attribute(node, "name", &name));
@@ -128,7 +130,7 @@ pub(super) fn table(
             let tag = tag.strip_suffix('s').unwrap_or(tag);
             let new = format!(r#"<{tag} id="{last_id}" name="{}"/>"#, escape(&name));
             edits.push((end..end, new));
-            called_now.push((spoken(&name), Some(spoken(&name))));
+            names.push((spoken(&name), Some(spoken(&name))));
         }
         if head && is_edited && (named.heading.as_ref() != Some(&name) || !named.is_text) {
             found.headings.push(Heading {
@@ -138,21 +140,15 @@ pub(super) fn table(
             });
         }
     }
-    found.tables.push(Table {
-        name: called.to_owned(),
-        sheet: sheet.number,
+    let table = Table {
         cells: now,
-        columns: called_now,
-    });
+        columns: now_called,
+        has_headings: head,
+        has_totals: totals,
+        ..was
+    };
+    found.tables.push(Renamed { table, names });
     Some(edits)
-}
-
-/// How the name of a column spells a line break of its heading.
-const LINE_BREAK: &str = "_x000a_";
-
-/// The name as a cell and a formula have it.
-fn spoken(name: &str) -> String {
-    name.replace(LINE_BREAK, "\n")
 }
 
 struct Named<'a> {
@@ -202,28 +198,4 @@ fn is_plain_number(model: &Model, cell: &Cell) -> bool {
     matches!(cell.value, Some(Value::Number(_)))
         && cell.formula.is_none()
         && format.is_none_or(|format| format == "General")
-}
-
-/// The columns of a table after lines moved, by the place that they had. None is a new one.
-fn order_of(
-    columns: usize,
-    mut first: u32,
-    shifts: impl Iterator<Item = Shift>,
-) -> Vec<Option<usize>> {
-    let mut order: Vec<_> = (0..columns).map(Some).collect();
-    for shift in shifts.filter(|shift| !shift.rows) {
-        let lines = shift.count.unsigned_abs();
-        let place = |line: u32| (line.saturating_sub(first) as usize).min(order.len());
-        let at = place(shift.at);
-        if shift.count < 0 {
-            let end = place(shift.at + lines);
-            order.drain(at..end);
-            first = shift.line(first).unwrap_or(shift.at);
-        } else if shift.at <= first {
-            first += lines;
-        } else if at < order.len() {
-            order.splice(at..at, iter::repeat_n(None, lines as usize));
-        }
-    }
-    order
 }

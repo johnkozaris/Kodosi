@@ -31,6 +31,7 @@ import { changesOf } from "./edits";
 import { Grid, type Hand } from "./grid";
 import { type LinkTarget, linkAt, linksOf, moveLinks, placeIn, type SheetLink } from "./links";
 import { People } from "./people";
+import type { Table } from "./tables";
 import "./xlsx.css";
 
 /** Changes that come together. */
@@ -124,6 +125,7 @@ class XlsxEditor implements Editor, Pictures, Hand {
     this.people.open(grid);
     for (const change of this.outbox.unanswered()) {
       grid.show(change);
+      grid.followTables(change);
       this.links = moveLinks(this.links, change);
     }
     if (chosen) grid.choose(chosen);
@@ -140,6 +142,7 @@ class XlsxEditor implements Editor, Pictures, Hand {
 
   /** Moves what stands beside the cells with them. */
   private follow(change: Change, rev: number): void {
+    this.grid?.followTables(change);
     this.people.move(change, rev);
     this.links = moveLinks(this.links, change);
   }
@@ -241,6 +244,9 @@ class XlsxEditor implements Editor, Pictures, Hand {
   }
 
   private showForeign({ rev, changes }: Ordered): void {
+    for (const change of changes) {
+      if ("tables" in change) this.grid?.learnTables(change.tables as Table[]);
+    }
     for (const change of changes) {
       this.outbox.move((waiting) => moveChange(waiting, change));
       this.grid?.show(change, this.outbox.unanswered(), changes);

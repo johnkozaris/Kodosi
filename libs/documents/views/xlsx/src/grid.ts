@@ -62,6 +62,7 @@ import {
 import { SheetControl } from "./control";
 import { LOCALE, WORDS } from "./locale";
 import { fromUniver, type Look, toUniver } from "./look";
+import { moveTables, nameColumns, type Table, tableMutations } from "./tables";
 import {
   frozenOf,
   isFrozen,
@@ -134,6 +135,7 @@ export class Grid {
   private readonly history: IUndoRedoService;
   private readonly looks: (Look | undefined)[];
   private readonly steady: Promise<void>;
+  private tables: readonly Table[] = [];
   private showing = false;
 
   constructor(
@@ -202,6 +204,22 @@ export class Grid {
     );
     api.addEvent(Event.SheetEditEnded, () => hand.typing(null));
     if (!canEdit) workbook.setEditable(false);
+    this.learnTables(snapshot.tables);
+  }
+
+  /** Lets the library know the tables, so that it works out the formulas over them. */
+  learnTables(tables: readonly Table[]): void {
+    const old = this.tables;
+    const book = this.workbook?.getWorkbook();
+    if (tables === old || !book || tables.length + old.length === 0) return;
+    this.tables = tables;
+    this.run(tableMutations(book, old, tables));
+  }
+
+  /** The tables go along with lines that come or go. */
+  followTables(change: Change): void {
+    const book = this.workbook?.getWorkbook();
+    if (book) this.learnTables(nameColumns(moveTables(this.tables, change), book));
   }
 
   private drawn(renders: IRenderManagerService): void {

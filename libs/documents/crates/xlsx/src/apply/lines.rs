@@ -36,6 +36,9 @@ pub(super) fn move_lines(model: &mut Model, id: &str, shift: Shift) -> Result<()
     within([frozen.top.saturating_add(frozen.rows)], true)?;
     within([frozen.left.saturating_add(frozen.columns)], false)?;
     let name = target.name.clone();
+    model
+        .tables
+        .retain_mut(|table| table.sheet != id || table.follow(shift));
     for defined in &mut model.names {
         defined.text = shift_formula(&defined.text, false, &name, shift);
     }

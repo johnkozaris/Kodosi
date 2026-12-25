@@ -5,6 +5,7 @@
     "": {
       "name": "documents-views",
       "dependencies": {
+        "@univerjs/engine-formula": "1.6.3",
         "@univerjs/preset-sheets-core": "1.6.3",
         "@univerjs/presets": "1.6.3",
         "konva": "10.14.0",

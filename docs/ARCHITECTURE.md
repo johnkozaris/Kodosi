@@ -419,9 +419,10 @@ only their author hears that a program wrote over them.
 
 Each format has a crate that reads, edits and writes it, and an editor page. Text and Office
 packages are shared. A save changes only the edited places in the file that is on the disk. What
-the editor does not understand stays there and goes along with what it belongs to. Only the file
-of a workbook knows its tables, so formulas follow the new name of a column in the save. The open
-workbook takes them over from there.
+the editor does not understand stays there and goes along with what it belongs to. A formula over
+a table of a workbook means cells, in the calculator of the host and in the page. What they cannot
+work out keeps the result of the file. Formulas follow the new name of a column in the save, and
+the open workbook takes them over from there.
 
 A redaction in a PDF is the exception. It writes the file anew, and what can repeat the pages
 goes: earlier versions, attached files, the description, the structure for screen readers and the
