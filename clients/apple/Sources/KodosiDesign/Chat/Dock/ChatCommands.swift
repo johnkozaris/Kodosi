@@ -103,8 +103,8 @@ struct ChatCommandList: View {
             .touchTarget(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { inside in
-            if inside, !picked {
+        .onPointing {
+            if !picked {
                 fromHover = true
                 self.picked = command.id
             }
