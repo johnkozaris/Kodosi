@@ -145,8 +145,6 @@ class VideoPipes(
         execute { links.toList().forEach { it.receive(event) } }
     }
 
-    fun renewPipes() = execute { links.toList().forEach(PipeLink::renewAfterLoss) }
-
     fun choose(session: String, part: String) = execute {
         chosen[session] = part
         feeds.firstOrNull { it.session == session && it.part == part }?.chosen()

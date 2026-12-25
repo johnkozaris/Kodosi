@@ -43,7 +43,6 @@
       "app.look": {"look":"TerminalLook","requestId":"string"},
       "app.network": {"requestId":"string"},
       "app.presence": {"requestId":"string","state":"Presence"},
-      "app.resync": {"requestId":"string"},
       "app.shows": {
         "dosi": "boolean",
         "onScreen": "boolean",

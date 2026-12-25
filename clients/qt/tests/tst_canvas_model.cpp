@@ -215,7 +215,6 @@ private slots:
         f.commands.say(u"pipe.closed"_s, { { u"pipe"_s, first } });
         f.pipes.renewPipes();
         f.commands.refuse(opening, u"Gone"_s);
-        f.commands.lose(u"Unknown"_s);
         const auto third = f.commands.answerOpen();
         f.commands.frame(second, 0, false, "late");
         QVERIFY(received.isEmpty() && closed.isEmpty());

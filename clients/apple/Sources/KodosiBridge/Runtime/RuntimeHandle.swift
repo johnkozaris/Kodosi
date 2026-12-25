@@ -11,7 +11,8 @@ public final class RuntimeHandle: Sendable {
     }
 
     private let life = Mutex(Life())
-    private let inbox = Mutex(RuntimeEventInbox())
+    /// Wakes the one that reads the events of this life.
+    private let eventsWait = Mutex<AsyncStream<Void>.Continuation?>(nil)
     let terminals = TerminalViews()
     public let videoPipes = VideoPipes()
     #if os(iOS)
@@ -67,15 +68,15 @@ public final class RuntimeHandle: Sendable {
             completion(.started); return
         }
         starting = true
-        let inbox = RuntimeEventInbox()
-        self.inbox.withLock { $0 = inbox }
+        let (arrivals, wake) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        eventsWait.withLock { $0 = wake }
         startGeneration &+= 1
         let generation = startGeneration
         _ = kodosi_set_language(AppLanguage.current)
         DispatchQueue.global(qos: .userInitiated).async { [self] in
             let retained = Unmanaged.passRetained(self)
             var callbacks = kodosi_callbacks_t(
-                on_event: Self.onEvent,
+                on_events: Self.onEvents,
                 on_terminal_data: Self.onTerminalData,
                 on_terminal_control: Self.onTerminalControl,
                 on_terminal_connect_result: Self.onTerminalConnectResult,
@@ -116,11 +117,7 @@ public final class RuntimeHandle: Sendable {
                         }
                     }
                 }
-                // The runtime can deliver its first snapshot during kodosi_start. Drain it
-                // only once the transport is ready for commands sent in response.
-                eventTask = Task(name: "Runtime events") {
-                    await inbox.consume(commandSink: commandSink, receive: receive)
-                }
+                eventTask = Task(name: "Runtime events") { await consume(arrivals, receive: receive) }
                 completion(.started)
             }
         }
@@ -163,10 +160,9 @@ public final class RuntimeHandle: Sendable {
     }
 
     /// These FFI callbacks run on Rust runtime threads, which have no autorelease pool.
-    private static let onEvent: kodosi_event_cb_t = { json, len, ud in
+    private static let onEvents: kodosi_events_cb_t = { ud in
         autoreleasepool {
-            guard let json, let runtime = resolve(ud) else { return }
-            runtime.inbox.withLock { $0 }.push(Data(bytes: json, count: Int(len)))
+            _ = resolve(ud)?.eventsWait.withLock { $0?.yield() }
         }
     }
 }

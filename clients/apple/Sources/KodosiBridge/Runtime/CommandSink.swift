@@ -194,9 +194,9 @@ public final class CommandSink {
         }
     }
 
-    /// The answers that are still to come do not reach this app anymore.
-    public func abandonPending() {
-        cancelPending(RuntimeError.fellBehind)
+    /// The runtime stops, so no answer comes any more.
+    public func endPending() {
+        cancelPending(RuntimeError.stopped)
     }
 
     private func cancelPending(_ error: RuntimeError, where gone: (_ operation: String) -> Bool = { _ in true }) {

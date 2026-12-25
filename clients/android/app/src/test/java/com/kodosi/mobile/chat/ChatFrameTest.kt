@@ -296,7 +296,7 @@ class ChatFrameTest {
         chat.show("one", null)
         chat.write("/review spoken")
         assertTrue(chat.submit(ChatTarget("one")))
-        sent.sink.abandonPending()
+        sent.lose("chat.send")
         testScheduler.runCurrent()
         assertEquals("/review spoken", chat.draft.words.text.toString())
         assertTrue(chat.submit(ChatTarget("one")))

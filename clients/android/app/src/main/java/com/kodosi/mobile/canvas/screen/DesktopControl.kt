@@ -251,12 +251,6 @@ internal class DesktopControl(
         if (takeover.value != null && !answer.watchable) endTakeover()
     }
 
-    fun renew() {
-        endTakeover()
-        if (!available || changing.value || !needsState) return
-        if (reading) operation++ else refresh()
-    }
-
     fun retryState() {
         if (!changing.value && needsState) refresh()
     }

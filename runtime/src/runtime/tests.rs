@@ -154,33 +154,6 @@ pub(in crate::runtime) fn changes_of(runtime: &mut Runtime) -> mpsc::Receiver<Se
     receiver
 }
 
-#[tokio::test]
-async fn an_app_that_fell_behind_gets_the_whole_state_again_also_after_an_account_change() {
-    let (mut runtime, _root) = registry_fixture();
-    let mut events = runtime.clients.listen();
-    let app = Client::new(Origin::App);
-    let resync = CommandEnvelope {
-        account_user_id: Some("an account that went away".to_owned()),
-        account_epoch: runtime.scope.epoch + 1,
-        computer: None,
-        command: Command::Resync {
-            request_id: Uuid::now_v7().to_string(),
-        },
-    };
-    runtime.command(&resync, app.clone());
-    let heard: Vec<_> = std::iter::from_fn(|| events.try_recv().ok())
-        .map(|event| (event.event.kind(), event.recipient, event.account_epoch))
-        .collect();
-    let snapshot: Vec<_> = runtime
-        .snapshot_events()
-        .iter()
-        .map(|event| (event.event.kind(), Some(app.id), runtime.scope.epoch))
-        .chain([("command.done", Some(app.id), runtime.scope.epoch)])
-        .collect();
-    assert_eq!(heard, snapshot);
-    assert!(heard.iter().any(|(kind, ..)| *kind == "sessions.snapshot"));
-}
-
 pub(in crate::runtime) struct OpenPipe {
     pipe: Uuid,
     client: Client,

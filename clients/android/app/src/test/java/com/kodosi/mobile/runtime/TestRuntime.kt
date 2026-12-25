@@ -72,6 +72,10 @@ class SentCommands(var result: Int = KODOSI_FFI_OK) {
 
     fun reply(operation: String, fields: String = ""): RuntimeEvent =
         answer(last(operation).string("requestId"), operation, fields).also(sink::receive)
+
+    /** Nobody knows whether the last one worked. */
+    fun lose(operation: String) =
+        sink.receive(refusal(last(operation).string("requestId"), operation, "No answer arrived in time.", "timedOut"))
 }
 
 fun JsonObject.string(key: String): String = (this[key] as JsonPrimitive).content

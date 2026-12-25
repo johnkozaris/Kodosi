@@ -88,25 +88,6 @@ class DesktopControlTest {
     }
 
     @Test
-    fun restoringPipesRechecksTheSameRevisionWithoutRestoringAnOldWriter() = runTest {
-        val store = testCanvasStore(sent.sink, backgroundScope)
-        val active = session.copy(canvas = Canvas(desktopRevision = 1))
-        val control = store.desktop(active)
-        testScheduler.runCurrent()
-        val previous = sent.last("canvas.request")
-        store.renewDesktops()
-        store.observe(listOf(active))
-        reply(human, previous)
-        assertNull(control.state.value)
-        assertEquals(fields("do" to "state"), lastIntent())
-        assertTrue(previous["requestId"] != sent.last("canvas.request")["requestId"])
-        reply(human.copy(mine = false, inputGeneration = null, canResume = false))
-        assertNull(control.failure.value)
-        assertFalse(control.state.value!!.mine)
-        assertFalse(control.watching.value)
-    }
-
-    @Test
     fun sharingDuringSpeechDiscardsTheReplyAndAllPendingInput() = runTest {
         val store = testCanvasStore(sent.sink, backgroundScope)
         val control = store.desktop(session.copy(canvas = Canvas(desktopRevision = 1)))

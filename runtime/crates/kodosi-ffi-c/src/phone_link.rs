@@ -164,6 +164,7 @@ impl Runner {
                 return;
             };
             loop {
+                state.events.room().await;
                 tokio::select! {
                     () = state.cancel.cancelled() => break,
                     event = events.recv() => match event {

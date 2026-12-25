@@ -18,6 +18,9 @@ import com.kodosi.mobile.dosi.TalkPlayback
 import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 
 /** A view of a terminal, as the runtime talks with it. */
 abstract class TerminalLink {
@@ -58,7 +61,14 @@ class RuntimeHandle(private val video: VideoPipes) : TerminalRuntime {
         data class Failed(val message: String?) : Start
     }
 
-    val events = RuntimeEventInbox()
+    private val eventsWait = Channel<Unit>(Channel.CONFLATED)
+
+    /** The runtime's events in their order, as JSON. */
+    val events: Flow<ByteArray> = flow {
+        for (some in eventsWait) {
+            while (true) emit(NativeRuntime.nextEvent(handle) ?: break)
+        }
+    }
 
     @Volatile
     private var handle = 0L
@@ -84,7 +94,6 @@ class RuntimeHandle(private val video: VideoPipes) : TerminalRuntime {
         talkSpeaker = null
         links.clear()
         if (current != 0L) NativeRuntime.stop(current)
-        events.close()
     }
 
     fun send(json: ByteArray): Int? = handle.takeIf { it != 0L }?.let { NativeRuntime.sendCommand(it, json) }
@@ -118,7 +127,9 @@ class RuntimeHandle(private val video: VideoPipes) : TerminalRuntime {
         if (result != KODOSI_FFI_OK && result != KODOSI_FFI_SESSION_NOT_FOUND) RuntimeEventFaults.video(act, result)
     }
 
-    fun onEvent(json: ByteArray) = events.push(json)
+    fun onEvents() {
+        eventsWait.trySend(Unit)
+    }
 
     fun onTerminalData(view: Long, bytes: ByteBuffer) {
         links[view]?.onData(bytes)

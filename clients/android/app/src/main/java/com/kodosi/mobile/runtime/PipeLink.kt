@@ -60,7 +60,8 @@ class PipeLink(
         }
     }
 
-    fun renewAfterLoss() {
+    /** Opens another pipe, because something of this one is missing. */
+    fun renew() {
         if (pipe == null) return
         detach()
         onNews(News.Lost(null))
@@ -92,7 +93,7 @@ class PipeLink(
             )
             if (result != KODOSI_FFI_OK) {
                 if (result == KODOSI_FFI_BUSY && motion && offset == 0 && end == bytes.size) return false
-                renewAfterLoss()
+                renew()
                 return false
             }
             offset = end
@@ -134,7 +135,7 @@ class PipeLink(
         val more = event.bool("more")
         val parts = filling
         if (event.payload.number("sequence") != expected || more == null || data == null) {
-            renewAfterLoss()
+            renew()
             return
         }
         next = expected + 1
@@ -168,8 +169,7 @@ class PipeLink(
 }
 
 /**
- * The links this device has open to sessions: documents and chats. A runtime event or a lost connection
- * reaches each of them through here.
+ * The links this device has open to sessions: documents and chats. A runtime event reaches each of them through here.
  */
 class PipeLinks(private val commands: CommandSink, private val scope: CoroutineScope) {
     private val open = mutableSetOf<PipeLink>()
@@ -179,10 +179,6 @@ class PipeLinks(private val commands: CommandSink, private val scope: CoroutineS
 
     fun receive(event: RuntimeEvent) {
         open.toList().forEach { it.receive(event) }
-    }
-
-    fun renewAfterLoss() {
-        open.toList().forEach(PipeLink::renewAfterLoss)
     }
 
     fun closeAll() {

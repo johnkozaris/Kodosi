@@ -13,7 +13,8 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{
-    KODOSI_FFI_OK, KODOSI_FFI_STALE, KodosiCallbacks, MOST_BYTES, video::Watch, views::View,
+    KODOSI_FFI_OK, KODOSI_FFI_STALE, KodosiCallbacks, MOST_BYTES, events::Events, video::Watch,
+    views::View,
 };
 
 thread_local! {
@@ -100,6 +101,7 @@ pub(super) struct State {
     pub(super) gate: Gate,
     pub(super) serial: Mutex<()>,
     pub(super) cancel: CancellationToken,
+    pub(super) events: Events,
     pub(super) views: Mutex<HashMap<u64, Arc<View>>>,
     pub(super) watches: Mutex<HashMap<Uuid, Arc<Watch>>>,
 }
@@ -111,6 +113,7 @@ impl State {
             gate: Gate::default(),
             serial: Mutex::default(),
             cancel: CancellationToken::new(),
+            events: Events::default(),
             views: Mutex::default(),
             watches: Mutex::default(),
         }
@@ -150,10 +153,10 @@ impl State {
             );
             return;
         }
-        if let Some(callback) = self.callbacks.on_event {
-            self.callback(None, || unsafe {
-                callback(bytes.as_ptr(), bytes.len(), self.userdata.get());
-            });
+        if self.events.add(bytes)
+            && let Some(callback) = self.callbacks.on_events
+        {
+            self.callback(None, || unsafe { callback(self.userdata.get()) });
         }
     }
     pub(super) fn control(&self, view: &View, mut payload: Value) {

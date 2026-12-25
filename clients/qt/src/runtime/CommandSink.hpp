@@ -17,18 +17,13 @@ namespace kodosi {
 /// Why a command was not done.
 struct Refusal {
     QString message;
-    /// What the runtime names as the cause. The app itself says "lost" for an answer that it dropped, and "ended" for a
-    /// question of an account or a runtime that is gone.
+    /// What the runtime names as the cause. The app itself says "ended" for a question of an account or a runtime that is gone.
     QString cause;
     /// The code of a command that the runtime did not take.
     std::int32_t code = 0;
 
     /// Nobody has to read about it. The person said No themselves, or Kodosi tries again by itself.
     [[nodiscard]] bool quiet() const;
-    /// The command may have been done all the same.
-    [[nodiscard]] bool unknown() const;
-    /// The app asks for everything again by itself, so what was only to be read comes later.
-    [[nodiscard]] bool renewed() const;
 };
 
 /// The app's one line to the runtime: what it sends, asks and hears.

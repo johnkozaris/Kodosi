@@ -5581,10 +5581,6 @@
         <source>Kodosi could not start.</source>
         <translation>Το Kodosi δεν μπόρεσε να ξεκινήσει.</translation>
     </message>
-    <message>
-        <source>Kodosi cannot tell if that worked. Check before you try again.</source>
-        <translation>Το Kodosi δεν ξέρει αν αυτό πέτυχε. Ελέγξτε πριν δοκιμάσετε ξανά.</translation>
-    </message>
 </context>
 <context>
     <name>kodosi::Session</name>

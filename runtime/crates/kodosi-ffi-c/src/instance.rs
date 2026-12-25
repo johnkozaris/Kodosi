@@ -220,7 +220,7 @@ pub unsafe extern "C" fn kodosi_start(
             ));
         }
         let callbacks = unsafe { callbacks.read() };
-        if callbacks.on_event.is_none()
+        if callbacks.on_events.is_none()
             || callbacks.on_terminal_data.is_none()
             || callbacks.on_terminal_control.is_none()
             || callbacks.on_terminal_connect_result.is_none()

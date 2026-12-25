@@ -101,8 +101,8 @@ public enum RuntimeError: LocalizedError, Equatable {
     case invalidResponse(String)
     case operation(String)
     case accountChanged
-    /// The app missed events and gets everything anew, so it waits for no answer from before.
-    case fellBehind
+    /// The runtime stopped before it answered.
+    case stopped
     /// The person said No themselves.
     case declined(String)
     case notSent(String)
@@ -129,7 +129,7 @@ public enum RuntimeError: LocalizedError, Equatable {
         case let .rejected(code): Self.words(for: code)
         case let .invalidResponse(message), let .operation(message), let .declined(message), let .notSent(message), let .refresh(message),
              let .timedOut(message): message
-        case .fellBehind: String(localized: "Kodosi cannot tell if that worked. Check before you try again.", bundle: .module)
+        case .stopped: String(localized: "Kodosi cannot tell if that worked. Check before you try again.", bundle: .module)
         case .accountChanged: String(localized: "Your account changed before that finished.", bundle: .module)
         }
     }
@@ -142,9 +142,9 @@ public enum RuntimeError: LocalizedError, Equatable {
         }
     }
 
-    /// The app stopped waiting, for another account or because it fell behind.
+    /// Nobody waits for the answer any more.
     public static func gaveUp(_ error: any Error) -> Bool {
-        [.accountChanged, .fellBehind].contains(error as? RuntimeError)
+        [.accountChanged, .stopped].contains(error as? RuntimeError)
     }
 
     public static func words(for code: Int32) -> String {

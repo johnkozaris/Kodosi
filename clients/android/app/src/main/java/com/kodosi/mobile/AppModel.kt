@@ -37,7 +37,6 @@ import com.kodosi.mobile.runtime.PipeLinks
 import com.kodosi.mobile.runtime.RuntimeEnvironment
 import com.kodosi.mobile.runtime.RuntimeEvent
 import com.kodosi.mobile.runtime.RuntimeEventFaults
-import com.kodosi.mobile.runtime.RuntimeEventInbox
 import com.kodosi.mobile.runtime.RuntimeHandle
 import com.kodosi.mobile.runtime.ScreenReport
 import com.kodosi.mobile.runtime.Words
@@ -64,8 +63,8 @@ import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
@@ -238,36 +237,17 @@ class AppModel(
     }
 
     private suspend fun consume(handle: RuntimeHandle) {
-        flow { while (true) emit(handle.events.next() ?: break) }
+        handle.events
+            .map { json -> runCatching { RuntimeEvent.parse(json) } }
             .buffer(Channel.RENDEZVOUS)
             .flowOn(Dispatchers.Default)
-            .collect { arrival ->
-                when (arrival) {
-                    is RuntimeEventInbox.Arrival.Event -> try {
-                        receive(arrival.event)
-                    } catch (failure: IllegalArgumentException) {
-                        RuntimeEventFaults.unreadable(arrival.event.type, failure.message.orEmpty())
-                    }
-
-                    is RuntimeEventInbox.Arrival.Unreadable -> RuntimeEventFaults.unreadable(null, arrival.reason)
-
-                    is RuntimeEventInbox.Arrival.Behind -> {
-                        RuntimeEventFaults.behind(arrival.events, arrival.bytes)
-                        catchUp()
-                    }
+            .collect { read ->
+                try {
+                    receive(read.getOrThrow())
+                } catch (failure: IllegalArgumentException) {
+                    RuntimeEventFaults.unreadable(read.getOrNull()?.type, failure.message.orEmpty())
                 }
             }
-    }
-
-    private fun catchUp() {
-        commands.abandonPending()
-        speech.interruptStreams()
-        canvas.renewDesktops()
-        links.renewAfterLoss()
-        video.renewPipes()
-        notes.renewAfterLoss()
-        sharing.reset()
-        commands.send("app.resync")
     }
 
     fun present(inFront: Boolean) {

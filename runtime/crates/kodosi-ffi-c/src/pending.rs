@@ -200,15 +200,16 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
-    use crate::KodosiCallbacks;
     use crate::tests;
-    use std::ffi::c_void;
     use uuid::Uuid;
 
-    unsafe extern "C" fn record(json: *const u8, length: usize, userdata: *mut c_void) {
-        let events = unsafe { &*userdata.cast::<Mutex<Vec<Value>>>() };
-        let json = unsafe { std::slice::from_raw_parts(json, length) };
-        lock(events).push(serde_json::from_slice(json).unwrap());
+    fn heard(state: &State) -> Vec<Value> {
+        let mut json = vec![0; 4096];
+        std::iter::from_fn(|| match state.events.read(&mut json) {
+            0 => None,
+            length => Some(serde_json::from_slice(&json[..length]).unwrap()),
+        })
+        .collect()
     }
 
     fn submit(pending: &Pending, mut command: Value) -> Uuid {
@@ -223,12 +224,7 @@ mod tests {
 
     #[test]
     fn a_request_ends_once_and_waits_as_long_as_the_owner_may_think() {
-        let events = Mutex::new(Vec::<Value>::new());
-        let callbacks = KodosiCallbacks {
-            on_event: Some(record),
-            ..tests::NO_CALLBACKS
-        };
-        let state = tests::state(callbacks, &events);
+        let state = tests::state(tests::NO_CALLBACKS, &());
         let pending = Pending::default();
         let (session, incarnation) = (Uuid::now_v7(), Uuid::now_v7());
         let share = submit(
@@ -264,7 +260,7 @@ mod tests {
         for request in [behind, share, share] {
             pending.deliver(&state, json!({"type":"command.done","requestId":request,"accountUserId":"me","accountEpoch":7}));
         }
-        let heard = lock(&events);
+        let heard = heard(&state);
         let types: Vec<_> = heard.iter().map(|event| event["type"].as_str()).collect();
         assert_eq!(
             types,

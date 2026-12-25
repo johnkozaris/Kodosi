@@ -130,15 +130,6 @@ impl Runtime {
                 self.result(command);
                 Ok(())
             }
-            Command::Resync { .. } => {
-                for mut event in self.snapshot_events() {
-                    event.recipient = Some(client.id);
-                    self.send_event(event);
-                }
-                self.show_approvals(client.id);
-                self.result(command);
-                Ok(())
-            }
             _ => self.apply(command),
         }
     }
@@ -318,8 +309,7 @@ impl Runtime {
             Command::OpenRemote { .. }
             | Command::DisconnectRemote { .. }
             | Command::Shows { .. }
-            | Command::Presence { .. }
-            | Command::Resync { .. } => {
+            | Command::Presence { .. } => {
                 return Err(Error::Invalid(
                     "remote view commands require a current client".to_owned(),
                 ));

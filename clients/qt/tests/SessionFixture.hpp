@@ -69,7 +69,6 @@ public:
     {
         reply(command, u"command.error"_s, { { u"message"_s, message }, { u"cause"_s, cause } });
     }
-    void lose(const QString& message) { endQuestions({ .message = message, .cause = u"lost"_s }); }
 
     [[nodiscard]] QList<QJsonObject> of(const QString& type) const
     {

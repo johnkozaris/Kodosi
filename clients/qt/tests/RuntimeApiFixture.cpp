@@ -1,5 +1,7 @@
 #include "RuntimeApiFixture.hpp"
 
+#include <cstring>
+
 using namespace Qt::StringLiterals;
 extern "C" {
 void* kodosi_start(const kodosi_callbacks_t* callbacks, uintptr_t, void* userdata)
@@ -37,6 +39,15 @@ int32_t kodosi_failure_words(int32_t, char* out, uintptr_t)
 {
     *out = '\0';
     return 1;
+}
+int64_t kodosi_next_event(void*, uint8_t* out, uintptr_t capacity)
+{
+    if (runtime_fixture::events.isEmpty())
+        return 0;
+    const auto length = runtime_fixture::events.first().size();
+    if (static_cast<uintptr_t>(length) <= capacity)
+        memcpy(out, runtime_fixture::events.takeFirst().constData(), static_cast<size_t>(length));
+    return length;
 }
 int32_t kodosi_send_command(void*, const uint8_t* bytes, uintptr_t size)
 {

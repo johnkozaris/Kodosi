@@ -110,7 +110,7 @@ func canvasFile(_ name: String) throws -> CanvasItem {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1))) func `after the app falls behind, an open pipe and a pipe whose answer went missing both start again`() async throws {
+@Test(.timeLimit(.minutes(1))) func `after the host is lost, an open pipe and a pipe whose answer went missing both start again`() async throws {
     let rig = CanvasRig()
     let (log, links) = (rig.log, rig.store.links)
     let open = try rig.store.document(canvasFile("notes.txt"), in: "01992e43-53db-7040-8e02-f6ebf4149b28")
@@ -126,7 +126,7 @@ func canvasFile(_ name: String) throws -> CanvasItem {
     let unanswered = try await log.next("pipe.open")
     let second = try #require(unanswered["pipe"] as? String)
 
-    rig.commands.abandonPending()
+    rig.commands.endPending()
     links.renewAfterLoss()
     try links.receive(canvasEvent("pipe.opened", fields: ["pipe": .string(second)]))
     #expect(!waiting.send(Data([1])))
@@ -197,7 +197,7 @@ private struct DesktopRequests {
     let store = host.rig.store
     let control = try store.desktop(canvasTerminal(canvas: ["desktopRevision": .uint(1)], remote: true))
     let lost = try await host.next("state")
-    host.rig.commands.abandonPending()
+    host.rig.commands.endPending()
     let retry = try await host.next("state")
     try host.answer(lost, phase: "human")
     #expect(control.state == nil)

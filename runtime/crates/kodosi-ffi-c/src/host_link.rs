@@ -226,6 +226,7 @@ async fn serve(
     loop {
         let reading = async {
             loop {
+                state.events.room().await;
                 match events.next().await {
                     Ok(said) => receive(said, pending, state),
                     Err(error) => {

@@ -13,17 +13,19 @@ inline bool allowStart = false;
 inline std::optional<kodosi_start_failure_t> startFailure;
 inline int hostStops = 0;
 inline QStringList videoCalls;
+inline QByteArrayList events;
 inline void sendEvent(const QByteArray& event)
 {
-    if (callbacks.on_event)
-        callbacks.on_event(reinterpret_cast<const uint8_t*>(event.constData()),
-            static_cast<uintptr_t>(event.size()), userdata);
+    events.append(event);
+    if (callbacks.on_events)
+        callbacks.on_events(userdata);
 }
 inline void reset()
 {
     callbacks = {};
     userdata = nullptr;
     lastCommand.clear();
+    events.clear();
     allowStart = false;
     startFailure.reset();
     hostStops = 0;

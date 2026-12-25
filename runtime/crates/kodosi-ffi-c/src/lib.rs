@@ -17,6 +17,7 @@ mod app;
 mod callbacks;
 mod canvas;
 mod draft;
+mod events;
 #[cfg_attr(feature = "host", path = "host.rs")]
 #[cfg_attr(feature = "phone", path = "phone.rs")]
 mod here;
@@ -39,6 +40,7 @@ mod video;
 mod views;
 
 pub use app::{kodosi_close_app, kodosi_forward_activation, kodosi_log, kodosi_prepare};
+pub use events::kodosi_next_event;
 pub use instance::kodosi_start;
 
 use callbacks::{CallbackScope, lock};
@@ -139,7 +141,7 @@ const CLI_FAILED: i32 = 70;
 const STOP_BUDGET: Duration = Duration::from_secs(10);
 
 type ActivationCb = Option<unsafe extern "C" fn(*const u8, usize, *mut c_void)>;
-type EventCb = Option<unsafe extern "C" fn(*const u8, usize, *mut c_void)>;
+type EventsCb = Option<unsafe extern "C" fn(*mut c_void)>;
 type TerminalDataCb = Option<unsafe extern "C" fn(u64, *const u8, usize, *mut c_void)>;
 type TerminalControlCb = Option<unsafe extern "C" fn(u64, *const u8, usize, *mut c_void)>;
 type TerminalConnectResultCb = Option<unsafe extern "C" fn(u64, i32, *mut c_void)>;
@@ -207,7 +209,8 @@ pub struct KodosiVideoDetail {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct KodosiCallbacks {
-    pub on_event: EventCb,
+    /// Something waits in `kodosi_next_event`. The app hears it once, until it has read everything.
+    pub on_events: EventsCb,
     pub on_terminal_data: TerminalDataCb,
     pub on_terminal_control: TerminalControlCb,
     pub on_terminal_connect_result: TerminalConnectResultCb,

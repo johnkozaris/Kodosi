@@ -13,7 +13,7 @@ use super::{
 };
 
 pub(super) const NO_CALLBACKS: KodosiCallbacks = KodosiCallbacks {
-    on_event: None,
+    on_events: None,
     on_terminal_data: None,
     on_terminal_control: None,
     on_terminal_connect_result: None,

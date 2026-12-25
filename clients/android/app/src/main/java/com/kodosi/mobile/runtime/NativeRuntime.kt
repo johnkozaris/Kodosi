@@ -24,6 +24,8 @@ internal object NativeRuntime {
 
     @JvmStatic external fun failureWords(code: Int): String
 
+    @JvmStatic external fun nextEvent(handle: Long): ByteArray?
+
     @JvmStatic external fun sendCommand(handle: Long, json: ByteArray): Int
 
     @JvmStatic external fun log(level: Int, line: ByteArray): Int

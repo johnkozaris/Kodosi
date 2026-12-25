@@ -5551,10 +5551,6 @@
         <source>Kodosi could not start.</source>
         <translation>Kodosi 无法启动。</translation>
     </message>
-    <message>
-        <source>Kodosi cannot tell if that worked. Check before you try again.</source>
-        <translation>Kodosi 无法判断操作是否成功。重试前请先检查。</translation>
-    </message>
 </context>
 <context>
     <name>kodosi::Session</name>

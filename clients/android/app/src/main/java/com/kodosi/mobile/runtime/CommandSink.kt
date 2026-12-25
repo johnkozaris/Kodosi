@@ -136,12 +136,6 @@ class CommandSink(private val words: Words) {
         for (request in waiting) request.answer.completeExceptionally(error)
     }
 
-    /** The app missed events, and answers may be among them. */
-    fun abandonPending() {
-        synchronized(pending) { pending.keys.forEach(::abandon) }
-        cancelPending(RuntimeFailure(words.outcomeUnknown))
-    }
-
     private fun abandon(requestId: String) {
         abandoned.addLast(requestId)
         if (abandoned.size > MAX_PENDING) abandoned.removeFirst()

@@ -174,10 +174,6 @@ class CanvasStore(private val commands: CommandSink, private val words: Words, p
         }
     }
 
-    fun renewDesktops() {
-        desktops.values.forEach(DesktopControl::renew)
-    }
-
     internal val unavailable get() = words.unavailable
     internal val takeoverFailed get() = words.takeoverFailed
     internal fun reportTakeoverFailure() = commands.onFailure(takeoverFailed)

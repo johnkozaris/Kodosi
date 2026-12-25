@@ -11,7 +11,6 @@
 #include <QSize>
 #include <QString>
 
-#include <atomic>
 #include <cstdint>
 #include <expected>
 #include <functional>
@@ -119,7 +118,7 @@ public:
     RuntimeBridge(const RuntimeBridge&) = delete;
     RuntimeBridge& operator=(const RuntimeBridge&) = delete;
 
-    [[nodiscard]] bool isRunning() const noexcept;
+    [[nodiscard]] bool isRunning() const noexcept { return m_handle != nullptr; }
     [[nodiscard]] bool hostForeground() const noexcept { return m_hostForeground; }
     virtual void startAsync(std::function<void(Started)> completion);
     virtual void stop() noexcept;
@@ -147,33 +146,15 @@ private:
         QHash<QByteArray, std::shared_ptr<VideoSink>> videos;
         QHash<std::uint64_t, std::shared_ptr<TerminalSink>> terminals;
     };
-    struct Backlog {
-        int events = 0;
-        qsizetype bytes = 0;
-    };
-    struct QueuedEvent {
-        std::uint64_t dropGeneration = 0;
-        QByteArray payload;
-    };
     std::shared_ptr<CallbackContext> m_callbacks = std::make_shared<CallbackContext>();
     bool m_starting = false;
-    bool m_catchUpAfterStart = false;
     bool m_hostForeground = false;
-    QList<QueuedEvent> m_startupEvents;
-    std::atomic<void*> m_handle { nullptr };
-    std::atomic<std::uint64_t> m_activeGeneration { 0 };
-    std::mutex m_queueMutex;
-    std::uint64_t m_dropGeneration = 0;
-    Backlog m_queued;
-    Backlog m_dropped;
-    std::uint64_t m_nextGeneration = 0;
-    void queueEvent(const std::uint8_t* json, std::uintptr_t length);
-    [[nodiscard]] bool dequeue(std::uint64_t generation, const QueuedEvent& event);
-    void forgetQueue();
-    void receiveQueued(std::uint64_t generation, const QueuedEvent& event);
-    void catchUp(std::uint64_t generation);
+    void* m_handle = nullptr;
+    /// Changes with each start and stop, so that a start that takes long knows whether anybody still waits for it.
+    std::uint64_t m_run = 0;
+    void readEvent();
     void deliverEvent(const QByteArray& payload);
-    static void runtimeEvent(const std::uint8_t* json, std::uintptr_t length, void* userdata) noexcept;
+    static void runtimeEvents(void* userdata) noexcept;
     static std::shared_ptr<TerminalSink> terminalSink(std::uint64_t view, void* userdata) noexcept;
     static void terminalData(std::uint64_t, const std::uint8_t*, std::uintptr_t, void*) noexcept;
     static void terminalControl(std::uint64_t, const std::uint8_t*, std::uintptr_t, void*) noexcept;

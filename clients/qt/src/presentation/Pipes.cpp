@@ -135,8 +135,7 @@ void Pipes::connectPipe(const QString& pipe, const QString& connection)
     const QJsonObject fields { { u"sessionId"_s, open.sessionId }, { u"pipe"_s, connection }, { u"key"_s, open.key } };
     const auto request = m_commands.ask("pipe.open"_L1, fields, this, [this, pipe, connection](const CommandSink::Answer& answer) {
         const auto found = m_open.find(pipe);
-        // Every pipe opens again when the host is ready, so a lost answer closes nothing.
-        if (found == m_open.end() || found->connection != connection || (!answer && answer.error().cause == "lost"_L1))
+        if (found == m_open.end() || found->connection != connection)
             return;
         if (!answer) {
             remove(pipe);

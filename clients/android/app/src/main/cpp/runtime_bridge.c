@@ -15,7 +15,7 @@
 #define RUNTIME(handle) ((void *)(intptr_t)(handle))
 
 typedef enum {
-    ON_EVENT,
+    ON_EVENTS,
     ON_TERMINAL_DATA,
     ON_TERMINAL_CONTROL,
     ON_TERMINAL_CONNECT_RESULT,
@@ -33,7 +33,7 @@ static const struct {
     const char *name;
     const char *signature;
 } callbacks[CALLBACKS] = {
-    [ON_EVENT] = {"onEvent", "([B)V"},
+    [ON_EVENTS] = {"onEvents", "()V"},
     [ON_TERMINAL_DATA] = {"onTerminalData", "(JLjava/nio/ByteBuffer;)V"},
     [ON_TERMINAL_CONTROL] = {"onTerminalControl", "(J[B)V"},
     [ON_TERMINAL_CONNECT_RESULT] = {"onTerminalConnectResult", "(JI)V"},
@@ -104,11 +104,10 @@ static jobject borrowed(JNIEnv *env, const uint8_t *bytes, uintptr_t length) {
     return (*env)->NewDirectByteBuffer(env, address, (jlong)length);
 }
 
-static void event_callback(const uint8_t *json, uintptr_t length, void *userdata) {
+static void events_callback(void *userdata) {
     JNIEnv *env = enter();
     if (env == NULL) return;
-    jbyteArray array = byte_array(env, json, length);
-    if (READY(env)) (*env)->CallVoidMethod(env, (jobject)userdata, methods[ON_EVENT], array);
+    (*env)->CallVoidMethod(env, (jobject)userdata, methods[ON_EVENTS]);
     leave(env);
 }
 
@@ -329,7 +328,7 @@ NATIVE(jlong, start, jobject callback_receiver) {
         return 0;
     }
     kodosi_callbacks_t table = {
-        .on_event = event_callback,
+        .on_events = events_callback,
         .on_terminal_data = data_callback,
         .on_terminal_control = control_callback,
         .on_terminal_connect_result = connect_result_callback,
@@ -372,6 +371,18 @@ NATIVE(jstring, failureWords, jint code) {
     char words[KODOSI_FAILURE_WORDS_BYTES] = "";
     (void)kodosi_failure_words(code, words, sizeof(words));
     return (*env)->NewStringUTF(env, words);
+}
+
+// Null when none waits. Only one thread reads them, so the event stays the same between the two calls.
+NATIVE(jbyteArray, nextEvent, jlong handle) {
+    const int64_t length = kodosi_next_event(RUNTIME(handle), NULL, 0);
+    uint8_t *json = length > 0 ? malloc((size_t)length) : NULL;
+    jbyteArray event = NULL;
+    if (json != NULL && kodosi_next_event(RUNTIME(handle), json, (uintptr_t)length) == length) {
+        event = byte_array(env, json, (uintptr_t)length);
+    }
+    free(json);
+    return event;
 }
 
 NATIVE(jint, sendCommand, jlong handle, jbyteArray json) {

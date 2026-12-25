@@ -155,7 +155,7 @@ typedef struct kodosi_start_failure_t {
 
 typedef void (*kodosi_activation_cb_t)(const uint8_t*, uintptr_t, void*);
 
-typedef void (*kodosi_event_cb_t)(const uint8_t*, uintptr_t, void*);
+typedef void (*kodosi_events_cb_t)(void*);
 
 typedef void (*kodosi_terminal_data_cb_t)(uint64_t, const uint8_t*, uintptr_t, void*);
 
@@ -217,7 +217,7 @@ typedef struct kodosi_video_detail_t {
 typedef void (*kodosi_video_detail_cb_t)(const char*, const struct kodosi_video_detail_t*, void*);
 
 typedef struct kodosi_callbacks_t {
-  kodosi_event_cb_t on_event;
+  kodosi_events_cb_t on_events;
   kodosi_terminal_data_cb_t on_terminal_data;
   kodosi_terminal_control_cb_t on_terminal_control;
   kodosi_terminal_connect_result_cb_t on_terminal_connect_result;
@@ -320,6 +320,8 @@ int64_t kodosi_joined_words(const uint8_t *before,
                             uint8_t *out,
                             uintptr_t capacity)
 ;
+
+ int64_t kodosi_next_event(void *handle, uint8_t *out, uintptr_t capacity) ;
 
 
 void *kodosi_start(const struct kodosi_callbacks_t *callbacks,

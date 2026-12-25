@@ -15,12 +15,6 @@ using namespace Qt::StringLiterals;
 
 namespace kodosi {
 namespace {
-    constexpr qsizetype maximumQueuedEventBytes = 64 * 1024 * 1024;
-    constexpr int maximumQueuedEvents = 4096;
-    QByteArray copied(const std::uint8_t* bytes, std::uintptr_t length)
-    {
-        return QByteArray(reinterpret_cast<const char*>(bytes), static_cast<qsizetype>(length));
-    }
     QByteArrayView view(const std::uint8_t* bytes, std::uintptr_t length)
     {
         return { bytes, static_cast<qsizetype>(length) };
@@ -59,10 +53,6 @@ RuntimeBridge::~RuntimeBridge()
     }
     stop();
 }
-bool RuntimeBridge::isRunning() const noexcept
-{
-    return m_handle.load(std::memory_order_acquire) != nullptr;
-}
 
 void RuntimeBridge::startAsync(std::function<void(Started)> completion)
 {
@@ -77,11 +67,8 @@ void RuntimeBridge::startAsync(std::function<void(Started)> completion)
         return;
     }
     m_starting = true;
-    forgetQueue();
-    const auto generation = ++m_nextGeneration;
-    m_activeGeneration.store(generation, std::memory_order_release);
-    std::thread([context = m_callbacks, generation, completion = std::move(completion)]() mutable {
-        const kodosi_callbacks_t callbacks { &RuntimeBridge::runtimeEvent, &RuntimeBridge::terminalData,
+    std::thread([context = m_callbacks, run = ++m_run, completion = std::move(completion)]() mutable {
+        const kodosi_callbacks_t callbacks { &RuntimeBridge::runtimeEvents, &RuntimeBridge::terminalData,
             &RuntimeBridge::terminalControl, &RuntimeBridge::terminalConnectResult, &RuntimeBridge::terminalCheckpoint,
             &RuntimeBridge::videoFrame, &RuntimeBridge::videoMessage, &RuntimeBridge::videoStale,
             &RuntimeBridge::videoSound, &RuntimeBridge::videoDetail };
@@ -95,22 +82,18 @@ void RuntimeBridge::startAsync(std::function<void(Started)> completion)
         {
             std::lock_guard lock(context->mutex);
             if (auto* bridge = context->bridge) {
-                QMetaObject::invokeMethod(bridge, [context, generation, pending, refusal = std::move(refusal),
+                QMetaObject::invokeMethod(bridge, [context, run, pending, refusal = std::move(refusal),
                                                       completion = std::move(completion)]() mutable {
                     auto* current = context->bridge;
                     current->m_starting = false;
-                    if (current->m_activeGeneration.load(std::memory_order_acquire) != generation) return;
+                    if (current->m_run != run) return;
                     auto* handle = std::exchange(*pending, nullptr);
-                    current->m_handle.store(handle, std::memory_order_release);
+                    current->m_handle = handle;
                     if (handle) {
                         emit current->runningChanged(true);
-                        if (std::exchange(current->m_catchUpAfterStart, false))
-                            current->catchUp(generation);
-                        const auto events = std::exchange(current->m_startupEvents, {});
-                        for (const auto& event : events) current->receiveQueued(generation, event);
                         completion({});
+                        current->readEvent();
                     } else {
-                        current->m_activeGeneration.store(0, std::memory_order_release);
                         if (refusal.message.isEmpty())
                             refusal.message = tr("Kodosi could not start.");
                         completion(std::unexpected(std::move(refusal)));
@@ -125,9 +108,8 @@ void RuntimeBridge::startAsync(std::function<void(Started)> completion)
 void RuntimeBridge::stop() noexcept
 {
     Q_ASSERT(thread() == QThread::currentThread());
-    m_activeGeneration.store(0, std::memory_order_release);
-    forgetQueue();
-    auto* handle = m_handle.exchange(nullptr, std::memory_order_acq_rel);
+    ++m_run;
+    auto* handle = std::exchange(m_handle, nullptr);
     if (!handle)
         return;
     kodosi_stop(handle);
@@ -167,23 +149,21 @@ void RuntimeBridge::stopHostAsync(StopPolicy policy, std::function<void(HostStop
 
 std::int32_t RuntimeBridge::post(const QByteArray& command)
 {
-    auto* handle = m_handle.load(std::memory_order_acquire);
-    if (!handle)
+    if (!isRunning())
         return KODOSI_FFI_RUNTIME_STOPPED;
-    return kodosi_send_command(handle, runtimeBytes(command), runtimeSize(command));
+    return kodosi_send_command(m_handle, runtimeBytes(command), runtimeSize(command));
 }
 
 void RuntimeBridge::watch(const QString& pipe, std::shared_ptr<VideoSink> sink)
 {
-    auto* handle = m_handle.load(std::memory_order_acquire);
     const auto id = pipe.toUtf8();
-    if (!handle || !sink)
+    if (!isRunning() || !sink)
         return;
     {
         std::lock_guard lock(m_callbacks->mutex);
         m_callbacks->videos.insert(id, std::move(sink));
     }
-    if (const auto result = kodosi_video_watch(handle, id.constData()); result != KODOSI_FFI_OK) {
+    if (const auto result = kodosi_video_watch(m_handle, id.constData()); result != KODOSI_FFI_OK) {
         qWarning().noquote() << "the app could not watch a video:" << result;
         std::lock_guard lock(m_callbacks->mutex);
         m_callbacks->videos.remove(id);
@@ -198,21 +178,20 @@ void RuntimeBridge::unwatch(const QString& pipe)
         std::lock_guard lock(m_callbacks->mutex);
         watched = m_callbacks->videos.take(id);
     }
-    if (auto* handle = m_handle.load(std::memory_order_acquire); watched && handle)
-        kodosi_video_unwatch(handle, id.constData());
+    if (watched && isRunning())
+        kodosi_video_unwatch(m_handle, id.constData());
 }
 
 CommandSink::Sent RuntimeBridge::connectTerminal(const QString& sessionId, std::shared_ptr<TerminalSink> sink)
 {
-    auto* handle = m_handle.load(std::memory_order_acquire);
-    if (!handle)
+    if (!isRunning())
         return taken(KODOSI_FFI_RUNTIME_STOPPED);
     const auto view = sink->view;
     {
         std::lock_guard lock(m_callbacks->mutex);
         m_callbacks->terminals.insert(view, std::move(sink));
     }
-    const auto result = kodosi_terminal_connect(handle, sessionId.toUtf8().constData(), view);
+    const auto result = kodosi_terminal_connect(m_handle, sessionId.toUtf8().constData(), view);
     if (result != KODOSI_FFI_OK) {
         std::lock_guard lock(m_callbacks->mutex);
         m_callbacks->terminals.remove(view);
@@ -226,97 +205,27 @@ void RuntimeBridge::disconnectTerminal(std::uint64_t view)
         std::lock_guard lock(m_callbacks->mutex);
         m_callbacks->terminals.remove(view);
     }
-    if (auto* handle = m_handle.load(std::memory_order_acquire))
-        kodosi_terminal_disconnect(handle, view);
+    if (isRunning())
+        kodosi_terminal_disconnect(m_handle, view);
 }
 
 CommandSink::Sent RuntimeBridge::sendTerminalInput(std::uint64_t view, QByteArrayView bytes)
 {
-    auto* handle = m_handle.load(std::memory_order_acquire);
-    if (!handle)
+    if (!isRunning())
         return taken(KODOSI_FFI_RUNTIME_STOPPED);
-    return taken(kodosi_terminal_input(handle, view, reinterpret_cast<const std::uint8_t*>(bytes.data()),
+    return taken(kodosi_terminal_input(m_handle, view, reinterpret_cast<const std::uint8_t*>(bytes.data()),
         static_cast<std::uintptr_t>(bytes.size())));
 }
 
-void RuntimeBridge::queueEvent(const std::uint8_t* json, std::uintptr_t length)
+/// Each event has a turn of its own, so that the window goes on while many come.
+void RuntimeBridge::readEvent()
 {
-    const auto generation = m_activeGeneration.load(std::memory_order_acquire);
-    if (!generation)
+    const auto event = runtimeAnswer(
+        [this](std::uint8_t* out, std::uintptr_t capacity) { return kodosi_next_event(m_handle, out, capacity); });
+    if (!event || event->isEmpty())
         return;
-    const auto size = static_cast<qsizetype>(length);
-    std::unique_lock lock(m_queueMutex);
-    if (m_queued.events >= maximumQueuedEvents || m_queued.bytes > maximumQueuedEventBytes - size) {
-        const bool catchingUp = m_dropped.events > 0;
-        m_dropped.events += m_queued.events + 1;
-        m_dropped.bytes += m_queued.bytes + size;
-        m_queued = {};
-        ++m_dropGeneration;
-        lock.unlock();
-        if (!catchingUp)
-            QMetaObject::invokeMethod(this, [this, generation] { catchUp(generation); }, Qt::QueuedConnection);
-        return;
-    }
-    ++m_queued.events;
-    m_queued.bytes += size;
-    QueuedEvent event { .dropGeneration = m_dropGeneration, .payload = {} };
-    lock.unlock();
-    event.payload = copied(json, length);
-    QMetaObject::invokeMethod(
-        this, [this, generation, event = std::move(event)] { receiveQueued(generation, event); }, Qt::QueuedConnection);
-}
-bool RuntimeBridge::dequeue(std::uint64_t generation, const QueuedEvent& event)
-{
-    if (m_activeGeneration.load(std::memory_order_acquire) != generation)
-        return false;
-    std::lock_guard lock(m_queueMutex);
-    if (event.dropGeneration != m_dropGeneration)
-        return false;
-    --m_queued.events;
-    m_queued.bytes -= event.payload.size();
-    return true;
-}
-void RuntimeBridge::forgetQueue()
-{
-    m_startupEvents.clear();
-    m_catchUpAfterStart = false;
-    std::lock_guard lock(m_queueMutex);
-    ++m_dropGeneration;
-    m_queued = {};
-    m_dropped = {};
-}
-void RuntimeBridge::receiveQueued(std::uint64_t generation, const QueuedEvent& event)
-{
-    if (m_activeGeneration.load(std::memory_order_acquire) != generation)
-        return;
-    if (m_starting) {
-        m_startupEvents.append(event);
-        return;
-    }
-    if (dequeue(generation, event))
-        deliverEvent(event.payload);
-}
-void RuntimeBridge::catchUp(std::uint64_t generation)
-{
-    if (m_activeGeneration.load(std::memory_order_acquire) != generation)
-        return;
-    if (m_starting) {
-        m_startupEvents.clear();
-        m_catchUpAfterStart = true;
-        return;
-    }
-    Backlog dropped;
-    {
-        std::lock_guard lock(m_queueMutex);
-        dropped = std::exchange(m_dropped, {});
-    }
-    qWarning().noquote() << QStringLiteral(
-        "the app fell behind the runtime's events and dropped %1 of them, %2 bytes, so it asks for its state again")
-                                .arg(dropped.events)
-                                .arg(dropped.bytes);
-    endQuestions({ .message = tr("Kodosi cannot tell if that worked. Check before you try again."), .cause = u"lost"_s });
-    if (const auto sent = send("app.resync"_L1); !sent)
-        qWarning().noquote() << "the app could not ask for its state again:" << sent.error().message;
+    QMetaObject::invokeMethod(this, &RuntimeBridge::readEvent, Qt::QueuedConnection);
+    deliverEvent(*event);
 }
 void RuntimeBridge::deliverEvent(const QByteArray& payload)
 {
@@ -333,12 +242,12 @@ void RuntimeBridge::deliverEvent(const QByteArray& payload)
     }
     receive(event);
 }
-void RuntimeBridge::runtimeEvent(const std::uint8_t* json, std::uintptr_t length, void* userdata) noexcept
+void RuntimeBridge::runtimeEvents(void* userdata) noexcept
 {
     auto& callbacks = *static_cast<CallbackContext*>(userdata);
     std::lock_guard lock(callbacks.mutex);
     if (callbacks.bridge)
-        callbacks.bridge->queueEvent(json, length);
+        QMetaObject::invokeMethod(callbacks.bridge, &RuntimeBridge::readEvent, Qt::QueuedConnection);
 }
 std::shared_ptr<TerminalSink> RuntimeBridge::terminalSink(std::uint64_t view, void* userdata) noexcept
 {

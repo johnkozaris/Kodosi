@@ -397,7 +397,7 @@ class SessionChat internal constructor(
 
     private fun renew() {
         view.update { it.copy(linked = false) }
-        link?.renewAfterLoss()
+        link?.renew()
     }
 
     private fun updateQuestions(next: ChatView, snapshot: Boolean = false) {

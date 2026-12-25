@@ -195,7 +195,7 @@ open class AppCore {
         resetStores(userId: nil)
         notes.release()
         SpeechAccount.shared.reset(commands)
-        commands.abandonPending()
+        commands.endPending()
         commands.transport = nil
         runtime.stop(completion: completion)
     }
@@ -330,7 +330,7 @@ open class AppCore {
             return
         }
         guard event.type == "system.ready" else { return }
-        // A new host connection, a gap in the events and a full inbox all recover through this snapshot.
+        // The host can be another one now.
         SpeechAccount.shared.interruptStreams()
         sessions.links.renewAfterLoss()
         sessions.chats.reopenWatched()

@@ -115,22 +115,6 @@ private slots:
         QCOMPARE(answers, (QStringList { u"first done"_s, u"second ended"_s, u"third ended"_s }));
     }
 
-    void aFullQueueEndsTheOpenQuestionsAndAsksForTheStateAgain()
-    {
-        kodosi::RuntimeBridge bridge;
-        QStringList heard;
-        bridge.hear("sessions.snapshot"_L1, this,
-            [&](const QJsonObject& event) { heard.append(QString::number(event["number"_L1].toInt())); });
-        QVERIFY(started(bridge));
-        bridge.ask("session.list"_L1, {}, this, [&](const kodosi::CommandSink::Answer& answer) { heard.append(answer.error().cause); });
-        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u"dropped 4097 of them"_s));
-        for (int number = 0; number < 4099; ++number)
-            say(u"sessions.snapshot"_s, {}, 0, { { u"number"_s, number } });
-        QTRY_COMPARE(heard.size(), 3);
-        QCOMPARE(heard, (QStringList { u"lost"_s, u"4097"_s, u"4098"_s }));
-        QCOMPARE(lastCommand()["type"_L1].toString(), u"app.resync"_s);
-    }
-
     void aDecoderGetsWhatTheRuntimeSaysOfItsPipeUntilItIsUnwatched()
     {
         kodosi::RuntimeBridge bridge;

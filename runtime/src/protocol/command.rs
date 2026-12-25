@@ -363,8 +363,6 @@ pub enum Command {
     },
     #[serde(rename = "app.network")]
     NetworkChanged { request_id: String },
-    #[serde(rename = "app.resync")]
-    Resync { request_id: String },
     #[serde(rename = "app.look")]
     Look {
         request_id: String,
@@ -1111,7 +1109,6 @@ impl Command {
                 | Self::Presence { .. }
                 | Self::Lifecycle { .. }
                 | Self::NetworkChanged { .. }
-                | Self::Resync { .. }
                 | Self::Look { .. }
                 | Self::NotesSend { .. }
         )
