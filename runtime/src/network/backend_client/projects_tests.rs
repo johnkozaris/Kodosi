@@ -1,6 +1,10 @@
 use super::super::tests::fixture;
 use super::*;
-use crate::{network::BackendConfig, projects::crypto_tests::person};
+use crate::{
+    identity::friends::{Friend, FriendList, Head},
+    network::BackendConfig,
+    projects::crypto_tests::person,
+};
 
 #[test]
 fn received_content_requires_the_signed_identity_metadata_and_matching_project_key() {
@@ -122,6 +126,21 @@ async fn a_device_with_new_keys_registers_its_own_project_key() {
         network.register_project_key(&credentials).await,
         Err(Error::Stale)
     ));
+}
+
+fn client(address: String) -> (tempfile::TempDir, BackendClient) {
+    let storage = tempfile::tempdir().unwrap();
+    let network = BackendClient::new(BackendConfig {
+        api_url: format!("{address}/").parse().unwrap(),
+        issuer: address,
+        client_id: "test".into(),
+        scopes: vec![],
+        data_root: storage.path().to_owned(),
+        secret_service: "test".into(),
+        isolated: true,
+    })
+    .unwrap();
+    (storage, network)
 }
 
 fn project_credentials(
@@ -409,6 +428,100 @@ async fn a_device_keeps_the_project_state_that_it_signed_when_the_server_withhol
     );
 }
 
+#[tokio::test]
+async fn a_second_invitation_of_a_friend_leaves_the_project_readable() {
+    let ((alice, alice_identity), (bob, bob_identity)) = (person(), person());
+    let alice = Arc::new(alice);
+    let (owner, friend) = (alice_identity.user_id.clone(), bob_identity.user_id.clone());
+    let project = Uuid::now_v7();
+    let key = project_crypto::secret().unwrap();
+    let mut first = KeyState {
+        project_id: project,
+        owner_user_id: owner.clone(),
+        author_id: owner.clone(),
+        device_id: alice.device_id.clone(),
+        version: 1,
+        epoch: 1,
+        created_at_ms: 2000,
+        previous_hash: String::new(),
+        members: BTreeMap::from([
+            (owner.clone(), alice_identity.clone()),
+            (friend.clone(), bob_identity.clone()),
+        ]),
+        recipients: vec![],
+        previous_key: None,
+        no_recovery: false,
+    };
+    first.recipients = [(&owner, &*alice), (&friend, &bob)]
+        .map(|(user, keys)| {
+            project_crypto::wrap(&first, user, &keys.device_id, keys.project_public(), &key)
+                .unwrap()
+        })
+        .to_vec();
+    let invited = CachedProject {
+        states: BTreeMap::from([(1, state_signed(&first, &alice, None))]),
+        keys: BTreeMap::from([(1, key)]),
+        ..CachedProject::default()
+    };
+
+    let mut friends = FriendList::new(&owner);
+    let bob_as_friend = Friend {
+        handle: "bob".into(),
+        root: Some(crate::hex::hex(&bob_identity.root().unwrap())),
+        verified: true,
+    };
+    friends.friends.insert(friend.clone(), bob_as_friend);
+    let (friends, _) = friends
+        .sign(&Head::default(), &alice.device_id, alice.signing_key())
+        .unwrap();
+    let published = |keys: &DeviceKeys, identity: &IdentityBundle| {
+        let key = recipient_key(keys, &identity.user_id);
+        let key = json!([{"userId": key.user_id, "deviceId": key.device_id,
+            "publicKey": key.public_key, "signature": key.signature}]);
+        (serde_json::to_value(identity).unwrap(), key)
+    };
+    let people = [
+        published(&alice, &alice_identity),
+        published(&bob, &bob_identity),
+    ];
+    let history =
+        json!({"ownerUserId": owner, "members": [owner, friend], "version": 1, "states": []});
+    let other = friend.clone();
+    let address = crate::network::fake_backend::serve(move |request| {
+        let (_, path) = request.line.split_once(' ').unwrap();
+        let (identity, key) = &people[usize::from(path.contains(&other))];
+        crate::network::fake_backend::admits(&request.line).unwrap_or_else(|| {
+            let answer = match path.rsplit('/').next().unwrap() {
+                // The same answer as to a first invitation, but the server keeps nothing.
+                "invitations" => &Value::Null,
+                "identity" => identity,
+                "project-keys" => key,
+                _ => &history,
+            };
+            (200, answer.clone())
+        })
+    })
+    .await;
+    let (_storage, network) = client(address);
+    let credentials = project_credentials(&network, owner.clone(), alice);
+    *network.inner.credentials.write().unwrap() = Some(credentials.clone());
+    *network.inner.projects.lock().await = ProjectCache {
+        projects: BTreeMap::from([(project, invited)]),
+        ..ProjectCache::for_device(&credentials)
+    };
+    let mut state = network.inner.state.lock().await;
+    state.friend_lists.put(&owner, friends).unwrap();
+    drop(state);
+
+    let invitation = json!({"requestId": Uuid::now_v7(), "projectId": project, "userId": friend});
+    network
+        .project_mutation("project.invite", &invitation)
+        .await
+        .unwrap();
+    let read = network.project_keys(&credentials, project).await.unwrap();
+    assert_eq!(read.states.keys().copied().collect::<Vec<_>>(), [1]);
+}
+
 fn continued(keys: &DeviceKeys, cached: &CachedProject, created_at_ms: u64) -> CachedProject {
     let previous = cached.states.last_key_value().unwrap().1;
     let mut state = previous.state.clone();
@@ -645,17 +758,7 @@ async fn fake_project() -> (
         (200, server.answer(&request.line, &request.body))
     })
     .await;
-    let storage = tempfile::tempdir().unwrap();
-    let network = BackendClient::new(BackendConfig {
-        api_url: format!("{address}/").parse().unwrap(),
-        issuer: address,
-        client_id: "test".into(),
-        scopes: vec![],
-        data_root: storage.path().to_owned(),
-        secret_service: "test".into(),
-        isolated: true,
-    })
-    .unwrap();
+    let (storage, network) = client(address);
     let credentials = project_credentials(&network, fake.user.clone(), Arc::clone(&fake.keys));
     *network.inner.projects.lock().await = ProjectCache {
         projects: BTreeMap::from([(project, cached)]),
