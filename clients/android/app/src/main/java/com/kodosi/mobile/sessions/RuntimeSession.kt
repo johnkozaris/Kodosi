@@ -28,7 +28,6 @@ data class ShellContext(val place: Place? = null, val root: Boolean = false) {
 data class RuntimeSession(
     val id: String,
     val incarnationId: String,
-    val kind: Kind,
     val name: String,
     val program: String? = null,
     val programAccount: Int? = null,
@@ -72,7 +71,6 @@ data class RuntimeSession(
     val startingChat: Boolean = false,
     val helpers: Int = 0,
     val look: TerminalLook = TerminalLook.DARK,
-    val stopped: Boolean = false,
     // What a person can do with the session and how it reads. The engine works these out.
     val isConnected: Boolean = false,
     val canOpen: Boolean = false,
@@ -104,9 +102,6 @@ data class RuntimeSession(
     val changes: BranchChanges? = null,
     val dosi: Boolean = false
 ) {
-    @Serializable
-    enum class Kind { LOCAL, REMOTE }
-
     @Serializable
     enum class Status { RUNNING, RECONNECTING, OFFLINE, CLOSING }
 

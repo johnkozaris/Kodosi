@@ -25,8 +25,6 @@ data class DesktopState(
     val mine: Boolean,
     val inputGeneration: Long?,
     val canResume: Boolean,
-    val watching: List<String>,
-    val driver: String?,
     val watchable: Boolean,
     /** A person at another device can look at the window now. */
     val canWatch: Boolean,
@@ -46,7 +44,7 @@ data class DesktopState(
     data class Computer(val device: String, val name: String)
 
     @Serializable
-    data class Control(val reference: String, val label: String, val kind: String)
+    data class Control(val reference: String, val label: String)
 
     @Serializable
     data class Marker(

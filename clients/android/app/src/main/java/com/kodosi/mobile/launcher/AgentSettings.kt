@@ -68,8 +68,6 @@ data class AgentModel(
 
 @Serializable
 data class AgentModels(val models: List<AgentModel>, private val efforts: List<String>) {
-    fun label(id: String?): String? = models.firstOrNull { it.id == id }?.label ?: id
-
     fun levels(id: String?): List<String> = models.firstOrNull { it.id == id }?.efforts ?: efforts
 
     fun contexts(id: String?): List<ModelContext> = models.firstOrNull { it.id == id }?.contexts.orEmpty()
