@@ -1,5 +1,6 @@
 use serde_json::Value;
 
+use super::messages::between;
 use crate::chat::{
     host::{
         MOST_OUTPUT, MOST_QUESTIONS, MOST_TARGET,
@@ -11,6 +12,8 @@ use crate::chat::{
     questions::ChatQuestion,
     steps::{ChatTool, ToolDetail, ToolKind, ToolState},
 };
+
+const NO_OUTPUT: &str = "(Bash completed with no output)";
 
 pub(super) fn kind(name: &str) -> ToolKind {
     match name {
@@ -120,12 +123,18 @@ fn questions(input: &Value) -> Vec<ChatQuestion> {
 
 pub(super) fn finish(tool: &mut ChatTool, output: &str) {
     match &mut tool.detail {
-        Some(ToolDetail::Mcp { output: shown, .. }) => mcp_text(output).clone_into(shown),
+        Some(ToolDetail::Mcp { output: shown, .. }) => {
+            // For the model, Claude adds a line with the file of each picture.
+            let said = output
+                .lines()
+                .filter(|line| !line.starts_with("[Image: source: "));
+            mcp_text(&said.collect::<Vec<_>>().join("\n")).clone_into(shown);
+        }
         Some(ToolDetail::Command {
             output: shown,
             background: false,
             ..
-        }) => *shown = ends_of(output, MOST_OUTPUT),
+        }) if output != NO_OUTPUT => *shown = ends_of(output, MOST_OUTPUT),
         Some(ToolDetail::Agent { said, .. }) if said.is_empty() => {
             start_of(output, MOST_TARGET).clone_into(said);
         }
@@ -141,6 +150,7 @@ pub(super) fn finish(tool: &mut ChatTool, output: &str) {
 }
 
 pub(super) fn fail(tool: &mut ChatTool, error: &str) {
+    let error = between(error, "<tool_use_error>", "</tool_use_error>").unwrap_or(error);
     match &mut tool.detail {
         Some(ToolDetail::Mcp { error: shown, .. }) => mcp_text(error).clone_into(shown),
         Some(ToolDetail::Command { output, .. }) => *output = ends_of(error, MOST_OUTPUT),
