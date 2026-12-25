@@ -1,7 +1,7 @@
 //! The sessions that come back after a restart of the host.
 
 use std::{
-    collections::{BTreeMap, HashMap, HashSet, VecDeque},
+    collections::{BTreeMap, HashMap, VecDeque},
     io::{self, Read as _},
     path::{Path, PathBuf},
     sync::Arc,
@@ -22,16 +22,17 @@ use crate::{
 };
 
 mod conversation;
+mod screens;
 
 pub(super) use conversation::Conversation;
+use screens::Screens;
+pub(super) use screens::earlier_screen;
 
 const FILE: &str = "terminals.json";
 const UPDATING: &str = "updating.json";
 const UPDATE_RETURN: Duration = Duration::from_mins(10);
 const AGENT_ANSWER: Duration = Duration::from_secs(2);
 const MOST_BYTES: usize = super::MAX_SESSIONS * 64 * 1024;
-const SCREENS: &str = "screens";
-const SCREEN_MOST_BYTES: usize = 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -95,7 +96,7 @@ pub(super) struct Sharing {
 /// The sessions of the last host, on their way back: read from the file, then waiting for room,
 /// then starting. What runs again is saved with them for the next time.
 pub(super) struct Restore {
-    screens: PathBuf,
+    pub(super) screens: Screens,
     updating: PathBuf,
     updated_at: Option<u64>,
     can_prune: bool,
@@ -135,7 +136,7 @@ impl Restore {
             })
             .map(|record| record.at);
         Self {
-            screens: data_root.join(SCREENS),
+            screens: Screens::new(data_root),
             updating,
             updated_at,
             can_prune,
@@ -164,7 +165,8 @@ impl Restore {
             return;
         }
         if self.can_prune {
-            self.prune_screens();
+            let saved = self.requested.iter().map(|terminal| terminal.id);
+            self.screens.keep_only(&saved.collect());
         }
         if !update || self.requested.is_empty() {
             return;
@@ -310,107 +312,6 @@ impl Restore {
             Err(error) => tracing::warn!(%error, "could not save the terminals that come back"),
         }
     }
-
-    pub(super) fn screen_file(&self, id: Uuid) -> PathBuf {
-        self.screens.join(id.to_string())
-    }
-
-    fn prune_screens(&self) {
-        let saved = self
-            .requested
-            .iter()
-            .map(|terminal| terminal.id)
-            .collect::<HashSet<_>>();
-        for file in std::fs::read_dir(&self.screens)
-            .into_iter()
-            .flatten()
-            .flatten()
-        {
-            let id = file
-                .file_name()
-                .to_str()
-                .and_then(|name| Uuid::parse_str(name).ok());
-            if !id.is_some_and(|id| saved.contains(&id)) {
-                drop(std::fs::remove_file(file.path()));
-            }
-        }
-    }
-
-    pub(super) fn keep_screens(&self, screens: Vec<(Uuid, Vec<u8>)>) {
-        for (id, screen) in screens {
-            let screen = newest_lines(&screen, SCREEN_MOST_BYTES);
-            if screen.is_empty() {
-                continue;
-            }
-            if let Err(error) = kodosi_os::fs::write_private(&self.screen_file(id), screen) {
-                tracing::warn!(%error, "could not save the screen of a terminal");
-            }
-        }
-    }
-}
-
-pub(super) fn newest_lines(screen: &[u8], most: usize) -> &[u8] {
-    if screen.len() <= most {
-        return screen;
-    }
-    let start = screen.len() - most;
-    screen[start..]
-        .windows(2)
-        .position(|pair| pair == b"\r\n")
-        .map_or(&[], |line| &screen[start + line + 2..])
-}
-
-/// What a session that comes back shows first, if it kept its last screen.
-pub(super) async fn earlier_screen(file: Option<PathBuf>) -> Vec<u8> {
-    let Some(file) = file else {
-        return Vec::new();
-    };
-    let reading = tokio::task::spawn_blocking(move || read_screen(&file));
-    reading.await.unwrap_or_default()
-}
-
-/// The line between what a terminal showed before a start and its new prompt.
-fn restored_line() -> Vec<u8> {
-    let restored = text!("Restored").in_language(crate::text::language());
-    format!("\x1b[2m{restored}\x1b[0m\r\n").into_bytes()
-}
-
-/// Every start adds that line and a prompt. Where nobody did anything since the last one they go again, so they do not pile up.
-fn take_back_idle_starts(screen: &mut Vec<u8>, line: &[u8]) {
-    let ended = |mut shown: &[u8]| {
-        while let Some(rest) = [&b"\x1b[0m"[..], b"\r\n"]
-            .iter()
-            .find_map(|end| shown.strip_suffix(*end))
-        {
-            shown = rest;
-        }
-        shown.len()
-    };
-    while let Some(at) = screen.windows(line.len()).rposition(|bytes| bytes == line) {
-        let (before, after) = (&screen[..at], &screen[at + line.len()..]);
-        let (before, after) = (&before[..ended(before)], &after[..ended(after)]);
-        if after.is_empty() || !before.ends_with(after) {
-            break;
-        }
-        let kept = before.len();
-        screen.truncate(kept);
-    }
-}
-
-fn read_screen(file: &Path) -> Vec<u8> {
-    let mut screen = Vec::new();
-    let read = std::fs::File::open(file).and_then(|file| {
-        file.take(SCREEN_MOST_BYTES as u64 + 1)
-            .read_to_end(&mut screen)
-    });
-    if read.is_err() || screen.is_empty() || screen.len() > SCREEN_MOST_BYTES {
-        return Vec::new();
-    }
-    let line = restored_line();
-    take_back_idle_starts(&mut screen, &line);
-    screen.extend_from_slice(b"\x1b]8;;\x1b\\\x1b[0m\r\n");
-    screen.extend_from_slice(&line);
-    screen
 }
 
 fn came_back(stopped: u64, now: u64) -> bool {
@@ -478,19 +379,17 @@ impl Here {
 
     pub(super) async fn save_screens(&self) {
         let mut asking = JoinSet::new();
-        for (id, local) in &self.local {
+        for (&id, local) in &self.local {
             if local.comes_back() {
-                let (id, history) = (*id, local.terminal.primary_history());
+                let history = local.terminal.primary_history();
                 asking.spawn(async move { (id, history.await) });
             }
         }
-        let mut screens = Vec::new();
         while let Some(answer) = asking.join_next().await {
             if let Ok((id, Ok(screen))) = answer {
-                screens.push((id, screen));
+                self.restore.screens.keep(id, &screen);
             }
         }
-        self.restore.keep_screens(screens);
     }
 }
 
@@ -599,7 +498,7 @@ impl Runtime {
                 None,
                 super::creation::Restored {
                     files: Some(saved.files.unwrap_or(saved.id)),
-                    screen: Some(self.here.restore.screen_file(saved.id)),
+                    screen: Some(self.here.restore.screens.file(saved.id)),
                     quiet_settings: saved.quiet_settings.clone(),
                     chat: saved.chat,
                 },
@@ -640,24 +539,6 @@ mod tests {
             "id": Uuid::now_v7(), "name": "Build", "busy": true, "line": "agent"
         }))
         .unwrap()
-    }
-
-    #[test]
-    fn starts_without_work_leave_no_lines_and_work_stays_on_the_screen() {
-        let line = String::from_utf8(restored_line()).unwrap();
-        let prompt = "\x1b[0m\x1b[32mana\x1b[0m site % ";
-        let worked = format!("{prompt}ls\r\n\x1b[0mshop.html\r\n{prompt}");
-        let start = format!("\r\n\x1b[0m{line}{prompt}");
-        let read = |shown: &str| {
-            let mut screen = format!("{shown}\x1b[0m").into_bytes();
-            take_back_idle_starts(&mut screen, line.as_bytes());
-            String::from_utf8(screen).unwrap()
-        };
-        assert_eq!(read(&format!("{worked}{start}{start}{start}")), worked);
-        for typed in ["make te", "ls\r\n\x1b[0mshop.html\r\n"] {
-            let shown = format!("{worked}{start}{typed}");
-            assert_eq!(read(&shown), format!("{shown}\x1b[0m"));
-        }
     }
 
     #[tokio::test]

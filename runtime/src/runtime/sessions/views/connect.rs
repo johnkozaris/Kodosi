@@ -10,7 +10,7 @@ use super::{Link, Opening, Phase, View};
 use crate::runtime::Runtime;
 use crate::{
     Command, Error, Result,
-    network::{RemoteConnection, STABLE_CONNECTION},
+    network::{self, RemoteConnection, STABLE_CONNECTION},
     runtime::{Client, sessions::attention::Shown},
     terminal::RemoteTerminal,
     text::Text,
@@ -131,6 +131,7 @@ impl Runtime {
         self.start_open(id, Some(command))
     }
 
+    /// Somebody asks for the session with a command. Without one Kodosi tries by itself.
     fn start_open(&mut self, id: Uuid, command: Option<&Command>) -> Result<()> {
         if let Some(view) = self.views.open.get_mut(&id) {
             if let Phase::Opening(opening) = &mut view.phase {
@@ -139,6 +140,10 @@ impl Runtime {
                         return Err(Error::Busy);
                     }
                     opening.commands.push(command.clone());
+                    // From now on somebody waits for this try.
+                    if opening.commands.len() == 1 {
+                        self.publish_catalog();
+                    }
                 }
                 return Ok(());
             }
@@ -174,23 +179,18 @@ impl Runtime {
             commands: command.into_iter().cloned().collect(),
             handing_off: false,
         });
-        view.problem = None;
         let typing = Arc::clone(&view.typing);
         self.publish_catalog();
-        let network = self.network.clone();
-        let generation = self.scope.network_generation;
-        let connecting = async move {
-            if network.generation() != generation {
-                return Err(Error::Stale);
-            }
-            tokio::select! {
-                () = cancellation.cancelled() => Err(Error::Stale),
-                result = network.connect_remote(id, typing) => result.map_err(Error::from),
-            }
-        };
-        self.spawn_for_person(connecting, move |runtime, result| {
-            runtime.connected(id, attempt, result);
-        });
+        self.ask_server(
+            move |network| async move {
+                let connecting = network.connect_remote(id, typing);
+                let connected = cancellation.run_until_cancelled(connecting).await;
+                connected.ok_or(network::Error::Stale)?
+            },
+            move |runtime, result| {
+                runtime.connected(id, attempt, result.map_err(Error::from));
+            },
+        );
         Ok(())
     }
 
@@ -322,7 +322,8 @@ impl Runtime {
         let Some(view) = self.views.open.get_mut(&id) else {
             return;
         };
-        view.linked(Link::Lost(Instant::now()));
+        let began = view.late.unwrap_or_else(Instant::now);
+        view.linked(Link::Lost(began));
         if !interrupted || view.clients.is_empty() {
             view.disconnect();
             // The actor reports interruptions in order. A lost transport before

@@ -58,6 +58,8 @@ SYMBOLS = {
     "COMPUTER_MAC": "computer-mac",
     "COMPUTER_WINDOWS": "computer-windows",
     "COMPUTER_LINUX": "computer-linux",
+    "SERVER": "server",
+    "CONTAINER": "container",
     "PHONE": "phone",
     "PERSON": "person",
     "KEY": "key",

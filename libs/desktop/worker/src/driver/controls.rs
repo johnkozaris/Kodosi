@@ -21,6 +21,33 @@ pub(super) struct Identity<'a> {
 }
 
 impl Element {
+    /// Its name and its parent come once all are read.
+    fn read(row: &Value, read_only: bool, token: &str) -> Self {
+        let role = text(&row["role"]).unwrap_or_default();
+        let value = text(&row["value"])
+            .or_else(|| is_toggle(&role).then(|| text(&row["selected"])).flatten());
+        let actions = row["actions"].as_array().into_iter().flatten();
+        let actions = actions
+            .filter_map(Value::as_str)
+            .filter(|name| name.len() <= 64);
+        Self {
+            control: Control {
+                reference: String::new(),
+                read_only,
+                role,
+                label: text(&row["label"]).unwrap_or_default(),
+                enabled: row["enabled"].as_bool(),
+                selected: row["selected"].as_bool(),
+                parent: None,
+                actions: actions.take(16).map(str::to_owned).collect(),
+                value,
+                frame: rect(&row["frame"]),
+            },
+            token: token.to_owned(),
+            identifier: text(&row["automation_id"]).filter(|id| !id.trim().is_empty()),
+        }
+    }
+
     pub(super) fn identity(&self) -> Option<Identity<'_>> {
         let control = &self.control;
         if control.role.trim().is_empty() {
@@ -101,28 +128,7 @@ pub(super) fn project(
         || rows.len() + labels.len() > MAX_CONTROLS;
     let mut partial = truncated || body["elements_complete"] != true;
 
-    // A secure field's value can also appear in its display-only descendants.
-    // Projected native indices are sparse and need not equal array offsets.
-    let mut hidden: HashSet<_> = rows
-        .iter()
-        .filter(|r| sensitive(r))
-        .filter_map(|r| r["element_index"].as_u64())
-        .collect();
-    while !hidden.is_empty() {
-        let count = hidden.len();
-        for row in rows.iter().take(MAX_CONTROLS) {
-            if let Some(index) = row["element_index"].as_u64()
-                && row["parent_index"]
-                    .as_u64()
-                    .is_some_and(|p| hidden.contains(&p))
-            {
-                hidden.insert(index);
-            }
-        }
-        if count == hidden.len() {
-            break;
-        }
-    }
+    let hidden = secret_places(rows);
     let mut elements = Vec::new();
     let mut indices = HashMap::new();
     let mut parents = Vec::new();
@@ -154,54 +160,11 @@ pub(super) fn project(
         {
             return Err(Failure::Refused);
         }
-        let role = text(&row["role"]).unwrap_or_default();
-        let value = text(&row["value"]).or_else(|| {
-            if is_toggle(&role) {
-                text(&row["selected"])
-            } else {
-                None
-            }
-        });
-        let control = Control {
-            reference: String::new(),
-            read_only,
-            role,
-            label: text(&row["label"]).unwrap_or_default(),
-            enabled: row["enabled"].as_bool(),
-            selected: row["selected"].as_bool(),
-            parent: None,
-            actions: row["actions"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-                .filter(|name| name.len() <= 64)
-                .take(16)
-                .map(str::to_owned)
-                .collect(),
-            value,
-            frame: rect(&row["frame"]),
-        };
         parents.push(parent);
-        elements.push(Element {
-            control,
-            token: token.to_owned(),
-            identifier: text(&row["automation_id"]).filter(|id| !id.trim().is_empty()),
-        });
+        elements.push(Element::read(row, read_only, token));
     }
 
-    // Require a one-to-one match in both walks. Never carry SDK tokens forward.
-    let mut origins = vec![None; elements.len()];
-    if !previous.is_empty() && !truncated {
-        let old = unique(previous);
-        for (id, index) in unique(&elements) {
-            if let Some(index) = index
-                && let Some(Some(prior)) = old.get(&id)
-            {
-                origins[index] = Some(&previous[*prior].control);
-            }
-        }
-    }
+    let origins = origins(&elements, if truncated { &[] } else { previous });
     for (index, e) in elements.iter_mut().enumerate() {
         e.control.reference = control_ref(view, index, origins[index]);
     }
@@ -223,6 +186,47 @@ pub(super) fn project(
             truncated,
         },
     })
+}
+
+/// The secure fields and all below them, because their value can also stand in a part that only shows
+/// it. Native indices have gaps, so they are no places in `rows`.
+fn secret_places(rows: &[Value]) -> HashSet<u64> {
+    let mut hidden: HashSet<_> = rows
+        .iter()
+        .filter(|r| sensitive(r))
+        .filter_map(|r| r["element_index"].as_u64())
+        .collect();
+    while !hidden.is_empty() {
+        let count = hidden.len();
+        for row in rows.iter().take(MAX_CONTROLS) {
+            if let Some(index) = row["element_index"].as_u64()
+                && row["parent_index"]
+                    .as_u64()
+                    .is_some_and(|p| hidden.contains(&p))
+            {
+                hidden.insert(index);
+            }
+        }
+        if count == hidden.len() {
+            break;
+        }
+    }
+    hidden
+}
+
+/// Which control of the walk before each of these is. It has to be the only one like that in both
+/// walks. Never carry SDK tokens forward.
+fn origins<'a>(elements: &[Element], previous: &'a [Element]) -> Vec<Option<&'a Control>> {
+    let mut origins = vec![None; elements.len()];
+    let old = unique(previous);
+    for (id, index) in unique(elements) {
+        if let Some(index) = index
+            && let Some(Some(prior)) = old.get(&id)
+        {
+            origins[index] = Some(&previous[*prior].control);
+        }
+    }
+    origins
 }
 
 fn sensitive(row: &Value) -> bool {

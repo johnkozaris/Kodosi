@@ -37,11 +37,12 @@ Item {
     readonly property bool chatWritable: (chatView.item as SessionChatView)?.chat?.canCompose === true
     /// Why no terminal is shown. The first reason that holds counts.
     readonly property string absence: session.noAccess ? "noAccess" : closing ? "closing" : lost ? "lost"
-        : unreachable && !remoteConnected ? "unreachable" : away ? "away" : ""
+        : unreachable && !remoteConnected ? "unreachable" : away ? "away" : session.troubled ? "cutOff" : ""
     /// The terminal went or did not come. Why, as far as that is known.
     property bool lost: false
     property string loss: ""
-    property bool connectingLong: false
+    /// The terminal is on its way, and nothing else says why it is not there yet.
+    readonly property bool connects: !terminal.terminalReady && absence.length === 0
 
     function bindTerminal(): void {
         lost = false;
@@ -308,11 +309,9 @@ Item {
                 }
             }
             Timer {
+                id: grace
                 interval: 300
-                running: !terminal.terminalReady && root.absence.length === 0
-
-                onRunningChanged: root.connectingLong = false
-                onTriggered: root.connectingLong = true
+                running: root.connects
             }
             Loader {
                 anchors.fill: parent
@@ -331,13 +330,13 @@ Item {
                             Layout.alignment: Qt.AlignHCenter
                             Layout.preferredWidth: 12
                             Layout.preferredHeight: 22
-                            visible: root.connectingLong
+                            visible: root.connects && !grace.running
                             blinks: visible
                             color: root.look.accent
                         }
                         ShimmerText {
                             Layout.alignment: Qt.AlignHCenter
-                            visible: root.connectingLong
+                            visible: root.connects && !grace.running
                             text: qsTr("Connecting")
                             active: visible
                             color: root.look.ink

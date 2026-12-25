@@ -5,7 +5,7 @@ async fn a_busy_restore_waits_for_capacity_and_a_failed_start_keeps_the_session(
     let (mut runtime, _storage) = registry_fixture();
     let root = &runtime.here.config.data_root;
     let id = Uuid::now_v7();
-    let screen = runtime.here.restore.screen_file(id);
+    let screen = runtime.here.restore.screens.file(id);
     std::fs::create_dir_all(screen.parent().unwrap()).unwrap();
     std::fs::write(&screen, b"Build output").unwrap();
     let list = root.join("terminals.json");
@@ -18,7 +18,6 @@ async fn a_busy_restore_waits_for_capacity_and_a_failed_start_keeps_the_session(
     runtime.restore_saved();
     assert!(!runtime.is_back());
     runtime.save_terminals(HashMap::new());
-    runtime.here.restore.keep_screens(Vec::new());
     runtime.here.restore.finish(false).await;
     let saved: Vec<restore::Saved> = serde_json::from_slice(&std::fs::read(list).unwrap()).unwrap();
     assert_eq!(saved.len(), 1);
@@ -46,14 +45,12 @@ async fn a_busy_restore_waits_for_capacity_and_a_failed_start_keeps_the_session(
         *recipient == Some(app.id) && event["type"] == "session.notice"
     }));
     runtime.save_terminals(HashMap::new());
-    runtime.here.restore.keep_screens(Vec::new());
     runtime.here.restore.finish(false).await;
     let mut next = restore::Restore::load(&runtime.here.config.data_root);
     assert_eq!(next.take(), saved);
     assert_eq!(std::fs::read(&screen).unwrap(), b"Build output");
 
     next.save(Vec::new());
-    next.keep_screens(Vec::new());
     assert!(screen.exists());
     next.finish(false).await;
     assert!(!screen.exists());
@@ -72,14 +69,13 @@ async fn an_unreadable_session_list_cannot_discard_the_files_and_screen_of_a_ses
     let list = root.path().join("terminals.json");
     std::fs::write(&list, b"[{").unwrap();
     let mut host = restore::Restore::load(root.path());
-    let screen = host.screen_file(id);
+    let screen = host.screens.file(id);
     std::fs::create_dir_all(screen.parent().unwrap()).unwrap();
     std::fs::write(&screen, b"work").unwrap();
     host.keep_returning(root.path()).await;
     host.save(Vec::new());
     assert!(host.ready_for_update());
     host.finish(true).await;
-    host.keep_screens(Vec::new());
     assert_eq!(std::fs::read(&list).unwrap(), b"[{");
     assert!(!root.path().join("updating.json").exists());
     assert!(folder.is_dir());

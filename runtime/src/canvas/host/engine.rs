@@ -12,7 +12,7 @@ use shared_browser::{Browsers, Privacy, Settings};
 use tokio::sync::{Mutex, OnceCell, watch};
 use tokio_util::task::AbortOnDropHandle;
 
-use super::browser::KEPT_PROFILE;
+use super::profiles;
 use crate::{
     canvas::{BrowserCopyScope, BrowserSource, BrowserStatus},
     saver::Saver,
@@ -28,6 +28,7 @@ const SETTINGS: &str = "settings.json";
 
 pub(crate) struct BrowserHost {
     folder: PathBuf,
+    profiles: PathBuf,
     browsers: Arc<Browsers>,
     installer: Arc<Installer>,
     settings: Arc<Saver>,
@@ -40,13 +41,14 @@ pub(crate) struct BrowserHost {
 impl BrowserHost {
     pub(crate) fn new(data_root: &Path, isolated: bool) -> Self {
         let folder = data_root.join("browser");
+        let profiles = profiles::folder(data_root);
         let (privacy, settings) =
             Saver::load::<Privacy>(folder.join(SETTINGS), "the settings of the browser");
         let settings = Arc::new(settings);
         let saver = Arc::clone(&settings);
         let browsers = Browsers::new(Settings {
             engine: PathBuf::new(),
-            profiles: folder.join("profiles"),
+            profiles: profiles.clone(),
             system_keychain: !isolated,
             privacy,
             on_privacy: Some(Arc::new(move |privacy| saver.save_json(&privacy))),
@@ -55,6 +57,7 @@ impl BrowserHost {
             browsers: Arc::new(browsers),
             installer: Arc::new(Installer::new(folder.join("engine"))),
             folder,
+            profiles,
             settings,
             ready: OnceCell::new(),
             changing: Mutex::new(()),
@@ -113,7 +116,7 @@ impl BrowserHost {
 
     /// Forgets a window that is gone, whichever profile it had.
     pub(super) async fn forget_window(&self, window: &str) {
-        for profile in [KEPT_PROFILE, window] {
+        for profile in [profiles::KEPT, window] {
             self.browsers.remove_window(profile, window).await;
         }
     }
@@ -123,7 +126,7 @@ impl BrowserHost {
             Some(program) => Some(program.display().to_string()),
             None => (self.installer.version().await).map(|version| format!("Chromium {version}")),
         };
-        let profiles = self.profiles();
+        let profiles = self.profiles.clone();
         let (sources, sites) = tokio::task::spawn_blocking(move || {
             let sources = shared_browser::sign_in_sources().into_iter();
             let sources = sources.map(|source| BrowserSource {
@@ -133,7 +136,7 @@ impl BrowserHost {
             });
             (
                 sources.collect(),
-                shared_browser::copied_sites(&profiles, KEPT_PROFILE),
+                shared_browser::copied_sites(&profiles, profiles::KEPT),
             )
         })
         .await
@@ -154,10 +157,6 @@ impl BrowserHost {
     pub(crate) async fn use_privacy(&self, privacy: Privacy) {
         self.browsers.use_privacy(privacy).await;
         self.settings.save_json(&self.browsers.privacy());
-    }
-
-    fn profiles(&self) -> PathBuf {
-        self.folder.join("profiles")
     }
 
     pub(crate) async fn copy_sign_ins(
@@ -192,27 +191,27 @@ impl BrowserHost {
         }
         self.browsers()
             .await?
-            .add_sign_ins(KEPT_PROFILE, sign_ins)
+            .add_sign_ins(profiles::KEPT, sign_ins)
             .await
             .map_err(copy_problem)
     }
 
     pub(crate) async fn forget_sign_ins(&self) -> Result<usize, Text> {
         let _one = self.changing.lock().await;
-        if shared_browser::copied_sites(&self.profiles(), KEPT_PROFILE).map_err(copy_problem)? == 0
+        if shared_browser::copied_sites(&self.profiles, profiles::KEPT).map_err(copy_problem)? == 0
         {
             return Ok(0);
         }
         self.browsers()
             .await?
-            .remove_copied_sign_ins(KEPT_PROFILE)
+            .remove_copied_sign_ins(profiles::KEPT)
             .await
             .map_err(copy_problem)
     }
 
     pub(crate) async fn clear(&self) -> Result<(), Text> {
         let _one = self.changing.lock().await;
-        self.remove_profile(KEPT_PROFILE).await
+        self.remove_profile(profiles::KEPT).await
     }
 
     pub(crate) async fn close(&self) {

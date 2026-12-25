@@ -15,7 +15,8 @@ Item {
     readonly property var messages: Models.Projects.messages
     readonly property var confirmed: content.messages || []
     readonly property var targets: Mentions.targets(Models.Projects.members, Models.Projects.sessionIds)
-    readonly property bool canSend: !Models.Projects.busy && field.text.trim().length > 0
+    readonly property bool posting: !!presentation.pendingPost
+    readonly property bool canSend: !posting && field.text.trim().length > 0
     property bool copied: false
 
     signal terminalRequested(string sessionId)
@@ -235,7 +236,7 @@ Item {
                 ComposerActions {
                     Layout.alignment: Qt.AlignBottom
                     ready: root.canSend
-                    busy: Models.Projects.busy
+                    busy: root.posting
                     sendLabel: qsTr("Send message")
                     onSend: root.send()
                 }

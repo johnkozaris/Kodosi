@@ -15,7 +15,7 @@ use super::{
 use crate::runtime::Runtime;
 use crate::{
     Command, Error, EventBody, Result, names,
-    network::{RemoteSession, TerminalNotice, TerminalStatus},
+    network::{self, RemoteSession, TerminalNotice, TerminalStatus},
     protocol::{Joined, Reply, SessionEntry, SessionKind, SessionStatus},
     terminal::{ProgramState, TerminalMetadata},
     text::Text,
@@ -298,23 +298,16 @@ impl Runtime {
                 continue;
             }
             self.publications.unpublish(remote.id);
-            let network = self.network.clone();
-            let generation = self.scope.network_generation;
-            let ending = async move {
-                if network.generation() != generation {
-                    return Err(Error::Stale);
-                }
-                let ended = network.end_hosted(remote.id, remote.incarnation_id);
-                ended.await.map_err(Error::from)
-            };
-            self.spawn_for_person(ending, move |runtime, result| {
-                runtime.unpublished(remote.id, result);
-            });
+            let (id, run) = (remote.id, remote.incarnation_id);
+            self.ask_server(
+                move |network| async move { network.end_hosted(id, run).await },
+                move |runtime, result| runtime.unpublished(id, result),
+            );
         }
         remotes
     }
 
-    pub(in crate::runtime) fn unpublished(&mut self, id: Uuid, result: Result<()>) {
+    pub(in crate::runtime) fn unpublished(&mut self, id: Uuid, result: network::Result<()>) {
         if let Err(error) = &result {
             tracing::debug!(%id, %error, "session retirement deferred");
         }

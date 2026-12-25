@@ -84,9 +84,7 @@ fun ProjectSessions(model: AppModel, projectId: String, terminal: (String) -> Un
                                         session.name,
                                         detail = session.projectName?.let { stringResource(R.string.in_project, it) }
                                             ?: session.hostLabel,
-                                        leading = {
-                                            AgentMark(session.agent, 24.dp, account = session.programAccount)
-                                        }
+                                        leading = { AgentMark(session, 24.dp) }
                                     ) { work.start { model.sessions.attach(session, projectId) } }
                                 }
                             }

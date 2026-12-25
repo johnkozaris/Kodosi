@@ -27,23 +27,27 @@ SessionActionsModel::SessionActionsModel(CommandSink& commands, SessionCatalogMo
 {
 }
 
-bool SessionActionsModel::busy() const
+bool SessionActionsModel::starting() const
 {
-    return m_commands.asks(this,
-        [](const QString& type, const QJsonObject&) { return type != "session.close"_L1 && type != "session.suggestBranch"_L1; });
+    return m_commands.asks(this, "session.create"_L1);
+}
+
+bool SessionActionsModel::sharing() const
+{
+    return m_commands.asks(this, "session.share"_L1) || m_commands.asks(this, "session.attachProject"_L1);
 }
 
 QString SessionActionsModel::ask(QLatin1StringView type, QJsonObject fields, CommandSink::Answered answered)
 {
     const auto id = m_commands.ask(type, std::move(fields), this, [this, answered = std::move(answered)](const CommandSink::Answer& answer) {
-        emit busyChanged();
+        emit workChanged();
         if (answered)
             answered(answer);
         else if (!answer)
             m_commands.report(answer.error());
     });
     emit asked();
-    emit busyChanged();
+    emit workChanged();
     return id;
 }
 
@@ -90,7 +94,7 @@ QString SessionActionsModel::launch(const QString& computer, const QString& dire
     const bool reachable = computer.isEmpty() || std::ranges::any_of(m_devices.computers(), [&](const QVariant& entry) {
         return entry.toMap().value(u"deviceId"_s).toString() == computer;
     });
-    if (busy() || !reachable || (chosen.isValid() && chosen.toString() != computer))
+    if (starting() || !reachable || (chosen.isValid() && chosen.toString() != computer))
         return {};
     using Input = LaunchDraft::Input;
     const auto input = !install.isEmpty() ? Input::Install : agent.isEmpty() ? Input::Command : Input::Prompt;

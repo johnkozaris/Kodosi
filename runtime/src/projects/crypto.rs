@@ -19,6 +19,7 @@ use crate::{
             ProjectKeyPair,
         },
         pins::{IdentityBundle, Pins, Root, VerifiedIdentity},
+        recovery::is_recovery_device,
     },
 };
 
@@ -79,6 +80,72 @@ impl State {
                     .iter()
                     .all(|recipient| !owner.devices.contains_key(&recipient.device_id))
             })
+    }
+
+    /// The owner makes the first state.
+    fn begins(&self) -> Result<()> {
+        if self.author_id != self.owner_user_id
+            || self.epoch != 1
+            || !self.previous_hash.is_empty()
+            || self.previous_key.is_some()
+        {
+            return Err(invalid("The project has no valid starting keys."));
+        }
+        Ok(())
+    }
+
+    /// A member of the state before makes the next one. Only the owner lets people in and puts others
+    /// out, and whoever goes takes no key along that still opens something new.
+    fn follows(
+        &self,
+        previous: &VerifiedState,
+        identities: &BTreeMap<String, VerifiedIdentity>,
+    ) -> Result<()> {
+        let before = &previous.state;
+        if self.previous_hash != previous.hash
+            || self.epoch < before.epoch
+            || self.epoch > before.epoch + 1
+            || !before.members.contains_key(&self.author_id)
+        {
+            return Err(invalid("The project update does not follow its history."));
+        }
+        let prior = before.members.keys().collect::<BTreeSet<_>>();
+        let current = self.members.keys().collect::<BTreeSet<_>>();
+        let removed = prior.difference(&current).copied().collect::<Vec<_>>();
+        if self.author_id != self.owner_user_id
+            && (current.difference(&prior).next().is_some()
+                || removed.iter().any(|user| *user != &self.author_id))
+        {
+            return Err(invalid(
+                "The project membership update has no valid author.",
+            ));
+        }
+        if !removed.is_empty() && self.epoch != before.epoch + 1 {
+            return Err(invalid("Project keys did not change with membership."));
+        }
+        if self.epoch > before.epoch
+            && self.previous_key.is_none()
+            && !before.can_start_fresh(identities)
+        {
+            return Err(invalid("Project history keys are incomplete."));
+        }
+        if self.epoch == before.epoch && self.previous_key != before.previous_key {
+            return Err(invalid("Project history keys changed within an epoch."));
+        }
+        if before.no_recovery && !self.no_recovery {
+            return Err(invalid("Speech settings require a private device key."));
+        }
+        Ok(())
+    }
+
+    /// Only devices of one person have its keys, and no recovery key does.
+    fn is_private(&self) -> bool {
+        self.members.len() == 1
+            && !is_recovery_device(&self.device_id)
+            && !self
+                .recipients
+                .iter()
+                .any(|recipient| is_recovery_device(&recipient.device_id))
     }
 }
 
@@ -200,69 +267,15 @@ pub(crate) fn verify_state(
         return Err(invalid("The project key history is invalid."));
     }
     let identities = member_identities(&state, owner, owner_root, previous)?;
-    if let Some(previous) = previous {
-        if state.previous_hash != previous.hash
-            || state.epoch < previous.state.epoch
-            || state.epoch > previous.state.epoch + 1
-            || !previous.state.members.contains_key(&state.author_id)
-        {
-            return Err(invalid("The project update does not follow its history."));
-        }
-        let prior = previous.state.members.keys().collect::<BTreeSet<_>>();
-        let current = state.members.keys().collect::<BTreeSet<_>>();
-        let removed = prior.difference(&current).copied().collect::<Vec<_>>();
-        if state.author_id != owner
-            && (current.difference(&prior).next().is_some()
-                || removed.iter().any(|user| *user != &state.author_id))
-        {
-            return Err(invalid(
-                "The project membership update has no valid author.",
-            ));
-        }
-        if !removed.is_empty() && state.epoch != previous.state.epoch + 1 {
-            return Err(invalid("Project keys did not change with membership."));
-        }
-        if state.epoch > previous.state.epoch
-            && state.previous_key.is_none()
-            && !previous.state.can_start_fresh(&identities)
-        {
-            return Err(invalid("Project history keys are incomplete."));
-        }
-        if state.epoch == previous.state.epoch && state.previous_key != previous.state.previous_key
-        {
-            return Err(invalid("Project history keys changed within an epoch."));
-        }
-        if previous.state.no_recovery && !state.no_recovery {
-            return Err(invalid("Speech settings require a private device key."));
-        }
-    } else if state.author_id != owner
-        || state.epoch != 1
-        || !state.previous_hash.is_empty()
-        || state.previous_key.is_some()
-    {
-        return Err(invalid("The project has no valid starting keys."));
+    match previous {
+        Some(previous) => state.follows(previous, &identities)?,
+        None => state.begins()?,
     }
-    if state.no_recovery
-        && (state.members.len() != 1
-            || crate::identity::recovery::is_recovery_device(&state.device_id)
-            || state
-                .recipients
-                .iter()
-                .any(|r| crate::identity::recovery::is_recovery_device(&r.device_id)))
-    {
+    if state.no_recovery && !state.is_private() {
         return Err(invalid("Speech settings require a private device key."));
     }
-    let known = previous.and_then(|p| p.state.members.get(&state.author_id));
-    let identity = match (state.members.get(&state.author_id), known) {
-        (Some(current), known) => {
-            let root = known.unwrap_or(current).root()?;
-            Pins::historical(current, &root, state.created_at_ms, None)?
-        }
-        // Nobody writes with a key made by a person who left. The next member replaces it.
-        (None, Some(known)) => Pins::last_known(known, &known.root()?, state.created_at_ms)?,
-        (None, None) => return Err(invalid("The project update has no member identity.")),
-    };
-    let public = &identity
+    let author = author_of(&state, previous)?;
+    let public = &author
         .devices
         .get(&state.device_id)
         .ok_or_else(|| invalid("The project update has no approved signing device."))?
@@ -283,6 +296,20 @@ pub(crate) fn verify_state(
         state,
         identities,
     })
+}
+
+/// The identity of the member who signed a state.
+fn author_of(state: &State, previous: Option<&VerifiedState>) -> Result<VerifiedIdentity> {
+    let known = previous.and_then(|p| p.state.members.get(&state.author_id));
+    match (state.members.get(&state.author_id), known) {
+        (Some(current), known) => {
+            let root = known.unwrap_or(current).root()?;
+            Pins::historical(current, &root, state.created_at_ms, None)
+        }
+        // Nobody writes with a key made by a person who left. The next member replaces it.
+        (None, Some(known)) => Pins::last_known(known, &known.root()?, state.created_at_ms),
+        (None, None) => Err(invalid("The project update has no member identity.")),
+    }
 }
 
 fn member_identities(
